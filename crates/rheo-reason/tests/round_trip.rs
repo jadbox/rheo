@@ -1,0 +1,174 @@
+//! The round trip: a function body explains, re-specifies, and re-synthesizes.
+//!
+//! For each workspace body the projection can explain, the explanation is fed
+//! back through the spec law and synthesized again. Where the evaluator can run
+//! both bodies, they must agree on a small sample grid; a disagreement is a
+//! wrong, not a refusal. A body the evaluator cannot run is `unchecked`, not a
+//! pass.
+//!
+//! Run: `cargo test -p rheo-reason --test round_trip -- --nocapture`
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use rheo_reason::code_eval::{Value, evaluate};
+use rheo_reason::code_prose::explain_function;
+use rheo_reason::spec::{project_prose, synth};
+
+fn files() -> Vec<PathBuf> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut out = Vec::new();
+    collect(&root.join("crates"), &mut out);
+    out.sort();
+    out
+}
+
+fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect(&path, out);
+        } else if path.extension().is_some_and(|ext| ext == "rs") {
+            out.push(path);
+        }
+    }
+}
+
+fn matching(text: &str, open: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (offset, ch) in text[open..].char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return Some(open + offset);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// One `i64` parameter name, or `None` when the shape is outside the check.
+fn one_int_param(slice: &str) -> Option<String> {
+    let open = slice.find('(')?;
+    let close = slice[open..].find(')')? + open;
+    let params = &slice[open + 1..close];
+    let mut names = Vec::new();
+    for param in params.split(',') {
+        let param = param.trim();
+        if param.is_empty() {
+            continue;
+        }
+        let (name, ty) = param.split_once(':')?;
+        if ty.trim() != "i64" {
+            return None;
+        }
+        names.push(name.trim().trim_start_matches("mut ").to_string());
+    }
+    (names.len() == 1).then(|| names.remove(0))
+}
+
+fn body_of(slice: &str) -> Option<&str> {
+    let open = slice.find('{')?;
+    let close = matching(slice, open)?;
+    Some(&slice[open + 1..close])
+}
+
+#[test]
+fn workspace_bodies_round_trip_without_a_wrong() {
+    let (
+        mut exact,
+        mut refused_explain,
+        mut refused_spec,
+        mut refused_synth,
+        mut unchecked,
+        mut wrong,
+    ) = (0usize, 0usize, 0usize, 0usize, 0usize, 0usize);
+    let mut examples = Vec::new();
+    let samples = [-10i64, -1, 0, 1, 10];
+    for file in files() {
+        let Ok(text) = std::fs::read_to_string(&file) else {
+            continue;
+        };
+        let mut from = 0usize;
+        while let Some(at) = text[from..].find("fn ") {
+            let at = from + at;
+            from = at + 3;
+            let Some(brace) = text[at..].find('{') else {
+                continue;
+            };
+            let open = at + brace;
+            let Some(close) = matching(&text, open) else {
+                continue;
+            };
+            let slice = &text[at..=close];
+            let Ok(explanation) = explain_function(slice) else {
+                refused_explain += 1;
+                continue;
+            };
+            let Ok(spec) = project_prose("roundtrip", &explanation) else {
+                refused_spec += 1;
+                continue;
+            };
+            let Ok(made) = synth(&spec) else {
+                refused_synth += 1;
+                continue;
+            };
+            let Some(param) = one_int_param(slice) else {
+                unchecked += 1;
+                continue;
+            };
+            let Some(body) = body_of(slice) else {
+                unchecked += 1;
+                continue;
+            };
+            let consts = BTreeMap::new();
+            let mut checked = true;
+            let mut same = true;
+            for sample in samples {
+                let args = [(param.as_str(), Value::Int(sample))];
+                let (Ok(original), Ok(synthesized)) = (
+                    evaluate(body, &args, &consts),
+                    evaluate(&made.body, &args, &consts),
+                ) else {
+                    checked = false;
+                    break;
+                };
+                if original.value != synthesized.value {
+                    same = false;
+                    println!(
+                        "wrong\t{}\t{} x={sample}: original {} vs {}",
+                        file.display(),
+                        made.name,
+                        original.value.display(),
+                        synthesized.value.display()
+                    );
+                    break;
+                }
+            }
+            if !checked {
+                unchecked += 1;
+            } else if same {
+                exact += 1;
+                if examples.len() < 5 {
+                    examples.push(format!("{}: {}", made.name, explanation));
+                }
+            } else {
+                wrong += 1;
+            }
+        }
+    }
+    for example in &examples {
+        println!("example: {example}");
+    }
+    println!(
+        "round-trip: exact={exact} refused_explain={refused_explain} refused_spec={refused_spec} refused_synth={refused_synth} unchecked={unchecked} wrong={wrong}"
+    );
+    assert_eq!(wrong, 0, "the round trip produced a different function");
+}

@@ -4158,3 +4158,18 @@ and the prose request `add a function named sign that returns 1 when x > 0,
 otherwise -1` synthesizes with test inputs that respect `>` (the first version
 asserted the wrong branch; caught and fixed). A two-guard chain refuses
 `a return threshold must be a literal`.
+
+### The round-trip gate: authored-only, measured
+
+```
+explain_function -> project_prose -> synth -> evaluator comparison (x in -10..10)
+
+round-trip: exact=2 refused_explain=4158 refused_spec=474 refused_synth=305
+            unchecked=33 wrong=0
+```
+
+The two exact rows are the authored `sign` literal (once in `spec.rs`, once
+scanned from the test), so the workspace loop is authored-only. The funnel is
+the measurement: 4,158 bodies are outside the code→prose shape, 474
+explanations are outside the spec grammar, 305 specs are outside `synth`, 33
+cannot be run, 0 wrong. Each stage is now a named target rather than a guess.
