@@ -917,12 +917,13 @@ law refuses; a duplicate top-level name refuses.
 
 **Code → prose (seed).** `code_prose::explain_function` reads a body that is a
 single `if <cond> { <then> } else { <else> }`, an **early return**
-(`if <cond> { return <A>; } <B>`), or a **match** over literal patterns with
-one-expression arms, and states it in words:
+(`if <cond> { return <A>; } <B>`), a **guard chain** (two or more early returns
+followed by a tail), or a **match** over literal patterns with one-expression
+arms, and states it in words:
 ``<name>` returns `<then>` when `<cond>`; otherwise `<else>`.`` The condition,
 pattern, and outcomes are read verbatim by balanced-brace scans; a guard, a
 block arm, a nested block, or trailing steps refuses. On the workspace's own
-functions (which did not author the projection): **115 exact, 0 wrong**, 4,759
+functions (which did not author the projection): **127 exact, 0 wrong**, 4,749
 other bodies refused by shape. The seed is narrow by design; a wrong
 explanation would be worse than a refusal.
 

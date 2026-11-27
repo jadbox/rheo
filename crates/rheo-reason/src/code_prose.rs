@@ -11,10 +11,60 @@ pub fn explain_function(source: &str) -> Result<String, String> {
     if body.trim_start().starts_with("match ") {
         return match_body(&name, body);
     }
+    if let Some(chain) = guard_chain(&name, body) {
+        return chain;
+    }
     let (condition, then, otherwise) = if_else(body)?;
     Ok(format!(
         "`{name}` returns `{then}` when `{condition}`; otherwise `{otherwise}`."
     ))
+}
+
+/// Two or more early-return guards followed by a tail:
+/// `if a { return 1; } if b { return 2; } 3`.
+fn guard_chain(name: &str, body: &str) -> Option<Result<String, String>> {
+    let mut rest = body.trim();
+    let mut guards: Vec<(String, String)> = Vec::new();
+    while rest.starts_with("if ") {
+        let open = rest.find('{')?;
+        let close = match matching(rest, open) {
+            Ok(close) => close,
+            Err(reason) => return Some(Err(reason)),
+        };
+        let returned = rest[open + 1..close]
+            .trim()
+            .strip_prefix("return ")
+            .map(|value| value.trim().trim_end_matches(';').trim());
+        let Some(returned) = returned else {
+            break;
+        };
+        if returned.is_empty() || returned.contains(';') || returned.contains(['{', '}']) {
+            break;
+        }
+        guards.push((
+            rest["if ".len()..open]
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" "),
+            returned.split_whitespace().collect::<Vec<_>>().join(" "),
+        ));
+        rest = rest[close + 1..].trim_start();
+    }
+    if guards.len() < 2 {
+        return None;
+    }
+    if rest.is_empty() || rest.contains(';') || rest.contains(['{', '}']) {
+        return Some(Err("trailing steps after the guards".to_string()));
+    }
+    let mut clauses: Vec<String> = guards
+        .iter()
+        .map(|(condition, value)| format!("returns `{value}` when `{condition}`"))
+        .collect();
+    clauses.push(format!(
+        "otherwise `{}`",
+        rest.split_whitespace().collect::<Vec<_>>().join(" ")
+    ));
+    Some(Ok(format!("`{name}` {}.", clauses.join("; "))))
 }
 
 /// A `match` over literal/unit patterns, each arm one expression.
@@ -202,6 +252,17 @@ mod tests {
             text.contains("returns `-1` when `x < 0`; otherwise `1`"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn a_guard_chain_explains() {
+        let text = explain_function(
+            "fn rank(x: i64) -> i64 { if x > 10 { return 3; } if x > 5 { return 2; } 1 }",
+        )
+        .expect("chain");
+        assert!(text.contains("returns `3` when `x > 10`"), "{text}");
+        assert!(text.contains("returns `2` when `x > 5`"), "{text}");
+        assert!(text.contains("otherwise `1`"), "{text}");
     }
 
     #[test]

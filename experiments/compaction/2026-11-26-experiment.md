@@ -3742,3 +3742,10 @@ The single-if projection gained two shapes:
 
 Guards, block arms, nested blocks, and trailing steps refuse. The held-out
 workspace corpus moved from 15 to **115 exact, 0 wrong** (4,759 shape refusals).
+
+### Code → prose: guard chains
+
+Two or more early-return guards followed by a tail now explain as a chain:
+`if x > 10 { return 3; } if x > 5 { return 2; } 1` -> "returns `3` when `x > 10`;
+returns `2` when `x > 5`; otherwise `1`". The condition keeps the `if` prefix
+out (a test caught it). Held-out workspace corpus: **127 exact, 0 wrong**.
