@@ -549,6 +549,13 @@ A step that cannot state its falsifier does not land in `tasks.md`.
       both scoped near-misses ("by itself", "normal amounts") correct →
       **precision 1.0, recall 1.0, 0 false positives**. Small and partly
       passing by subject mismatch; a generalization check, not a corpus.
+- [x] **Independently worded corpus (112 cases, fresh split):** the same 103
+      corrections with a **second** myth wording (different nouns/verbs:
+      `Tetanus comes from rust`, `Car batteries drain on concrete`). Dev
+      **0/52**, held-out **2/51 (0.039)**, precision 1.0. A comma-preserving
+      subject normalizer and passive inversion were implemented for this
+      attempt; they produced no gain (corpus1 dev stayed 53/68) and were
+      reverted. The engine is lexical; paraphrase requires a semantic layer.
 - [x] **Paraphrased corpus (112 cases, fresh split):** the 41 mechanical
       affirmations are replaced by authored paraphrases; 50 more documented
       corrections are added → **103 positives**, 9 qualified near-misses,

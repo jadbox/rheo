@@ -1591,3 +1591,22 @@ precision 1.0.
 The next honest step is a proper clause parser with voice inversion and
 coordination, or a second paraphrase pass with independent wording; neither is
 a word-list patch.
+
+A second, independently worded corpus was authored over the same 103
+corrections: every myth rewritten with different nouns and verbs ("Tetanus
+comes from rust", "Car batteries drain on concrete", "Spiders belong to the
+insects"), fresh ids and split. Result: dev 0/52, held-out 2/51 (0.039),
+precision 1.0.
+
+A comma-preserving subject normalizer (raw subject, appositive strip, list
+distribution, gerund nominalization) and a passive `be + participle + from/by`
+inversion were implemented for this attempt. They left the shared-wording
+corpus's dev half unchanged (53/68) and did not help the second corpus, so both
+were reverted.
+
+The conclusion is blunt: the contradiction engine has no paraphrase
+generalization. It pairs a negation only when the subject, predicate, and
+object survive as the same surface strings. The first corpus's 0.738/0.657
+measures shared wording, not reasoning. A semantic layer (verb/noun
+alternations, synonym canonicalization) or a different representation is
+required; further lexical patches cannot close this.
