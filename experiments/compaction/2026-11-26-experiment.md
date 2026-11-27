@@ -3107,3 +3107,20 @@ Reverted. The residual is the full role binder, not the identifier encoding.
 
 Current: Go transfer 2/41 audited, 0 false, 0 wrong; dogfood 4/5; gold 8/8;
 contracts 6; gate 1064/0.
+
+### Second role-guard slice; canonicalization still blocked
+
+Kept (no gold regression): `is on`/`is off` + determiner is a copula + PP, not
+the state predicate; coordination is rejected two tokens back; an `-ly` adverb
+before the cue breaks adjacency; a quantifier is skipped when reading a
+transform's input head; a hyphen in an object relation is normalized.
+
+Retrying canonical identifiers: 9 exact, 0 wrong, but still false mechanisms
+(a long-NP transform name, a `func` fragment with a comment, and
+coordination/appositive edges). Reverted a third time.
+
+Current: Go transfer 2/41 audited, 0 false, 0 wrong; dogfood 4/5; gold 8/8;
+contracts 6; full gate 1064/0.
+
+The pattern is now explicit: every guard slice reduces the false set, and the
+canonicalization becomes safe only when the fragment and long-NP rules land.

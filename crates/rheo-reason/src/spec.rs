@@ -247,9 +247,57 @@ fn cue_is_finite(text: &str, at: usize, cue: &str) -> bool {
     {
         return false;
     }
-    // Across a coordination (`the value, and reports …`) the subject is the
-    // previous clause's, which this frame does not bind.
-    if matches!(previous, "and" | "or" | "but") {
+    // Across a coordination (`the value, and reports …`, `and finally
+    // closes`) the subject is the previous clause's, which this frame does
+    // not bind.
+    if matches!(previous, "and" | "or" | "but")
+        || (words.len() >= 2 && matches!(words[words.len() - 2], "and" | "or" | "but"))
+    {
+        return false;
+    }
+    // A copula with a PP complement (`the emphasis is on the concrete
+    // types`) is not the state predicate `is on`.
+    if matches!(cue, "is on" | "is off") && matches!(next, "the" | "a" | "an") {
+        return false;
+    }
+    // An adverb or preposition immediately before the cue (`shown below,
+    // reports`) means the subject is not adjacent.
+    if previous.ends_with("ly")
+        || matches!(
+            previous,
+            "below"
+                | "above"
+                | "finally"
+                | "then"
+                | "also"
+                | "still"
+                | "already"
+                | "often"
+                | "usually"
+                | "slowly"
+                | "quickly"
+                | "again"
+                | "now"
+                | "here"
+                | "there"
+                | "later"
+                | "just"
+                | "only"
+                | "never"
+                | "always"
+        )
+    {
+        return false;
+    }
+    // A subordinate or relative marker before the cue makes it context, not
+    // the sentence's mechanism, unless a temporal pronoun can bind.
+    if words.iter().rev().take(5).any(|word| {
+        matches!(
+            *word,
+            "before" | "after" | "until" | "when" | "while" | "which" | "that" | "since"
+        )
+    }) && temporal_pronoun(before).is_none()
+    {
         return false;
     }
     !is_pronoun(previous) || temporal_pronoun(before).is_some()
@@ -326,7 +374,11 @@ fn transform_clause(text: &str) -> Option<(String, String)> {
     let at = find_phrase(text, "turns").or_else(|| find_phrase(text, "turn"))?;
     let after = &text[(at + 6).min(text.len())..];
     let (from, to) = after.split_once(" into ")?;
-    let from = noun_before(from).unwrap_or_else(|| from.trim().to_string());
+    // The head of the input NP (`all goroutines created after cancellation`
+    // -> `goroutines`), not its last noun.
+    let from = noun_after(from)
+        .or_else(|| noun_before(from))
+        .unwrap_or_else(|| from.trim().to_string());
     let to = noun_after(to).unwrap_or_else(|| to.trim().to_string());
     (!from.is_empty() && !to.is_empty()).then_some((from, to))
 }
@@ -520,7 +572,7 @@ fn action(text: &str) -> Option<(String, String, bool)> {
             }
             let target = noun_before(&text[..at])?;
             let object = noun_after(&text[at + cue.len()..])?;
-            return Some((target, format!("{action} {object}"), true));
+            return Some((target, format!("{action} {object}").replace('-', " "), true));
         }
     }
     None
@@ -560,7 +612,20 @@ fn noun_before(text: &str) -> Option<String> {
 fn noun_after(text: &str) -> Option<String> {
     let mut words = Vec::new();
     for word in text.split_whitespace() {
-        if matches!(word, "the" | "a" | "an" | "its" | "this" | "that") {
+        if matches!(
+            word,
+            "the"
+                | "a"
+                | "an"
+                | "its"
+                | "this"
+                | "that"
+                | "all"
+                | "every"
+                | "each"
+                | "any"
+                | "some"
+        ) {
             if words.is_empty() {
                 continue;
             }

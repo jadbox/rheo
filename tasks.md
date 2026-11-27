@@ -167,6 +167,14 @@ and the 313 toolchain pairs, with no generality claim. See
       refusal. Measured: docs Q&A **7 exact, 0 false, 0 refused** (the
       `Hydrogen` row cites `ask the Hydrogen AI model`). Prose gold exact,
       HTML5 book 0 contradictions.
+- [x] **Role guard, second slice (kept):** `is on`/`is off` followed by a
+      determiner is a copula + PP, not the state predicate; coordination is
+      rejected two tokens back (`and finally closes`); an `-ly` adverb or a
+      listed adverb before the cue means the subject is not adjacent; a
+      quantifier is skipped when reading a transform's input head; a hyphen in
+      an object-carrying relation is normalized. Go transfer stays **2/41
+      audited, 0 false, 0 wrong**; dogfood 4/5; gold 8/8; contracts 6; gate
+      1064/0.
 - [x] **Role guard: PP and coordination (kept):** a cue inside a
       prepositional phrase (`of bug reports`) or across a coordination
       (`the value, and reports`) is not the clause verb. Go transfer stays
@@ -202,6 +210,10 @@ and the 313 toolchain pairs, with no generality claim. See
       and one hyphen wrong (`non-zero`/`non zero`); reverted. The remaining
       binder: copula+PP, coordination beyond the immediate word, relative and
       subordinate clauses, appositives, and hyphen normalization.
+      **Retry with the second guard slice:** 9 exact, 0 wrong, but still false
+      mechanisms (a long-NP transform name, a `func` fragment with a comment,
+      and coordination/appositive edges); reverted again. The identifier
+      canonicalization stays blocked on the fragment and long-NP role rules.
 - [x] **Clause-level frame inventory (kept):** `cue_is_finite` — a cue is a
       finite verb, not a code fragment, not a particle predicate (`starts
       with`), not a noun in a compound (`the bug reports start`), not an
