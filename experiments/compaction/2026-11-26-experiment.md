@@ -2281,3 +2281,30 @@ The three `normalize_numbers` pairs (decimal comma, grouped thousands,
 `1,000,000`) are now exact. Two loop mutants (grouping count, replacement
 character) do not reproduce the contract value. The 40-mutant gate remains
 open; the 14 real pairs at 0 mismatch are the stronger false-accept evidence.
+
+### Stage 5a seed: one `Spec` for code traces and prose mechanisms
+
+`crates/rheo-reason/src/spec.rs` defines one representation:
+
+- `Span { source, line }`;
+- `Effect { kind, subject, relation, object, span }` with `assign`, `guard`,
+  `action`, `period`;
+- `Spec { claim, effects }`.
+
+`project_code` runs the evaluator and maps its trace to `assign` effects;
+`project_prose` parses a mechanism sentence with a closed lexicon (turns/
+switches/is switched, opens/closes, stops/starts, evicts, reports, is open/
+closed; below/above/exceeds/equals; every second) into `guard`/`action`/
+`period` effects. `compare` returns satisfies, violates with the differing
+field, or refuses.
+
+| corpus | result |
+| --- | --- |
+| 8 prose mechanism pairs | **8/8** as expected |
+| code evaluator | 14/100 exact, 0 mismatch, 86 refused |
+
+The prose pairs include the two semantic traps: `above` vs `below` in the
+thermostat, and LRU vs random eviction. The code and prose sides now share the
+`Effect`/`Span` shape, which is the substrate for prose→spec (5b) and
+spec→code (5c). The lexicon is deliberately closed; a sentence outside it
+refuses.

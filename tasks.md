@@ -138,8 +138,15 @@ tests pass, and the contract prover proves it or refuses by name.
 
 ## Stage 5 — specification and synthesis
 
-- [ ] **5a Shared spec IR.** Contracts (pre/post/effects) and mechanisms share
-      the effect sequence the evaluator already runs.
+- [x] **5a Shared spec IR (seed).** `crates/rheo-reason/src/spec.rs` defines
+      `Span`/`Effect`/`Spec`; a code body projects its evaluated trace as
+      `assign` effects and a prose mechanism projects `guard`/`action`/`period`
+      effects, all with spans. Measured: **8/8 prose mechanism pairs** decide
+      satisfies/violates as expected; the **14 code pairs** project through the
+      same `Spec` (evaluator corpus 14/100, 0 mismatch). The prose lexicon is
+      closed (`turns`/`switches`/`is switched`/`opens`/`closes`/`stops`/
+      `starts`/`evicts`/`reports`/`is open`/`is closed`; `below`/`above`/
+      `exceeds`/`equals`; `every second`) and refuses outside it.
 - [ ] **5b Prose → spec.** Translate a prose specification into the IR with
       spans; an unmapped term or ambiguous clause refuses.
 - [ ] **5c Spec → code.** Deterministic synthesis from the IR; gate on
