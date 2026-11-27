@@ -178,6 +178,22 @@ tests pass, and the contract prover proves it or refuses by name.
       bug: the code spec dropped the period because the parser split on an
       empty first segment.
 
+## Stage 6 — external prose (measured plateau)
+
+- [x] **VitaminC re-run on the current tree:** **75/200 REFUTES (0.375), 0
+      false positives**. The 125 misses: **26 non-numeric**, **77
+      no-shared-key** (38 no-measurement, 35 entity mismatch, 4 property), **19
+      no-topic**, **3 shared-key-refused**.
+- [x] **Rule attempt (copula subject for passive bodies):** a passive
+      `Blended was rated 14 %` names its subject through the copula. Measured:
+      **72/200**, precision 1.0 — it lost three previously found pairs and
+      gained none. Reverted under the keep rule (recall must rise).
+- The no-measurement class is heterogeneous: number words and `/100` scores,
+  passive bodies, attendance, ordinals, release dates, schedules, `about`
+  hedges, and entity/lexical gaps. No single sound rule covers it; the 35
+  entity mismatches are typos and aliases, and string similarity is forbidden.
+  The plateau at 0.375 is recorded, not papered over.
+
 ## Standing gates
 
 Every accepted move runs `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` and

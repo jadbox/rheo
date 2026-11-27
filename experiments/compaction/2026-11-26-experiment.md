@@ -2389,3 +2389,32 @@ condition's object. The 8 original pairs remain 8/8.
 Caveat: the held-out set is now dev-tuned and cannot serve as a clean holdout;
 a fresh set is needed for an unbiased estimate. The failure mode (condition
 cues shadowing the action) is the kind of thing only a new set exposes.
+
+### VitaminC re-run and miss reclassification (current tree)
+
+    vitaminc: refutes=200 found=75 supports=200 false_positives=0
+              precision=1.0000 recall=0.3750
+
+The 125 misses, by cause:
+
+| class | count |
+| --- | --- |
+| non-numeric | 26 |
+| no-shared-key | 77 |
+| - no measurement | 38 |
+| - entity mismatch | 35 |
+| - property mismatch | 4 |
+| no topic | 19 |
+| shared key, refused | 3 |
+
+The no-measurement 38 was audited: number words and `/100` score phrasing
+(`Seven critics`, `less than nine critics`), passive bodies (`Blended was
+rated`), attendance, ordinals, release dates, schedules, `about` hedges, and
+entity/lexical gaps. It is not one class.
+
+One rule was tried: the copula names the subject of a passive body. It moved
+`Blended` from no-measurement to entity mismatch but changed other subjects and
+lost three found pairs: **72/200, precision 1.0**. Reverted — the keep rule
+requires a recall rise. The external plateau holds at **0.375** with precision
+1.0; the remaining classes need entity linking or string similarity, both
+outside the project's rules, or a richer semantic corpus.
