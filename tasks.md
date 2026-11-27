@@ -42,6 +42,16 @@ effect sequence; a proof is the shadow. Refuse when the shadow has no edge.
       value. **The ≥30 gate fails.** Stage 1 is deferred: the value projection
       is blocked on a contract source, not on the prover.
 
+- [x] **0e Error contract (`# Errors` → `Result`).** A zero-labor std convention:
+      a `# Errors` section that states a return obligation requires a bare
+      `Result` return, directly or through a `type` alias. Measured on the
+      repository and toolchain: **437 pairs, 310 satisfied, 0 violated, 127
+      refused**; 48 new `# Errors` pairs, 50 path/alias returns refused. Two
+      false-positive rounds were removed: `LockResult` aliases (resolved) and
+      sections that describe a later `open()` call or an iterator's items
+      (require `return` + `error` in the section). 25 mutants, 0 false
+      accepts/rejects.
+
 ## Stage 1 — translator into the existing prover (active)
 
 **Rule amendment (recorded).** An abstraction needs a consumer **or** a

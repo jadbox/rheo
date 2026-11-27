@@ -2171,3 +2171,23 @@ would be an extra with no consumer. Decision: keep the installed binary and
 the recipe, add no dependency; 1d runs it from an ignored test once 1a emits
 obligations. The one-logic rule is intact: OxiZ is a measurement, not an answer
 path.
+
+### Error contract (`# Errors` → `Result`): a zero-labor corpus
+
+After the value slice collapsed (0 integer-exact pairs; 14 "string" pairs are
+mostly fields, Vecs, and variables), the next contract with a real corpus was
+the std `# Errors` convention: 172 occurrences in the toolchain, zero in the
+repo.
+
+The first law (`# Errors` → bare `Result`) produced four violations, all std
+`LockResult` aliases (`Condvar::wait`, `Mutex::lock`, `RwLock::read/write`).
+Resolving `type` aliases fixed those. Opening the corpus to `# Errors`-only
+docs then produced three more: `OpenOptions::create` (the section describes a
+later `open()` call) and `TcpListener::incoming/into_incoming` (the section
+describes the iterator's items). Requiring the section to state a return
+obligation (`return` plus `error`/`err`) removed them.
+
+Final: 437 pairs, 310 satisfied, 0 violated, 127 refused, precision 1.0,
+recall 0.709; 25 mutants, 0 false accepts. The corpus is clean, so the
+detector's evidence is the mutants; the law is exact and the refusals are
+named. Zero user labor: the section already exists in std docs.

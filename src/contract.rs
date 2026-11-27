@@ -16,14 +16,17 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct Contract {
     pub panics: bool,
     pub safety: bool,
+    pub errors: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BodyFacts {
     pub unsafe_fn: bool,
     pub panic_site: bool,
     /// Calls in the body (excluding macros); a callee may panic.
     pub calls: usize,
+    /// The declared return type's bare name, when parsed.
+    pub return_name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,7 +55,27 @@ pub fn contract_from_doc(text: &str) -> Contract {
             || flat.contains("panics if")
             || flat.contains("panics when"),
         safety: safety_contract(&lines),
+        errors: errors_contract(&lines),
     }
+}
+
+/// `# Errors` is this function's contract only when its section states a
+/// return obligation. A section about a later `open()` call or about the items
+/// an iterator yields is not the function's return type contract.
+fn errors_contract(lines: &[&str]) -> bool {
+    let Some(start) = lines
+        .iter()
+        .position(|line| line.eq_ignore_ascii_case("# errors"))
+    else {
+        return false;
+    };
+    let section: Vec<&str> = lines[start + 1..]
+        .iter()
+        .take_while(|line| !line.starts_with("# "))
+        .copied()
+        .collect();
+    let text = section.join(" ").to_lowercase();
+    text.contains("return") && (text.contains("error") || text.contains("err"))
 }
 
 /// An exact `# Safety` heading is a caller contract only when its section
@@ -103,11 +126,15 @@ pub fn body_facts(source: &str, name: &str) -> Option<(BodyFacts, usize)> {
     let body = &masked[open + 1..close];
     let panic_site = panic_site(body);
     let calls = call_count(body);
+    let return_name = return_text(header)
+        .and_then(parse_term)
+        .map(|term| term.name);
     Some((
         BodyFacts {
             unsafe_fn,
             panic_site,
             calls,
+            return_name,
         },
         line,
     ))
@@ -116,8 +143,8 @@ pub fn body_facts(source: &str, name: &str) -> Option<(BodyFacts, usize)> {
 /// Check the documented contract against the body.
 pub fn check(doc: &str, source: &str, name: &str, doc_span: &str) -> Verdict {
     let contract = contract_from_doc(doc);
-    if !contract.panics && !contract.safety {
-        return Verdict::Refused("no # Panics or # Safety section".to_string());
+    if !contract.panics && !contract.safety && !contract.errors {
+        return Verdict::Refused("no # Panics, # Safety, or # Errors section".to_string());
     }
     let Some((facts, line)) = body_facts(source, name) else {
         return Verdict::Refused("no source body".to_string());
@@ -138,6 +165,26 @@ pub fn check(doc: &str, source: &str, name: &str, doc_span: &str) -> Verdict {
             doc_span: doc_span.to_string(),
             source_span: format!("line {line}: no panic site in the body"),
         };
+    }
+    if contract.errors {
+        match facts.return_name.as_deref() {
+            Some("Result") => {}
+            Some(name) if name.ends_with("Result") => {
+                return Verdict::Refused(format!(
+                    "the return type `{name}` names an unresolved Result alias"
+                ));
+            }
+            Some(name) => {
+                return Verdict::Violated {
+                    law: "errors",
+                    doc_span: doc_span.to_string(),
+                    source_span: format!("line {line}: fn {name} does not return Result"),
+                };
+            }
+            None => {
+                return Verdict::Refused("the return type is not a bare Result".to_string());
+            }
+        }
     }
     Verdict::Satisfied
 }
@@ -1812,8 +1859,8 @@ impl WorkspaceFacts {
 
     pub fn check(&self, path: &std::path::Path, doc: &str, name: &str, doc_span: &str) -> Verdict {
         let contract = contract_from_doc(doc);
-        if !contract.panics && !contract.safety {
-            return Verdict::Refused("no # Panics or # Safety section".to_string());
+        if !contract.panics && !contract.safety && !contract.errors {
+            return Verdict::Refused("no # Panics, # Safety, or # Errors section".to_string());
         }
         let Some(&file) = self.index.get(path) else {
             return Verdict::Refused("file not indexed".to_string());
@@ -1843,6 +1890,26 @@ impl WorkspaceFacts {
                 doc_span: doc_span.to_string(),
                 source_span: format!("line {}: fn {name} is safe", entry.line),
             };
+        }
+        if contract.errors {
+            let Some(term) = entry.ret.as_ref() else {
+                return Verdict::Refused(format!("line {}: return type is not parsed", entry.line));
+            };
+            let resolved = self.canonical(&term.name);
+            if resolved == "Result" {
+                // The declared return is a Result, directly or by alias.
+            } else if term.name.ends_with("Result") {
+                return Verdict::Refused(format!(
+                    "line {}: return type `{}` names an unresolved Result alias",
+                    entry.line, term.name
+                ));
+            } else {
+                return Verdict::Violated {
+                    law: "errors",
+                    doc_span: doc_span.to_string(),
+                    source_span: format!("line {}: fn {name} returns {}", entry.line, term.name),
+                };
+            }
         }
         if !contract.panics {
             return Verdict::Satisfied;
@@ -2197,6 +2264,24 @@ impl WorkspaceFacts {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_errors_section_needs_a_return_obligation() {
+        assert!(errors_contract(&["# Errors", "Returns an error if empty."]));
+        assert!(errors_contract(&[
+            "# Errors",
+            "This function returns Err on I/O."
+        ]));
+        assert!(!errors_contract(&[
+            "# Errors",
+            "Calling open will fail with InvalidInput.",
+        ]));
+        assert!(!errors_contract(&[
+            "# Errors",
+            "Each connection yielded by the iterator can fail.",
+        ]));
+        assert!(!errors_contract(&["# Panics", "Panics if empty."]));
+    }
 
     #[test]
     fn unwrap_or_is_not_a_failing_unwrap() {

@@ -236,6 +236,64 @@ fn v0_string_body(body: &str) -> bool {
         && !FORBIDDEN.iter().any(|marker| body.contains(marker))
 }
 
+/// A string expression without loops, match, indexing, or fallible calls:
+/// a body a small exact string effect IR can model.
+fn string_exact_body(body: &str) -> bool {
+    v0_string_body(body)
+        && !["for ", "while ", "loop ", "match ", "?", "["]
+            .iter()
+            .any(|marker| body.contains(marker))
+}
+
+/// Integer-only, call-free, loop-free: a body a small exact effect IR can
+/// model without floats, strings, methods, or opaque calls.
+fn int_exact_body(body: &str) -> bool {
+    if body.contains('"')
+        || body.contains(" as f32")
+        || body.contains(" as f64")
+        || body.contains("for ")
+        || body.contains("while ")
+        || body.contains("loop ")
+        || body.contains("unsafe")
+        || body.contains("match ")
+    {
+        return false;
+    }
+    // A float literal: a digit, a dot, a digit.
+    let bytes = body.as_bytes();
+    if bytes
+        .windows(3)
+        .any(|w| w[0].is_ascii_digit() && w[1] == b'.' && w[2].is_ascii_digit())
+    {
+        return false;
+    }
+    // A call: a word immediately followed by `(`, excluding control forms.
+    let mut word = String::new();
+    for ch in body.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' {
+            word.push(ch);
+            continue;
+        }
+        if ch == '('
+            && !word.is_empty()
+            && !matches!(
+                word.as_str(),
+                "if" | "match" | "while" | "for" | "return" | "Some" | "Ok" | "Err"
+            )
+        {
+            return false;
+        }
+        word.clear();
+    }
+    // It must actually compute: a digit or an operator.
+    body.chars().any(|ch| ch.is_ascii_digit())
+        && [
+            " + ", " - ", " * ", " / ", " % ", " < ", " > ", " == ", " != ",
+        ]
+        .iter()
+        .any(|op| body.contains(op))
+}
+
 /// The shape of the body, by the largest coverable class.
 fn body_shape(body: &str) -> &'static str {
     let lower = body.to_lowercase();
@@ -419,6 +477,10 @@ fn value_contract_corpus_is_counted() {
         std::collections::BTreeMap::new();
     let mut coverable: Vec<String> = Vec::new();
     let mut coverable_fns = std::collections::BTreeSet::new();
+    let mut int_exact: Vec<String> = Vec::new();
+    let mut int_exact_fns = std::collections::BTreeSet::new();
+    let mut string_exact: Vec<String> = Vec::new();
+    let mut string_exact_fns = std::collections::BTreeSet::new();
     for path in &files {
         let Ok(text) = std::fs::read_to_string(path) else {
             continue;
@@ -481,6 +543,14 @@ fn value_contract_corpus_is_counted() {
                             coverable.push(entry.clone());
                             coverable_fns.insert(callee.to_string());
                         }
+                        if int_exact_body(body) {
+                            int_exact.push(entry.clone());
+                            int_exact_fns.insert(callee.to_string());
+                        }
+                        if string_exact_body(body) {
+                            string_exact.push(entry.clone());
+                            string_exact_fns.insert(callee.to_string());
+                        }
                         let bucket = shape_examples.entry(shape).or_default();
                         if bucket.len() < 5 {
                             bucket.push(entry.clone());
@@ -520,6 +590,24 @@ fn value_contract_corpus_is_counted() {
     );
     for example in coverable.iter().take(10) {
         println!("v0: {example}");
+    }
+    println!(
+        "int-exact: pairs={} functions={} {:?}",
+        int_exact.len(),
+        int_exact_fns.len(),
+        int_exact_fns
+    );
+    for example in int_exact.iter().take(10) {
+        println!("int: {example}");
+    }
+    println!(
+        "string-exact: pairs={} functions={} {:?}",
+        string_exact.len(),
+        string_exact_fns.len(),
+        string_exact_fns
+    );
+    for example in string_exact.iter().take(10) {
+        println!("str: {example}");
     }
     for (shape, names) in &shape_fns {
         println!("shape-functions {shape}: {} {:?}", names.len(), names);

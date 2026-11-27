@@ -115,7 +115,8 @@ fn pairs() -> (WorkspaceFacts, Vec<Pair>) {
             }
             docs.reverse();
             let doc = docs.join("\n");
-            if !contract_from_doc(&doc).panics && !contract_from_doc(&doc).safety {
+            let contract = contract_from_doc(&doc);
+            if !contract.panics && !contract.safety && !contract.errors {
                 continue;
             }
             out.push(Pair {
