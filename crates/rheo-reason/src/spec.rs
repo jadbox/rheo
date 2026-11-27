@@ -310,6 +310,14 @@ pub fn lsp_request(text: &str) -> Result<Option<String>, String> {
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ");
+    // The quoted-source mutation has no escape for a literal quote; a data
+    // report function therefore refuses by name instead of being truncated.
+    if function.contains('"') {
+        return Err(
+            "a data function contains a string literal; the quoted-source insert cannot carry it"
+                .to_string(),
+        );
+    }
     Ok(Some(format!("add a function \"{function}\" to {file}")))
 }
 

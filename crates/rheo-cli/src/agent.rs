@@ -63,11 +63,15 @@ pub(crate) fn maybe_run_with_root(
     let explanation = rheo_reason::spec::request_loop(&request.prompt)
         .ok()
         .map(|(_, _, explanation)| explanation);
-    if let Ok(Some(rewritten)) = rheo_reason::spec::lsp_request(&request.prompt) {
-        request.prompt = rewritten;
-        if let Some(explanation) = explanation {
-            println!("claim: {explanation}");
+    match rheo_reason::spec::lsp_request(&request.prompt) {
+        Ok(Some(rewritten)) => {
+            request.prompt = rewritten;
+            if let Some(explanation) = explanation {
+                println!("claim: {explanation}");
+            }
         }
+        Ok(None) => {}
+        Err(reason) => return Err(format!("refused: {reason}")),
     }
     let registry = CliRegistry::load();
     match route::classify(&request.prompt).intent() {

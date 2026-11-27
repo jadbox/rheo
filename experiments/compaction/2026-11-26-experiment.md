@@ -3646,3 +3646,26 @@ Measured on fresh crates, one per request:
 literal (`pressure < 10`); a named threshold is a parameter. The first version
 parameterized `10` as `v_10` and explained it as “v 10”; that was wrong and is
 fixed.
+
+### Held-out request transfer on the Go book
+
+The eight Go mechanism rows, wrapped as `add a function that <sentence> to
+src/lib.rs` and run in fresh crates:
+
+```
+go-request-join: rows=8 exact=6 refused=2 wrong=0
+```
+
+The six exact rows insert, compile, and pass the generated test (Body stream
+closed, range loop, Create opens, execution stops, goroutines to no-ops, fmt
+opens). The two refusals are the **data-report** functions (`go list reports
+information`, `go test reports the mean time`): their generated source contains
+a string literal, and the quoted-source mutation has no escape for an embedded
+quote. The refusal is now named instead of a parse error:
+
+```
+refused: a data function contains a string literal; the quoted-source insert cannot carry it
+```
+
+0 wrong. The next capability is either an escaped/encoded quoted source (to
+convert the two refusals) or the evaluator value model.
