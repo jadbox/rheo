@@ -119,3 +119,75 @@ fn a_whole_file_optimizes_in_one_node_run() {
     assert!(after.contains("values.map((x) => x * 2)"), "{after}");
     let _ = fs::remove_dir_all(dir);
 }
+
+fn fill(file: &Path, clauses: &str) -> (bool, String) {
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .arg("ask")
+        .arg(format!("fill {} with {clauses}", file.display()))
+        .output()
+        .expect("run");
+    (
+        output.status.success(),
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        ),
+    )
+}
+
+#[test]
+#[ignore = "runs node"]
+fn a_batch_fill_generates_a_module_from_sentences() {
+    let dir = package("fill");
+    let file = dir.join("src/grid.ts");
+    fs::write(
+        &file,
+        "export function wrap(value: number, limit: number): number {\n  return value;\n}\n\nexport function advance(body: number[], head: number, grow: boolean): void {\n  body.push(head);\n}\n\nexport function scoreFor(eaten: number): number {\n  return 0;\n}\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("src/grid.test.ts"),
+        "import test from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { advance, scoreFor, wrap } from \"./grid.ts\";\n\ntest(\"wrap\", () => {\n  assert.equal(wrap(-1, 30), 29);\n  assert.equal(wrap(30, 30), 0);\n  assert.equal(wrap(3, 30), 3);\n});\n\ntest(\"advance\", () => {\n  const body = [1, 2];\n  advance(body, 3, false);\n  assert.deepEqual(body, [3, 1]);\n  advance(body, 4, true);\n  assert.deepEqual(body, [4, 3, 1]);\n});\n\ntest(\"score\", () => {\n  assert.equal(scoreFor(3), 30);\n});\n",
+    )
+    .unwrap();
+    let (ok, output) = fill(
+        &file,
+        "wrap: returns limit - 1 when value < 0; returns 0 when value >= limit; otherwise value | advance: inserts head at the front of body and drops the last body element when grow is false | scoreFor: returns eaten * 10",
+    );
+    assert!(ok, "{output}");
+    assert!(output.contains("3 rewritten"), "{output}");
+    let after = fs::read_to_string(&file).unwrap();
+    assert!(after.contains("body.unshift(head);"), "{after}");
+    assert!(
+        after.contains("if (!grow) {\n    body.pop();\n  }"),
+        "{after}"
+    );
+    assert!(after.contains("return eaten * 10;"), "{after}");
+
+    // A clause that names no existing function builds and appends one.
+    let (ok, output) = fill(&file, "clamp: returns 0 when value < 0; otherwise value");
+    assert!(ok, "{output}");
+    assert!(output.contains("1 added"), "{output}");
+    let after = fs::read_to_string(&file).unwrap();
+    assert!(
+        after.contains("export function clamp(value: number): number {"),
+        "{after}"
+    );
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+#[ignore = "runs node"]
+fn a_fill_without_an_oracle_writes_nothing() {
+    let dir = package("fill-untested");
+    let file = dir.join("src/grid.ts");
+    let original =
+        "export function wrap(value: number, limit: number): number {\n  return value;\n}\n";
+    fs::write(&file, original).unwrap();
+    let (ok, output) = fill(&file, "wrap: returns 0 when value < 0; otherwise value");
+    assert!(!ok);
+    assert!(output.contains("no test names `wrap`"), "{output}");
+    assert_eq!(fs::read_to_string(&file).unwrap(), original);
+    let _ = fs::remove_dir_all(dir);
+}

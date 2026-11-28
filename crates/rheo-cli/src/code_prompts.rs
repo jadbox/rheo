@@ -257,6 +257,41 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
     for arg in args {
         let trimmed = arg.trim();
         let lower = trimmed.to_lowercase();
+        if lower.starts_with("fill ") {
+            let rest = &trimmed["fill ".len()..];
+            let (path, clauses) = rest
+                .split_once(" with ")
+                .ok_or("a fill needs `fill <path> with <name>: <sentence> | …`")?;
+            let clauses: Vec<(String, String)> = clauses
+                .split(" | ")
+                .filter_map(|clause| {
+                    clause.split_once(':').map(|(name, mechanism)| {
+                        (name.trim().to_string(), mechanism.trim().to_string())
+                    })
+                })
+                .filter(|(name, mechanism)| !name.is_empty() && !mechanism.is_empty())
+                .collect();
+            if clauses.is_empty() {
+                return Err("a fill needs at least one `<name>: <sentence>`".to_string());
+            }
+            let report = rheo_host::update::fill_ts(std::path::Path::new(path.trim()), &clauses)?;
+            println!(
+                "filled {}: {} rewritten, {} added",
+                path.trim(),
+                report.rewritten.len(),
+                report.added.len()
+            );
+            for name in &report.rewritten {
+                println!("  {name:<24} rewritten");
+            }
+            for name in &report.added {
+                println!("  {name:<24} added");
+            }
+            if let Some(backup) = &report.backup {
+                println!("backup {}", backup.display());
+            }
+            return Ok(Some(ExitCode::SUCCESS));
+        }
         if lower.starts_with("optimize ") {
             let path = trimmed["optimize ".len()..].trim();
             if !path.is_empty() {

@@ -529,6 +529,84 @@ pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
     }
 }
 
+/// The result of filling a file from named mechanism sentences.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FillReport {
+    /// Existing functions rewritten in place.
+    pub rewritten: Vec<String>,
+    /// New functions appended to the file.
+    pub added: Vec<String>,
+    pub backup: Option<PathBuf>,
+}
+
+/// Fill a TypeScript file from `(function, mechanism)` pairs: an existing
+/// function keeps its declared header, a new one is built from the request.
+/// All rewrites are spliced together and the package's tests run once; a
+/// failure restores the whole file. Nothing is written if one clause refuses.
+pub fn fill_ts(file: &Path, clauses: &[(String, String)]) -> Result<FillReport, String> {
+    let source =
+        std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
+    let package = package_root(file)?;
+    let mut replacements: Vec<(usize, usize, String)> = Vec::new();
+    let mut rewritten = Vec::new();
+    let mut added = Vec::new();
+    let mut appended = String::new();
+    for (name, mechanism) in clauses {
+        let spec = rheo_reason::spec::project_prose("fill", mechanism)
+            .map_err(|reason| format!("{name}: {reason}"))?;
+        match rheo_reason::code_ts::function_range(&source, name) {
+            Some((start, end)) => {
+                let slice = &source[start..end];
+                let header = rheo_reason::code_ts::function_header(slice)
+                    .ok_or_else(|| format!("{name}: the function has no body"))?;
+                let generated = rheo_reason::code_ts::synthesize_spec(&spec, &header)
+                    .map_err(|reason| format!("{name}: {reason}"))?;
+                if !ts_covering_test(&package, name) {
+                    return Err(format!("no test names `{name}`; the fill has no oracle"));
+                }
+                rewritten.push(name.clone());
+                replacements.push((start, end, generated.source));
+            }
+            None => {
+                let request = format!("add a function named {name} that {mechanism}");
+                let generated = rheo_reason::code_ts::synthesize(&request)
+                    .map_err(|reason| format!("{name}: {reason}"))?;
+                appended.push_str(&generated.source);
+                added.push(name.clone());
+            }
+        }
+    }
+    let mut spliced = source.clone();
+    for (start, end, text) in replacements.iter().rev() {
+        let mut insert = text.clone();
+        if insert.ends_with('\n') && source[*end..].starts_with('\n') {
+            insert.pop();
+        }
+        spliced.replace_range(*start..*end, &insert);
+    }
+    if !appended.is_empty() {
+        if !spliced.ends_with('\n') {
+            spliced.push('\n');
+        }
+        spliced.push('\n');
+        spliced.push_str(&appended);
+    }
+    let backup = backup_path(file);
+    std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
+    std::fs::write(file, &spliced).map_err(|error| format!("{}: {error}", file.display()))?;
+    match run_node_test(&package) {
+        Ok(()) => Ok(FillReport {
+            rewritten,
+            added,
+            backup: Some(backup),
+        }),
+        Err(reason) => {
+            let _ = std::fs::copy(&backup, file);
+            Err(format!("fill reverted: {reason}"))
+        }
+    }
+}
+
 /// One pass over a TypeScript file: explain each function, re-emit it from its
 /// sentence with its own header, splice every rewrite, and run the package's
 /// tests once. A failure restores the whole file.

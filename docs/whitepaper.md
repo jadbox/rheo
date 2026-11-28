@@ -1129,6 +1129,14 @@ the slice ends at its matching `}`. This is the scanner the reader, the range,
 and the refactor path share; taking the first `{` or the file's last `}` reads
 the wrong function.
 
+**A file can be filled from sentences.** `rheo ask "fill <path> with <name>:
+<sentence> | <name>: <sentence> | …"` builds each named function: an existing
+one keeps its declared header, a missing one is built from the request and
+appended. All rewrites are spliced, one `node --test` runs, a numbered backup
+is kept, and a failure (or a clause that refuses) writes nothing. Measured: a
+TypeScript snake's `wrap`, `advance`, and `scoreFor` generated from three
+sentences in one prompt, suite 3/3.
+
 **A whole file refactors in one test run.** `rheo ask "optimize <file.ts>"`
 explains every function, re-emits each from its sentence with its own header,
 splices all the rewrites, and runs `node --test` once; a failure restores the

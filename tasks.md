@@ -135,6 +135,12 @@ later item to dodge a failing earlier one.
 > compute), and `rheo update` round-trips both the chain and the mutation in
 > each, with `node --test` and `unittest` green and numbered backups.
 >
+> **Status (TS fill).** `rheo ask "fill <file.ts> with <name>: <sentence> | …"`
+> builds every named function (existing keeps its header, missing is appended),
+> one splice, one `node --test`, numbered backup, and nothing written on a
+> refusal. `tmpagent/ts-snake/src/grid.ts` filled from three sentences: 3
+> rewritten, `node --test` 3/3. Node-gated tests: fill, add, no-oracle.
+>
 > **Status (dogfood).** Three games generated from one prompt each and then
 > read and optimized by the engine: snake 11/16 explained, 3 derived functions
 > canonical; tetris 9/18, `score_for` canonical. A non-game crate
