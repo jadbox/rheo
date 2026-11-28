@@ -6012,3 +6012,25 @@ the explainer refuses at the let-else, and even if the guard were explained,
 the tail (`let index = …; samples[index]…`) is a binding restatement, which
 the synthesizer refuses by design. `column_of` has the same shape. No
 non-test body in the workspace derives with `wrong=0`; `derived=5` stands.
+
+### The location adjunct: 131 -> 132, false_positives=0
+
+The probe showed the parser keying both `outside North America` and `in North
+America` as `america`: the preposition was lost. The law keeps it.
+
+In `currency_property`, a currency amount followed within six words by
+`outside`/`international`/`other` is one `international` quantity; `in`/`of`
+plus a place keeps the existing place key (`america`). The temporal branch is
+checked first, so `on its first day` is unchanged. The first version also
+keyed `in North America` as `north america`; a unit test pins `america`, and
+the narrower law keeps the gain without changing the place.
+
+```
+vitaminc: found=131 -> 132, false_positives=0
+```
+
+The gained row is `The Night Before … less than $1 million came from outside
+North America` vs `… $1.2 in other territories`: `international` 1 (<) vs 1.2
+(equal) is a contradiction. The inside `$32 million in North America` stays
+`north america`, so the false contradiction between 1 and 32 is not created.
+A unit test pins all three keys.

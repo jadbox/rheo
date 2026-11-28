@@ -1032,6 +1032,20 @@ fn currency_property(sentence: &str, words: &[String], index: usize) -> String {
             return unit.trim_end_matches('s').to_string();
         }
     }
+    // A location adjunct keeps its preposition: `outside North America` and
+    // `other territories` are one international quantity; `in North America`
+    // is that place. A temporal adjunct (`on its first day`) is handled above.
+    let window: Vec<&str> = words[index + 1..]
+        .iter()
+        .take(6)
+        .map(String::as_str)
+        .collect();
+    if window
+        .iter()
+        .any(|word| matches!(*word, "outside" | "international" | "other"))
+    {
+        return "international".to_string();
+    }
     let after = words.get(index + 1);
     let preposition = after.is_some_and(|next| adjunct_preposition(next));
     if preposition {
@@ -3734,6 +3748,20 @@ fn object_head(tokens: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_location_adjunct_keeps_its_preposition() {
+        let view = |text: &str| crate::reader::tokenize(&normalize_numbers(text));
+        let w = view("less than $ 1 million came from outside North America .");
+        let at = w.iter().position(|token| token == "1").expect("amount");
+        assert_eq!(currency_property("", &w, at), "international");
+        let w = view("$ 1.2 in other territories .");
+        let at = w.iter().position(|token| token == "1.2").expect("amount");
+        assert_eq!(currency_property("", &w, at), "international");
+        let w = view("$ 32 million in North America .");
+        let at = w.iter().position(|token| token == "32").expect("amount");
+        assert_eq!(currency_property("", &w, at), "america");
+    }
     use crate::query::reply::ConsistencyKind;
 
     #[test]

@@ -802,7 +802,11 @@ so two arithmetically wrong but equal statements stay consistent. A **scaled cur
 day`) measures that unit (`day`); it is not the scale word or a nearby noun.
 Only a temporal preposition (`on`, `in`, `during`, `by`) and a temporal unit
 enter this frame, so `from its Thursday preview screenings` keeps its own
-property. An ordinal in a **rank frame** (`placed 42nd`, `the 43rd most subscribed`) is a
+property. A **location adjunct keeps its preposition**: `outside North
+America` and `other territories` are one `international` property, while `in
+North America` stays the place itself (`america`). Without the preposition an
+inside and an outside quantity would share a key and a true statement would be
+refuted. An ordinal in a **rank frame** (`placed 42nd`, `the 43rd most subscribed`) is a
 measurement of `rank`, not a date to skip; a bare ordinal (`the 25th`) or an
 ordinal with a unit (`18th century`) stays outside the frame. The property
 after a quantity is the **head** of its noun phrase, not its first word: the last
