@@ -6084,3 +6084,34 @@ is coverage, not derivation. The round trip remains the bar, and it has not
 been measured on these crates.
 
 Reproduce: `cargo run -q -p rheo-reason --example ext_scan -- <crate-dir> ...`
+
+### Optimize/minify on hypothetical user code (`tmpagent/rust`)
+
+A standalone user-style crate: verbose loop sums/products, manual filter and
+map loops, duplicated branches, literal tests (`tmpagent/rust`, git-ignored).
+
+```
+rheo update … "update function sum_of … to return the sum of values"
+  sum_of:   loop sum          -> values.iter().copied().sum()
+  product_of: loop product    -> values.iter().copied().product()
+  positives: manual push      -> .filter(|x| *x > 0).collect::<Vec<i64>>()
+  sign:      early return     -> if x < 0 { -1 } else { 1 }
+  cargo test: 3 passed, 0 failed after each
+```
+
+The test exposed three defects, now fixed:
+
+1. **Backup overwritten.** Every update wrote `lib.rheo-backup`, so only the
+   last step could be undone. Backups are now numbered (`lib.rheo-backup`,
+   `.1`, `.2`, …) and the revert restores that step's file.
+2. **Unhelpful refusal.** `to be shorter` returned "no declared mechanism
+   cue"; it now names the declared mechanisms (reductions, filter, map,
+   filter+map+reduce, arithmetic, literal dispatch, string predicates).
+3. **Splice blank line.** A replacement ending in `\n` before a remainder
+   starting with one added a blank line; the splice keeps the original
+   spacing.
+
+Still open, recorded: a `filter+map` prompt without a reduction refuses with
+"a filter threshold must be a literal" (the composition split is wrong), and a
+refactor of an **untested** function passes `cargo test` vacuously — the
+oracle is empty.

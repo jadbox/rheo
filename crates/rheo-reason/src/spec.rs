@@ -490,7 +490,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     }
 
     if effects.is_empty() {
-        return Err("no declared mechanism cue".to_string());
+        return Err("no declared mechanism cue; declared mechanisms: sum/product/count/max/min of a slice, filter (`keeps the xs when x > 0`), map (`maps each x to x * 2`), filter+map+reduce, `returns a + b`, literal dispatch (`returns 1 when x is 0; otherwise 2`), and string predicates (ends_with/starts_with/contains/is_empty)".to_string());
     }
     Ok(Spec {
         claim: lowered.trim().to_string(),

@@ -38,19 +38,25 @@ pub fn apply_update(root: &Path, file: &str, prompt: &str, mode: Mode) -> Result
     if start > end || end > source.len() {
         return Err("the update range is outside the file".to_string());
     }
+    // A replacement that ends with a newline before a remainder that starts
+    // with one would add a blank line; the splice keeps the original spacing.
+    let mut insert = update.source.clone();
+    if insert.ends_with('\n') && source[end..].starts_with('\n') {
+        insert.pop();
+    }
     let spliced = match &mode {
-        Mode::Refactor => {
-            format!("{}{}{}", &source[..start], update.source, &source[end..])
-        }
+        Mode::Refactor => format!("{}{}{}", &source[..start], insert, &source[end..]),
         Mode::Change { .. } => format!(
             "{}{}{}{}",
             &source[..start],
-            update.source,
+            insert,
             update.test,
             &source[end..]
         ),
     };
-    let backup = path.with_extension("rheo-backup");
+    // A second update must not destroy the first backup: keep a numbered
+    // family so every step can be undone.
+    let backup = backup_path(&path);
     std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
     std::fs::write(&path, &spliced).map_err(|error| format!("{}: {error}", path.display()))?;
     let crate_dir = crate_root(&path)?;
@@ -81,6 +87,22 @@ pub fn apply_update(root: &Path, file: &str, prompt: &str, mode: Mode) -> Result
         let _ = std::fs::copy(&backup, &path);
     }
     outcome
+}
+
+/// `lib.rheo-backup`, then `lib.rheo-backup.1`, `.2`, … so an earlier undo
+/// point is never overwritten.
+fn backup_path(path: &Path) -> PathBuf {
+    let first = path.with_extension("rheo-backup");
+    if !first.exists() {
+        return first;
+    }
+    for index in 1u32.. {
+        let candidate = path.with_extension(format!("rheo-backup.{index}"));
+        if !candidate.exists() {
+            return candidate;
+        }
+    }
+    unreachable!("a free backup index")
 }
 
 fn crate_root(file: &Path) -> Result<PathBuf, String> {

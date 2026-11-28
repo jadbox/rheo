@@ -1075,8 +1075,11 @@ without a declared signature English function words cannot be told from
 parameter names. That boundary is stated, not fitted. The service answers an update request with the
 **proposal** (function, derived test, byte range) for a file under its root and
 does not write. The client step is built: `rheo update <file> "<prompt>"` backs
-up the file, splices, runs `cargo test`, and restores the backup on failure; a
-change requires the derived test to pass and the named old test to fail. The
+up the file (numbered `*.rheo-backup`, `.1`, … so an earlier undo point is
+never overwritten), splices without adding a blank line, runs `cargo test`,
+and restores that step's backup on failure; a change requires the derived test
+to pass and the named old test to fail. A prompt with no declared cue refuses
+with the mechanism list, not a bare "refused". The
 CLI answers every **reader-owned shape** — consistency, copula, polar verb,
 comparison, and definition — **in-process** from the reader, not through the
 discovery subprocess; the same text gives the same verdict and citation as

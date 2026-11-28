@@ -42,6 +42,36 @@ fn a_refactor_splices_and_the_old_test_passes() {
 }
 
 #[test]
+fn a_second_update_keeps_the_first_backup() {
+    let (root, file) = case("twice", total_sum());
+    let first = apply_update(
+        &root,
+        "src/lib.rs",
+        "update function total in src/lib.rs to return the sum of xs",
+        Mode::Refactor,
+    )
+    .expect("first");
+    let after_first = fs::read_to_string(&file).unwrap();
+    let second = apply_update(
+        &root,
+        "src/lib.rs",
+        "update function total in src/lib.rs to return the product of xs",
+        Mode::Refactor,
+    )
+    .expect("second");
+    assert_ne!(first.backup, second.backup);
+    assert!(first.backup.exists(), "the first backup survives");
+    assert_eq!(fs::read_to_string(&second.backup).unwrap(), after_first);
+    let after = fs::read_to_string(&file).unwrap();
+    assert!(
+        after.contains("values.iter().copied().product()"),
+        "{after}"
+    );
+    assert!(!after.contains("\n\n\n"), "the splice adds no blank line");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn a_change_moves_the_test_and_reports_the_old_one() {
     let (root, file) = case("change", &format!("{}{OLD_TEST}", total_sum()));
     let applied = apply_update(

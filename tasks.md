@@ -106,8 +106,9 @@ and remain in the commit gate.
        [--change <test>]` backs up the file, splices, runs `cargo test`, and
        restores on failure. Example:
        `rheo update src/lib.rs "update function total … to return the sum of xs"`
-       rewrites `total` to `values.iter().copied().sum()` and keeps
-       `src/lib.rheo-backup`; a failed refactor restores the original
+       rewrites `total` to `values.iter().copied().sum()` and keeps a numbered
+       `src/lib.rheo-backup` / `.1` … (an earlier undo point is not
+       overwritten); a failed refactor restores that step's backup
        (brainstorm
        [`2026-11-27-update-oracle-and-templates`](./brainstorming/2026-11-27-update-oracle-and-templates.md)).
 3. [x] **Compiler oracle.** `crates/rheo-reason/tests/compiler_oracle.rs`
