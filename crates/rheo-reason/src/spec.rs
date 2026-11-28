@@ -530,29 +530,34 @@ fn normalize_prose(text: &str) -> String {
 /// mechanism is the same closed law.
 pub fn project_request(label: &str, text: &str) -> Result<(String, Spec), String> {
     let lowered = text.trim().to_lowercase();
-    let (name, clause) = request_parts(&lowered)?;
+    // The cue is matched lowercased; the identifier keeps the request's
+    // case (`sumOf` is not `sumof`).
+    let (name, clause) = request_parts(&lowered, text.trim())?;
     let mechanism = imperative_mechanism(clause);
     let spec = project_prose(label, &mechanism)?;
     Ok((name, spec))
 }
 
-fn request_parts(lowered: &str) -> Result<(String, &str), String> {
-    let rest = [
+fn request_parts<'a>(lowered: &'a str, source: &'a str) -> Result<(String, &'a str), String> {
+    const PREFIXES: [&str; 5] = [
         "add a function ",
         "create a function ",
         "write a function ",
         "implement a function ",
         "make a function ",
-    ]
-    .iter()
-    .find_map(|prefix| lowered.strip_prefix(prefix))
-    .ok_or("not a function request")?;
+    ];
+    let (prefix, rest) = PREFIXES
+        .iter()
+        .find_map(|prefix| lowered.strip_prefix(prefix).map(|rest| (*prefix, rest)))
+        .ok_or("not a function request")?;
+    let offset = prefix.len();
     if let Some(rest) = rest.strip_prefix("named ") {
         let (name, clause) = rest
             .split_once(" that ")
             .ok_or("a named request needs `that`")?;
-        let name = clean_name(name)?;
-        return Ok((name, clause));
+        let start = offset + "named ".len();
+        let name = source.get(start..start + name.len()).unwrap_or(name).trim();
+        return Ok((clean_name(name)?, clause));
     }
     if let Some(clause) = rest.strip_prefix("that ") {
         return Ok((String::new(), clause));
@@ -560,8 +565,11 @@ fn request_parts(lowered: &str) -> Result<(String, &str), String> {
     let (name, clause) = rest
         .split_once(" that ")
         .ok_or("a function request needs `that`")?;
-    let name = clean_name(name)?;
-    Ok((name, clause))
+    let name = source
+        .get(offset..offset + name.len())
+        .unwrap_or(name)
+        .trim();
+    Ok((clean_name(name)?, clause))
 }
 
 fn clean_name(text: &str) -> Result<String, String> {
@@ -1321,7 +1329,7 @@ fn split_test(source: &str) -> (String, String) {
     }
 }
 
-fn normalize_mechanism(text: &str) -> String {
+pub(crate) fn normalize_mechanism(text: &str) -> String {
     let text = text.trim();
     for (from, to) in [
         ("return ", "returns "),

@@ -33,6 +33,22 @@ pub(crate) fn update_command(args: &[String]) -> Result<ExitCode, String> {
     }
     let file = file.ok_or("usage: rheo update <file> \"<prompt>\" [--change <test>]")?;
     let prompt = prompt.ok_or("usage: rheo update <file> \"<prompt>\" [--change <test>]")?;
+    let typescript = file.ends_with(".ts")
+        || file.ends_with(".tsx")
+        || file.ends_with(".js")
+        || file.ends_with(".mjs");
+    if typescript {
+        if change.is_some() {
+            return Err("`--change` is not declared for TypeScript".to_string());
+        }
+        let applied = rheo_host::update::apply_update_ts(&root, &file, &prompt)?;
+        println!(
+            "updated `{}`; backup {}",
+            applied.name,
+            applied.backup.display()
+        );
+        return Ok(ExitCode::SUCCESS);
+    }
     let mode = match change {
         Some(test) => Mode::Change { superseded: test },
         None => Mode::Refactor,

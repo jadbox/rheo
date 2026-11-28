@@ -6149,3 +6149,49 @@ Two shared fixes came out of it, not TypeScript special cases:
 The adapter is a second *syntax*, not a second law: the loop, guard, filter,
 map, and reduction sentences are identical. A TypeScript synthesizer (prose ->
 TS) is the next half; it belongs in the emitter, not in another parser.
+
+### TypeScript prose→code: the same Spec, a second emitter
+
+`code_ts::synthesize` parses the request through the Rust mechanism law
+(`project_request`/`project_prose`) and emits TypeScript. A `node:test` oracle
+writes the generated function and runs `node --test`:
+
+```
+sum        -> values.reduce((a, b) => a + b, 0)        total([2,3,4]) = 9
+product    -> values.reduce((a, b) => a * b, 1)        product([2,3,4]) = 24
+filter     -> values.filter((x) => x > 0)              positives([-1,2,3]) = [2,3]
+map        -> values.map((x) => x * 2)                 doubled([-1,2,3]) = [-2,4,6]
+arithmetic -> a + b                                    twice(2,3) = 5
+filter+map+reduce -> values.filter(...).map(...).reduce(...)  kept_doubled([-1,2,3]) = 10
+ts-oracle: 6/6 passed
+```
+
+`rheo update <file.ts> "update function sumOf in … to return the sum of
+values"` rewrote the loop to the reduce, kept `math.rheo-backup`, and the
+sample's `node --test` passed 3/3. A deliberately wrong rewrite (sum for
+product) failed the user's product test, printed the failure, and restored the
+file unchanged — the oracle, not a promise.
+
+The identifier case fix is shared with Rust (`project_request` now slices the
+name from the original request, not the lowercased cue): `sumOf` stays
+`sumOf`. The next half is the README/formatting boundary: TS `tsc` type
+checking is not run by `node --test`, which only strips types.
+
+### One sentence per law, one entry per language
+
+The TypeScript work exposed two duplications that would multiply with a third
+language. Both are now closed:
+
+1. **`crates/rheo-reason/src/prose.rs`** owns the sentences (`loop_sentence`,
+   `guard_sentence`, `reduce_sentence`, `filter_sentence`, `map_sentence`,
+   `composition_sentence`, `arithmetic_sentence`, `loop_clause`). The Rust and
+   TypeScript adapters parse syntax and call this module; neither can invent a
+   second wording for the same law.
+2. **`crates/rheo-reason/src/code_reader.rs`** is the one reader entry:
+   `Language::{Rust, TypeScript}`, `language_of(path)`, `explain(language, …)`.
+   The CLI route no longer hardcodes extensions; a third language is one enum
+   arm and one adapter, not another branch in the route.
+
+This is the "laws are shared; a language is a syntax adapter" rule made
+structural. The workspace scan moved 2,107 -> 2,111 exact (new fixture
+functions included), 0 wrong; Rust and TypeScript tests are unchanged.

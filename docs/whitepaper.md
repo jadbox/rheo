@@ -1042,8 +1042,19 @@ laws refuses by name. Measured on `tmpagent/ts`: 5 of 6 functions explain
 split/length expression) refuses. Rust and TypeScript give the same sentence
 for the same shape (`positives` in both: ``keeps the `values` when ...``).
 
+**The same `Spec` emits TypeScript.** `code_ts::synthesize` parses the request
+with `project_request`/`project_prose` — the Rust mechanism law — and emits the
+TypeScript realization: `values.reduce((a, b) => a + b, 0)`, `a * b, 1`,
+`.filter((x) => x > 0)`, `.map((x) => x * 2)`, or `a + b`. A mechanism the
+adapter does not emit refuses by name. `rheo update <file.ts> "update function
+X in <file> to <mechanism>"` splices the function, keeps a numbered backup,
+runs `node --test` in the nearest package, and reverts that step on failure.
+Measured: a `node:test` oracle over six requests (sum, product, filter, map,
+arithmetic, filter+map+reduce) passes **6/6**; a deliberately wrong rewrite
+(sum for product) fails the user's test and restores the file.
+
 On the workspace's own
-functions (which did not author the projection): **2,107 exact, 0 wrong**, 2,811
+functions (which did not author the projection): **2,111 exact, 0 wrong**, 2,829
 other bodies refused by shape. The corpus is the workspace itself, so the count
 moves as the workspace grows; it is a scan, not a fixed set. The seed is narrow by design; a wrong
 explanation would be worse than a refusal.
@@ -1107,7 +1118,7 @@ two slots under one arithmetic operator, or a slice reduction (`sum`,
 pattern decides the mechanism. A body outside those shapes refuses with the
 explainer's reason. The measurement is the workspace's own functions, with
 every backticked part required to occur in the body (or in its code with
-comments removed): **2,107 exact, 2,811 refused, 0 wrong**. A single-expression body is quoted, but a proposition does
+comments removed): **2,111 exact, 2,829 refused, 0 wrong**. A single-expression body is quoted, but a proposition does
 not cross as a value: a top-level `;`, a control keyword, `||`/`&&`, or a
 comparison refuses. The broad form of this law (any expression, including a
 disjunction) was measured at +669 exact and **one wrong** round-trip body, so

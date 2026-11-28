@@ -105,6 +105,68 @@ fn backup_path(path: &Path) -> PathBuf {
     unreachable!("a free backup index")
 }
 
+/// The TypeScript guarded apply: synthesize, replace the named function,
+/// back it up, run `node --test` in the nearest package, and revert on a
+/// failure. The oracle is the user's own tests.
+pub fn apply_update_ts(root: &Path, file: &str, prompt: &str) -> Result<Applied, String> {
+    let path = root.join(file);
+    if !path.starts_with(root) {
+        return Err("the file is outside the workspace".to_string());
+    }
+    let source =
+        std::fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let generated = rheo_reason::code_ts::synthesize(prompt)?;
+    let (start, end) = rheo_reason::code_ts::function_range(&source, &generated.name)
+        .ok_or_else(|| format!("no function `{}` in the file", generated.name))?;
+    let mut insert = generated.source.clone();
+    if insert.ends_with('\n') && source[end..].starts_with('\n') {
+        insert.pop();
+    }
+    let spliced = format!("{}{}{}", &source[..start], insert, &source[end..]);
+    let backup = backup_path(&path);
+    std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
+    std::fs::write(&path, &spliced).map_err(|error| format!("{}: {error}", path.display()))?;
+    let package = package_root(&path)?;
+    match run_node_test(&package) {
+        Ok(()) => Ok(Applied {
+            name: generated.name,
+            backup,
+            superseded: Vec::new(),
+        }),
+        Err(reason) => {
+            let _ = std::fs::copy(&backup, &path);
+            Err(reason)
+        }
+    }
+}
+
+fn package_root(file: &Path) -> Result<PathBuf, String> {
+    let mut dir = file.parent();
+    while let Some(current) = dir {
+        if current.join("package.json").is_file() {
+            return Ok(current.to_path_buf());
+        }
+        dir = current.parent();
+    }
+    Err("no package.json above the TypeScript file".to_string())
+}
+
+fn run_node_test(dir: &Path) -> Result<(), String> {
+    let output = Command::new("node")
+        .arg("--test")
+        .current_dir(dir)
+        .output()
+        .map_err(|error| format!("node --test: {error}"))?;
+    if output.status.success() {
+        return Ok(());
+    }
+    Err(format!(
+        "node --test failed\n{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    ))
+}
+
 fn crate_root(file: &Path) -> Result<PathBuf, String> {
     let mut dir = file.parent();
     while let Some(current) = dir {

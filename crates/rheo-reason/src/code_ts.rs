@@ -125,20 +125,16 @@ fn loop_tail(name: &str, prefix: &str, body: &str) -> Result<String, String> {
         .trim()
         .trim_end_matches(';')
         .trim();
-    let lead = if prefix.is_empty() {
-        format!("`{name}`")
-    } else {
-        format!("`{name}` {prefix}")
-    };
-    let clause = match verb {
-        "multiplies" => format!("multiplies `{target}` by `{value}`"),
-        "subtracts" => format!("subtracts `{value}` from `{target}`"),
-        _ => format!("{verb} `{value}` to `{target}`"),
-    };
-    Ok(format!(
-        "{lead}; for each `{pattern}` in `{iter}`, {clause}; returns `{}`.",
-        flat(ret)
-    ))
+    Ok(crate::prose::loop_sentence(crate::prose::Loop {
+        name,
+        prefix,
+        pattern,
+        iter: &iter,
+        verb,
+        target: &target,
+        value: &value,
+        tail: &flat(ret),
+    }))
 }
 
 fn loop_statement(statement: &str) -> Result<(&'static str, String, String), String> {
@@ -196,11 +192,11 @@ fn guard(name: &str, body: &str) -> Result<String, String> {
         .trim()
         .trim_end_matches(';')
         .trim();
-    Ok(format!(
-        "`{name}` returns `{}` when `{}`; otherwise `{}`.",
-        flat(returned),
-        flat(&condition),
-        flat(otherwise)
+    Ok(crate::prose::guard_sentence(
+        name,
+        &flat(&condition),
+        &flat(returned),
+        &flat(otherwise),
     ))
 }
 
@@ -213,29 +209,31 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
             "*" if init == "1" => "product",
             _ => return Err("a reduction is not a declared mechanism".to_string()),
         };
-        return Ok(format!("`{name}` returns the {noun} of `{base}`."));
+        return Ok(crate::prose::reduce_sentence(name, noun, &base));
     }
     if let Some(transform) = transforms(&expr) {
         let base = flat(&transform.base);
         return Ok(match transform.map {
-            Some((param, value)) => format!(
-                "`{name}` keeps the `{base}` when `{}` and maps each `{param}` to `{value}`.",
-                transform.predicate
+            Some((param, value)) => crate::prose::composition_sentence(
+                name,
+                &base,
+                &transform.predicate,
+                &param,
+                &value,
             ),
-            None => format!(
-                "`{name}` keeps the `{base}` when `{}`.",
-                transform.predicate
-            ),
+            None => crate::prose::filter_sentence(name, &base, &transform.predicate),
         });
     }
     if let Some((base, param, value)) = map_only(&expr) {
-        return Ok(format!(
-            "`{name}` maps each `{param}` in `{}` to `{value}`.",
-            flat(&base)
+        return Ok(crate::prose::map_sentence(
+            name,
+            &flat(&base),
+            &param,
+            &value,
         ));
     }
     if let Some(base) = expr.strip_suffix(".length").filter(|base| simple(base)) {
-        return Ok(format!("`{name}` returns the count of `{base}`."));
+        return Ok(crate::prose::reduce_sentence(name, "count", base));
     }
     if let [left, op, right] = expr.split(' ').collect::<Vec<_>>().as_slice()
         && matches!(*op, "+" | "-" | "*" | "/")
@@ -243,7 +241,7 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
         && simple(right)
         && left != right
     {
-        return Ok(format!("`{name}` returns `{left} {op} {right}`."));
+        return Ok(crate::prose::arithmetic_sentence(name, left, op, right));
     }
     Err("a TypeScript expression is outside the declared mechanisms".to_string())
 }
@@ -495,6 +493,160 @@ fn strip_block_comments(body: &str) -> String {
     out
 }
 
+/// A TypeScript function synthesized from the same `Spec` as Rust.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GeneratedTs {
+    pub source: String,
+    pub name: String,
+    pub body: String,
+}
+
+/// Synthesize a TypeScript function from a prose request. The mechanism parse
+/// is `spec::project_request`; only the emission is TypeScript. A mechanism
+/// the adapter does not emit refuses by name.
+pub fn synthesize(request: &str) -> Result<GeneratedTs, String> {
+    // A build request (`add a function named X that …`) or an update request
+    // (`update function X in <file> to …`); the mechanism is the same.
+    let (name, spec) = match crate::spec::project_request("request", request) {
+        Ok(parts) => parts,
+        Err(original) => match update_parts(request) {
+            Some((name, clause)) => {
+                let clause = crate::spec::normalize_mechanism(&clause);
+                let spec = crate::spec::project_prose("request", &clause)?;
+                (name, spec)
+            }
+            None => return Err(original),
+        },
+    };
+    if let Some(compute) = spec.effects.iter().find(|effect| effect.kind == "compute") {
+        if spec.effects.len() != 1 {
+            return Err("a compute request carries one expression".to_string());
+        }
+        let (a, op, b) = (&compute.subject, &compute.relation, &compute.object);
+        if !identifier(a) || !identifier(b) || !matches!(op.as_str(), "+" | "-" | "*" | "/") {
+            return Err("a compute request needs two parameters and one operator".to_string());
+        }
+        let body = format!("{a} {op} {b}");
+        return Ok(GeneratedTs {
+            source: format!(
+                "export function {name}({a}: number, {b}: number): number {{\n  return {body};\n}}\n"
+            ),
+            name,
+            body,
+        });
+    }
+    let reduce = spec.effects.iter().find(|effect| effect.kind == "reduce");
+    let filter = spec.effects.iter().find(|effect| effect.kind == "filter");
+    let map = spec.effects.iter().find(|effect| effect.kind == "map");
+    if reduce.is_none() && filter.is_none() && map.is_none() {
+        return Err(format!(
+            "a TypeScript synthesis does not declare `{}`",
+            spec.effects
+                .first()
+                .map(|effect| effect.kind)
+                .unwrap_or("nothing")
+        ));
+    }
+    let collection = reduce
+        .or(filter)
+        .or(map)
+        .map(|effect| effect.subject.as_str())
+        .unwrap_or("");
+    if !identifier(collection) {
+        return Err("the collection is not a parameter name".to_string());
+    }
+    let mut body = collection.to_string();
+    if let Some(filter) = filter {
+        let op = match filter.relation.as_str() {
+            "gt" => ">",
+            "lt" => "<",
+            _ => return Err("a TypeScript filter takes `gt` or `lt`".to_string()),
+        };
+        if !number_or_name(&filter.object) {
+            return Err("a filter threshold is not a literal or a parameter".to_string());
+        }
+        body.push_str(&format!(".filter((x) => x {op} {})", filter.object));
+    }
+    if let Some(map) = map {
+        if !identifier(&map.relation) || !expression_text(&map.object) {
+            return Err("a map needs a parameter and an expression".to_string());
+        }
+        body.push_str(&format!(".map(({}) => {})", map.relation, map.object));
+    }
+    let ret = if let Some(reduce) = reduce {
+        let (op, init) = match reduce.relation.as_str() {
+            "sum" => ("+", "0"),
+            "product" => ("*", "1"),
+            other => return Err(format!("a TypeScript reduction `{other}` is not declared")),
+        };
+        body.push_str(&format!(".reduce((a, b) => a {op} b, {init})"));
+        "number"
+    } else {
+        "number[]"
+    };
+    Ok(GeneratedTs {
+        source: format!(
+            "export function {name}({collection}: number[]): {ret} {{\n  return {body};\n}}\n"
+        ),
+        name,
+        body,
+    })
+}
+
+/// `update function <name> in <file> to <mechanism>`; the name keeps case.
+fn update_parts(request: &str) -> Option<(String, String)> {
+    let lowered = request.trim().to_lowercase();
+    let rest = lowered.strip_prefix("update function ")?;
+    let (head, clause) = rest.split_once(" to ")?;
+    let name_end = head.find(" in ").unwrap_or(head.len());
+    let name = request
+        .trim()
+        .get("update function ".len().."update function ".len() + name_end)?
+        .trim();
+    if !identifier(name) {
+        return None;
+    }
+    Some((name.to_string(), clause.to_string()))
+}
+
+/// The byte range of `export function <name>(…) { … }` (the `export` included).
+pub fn function_range(source: &str, name: &str) -> Option<(usize, usize)> {
+    let needle = format!("function {name}");
+    let at = source.find(&needle)?;
+    let start = if source[..at].ends_with("export ") {
+        at - "export ".len()
+    } else {
+        at
+    };
+    let open = source[at..].find('{')? + at;
+    let close = matching(source, open, '{', '}')?;
+    Some((start, close + 1))
+}
+
+fn identifier(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        && !text.chars().next().is_some_and(|ch| ch.is_ascii_digit())
+}
+
+fn number_or_name(text: &str) -> bool {
+    !text.is_empty()
+        && (text
+            .chars()
+            .all(|ch| ch.is_ascii_digit() || ch == '.' || ch == '-')
+            || identifier(text))
+}
+
+fn expression_text(text: &str) -> bool {
+    !text.is_empty()
+        && text.chars().all(|ch| {
+            ch.is_ascii_alphanumeric()
+                || matches!(ch, '_' | ' ' | '+' | '-' | '*' | '/' | '(' | ')' | '.')
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -551,6 +703,51 @@ export function sign(x: number): number {
             explain_function(SAMPLE, "doubled").expect("map"),
             "`doubled` maps each `value` in `values` to `value * 2`."
         );
+    }
+
+    #[test]
+    fn a_typescript_synthesis_emits_the_same_spec() {
+        let total =
+            synthesize("add a function named total that returns the sum of values").expect("sum");
+        assert!(
+            total.source.contains("values.reduce((a, b) => a + b, 0)"),
+            "{}",
+            total.source
+        );
+        assert!(
+            total
+                .source
+                .contains("export function total(values: number[]): number")
+        );
+        let product = synthesize("add a function named product that returns the product of values")
+            .expect("product");
+        assert!(
+            product.source.contains("values.reduce((a, b) => a * b, 1)"),
+            "{}",
+            product.source
+        );
+        let positives =
+            synthesize("add a function named positives that keeps the values when x > 0")
+                .expect("filter");
+        assert!(
+            positives.source.contains("values.filter((x) => x > 0)"),
+            "{}",
+            positives.source
+        );
+        let doubled =
+            synthesize("add a function named doubled that maps each x in values to x * 2")
+                .expect("map");
+        assert!(
+            doubled.source.contains("values.map((x) => x * 2)"),
+            "{}",
+            doubled.source
+        );
+        let twice = synthesize("add a function named twice that returns a + b").expect("compute");
+        assert!(twice.source.contains("return a + b;"), "{}", twice.source);
+        // The identifier keeps the request's case.
+        let sum =
+            synthesize("add a function named sumOf that returns the sum of values").expect("case");
+        assert!(sum.source.contains("function sumOf("), "{}", sum.source);
     }
 
     #[test]

@@ -118,17 +118,11 @@ fn explain_target(prompt: &str) -> Option<String> {
 /// shapes is an engine refusal, not a routing refusal.
 fn explain_function(file: &Path, name: &str, json: bool) -> Result<ExitCode, String> {
     let source = fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
-    let typescript = file
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| matches!(ext, "ts" | "tsx" | "js" | "mjs" | "cjs"));
-    let answer = if typescript {
-        rheo_reason::code_ts::explain_function(&source, name)
-    } else {
-        rheo_reason::code_source::function_slice(&source, name)
-            .ok_or_else(|| format!("no function `{name}` in the file"))
-            .and_then(rheo_reason::code_prose::explain_function)
-    };
+    let answer = rheo_reason::code_reader::explain(
+        rheo_reason::code_reader::language_of(file),
+        &source,
+        name,
+    );
     match answer {
         Ok(prose) => {
             if json {

@@ -84,8 +84,8 @@ fn explain_after_bindings(name: &str, body: &str) -> Result<String, String> {
         return Ok(text);
     }
     match if_else(body) {
-        Ok((condition, then, otherwise)) => Ok(format!(
-            "`{name}` returns `{then}` when `{condition}`; otherwise `{otherwise}`."
+        Ok((condition, then, otherwise)) => Ok(crate::prose::guard_sentence(
+            name, &condition, &then, &otherwise,
         )),
         Err(error) => match block_then_tail(name, "", body) {
             Ok(Some(text)) => Ok(text),
@@ -350,7 +350,7 @@ fn loop_then_tail(name: &str, prefix: &str, rest: &str) -> Result<String, String
             return Err("a multi-statement branch is not the shape".to_string());
         }
         let (verb, target, value) = loop_statement(statement)?;
-        let clause = loop_clause(verb, &target, &value);
+        let clause = crate::prose::loop_clause(verb, &target, &value);
         return Ok(format!(
             "`{name}` {prefix}; for each `{pattern}` in `{iter}`, when `{condition}`, {clause}; returns `{tail}`."
         ));
@@ -391,25 +391,16 @@ fn loop_then_tail(name: &str, prefix: &str, rest: &str) -> Result<String, String
         return Err("a multi-statement loop body is not the shape".to_string());
     }
     let (verb, target, value) = loop_statement(statement)?;
-    let lead = if prefix.is_empty() {
-        format!("`{name}`")
-    } else {
-        format!("`{name}` {prefix};")
-    };
-    let clause = loop_clause(verb, &target, &value);
-    Ok(format!(
-        "{lead} for each `{pattern}` in `{iter}`, {clause}; returns `{tail}`."
-    ))
-}
-
-/// The clause for an accumulator update. Addition and appending read
-/// `value to target`; multiplication and subtraction read their own way.
-fn loop_clause(verb: &str, target: &str, value: &str) -> String {
-    match verb {
-        "multiplies" => format!("multiplies `{target}` by `{value}`"),
-        "subtracts" => format!("subtracts `{value}` from `{target}`"),
-        _ => format!("{verb} `{value}` to `{target}`"),
-    }
+    Ok(crate::prose::loop_sentence(crate::prose::Loop {
+        name,
+        prefix,
+        pattern,
+        iter,
+        verb,
+        target: &target,
+        value: &value,
+        tail,
+    }))
 }
 
 fn loop_statement(statement: &str) -> Result<(&'static str, String, String), String> {
@@ -755,7 +746,7 @@ fn expression(name: &str, body: &str) -> Option<String> {
         && slot(right)
         && left != right
     {
-        return Some(format!("`{name}` returns `{left} {op} {right}`."));
+        return Some(crate::prose::arithmetic_sentence(name, left, op, right));
     }
     // A single call: `g(a)` / `self.g(a)` / `T::f(a)`.
     if let Some(call) = call_expression(flat) {
@@ -771,7 +762,7 @@ fn expression(name: &str, body: &str) -> Option<String> {
         if let Some(iter) = flat.strip_suffix(suffix)
             && slot(iter)
         {
-            return Some(format!("`{name}` returns the {op} of `{iter}`."));
+            return Some(crate::prose::reduce_sentence(name, op, iter));
         }
     }
     // A filter or a map over a slice: the same sentence the TypeScript
@@ -813,10 +804,10 @@ fn slice_transform(name: &str, flat: &str) -> Option<String> {
             return None;
         }
         return Some(match map {
-            Some((param, value)) => format!(
-                "`{name}` keeps the `{base}` when `{predicate}` and maps each `{param}` to `{value}`."
-            ),
-            None => format!("`{name}` keeps the `{base}` when `{predicate}`."),
+            Some((param, value)) => {
+                crate::prose::composition_sentence(name, base, &predicate, &param, &value)
+            }
+            None => crate::prose::filter_sentence(name, base, &predicate),
         });
     }
     let at = flat.find(".map(")?;
@@ -828,9 +819,7 @@ fn slice_transform(name: &str, flat: &str) -> Option<String> {
     if !collect_tail(after) {
         return None;
     }
-    Some(format!(
-        "`{name}` maps each `{param}` in `{base}` to `{value}`."
-    ))
+    Some(crate::prose::map_sentence(name, base, &param, &value))
 }
 
 /// The receiver of a transform, without an `iter().copied()` adapter.

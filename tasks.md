@@ -29,8 +29,9 @@ and remain in the commit gate.
 | Held-out book (`undivided`) | 11/11 exact, 0 wrong | authored rows |
 | Struct/`Option` fixtures | 5/5 exact, 0 wrong | declared fixture corpus |
 | Round trip (production) | exact 13 (idempotent 8, derived 5), compiled 6, wrong 0 | `match` ↔ early-return chain, arm-derived witness grid; derived list: `kind_name`, `total`, `kind_rank`, `copula`, `claim_term` |
-| Code→prose via `ask` | 2,107 exact, 2,811 refused, 0 wrong | filter/map named semantically; comments are not code; propositions only at the top level; sequence statements compose; nested control branches and backtick bodies refuse |
+| Code→prose via `ask` | 2,111 exact, 2,829 refused, 0 wrong | filter/map named semantically; comments are not code; propositions only at the top level; sequence statements compose; nested control branches and backtick bodies refuse |
 | Code→prose (TypeScript) | 5/6 sample functions, 1 named refusal, 0 wrong | adapter `code_ts`: same sentences as Rust (`sumOf` loop, `filter`, `map`, guard); name case preserved |
+| Prose→code (TypeScript) | 6/6 `node:test` oracle, 0 wrong; update splice + revert proven | same `Spec` as Rust; `reduce`/`filter`/`map`/arithmetic emission; `rheo update <file.ts>` runs `node --test` and restores on failure |
 | Code→prose (external) | 375 exact / 282 refused / 0 wrong (4 crates, library only) | first external measure (`examples/ext_scan.rs`); coverage, not derivation; `#[cfg(test)]` ranges skipped heuristically |
 | Static server | `<h1>Hello Cats On The Page</h1>` | declared template |
 | Counter server | generated `cargo test` 2/2 | declared stateful template |
