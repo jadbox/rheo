@@ -22,6 +22,9 @@ fn explain_after_bindings(name: &str, body: &str) -> Result<String, String> {
     if let Some(chain) = guard_chain(name, body) {
         return chain;
     }
+    if let Some(text) = expression(name, body) {
+        return Ok(text);
+    }
     if let Some(text) = sequence(name, "", body)? {
         return Ok(text);
     }
@@ -444,6 +447,43 @@ fn function_body(source: &str) -> Result<(String, &str), String> {
     let open = rest.find('{').ok_or("no body")?;
     let close = matching(rest, open)?;
     Ok((name.to_string(), rest[open + 1..close].trim()))
+}
+
+/// A body that is one expression: a two-slot arithmetic term or a slice
+/// reduction. The name is a label; the body's syntax is the claim.
+fn expression(name: &str, body: &str) -> Option<String> {
+    let flat = body.split_whitespace().collect::<Vec<_>>().join(" ");
+    let flat = flat.trim().trim_end_matches(';').trim();
+    let slot = |text: &str| {
+        !text.is_empty()
+            && text
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+            && !text.chars().next().is_some_and(|ch| ch.is_ascii_digit())
+    };
+    let parts: Vec<&str> = flat.split(' ').collect();
+    if let [left, op, right] = parts.as_slice()
+        && matches!(*op, "+" | "-" | "*" | "/")
+        && slot(left)
+        && slot(right)
+        && left != right
+    {
+        return Some(format!("`{name}` returns `{left} {op} {right}`."));
+    }
+    for (suffix, op) in [
+        (".iter().copied().sum()", "sum"),
+        (".iter().copied().product()", "product"),
+        (".iter().count()", "count"),
+        (".iter().copied().max().unwrap_or(0)", "max"),
+        (".iter().copied().min().unwrap_or(0)", "min"),
+    ] {
+        if let Some(iter) = flat.strip_suffix(suffix)
+            && slot(iter)
+        {
+            return Some(format!("`{name}` returns the {op} of `{iter}`."));
+        }
+    }
+    None
 }
 
 fn if_else(body: &str) -> Result<(String, String, String), String> {

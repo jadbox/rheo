@@ -1025,6 +1025,22 @@ discovery subprocess; the same text gives the same verdict and citation as
 `.txt` or `.md`. The support profile is applied; a non-consistency refusal
 **yields** to the profile plan; `--json` keeps the discovery shape.
 
+**Code→prose through `ask`.** `rheo ask <file.rs> "explain <name>"` is the
+client's code-to-prose route, not a compaction. It uses the **one** body
+explainer (`code_prose::explain_function`): a body is read by syntax into
+bindings, guards, `match` arms, loops, sequences, and a single expression —
+two slots under one arithmetic operator, or a slice reduction (`sum`,
+`product`, `max`, `min`, `count`). The function name is a label; no name
+pattern decides the mechanism. A body outside those shapes refuses with the
+explainer's reason. The measurement is the workspace's own functions, with
+every backticked part required to occur in the body: **844 exact, 4,282
+refused, 0 wrong**. The boundary is stated: arbitrary algorithms, nested
+closures, and trait-method dispatch refuse rather than guess. Round-tripping an
+expression back to code additionally needs a translator law for quoted
+expressions: `project_prose` replaces punctuation **inside backticks**, so
+`prompt.to_lowercase()` becomes `prompt to_lowercase ` and no longer parses.
+A quoted expression must be data, not prose; that is the named next law.
+
 A **filter** (`keeps the xs when x > 0`) is
 `iter().copied().filter(|x| *x > 0).collect()`, and a **map**
 (`maps each x in xs to x * 2`) is `iter().copied().map(|x| x * 2).collect()`;

@@ -77,6 +77,90 @@ fn rest_flag_value<'a>(rest: &'a [String], flag: &str) -> Option<&'a str> {
         .map(|pair| pair[1].as_str())
 }
 
+/// A function-explanation question: `what does fn add do?`, `explain add`.
+/// Only an identifier is a target; a phrase falls through to the old route.
+fn explain_target(prompt: &str) -> Option<String> {
+    let lower = prompt.trim().to_lowercase();
+    let lower = lower.trim_end_matches('?').trim();
+    let valid = |name: &str| {
+        !name.is_empty()
+            && name
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+            && !name.chars().next().is_some_and(|ch| ch.is_ascii_digit())
+    };
+    for prefix in ["what does fn ", "what does function ", "what does "] {
+        if let Some(rest) = lower.strip_prefix(prefix)
+            && let Some(name) = rest.strip_suffix(" do")
+            && valid(name)
+        {
+            return Some(name.to_string());
+        }
+    }
+    for prefix in ["explain fn ", "explain function ", "explain "] {
+        if let Some(name) = lower.strip_prefix(prefix)
+            && valid(name)
+        {
+            return Some(name.to_string());
+        }
+    }
+    None
+}
+
+/// Answer a code→prose question for one function. A body outside the declared
+/// shapes is an engine refusal, not a routing refusal.
+fn explain_function(file: &Path, name: &str, json: bool) -> Result<ExitCode, String> {
+    let source = fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let answer = function_slice(&source, name)
+        .ok_or_else(|| format!("no function `{name}` in the file"))
+        .and_then(rheo_reason::code_prose::explain_function);
+    match answer {
+        Ok(prose) => {
+            if json {
+                println!(
+                    "{}",
+                    serde_json::json!({"status": "ok", "function": name, "prose": prose})
+                );
+            } else {
+                println!("{prose}");
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Err(reason) => {
+            if json {
+                println!(
+                    "{}",
+                    serde_json::json!({"status": "refused", "function": name, "reason": reason})
+                );
+            } else {
+                println!("refused: `{name}`: {reason}");
+            }
+            Ok(ExitCode::from(1))
+        }
+    }
+}
+
+/// The `fn <name> … { … }` slice of a source file, braces balanced.
+fn function_slice<'a>(source: &'a str, name: &str) -> Option<&'a str> {
+    let needle = format!("fn {name}(");
+    let at = source.find(&needle)?;
+    let open = at + source[at..].find('{')?;
+    let mut depth = 0usize;
+    for (offset, ch) in source[open..].char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return Some(&source[at..=open + offset]);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 fn finish_code_report(
     report: &plugin_lsp::CodeCompactReport,
     kind_label: &str,
@@ -292,6 +376,11 @@ pub fn execute(
         TargetKind::CodeFile(file) => {
             let kind_label = "code_file";
             let target_str = file.display().to_string();
+            if let Some(name) = explain_target(req.prompt)
+                .or_else(|| req.prompts.iter().find_map(|prompt| explain_target(prompt)))
+            {
+                return Ok(Some(explain_function(file, &name, req.json)?));
+            }
             if !matches!(req.intent, AskIntent::Compact | AskIntent::AuditLogic) {
                 return Ok(Some(refuse_code_query(
                     kind_label,

@@ -4809,3 +4809,29 @@ is the same as before: a role law exposes the scope laws underneath it.
 Standing: **108/200 (0.540), 0 false positives**. Residual classes:
 numeric-no-shared-key 43, non-numeric 26, numeric-no-topic 19,
 numeric-shared-key 4.
+
+### Code→prose through `ask`: one explainer, wired
+
+`rheo ask <file.rs> "explain <name>"` previously refused with a *routing*
+reason ("use a compaction or audit prompt"). It now uses the existing body
+explainer (`code_prose::explain_function`), so the client route and the corpus
+share one law.
+
+A first attempt added a second projector (`spec::project_rust_body`) with two
+slots and an `if`/`else`. It was **removed**: the workspace already had an
+explainer covering bindings, guards, matches, loops, sequences, and early
+returns, and a second execution model violates the one-law rule. The missing
+piece was one shape, added to that explainer: a single expression.
+
+```
+code-prose: exact=844 refused=4282 wrong=0
+```
+
+(`844` was `840` before the expression law and the new fixture functions.)
+Every backticked part must occur in the body, so an invented clause fails.
+
+Boundary: arbitrary algorithms, nested closures, and trait-method dispatch
+refuse. Round-tripping an expression back to code still needs a law for quoted
+expressions, because `project_prose` replaces punctuation inside backticks
+(`prompt.to_lowercase()` -> `prompt to_lowercase `). That is the next
+translator law, shared by prose->code and code->prose.

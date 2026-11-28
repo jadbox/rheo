@@ -29,6 +29,7 @@ and remain in the commit gate.
 | Held-out book (`undivided`) | 11/11 exact, 0 wrong | authored rows |
 | Struct/`Option` fixtures | 5/5 exact, 0 wrong | declared fixture corpus |
 | Round trip (production) | exact 0, restated 0, compiled 11, wrong 0 | recomposition is the metric |
+| Code→prose via `ask` | 844 exact, 4,282 refused, 0 wrong (workspace scan) | one explainer; expression law added |
 | Static server | `<h1>Hello Cats On The Page</h1>` | declared template |
 | Counter server | generated `cargo test` 2/2 | declared stateful template |
 
