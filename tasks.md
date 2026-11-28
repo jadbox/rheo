@@ -162,6 +162,13 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (braces in strings).** The reader counted `{` inside a format
+> string as a nested block: a match arm `format!("{}")` refused. The one mask
+> rule now decides (a brace in code, not in a string or comment), at the arm
+> outcome, the step splitter, and the statement clause. Measured: map 1318 ->
+> 1332 mapped, 109 -> 96 refused; round-trip exact 2319 -> 2329, wrong 0;
+> check spec.rs 51 exact, 53 refused.
+>
 > **Status (if-let guard, rejected).** The `when let P = E, …` branch was
 > implemented twice: alone (exact 2265 -> 2255, spec 234 -> 126, synth 318 ->
 > 375) and with the Rust emitter spelling the head `if let` (exact 2319 ->

@@ -463,7 +463,7 @@ fn statement_clause(name: &str, statement: &str) -> Result<String, String> {
     if let Some((collection, relation, value)) = state_mutation(statement) {
         return Ok(crate::prose::state_clause(relation, &collection, &value));
     }
-    if !statement.contains(['{', '}'])
+    if !has_code_brace(statement)
         && !["if ", "for ", "while ", "match ", "let "]
             .iter()
             .any(|cue| statement.starts_with(cue))
@@ -1368,7 +1368,7 @@ fn steps(text: &str) -> Result<Vec<String>, String> {
         if statement.is_empty() {
             continue;
         }
-        if statement.contains(['{', '}'])
+        if has_code_brace(statement)
             || ["if ", "for ", "while ", "match ", "let "]
                 .iter()
                 .any(|cue| statement.starts_with(cue))
@@ -1446,9 +1446,17 @@ fn explain_with_tail(name: &str, prefix: &str, head: String, tail: &str) -> Resu
     Ok(format!("`{name}` {}.", clauses.join("; ")))
 }
 
+/// A brace in code, not in a string or a comment: `format!("{}")` is data.
+fn has_code_brace(text: &str) -> bool {
+    let mask = crate::code_source::code_mask(text);
+    text.bytes()
+        .enumerate()
+        .any(|(at, byte)| matches!(byte, b'{' | b'}') && mask[at])
+}
+
 fn outcome(text: &str) -> Result<String, String> {
     let text = text.trim();
-    if text.contains(['{', '}']) {
+    if has_code_brace(text) {
         return Err("nested block".to_string());
     }
     let text = text.strip_prefix("return ").unwrap_or(text).trim();
