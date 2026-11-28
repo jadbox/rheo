@@ -135,6 +135,12 @@ later item to dodge a failing earlier one.
 > compute), and `rheo update` round-trips both the chain and the mutation in
 > each, with `node --test` and `unittest` green and numbered backups.
 >
+> **Status (loop continuation).** A loop followed by bindings and a quoted tail
+> projects to `loop_sum`/`loop_product` + binds + return; `Body::LoopThen`
+> carries it; `code_ts::synthesize_spec` re-emits the loop and the continuation
+> from the declared header. Rust/Python refuse by name. Real VS Code module:
+> 5/6 explained (`makeSnapshot` included). Round trip exact 83, wrong 0.
+>
 > **Status (loop block).** A multi-statement loop body reads as a bracketed
 > block; the projection yields `loop` + scoped statements, `Block` holds
 > `Stmt::Loop`/`Stmt::When`, and synthesis refuses by name. Real VS Code module:
