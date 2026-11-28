@@ -16,11 +16,23 @@
 pub fn explain_sequence(name: &str, body: &str) -> Option<String> {
     let statements = statements(body);
     if statements.len() < 2 {
-        // A body that is one eternal loop has no tail: the loop is the body.
-        if let [(statement, _)] = statements.as_slice()
-            && let Some(clause) = eternal_loop_clause(statement)
-        {
-            return Some(format!("`{name}` {clause}."));
+        if let [(statement, terminated)] = statements.as_slice() {
+            // A body that is one eternal loop has no tail: the loop is the body.
+            if let Some(clause) = eternal_loop_clause(statement) {
+                return Some(format!("`{name}` {clause}."));
+            }
+            // One unterminated statement is the tail — a struct literal and a
+            // method chain are values, braces and all. An assignment is not,
+            // and neither is a block with an inner `;`.
+            // A bare block is a statement, not the function's value.
+            if !terminated
+                && !statement.starts_with('{')
+                && !is_control(statement)
+                && assignment_clause(statement).is_none()
+                && crate::code_source::is_expression(&flat(statement))
+            {
+                return Some(format!("`{name}` returns {}.", fence(&flat(statement))));
+            }
         }
         // One expression is still a tail: `map(|x| { … }).collect()` has
         // braces and `;` only inside its call, never at the top level.
@@ -210,6 +222,29 @@ fn assignment_clause(statement: &str) -> Option<String> {
         return None;
     }
     Some(format!("sets {} to {}", fence(target), fence(&flat(value))))
+}
+
+/// Whether the `'` at `at` opens a char literal: a closing `'` follows
+/// within a few bytes, and the content is one char or an escape.
+fn closes_char(body: &str, at: usize) -> bool {
+    let rest = &body[at + 1..];
+    let mut chars = rest.char_indices();
+    let Some((_, first)) = chars.next() else {
+        return false;
+    };
+    let width = if first == '\\' {
+        // An escape: `\n`, `\x41`, `\u{1F600}`.
+        rest.find('\'')
+    } else {
+        Some(first.len_utf8())
+    };
+    width.is_some_and(|width| rest[width..].starts_with('\''))
+}
+
+fn is_control(statement: &str) -> bool {
+    ["if ", "match ", "for ", "while ", "loop "]
+        .iter()
+        .any(|cue| statement.starts_with(cue))
 }
 
 fn identifier(text: &str) -> bool {
@@ -682,6 +717,9 @@ fn statements(body: &str) -> Vec<(String, bool)> {
         }
         match ch {
             '"' => string = Some('"'),
+            // A char literal (`'{'`, `'\n'`) is quoted; a lifetime (`'a`) is
+            // not. Look ahead for the closing quote.
+            '\'' if closes_char(body, at) => string = Some('\''),
             '{' | '(' | '[' => depth += 1,
             '}' | ')' | ']' => {
                 depth -= 1;
@@ -764,6 +802,17 @@ mod tests {
             explain_sequence("f", body).expect("if/else"),
             "`f` when `value > limit` [appends `limit` to `out`; appends `0` to `out`]; otherwise [appends `value` to `out`]; returns `out`."
         );
+    }
+
+    #[test]
+    fn a_struct_literal_is_the_tail() {
+        let body = "Game {\n        width: 10,\n        height: 20,\n        score: 0,\n    }";
+        assert_eq!(
+            explain_sequence("empty_game", body).expect("struct literal"),
+            "`empty_game` returns `Game { width: 10, height: 20, score: 0, }`."
+        );
+        // A block with an inner `;` is not one value.
+        assert!(explain_sequence("f", "{ step(); }").is_none());
     }
 
     #[test]

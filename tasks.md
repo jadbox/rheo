@@ -135,6 +135,11 @@ later item to dodge a failing earlier one.
 > compute), and `rheo update` round-trips both the chain and the mutation in
 > each, with `node --test` and `unittest` green and numbered backups.
 >
+> **Status (lone tail).** A one-statement body is a value when it is one
+> expression, including a struct literal; an assignment or bare block is not.
+> Char literals are quoted in the splitter, so `'{'` no longer shifts nesting.
+> Explanations 1136 → 1143, exact 1504 → 1510, wrong 0; tetris 14/18 → 15/18.
+>
 > **Status (dispatch).** `dispatch `s` [ `pat` => clause; … ]` is the third
 > frame kind; `Stmt::Match` emits Rust `match`, TS `switch` for literal
 > patterns only (a Rust pattern is a named refusal), Python refuses. An

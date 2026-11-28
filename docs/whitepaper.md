@@ -1149,6 +1149,14 @@ by the request's effects (a line stream), not by the word `cli` alone; a
 sentence with neither grid nor stream refuses. Measured: `cargo test` in the
 generated crate passes and the binary prints `2` for the sample.
 
+**A lone tail may be a struct literal; a char literal is quoted.** A body of
+one unterminated statement is the function's value when it is one expression —
+a struct literal (`Game { … }`) as much as a method chain — and an assignment
+or a bare block is not. The statement splitter treats a char literal (`'{'`,
+`'\n'`) as quoted and a lifetime (`'a`) as not, so a brace inside a char
+literal never changes the nesting. Measured: explanations 1136 → 1143, exact
+1504 → 1510, wrong 0.
+
 **A dispatch is a scope of arms.** ``dispatch `s` [ `pat` => clause; … ]`` is
 a third frame kind beside `when` and `loop`: the dispatch frame holds arms, an
 arm frame holds its clauses, and `endarm`/`enddispatch` pop the way
