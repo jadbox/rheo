@@ -162,6 +162,12 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (TypeScript board game).** `build a 3x3 tic-tac-toe in typescript
+> into <dir>` writes `src/game.ts` + `src/game.test.ts` and runs `node --test`:
+> 5 derived (place, winner, hasWinner, turn, render), the quantifier as
+> `.some`, the loop as `for…of`, and no Rust syntax leaks. The schema is
+> language-neutral; only the spans differ. Node-gated test.
+>
 > **Status (one board schema).** `assemble_board_game(board, request)` takes a
 > schema — columns, rows, run, gravity — and *generates* the sentences from the
 > numbers: the winner's conjunction has `run` terms, the placement is a reverse

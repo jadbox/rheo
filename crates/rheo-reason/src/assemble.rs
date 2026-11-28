@@ -192,6 +192,77 @@ fn geometry_runs(columns: usize, rows: usize, run: usize) -> Vec<Vec<usize>> {
     lines
 }
 
+/// Whether the request asks for the marks game in TypeScript.
+pub fn is_marks_ts(request: &str) -> bool {
+    let lower = request.to_lowercase();
+    is_marks(request)
+        && (lower.contains("typescript") || lower.contains(" ts ") || lower.ends_with(" ts"))
+}
+
+/// The same board schema, the other language: the quantifier is `.some`, the
+/// statements are TypeScript, and only the spans are language-specific.
+pub fn assemble_marks_ts(request: &str) -> Result<GeneratedProgram, String> {
+    let size = 3usize;
+    let lines = geometry_runs(size, size, size);
+    let body = lines
+        .iter()
+        .map(|line| {
+            format!(
+                "[{}]",
+                line.iter()
+                    .map(|i| i.to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut game = format!("export const LINES: number[][] = [{body}];\n\n");
+    let cases = [
+        (
+            "`place` when `cell >= 9 || board[cell] != ' '`, then `return false`; then `board[cell] = mark`; returns `true`.",
+            "export function place(board: string[], cell: number, mark: string): boolean",
+        ),
+        (
+            "`winner` for each `line` in `LINES` [when `board[line[0]] != ' ' && board[line[0]] == board[line[1]] && board[line[0]] == board[line[2]]`, then `return board[line[0]]`]; returns `null`.",
+            "export function winner(board: string[]): string | null",
+        ),
+        (
+            "`has_winner` returns whether any `line` in `LINES` satisfies `board[line[0]] != ' ' && board[line[0]] == board[line[1]] && board[line[0]] == board[line[2]]`.",
+            "export function hasWinner(board: string[]): boolean",
+        ),
+        (
+            "`turn` when `mark == 'X'`, then `return 'O'`; returns `'X'`.",
+            "export function turn(mark: string): string",
+        ),
+        (
+            "`render` binds `mut out` to `[]`; for each `row` in `[0, 1, 2]` [for each `col` in `[0, 1, 2]` [appends `board[row * 3 + col]` to `out`; when `col < 2`, then appends `' '` to `out`]; appends `'\\n'` to `out`]; returns `out.join(\"\")`.",
+            "export function render(board: string[]): string",
+        ),
+    ];
+    let mut derived = Vec::new();
+    for (prose, header) in cases {
+        let spec = crate::spec::project_prose("assembled", prose)?;
+        let made = crate::code_ts::synthesize_spec(&spec, header)?;
+        derived.push(made.name);
+        game.push_str(&made.source);
+        game.push('\n');
+    }
+    let test = bind("marks_ts_test", &BTreeMap::new())?;
+    let package =
+        "{\n  \"name\": \"tictactoe\",\n  \"private\": true,\n  \"type\": \"module\"\n}\n"
+            .to_string();
+    Ok(GeneratedProgram {
+        files: vec![
+            ("package.json".to_string(), package),
+            ("src/game.ts".to_string(), game),
+            ("src/game.test.ts".to_string(), test),
+        ],
+        derived,
+        templated: vec!["marks_ts_test".to_string()],
+    })
+}
+
 /// A board game's shape, not its name: columns, rows, run length, and whether
 /// gravity applies. Tic-tac-toe and Connect Four are two values of this.
 pub struct Board<'a> {

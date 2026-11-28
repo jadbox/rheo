@@ -159,7 +159,10 @@ pub(crate) fn maybe_build(prompt: &str) -> Result<Option<ExitCode>, String> {
     // The sentence selects the family. A ranked frequency is its own
     // mechanism; a sentence with no grid may still be a line-stream CLI;
     // anything else refuses.
-    let program = if rheo_reason::assemble::is_connect(request) {
+    let typescript = rheo_reason::assemble::is_marks_ts(request);
+    let program = if typescript {
+        rheo_reason::assemble::assemble_marks_ts(request)?
+    } else if rheo_reason::assemble::is_connect(request) {
         rheo_reason::assemble::assemble_connect(request)?
     } else if rheo_reason::assemble::is_marks(request) {
         rheo_reason::assemble::assemble_marks(request)?
@@ -199,12 +202,20 @@ pub(crate) fn maybe_build(prompt: &str) -> Result<Option<ExitCode>, String> {
         println!("  template  {name}");
     }
     // The program is accepted only if its own tests pass and the demo runs.
-    let test = std::process::Command::new("cargo")
-        .arg("test")
-        .arg("--quiet")
-        .current_dir(dir)
-        .output()
-        .map_err(|error| format!("cargo test: {error}"))?;
+    let test = if typescript {
+        std::process::Command::new("node")
+            .arg("--test")
+            .current_dir(dir)
+            .output()
+            .map_err(|error| format!("node --test: {error}"))?
+    } else {
+        std::process::Command::new("cargo")
+            .arg("test")
+            .arg("--quiet")
+            .current_dir(dir)
+            .output()
+            .map_err(|error| format!("cargo test: {error}"))?
+    };
     if !test.status.success() {
         return Err(format!(
             "the generated program does not pass its tests:\n{}",
@@ -218,6 +229,11 @@ pub(crate) fn maybe_build(prompt: &str) -> Result<Option<ExitCode>, String> {
         .collect::<Vec<_>>()
         .join("; ");
     println!("{passed}");
+    // A TypeScript crate is a library: its node tests are the demonstration.
+    if typescript {
+        println!("node --test: ok");
+        return Ok(Some(ExitCode::SUCCESS));
+    }
     // A CLI reads its sample from stdin; a game renders demo frames.
     let is_cli = request.to_lowercase().contains("cli");
     let mut command = std::process::Command::new("cargo");

@@ -331,6 +331,13 @@ pub const TEMPLATES: &[Template] = &[
         source: include_str!("../templates/lines_test.rs"),
     },
     Template {
+        name: "marks_ts_test",
+        effect: EffectKind::Write,
+        params: &[],
+        fields: &[],
+        source: include_str!("../templates/marks_ts_test.ts"),
+    },
+    Template {
         name: "connect_main",
         effect: EffectKind::Read,
         params: &[],
@@ -483,8 +490,15 @@ mod tests {
             let mut found = Vec::new();
             for pattern in ["{state}.", "game."] {
                 let mut from = 0;
-                while let Some(at) = template.source[from..].find(pattern) {
-                    let at = from + at + pattern.len();
+                while let Some(hit) = template.source[from..].find(pattern) {
+                    // A path (`./game.ts`) is a module specifier, not a field.
+                    let start = from + hit;
+                    let before = template.source[..start].chars().next_back();
+                    if matches!(before, Some('"') | Some('\'') | Some('/')) {
+                        from = start + pattern.len();
+                        continue;
+                    }
+                    let at = start + pattern.len();
                     let field: String = template.source[at..]
                         .chars()
                         .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')

@@ -147,6 +147,15 @@ pub struct Signature {
 /// The body a spec denotes: the block IR is the structure, the older `Body`
 /// view is what the emitters consume, and `to_body` is its exact inverse.
 pub fn from_spec(spec: &Spec) -> Result<Body, String> {
+    // A quantifier is one node, whichever emitter asks: the block lowering has
+    // no statement for it, so it must not fall through to a sequence.
+    if spec
+        .effects
+        .iter()
+        .any(|effect| matches!(effect.kind, "any" | "all"))
+    {
+        return body_from_spec(spec);
+    }
     crate::block::Block::from_spec(spec)?.to_body()
 }
 
