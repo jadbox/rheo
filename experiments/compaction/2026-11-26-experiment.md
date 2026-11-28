@@ -5355,3 +5355,18 @@ The earlier failures are the lesson: the broad versions (all prepositions, any
 copula) cost 19-27 rows; the temporal-only scope with the infinitive rule
 gains. The comma mapping was the second bug: tokens carry no punctuation, so
 `comma_positions(sentence)` is the only way to find the phrase end.
+
+### A release date is a measurement: 120 -> 122
+
+`The movie will be released on 25 November 2015` vs `… will release on
+November 20 , 2015`: a release cue plus a date is a `release` measurement on
+the document's topic, with the date encoded as `YYYYMMDD`. Two different dates
+contradict.
+
+```
+vitaminc: found=120 -> 122, false_positives=0
+```
+
+The validity date is cleared (the value *is* the date), so the comparison does
+not require overlapping dates. The risk — a film released in several countries
+on different dates — did not appear on the 200 SUPPORTS rows.

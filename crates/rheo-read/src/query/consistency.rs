@@ -1125,6 +1125,36 @@ fn reported_object(
     None
 }
 
+/// A release statement is a dated measurement: `will be released on 25
+/// November 2015`. Two dates for the document's work contradict.
+fn release_measurement(
+    sentence: &str,
+    date: Option<Date>,
+    topic: Option<&str>,
+    subject: Option<&str>,
+) -> Option<BoundMeasurement> {
+    let date = date?;
+    let released = sentence
+        .to_lowercase()
+        .split(|ch: char| !ch.is_alphabetic())
+        .any(|word| matches!(word, "release" | "released" | "releases"));
+    if !released {
+        return None;
+    }
+    let entity = topic.or(subject)?;
+    let code = date.year as i64 * 10_000
+        + date.month.unwrap_or(0) as i64 * 100
+        + date.day.unwrap_or(0) as i64;
+    Some(BoundMeasurement {
+        entity: entity.to_string(),
+        property: "release".to_string(),
+        value: rheo_math::exact::Exact::from_integer(code.into()),
+        bound: Bound::Exact,
+        date: None,
+        sentence: sentence.trim().to_string(),
+    })
+}
+
 fn read_bound_measurements(
     sentence: &str,
     verbs: &BTreeSet<String>,
@@ -1137,7 +1167,11 @@ fn read_bound_measurements(
     let date = sentence_date(sentence);
     let currency = currency_indices(sentence);
     let frame = frame_target(sentence, &words, binding);
+    let release = release_measurement(sentence, date, binding.topic, clause_subject.as_deref());
     let mut out = Vec::new();
+    if let Some(measurement) = release {
+        out.push(measurement);
+    }
     for (index, word) in words.iter().enumerate() {
         let (mut value, digits) = if let Some(number) = number_word(word) {
             // A closed table: one..nineteen, tens, and `twenty-three`.

@@ -778,7 +778,9 @@ function words and numbers are not titles.
 
 A measurement also carries an **`average rating of X/10`** property (the
 denominator stays in the key), and a possessive topic takes its possessor
-(`The Night Before 's average rating` → `night before`). A **temporal fronted phrase** (`In its opening weekend , …`, `By August 2015 ,
+(`The Night Before 's average rating` → `night before`). A **release statement** with a date (`will be released on 25 November 2015`) is
+a dated measurement of `release` on the document's topic; two different dates
+for the same work contradict. A **temporal fronted phrase** (`In its opening weekend , …`, `By August 2015 ,
 …`) ends at its comma: the main verb search starts after it, so a verb lemma
 inside the phrase (`weekend`) is not the clause verb; a verb after `to` is an
 infinitive, not finite; a copula after the phrase carries the subject. The
