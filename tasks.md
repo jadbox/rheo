@@ -162,6 +162,13 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (metric).** The round trip no longer counts the writer's own bodies
+> (`code_prose.rs`, `code_ts.rs`): an edit to an emitter must not move the score
+> that judges it. Corrected baseline: exact 2397, spec 63, synth 322, wrong 0.
+> The ternary tail then lands cleanly — Rust stays 2397, `unstyledTokens`
+> becomes exact (TS file 3/6) — and the guarded-append projection is still a
+> loss (2397 -> 2331), so it stays out. css.
+>
 > **Status (ternary tail, rejected by the metric).** The TypeScript emitter now
 > renders one early return plus a tail as a ternary; `unstyledTokens` became
 > exact (TS file 2 -> 3). Rust exact fell 2434 -> 2433 because the edited

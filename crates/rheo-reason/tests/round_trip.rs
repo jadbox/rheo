@@ -46,7 +46,14 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
         let path = entry.path();
         if path.is_dir() {
             collect(&path, out);
-        } else if path.extension().is_some_and(|ext| ext == "rs") {
+        } else if path.extension().is_some_and(|ext| ext == "rs")
+            // The writer's own bodies are not evidence about the writer: an
+            // edit to an emitter must not move the score that judges it.
+            && !matches!(
+                path.file_name().and_then(|name| name.to_str()),
+                Some("code_prose.rs" | "code_ts.rs")
+            )
+        {
             out.push(path);
         }
     }

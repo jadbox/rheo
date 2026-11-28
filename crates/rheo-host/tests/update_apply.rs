@@ -216,7 +216,11 @@ fn check_reads_typescript_and_refuses_other_languages() {
         report.exact.len() + report.not_exact.len() + report.refused.len(),
         2
     );
-    assert_eq!(report.exact, vec!["one".to_string()]);
+    // A one-arm conditional tail is a ternary, so both bodies are exact.
+    assert_eq!(
+        report.exact,
+        vec!["one".to_string(), "unstyled".to_string()]
+    );
     let python = root.join("x.py");
     fs::write(&python, "def one():\n    return 1\n").unwrap();
     assert!(check_file(&python).is_err());

@@ -1230,6 +1230,16 @@ fn ts_statements(body: &crate::synth_body::Body) -> Option<String> {
             Some(out)
         }
         Body::Sequence { stmts, tail } => {
+            // One early return and a tail is a conditional expression:
+            // if (c) return a; return b;  ==  return c ? a : b;
+            if let ([crate::block::Stmt::ReturnIf { cond, value }], Some(tail)) =
+                (stmts.as_slice(), tail)
+            {
+                return Some(format!(
+                    "  return {cond} ? {value} : {tail};
+"
+                ));
+            }
             let mut out = ts_sequence(stmts, 0).ok()?;
             if let Some(tail) = tail {
                 out.push_str(&format!("  return {tail};\n"));
