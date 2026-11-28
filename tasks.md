@@ -162,6 +162,10 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (loop pattern).** A loop pattern is quoted, not required to be a
+> name: `for &byte in bytes` and `for (a, b) in pairs` validate and
+> synthesize. Exact 1564 → 1660, synth refusals 727 → 579, wrong 0.
+>
 > **Status (postfix guard).** `returns v when c` is an early return and may sit
 > inside a longer clause sequence; a pure chain of `returns … when …`/
 > `otherwise v` stays a value chain (the arm law keeps its shape and its

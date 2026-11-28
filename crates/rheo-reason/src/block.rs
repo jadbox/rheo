@@ -368,11 +368,12 @@ impl Block {
                     body,
                 } => {
                     // An empty header is the eternal loop (`loop { … }`).
+                    // The pattern is quoted, not required to be a name: a
+                    // loop may destructure (`&byte`) or discard (`_`).
                     let eternal = pattern.trim().is_empty() && iter.trim().is_empty();
-                    if (!eternal && (!identifier(pattern) || iter.trim().is_empty()))
-                        || body.is_empty()
-                    {
-                        return Err("a loop needs a name, a range, and a body".to_string());
+                    let patterned = !pattern.trim().is_empty() && !pattern.contains(';');
+                    if (!eternal && (!patterned || iter.trim().is_empty())) || body.is_empty() {
+                        return Err("a loop needs a pattern, a range, and a body".to_string());
                     }
                     for stmt in body {
                         Block {

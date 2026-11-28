@@ -539,7 +539,8 @@ fn workspace_bodies_round_trip_without_a_wrong() {
                     .entry(format!("{kind}: {reason}"))
                     .or_default() += 1;
                 if std::env::var_os("RHEO_SAMPLE_REFUSALS").is_some()
-                    && reason.contains("no action to synthesize")
+                    && (reason.contains("no action to synthesize")
+                        || reason.contains("a loop needs a name"))
                     && examples
                         .iter()
                         .filter(|e| e.starts_with("no-action"))
