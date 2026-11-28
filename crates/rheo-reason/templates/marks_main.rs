@@ -13,6 +13,11 @@ fn main() {
             println!("{}", render(&board));
             return;
         }
+        if is_draw(&board) {
+            println!("draw");
+            print!("{}", render(&board));
+            return;
+        }
         mark = turn(mark);
     }
     print!("{}", render(&board));

@@ -135,15 +135,7 @@ pub fn assemble_counts(request: &str) -> Result<GeneratedProgram, String> {
 /// The lines of a square board: its rows, its columns, and its two diagonals.
 /// A fact about geometry, emitted as the constant the derived functions quote.
 fn marks_lines(size: usize) -> String {
-    let mut lines: Vec<Vec<usize>> = Vec::new();
-    for row in 0..size {
-        lines.push((0..size).map(|col| row * size + col).collect());
-    }
-    for col in 0..size {
-        lines.push((0..size).map(|row| row * size + col).collect());
-    }
-    lines.push((0..size).map(|i| i * size + i).collect());
-    lines.push((0..size).map(|i| i * size + (size - 1 - i)).collect());
+    let lines = geometry_lines(size);
     let body = lines
         .iter()
         .map(|line| {
@@ -161,6 +153,21 @@ fn marks_lines(size: usize) -> String {
         "const LINES: [[usize; {size}]; {}] = [\n{body}\n];\n\n",
         lines.len()
     )
+}
+
+/// The lines of a square board, independent of its size: rows, columns, and
+/// the two diagonals. The geometry is the law; 3 is one instance.
+fn geometry_lines(size: usize) -> Vec<Vec<usize>> {
+    let mut lines: Vec<Vec<usize>> = Vec::new();
+    for row in 0..size {
+        lines.push((0..size).map(|col| row * size + col).collect());
+    }
+    for col in 0..size {
+        lines.push((0..size).map(|row| row * size + col).collect());
+    }
+    lines.push((0..size).map(|i| i * size + i).collect());
+    lines.push((0..size).map(|i| i * size + (size - 1 - i)).collect());
+    lines
 }
 
 /// Whether the request asks for a 3x3 marks game.
@@ -206,6 +213,11 @@ pub fn assemble_marks(request: &str) -> Result<GeneratedProgram, String> {
     source.push_str(&derived_function(
         "`render` binds `mut out` to `String::new()`; for each `row` in `0..3` [for each `col` in `0..3` [appends `board[row * 3 + col]` to `out`; when `col < 2`, then appends `' '` to `out`]; appends `'\\n'` to `out`]; returns `out`.",
         "fn render(board: &[char; 9]) -> String",
+        &mut derived,
+    )?);
+    source.push_str(&derived_function(
+        "`is_draw` when `has_winner(board)`, then `return false`; for each `cell` in `board` [when `*cell == ' '`, then `return false`]; returns `true`.",
+        "fn is_draw(board: &[char; 9]) -> bool",
         &mut derived,
     )?);
     for name in ["marks_main", "marks_test"] {
@@ -686,5 +698,29 @@ mod tests {
         });
         let reason = assemble(&plan, "x").expect_err("collision");
         assert!(reason.contains("collision"), "{reason}");
+    }
+}
+
+#[cfg(test)]
+mod geometry_tests {
+    use super::geometry_lines;
+
+    #[test]
+    fn the_line_geometry_generalizes() {
+        let three = geometry_lines(3);
+        assert_eq!(three.len(), 8);
+        assert!(three.iter().all(|line| line.len() == 3));
+        assert_eq!(three[0], vec![0, 1, 2]);
+        assert_eq!(three[3], vec![0, 3, 6]);
+        assert_eq!(three[6], vec![0, 4, 8]);
+        assert_eq!(three[7], vec![2, 4, 6]);
+        // A second size: four rows, four columns, two diagonals of four.
+        let four = geometry_lines(4);
+        assert_eq!(four.len(), 10);
+        assert!(four.iter().all(|line| line.len() == 4));
+        assert_eq!(four[0], vec![0, 1, 2, 3]);
+        assert_eq!(four[4], vec![0, 4, 8, 12]);
+        assert_eq!(four[8], vec![0, 5, 10, 15]);
+        assert_eq!(four[9], vec![3, 6, 9, 12]);
     }
 }

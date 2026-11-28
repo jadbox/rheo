@@ -162,6 +162,11 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (draw and geometry).** `is_draw` is derived (a guarded return plus
+> a loop with a guarded return) and the line geometry is a function of board
+> size, tested at 3 and 4 (4x4 has ten lines of four). The family is
+> 6 derived, 2 templated; the crate's test asserts draw and win. Gate 1285/0.
+>
 > **Status (marks reasons).** `render` is derived from its loop sentence, and
 > `LINES` is computed from geometry (rows, columns, two diagonals) instead of
 > pasted. The family is 5 derived, 2 templated (`main`, the test); the only
