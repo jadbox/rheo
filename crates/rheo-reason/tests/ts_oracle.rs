@@ -28,7 +28,7 @@ fn typescript_synthesis_passes_a_node_oracle() {
         eprintln!("skip: node not found");
         return;
     }
-    let cases: [(&str, &str); 6] = [
+    let cases: [(&str, &str); 7] = [
         (
             "add a function named total that returns the sum of values",
             "assert.equal(total([2, 3, 4]), 9);\nassert.equal(total([]), 0);",
@@ -52,6 +52,10 @@ fn typescript_synthesis_passes_a_node_oracle() {
         (
             "add a function named kept_doubled that keeps the values when x > 0 and maps each x to x * 2 and returns the sum of them",
             "assert.equal(kept_doubled([-1, 2, 3]), 10);",
+        ),
+        (
+            "add a function named kept that keeps the values when x > 0 and maps each x to x * 2",
+            "assert.deepEqual(kept([-1, 2, 3]), [4, 6]);",
         ),
     ];
     for (tag, (request, checks)) in cases.iter().enumerate() {
@@ -77,5 +81,5 @@ fn typescript_synthesis_passes_a_node_oracle() {
         );
         let _ = fs::remove_dir_all(&dir);
     }
-    println!("ts-oracle: 6/6 passed");
+    println!("ts-oracle: 7/7 passed");
 }

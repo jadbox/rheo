@@ -70,6 +70,19 @@ fn a_typescript_update_splices_and_a_failure_reverts() {
     assert!(applied.backup.exists());
     let _ = fs::remove_dir_all(&root);
 
+    let (root, file) = case("untested");
+    fs::remove_file(root.join("src/math.test.ts")).unwrap();
+    let original = fs::read_to_string(&file).unwrap();
+    let error = apply_update_ts(
+        &root,
+        "src/math.ts",
+        "update function sumOf in src/math.ts to return the sum of values",
+    )
+    .expect_err("no test names sumOf");
+    assert!(error.contains("no test names"), "{error}");
+    assert_eq!(fs::read_to_string(&file).unwrap(), original);
+    let _ = fs::remove_dir_all(&root);
+
     let (root, file) = case("revert");
     let original = fs::read_to_string(&file).unwrap();
     let error = apply_update_ts(

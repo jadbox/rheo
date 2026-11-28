@@ -20,7 +20,7 @@ fn the_cli_applies_a_sum_update() {
     .unwrap();
     fs::write(
         root.join("src/lib.rs"),
-        "pub fn total(values: &[i64]) -> i64 {\n    let mut sum = 0;\n    for value in values {\n        sum += value;\n    }\n    sum\n}\n",
+        "pub fn total(values: &[i64]) -> i64 {\n    let mut sum = 0;\n    for value in values {\n        sum += value;\n    }\n    sum\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn sums() { assert_eq!(total(&[2, 3, 4]), 9); }\n}\n",
     )
     .unwrap();
     let output = Command::new(binary())

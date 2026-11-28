@@ -176,6 +176,28 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             ],
         });
     }
+    // A filter then a map: `keeps the xs when x > 0 and maps each x to x * 2`.
+    if let Some((iter, relation, threshold, var, expr)) = filter_map(&lowered) {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects: vec![
+                Effect {
+                    kind: "filter",
+                    subject: ident(&iter),
+                    relation,
+                    object: literal_or_ident(&threshold),
+                    span: span.clone(),
+                },
+                Effect {
+                    kind: "map",
+                    subject: ident(&iter),
+                    relation: ident(&var),
+                    object: expr,
+                    span,
+                },
+            ],
+        });
+    }
     // A filter then a reduction: `keeps the xs when x > 0 and returns the
     // sum of them`. The anaphor `them` is the filtered set; the two effects
     // compose in order.
@@ -640,6 +662,34 @@ fn return_conditional(lowered: &str) -> Option<(String, String, String, String)>
             .to_string()
     };
     Some((name, clean(then), clean(condition), clean(otherwise)))
+}
+
+/// `keeps the xs when x > 0 and maps each x to x * 2`: filter then map over
+/// the same set, with no reduction. The three-stage form is not this law.
+fn filter_map(lowered: &str) -> Option<(String, String, String, String, String)> {
+    let (filter_text, map_text) = lowered.split_once(" and maps each ")?;
+    if map_text.contains(" and returns ") {
+        return None;
+    }
+    let (iter, relation, threshold) = filter_clause(filter_text)?;
+    let (var, expr) = map_text.split_once(" to ")?;
+    let var = var.trim().trim_matches('`').trim();
+    let expr = expr
+        .rsplit_once(" to ")
+        .map(|(expr, _)| expr)
+        .unwrap_or(expr)
+        .trim()
+        .trim_matches('`')
+        .trim();
+    if var.is_empty()
+        || expr.is_empty()
+        || !var
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    {
+        return None;
+    }
+    Some((iter, relation, threshold, var.to_string(), expr.to_string()))
 }
 
 /// `maps each x in xs to x * 2`.
@@ -2639,8 +2689,11 @@ pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, Str
             expected: false,
         });
     }
-    // A map: `xs.iter().copied().map(|x| x * 2).collect()`.
-    if let Some(map) = spec.effects.iter().find(|effect| effect.kind == "map") {
+    // A map alone: `xs.iter().copied().map(|x| x * 2).collect()`. A filter
+    // beside the map owns a composed branch, never this one.
+    if let Some(map) = spec.effects.iter().find(|effect| effect.kind == "map")
+        && !spec.effects.iter().any(|effect| effect.kind == "filter")
+    {
         let (signature_text, name, iter) = match signature {
             Some(signature) => {
                 let (name, param, ret) = signature_parts(signature)
@@ -2734,6 +2787,62 @@ pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, Str
         };
         let body = format!(
             "{iter}.iter().copied().filter(|x| *x {operator} {threshold}).map(|{var}| {expr}).{chain}"
+        );
+        let mut source = format!("{signature_text} {{\n    {body}\n}}\n");
+        if let Some(test) = derived_test(&name, &iter, &body, &[&[-1, 2, 3], &[1, 2, 3]]) {
+            source.push_str(&test);
+        }
+        return Ok(Generated {
+            source,
+            name,
+            body,
+            params: vec![iter],
+            sample: Vec::new(),
+            expected: false,
+        });
+    }
+    // A filter then a map: `filter(...).map(...).collect()`.
+    if let (Some(filter), Some(map)) = (
+        spec.effects.iter().find(|effect| effect.kind == "filter"),
+        spec.effects.iter().find(|effect| effect.kind == "map"),
+    ) {
+        let iter = ident(&filter.subject);
+        let operator = match filter.relation.as_str() {
+            "lt" => "<",
+            "gt" => ">",
+            other => return Err(format!("unsupported filter relation `{other}`")),
+        };
+        let threshold = filter
+            .object
+            .parse::<i64>()
+            .map_err(|_| "a filter threshold must be a literal".to_string())?;
+        let var = ident(&map.relation);
+        let expr = map.object.trim();
+        if expr.is_empty()
+            || !expr
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || " +-*/()".contains(ch))
+        {
+            return Err("a map expression must be integer arithmetic".to_string());
+        }
+        let (signature_text, name) = match signature {
+            Some(signature) => {
+                let (name, _param, declared) = signature_parts(signature)
+                    .ok_or("the signature has no function name, parameter, and return")?;
+                if declared != "Vec<i64>" {
+                    return Err(format!(
+                        "the signature returns `{declared}`, not `Vec<i64>`"
+                    ));
+                }
+                (signature.to_string(), name)
+            }
+            None => (
+                format!("pub fn filtered_mapped({iter}: &[i64]) -> Vec<i64>"),
+                "filtered_mapped".to_string(),
+            ),
+        };
+        let body = format!(
+            "{iter}.iter().copied().filter(|x| *x {operator} {threshold}).map(|{var}| {expr}).collect::<Vec<i64>>()"
         );
         let mut source = format!("{signature_text} {{\n    {body}\n}}\n");
         if let Some(test) = derived_test(&name, &iter, &body, &[&[-1, 2, 3], &[1, 2, 3]]) {
@@ -4078,6 +4187,32 @@ mod tests {
             prose("the valve is open", "the valve is closed"),
             Verdict::Violates(_)
         ));
+    }
+
+    #[test]
+    fn a_filter_then_a_map_is_two_effects() {
+        let (name, spec) = project_request(
+            "request",
+            "add a function named kept that keeps the values when x > 0 and maps each x to x * 2",
+        )
+        .expect("filter+map");
+        assert_eq!(name, "kept");
+        assert_eq!(
+            spec.effects
+                .iter()
+                .map(|effect| effect.kind)
+                .collect::<Vec<_>>(),
+            ["filter", "map"]
+        );
+        let made =
+            synth_with(&spec, Some("pub fn kept(values: &[i64]) -> Vec<i64>")).expect("synth");
+        assert!(
+            made.source
+                .contains(".filter(|x| *x > 0).map(|x| x * 2).collect::<Vec<i64>>()"),
+            "{}",
+            made.source
+        );
+        assert!(made.source.contains(".filter("), "{}", made.source);
     }
 
     #[test]

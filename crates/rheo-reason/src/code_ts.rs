@@ -751,6 +751,21 @@ export function sign(x: number): number {
     }
 
     #[test]
+    fn a_typescript_filter_then_map_emits_both() {
+        let kept = synthesize(
+            "add a function named kept that keeps the values when x > 0 and maps each x to x * 2",
+        )
+        .expect("filter+map");
+        assert!(
+            kept.source
+                .contains("values.filter((x) => x > 0).map((x) => x * 2)"),
+            "{}",
+            kept.source
+        );
+        assert!(kept.source.contains(": number[]"), "{}", kept.source);
+    }
+
+    #[test]
     fn a_typescript_filter_and_guard_explain() {
         assert_eq!(
             explain_function(SAMPLE, "positives").expect("filter"),

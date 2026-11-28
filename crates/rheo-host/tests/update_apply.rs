@@ -22,11 +22,19 @@ fn total_sum() -> &'static str {
     "pub fn total(values: &[i64]) -> i64 {\n    let mut sum = 0;\n    for value in values {\n        sum += value;\n    }\n    sum\n}\n"
 }
 
+fn total_sum_tested() -> String {
+    format!(
+        "{}{}",
+        total_sum(),
+        "#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn sums() { assert_eq!(total(&[2, 3, 4]), 9); }\n}\n"
+    )
+}
+
 const OLD_TEST: &str = "\n#[cfg(test)]\nmod old_tests {\n    use super::*;\n    #[test]\n    fn sums() {\n        assert_eq!(total(&[2, 3, 4]), 9);\n    }\n}\n";
 
 #[test]
 fn a_refactor_splices_and_the_old_test_passes() {
-    let (root, file) = case("refactor", total_sum());
+    let (root, file) = case("refactor", &total_sum_tested());
     let applied = apply_update(
         &root,
         "src/lib.rs",
@@ -42,8 +50,24 @@ fn a_refactor_splices_and_the_old_test_passes() {
 }
 
 #[test]
+fn an_untested_refactor_refuses() {
+    let (root, file) = case("untested", total_sum());
+    let original = fs::read_to_string(&file).unwrap();
+    let error = apply_update(
+        &root,
+        "src/lib.rs",
+        "update function total in src/lib.rs to return the sum of xs",
+        Mode::Refactor,
+    )
+    .expect_err("no test names total");
+    assert!(error.contains("no test names"), "{error}");
+    assert_eq!(fs::read_to_string(&file).unwrap(), original);
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn a_second_update_keeps_the_first_backup() {
-    let (root, file) = case("twice", total_sum());
+    let (root, file) = case("twice", &total_sum_tested());
     let first = apply_update(
         &root,
         "src/lib.rs",
@@ -52,10 +76,12 @@ fn a_second_update_keeps_the_first_backup() {
     )
     .expect("first");
     let after_first = fs::read_to_string(&file).unwrap();
+    // The same mechanism twice: the body is stable, so the sum test still
+    // passes; the point is the second backup, not a behavior change.
     let second = apply_update(
         &root,
         "src/lib.rs",
-        "update function total in src/lib.rs to return the product of xs",
+        "update function total in src/lib.rs to return the sum of xs",
         Mode::Refactor,
     )
     .expect("second");
@@ -63,10 +89,7 @@ fn a_second_update_keeps_the_first_backup() {
     assert!(first.backup.exists(), "the first backup survives");
     assert_eq!(fs::read_to_string(&second.backup).unwrap(), after_first);
     let after = fs::read_to_string(&file).unwrap();
-    assert!(
-        after.contains("values.iter().copied().product()"),
-        "{after}"
-    );
+    assert!(after.contains("values.iter().copied().sum()"), "{after}");
     assert!(!after.contains("\n\n\n"), "the splice adds no blank line");
     let _ = fs::remove_dir_all(&root);
 }

@@ -38,6 +38,15 @@ pub fn apply_update(root: &Path, file: &str, prompt: &str, mode: Mode) -> Result
     if start > end || end > source.len() {
         return Err("the update range is outside the file".to_string());
     }
+    // A refactor is a rewrite with an oracle only if a test names the
+    // function. Without one, `cargo test` passes vacuously.
+    let crate_dir = crate_root(&path)?;
+    if matches!(&mode, Mode::Refactor) && !covering_test(&crate_dir, &update.name) {
+        return Err(format!(
+            "no test names `{}`; the refactor has no oracle",
+            update.name
+        ));
+    }
     // A replacement that ends with a newline before a remainder that starts
     // with one would add a blank line; the splice keeps the original spacing.
     let mut insert = update.source.clone();
@@ -59,7 +68,6 @@ pub fn apply_update(root: &Path, file: &str, prompt: &str, mode: Mode) -> Result
     let backup = backup_path(&path);
     std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
     std::fs::write(&path, &spliced).map_err(|error| format!("{}: {error}", path.display()))?;
-    let crate_dir = crate_root(&path)?;
     let outcome = match &mode {
         Mode::Refactor => run_test(&crate_dir, None).map(|()| Applied {
             name: update.name.clone(),
@@ -118,6 +126,13 @@ pub fn apply_update_ts(root: &Path, file: &str, prompt: &str) -> Result<Applied,
     let generated = rheo_reason::code_ts::synthesize(prompt)?;
     let (start, end) = rheo_reason::code_ts::function_range(&source, &generated.name)
         .ok_or_else(|| format!("no function `{}` in the file", generated.name))?;
+    let package = package_root(&path)?;
+    if !ts_covering_test(&package, &generated.name) {
+        return Err(format!(
+            "no test names `{}`; the update has no oracle",
+            generated.name
+        ));
+    }
     let mut insert = generated.source.clone();
     if insert.ends_with('\n') && source[end..].starts_with('\n') {
         insert.pop();
@@ -126,7 +141,6 @@ pub fn apply_update_ts(root: &Path, file: &str, prompt: &str) -> Result<Applied,
     let backup = backup_path(&path);
     std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
     std::fs::write(&path, &spliced).map_err(|error| format!("{}: {error}", path.display()))?;
-    let package = package_root(&path)?;
     match run_node_test(&package) {
         Ok(()) => Ok(Applied {
             name: generated.name,
@@ -136,6 +150,125 @@ pub fn apply_update_ts(root: &Path, file: &str, prompt: &str) -> Result<Applied,
         Err(reason) => {
             let _ = std::fs::copy(&backup, &path);
             Err(reason)
+        }
+    }
+}
+
+/// Does a test name `name`? The crate's `tests/` files and the
+/// `#[cfg(test)]` regions of its sources are scanned; a plain source mention
+/// is not a test.
+fn covering_test(crate_dir: &Path, name: &str) -> bool {
+    let needle = format!("{name}(");
+    let spaced = format!("{name} (");
+    let mentions = |text: &str| text.contains(&needle) || text.contains(&spaced);
+    let mut sources = Vec::new();
+    collect_rs(&crate_dir.join("src"), &mut sources);
+    for file in &sources {
+        let Ok(text) = std::fs::read_to_string(file) else {
+            continue;
+        };
+        for region in cfg_test_regions(&text) {
+            if mentions(region) {
+                return true;
+            }
+        }
+    }
+    let mut integration = Vec::new();
+    collect_rs(&crate_dir.join("tests"), &mut integration);
+    integration.iter().any(|file| {
+        std::fs::read_to_string(file)
+            .map(|text| mentions(&text))
+            .unwrap_or(false)
+    })
+}
+
+fn collect_rs(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_rs(&path, out);
+        } else if path.extension().is_some_and(|ext| ext == "rs") {
+            out.push(path);
+        }
+    }
+}
+
+fn cfg_test_regions(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut from = 0usize;
+    while let Some(at) = text[from..].find("#[cfg(test)]") {
+        let at = from + at;
+        from = at + "#[cfg(test)]".len();
+        let Some(open) = text[at..].find('{') else {
+            continue;
+        };
+        let open = at + open;
+        let Some(close) = matching_brace(text, open) else {
+            continue;
+        };
+        out.push(&text[at..=close]);
+        from = close + 1;
+    }
+    out
+}
+
+fn matching_brace(text: &str, open: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (offset, ch) in text[open..].char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return Some(open + offset);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// A `*.test.ts`/`*.spec.ts` under the package must name the function.
+fn ts_covering_test(package: &Path, name: &str) -> bool {
+    let needle = format!("{name}(");
+    let mut files = Vec::new();
+    collect_ts(package, &mut files);
+    files.iter().any(|file| {
+        let test = file
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.contains(".test.") || name.contains(".spec."));
+        test && std::fs::read_to_string(file)
+            .map(|text| text.contains(&needle))
+            .unwrap_or(false)
+    })
+}
+
+fn collect_ts(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let skip = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| matches!(name, "node_modules" | "target" | "dist"));
+        if skip {
+            continue;
+        }
+        if path.is_dir() {
+            collect_ts(&path, out);
+        } else if path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| matches!(ext, "ts" | "tsx"))
+        {
+            out.push(path);
         }
     }
 }

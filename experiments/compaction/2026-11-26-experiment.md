@@ -6195,3 +6195,29 @@ language. Both are now closed:
 This is the "laws are shared; a language is a syntax adapter" rule made
 structural. The workspace scan moved 2,107 -> 2,111 exact (new fixture
 functions included), 0 wrong; Rust and TypeScript tests are unchanged.
+
+### Filter then map: two effects, one pass; a refactor needs an oracle
+
+Two defects closed:
+
+1. **Filter+map without a reduction** was not parsed: `filter_clause` swallowed
+   ` and maps each …` into the threshold (`v_0_and_maps`). `filter_map` now
+   splits the two clauses and emits `[filter, map]`.
+2. **The map-only synthesizer branch ran first** and looked only for a map, so
+   a filter+map spec would have emitted the map and dropped the filter. The
+   map-only branch now requires no filter; a filter+map branch emits
+   `filter(...).map(...).collect()`.
+3. **A refactor of an untested function passed vacuously.** `apply_update`
+   (Rust) and `apply_update_ts` now refuse unless a test names the function:
+   `#[cfg(test)]` regions and `tests/` for Rust, `*.test.ts`/`*.spec.ts` for
+   TypeScript. The unit test `an_untested_refactor_refuses` pins it.
+
+Unseen end-to-end requests, with the existing tests as the oracle:
+
+```
+Rust   doubled_positives  loop -> .filter(|x| *x > 0).map(|x| x * 2).collect()
+Rust   positive_total     loop -> .filter(|x| *x > 0).sum()
+TS     kept               loop -> .filter((x) => x > 0).map((x) => x * 2)
+       node --test 3/3; cargo test 3/3; numbered backups
+ts-oracle: 7/7 passed
+```

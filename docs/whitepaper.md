@@ -1042,6 +1042,11 @@ laws refuses by name. Measured on `tmpagent/ts`: 5 of 6 functions explain
 split/length expression) refuses. Rust and TypeScript give the same sentence
 for the same shape (`positives` in both: ``keeps the `values` when ...``).
 
+A **filter then a map** with no reduction (`keeps the xs when x > 0 and maps
+each x to x * 2`) is two effects and one pass:
+`filter(...).map(...).collect()`. The map-only branch requires that no filter
+is present, so a composed spec can never be silently reduced to its map half.
+
 **The same `Spec` emits TypeScript.** `code_ts::synthesize` parses the request
 with `project_request`/`project_prose` — the Rust mechanism law — and emits the
 TypeScript realization: `values.reduce((a, b) => a + b, 0)`, `a * b, 1`,
@@ -1049,9 +1054,12 @@ TypeScript realization: `values.reduce((a, b) => a + b, 0)`, `a * b, 1`,
 adapter does not emit refuses by name. `rheo update <file.ts> "update function
 X in <file> to <mechanism>"` splices the function, keeps a numbered backup,
 runs `node --test` in the nearest package, and reverts that step on failure.
-Measured: a `node:test` oracle over six requests (sum, product, filter, map,
-arithmetic, filter+map+reduce) passes **6/6**; a deliberately wrong rewrite
-(sum for product) fails the user's test and restores the file.
+A rewrite is refused unless a test names the function (`*.test.ts` for
+TypeScript; the `#[cfg(test)]` regions and `tests/` files for Rust), so a
+refactor cannot pass vacuously. Measured: a `node:test` oracle over seven
+requests (sum, product, filter, map, arithmetic, filter+map, filter+map+reduce)
+passes **7/7**; a deliberately wrong rewrite (sum for product) fails the
+user's test and restores the file.
 
 On the workspace's own
 functions (which did not author the projection): **2,111 exact, 0 wrong**, 2,829
