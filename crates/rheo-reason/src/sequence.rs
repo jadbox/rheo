@@ -116,6 +116,23 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
     Some(())
 }
 
+/// The first clause the grammar cannot parse, for a named refusal.
+pub fn first_unknown_clause(text: &str) -> Option<String> {
+    let clauses = split_clauses(without_name(text)?);
+    for clause in clauses {
+        let clause = clause.trim().trim_end_matches('.');
+        let mut effects = Vec::new();
+        let span = Span {
+            source: "probe".to_string(),
+            line: 1,
+        };
+        if clause_effects(clause, &span, &mut effects).is_none() {
+            return Some(clause.chars().take(80).collect());
+        }
+    }
+    None
+}
+
 fn without_name(text: &str) -> Option<&str> {
     let text = text.trim();
     let Some(after) = text.strip_prefix('`') else {

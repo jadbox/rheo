@@ -197,7 +197,10 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     // clause grammar declined it, a value law must not reinterpret it: that is
     // how a 100-clause body once synthesized to `true`.
     if opens_statement(text) {
-        return Err("the clause sequence is outside the declared grammar".to_string());
+        let clause = crate::sequence::first_unknown_clause(text).unwrap_or_default();
+        return Err(format!(
+            "the clause sequence is outside the declared grammar: `{clause}`"
+        ));
     }
     // A loop continuation: the loop accumulates, then bindings and a return.
     // `` `f` binds `total` to `0`; for each `token` in `tokens`, adds
@@ -478,7 +481,13 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     // `` `kind_rank` returns `0` when `kind` is `"definition"`; …; otherwise
     // `5`. `` It is parsed from the raw text so a ground literal keeps its
     // case (`"HTML5"`).
-    if let Some(dispatch) = dispatch(text) {
+    if let Some(dispatch) = dispatch(text)
+        && dispatch
+            .arms
+            .iter()
+            .all(|(_, value)| literal_kind(value).is_some())
+        && literal_kind(&dispatch.default).is_some()
+    {
         let mut effects = vec![Effect {
             kind: "name",
             subject: dispatch.name,

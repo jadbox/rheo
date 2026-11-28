@@ -162,6 +162,13 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (projection histogram).** The round trip now prints the top
+> projection reasons, and the long-declined guard names the first clause it
+> could not parse. Measured: 195 clause-grammar refusals (now itemised),
+> 43 value chains claimed by the dispatch law, 41 no-cue. The dispatch law
+> now declines non-literal dispatches in that path; the remaining 43 come
+> from another producer and are the next target.
+>
 > **Status (write from its own sentence).** `write <path>:<fn>` re-emits the
 > function from the reader's own explanation, splices it, and gates on the
 > crate's tests. Dogfood: `write …reader_seq.rs:is_control` rewrote its own

@@ -385,6 +385,8 @@ fn workspace_bodies_round_trip_without_a_wrong() {
     let mut pending: Vec<(String, String)> = Vec::new();
     let mut examples: Vec<String> = Vec::new();
     let mut spec_refusals: Vec<String> = Vec::new();
+    let mut spec_reasons: std::collections::BTreeMap<String, usize> =
+        std::collections::BTreeMap::new();
     let mut synth_reasons: std::collections::BTreeMap<String, usize> =
         std::collections::BTreeMap::new();
     let mut explain_reasons: std::collections::BTreeMap<String, usize> =
@@ -479,8 +481,18 @@ fn workspace_bodies_round_trip_without_a_wrong() {
             if !seen.insert(format!("{name}\n{explanation}")) {
                 continue;
             }
-            let Ok(spec) = project_prose("roundtrip", &explanation) else {
+            let spec_result = project_prose("roundtrip", &explanation);
+            let Ok(spec) = spec_result else {
                 refused_spec += 1;
+                let reason = spec_result
+                    .err()
+                    .unwrap_or_default()
+                    .split(';')
+                    .next()
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string();
+                *spec_reasons.entry(reason).or_default() += 1;
                 if spec_refusals.len() < 10 {
                     spec_refusals.push(explanation.clone());
                 }
@@ -701,6 +713,11 @@ fn workspace_bodies_round_trip_without_a_wrong() {
     explained.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
     for (reason, count) in explained.iter().take(8) {
         println!("explain-refusal: {count}  {reason}");
+    }
+    let mut spec_sorted: Vec<_> = spec_reasons.into_iter().collect();
+    spec_sorted.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+    for (reason, count) in spec_sorted.iter().take(8) {
+        println!("spec-reason: {count}  {reason}");
     }
     let mut reasons: Vec<_> = synth_reasons.into_iter().collect();
     reasons.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
