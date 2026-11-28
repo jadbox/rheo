@@ -1,0 +1,66 @@
+//! Dogfood: `rheo ask "rebuild <path>:<fn>"` closes the loop — the sentence
+//! the reader writes must synthesize the same body, or name why not.
+
+use std::fs;
+use std::path::PathBuf;
+use std::process::Command;
+
+const SOURCE: &str = r#"pub fn add(a: i64, b: i64) -> i64 {
+    a + b
+}
+
+pub fn sign(x: i64) -> i64 {
+    if x < 0 { return -1; }
+    1
+}
+
+pub fn take(pair: (i64, i64)) -> i64 {
+    let (a, b) = pair;
+    a + b
+}
+"#;
+
+fn fixture() -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("rheo-rebuild-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("lib.rs");
+    fs::write(&path, SOURCE).unwrap();
+    path
+}
+
+fn rebuild(path: &PathBuf, name: &str) -> (String, String, Option<i32>) {
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .arg("ask")
+        .arg(format!("rebuild {}:{name}", path.display()))
+        .output()
+        .expect("run");
+    (
+        String::from_utf8_lossy(&output.stdout).to_string(),
+        String::from_utf8_lossy(&output.stderr).to_string(),
+        output.status.code(),
+    )
+}
+
+#[test]
+fn a_sentence_rebuilds_its_own_body() {
+    let path = fixture();
+    for name in ["add", "sign"] {
+        let (stdout, stderr, code) = rebuild(&path, name);
+        assert!(stdout.contains("identical"), "{name}: {stdout:?} {stderr}");
+        assert_eq!(code, Some(0), "{name}: {stdout:?} {stderr}");
+    }
+    let _ = fs::remove_dir_all(path.parent().unwrap());
+}
+
+#[test]
+fn a_shape_outside_the_clause_set_refuses_by_name() {
+    let path = fixture();
+    let (stdout, stderr, code) = rebuild(&path, "take");
+    assert!(
+        stderr.contains("refused:") || stdout.contains("refused:"),
+        "{stdout:?} {stderr}"
+    );
+    assert_eq!(code, Some(1), "{stdout:?} {stderr}");
+    let _ = fs::remove_dir_all(path.parent().unwrap());
+}

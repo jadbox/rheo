@@ -289,6 +289,13 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
     for arg in args {
         let trimmed = arg.trim();
         let lower = trimmed.to_lowercase();
+        if lower.starts_with("rebuild ") {
+            let spec = trimmed["rebuild ".len()..].trim();
+            let (path, name) = spec
+                .rsplit_once(':')
+                .ok_or("a rebuild needs `rebuild <path>:<fn>`")?;
+            return Ok(Some(rebuild(Path::new(path.trim()), name.trim())?));
+        }
         if lower.starts_with("fill ") {
             let rest = &trimmed["fill ".len()..];
             let (path, clauses) = rest
@@ -350,4 +357,98 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
         }
     }
     Ok(None)
+}
+
+/// `rebuild <path>:<fn>`: explain the function, project the sentence, and
+/// synthesize it back. A report, never a rewrite: source is untouched.
+fn rebuild(file: &Path, name: &str) -> Result<ExitCode, String> {
+    if file.extension().and_then(|ext| ext.to_str()) != Some("rs") {
+        return Err("rebuild speaks Rust for now".to_string());
+    }
+    let source =
+        fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
+    let slice = function_slice(&source, name)
+        .ok_or_else(|| format!("`{name}` is not a function in {}", file.display()))?;
+    // A refusal is the answer, not a crash: print it and exit with failure,
+    // the way `explain` reports an unnamed body.
+    let refused = |reason: &str| {
+        println!("{name}: refused: {reason}");
+        Ok(ExitCode::FAILURE)
+    };
+    let prose = match rheo_reason::code_prose::explain_function(slice) {
+        Ok(prose) => prose,
+        Err(reason) => return refused(&reason),
+    };
+    println!("{name}: {prose}");
+    let spec = match rheo_reason::spec::project_prose("rebuild", &prose) {
+        Ok(spec) => spec,
+        Err(reason) => return refused(&format!("projection: {reason}")),
+    };
+    let Some(signature) = signature_of(slice) else {
+        return refused("the function has no declared signature");
+    };
+    let made = match rheo_reason::spec::synth_with(&spec, Some(signature)) {
+        Ok(made) => made,
+        Err(reason) => return refused(&format!("synthesis: {reason}")),
+    };
+    let body = body_of(slice).ok_or("the function has no body")?;
+    let original = flat(body);
+    let rebuilt = flat(&made.body);
+    if original == rebuilt {
+        println!("{name}: identical");
+        return Ok(ExitCode::SUCCESS);
+    }
+    println!("{name}: not identical");
+    let at = original
+        .chars()
+        .zip(rebuilt.chars())
+        .position(|(left, right)| left != right)
+        .unwrap_or(original.len().min(rebuilt.len()));
+    let start = at.saturating_sub(40);
+    println!(
+        "  original: …{}",
+        original.chars().skip(start).take(120).collect::<String>()
+    );
+    println!(
+        "  rebuilt:  …{}",
+        rebuilt.chars().skip(start).take(120).collect::<String>()
+    );
+    Ok(ExitCode::SUCCESS)
+}
+
+/// The `fn <name>(…) { … }` slice, braces matched.
+fn function_slice<'a>(source: &'a str, name: &str) -> Option<&'a str> {
+    let at = source.find(&format!("fn {name}("))?;
+    let open = at + source[at..].find('{')?;
+    let mut depth = 0i32;
+    for (offset, ch) in source[open..].char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(&source[at..=open + offset]);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The declaration: `fn` through the `{`.
+fn signature_of(slice: &str) -> Option<&str> {
+    let open = slice.find('{')?;
+    Some(slice[..open].trim())
+}
+
+/// The body between the outer braces.
+fn body_of(slice: &str) -> Option<&str> {
+    let open = slice.find('{')?;
+    let close = slice.rfind('}')?;
+    Some(&slice[open + 1..close])
+}
+
+fn flat(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
