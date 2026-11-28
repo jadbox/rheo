@@ -43,6 +43,8 @@ pub enum Stmt {
     When { cond: String, then: Vec<Stmt> },
     /// A statement restated from its span (`lines.extend(…)`).
     Store { value: String },
+    /// An early return: `if c { return v; }`.
+    ReturnIf { cond: String, value: String },
     /// A numeric fold over a collection into a seed.
     Fold {
         seed: String,
@@ -203,12 +205,25 @@ impl Block {
     /// The exact inverse of [`Block::from_body`] for the shapes it carries.
     pub fn to_body(&self) -> Result<Body, String> {
         if self.tail.is_none() {
-            let steps = self
+            // A pure mutation list is the state law; anything else (a
+            // guarded push, an early return, a restated statement) is a
+            // sequence with no value.
+            if self
                 .stmts
                 .iter()
-                .map(step_of_stmt)
-                .collect::<Result<Vec<_>, _>>()?;
-            return Ok(Body::State(steps));
+                .all(|stmt| matches!(stmt, Stmt::Mutate { .. }))
+            {
+                let steps = self
+                    .stmts
+                    .iter()
+                    .map(step_of_stmt)
+                    .collect::<Result<Vec<_>, _>>()?;
+                return Ok(Body::State(steps));
+            }
+            return Ok(Body::Sequence {
+                stmts: self.stmts.clone(),
+                tail: None,
+            });
         }
         // A fold first: the loop continuation's inverse.
         if let Some(Stmt::Fold {
@@ -355,6 +370,11 @@ impl Block {
                         return Err(format!("`{value}` is not a statement expression"));
                     }
                 }
+                Stmt::ReturnIf { cond, value } => {
+                    if cond.trim().is_empty() || !crate::code_source::is_expression(value) {
+                        return Err("an early return needs a condition and a value".to_string());
+                    }
+                }
                 Stmt::Fold {
                     seed,
                     init,
@@ -485,9 +505,11 @@ fn step_of_stmt(stmt: &Stmt) -> Result<StateStep, String> {
             }),
         }),
         Stmt::Let { .. } => Err("a state body carries mutations only".to_string()),
-        Stmt::Loop { .. } | Stmt::When { .. } | Stmt::Fold { .. } | Stmt::Store { .. } => {
-            Err("a statement block has no state-step inverse".to_string())
-        }
+        Stmt::Loop { .. }
+        | Stmt::When { .. }
+        | Stmt::Fold { .. }
+        | Stmt::Store { .. }
+        | Stmt::ReturnIf { .. } => Err("a statement block has no state-step inverse".to_string()),
     }
 }
 

@@ -159,11 +159,14 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
     }
     // A run of clauses (bindings, restated statements, guarded statements,
     // loops with a body) is one statement sequence.
-    if spec
-        .effects
-        .iter()
-        .any(|effect| matches!(effect.kind, "stmt" | "loop"))
-    {
+    // A sequence is a run of clauses; bindings beside mutations are a run
+    // too (the seed of a collection, then its changes).
+    let kinds = |wanted: &[&str]| {
+        spec.effects
+            .iter()
+            .any(|effect| wanted.contains(&effect.kind))
+    };
+    if kinds(&["stmt", "loop", "retif"]) || (kinds(&["bind"]) && kinds(&["state"])) {
         return sequence_body(spec);
     }
     if spec.effects.iter().any(|effect| effect.kind == "bind") {
@@ -460,6 +463,10 @@ fn build_sequence(
                     negated: effect.relation == "negated",
                 });
             }
+            "retif" => stmts.push(Stmt::ReturnIf {
+                cond: effect.subject.clone(),
+                value: effect.object.clone(),
+            }),
             "stmt" | "state" => {
                 let made = node(effect)?;
                 stmts.push(match guard.take() {
@@ -481,11 +488,19 @@ fn build_sequence(
                 continue;
             }
             "return" => {
-                tail = Some(if effect.object == "then" {
+                let value = if effect.object == "then" {
                     effect.relation.clone()
                 } else {
                     effect.object.clone()
-                });
+                };
+                // A guard before a return is an early return, not the tail.
+                match guard.take() {
+                    Some(cond) => stmts.push(Stmt::ReturnIf {
+                        cond: cond.text,
+                        value,
+                    }),
+                    None => tail = Some(value),
+                }
             }
             "endloop" => return Err("an unbalanced loop body".to_string()),
             other => return Err(format!("a sequence carries no `{other}`")),

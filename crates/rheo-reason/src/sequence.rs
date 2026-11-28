@@ -25,8 +25,14 @@ pub fn sequence_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
     for clause in clauses {
         let clause = clause.trim().trim_end_matches('.');
         if let Some(binding) = clause.strip_prefix("binds ") {
-            let (decl, value) = binding.split_once(" to ")?;
-            effects.push(effect("bind", &fenced(decl)?, &fenced(value)?, "let", span));
+            let (decl, rest) = binding.split_once(" to ")?;
+            // The reader joins the last binding to the tail with `and returns`.
+            if let Some((value, tail)) = rest.split_once(" and returns ") {
+                effects.push(effect("bind", &fenced(decl)?, &fenced(value)?, "let", span));
+                effects.push(effect("return", "", "then", &fenced(tail)?, span));
+            } else {
+                effects.push(effect("bind", &fenced(decl)?, &fenced(rest)?, "let", span));
+            }
             continue;
         }
         if let Some(statement) = clause.strip_prefix("then ") {
@@ -35,8 +41,15 @@ pub fn sequence_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
         }
         if let Some(guarded) = clause.strip_prefix("when ") {
             let (condition, then) = guarded.split_once(", then ")?;
-            effects.push(effect("guard", &fenced(condition)?, "holds", "true", span));
-            effects.push(effect("stmt", "", "then", &fenced(then)?, span));
+            let condition = fenced(condition)?;
+            let then = fenced(then)?;
+            // A guarded return is an early return, not a restated statement.
+            if let Some(value) = then.strip_prefix("return ") {
+                effects.push(effect("retif", &condition, "then", value.trim(), span));
+            } else {
+                effects.push(effect("guard", &condition, "holds", "true", span));
+                effects.push(effect("stmt", "", "then", &then, span));
+            }
             continue;
         }
         if let Some(returned) = clause.strip_prefix("returns ") {
@@ -167,7 +180,10 @@ mod tests {
         )
         .expect("guarded");
         let kinds: Vec<&str> = effects.iter().map(|effect| effect.kind).collect();
-        assert_eq!(kinds, vec!["stmt", "guard", "stmt", "return"]);
+        // A guarded return is an early return, not a restated statement.
+        assert_eq!(kinds, vec!["stmt", "retif", "return"]);
+        assert_eq!(effects[1].subject, "value < 0");
+        assert_eq!(effects[1].object, "None");
     }
 
     #[test]

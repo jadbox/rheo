@@ -92,7 +92,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     if let Some(effects) = crate::sequence::sequence_spec(text, &span)
         && effects
             .iter()
-            .any(|effect| matches!(effect.kind, "stmt" | "loop"))
+            .any(|effect| matches!(effect.kind, "stmt" | "loop" | "retif"))
     {
         return Ok(Spec {
             claim: lowered.trim().to_string(),
@@ -2423,6 +2423,9 @@ fn rust_sequence(stmts: &[crate::block::Stmt], indent: usize) -> Result<String, 
             } => out.push_str(&format!("{pad}let {decl} = {text};\n")),
             Stmt::Let { .. } => return Err("a sequence binding is a quoted value".to_string()),
             Stmt::Store { value } => out.push_str(&format!("{pad}{value};\n")),
+            Stmt::ReturnIf { cond, value } => out.push_str(&format!(
+                "{pad}if {cond} {{\n{inner}return {value};\n{pad}}}\n"
+            )),
             Stmt::Mutate {
                 collection,
                 op,
@@ -3859,6 +3862,7 @@ const BODY_KINDS: &[&str] = &[
     "quote",
     "stmt",
     "endloop",
+    "retif",
 ];
 const BODY_REQUIRED: &[&str] = &[
     "bind",
@@ -3874,6 +3878,7 @@ const BODY_REQUIRED: &[&str] = &[
     "quote",
     "stmt",
     "endloop",
+    "retif",
 ];
 
 fn body_shaped(spec: &Spec) -> bool {

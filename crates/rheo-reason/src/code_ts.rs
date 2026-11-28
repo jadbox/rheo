@@ -1277,6 +1277,9 @@ fn ts_sequence(stmts: &[crate::block::Stmt], indent: usize) -> Result<String, St
             }
             Stmt::Let { .. } => return Err("a sequence binding is a quoted value".to_string()),
             Stmt::Store { value } => out.push_str(&format!("{pad}{value};\n")),
+            Stmt::ReturnIf { cond, value } => out.push_str(&format!(
+                "{pad}if ({cond}) {{\n{inner}return {value};\n{pad}}}\n"
+            )),
             Stmt::Mutate {
                 collection,
                 op,
