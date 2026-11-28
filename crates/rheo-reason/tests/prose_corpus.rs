@@ -11,7 +11,7 @@ use std::process::{Command, Output};
 use rheo_reason::spec::request_loop;
 use rheo_reason::spec::{project_request, synth_with};
 
-const REQUESTS: [&str; 13] = [
+const REQUESTS: [&str; 17] = [
     "add a function named classify that returns 1 when x > 10, otherwise 0 to src/lib.rs",
     "add a function named below that returns -1 when x < -5, otherwise 5 to src/lib.rs",
     "add a function named total_positive that returns the sum of xs to src/lib.rs",
@@ -25,6 +25,10 @@ const REQUESTS: [&str; 13] = [
     "add a function named gap that returns a - b to src/lib.rs",
     "add a function named scale that returns a times b to src/lib.rs",
     "add a function named ratio that returns a divided by b to src/lib.rs",
+    "add a function named sum_positive that keeps the xs when x > 0 and returns the sum of them to src/lib.rs",
+    "add a function named product_positive that keeps the xs when x > 0 and returns the product of them to src/lib.rs",
+    "add a function named biggest_positive that keeps the xs when x > 0 and returns the largest of them to src/lib.rs",
+    "add a function named count_negative that keeps the xs when x < 0 and returns the count of them to src/lib.rs",
 ];
 
 fn write_crate(dir: &Path, source: &str) {

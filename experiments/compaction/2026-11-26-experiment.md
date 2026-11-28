@@ -4908,3 +4908,25 @@ The code→prose scan rose 844 -> 1105 because single-call bodies are common.
 
 The faithfulness check now compares **without whitespace**: a reflowed
 argument list is formatting, not an invented part. `wrong = 0` still holds.
+
+### Filter then reduce: one sentence, one pass, 17/17
+
+A composition of two declared mechanisms now synthesizes as one pass:
+
+```
+request: add a function named sum_positive that keeps the xs when x > 0 and
+         returns the sum of them to src/lib.rs
+explain: keeps the xs when x > 0 and returns the sum of them.
+source:  pub fn sum_positive(xs: &[i64]) -> i64 {
+             xs.iter().copied().filter(|x| *x > 0).sum()
+         }
+```
+
+The anaphor `them` is bound to the filtered set; another noun (`the sum of the
+scores`) refuses. The renderer prints the composition, so the prose re-parses
+to the same two effects. Compiler oracle on the corpus:
+
+```
+prose-corpus: requests=17 exact=17 refused=0 wrong=0
+  sum_positive, product_positive, biggest_positive, count_negative added
+```

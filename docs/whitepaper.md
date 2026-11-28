@@ -1055,7 +1055,11 @@ An equal body is not a copy: the synthesizer has no access to the source.
 Current: 8 idempotent, 0 derived, 0 wrong. The fold derivation is proven in the
 authored synthesis tests.
 
-A **filter** (`keeps the xs when x > 0`) is
+A **filter then a reduction** (`keeps the xs when x > 0 and returns the sum of
+them`) composes two effects in order: one pass,
+`iter().copied().filter(|x| *x > 0).sum()`, with the anaphor `them` bound to
+the filtered set. The composition is declared, not inferred: another noun
+(`the sum of the scores`) refuses. A **filter** (`keeps the xs when x > 0`) is
 `iter().copied().filter(|x| *x > 0).collect()`, and a **map**
 (`maps each x in xs to x * 2`) is `iter().copied().map(|x| x * 2).collect()`;
 both are typed `Vec<i64>` and proved on list samples. A **reduction request**

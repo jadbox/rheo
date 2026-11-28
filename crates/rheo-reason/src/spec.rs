@@ -123,6 +123,30 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             }],
         });
     }
+    // A filter then a reduction: `keeps the xs when x > 0 and returns the
+    // sum of them`. The anaphor `them` is the filtered set; the two effects
+    // compose in order.
+    if let Some((iter, relation, threshold, op)) = filter_reduce(&lowered) {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects: vec![
+                Effect {
+                    kind: "filter",
+                    subject: ident(&iter),
+                    relation,
+                    object: literal_or_ident(&threshold),
+                    span: span.clone(),
+                },
+                Effect {
+                    kind: "reduce",
+                    subject: ident(&iter),
+                    relation: op,
+                    object: "value".to_string(),
+                    span,
+                },
+            ],
+        });
+    }
     // A filter: `keeps the xs when x > 0`.
     if let Some((iter, relation, threshold)) = filter_clause(&lowered) {
         return Ok(Spec {
@@ -531,6 +555,28 @@ fn map_clause(lowered: &str) -> Option<(String, String, String)> {
 }
 
 /// `keeps the xs when x > 0` / `keeps the xs when x < 10`.
+/// `keeps the xs when x > 0 and returns the sum of them`: a filter and a
+/// reduction of the filtered set. The anaphor is only `them`/`it`/`the values`/
+/// `the results`; another noun is a different set and refuses.
+fn filter_reduce(lowered: &str) -> Option<(String, String, String, String)> {
+    let (left, right) = lowered.split_once(" and returns ")?;
+    let (iter, relation, threshold) = filter_clause(left)?;
+    let right = right.trim().strip_prefix("the ").unwrap_or(right.trim());
+    let op = ["sum", "product", "largest", "smallest", "count"]
+        .into_iter()
+        .find(|op| right.starts_with(&format!("{op} of ")))?;
+    let object = right.split(" of ").nth(1)?.split(" to ").next()?.trim();
+    if !matches!(object, "them" | "it" | "the values" | "the results") {
+        return None;
+    }
+    let op = match op {
+        "largest" => "max",
+        "smallest" => "min",
+        other => other,
+    };
+    Some((iter, relation, threshold, op.to_string()))
+}
+
 fn filter_clause(lowered: &str) -> Option<(String, String, String)> {
     let rest = lowered
         .strip_prefix("keeps ")
@@ -1145,6 +1191,30 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
         return Ok(format!(
             "maps each {} in {} to {}.",
             map.relation, map.subject, map.object
+        ));
+    }
+    // A filter then a reduction: `keeps the xs when x > 0 and returns the sum
+    // of them`.
+    if let (Some(filter), Some(reduce)) = (
+        spec.effects.iter().find(|effect| effect.kind == "filter"),
+        spec.effects.iter().find(|effect| effect.kind == "reduce"),
+    ) {
+        let operator = match filter.relation.as_str() {
+            "lt" => "<",
+            "gt" => ">",
+            other => return Err(format!("no prose cue for filter `{other}`")),
+        };
+        let name = match reduce.relation.as_str() {
+            "sum" => "sum",
+            "product" => "product",
+            "max" => "largest",
+            "min" => "smallest",
+            "count" => "count",
+            other => return Err(format!("no prose cue for reduction `{other}`")),
+        };
+        return Ok(format!(
+            "keeps the {} when x {} {} and returns the {} of them.",
+            filter.subject, operator, filter.object, name
         ));
     }
     // A filter: `keeps the xs when x > 0`.
@@ -2026,6 +2096,62 @@ pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, Str
         });
     }
 
+    // A filter then a reduction: one pass, no intermediate vector.
+    if let (Some(filter), Some(reduce)) = (
+        spec.effects.iter().find(|effect| effect.kind == "filter"),
+        spec.effects.iter().find(|effect| effect.kind == "reduce"),
+    ) {
+        let iter = ident(&filter.subject);
+        let operator = match filter.relation.as_str() {
+            "lt" => "<",
+            "gt" => ">",
+            other => return Err(format!("unsupported filter relation `{other}`")),
+        };
+        let threshold = filter
+            .object
+            .parse::<i64>()
+            .map_err(|_| "a filter threshold must be a literal".to_string())?;
+        let (chain, ret) = match reduce.relation.as_str() {
+            "sum" => ("sum()", "i64"),
+            "product" => ("product()", "i64"),
+            "max" => ("max().unwrap_or(0)", "i64"),
+            "min" => ("min().unwrap_or(0)", "i64"),
+            "count" => ("count()", "usize"),
+            other => return Err(format!("no reduction for `{other}`")),
+        };
+        let (signature_text, name) = match signature {
+            Some(signature) => {
+                let (name, param, declared) = signature_parts(signature)
+                    .ok_or("the signature has no function name, parameter, and return")?;
+                if !matches!(param.as_str(), "xs" | "values")
+                    || !signature.contains("&[i64]") && !signature.contains("Vec<i64>")
+                {
+                    return Err("a filtered reduction needs an integer slice".to_string());
+                }
+                if declared != ret {
+                    return Err(format!("the signature returns `{declared}`, not `{ret}`"));
+                }
+                (signature.to_string(), name)
+            }
+            None => (
+                format!("pub fn composed({iter}: &[i64]) -> {ret}"),
+                "composed".to_string(),
+            ),
+        };
+        let body = format!("{iter}.iter().copied().filter(|x| *x {operator} {threshold}).{chain}");
+        let mut source = format!("{signature_text} {{\n    {body}\n}}\n");
+        if let Some(test) = derived_test(&name, &iter, &body, &[&[-1, 2, 3], &[1, 2, 3]]) {
+            source.push_str(&test);
+        }
+        return Ok(Generated {
+            source,
+            name,
+            body,
+            params: vec![iter],
+            sample: Vec::new(),
+            expected: false,
+        });
+    }
     // A filter: `xs.iter().copied().filter(|x| *x > 0).collect()`.
     if let Some(filter) = spec.effects.iter().find(|effect| effect.kind == "filter") {
         let (signature_text, name, iter) = match signature {

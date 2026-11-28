@@ -35,12 +35,16 @@ and remain in the commit gate.
 
 ## Priority (mission order)
 
-- [x] **Held-out prose→code corpus (13/13, 0 wrong):** thirteen requests the
+- [x] **Composition (filter → reduce), 17/17, 0 wrong:** a filter and a
+      reduction compose in one pass from one sentence (`keeps the xs when x > 0
+      and returns the sum of them` → `filter(...).sum()`); the anaphor `them`
+      is the filtered set. Four held-out rows: sum, product, largest, count.
+- [x] **Held-out prose→code corpus (17/17, 0 wrong):** seventeen requests the
       mechanisms did not author — new names, thresholds, and operators
       (`classify`, `below`, `total_positive`, `product_positive`, `biggest`,
       `smallest`, `count_all`, `positives`, `tripled`) — each synthesize,
       compile, and pass their derived test in a real crate:
-      **requests=13 exact=13 refused=0 wrong=0**.
+      **requests=17 exact=17 refused=0 wrong=0**.
 - [x] **Binary arithmetic mechanism (`compute`):** `returns a + b` synthesizes
       a two-parameter `i64` body and a derived test; `+ - * /` (symbol and
       `plus`/`minus`/`times`/`divided by`). A declared signature binds the two
