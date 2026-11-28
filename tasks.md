@@ -135,6 +135,12 @@ later item to dodge a failing earlier one.
 > compute), and `rheo update` round-trips both the chain and the mutation in
 > each, with `node --test` and `unittest` green and numbered backups.
 >
+> **Status (fences).** A run of backticks is one delimiter; spans containing a
+> backtick are double-fenced and project; the emitter's gate is "unquoted
+> backtick". Round trip exact 1235 → 1251, wrong 0. Explain refusals: 1920,
+> led by trailing steps (315), not-a-single-conditional (253), loop tails (239),
+> destructuring bindings (218).
+>
 > **Status (non-game Rust).** `build a cli that counts non-empty lines from
 > stdin` generates a crate (predicate derived; stdin loop and print declared
 > templates) whose integration test spawns the binary and passes; the demo

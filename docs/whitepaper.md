@@ -1149,6 +1149,16 @@ by the request's effects (a line stream), not by the word `cli` alone; a
 sentence with neither grid nor stream refuses. Measured: `cargo test` in the
 generated crate passes and the binary prints `2` for the sample.
 
+**A fence is a run of backticks.** A quoted span that itself contains a
+backtick (`format!("`{}`", x)`) is written `` ``…`` ``; the reader treats a run
+of backticks as one delimiter, so normalization cannot open and close on the
+same pair, and every frame trims the run rather than one character. The
+emitter's sentence gate follows: a backtick *outside a string* is a leaked
+sentence, a backtick inside a string is data. Removing the blanket "a body with
+a backtick cannot be quoted" opened those bodies to reading; the remaining
+refusals moved to the shapes they also lacked. Measured: exact 1235 → 1251,
+wrong 0.
+
 **A sequence is a block.** A body that is a run of clauses — ``binds `x` to
 `v`; then `statement`; returns `y` `` — projects clause by clause to `bind`,
 `stmt`, `state`, `guard`, `loop`, and `return`; a loop's body is delimited by an

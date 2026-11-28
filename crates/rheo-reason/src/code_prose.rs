@@ -11,12 +11,6 @@ pub fn explain_function(source: &str) -> Result<String, String> {
     // A line comment is not code: it is skipped before parsing and never
     // quoted. The newline is kept so statements stay separated.
     let body = strip_comments(body);
-    // The sentence delimits code with backticks; a body that contains one
-    // cannot be quoted unambiguously, so it refuses instead of emitting a
-    // span that re-splits.
-    if body.contains('`') {
-        return Err("a body with a backtick cannot be quoted".to_string());
-    }
     explain_body(&name, &body)
 }
 

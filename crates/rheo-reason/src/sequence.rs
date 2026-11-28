@@ -66,18 +66,17 @@ pub fn sequence_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
                 "body",
                 span,
             ));
-            if let Some(appended) = body.strip_prefix("appends ") {
-                let (value, target) = appended.split_once(" to ")?;
-                effects.push(effect(
-                    "state",
-                    &fenced(target)?,
-                    "append",
-                    &fenced(value)?,
-                    span,
-                ));
-            } else {
-                effects.push(effect("stmt", "", "then", &fenced(body)?, span));
-            }
+            // Only an append is this law's loop body; an accumulator
+            // (`adds x to sum`) belongs to the fold law.
+            let appended = body.strip_prefix("appends ")?;
+            let (value, target) = appended.split_once(" to ")?;
+            effects.push(effect(
+                "state",
+                &fenced(target)?,
+                "append",
+                &fenced(value)?,
+                span,
+            ));
             continue;
         }
         if let Some(appended) = clause.strip_prefix("appends ") {
@@ -143,7 +142,7 @@ fn split_clauses(text: &str) -> Vec<String> {
 /// A fenced span, trimmed of its fence and sentence punctuation.
 fn fenced(text: &str) -> Option<String> {
     let text = text.trim();
-    let inner = text.strip_prefix('`')?.strip_suffix('`')?;
+    let inner = text.trim_matches('`');
     let inner = inner.trim_end_matches(['.', ',', ';']).trim();
     (!inner.is_empty()).then(|| inner.to_string())
 }

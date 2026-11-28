@@ -771,7 +771,7 @@ fn clause_split(body: &str) -> Vec<String> {
 fn fenced(text: &str) -> Option<String> {
     // The sentence's `.` sits outside the closing fence.
     let text = text.trim().trim_end_matches(['.', ',', ';']).trim();
-    let inner = text.strip_prefix('`')?.strip_suffix('`')?;
+    let inner = text.trim_matches('`');
     let inner = inner.trim();
     (!inner.is_empty()).then(|| inner.to_string())
 }
@@ -962,12 +962,19 @@ fn plain_ident(text: &str) -> bool {
 fn normalize_prose(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut quoted = false;
+    let mut in_run = false;
     for ch in text.chars() {
         if ch == '`' {
-            quoted = !quoted;
+            // A run of fences (` `` … `` `) is one delimiter; only its first
+            // character toggles, so a run cannot open and close at once.
+            if !in_run {
+                quoted = !quoted;
+            }
+            in_run = true;
             out.push(ch);
             continue;
         }
+        in_run = false;
         if quoted {
             // A quoted span is data: punctuation and case both survive.
             // `"HTML5"` must not become `"html5"`.
@@ -3895,12 +3902,35 @@ fn body_shaped(spec: &Spec) -> bool {
 /// A binding needs it; a self-contained return does not.
 pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, String> {
     let made = synth_inner(spec, signature)?;
-    // A backtick in a Rust body is a sentence that leaked past the projection:
-    // the emitter is the last gate, and a restated span never carries one.
-    if made.source.contains('`') || made.body.contains('`') {
+    // A backtick *outside a string* is a sentence that leaked past the
+    // projection; inside a string it is data (`format!("`{}`", x)`).
+    if leaked_sentence(&made.source) || leaked_sentence(&made.body) {
         return Err("the body is a sentence, not code".to_string());
     }
     Ok(made)
+}
+
+fn leaked_sentence(text: &str) -> bool {
+    let mut string = false;
+    let mut escaped = false;
+    for ch in text.chars() {
+        if string {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                string = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => string = true,
+            '`' => return true,
+            _ => {}
+        }
+    }
+    false
 }
 
 fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String> {

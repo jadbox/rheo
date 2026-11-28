@@ -360,6 +360,8 @@ fn workspace_bodies_round_trip_without_a_wrong() {
     let mut spec_refusals: Vec<String> = Vec::new();
     let mut synth_reasons: std::collections::BTreeMap<String, usize> =
         std::collections::BTreeMap::new();
+    let mut explain_reasons: std::collections::BTreeMap<String, usize> =
+        std::collections::BTreeMap::new();
     let mut seen: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     for file in files() {
         let Ok(text) = std::fs::read_to_string(&file) else {
@@ -403,9 +405,13 @@ fn workspace_bodies_round_trip_without_a_wrong() {
             if slice.contains("use super::*") {
                 continue;
             }
-            let Ok(explanation) = explain_function(slice) else {
-                refused_explain += 1;
-                continue;
+            let explanation = match explain_function(slice) {
+                Ok(explanation) => explanation,
+                Err(reason) => {
+                    refused_explain += 1;
+                    *explain_reasons.entry(reason).or_default() += 1;
+                    continue;
+                }
             };
             if !seen.insert(format!("{name}\n{explanation}")) {
                 continue;
@@ -535,6 +541,11 @@ fn workspace_bodies_round_trip_without_a_wrong() {
     }
     for refusal in &spec_refusals {
         println!("spec-refusal: {refusal}");
+    }
+    let mut explained: Vec<_> = explain_reasons.into_iter().collect();
+    explained.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+    for (reason, count) in explained.iter().take(8) {
+        println!("explain-refusal: {count}  {reason}");
     }
     let mut reasons: Vec<_> = synth_reasons.into_iter().collect();
     reasons.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
