@@ -135,6 +135,23 @@ later item to dodge a failing earlier one.
 > compute), and `rheo update` round-trips both the chain and the mutation in
 > each, with `node --test` and `unittest` green and numbered backups.
 
+> **Status (IR, phase 1a).** The body row is disjoint from every value law
+> (tested across all kind pairs), and a body refusal is final. Round trip:
+> exact 62, idempotent 55, wrong 0.
+>
+> **IR roadmap (Neon review, 2026-11-28).** Phase 1b: replace the six body
+> variants with `Block { stmts: Vec<Stmt>, tail: Option<Tail> }` —
+> `Stmt::{Let(decl), Mutate, When, ReturnIf}`, `Tail::{Return, Branch}`,
+> `Expr::{Term, Pipeline, Quoted}` — with `Block::validate` enforcing no dead
+> code after a tail, a value tail in every branch, and `Quoted` requiring a
+> declared signature. Prose keeps refusing undelimited nested guards until a
+> delimited grammar has an injectivity test. Part 2: role-typed
+> `StateSchema` + one generic assembler, a read-only `player_pos()` projection
+> instead of a synced field, `adversary_contact` split out of
+> `pellet_collect`, and a template field audit (every `{state}.field` must be
+> in the schema). Decisions taken: derived projection, recursive IR with
+> prose refusal.
+
 > **Status (IR).** The body IR gained composition: a binding body (`let x = v;
 > tail`) restates its quoted values with the declaration intact, and the
 > workspace round trip is exact 61 / idempotent 55 / wrong 0 (was 15/8/0). A

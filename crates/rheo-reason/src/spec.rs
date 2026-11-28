@@ -3403,6 +3403,35 @@ pub fn synth(spec: &Spec) -> Result<Generated, String> {
     synth_with(spec, None)
 }
 
+/// The effects a body mechanism may carry, and the ones that make it a body.
+/// The two sets are the mechanism table's body row: a spec is a body when it
+/// carries a body-required kind and nothing outside the body kinds. Value laws
+/// (`fold`, `case`, `eval`, a string predicate) are disjoint from it, so a spec
+/// is claimed by exactly one law.
+const BODY_KINDS: &[&str] = &[
+    "bind",
+    "return",
+    "state",
+    "guard",
+    "arm",
+    "otherwise",
+    "compute",
+    "reduce",
+    "filter",
+    "map",
+];
+const BODY_REQUIRED: &[&str] = &["bind", "state", "arm", "compute", "reduce", "filter", "map"];
+
+fn body_shaped(spec: &Spec) -> bool {
+    spec.effects
+        .iter()
+        .any(|effect| BODY_REQUIRED.contains(&effect.kind))
+        && spec
+            .effects
+            .iter()
+            .all(|effect| BODY_KINDS.contains(&effect.kind))
+}
+
 /// Synthesize with the declared signature of the function being recomposed.
 /// A binding needs it; a self-contained return does not.
 pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, String> {
@@ -3415,35 +3444,19 @@ pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, Str
     // A body the shared IR owns must speak through it: a refusal from
     // `from_spec` is the mechanism's own named refusal, not a cue for the
     // next law to guess.
-    match crate::synth_body::from_spec(spec) {
-        Ok(body) => {
-            // A chain has no generic emitter signature: the cases are the
-            // source's own parameters, so the signature is inferred from the
-            // claim and the outcomes when the caller declares none.
-            if matches!(body, crate::synth_body::Body::Guards { .. }) && signature.is_none() {
-                let declared = infer_chain_signature(spec)?;
-                return synth_rust_body(&body, Some(&declared));
-            }
-            return synth_rust_body(&body, signature);
+    // A body is one row of the mechanism table: it carries a body-required
+    // kind and nothing outside the body kinds. A refusal from the shared IR is
+    // that row's own refusal — the value laws below never see this spec.
+    if body_shaped(spec) {
+        let body = crate::synth_body::from_spec(spec)?;
+        // A chain has no generic emitter signature: the cases are the source's
+        // own parameters, so the signature is inferred from the claim and the
+        // outcomes when the caller declares none.
+        if matches!(body, crate::synth_body::Body::Guards { .. }) && signature.is_none() {
+            let declared = infer_chain_signature(spec)?;
+            return synth_rust_body(&body, Some(&declared));
         }
-        // A body-shaped spec is owned by the shared IR even when it refuses;
-        // a spec with a value law among its effects (a fold with an seed
-        // binding) is not.
-        Err(reason)
-            if spec
-                .effects
-                .iter()
-                .any(|effect| matches!(effect.kind, "bind" | "state" | "arm"))
-                && spec.effects.iter().all(|effect| {
-                    matches!(
-                        effect.kind,
-                        "bind" | "return" | "state" | "guard" | "arm" | "otherwise"
-                    )
-                }) =>
-        {
-            return Err(reason);
-        }
-        Err(_) => {}
+        return synth_rust_body(&body, signature);
     }
     // A total literal dispatch: an early-return chain. The `match` and the
     // chain are extensionally equal on the whole primitive domain because the
@@ -4487,6 +4500,47 @@ mod tests {
         let spec = project_prose("x", prose).expect("spec");
         let made = synth_with(&spec, Some("fn total(xs: &[i64]) -> i64")).expect("synth");
         assert!(made.body.contains(".copied().sum()"), "{}", made.body);
+    }
+
+    #[test]
+    fn a_body_and_a_value_law_cannot_claim_the_same_spec() {
+        let effect = |kind: &'static str| Effect {
+            kind,
+            subject: String::new(),
+            relation: String::new(),
+            object: String::new(),
+            span: Span {
+                source: "t".to_string(),
+                line: 1,
+            },
+        };
+        // Each value law's kind, paired with each body-required kind, is not a
+        // body: the dispatch rows are disjoint, not order-dependent.
+        for value in ["fold", "case", "default", "eval", "predicate", "action"] {
+            for body in BODY_REQUIRED {
+                let spec = Spec {
+                    claim: String::new(),
+                    effects: vec![effect(body), effect(value)],
+                };
+                assert!(!body_shaped(&spec), "`{body}` + `{value}`");
+            }
+        }
+        // A body-required kind with only body kinds is the body row.
+        for body in BODY_REQUIRED {
+            let spec = Spec {
+                claim: String::new(),
+                effects: vec![effect(body), effect("return")],
+            };
+            assert!(body_shaped(&spec), "`{body}` + `return`");
+        }
+        // A lone return, a lone guard, and a name are not bodies.
+        for lone in ["return", "guard", "name"] {
+            let spec = Spec {
+                claim: String::new(),
+                effects: vec![effect(lone)],
+            };
+            assert!(!body_shaped(&spec), "`{lone}`");
+        }
     }
 
     #[test]

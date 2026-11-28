@@ -1072,6 +1072,14 @@ and Python each 3/3 explained, and both `rheo update` round trips — the state
 body and the chain — rewrite the function to its canonical form with
 `node --test` and `unittest` still green.
 
+**Mechanism rows are disjoint, not ordered.** A body is a spec that carries a
+body-required kind (`bind`, `state`, `arm`, `compute`, `reduce`, `filter`,
+`map`) and nothing outside the body kinds. The value laws (`fold`, the literal
+dispatch, a call, a string predicate) use kinds the body row does not admit, so
+a spec is claimed by exactly one law; the invariant is a test, not an ordering
+convention. A body row that refuses returns its own refusal; no later law sees
+the spec.
+
 **Composition is a law, and it must carry its declarations.** A body of the
 form `let x = v; …; tail` is one `Restate` body: the binding values are the
 explanation's quoted spans, and the law composes them with the tail. The
