@@ -527,6 +527,12 @@ fn workspace_bodies_round_trip_without_a_wrong() {
                 {
                     eprintln!("sentence-sample: {reason} :: {explanation}");
                 }
+                if reason.contains("map expression")
+                    && std::env::var_os("RHEO_SAMPLE_MAP").is_some()
+                {
+                    let kinds: Vec<&str> = spec.effects.iter().map(|e| e.kind).collect();
+                    eprintln!("map-sample: kinds={kinds:?} :: {explanation}");
+                }
                 if std::env::var_os("RHEO_SAMPLE_SYNTH").is_some() {
                     use std::sync::atomic::{AtomicUsize, Ordering};
                     static SHOWN: AtomicUsize = AtomicUsize::new(0);

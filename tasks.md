@@ -162,6 +162,13 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (map projection, still no change).** Instrumented by sentence and
+> effects (RHEO_SAMPLE_MAP=1): all 12 are `kinds=["map"]` with values that are
+> calls, struct literals, or blocks. Widening the value check and then the
+> `Vec<i64>` signature check leaves exact at 2509 and synth at 199, so the
+> constraint is the transform emitter itself, not the guards. Both reverted;
+> the instrumentation stays.
+>
 > **Status (map projection, no change).** Widening a map's transform from
 > integer arithmetic to any expression moved nothing: exact 2509, synth 199
 > unchanged. The 12 `map` bodies refuse earlier than that check, so the law
