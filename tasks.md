@@ -38,6 +38,7 @@ and remain in the commit gate.
 | Code→prose (real Rust) | 8 exact / 8 refused / 0 wrong (`itoa` 1.0.19) | registry crate, 11 tests; `examples/ext_scan.rs` |
 | Code→prose (real TS) | 3/6 explained, 3 named refusals, 0 wrong (`syntaxHighlighter.ts`) | ternary = conditional law; binding + guarded pushes; map+join render; double-backtick fence. Remaining: index `for` + nested control, object return, array spread |
 | Rust synthesis on `synth_body` | spec suite 20/20; compiler oracle 3/3; update/undo intact | one mechanism selector for Rust, TypeScript, Python |
+| Real-code synthesis | 0, named refusals (`itoa` macros; VSCode TS no package/test) | the authored oracles prove mechanisms, not repository coverage; next: `rheo audit <dir>` inventory |
 | Code→prose (external) | 375 exact / 282 refused / 0 wrong (4 crates, library only) | first external measure (`examples/ext_scan.rs`); coverage, not derivation; `#[cfg(test)]` ranges skipped heuristically |
 | Static server | `<h1>Hello Cats On The Page</h1>` | declared template |
 | Counter server | generated `cargo test` 2/2 | declared stateful template |

@@ -6324,3 +6324,35 @@ Still refused, by shape: `fontStyleRules` (index `for` with nested control),
 `makeSnapshot` (object-literal return), `adjustTokens` (array-spread
 expression). 3/6 is small, but it is real code, 0 wrong, and each new law is a
 shape rather than a fixture.
+
+### Real-code synthesis/optimization: measured, and it is not there yet
+
+Attempts on the two non-authored samples:
+
+```
+itoa 1.0.19        update format_u64 -> "no function `format_u64` in the file"
+                   the API is macro-generated (`write!`/`fmt!` expansions); the
+                   syntactic reader sees only the literal `fn`s, none of which
+                   is a declared mechanism
+VSCode TS file     update colorRules -> "no package.json above the TypeScript file"
+                   (the file was copied without its project root), and the
+                   function is a map+join, not a synthesis mechanism
+```
+
+So real-code synthesis is **0**, with named reasons. The authored oracles
+(TS 7/7, Python 7/7, Rust compiler oracle) remain the synthesis evidence; they
+prove the mechanisms, not that real repositories are covered. The honest
+boundary is threefold:
+
+1. **Macro-generated Rust APIs are invisible** to a syntactic reader; a real
+   crate can export nothing the tool can find.
+2. **Project context is required** — a package root, a naming test — and a file
+   copied out of its project has neither.
+3. **The mechanism surface is narrow**; real functions are usually not a
+   slice reduction, a comprehension, or an arithmetic term.
+
+The next practical step is a **function inventory** (`rheo audit <dir>`): for
+each function, say explained / refused(reason) / synthesizable, so the tool
+tells a user what it can actually do in *their* repository instead of
+refusing one name at a time. That is a UX layer over the existing APIs and the
+honest way to make a narrow engine useful.
