@@ -162,6 +162,12 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (TypeScript const).** A TypeScript binding is `const` unless the
+> body rebinds it (`Set`); a method that grows the collection still allows
+> const. `fontStyleRules` now matches the source's keyword at every binding and
+> differs only by the lost `: string[]` annotation. Rust exact 2433, wrong 0,
+> gate green; the TS file stays 1 exact because of that annotation.
+>
 > **Status (TypeScript range loops).** The emitter wrote a Rust range into
 > TypeScript: `for (const i of 1..=15)`. A numeric range now renders as its
 > counted loop (`for (let i = 1; i <= 15; i++)`), and `fontStyleRules` loses

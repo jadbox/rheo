@@ -1497,6 +1497,41 @@ fn ts_sequence(stmts: &[crate::block::Stmt], indent: usize) -> Result<String, St
     use crate::block::{Expr, Stmt};
     let pad = "  ".repeat(indent);
     let inner = "  ".repeat(indent + 1);
+    // A binding no statement mutates is const in TypeScript; the spelling is
+    // recovered from the body, not guessed per language.
+    let mut mutated: Vec<String> = Vec::new();
+    let mut stack: Vec<&crate::block::Stmt> = stmts.iter().collect();
+    while let Some(stmt) = stack.pop() {
+        match stmt {
+            // const forbids rebinding, not a method that grows the collection:
+            // only a Set is a rebinding.
+            crate::block::Stmt::Mutate {
+                collection,
+                op: crate::synth_body::StateRelation::Set,
+                ..
+            } => mutated.push(collection.clone()),
+            crate::block::Stmt::Loop { body, .. } => stack.extend(body.iter()),
+            crate::block::Stmt::When {
+                then, otherwise, ..
+            } => {
+                stack.extend(then.iter());
+                stack.extend(otherwise.iter());
+            }
+            crate::block::Stmt::Match { arms, .. } => {
+                for (_, body) in arms {
+                    stack.extend(body.iter());
+                }
+            }
+            _ => {}
+        }
+    }
+    let keyword = |decl: &str| {
+        if mutated.iter().any(|name| name == decl) {
+            "let"
+        } else {
+            "const"
+        }
+    };
     let mut out = String::new();
     let value = |value: &Option<Expr>| -> Result<String, String> {
         match value {
@@ -1511,7 +1546,7 @@ fn ts_sequence(stmts: &[crate::block::Stmt], indent: usize) -> Result<String, St
                 value: Expr::Text(text),
             } => {
                 let decl = decl.trim_start_matches("mut ").trim();
-                out.push_str(&format!("{pad}let {decl} = {text};\n"));
+                out.push_str(&format!("{pad}{} {decl} = {text};\n", keyword(decl)));
             }
             Stmt::Let { .. } => return Err("a sequence binding is a quoted value".to_string()),
             Stmt::Store { value } => out.push_str(&format!("{pad}{value};\n")),
