@@ -1228,7 +1228,9 @@ fn ts_statements(body: &crate::synth_body::Body) -> Option<String> {
             let mut out = String::new();
             out.push_str(&format!("  let {seed} = {init};\n"));
             out.push_str(&format!(
-                "  for (const {pattern} of {iter}) {{\n    {seed} {op} {value};\n  }}\n"
+                "  {} {{\n    {seed} {op} {value};\n  }}\n",
+                count_header(pattern, iter)
+                    .unwrap_or_else(|| format!("for (const {pattern} of {iter})"))
             ));
             for (decl, value) in steps {
                 out.push_str(&format!("  const {decl} = {value};\n"));
@@ -1470,6 +1472,27 @@ fn ts_case(pattern: &str) -> bool {
     quoted && !text.contains(['(', '{'])
 }
 
+/// A range as a counted loop: 1..=15 becomes let i = 1; i <= 15; i++. A Rust
+/// range is not a JavaScript iterable.
+fn count_header(pattern: &str, iter: &str) -> Option<String> {
+    let (from, to, inclusive) = match iter.split_once("..=") {
+        Some((from, to)) => (from, to, true),
+        None => {
+            let (from, to) = iter.split_once("..")?;
+            (from, to, false)
+        }
+    };
+    let from = from.trim();
+    let to = to.trim();
+    if from.is_empty() || !from.chars().all(|ch| ch.is_ascii_digit()) || to.is_empty() {
+        return None;
+    }
+    let cmp = if inclusive { "<=" } else { "<" };
+    Some(format!(
+        "for (let {pattern} = {from}; {pattern} {cmp} {to}; {pattern}++)"
+    ))
+}
+
 fn ts_sequence(stmts: &[crate::block::Stmt], indent: usize) -> Result<String, String> {
     use crate::block::{Expr, Stmt};
     let pad = "  ".repeat(indent);
@@ -1591,7 +1614,9 @@ fn ts_sequence(stmts: &[crate::block::Stmt], indent: usize) -> Result<String, St
                 if pattern.trim().is_empty() && iter.trim().is_empty() {
                     out.push_str(&format!("{pad}for (;;) {{\n"));
                 } else {
-                    out.push_str(&format!("{pad}for (const {pattern} of {iter}) {{\n"));
+                    let header = count_header(pattern, iter)
+                        .unwrap_or_else(|| format!("for (const {pattern} of {iter})"));
+                    out.push_str(&format!("{pad}{header} {{\n"));
                 }
                 out.push_str(&ts_sequence(body, indent + 1)?);
                 out.push_str(&format!("{pad}}}\n"));

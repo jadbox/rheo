@@ -162,6 +162,12 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (TypeScript range loops).** The emitter wrote a Rust range into
+> TypeScript: `for (const i of 1..=15)`. A numeric range now renders as its
+> counted loop (`for (let i = 1; i <= 15; i++)`), and `fontStyleRules` loses
+> that divergence (it still differs by const/let and its lost `: string[]`
+> annotation). Rust exact 2432 -> 2433, wrong 0, gate green.
+>
 > **Status (TypeScript guarded return, rejected).** `adjustTokens` needed the
 > prefix guard (`when `delta === 0`, returns `tokens``) and a const/let choice.
 > Both were implemented: the file rose 1 -> 2 exact, but Rust exact fell 2432 ->
