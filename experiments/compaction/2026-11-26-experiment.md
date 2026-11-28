@@ -5572,3 +5572,24 @@ vitaminc: found=129 -> 131, false_positives=0
 ```
 
 Two rows; the FPS pair.
+
+### The 26 non-numeric rows are world knowledge
+
+At 131/200 the non-numeric class is what remains:
+
+- `Astravyets is near Vilnius` vs `… near Wilno` — Wilno is Vilnius; a
+  historical exonym, not a syntactic key.
+- `Sky Sports Mexico` vs `SKY México` — a real alias with an accent and an
+  extra token; no shared syntax key.
+- `Bjorn Agren plays guitar in Razorback` vs a list of founder members — an
+  entailment over a membership list, not a measurement.
+- `A-Gon's real name is Pipavin Gonzalez` vs `… nicknames A-Gon … Adrian Savin
+  Gonzalez` — the evidence never states a real name.
+- `marine sirocco breeze` vs `mistral and scirocco` — lexical entailment and a
+  paraphrase.
+
+No window, unit, clause, or name rule reaches these. They need a declared
+knowledge layer (a gazetteer/alias lexicon) or a semantic model the project
+forbids in the answer path. The syntactic external work is exhausted at 131;
+this is recorded as a boundary, not papered over with an alias table fitted to
+the corpus.
