@@ -557,6 +557,23 @@ fn split_top(text: &str) -> Vec<&str> {
 
 /// A literal value: string, char, integer, or boolean. A reference (`&"x"`)
 /// is the same value.
+/// `let <name> = <expr>;` at the function body's own depth.
+fn let_start(line: &str) -> Option<(&str, &str)> {
+    let rest = line.strip_prefix("let ")?;
+    let rest = rest.strip_prefix("mut ").unwrap_or(rest);
+    let (name, rest) = rest.split_once('=')?;
+    let name = name.trim();
+    if name.is_empty()
+        || !name
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    {
+        return None;
+    }
+    let value = rest.trim();
+    (!value.is_empty()).then_some((name, value))
+}
+
 fn literal(text: &str) -> Option<Value> {
     let mut text = text.trim();
     while let Some(rest) = text.strip_prefix('&') {
@@ -869,8 +886,37 @@ fn value_contract_corpus_is_counted() {
         let functions = function_defs(&text, &fn_bodies);
         let mut block = String::new();
         let mut block_line = 0usize;
+        // The test's own `let` bindings, evaluated at the function body's
+        // depth: a struct literal or a call with literal arguments is a setup
+        // value, not a guess. Anything unevaluable is absent and refuses.
+        let mut locals: std::collections::BTreeMap<String, Value> =
+            std::collections::BTreeMap::new();
+        let mut depth = 0i32;
+        let mut body_depth = 0i32;
+        // A `let` may be a multi-line struct literal; accumulate it.
+        let mut pending: Option<(String, String)> = None;
         for (index, line) in text.lines().enumerate() {
             let trimmed = line.trim_start();
+            let opens = line.matches('{').count() as i32;
+            let closes = line.matches('}').count() as i32;
+            if let Some((name, mut value)) = pending.take() {
+                value.push(' ');
+                value.push_str(trimmed);
+                if value.trim_end().ends_with(';') {
+                    let mut environment = consts.clone();
+                    environment.extend(locals.clone());
+                    let expr = value.trim_end().trim_end_matches(';').trim();
+                    if let Ok(outcome) =
+                        rheo_reason::code_eval::evaluate_with(expr, &[], &environment, &functions)
+                    {
+                        locals.insert(name, outcome.value);
+                    }
+                } else {
+                    pending = Some((name, value));
+                }
+                depth += opens - closes;
+                continue;
+            }
             if let Some(rest) = trimmed.strip_prefix("///") {
                 if block.is_empty() {
                     block_line = index + 1;
@@ -887,7 +933,27 @@ fn value_contract_corpus_is_counted() {
                     docs.push(format!("{}:{}:{name}", path.display(), block_line));
                 }
                 block.clear();
+                locals.clear();
+                body_depth = depth;
+                depth += opens - closes;
                 continue;
+            }
+            if depth == body_depth + 1
+                && let Some((name, expr)) = let_start(trimmed)
+            {
+                let expr = expr.trim();
+                if expr.ends_with(';') {
+                    let mut environment = consts.clone();
+                    environment.extend(locals.clone());
+                    let value = expr.trim_end_matches(';').trim();
+                    if let Ok(outcome) =
+                        rheo_reason::code_eval::evaluate_with(value, &[], &environment, &functions)
+                    {
+                        locals.insert(name.to_string(), outcome.value);
+                    }
+                } else {
+                    pending = Some((name.to_string(), expr.to_string()));
+                }
             }
             if let Some((left, right)) = assert_pair(trimmed) {
                 let entry = format!("{}:{}:{left} == {right}", path.display(), index + 1);
@@ -896,7 +962,17 @@ fn value_contract_corpus_is_counted() {
                     && declared.contains(callee)
                 {
                     local_asserts.push(entry.clone());
-                    match eval_assert(&text, &fn_bodies, callee, left, right, &consts, &functions) {
+                    let mut environment = consts.clone();
+                    environment.extend(locals.clone());
+                    match eval_assert(
+                        &text,
+                        &fn_bodies,
+                        callee,
+                        left,
+                        right,
+                        &environment,
+                        &functions,
+                    ) {
                         Ok((got, want)) if got == want => eval_exact += 1,
                         Ok((got, want)) => {
                             eval_mismatch += 1;
@@ -972,6 +1048,7 @@ fn value_contract_corpus_is_counted() {
             if !trimmed.is_empty() {
                 block.clear();
             }
+            depth += opens - closes;
         }
     }
     println!(

@@ -5609,3 +5609,23 @@ The ten reclassified pairs refuse at the **argument** side: locals built by
 calls, structs, enums, borrows. The 62 (now 66) setup-dependent arguments are
 not Option expectations, so extending `Value` to tuples/enums would be a large
 parser change with no measured demand. Reverted and recorded.
+
+### The evaluator setup layer: 16 -> 17 exact, mismatch 0
+
+The refused arguments are setup values, not expectations. The layer:
+
+- a test's `let` at the function body's depth is evaluated and passed to the
+  assertion; a multi-line struct literal accumulates until its `;`;
+- `None` is an expression, not only a pattern; `Some(..)` constructs a value;
+- a closed constructor table: `Vec::new`, `String::new`, `Box::new`;
+- the evaluator already had `Value::Struct`, so the struct literal needed no
+  external schema — the literal declares its fields.
+
+```
+value-contract: pairs=116 exact=16 -> 17, mismatch=0, refused=99
+```
+
+The path was: struct literal -> `None` unbound -> `Vec::new` unknown ->
+`Box::new` unknown. Each was a real gap; the row (`edit_plan(step).len() == 1`)
+is now exact. The remaining 99 refuse on call-built locals (`&solution`) and
+types outside the model, which is the next boundary.

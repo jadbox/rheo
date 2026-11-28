@@ -458,6 +458,7 @@ impl Parser {
                 match name.as_str() {
                     "true" => Ok(Expr::Lit(Value::Bool(true))),
                     "false" => Ok(Expr::Lit(Value::Bool(false))),
+                    "None" => Ok(Expr::Lit(Value::None)),
                     "if" => self.parse_if(),
                     "match" => self.parse_match(),
                     "format" => self.parse_format(),
@@ -1132,8 +1133,17 @@ impl Evaluator<'_> {
                     _ => Err("index needs a list or string".to_string()),
                 }
             }
-            Expr::Call { name, args } if name == "String::with_capacity" => {
+            Expr::Call { name, args } if name == "Box::new" && args.len() == 1 => {
+                self.eval(&args[0])
+            }
+            Expr::Call { name, args } if name == "Some" && args.len() == 1 => {
+                Ok(Value::Some(Box::new(self.eval(&args[0])?)))
+            }
+            Expr::Call { name, .. } if name == "String::with_capacity" || name == "String::new" => {
                 Ok(Value::Str(String::new()))
+            }
+            Expr::Call { name, .. } if name == "Vec::new" || name == "Vec::with_capacity" => {
+                Ok(Value::List(Vec::new()))
             }
             Expr::Call { name, args } => {
                 let Some(def) = self.functions.get(name).cloned() else {
