@@ -1,0 +1,80 @@
+//! Python oracle for the Python emitter: write the synthesized function and a
+//! `unittest` file, run `python3 -m unittest`, and require success.
+//!
+//! Ignored by default (it needs `python3`): run
+//! `cargo test -p rheo-reason --test py_oracle -- --ignored --nocapture`.
+
+use rheo_reason::code_py::synthesize;
+use std::fs;
+use std::path::PathBuf;
+use std::process::Command;
+
+fn case(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("rheo-py-oracle-{}-{tag}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+#[ignore = "runs python3; execute explicitly"]
+fn python_synthesis_passes_a_unittest_oracle() {
+    if Command::new("python3").arg("--version").output().is_err() {
+        eprintln!("skip: python3 not found");
+        return;
+    }
+    let cases: [(&str, &str); 7] = [
+        (
+            "add a function named total that returns the sum of values",
+            "self.assertEqual(total([2, 3, 4]), 9)\n        self.assertEqual(total([]), 0)",
+        ),
+        (
+            "add a function named product that returns the product of values",
+            "self.assertEqual(product([2, 3, 4]), 24)\n        self.assertEqual(product([]), 1)",
+        ),
+        (
+            "add a function named positives that keeps the values when x > 0",
+            "self.assertEqual(positives([-1, 2, 3]), [2, 3])",
+        ),
+        (
+            "add a function named doubled that maps each x in values to x * 2",
+            "self.assertEqual(doubled([-1, 2, 3]), [-2, 4, 6])",
+        ),
+        (
+            "add a function named kept that keeps the values when x > 0 and maps each x to x * 2",
+            "self.assertEqual(kept([-1, 2, 3]), [4, 6])",
+        ),
+        (
+            "add a function named twice that returns a + b",
+            "self.assertEqual(twice(2, 3), 5)",
+        ),
+        (
+            "add a function named kept_total that keeps the values when x > 0 and maps each x to x * 2 and returns the sum of them",
+            "self.assertEqual(kept_total([-1, 2, 3]), 10)",
+        ),
+    ];
+    for (tag, (request, checks)) in cases.iter().enumerate() {
+        let generated = synthesize(request).unwrap_or_else(|error| panic!("{request}: {error}"));
+        let dir = case(&format!("{tag}"));
+        fs::write(dir.join("math.py"), &generated.source).unwrap();
+        let test = format!(
+            "import unittest\n\nfrom math import {}\n\n\nclass TestMath(unittest.TestCase):\n    def test_oracle(self):\n        {}\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n",
+            generated.name, checks
+        );
+        fs::write(dir.join("test_math.py"), test).unwrap();
+        let output = Command::new("python3")
+            .args(["-m", "unittest", "discover", "-p", "test_*.py"])
+            .current_dir(&dir)
+            .output()
+            .expect("run python3");
+        assert!(
+            output.status.success(),
+            "{request}\n--- source ---\n{}\n--- stdout ---\n{}\n--- stderr ---\n{}",
+            generated.source,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+    println!("py-oracle: 7/7 passed");
+}

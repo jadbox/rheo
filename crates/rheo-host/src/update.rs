@@ -273,6 +273,95 @@ fn collect_ts(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// The Python guarded apply: synthesize, replace the named function, back it
+/// up, run `python3 -m unittest`, and revert on a failure.
+pub fn apply_update_py(root: &Path, file: &str, prompt: &str) -> Result<Applied, String> {
+    let path = root.join(file);
+    if !path.starts_with(root) {
+        return Err("the file is outside the workspace".to_string());
+    }
+    let source =
+        std::fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let generated = rheo_reason::code_py::synthesize(prompt)?;
+    let (start, end) = rheo_reason::code_py::function_range(&source, &generated.name)
+        .ok_or_else(|| format!("no function `{}` in the file", generated.name))?;
+    let dir = path
+        .parent()
+        .ok_or("the file has no directory")?
+        .to_path_buf();
+    if !py_covering_test(&dir, &generated.name) {
+        return Err(format!(
+            "no test names `{}`; the update has no oracle",
+            generated.name
+        ));
+    }
+    let mut insert = generated.source.clone();
+    if insert.ends_with('\n') && source[end..].starts_with('\n') {
+        insert.pop();
+    }
+    let spliced = format!("{}{}{}", &source[..start], insert, &source[end..]);
+    let backup = backup_path(&path);
+    std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
+    std::fs::write(&path, &spliced).map_err(|error| format!("{}: {error}", path.display()))?;
+    match run_python_test(&dir) {
+        Ok(()) => Ok(Applied {
+            name: generated.name,
+            backup,
+            superseded: Vec::new(),
+        }),
+        Err(reason) => {
+            let _ = std::fs::copy(&backup, &path);
+            Err(reason)
+        }
+    }
+}
+
+/// A `test_*.py`/`*_test.py` under the directory must name the function.
+fn py_covering_test(dir: &Path, name: &str) -> bool {
+    let needle = format!("{name}(");
+    let mut files = Vec::new();
+    collect_py(dir, &mut files);
+    files.iter().any(|file| {
+        let test = file
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with("test_") || name.ends_with("_test.py"));
+        test && std::fs::read_to_string(file)
+            .map(|text| text.contains(&needle))
+            .unwrap_or(false)
+    })
+}
+
+fn collect_py(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_py(&path, out);
+        } else if path.extension().is_some_and(|ext| ext == "py") {
+            out.push(path);
+        }
+    }
+}
+
+fn run_python_test(dir: &Path) -> Result<(), String> {
+    let output = Command::new("python3")
+        .args(["-m", "unittest", "discover", "-p", "test_*.py"])
+        .current_dir(dir)
+        .output()
+        .map_err(|error| format!("python3 -m unittest: {error}"))?;
+    if output.status.success() {
+        return Ok(());
+    }
+    Err(format!(
+        "python3 -m unittest failed\n{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    ))
+}
+
 fn package_root(file: &Path) -> Result<PathBuf, String> {
     let mut dir = file.parent();
     while let Some(current) = dir {

@@ -32,7 +32,9 @@ and remain in the commit gate.
 | Code→prose via `ask` | 2,111 exact, 2,829 refused, 0 wrong | filter/map named semantically; comments are not code; propositions only at the top level; sequence statements compose; nested control branches and backtick bodies refuse |
 | Code→prose (TypeScript) | 5/6 sample functions, 1 named refusal, 0 wrong | adapter `code_ts`: same sentences as Rust (`sumOf` loop, `filter`, `map`, guard); name case preserved |
 | Prose→code (TypeScript) | 7/7 `node:test` oracle, 0 wrong; update splice + revert proven | same `Spec` as Rust; `reduce`/`filter`/`map`/filter+map/arithmetic; `rheo update <file.ts>` requires a naming test, runs `node --test`, restores on failure |
-| Update oracle gate | untested refactor refuses; covered refactor runs the tests | Rust scans `#[cfg(test)]` + `tests/`; TypeScript scans `*.test.ts`/`*.spec.ts` |
+| Update oracle gate | untested refactor refuses; covered refactor runs the tests | Rust scans `#[cfg(test)]` + `tests/`; TypeScript `*.test.ts`/`*.spec.ts`; Python `test_*.py`/`*_test.py` |
+| Code→prose (Python) | 5/6 sample functions, 1 named refusal, 0 wrong | adapter `code_py`: loop, comprehension (filter/map/filter+map), guard, sum; same sentences |
+| Prose→code (Python) | 7/7 `unittest` oracle, 0 wrong; update splice/revert proven | `synth_body` shared body; `sum`, product loop, comprehensions, `a + b`; `rheo update <file.py>` runs `python3 -m unittest` |
 | Code→prose (external) | 375 exact / 282 refused / 0 wrong (4 crates, library only) | first external measure (`examples/ext_scan.rs`); coverage, not derivation; `#[cfg(test)]` ranges skipped heuristically |
 | Static server | `<h1>Hello Cats On The Page</h1>` | declared template |
 | Counter server | generated `cargo test` 2/2 | declared stateful template |

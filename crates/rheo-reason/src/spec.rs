@@ -1379,6 +1379,41 @@ fn split_test(source: &str) -> (String, String) {
     }
 }
 
+/// `update function <name> in <file> to <mechanism>`; the name keeps case.
+pub(crate) fn update_parts(request: &str) -> Option<(String, String)> {
+    let lowered = request.trim().to_lowercase();
+    let rest = lowered.strip_prefix("update function ")?;
+    let (head, clause) = rest.split_once(" to ")?;
+    let name_end = head.find(" in ").unwrap_or(head.len());
+    let name = request
+        .trim()
+        .get("update function ".len().."update function ".len() + name_end)?
+        .trim();
+    if name.is_empty()
+        || !name
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    {
+        return None;
+    }
+    Some((name.to_string(), clause.to_string()))
+}
+
+/// A build request (`add a function named X that …`) or an update request
+/// (`update function X in <file> to …`) to a name and a `Spec`.
+pub(crate) fn request_spec(request: &str) -> Result<(String, Spec), String> {
+    match project_request("request", request) {
+        Ok(parts) => Ok(parts),
+        Err(original) => match update_parts(request) {
+            Some((name, clause)) => {
+                let clause = normalize_mechanism(&clause);
+                Ok((name, project_prose("request", &clause)?))
+            }
+            None => Err(original),
+        },
+    }
+}
+
 pub(crate) fn normalize_mechanism(text: &str) -> String {
     let text = text.trim();
     for (from, to) in [

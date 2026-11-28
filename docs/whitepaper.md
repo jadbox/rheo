@@ -1061,6 +1061,21 @@ requests (sum, product, filter, map, arithmetic, filter+map, filter+map+reduce)
 passes **7/7**; a deliberately wrong rewrite (sum for product) fails the
 user's test and restores the file.
 
+**Python is the third adapter, and the synthesis body is shared.**
+`code_py` reads a `def` body — a `for` accumulator, a list comprehension as
+filter/map/filter+map, an early return, `sum(...)` — with the same sentences.
+The mechanism is selected once, by `synth_body::from_spec` (reduce, transform,
+compute), and `signature` derives the parameter and return types; Rust,
+TypeScript, and Python are **emitters** for that body, not three synthesizers.
+`rheo update <file.py> "…"` requires a `test_*.py`/`*_test.py` that names the
+function, runs `python3 -m unittest discover`, and reverts that step on
+failure. Measured on `tmpagent/py`: 5 of 6 functions explain (`sum_of`,
+`positives`, `doubled`, `kept`, `sign`; `count_lines` refuses by name); the
+Python `unittest` synthesis oracle is **7/7**; a wrong rewrite (product for
+sum) fails the test and restores the file. Rust's synthesizer keeps its
+dispatch/string-predicate shapes and derived tests; the four slice and compute
+mechanisms are the shared body.
+
 On the workspace's own
 functions (which did not author the projection): **2,111 exact, 0 wrong**, 2,829
 other bodies refused by shape. The corpus is the workspace itself, so the count

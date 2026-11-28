@@ -1,0 +1,606 @@
+//! Python code → prose and prose → Python for the declared shapes.
+//!
+//! The sentences are the shared ones in `prose`; only the syntax is Python.
+//! A body outside the shapes refuses with a name. This is an adapter, not a
+//! third law.
+
+/// Explain the function `name` in `source` (a `.py` file).
+pub fn explain_function(source: &str, name: &str) -> Result<String, String> {
+    let body = function_body(source, name)?;
+    let body = strip_hash_comments(&body);
+    explain_body(name, &body)
+}
+
+/// The dedented body of `def name(…):` and its indented block.
+fn function_body(source: &str, name: &str) -> Result<String, String> {
+    let needle = format!("def {name}(");
+    let at = source
+        .find(&needle)
+        .ok_or_else(|| format!("no function `{name}` in the file"))?;
+    let line_start = source[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
+    let indent = source[line_start..at]
+        .chars()
+        .take_while(|ch| *ch == ' ')
+        .count();
+    let from_paren = &source[at + needle.len() - 1..];
+    let close = close_paren(from_paren).ok_or("unbalanced parameters")?;
+    let after = &from_paren[close + 1..];
+    let colon = after.find(':').ok_or("no body")?;
+    let body_from = at + needle.len() - 1 + close + 1 + colon + 1;
+    let body_start = source[body_from..]
+        .find('\n')
+        .map(|index| body_from + index + 1)
+        .ok_or("no body")?;
+    let mut lines = Vec::new();
+    let mut body_indent = None;
+    for line in source[body_start..].lines() {
+        if line.trim().is_empty() {
+            lines.push(String::new());
+            continue;
+        }
+        let line_indent = line.chars().take_while(|ch| *ch == ' ').count();
+        if line_indent <= indent {
+            break;
+        }
+        let base = *body_indent.get_or_insert(line_indent);
+        let strip = base.min(line_indent);
+        lines.push(line[strip..].to_string());
+    }
+    while lines.last().is_some_and(|line| line.trim().is_empty()) {
+        lines.pop();
+    }
+    Ok(lines.join("\n"))
+}
+
+fn close_paren(text: &str) -> Option<usize> {
+    let mut depth = 0usize;
+    let mut quote = None;
+    for (index, ch) in text.char_indices() {
+        if let Some(open) = quote {
+            if ch == open {
+                quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '"' | '\'' => quote = Some(ch),
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return Some(index);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn explain_body(name: &str, body: &str) -> Result<String, String> {
+    let mut lines: Vec<&str> = body.lines().collect();
+    while lines.first().is_some_and(|line| line.trim().is_empty()) {
+        lines.remove(0);
+    }
+    let mut bindings = Vec::new();
+    while let Some(line) = lines.first() {
+        let line = line.trim();
+        let Some((left, right)) = line.split_once(" = ") else {
+            break;
+        };
+        let left = left.trim();
+        if left.is_empty()
+            || line.contains("==")
+            || !left
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        {
+            break;
+        }
+        bindings.push((left.to_string(), right.trim().to_string()));
+        lines.remove(0);
+    }
+    let rest = lines.join("\n");
+    let rest = rest.trim_start();
+    let prefix = bindings
+        .iter()
+        .map(|(binding, value)| format!("binds `{binding}` to `{value}`"))
+        .collect::<Vec<_>>()
+        .join("; ");
+    if rest.starts_with("for ") {
+        return loop_tail(name, &prefix, rest);
+    }
+    if rest.starts_with("if ") {
+        return guard(name, rest);
+    }
+    if let Some(expr) = rest.strip_prefix("return ") {
+        return expression(name, expr.trim());
+    }
+    Err("a Python body is outside the declared shapes".to_string())
+}
+
+/// `for value in values:` / `    total += value` / `return total`.
+fn loop_tail(name: &str, prefix: &str, body: &str) -> Result<String, String> {
+    let (header, block, tail) = first_block(body)?;
+    let header = header.strip_prefix("for ").ok_or("not a for loop")?;
+    let (pattern, iter) = header
+        .strip_suffix(':')
+        .ok_or("a for loop needs `:`")?
+        .split_once(" in ")
+        .ok_or("a for loop needs ` in `")?;
+    let statement = block
+        .iter()
+        .map(|line| line.trim())
+        .find(|line| !line.is_empty())
+        .ok_or("an empty loop body")?;
+    if block.iter().filter(|line| !line.trim().is_empty()).count() > 1 {
+        return Err("a multi-statement loop body is not the shape".to_string());
+    }
+    let (verb, target, value) = loop_statement(statement)?;
+    let ret = tail
+        .strip_prefix("return ")
+        .ok_or("a loop needs a returned accumulator")?
+        .trim()
+        .trim_end_matches(';')
+        .trim();
+    Ok(crate::prose::loop_sentence(crate::prose::Loop {
+        name,
+        prefix,
+        pattern: pattern.trim(),
+        iter: iter.trim(),
+        verb,
+        target: &target,
+        value: &value,
+        tail: ret,
+    }))
+}
+
+fn loop_statement(statement: &str) -> Result<(&'static str, String, String), String> {
+    for (op, verb) in [
+        (" += ", "adds"),
+        (" *= ", "multiplies"),
+        (" -= ", "subtracts"),
+    ] {
+        if let Some((target, value)) = statement.split_once(op) {
+            return Ok((verb, target.trim().to_string(), value.trim().to_string()));
+        }
+    }
+    if let Some(inner) = statement
+        .strip_prefix(".append(")
+        .or_else(|| statement.split_once(".append(").map(|(_, rest)| rest))
+        .and_then(|rest| rest.strip_suffix(')'))
+    {
+        let target = statement
+            .split_once(".append(")
+            .map(|(target, _)| target.trim())
+            .unwrap_or("out");
+        return Ok(("appends", target.to_string(), inner.trim().to_string()));
+    }
+    if let Some((target, value)) = statement.split_once(" = ") {
+        return Ok(("sets", target.trim().to_string(), value.trim().to_string()));
+    }
+    Err("a loop statement is not an accumulator update".to_string())
+}
+
+/// `if x < 0:` / `    return -1` / `return 1`.
+fn guard(name: &str, body: &str) -> Result<String, String> {
+    let (header, block, tail) = first_block(body)?;
+    let condition = header
+        .strip_prefix("if ")
+        .ok_or("not a conditional")?
+        .strip_suffix(':')
+        .ok_or("a conditional needs `:`")?;
+    let returned = block
+        .iter()
+        .map(|line| line.trim())
+        .find(|line| !line.is_empty())
+        .ok_or("an empty branch")?
+        .strip_prefix("return ")
+        .ok_or("a branch does not return")?
+        .trim();
+    let otherwise = tail
+        .strip_prefix("return ")
+        .ok_or("a conditional needs a returned tail")?
+        .trim();
+    Ok(crate::prose::guard_sentence(
+        name,
+        condition.trim(),
+        returned,
+        otherwise,
+    ))
+}
+
+/// The header line, its indented block, and the first line after it.
+fn first_block(body: &str) -> Result<(&str, Vec<&str>, &str), String> {
+    let mut lines = body.lines();
+    let header = lines.next().ok_or("an empty body")?;
+    let mut block = Vec::new();
+    let mut tail = "";
+    for line in lines {
+        if line.trim().is_empty() {
+            block.push(line);
+            continue;
+        }
+        if line.starts_with(' ') || line.starts_with('\t') {
+            block.push(line);
+        } else {
+            tail = line;
+            break;
+        }
+    }
+    Ok((header, block, tail))
+}
+
+/// A returned expression: reduction, comprehension, or arithmetic.
+fn expression(name: &str, expr: &str) -> Result<String, String> {
+    let expr = expr.trim();
+    if let Some(inner) = expr
+        .strip_prefix("sum(")
+        .and_then(|rest| rest.strip_suffix(')'))
+    {
+        let inner = inner.trim();
+        if let Some((value, var, iter, pred)) = comprehension_parts(inner) {
+            return Ok(match pred {
+                Some(pred) if value == var => crate::prose::filter_sentence(name, iter, pred),
+                Some(pred) => crate::prose::composition_sentence(name, iter, pred, var, value),
+                None => crate::prose::map_sentence(name, iter, var, value),
+            });
+        }
+        if simple(inner) {
+            return Ok(crate::prose::reduce_sentence(name, "sum", inner));
+        }
+    }
+    if let Some((value, var, iter, pred)) = comprehension(expr) {
+        return Ok(match pred {
+            Some(pred) if value == var => crate::prose::filter_sentence(name, iter, pred),
+            Some(pred) => crate::prose::composition_sentence(name, iter, pred, var, value),
+            None => crate::prose::map_sentence(name, iter, var, value),
+        });
+    }
+    if let Some(inner) = expr
+        .strip_prefix("math.prod(")
+        .and_then(|rest| rest.strip_suffix(')'))
+        .filter(|inner| simple(inner))
+    {
+        return Ok(crate::prose::reduce_sentence(name, "product", inner));
+    }
+    if let [left, op, right] = expr.split(' ').collect::<Vec<_>>().as_slice()
+        && matches!(*op, "+" | "-" | "*" | "/")
+        && simple(left)
+        && simple(right)
+        && left != right
+    {
+        return Ok(crate::prose::arithmetic_sentence(name, left, op, right));
+    }
+    Err("a Python expression is outside the declared mechanisms".to_string())
+}
+
+/// `[value * 2 for value in values if value > 0]`
+fn comprehension(expr: &str) -> Option<(&str, &str, &str, Option<&str>)> {
+    let inner = expr.strip_prefix('[')?.strip_suffix(']')?.trim();
+    comprehension_parts(inner)
+}
+
+fn comprehension_parts(inner: &str) -> Option<(&str, &str, &str, Option<&str>)> {
+    let (value, rest) = inner.split_once(" for ")?;
+    let (var, rest) = rest.split_once(" in ")?;
+    let (iter, pred) = match rest.split_once(" if ") {
+        Some((iter, pred)) => (iter, Some(pred)),
+        None => (rest, None),
+    };
+    Some((value.trim(), var.trim(), iter.trim(), pred.map(str::trim)))
+}
+
+fn simple(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        && !text.chars().next().is_some_and(|ch| ch.is_ascii_digit())
+}
+
+/// Remove `# …` outside strings.
+fn strip_hash_comments(body: &str) -> String {
+    let mut out = String::with_capacity(body.len());
+    let mut chars = body.chars().peekable();
+    let mut quote = None;
+    while let Some(ch) = chars.next() {
+        if let Some(open) = quote {
+            out.push(ch);
+            if ch == open {
+                quote = None;
+            }
+            continue;
+        }
+        if matches!(ch, '"' | '\'') {
+            quote = Some(ch);
+            out.push(ch);
+            continue;
+        }
+        if ch == '#' {
+            while let Some(&next) = chars.peek() {
+                if next == '\n' {
+                    break;
+                }
+                chars.next();
+            }
+            continue;
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// The byte range of `def <name>(…)` and its indented block.
+pub fn function_range(source: &str, name: &str) -> Option<(usize, usize)> {
+    let needle = format!("def {name}(");
+    let at = source.find(&needle)?;
+    let line_start = source[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
+    let indent = source[line_start..at]
+        .chars()
+        .take_while(|ch| *ch == ' ')
+        .count();
+    let mut end = source[at..]
+        .find('\n')
+        .map(|offset| at + offset + 1)
+        .unwrap_or(source.len());
+    let mut last_content = at;
+    for line in source[end..].lines() {
+        if line.trim().is_empty() {
+            end += line.len() + 1;
+            continue;
+        }
+        let line_indent = line.chars().take_while(|ch| *ch == ' ').count();
+        if line_indent <= indent {
+            break;
+        }
+        last_content = end + line.len();
+        end += line.len() + 1;
+    }
+    Some((at, last_content))
+}
+
+/// A Python function synthesized from the same `Spec` as Rust and TypeScript.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GeneratedPy {
+    pub source: String,
+    pub name: String,
+    pub body: String,
+}
+
+/// Synthesize a Python function from a prose request.
+/// Synthesize a Python function from a prose request. The mechanism is
+/// selected once by `synth_body::from_spec`; only the syntax is Python.
+pub fn synthesize(request: &str) -> Result<GeneratedPy, String> {
+    let (name, spec) = crate::spec::request_spec(request)?;
+    let body = crate::synth_body::from_spec(&spec)?;
+    let signature = crate::synth_body::signature(&name, &body);
+    let params = signature
+        .params
+        .iter()
+        .map(|(param, _)| param.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let (source, expression) = py_source(&name, &params, &body)?;
+    Ok(GeneratedPy {
+        source,
+        name,
+        body: expression,
+    })
+}
+
+fn py_source(
+    name: &str,
+    params: &str,
+    body: &crate::synth_body::Body,
+) -> Result<(String, String), String> {
+    use crate::synth_body::{Body, Reduction};
+    match body {
+        Body::Compute { left, op, right } => {
+            let expression = format!("{left} {op} {right}");
+            Ok((py_function(name, params, &expression), expression))
+        }
+        Body::Transform(transform) => {
+            let expression = py_comprehension(transform);
+            Ok((py_function(name, params, &expression), expression))
+        }
+        Body::Reduce {
+            reduction,
+            transform,
+            ..
+        } => {
+            let collection = &transform.collection;
+            let simple = transform.filter.is_none() && transform.map.is_none();
+            let expression = match (reduction, simple) {
+                (Reduction::Sum, true) => format!("sum({collection})"),
+                (Reduction::Sum, false) => format!(
+                    "sum({} for x in {collection}{})",
+                    py_item(transform),
+                    py_guard(transform)
+                ),
+                (Reduction::Product, true) => {
+                    let source = format!(
+                        "def {name}({params}):\n    total = 1\n    for value in {collection}:\n        total *= value\n    return total\n"
+                    );
+                    return Ok((source, format!("loop over {collection}")));
+                }
+                (Reduction::Product, false) => {
+                    return Err(
+                        "a Python product with a filter or a map is not declared".to_string()
+                    );
+                }
+                (Reduction::Count, true) => format!("len({collection})"),
+                (Reduction::Count, false) => format!("len({})", py_comprehension(transform)),
+                (Reduction::Max, true) => format!("max({collection}, default=0)"),
+                (Reduction::Max, false) => format!(
+                    "max(({} for x in {collection}{}), default=0)",
+                    py_item(transform),
+                    py_guard(transform)
+                ),
+                (Reduction::Min, true) => format!("min({collection}, default=0)"),
+                (Reduction::Min, false) => format!(
+                    "min(({} for x in {collection}{}), default=0)",
+                    py_item(transform),
+                    py_guard(transform)
+                ),
+            };
+            Ok((py_function(name, params, &expression), expression))
+        }
+    }
+}
+
+fn py_function(name: &str, params: &str, expression: &str) -> String {
+    format!("def {name}({params}):\n    return {expression}\n")
+}
+
+fn py_comprehension(transform: &crate::synth_body::Transform) -> String {
+    format!(
+        "[{} for x in {}{}]",
+        py_item(transform),
+        transform.collection,
+        py_guard(transform)
+    )
+}
+
+/// The item of the comprehension: the map's expression under the filter's
+/// variable, or the variable itself for a filter alone.
+fn py_item(transform: &crate::synth_body::Transform) -> String {
+    match &transform.map {
+        Some((param, value)) => rename(value, param, "x"),
+        None => "x".to_string(),
+    }
+}
+
+fn py_guard(transform: &crate::synth_body::Transform) -> String {
+    transform
+        .filter
+        .as_ref()
+        .map(|filter| format!(" if x {} {}", filter.operator(), filter.threshold()))
+        .unwrap_or_default()
+}
+
+fn rename(expression: &str, from: &str, to: &str) -> String {
+    if from == to {
+        return expression.to_string();
+    }
+    let mut out = String::new();
+    let mut word = String::new();
+    for ch in expression.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' {
+            word.push(ch);
+        } else {
+            if !word.is_empty() {
+                out.push_str(if word == from { to } else { &word });
+                word.clear();
+            }
+            out.push(ch);
+        }
+    }
+    if !word.is_empty() {
+        out.push_str(if word == from { to } else { &word });
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SAMPLE: &str = r#"
+def sum_of(values):
+    total = 0
+    for value in values:
+        total += value
+    return total
+
+def positives(values):
+    return [value for value in values if value > 0]
+
+def doubled(values):
+    return [value * 2 for value in values]
+
+def kept(values):
+    return [value * 2 for value in values if value > 0]
+
+def sign(x):
+    if x < 0:
+        return -1
+    return 1
+"#;
+
+    #[test]
+    fn a_python_loop_and_guard_explain() {
+        assert_eq!(
+            explain_function(SAMPLE, "sum_of").expect("loop"),
+            "`sum_of` binds `total` to `0`; for each `value` in `values`, adds `value` to `total`; returns `total`."
+        );
+        assert_eq!(
+            explain_function(SAMPLE, "sign").expect("guard"),
+            "`sign` returns `-1` when `x < 0`; otherwise `1`."
+        );
+    }
+
+    #[test]
+    fn a_python_synthesis_emits_the_same_spec() {
+        let total =
+            synthesize("add a function named total that returns the sum of values").expect("sum");
+        assert!(
+            total.source.contains("return sum(values)"),
+            "{}",
+            total.source
+        );
+        let positives =
+            synthesize("add a function named positives that keeps the values when x > 0")
+                .expect("filter");
+        assert!(
+            positives.source.contains("[x for x in values if x > 0]"),
+            "{}",
+            positives.source
+        );
+        let doubled =
+            synthesize("add a function named doubled that maps each x in values to x * 2")
+                .expect("map");
+        assert!(
+            doubled.source.contains("[x * 2 for x in values]"),
+            "{}",
+            doubled.source
+        );
+        let kept = synthesize(
+            "add a function named kept that keeps the values when x > 0 and maps each x to x * 2",
+        )
+        .expect("filter+map");
+        assert!(
+            kept.source.contains("[x * 2 for x in values if x > 0]"),
+            "{}",
+            kept.source
+        );
+        let twice = synthesize("add a function named twice that returns a + b").expect("compute");
+        assert!(twice.source.contains("return a + b"), "{}", twice.source);
+        let product = synthesize("add a function named product that returns the product of values")
+            .expect("product");
+        assert!(
+            product.source.contains("total *= value"),
+            "{}",
+            product.source
+        );
+        let sum_of =
+            synthesize("add a function named sumOf that returns the sum of values").expect("case");
+        assert!(sum_of.source.contains("def sumOf("), "{}", sum_of.source);
+    }
+
+    #[test]
+    fn a_python_comprehension_explains() {
+        assert_eq!(
+            explain_function(SAMPLE, "positives").expect("filter"),
+            "`positives` keeps the `values` when `value > 0`."
+        );
+        assert_eq!(
+            explain_function(SAMPLE, "doubled").expect("map"),
+            "`doubled` maps each `value` in `values` to `value * 2`."
+        );
+        assert_eq!(
+            explain_function(SAMPLE, "kept").expect("composition"),
+            "`kept` keeps the `values` when `value > 0` and maps each `value` to `value * 2`."
+        );
+    }
+}

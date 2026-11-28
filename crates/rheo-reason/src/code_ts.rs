@@ -504,112 +504,74 @@ pub struct GeneratedTs {
 /// Synthesize a TypeScript function from a prose request. The mechanism parse
 /// is `spec::project_request`; only the emission is TypeScript. A mechanism
 /// the adapter does not emit refuses by name.
+/// Synthesize a TypeScript function from a prose request. The mechanism is
+/// selected once by `synth_body::from_spec`; this module only sketches it.
 pub fn synthesize(request: &str) -> Result<GeneratedTs, String> {
-    // A build request (`add a function named X that …`) or an update request
-    // (`update function X in <file> to …`); the mechanism is the same.
-    let (name, spec) = match crate::spec::project_request("request", request) {
-        Ok(parts) => parts,
-        Err(original) => match update_parts(request) {
-            Some((name, clause)) => {
-                let clause = crate::spec::normalize_mechanism(&clause);
-                let spec = crate::spec::project_prose("request", &clause)?;
-                (name, spec)
-            }
-            None => return Err(original),
-        },
-    };
-    if let Some(compute) = spec.effects.iter().find(|effect| effect.kind == "compute") {
-        if spec.effects.len() != 1 {
-            return Err("a compute request carries one expression".to_string());
-        }
-        let (a, op, b) = (&compute.subject, &compute.relation, &compute.object);
-        if !identifier(a) || !identifier(b) || !matches!(op.as_str(), "+" | "-" | "*" | "/") {
-            return Err("a compute request needs two parameters and one operator".to_string());
-        }
-        let body = format!("{a} {op} {b}");
-        return Ok(GeneratedTs {
-            source: format!(
-                "export function {name}({a}: number, {b}: number): number {{\n  return {body};\n}}\n"
-            ),
-            name,
-            body,
-        });
-    }
-    let reduce = spec.effects.iter().find(|effect| effect.kind == "reduce");
-    let filter = spec.effects.iter().find(|effect| effect.kind == "filter");
-    let map = spec.effects.iter().find(|effect| effect.kind == "map");
-    if reduce.is_none() && filter.is_none() && map.is_none() {
-        return Err(format!(
-            "a TypeScript synthesis does not declare `{}`",
-            spec.effects
-                .first()
-                .map(|effect| effect.kind)
-                .unwrap_or("nothing")
-        ));
-    }
-    let collection = reduce
-        .or(filter)
-        .or(map)
-        .map(|effect| effect.subject.as_str())
-        .unwrap_or("");
-    if !identifier(collection) {
-        return Err("the collection is not a parameter name".to_string());
-    }
-    let mut body = collection.to_string();
-    if let Some(filter) = filter {
-        let op = match filter.relation.as_str() {
-            "gt" => ">",
-            "lt" => "<",
-            _ => return Err("a TypeScript filter takes `gt` or `lt`".to_string()),
-        };
-        if !number_or_name(&filter.object) {
-            return Err("a filter threshold is not a literal or a parameter".to_string());
-        }
-        body.push_str(&format!(".filter((x) => x {op} {})", filter.object));
-    }
-    if let Some(map) = map {
-        if !identifier(&map.relation) || !expression_text(&map.object) {
-            return Err("a map needs a parameter and an expression".to_string());
-        }
-        body.push_str(&format!(".map(({}) => {})", map.relation, map.object));
-    }
-    let ret = if let Some(reduce) = reduce {
-        let (op, init) = match reduce.relation.as_str() {
-            "sum" => ("+", "0"),
-            "product" => ("*", "1"),
-            other => return Err(format!("a TypeScript reduction `{other}` is not declared")),
-        };
-        body.push_str(&format!(".reduce((a, b) => a {op} b, {init})"));
-        "number"
-    } else {
-        "number[]"
-    };
+    let (name, spec) = crate::spec::request_spec(request)?;
+    let body = crate::synth_body::from_spec(&spec)?;
+    let signature = crate::synth_body::signature(&name, &body);
+    let expression = ts_expression(&body)?;
+    let params = signature
+        .params
+        .iter()
+        .map(|(param, ty)| format!("{param}: {}", ts_type(*ty)))
+        .collect::<Vec<_>>()
+        .join(", ");
     Ok(GeneratedTs {
         source: format!(
-            "export function {name}({collection}: number[]): {ret} {{\n  return {body};\n}}\n"
+            "export function {name}({params}): {} {{\n  return {expression};\n}}\n",
+            ts_type(signature.ret)
         ),
         name,
-        body,
+        body: expression,
     })
 }
 
-/// `update function <name> in <file> to <mechanism>`; the name keeps case.
-fn update_parts(request: &str) -> Option<(String, String)> {
-    let lowered = request.trim().to_lowercase();
-    let rest = lowered.strip_prefix("update function ")?;
-    let (head, clause) = rest.split_once(" to ")?;
-    let name_end = head.find(" in ").unwrap_or(head.len());
-    let name = request
-        .trim()
-        .get("update function ".len().."update function ".len() + name_end)?
-        .trim();
-    if !identifier(name) {
-        return None;
+fn ts_type(ty: crate::synth_body::Type) -> &'static str {
+    match ty {
+        crate::synth_body::Type::Int => "number",
+        crate::synth_body::Type::IntSlice => "number[]",
     }
-    Some((name.to_string(), clause.to_string()))
 }
 
-/// The byte range of `export function <name>(…) { … }` (the `export` included).
+fn ts_expression(body: &crate::synth_body::Body) -> Result<String, String> {
+    use crate::synth_body::{Body, Reduction};
+    match body {
+        Body::Compute { left, op, right } => Ok(format!("{left} {op} {right}")),
+        Body::Transform(transform) => Ok(ts_chain(transform)),
+        Body::Reduce {
+            reduction,
+            transform,
+            ..
+        } => {
+            let chain = ts_chain(transform);
+            match reduction {
+                Reduction::Sum => Ok(format!("{chain}.reduce((a, b) => a + b, 0)")),
+                Reduction::Product => Ok(format!("{chain}.reduce((a, b) => a * b, 1)")),
+                Reduction::Count => Ok(format!("{chain}.length")),
+                Reduction::Max | Reduction::Min => {
+                    Err("a TypeScript max/min is not declared in this emitter".to_string())
+                }
+            }
+        }
+    }
+}
+
+fn ts_chain(transform: &crate::synth_body::Transform) -> String {
+    let mut out = transform.collection.clone();
+    if let Some(filter) = &transform.filter {
+        out.push_str(&format!(
+            ".filter((x) => x {} {})",
+            filter.operator(),
+            filter.threshold()
+        ));
+    }
+    if let Some((param, value)) = &transform.map {
+        out.push_str(&format!(".map(({param}) => {value})"));
+    }
+    out
+}
+
 pub fn function_range(source: &str, name: &str) -> Option<(usize, usize)> {
     let needle = format!("function {name}");
     let at = source.find(&needle)?;
@@ -621,30 +583,6 @@ pub fn function_range(source: &str, name: &str) -> Option<(usize, usize)> {
     let open = source[at..].find('{')? + at;
     let close = matching(source, open, '{', '}')?;
     Some((start, close + 1))
-}
-
-fn identifier(text: &str) -> bool {
-    !text.is_empty()
-        && text
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
-        && !text.chars().next().is_some_and(|ch| ch.is_ascii_digit())
-}
-
-fn number_or_name(text: &str) -> bool {
-    !text.is_empty()
-        && (text
-            .chars()
-            .all(|ch| ch.is_ascii_digit() || ch == '.' || ch == '-')
-            || identifier(text))
-}
-
-fn expression_text(text: &str) -> bool {
-    !text.is_empty()
-        && text.chars().all(|ch| {
-            ch.is_ascii_alphanumeric()
-                || matches!(ch, '_' | ' ' | '+' | '-' | '*' | '/' | '(' | ')' | '.')
-        })
 }
 
 #[cfg(test)]

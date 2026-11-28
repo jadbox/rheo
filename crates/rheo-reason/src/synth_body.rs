@@ -1,0 +1,237 @@
+//! The language-neutral synthesis body.
+//!
+//! `from_spec` is the one place a prose `Spec` becomes a program shape
+//! (reduce, transform, compute). A language is an *emitter* for this body —
+//! syntax only — not a second mechanism selector. `signature` derives the
+//! parameter and return types from the shape, so an emitter never invents
+//! them.
+
+use crate::spec::Spec;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reduction {
+    Sum,
+    Product,
+    Max,
+    Min,
+    Count,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Filter {
+    Lt(String),
+    Gt(String),
+}
+
+impl Filter {
+    pub fn operator(&self) -> &'static str {
+        match self {
+            Filter::Lt(_) => "<",
+            Filter::Gt(_) => ">",
+        }
+    }
+
+    pub fn threshold(&self) -> &str {
+        match self {
+            Filter::Lt(threshold) | Filter::Gt(threshold) => threshold,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Transform {
+    pub collection: String,
+    pub filter: Option<Filter>,
+    pub map: Option<(String, String)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Body {
+    Reduce {
+        collection: String,
+        reduction: Reduction,
+        transform: Transform,
+    },
+    Transform(Transform),
+    Compute {
+        left: String,
+        op: String,
+        right: String,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Type {
+    Int,
+    IntSlice,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Signature {
+    pub name: String,
+    pub params: Vec<(String, Type)>,
+    pub ret: Type,
+}
+
+/// The one mechanism selection: a `Spec` to a body, or a named refusal.
+pub fn from_spec(spec: &Spec) -> Result<Body, String> {
+    if let Some(compute) = spec.effects.iter().find(|effect| effect.kind == "compute") {
+        if spec.effects.len() != 1 {
+            return Err("a compute request carries one expression".to_string());
+        }
+        let (left, op, right) = (&compute.subject, &compute.relation, &compute.object);
+        if !identifier(left) || !identifier(right) || !matches!(op.as_str(), "+" | "-" | "*" | "/")
+        {
+            return Err("a compute request needs two parameters and one operator".to_string());
+        }
+        return Ok(Body::Compute {
+            left: left.clone(),
+            op: op.clone(),
+            right: right.clone(),
+        });
+    }
+    let reduce = spec.effects.iter().find(|effect| effect.kind == "reduce");
+    let filter = spec.effects.iter().find(|effect| effect.kind == "filter");
+    let map = spec.effects.iter().find(|effect| effect.kind == "map");
+    if reduce.is_none() && filter.is_none() && map.is_none() {
+        return Err(format!(
+            "not a synthesizable mechanism: `{}`",
+            spec.effects
+                .first()
+                .map(|effect| effect.kind)
+                .unwrap_or("nothing")
+        ));
+    }
+    let collection = reduce
+        .or(filter)
+        .or(map)
+        .map(|effect| effect.subject.as_str())
+        .unwrap_or("");
+    if !identifier(collection) {
+        return Err("the collection is not a parameter name".to_string());
+    }
+    let filter = filter
+        .map(|filter| {
+            let threshold = filter.object.trim();
+            if !threshold.is_empty()
+                && !threshold
+                    .chars()
+                    .all(|ch| ch.is_ascii_digit() || ch == '.' || ch == '-' || ch == '_')
+                && !identifier(threshold)
+            {
+                return Err("a filter threshold is not a literal or a parameter".to_string());
+            }
+            match filter.relation.as_str() {
+                "lt" => Ok(Filter::Lt(threshold.to_string())),
+                "gt" => Ok(Filter::Gt(threshold.to_string())),
+                other => Err(format!("an unsupported filter relation `{other}`")),
+            }
+        })
+        .transpose()?;
+    let map = map
+        .map(|map| {
+            let param = map.relation.trim();
+            let value = map.object.trim();
+            if !identifier(param) {
+                return Err("a map needs a parameter".to_string());
+            }
+            if value.is_empty()
+                || !value.chars().all(|ch| {
+                    ch.is_ascii_alphanumeric()
+                        || matches!(ch, '_' | ' ' | '+' | '-' | '*' | '/' | '(' | ')')
+                })
+            {
+                return Err("a map expression is not integer arithmetic".to_string());
+            }
+            Ok((param.to_string(), value.to_string()))
+        })
+        .transpose()?;
+    let transform = Transform {
+        collection: collection.to_string(),
+        filter,
+        map,
+    };
+    if let Some(reduce) = reduce {
+        let reduction = match reduce.relation.as_str() {
+            "sum" => Reduction::Sum,
+            "product" => Reduction::Product,
+            "max" => Reduction::Max,
+            "min" => Reduction::Min,
+            "count" => Reduction::Count,
+            other => return Err(format!("no reduction for `{other}`")),
+        };
+        return Ok(Body::Reduce {
+            collection: collection.to_string(),
+            reduction,
+            transform,
+        });
+    }
+    Ok(Body::Transform(transform))
+}
+
+/// The declared parameter and return types of a body.
+pub fn signature(name: &str, body: &Body) -> Signature {
+    match body {
+        Body::Reduce { collection, .. } => Signature {
+            name: name.to_string(),
+            params: vec![(collection.clone(), Type::IntSlice)],
+            ret: Type::Int,
+        },
+        Body::Transform(transform) => Signature {
+            name: name.to_string(),
+            params: vec![(transform.collection.clone(), Type::IntSlice)],
+            ret: Type::IntSlice,
+        },
+        Body::Compute { left, right, .. } => Signature {
+            name: name.to_string(),
+            params: vec![(left.clone(), Type::Int), (right.clone(), Type::Int)],
+            ret: Type::Int,
+        },
+    }
+}
+
+fn identifier(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        && !text.chars().next().is_some_and(|ch| ch.is_ascii_digit())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::spec::project_request;
+
+    #[test]
+    fn a_reduce_and_a_transform_share_one_selection() {
+        let (_, spec) = project_request(
+            "request",
+            "add a function named total that returns the sum of values",
+        )
+        .expect("sum");
+        let body = from_spec(&spec).expect("body");
+        assert_eq!(
+            body,
+            Body::Reduce {
+                collection: "values".to_string(),
+                reduction: Reduction::Sum,
+                transform: Transform {
+                    collection: "values".to_string(),
+                    filter: None,
+                    map: None
+                }
+            }
+        );
+        assert_eq!(signature("total", &body).ret, Type::Int);
+
+        let (_, spec) = project_request(
+            "request",
+            "add a function named kept that keeps the values when x > 0 and maps each x to x * 2",
+        )
+        .expect("filter+map");
+        let body = from_spec(&spec).expect("body");
+        assert!(matches!(body, Body::Transform(_)));
+        assert_eq!(signature("kept", &body).ret, Type::IntSlice);
+    }
+}

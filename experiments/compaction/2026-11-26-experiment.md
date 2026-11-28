@@ -6221,3 +6221,32 @@ TS     kept               loop -> .filter((x) => x > 0).map((x) => x * 2)
        node --test 3/3; cargo test 3/3; numbered backups
 ts-oracle: 7/7 passed
 ```
+
+### The synthesis body is shared; Python is the third emitter
+
+The concern was right: `GeneratedTs` and `GeneratedPy` each selected the
+mechanism from the effects, which is one intelligence written twice. The fix:
+
+- **`synth_body::from_spec`** is the only place a `Spec` becomes a program
+  shape: `Reduce { collection, reduction, transform }`, `Transform`,
+  `Compute`. `signature` derives parameter/return types from the shape.
+- **A language is an emitter**: `ts_expression`/`ts_chain` and
+  `py_source`/`py_comprehension` sketch the same body; neither parses effects
+  or invents types.
+- `request_spec` is one parse of build/update prose, shared by both.
+
+Python measured on `tmpagent/py` (stdlib, `unittest`):
+
+```
+code→prose   sum_of loop, positives/doubled/kept comprehensions, sign guard
+             5/6 explain; count_lines refuses by name
+prose→code   py-oracle 7/7 (sum, product, filter, map, filter+map, compute,
+             filter+map+reduce)
+update       sum_of loop -> sum(values); kept -> [x * 2 for x in values if x > 0]
+             python3 -m unittest 3/3; numbered backups
+             untested refactor refuses; a wrong rewrite reverts
+```
+
+Rust's synthesizer still owns dispatch/string-predicate shapes and derived
+tests; migrating its four slice/compute branches onto `synth_body` is the next
+unit of work.
