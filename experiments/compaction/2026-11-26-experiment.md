@@ -4587,3 +4587,17 @@ accepts both; the Blended pair (128 vs <127 critics) is found as a
 `quantity_range` conflict. The discovery subprocess needed a workspace build
 (`cargo build --workspace`), not just `-p rheo-cli` — the recurring stale-binary
 trap.
+
+### Clause binding: two measured rejects
+
+The Henry Schein pair (claim 14,000 employees; evidence `employs about 15,000
+people` in a long sentence) misses because the evidence's number has no parsed
+subject. Two laws were tried:
+
+- per-clause splitting: recall **101 → 65**, rejected — the clause loses the
+  sentence topic and pronominal binding;
+- a topic fallback for a subjectless sentence: recall 103 but **2 false
+  positives**, rejected under the 0-false rule.
+
+The next capability is a clause binding that inherits the subject across
+coordinated clauses while keeping the full sentence for the citation.
