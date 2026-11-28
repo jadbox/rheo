@@ -793,6 +793,17 @@ fn clause_subject(
     wordnet: &WordNet,
     binding: Binding<'_>,
 ) -> Option<String> {
+    // A fronted adjunct ends at its comma when a clause with a verb follows:
+    // `Averaged over 100 critics , the film Paranoia rated …` and
+    // `Before 2016 , Arsenal contested …`. A comma followed by an appositive
+    // (`Rotten Tomatoes , a review aggregator , reports …`) is not a clause
+    // boundary; the subject stays before it.
+    if let Some(tail) = fronted_clause(sentence, verbs, wordnet) {
+        let tokens = crate::reader::tokenize(tail);
+        if let Some(subject) = clause_subject(tail, &tokens, verbs, wordnet, binding) {
+            return Some(subject);
+        }
+    }
     let auxiliary = words
         .iter()
         .position(|word| matches!(word.as_str(), "has" | "have" | "had"));
@@ -894,22 +905,113 @@ fn currency_property(sentence: &str, words: &[String], index: usize) -> String {
 
 /// `average rating of 6.3/10` -> `average rating/10` for the first number
 /// after the phrase. A bare number elsewhere is not this property.
-fn average_rating_property(words: &[String], index: usize) -> Option<String> {
-    let at = words
-        .windows(2)
-        .position(|pair| pair[0] == "average" && pair[1] == "rating")?;
-    let first = (at + 2..words.len())
-        .find(|candidate| words[*candidate].starts_with(|ch: char| ch.is_ascii_digit()))?;
-    if first != index {
-        return None;
-    }
+/// A rating score `N/10` is one property whatever its wording: `average
+/// rating of 3.8/10` and `rated under 3.75/10` compare. The denominator stays
+/// in the key, so scores on different scales never meet.
+fn average_rating_property(words: &[String], index: usize, framed: bool) -> Option<String> {
     let denominator = words
         .get(index + 1)
         .filter(|word| !word.is_empty() && word.chars().all(|ch| ch.is_ascii_digit()));
-    Some(match denominator {
-        Some(denominator) => format!("average rating/{denominator}"),
-        None => "average rating".to_string(),
-    })
+    // The literal phrase takes the first number after it, denominator optional.
+    let phrase = words
+        .windows(2)
+        .position(|pair| pair[0] == "average" && pair[1] == "rating")
+        .and_then(|at| {
+            (at + 2..words.len())
+                .find(|candidate| words[*candidate].starts_with(|ch: char| ch.is_ascii_digit()))
+        });
+    if phrase == Some(index) {
+        return Some(match denominator {
+            Some(denominator) => format!("average rating/{denominator}"),
+            None => "average rating".to_string(),
+        });
+    }
+    // A frame the sentence already names (`a score of 60/100`) owns the
+    // number; a broad cue must not override it.
+    if framed {
+        return None;
+    }
+    // Another rating cue is a score only with a denominator (`rated 3.75/10`);
+    // without one, `rated 14 %` and `127 critics` are not ratings.
+    let cue = words[..index].iter().rev().take(4).any(|word| {
+        matches!(
+            word.as_str(),
+            "average" | "rating" | "rated" | "rate" | "score" | "scored"
+        )
+    });
+    let denominator = denominator?;
+    cue.then(|| format!("average rating/{denominator}"))
+}
+
+/// `<Source> reports that <clause>`: a reporting verb attributes the clause;
+/// the measured entity is a name in **object position** in that clause
+/// (`given Paranoia a positive review`), not the source. A name after a
+/// preposition (`died in Paris`) is not an object and does not bind.
+fn reported_object(
+    sentence: &str,
+    words: &[String],
+    verbs: &BTreeSet<String>,
+    wordnet: &WordNet,
+) -> Option<String> {
+    const REPORTING: [&str; 12] = [
+        "reports", "reported", "notes", "noted", "states", "stated", "says", "said", "writes",
+        "wrote", "claims", "claimed",
+    ];
+    let at = words
+        .iter()
+        .position(|word| REPORTING.contains(&word.as_str()))?;
+    if words.get(at + 1).map(String::as_str) != Some("that") {
+        return None;
+    }
+    // The same normalization as the token list, or `%` -> `percent` would
+    // shift every index after it.
+    let normalized = normalize_numbers(sentence).replace('%', " percent ");
+    let raw = crate::reader::split_words(&normalized);
+    for index in at + 2..words.len().min(raw.len()) {
+        if crate::reader::stopword(&words[index])
+            || !raw[index].chars().next().is_some_and(char::is_uppercase)
+        {
+            continue;
+        }
+        let Some(previous) = index.checked_sub(1).and_then(|at| words.get(at)) else {
+            continue;
+        };
+        // A name after a preposition is an adjunct (`died in Paris`), not the
+        // reported object. A name after a verb or a common noun is the object
+        // (`given Paranoia …`, `the film Paranoia …`). `given` and `made` are
+        // in the reader's stopword list but are verbs here, so the adjunct
+        // test is a closed preposition list, not `stopword`.
+        const ADJUNCT: [&str; 21] = [
+            "in", "at", "on", "for", "of", "by", "with", "from", "to", "during", "after", "before",
+            "since", "under", "over", "into", "through", "against", "across", "near", "around",
+        ];
+        if ADJUNCT.contains(&previous.as_str()) {
+            continue;
+        }
+        let lemma = wordnet.inflected_lemma(previous);
+        // `given Paranoia a positive review`: a ditransitive cue whose object
+        // carries the work name.
+        let attached = verbs.contains(previous)
+            || wordnet.verb_lemmas().contains(&lemma)
+            || wordnet.is_noun(previous)
+            || matches!(
+                previous.as_str(),
+                "given" | "gave" | "give" | "granted" | "awarded" | "handed" | "named" | "called"
+            );
+        if !attached {
+            continue;
+        }
+        let mut run = Vec::new();
+        for (offset, word) in raw[index..].iter().take(4).enumerate() {
+            if offset == 0 || word.chars().next().is_some_and(char::is_uppercase) {
+                run.push(word.clone());
+            } else {
+                break;
+            }
+        }
+        return Some(normalize(&run.join(" ")));
+    }
+    None
 }
 
 fn read_bound_measurements(
@@ -919,7 +1021,8 @@ fn read_bound_measurements(
     binding: Binding<'_>,
 ) -> Vec<BoundMeasurement> {
     let words = crate::reader::tokenize(&normalize_numbers(sentence).replace('%', " percent "));
-    let clause_subject = clause_subject(sentence, &words, verbs, wordnet, binding);
+    let clause_subject = reported_object(sentence, &words, verbs, wordnet)
+        .or_else(|| clause_subject(sentence, &words, verbs, wordnet, binding));
     let date = sentence_date(sentence);
     let currency = currency_indices(sentence);
     let frame = frame_target(sentence, &words, binding);
@@ -971,7 +1074,8 @@ fn read_bound_measurements(
             cursor += 1;
         }
         let currency = currency.contains(&index);
-        let average = average_rating_property(&words, index);
+        let framed = frame.as_ref().is_some_and(|frame| frame.target == index);
+        let average = average_rating_property(&words, index, framed);
         let role = review_count_role(&words, index);
         let audience = audience_attribute(&words, index);
         let (entity, property) = if let Some((entity, property)) = role {
@@ -1436,7 +1540,12 @@ fn bound_before(words: &[String], index: usize) -> Bound {
     if has("up") && has("to") {
         return Bound::AtMost { strict: false };
     }
-    if has("over") || has("above") || has("exceeds") || has("exceeded") {
+    // `averaged over 100 critics` is a phrasal verb: `over` belongs to the
+    // participle, not to the count. `rated over 3.75` keeps its bound.
+    let averaged_over = previous
+        .iter()
+        .any(|word| matches!(*word, "averaged" | "averages" | "averaging" | "average"));
+    if (has("over") || has("above") || has("exceeds") || has("exceeded")) && !averaged_over {
         return Bound::AtLeast { strict: true };
     }
     if has("more") && has("than") {
@@ -1875,6 +1984,38 @@ fn read_sentence(
 /// auxiliary (modals and `do`-support), and not a copular participle. Taking
 /// the first keeps nouns that are also verb lemmas (`coal`, `mine`) out of the
 /// claim set.
+/// The clause after a fronted adjunct: a participial or prepositional opener,
+/// a comma, and a verb before the next comma. Returns the text after the
+/// comma, or `None` when the comma is an appositive boundary.
+fn fronted_clause<'a>(
+    sentence: &'a str,
+    verbs: &BTreeSet<String>,
+    wordnet: &WordNet,
+) -> Option<&'a str> {
+    let opener = crate::reader::tokenize(sentence).into_iter().next()?;
+    let lemma = wordnet.inflected_lemma(&opener);
+    let participial = verbs.contains(&opener)
+        || wordnet.verb_lemmas().contains(&lemma)
+        || opener.ends_with("ed")
+        || opener.ends_with("ing");
+    if !participial {
+        return None;
+    }
+    let at = sentence.find(',')?;
+    let tail = sentence[at + 1..].trim_start();
+    let next_comma = tail.find(',').unwrap_or(tail.len());
+    let has_verb = crate::reader::tokenize(&tail[..next_comma])
+        .iter()
+        .any(|word| {
+            if auxiliary(word) {
+                return false;
+            }
+            let lemma = wordnet.inflected_lemma(word);
+            verbs.contains(word) || (lemma != *word && wordnet.verb_lemmas().contains(&lemma))
+        });
+    has_verb.then_some(tail)
+}
+
 fn main_verb<'a>(
     sentence: &str,
     tokens: &'a [String],

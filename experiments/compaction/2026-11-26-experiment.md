@@ -4782,3 +4782,30 @@ topic binding; `>670 million` vs `<670 million` is found.
 No recall gain, so the anchors were reverted. The lesson: the residual
 entity mismatches are not reference failures the anchor law can repair; they
 are role and time structure.
+
+### Fronted participle + reporting frame + rating: 108/200, 0 false positives
+
+Four laws, each measured, together taking 102 -> 108 with 0 false positives:
+
+1. **Fronted participial phrase.** A sentence-initial participle ends at its
+   comma when a verb follows, so `Averaged over 100 critics , the film
+   Paranoia rated …` has subject `paranoia`. A prepositional opener was tried
+   first and **rejected** (102 -> 75): prepositional fronting is already
+   handled better by the existing subject bounds, and forcing it broke many
+   rows.
+2. **Rating score.** `N/10` is one property (`average rating of 3.8/10`,
+   `rated under 3.75/10`); the denominator stays in the key. A frame the
+   sentence already names (`a score of 60/100`) owns the number.
+3. **Reported object.** `<Source> reports that <clause>`: the measured entity
+   is a name in object position (`given Paranoia …`), not the source. A name
+   after a preposition (`died in Paris`) does not bind.
+4. **Phrasal `averaged over`.** `averaged over 100 critics` is not `>100
+   critics`; `rated over 3.75` keeps its bound.
+
+Without (4), (3) produced **2 false positives** on the SUPPORTS pairs that
+contrast `averaged over 100 critics` with `based on 100 critics`. The lesson
+is the same as before: a role law exposes the scope laws underneath it.
+
+Standing: **108/200 (0.540), 0 false positives**. Residual classes:
+numeric-no-shared-key 43, non-numeric 26, numeric-no-topic 19,
+numeric-shared-key 4.

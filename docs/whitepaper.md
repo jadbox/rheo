@@ -783,7 +783,19 @@ quantity is the **head** of its noun phrase, not its first word: the last
 plural within four content tokens (`UEFA Champions League seasons` →
 `season`), ending at a verb or a stopword. A singular noun after a quantity is
 not a property unless it is a declared unit, so a score line (`1-1 draw`)
-binds nothing.
+binds nothing. A **fronted participial phrase** ends at its comma when a
+clause with a verb follows, so the clause subject is what follows it
+(`Averaged over 100 critics , the film Paranoia rated …` -> `paranoia`); a
+comma followed by an appositive (`Rotten Tomatoes , a review aggregator ,
+reports …`) is not a clause boundary. A rating score `N/10` is one property
+whatever its wording (`average rating of 3.8/10`, `rated under 3.75/10`), with
+the denominator in the key; a frame the sentence already names (`a score of
+60/100`) owns the number, so a broad cue cannot override it. In
+`<Source> reports that <clause>` the measured entity is a name in **object
+position** in the clause (`given Paranoia a positive review`), not the source;
+a name after a preposition (`died in Paris`) does not bind. `averaged over N
+critics` is a phrasal verb, so `over` is not a bound there, while `rated over
+N/10` keeps its bound.
 
 The frame is sound where it applies and narrow by construction: it compares
 only equal entity and property with overlapping dates, and refuses otherwise.

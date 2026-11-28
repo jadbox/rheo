@@ -22,7 +22,7 @@ and remain in the commit gate.
 
 | Surface | Current | Note |
 | --- | --- | --- |
-| Prose consistency | 102/200 REFUTES (0.510), 0 false positives | alias 95->97, clause->topic 97->101, head noun 101->102 |
+| Prose consistency | 108/200 REFUTES (0.540), 0 false positives | head noun 101->102, fronted participle + reporting frame + rating 102->108 |
 | Evaluator (workspace asserts) | 16/106 exact, 0 mismatch, 90 refused | 62 setup-dependent arguments (calls, structs, enums, tuples); boundary measured |
 | Go spec transfer | 8/41 exact, 0 wrong | refusals are descriptive claims |
 | Code → prose | 805 exact, 0 wrong, 4,119 refused | syntactic faithfulness |
@@ -145,7 +145,16 @@ and remain in the commit gate.
        **Head-noun selection** then binds a quantity to the last plural of its
        noun phrase (`UEFA Champions League seasons` → `season`; a singular
        noun still refuses, so `1-1 draw` binds nothing): recall **102/200
-       (0.510), 0 false positives** (101 → 102).
+       (0.510), 0 false positives** (101 → 102). **Three role/law fixes**
+       then reach **108/200 (0.540), 0 false positives**: a fronted
+       participial phrase ends at its comma (`Averaged over 100 critics , the
+       film Paranoia rated …`); `N/10` is a rating however worded, with the
+       denominator in the key and a named frame (`score of 60/100`) owning the
+       number; and `<Source> reports that <clause>` binds the name in **object
+       position** (`given Paranoia …`), not the source. `averaged over N` is a
+       phrasal verb, not a bound. Residual: 43 numeric-no-shared-key (19
+       entity, 22 no-measurement, 2 property), 26 non-numeric, 19
+       numeric-no-topic, 4 numeric-shared-key.
        Residual: 51 numeric-no-shared-key, 26 no-measurement, 26 non-numeric,
        23 entity-mismatch, 18 numeric-no-topic. Two follow-ups were measured and
        **rejected**: per-clause splitting (101 → 65; it loses the sentence
