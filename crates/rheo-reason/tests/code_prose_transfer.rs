@@ -95,12 +95,14 @@ fn workspace_functions_explain_without_a_wrong() {
                             .filter(|ch| !ch.is_whitespace())
                             .collect::<String>()
                     };
+                    // A comment is not code: a quoted span may be the code
+                    // with a comment removed, so both views are compared.
+                    let code = rheo_reason::code_prose::strip_comments(slice);
                     let faithful = parts.len() >= 4
-                        && parts
-                            .iter()
-                            .skip(1)
-                            .step_by(2)
-                            .all(|part| compact(slice).contains(&compact(part)));
+                        && parts.iter().skip(1).step_by(2).all(|part| {
+                            compact(slice).contains(&compact(part))
+                                || compact(&code).contains(&compact(part))
+                        });
                     if faithful {
                         exact += 1;
                         if examples.len() < 4 {

@@ -5875,3 +5875,26 @@ so `fn t() { let x = 1; assert_eq!(x, 1); }` is `binds x to 1; then
 assert_eq!(x, 1)`, not a return. The top remaining class is `not a single
 conditional` (782): a body that is a bare conditional or loop with no
 recognized tail.
+
+### Comments and nested propositions: 1,982 -> 2,098 exact, wrong 0
+
+Reading the `not a single conditional` class (782) showed two shapes, not one:
+
+1. **A line comment between statements** (287 bodies start with `let` and the
+   next binding is behind a comment). A comment is not code: it is skipped
+   before parsing and never quoted. The transfer check now compares a quoted
+   span with the body's code (comments removed) as well as the raw body; the
+   first version produced one wrong because the quote was the code with the
+   comment cut out.
+2. **A comparison nested in a call argument** (`find(|page| page.number == n)`).
+   The proposition boundary was `flat.contains("==")`, which refused any value
+   expression containing a comparison. It is now a **top-level** check: only an
+   operator outside brackets makes a proposition.
+
+```
+code-prose: exact=1,982 -> 2,098, refused=2,890 -> 2,778, wrong=0
+round-trip: exact=13 idempotent=8 derived=5 wrong=0
+```
+
++116: +36 from comments (with one wrong fixed by the code-to-code check), +80
+from the top-level proposition rule.

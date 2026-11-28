@@ -1001,7 +1001,9 @@ followed by a tail), a **match** over literal patterns with one-expression
 arms, **`let` bindings** followed by any of those or a tail expression,
 including a **tuple destructuring** whose pattern is quoted verbatim, a
 **single expression** with no control (`true`, `"edit"`, `None`, a path, a
-struct literal, a call chain), a **statement sequence** (`a(); b(); tail`,
+struct literal, a call chain; only a **top-level** boolean or comparison
+operator makes it a proposition, so a comparison nested in a call argument is
+still a value), a **statement sequence** (`a(); b(); tail`,
 each statement quoted verbatim; a statement that is a binding or a control
 block is explained by its own law and spliced, and a tail that is a block is
 explained as a block, never quoted as a returned value), or an **accumulating
@@ -1012,7 +1014,9 @@ a control expression **composes** with the rest (`let x = if c { a } else { b };
 tail` is ``binds `x` to `a` when `c`; otherwise `b`; and <tail>``); a struct
 literal or closure is one value, quoted verbatim; a block (`{ … }`) is not a
 value. A **block body is itself a body**: a branch or a tail may contain
-bindings and statements, explained by the same laws. The condition, pattern,
+bindings and statements, explained by the same laws. A **line comment is not
+code**: it is skipped before parsing and never quoted (the check compares
+code spans with the body's code, comments excluded). The condition, pattern,
 and outcomes are read verbatim by balanced-brace scans. A **nested control
 branch** (an inner `if`/`match` inside a branch) refuses because two
 `when`/`otherwise` clauses without a delimiter are ambiguous; a body
@@ -1079,8 +1083,8 @@ two slots under one arithmetic operator, or a slice reduction (`sum`,
 `product`, `max`, `min`, `count`). The function name is a label; no name
 pattern decides the mechanism. A body outside those shapes refuses with the
 explainer's reason. The measurement is the workspace's own functions, with
-every backticked part required to occur in the body: **1,982 exact, 2,890
-refused, 0 wrong**. A single-expression body is quoted, but a proposition does
+every backticked part required to occur in the body (or in its code with
+comments removed): **2,098 exact, 2,778 refused, 0 wrong**. A single-expression body is quoted, but a proposition does
 not cross as a value: a top-level `;`, a control keyword, `||`/`&&`, or a
 comparison refuses. The broad form of this law (any expression, including a
 disjunction) was measured at +669 exact and **one wrong** round-trip body, so

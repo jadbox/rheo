@@ -8,13 +8,53 @@
 /// Explain a function whose body is a single `if`/`else`.
 pub fn explain_function(source: &str) -> Result<String, String> {
     let (name, body) = function_body(source)?;
+    // A line comment is not code: it is skipped before parsing and never
+    // quoted. The newline is kept so statements stay separated.
+    let body = strip_comments(body);
     // The sentence delimits code with backticks; a body that contains one
     // cannot be quoted unambiguously, so it refuses instead of emitting a
     // span that re-splits.
     if body.contains('`') {
         return Err("a body with a backtick cannot be quoted".to_string());
     }
-    explain_body(&name, body)
+    explain_body(&name, &body)
+}
+
+/// Remove `// …` outside strings and char literals, keeping newlines.
+pub fn strip_comments(body: &str) -> String {
+    let mut out = String::with_capacity(body.len());
+    let mut chars = body.chars().peekable();
+    let mut string = false;
+    let mut escaped = false;
+    while let Some(ch) = chars.next() {
+        if string {
+            out.push(ch);
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                string = false;
+            }
+            continue;
+        }
+        if ch == '"' {
+            string = true;
+            out.push(ch);
+            continue;
+        }
+        if ch == '/' && chars.peek() == Some(&'/') {
+            while let Some(&next) = chars.peek() {
+                if next == '\n' {
+                    break;
+                }
+                chars.next();
+            }
+            continue;
+        }
+        out.push(ch);
+    }
+    out
 }
 
 /// A body (not a whole function): leading bindings, then the rest.
@@ -716,6 +756,44 @@ fn expression(name: &str, body: &str) -> Option<String> {
     None
 }
 
+/// A comparison or boolean operator at the top level: a proposition. An
+/// operator nested in a call argument is part of a value expression.
+fn top_level_proposition(flat: &str) -> bool {
+    let bytes = flat.as_bytes();
+    let mut depth = 0i32;
+    let mut string = false;
+    let mut index = 0usize;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if string {
+            if byte == b'\\' {
+                index += 2;
+                continue;
+            }
+            if byte == b'"' {
+                string = false;
+            }
+            index += 1;
+            continue;
+        }
+        match byte {
+            b'"' => string = true,
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth -= 1,
+            _ if depth == 0 => {
+                for op in ["||", "&&", "==", "!=", "<=", ">=", " < ", " > "] {
+                    if flat[index..].starts_with(op) {
+                        return true;
+                    }
+                }
+            }
+            _ => {}
+        }
+        index += 1;
+    }
+    false
+}
+
 /// A body that is one expression: an atom (`true`, `"edit"`, `None`,
 /// `Intent::Query`), a struct literal, or any verbatim expression the specific
 /// laws did not name. It is quoted, never interpreted. A control keyword, a
@@ -731,9 +809,7 @@ fn bare_expression(name: &str, body: &str) -> Option<String> {
         ]
         .iter()
         .any(|cue| flat.starts_with(cue))
-        || ["||", "&&", "==", "!=", "<=", ">=", " < ", " > "]
-            .iter()
-            .any(|op| flat.contains(op))
+        || top_level_proposition(flat)
     {
         return None;
     }
@@ -1025,6 +1101,23 @@ mod tests {
         assert!(text.contains("then `sum += x`"), "{text}");
         assert!(text.contains("then `count += 1`"), "{text}");
         assert!(text.contains("returns `sum + count`"), "{text}");
+    }
+
+    #[test]
+    fn a_comment_between_statements_is_not_code() {
+        let text = explain_function("fn f(x: i64) -> i64 { check(x); // note\n let y = x + 1; y }")
+            .expect("comment");
+        assert!(text.contains("binds `y` to `x + 1`"), "{text}");
+        assert!(!text.contains("note"), "{text}");
+    }
+
+    #[test]
+    fn a_nested_comparison_is_a_value() {
+        let text = explain_function(
+            "fn page(&self, n: i64) -> Option<i64> { self.pages.iter().find(|page| page.number == n).map(|page| page.number) }",
+        )
+        .expect("nested comparison");
+        assert!(text.contains("returns `self.pages.iter()"), "{text}");
     }
 
     #[test]
