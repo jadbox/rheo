@@ -162,6 +162,13 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (nested loop, diagnosed).** The 19 `unclosed loop` bodies are a
+> single-mutation `for` written flat (`for each x in xs, appends v to t`)
+> inside a bracketed body. The projection opens a loop frame and the outer
+> bracket closes it, so the frame leaks. The reader emits the flat form from
+> `loop_clause` regardless of context; the fix is a nesting flag threaded
+> through `clauses_of`/`clause_of`, which was not landed this turn.
+>
 > **Status (TypeScript edit).** The edit verb now routes by extension: a `.ts`
 > clause is replaced in the reader's sentence and re-emitted through
 > `synthesize_spec`, backed up, and accepted only if `node --test` passes.
