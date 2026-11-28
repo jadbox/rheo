@@ -519,12 +519,12 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
             let (path, name) = target
                 .rsplit_once(':')
                 .ok_or("an edit needs `edit <path>:<fn> with '<old>' -> '<new>'`")?;
-            let report = rheo_host::update::edit_rust(
-                std::path::Path::new(path.trim()),
-                name.trim(),
-                old,
-                new,
-            )?;
+            let file = std::path::Path::new(path.trim());
+            let report = if file.extension().and_then(|ext| ext.to_str()) == Some("ts") {
+                rheo_host::update::edit_ts(file, name.trim(), old, new)?
+            } else {
+                rheo_host::update::edit_rust(file, name.trim(), old, new)?
+            };
             println!("edited {}; backup {}", report.name, report.backup.display());
             return Ok(Some(ExitCode::SUCCESS));
         }

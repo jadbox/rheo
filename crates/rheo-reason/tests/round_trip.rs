@@ -527,6 +527,13 @@ fn workspace_bodies_round_trip_without_a_wrong() {
                 {
                     eprintln!("sentence-sample: {reason} :: {explanation}");
                 }
+                if std::env::var_os("RHEO_SAMPLE_SYNTH").is_some() {
+                    use std::sync::atomic::{AtomicUsize, Ordering};
+                    static SHOWN: AtomicUsize = AtomicUsize::new(0);
+                    if SHOWN.fetch_add(1, Ordering::Relaxed) < 6 {
+                        eprintln!("synth-sample: {reason} :: {explanation}");
+                    }
+                }
                 let kind = spec
                     .effects
                     .first()

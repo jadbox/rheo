@@ -269,6 +269,45 @@ pub fn edit_rust(file: &Path, name: &str, old: &str, new: &str) -> Result<WriteR
     write_rust(file, name, Some(&edited))
 }
 
+/// `edit` for TypeScript: one clause of the reader's sentence, re-emitted
+/// through the package's own tests, with a backup and a revert.
+pub fn edit_ts(file: &Path, name: &str, old: &str, new: &str) -> Result<WriteReport, String> {
+    let source =
+        std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
+    let package = package_root(file)?;
+    let sentence = rheo_reason::code_ts::explain_function(&source, name)?;
+    let occurrences = sentence.matches(old).count();
+    if occurrences != 1 {
+        return Err(format!(
+            "the clause `{old}` occurs {occurrences} times in: {sentence}"
+        ));
+    }
+    let edited = sentence.replacen(old, new, 1);
+    let (start, end) = rheo_reason::code_ts::function_range(&source, name)
+        .ok_or_else(|| format!("`{name}` is not a function in {}", file.display()))?;
+    let slice = &source[start..end];
+    let header = rheo_reason::code_ts::function_header(slice)
+        .ok_or_else(|| format!("`{name}` has no body"))?;
+    let spec = rheo_reason::spec::project_prose("write", &edited)?;
+    let made = rheo_reason::code_ts::synthesize_spec(&spec, &header)
+        .map_err(|reason| format!("{name}: {reason}"))?;
+    let mut spliced = source.clone();
+    spliced.replace_range(start..end, made.source.trim_end_matches('\n'));
+    let backup = backup_path(file);
+    std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
+    std::fs::write(file, &spliced).map_err(|error| format!("{}: {error}", file.display()))?;
+    match run_node_test(&package) {
+        Ok(()) => Ok(WriteReport {
+            name: name.to_string(),
+            backup,
+        }),
+        Err(reason) => {
+            let _ = std::fs::copy(&backup, file);
+            Err(format!("edit reverted: {reason}"))
+        }
+    }
+}
+
 /// `lib.rheo-backup`, then `lib.rheo-backup.1`, `.2`, … so an earlier undo
 /// point is never overwritten.
 fn backup_path(path: &Path) -> PathBuf {

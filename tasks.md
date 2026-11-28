@@ -162,6 +162,15 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (TypeScript edit).** The edit verb now routes by extension: a `.ts`
+> clause is replaced in the reader's sentence and re-emitted through
+> `synthesize_spec`, backed up, and accepted only if `node --test` passes.
+> Demonstrated on a fresh ts-edit-demo project: `"other" -> "rest"`, one-line
+> diff, node test 1/1, undo restored. Round-trip exact 2473 -> 2474, wrong 0,
+> gate green. Synth bucket sampled (RHEO_SAMPLE_SYNTH=1): unclosed loop 19,
+> map 12, predicate 10, endwhen 8, `mut chars` 7 — the top shape is a loop
+> nested inside a bracket body whose inner `for` was written without brackets.
+>
 > **Status (edit loop).** A three-edit loop on `tmpagent/edit-demo:label`
 > (dir -> folder -> directory, otherwise -> unknown) applied each clause, the
 > crate's tests stayed green, and three undos restored the file byte-for-byte.
