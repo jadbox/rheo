@@ -4,6 +4,37 @@ use std::fs;
 use std::process::Command;
 
 #[test]
+fn plan_selects_components_by_effect_signature() {
+    let ask = |request: &str| {
+        let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+            .arg("ask")
+            .arg(format!("plan {request}"))
+            .output()
+            .expect("run");
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8_lossy(&output.stdout).to_string()
+    };
+    let snake = ask("a 30x15 snake that wraps, eats food, grows, keeps score, wasd controls");
+    let frobnicator =
+        ask("a 30x15 frobnicator that wraps, eats food, grows, keeps score, wasd controls");
+    assert!(
+        snake.contains("plan `snake`: 4 derived, 0 template, 4 missing"),
+        "{snake}"
+    );
+    assert!(snake.contains("motion"), "{snake}");
+    assert!(snake.contains("growth"), "{snake}");
+    // The name is a label; the components come from the effects.
+    let kinds = |text: &str| {
+        text.lines()
+            .skip(1)
+            .filter_map(|line| line.split_whitespace().next())
+            .map(str::to_string)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(kinds(&snake), kinds(&frobnicator), "{snake}\n{frobnicator}");
+}
+
+#[test]
 fn optimize_applies_a_covered_loop_in_one_prompt() {
     let dir = std::env::temp_dir().join(format!("rheo-opt-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);

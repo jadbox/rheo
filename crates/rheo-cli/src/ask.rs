@@ -1049,6 +1049,9 @@ pub(crate) fn pre_resolve(args: &[String]) -> Result<Option<ExitCode>, String> {
     let Some(prompt) = crate::agent::prompt(args) else {
         return Ok(None);
     };
+    if let Some(code) = maybe_program_plan(&prompt)? {
+        return Ok(Some(code));
+    }
     let registry = crate::plugin_host::CliRegistry::load();
     let Some(output) = registry.resolve_pre(&crate::plugin_host::PreContext {
         question: &prompt,
@@ -1064,6 +1067,33 @@ pub(crate) fn pre_resolve(args: &[String]) -> Result<Option<ExitCode>, String> {
         println!("{}", output.text);
     }
     Ok(Some(ExitCode::from(output.exit)))
+}
+
+/// `plan <feature sentence>`: a program plan whose components are selected by
+/// effect signature. A feature sentence without a grid is not a plan prompt.
+fn maybe_program_plan(prompt: &str) -> Result<Option<ExitCode>, String> {
+    let lower = prompt.trim().to_lowercase();
+    let Some(rest) = lower.strip_prefix("plan ") else {
+        return Ok(None);
+    };
+    if !rheo_reason::program_plan::has_grid(rest) {
+        return Ok(None);
+    }
+    let plan = rheo_reason::program_plan::plan_program(rest)?;
+    let (derived, templates, missing) = plan.summary();
+    println!(
+        "plan `{}`: {derived} derived, {templates} template, {missing} missing",
+        plan.name
+    );
+    for component in &plan.components {
+        println!(
+            "  {:<10} {:<50} {}",
+            component.kind.label(),
+            component.realization.label(),
+            component.obligation
+        );
+    }
+    Ok(Some(ExitCode::SUCCESS))
 }
 
 /// File-scope prompts in the one question surface:

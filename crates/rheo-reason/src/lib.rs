@@ -34,6 +34,7 @@ pub mod json;
 pub mod measure;
 mod overlay;
 pub mod plan;
+pub mod program_plan;
 pub mod proof;
 mod prose;
 pub mod reader_cert;

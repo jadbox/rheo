@@ -1051,6 +1051,17 @@ each x to x * 2`) is two effects and one pass:
 `filter(...).map(...).collect()`. The map-only branch requires that no filter
 is present, so a composed spec can never be silently reduced to its map half.
 
+**A program plan is selected by effect signature.** `program_plan::plan_program`
+turns a feature sentence into components — board, motion, spawn, growth,
+collision, input, score, render, loop — each with an obligation and a
+realization: `derived` (an existing law), `template` (a declared engine
+template), or `missing` (with the vocabulary item it names). The game noun is a
+label, never a selector: zero effect components yields snake; the same effects
+under another noun yield the same components. A template is claimed only when
+it is declared, so an unimplemented render or tick is `missing`, not a promise.
+The plan is the honest measure of a program: how many parts the laws discharge
+and which named vocabulary items remain.
+
 **The same `Spec` emits TypeScript.** `code_ts::synthesize` parses the request
 with `project_request`/`project_prose` — the Rust mechanism law — and emits the
 TypeScript realization: `values.reduce((a, b) => a + b, 0)`, `a * b, 1`,

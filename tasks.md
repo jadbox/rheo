@@ -51,6 +51,13 @@ later item to dodge a failing earlier one.
   covered loop and skips an untested one; a deliberately wrong batch reverts;
   `wrong = 0`; gate green.
 
+> **Status.** `review` and `optimize` are implemented and gated; the snake log's
+> 14 commands reduce to 2. Task 2 is implemented in
+> `crates/rheo-reason/src/program_plan.rs` (not `plan.rs`, which is the bounded
+> action planner): `rheo ask "plan a 30x15 snake …, wasd controls"` prints
+> `4 derived, 0 template, 4 missing`; a frobnicator sentence yields the same
+> components.
+
 ### 2. Plan IR — one sentence to a plan
 
 - `crates/rheo-reason/src/plan.rs`:
