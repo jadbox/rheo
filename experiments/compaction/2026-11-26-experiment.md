@@ -5694,3 +5694,34 @@ test-contracts: satisfies=8 -> 9, violates=0, refused=183 -> 182
 `discover` (functions.rs) still refuses: `BTreeSet::new()`, a module-qualified
 `reader::pages`, and closure chains are outside the value model. That is the
 next boundary, not a window.
+
+### Destructuring bindings: 1,084 -> 1,109 exact, wrong 0
+
+The largest remaining refusals are shapes, not semantics. `let (a, b) = expr;`
+was refused because the binding name had to be a plain identifier (446 rows).
+
+A tuple pattern is **quoted verbatim** like any other binding:
+`binds `(low, high)` to `bounds(xs)``. The pattern is data; nothing is
+resolved or inferred, so the law is coverage, not derivation.
+
+```
+code-prose: exact=1,084 -> 1,109, refused=3,773 -> 3,748, wrong=0
+destructuring refusals: 446 -> 279 (the rest move to deeper shape refusals)
+```
+
+The baseline had drifted from the recorded 1,080; the measured pre-change
+figure on this tree is 1,084.
+
+### Tuple destructuring and Result in the evaluator: measured, no rise
+
+`let (a, b) = <tuple>`, `Ok`/`Err`, `?`, `unwrap`/`expect`/`unwrap_or`,
+`is_ok`/`is_err`, and unary `&` were implemented, then measured:
+
+```
+value-contract:  exact=18 -> 18, mismatch=0
+test-contracts: satisfies=9 -> 9, violations=0
+```
+
+No rise: the rows at that boundary also need struct values (`Exact`, `Unit`),
+module calls, or filesystem fixtures. `extract` fails much earlier in
+`sentences`; `doc_relpath` needs `Path::new`. Reverted.

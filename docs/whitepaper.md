@@ -999,6 +999,8 @@ single `if <cond> { <then> } else { <else> }`, an **early return**
 (`if <cond> { return <A>; } <B>`), a **guard chain** (two or more early returns
 followed by a tail), a **match** over literal patterns with one-expression
 arms, simple **`let` bindings** followed by any of those or a tail expression,
+including a **tuple destructuring** whose pattern is quoted verbatim
+(`binds `(low, high)` to `bounds(xs)``),
 or a **statement sequence** (`a(); b(); tail`, each statement quoted
 verbatim), or an **accumulating `for` loop** (`for <p> in <xs> { <acc> += <e>; }
 <acc>`), including one **guarded** accumulating statement
@@ -1067,7 +1069,7 @@ two slots under one arithmetic operator, or a slice reduction (`sum`,
 `product`, `max`, `min`, `count`). The function name is a label; no name
 pattern decides the mechanism. A body outside those shapes refuses with the
 explainer's reason. The measurement is the workspace's own functions, with
-every backticked part required to occur in the body: **985 exact, 3,777
+every backticked part required to occur in the body: **1,109 exact, 3,748
 refused, 0 wrong**. The boundary is stated: arbitrary algorithms, nested
 closures, and trait-method dispatch refuse rather than guess. **A quoted expression is data.** `project_prose` lowercases the sentence and
 drops its punctuation, but a **backticked span keeps its punctuation**:

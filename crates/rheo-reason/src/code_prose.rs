@@ -282,11 +282,17 @@ fn leading_bindings(mut rest: &str) -> Result<Bindings<'_>, String> {
         let eq = after_let.find(" = ").ok_or("a binding has no `=`")?;
         let head = after_let[..eq].trim();
         let name = head.split(':').next().unwrap_or(head).trim();
-        if name.is_empty()
-            || !name
+        // A simple name, or a tuple pattern quoted verbatim `(a, b, _)`.
+        let simple = !name.is_empty()
+            && name
                 .chars()
-                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
-        {
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_');
+        let tuple = name.starts_with('(')
+            && name.ends_with(')')
+            && name
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | ',' | '(' | ')' | ' '));
+        if !simple && !tuple {
             return Err("a destructuring binding is not the shape".to_string());
         }
         let tail = &after_let[eq + 3..];
@@ -811,6 +817,19 @@ mod tests {
         assert!(text.contains("then `sum += x`"), "{text}");
         assert!(text.contains("then `count += 1`"), "{text}");
         assert!(text.contains("returns `sum + count`"), "{text}");
+    }
+
+    #[test]
+    fn a_destructuring_binding_is_quoted_verbatim() {
+        let text = explain_function(
+            "fn split(xs: &[i64]) -> i64 { let (low, high) = bounds(xs); high - low }",
+        )
+        .expect("destructuring");
+        assert!(
+            text.contains("binds `(low, high)` to `bounds(xs)`"),
+            "{text}"
+        );
+        assert!(text.contains("returns `high - low`"), "{text}");
     }
 
     #[test]
