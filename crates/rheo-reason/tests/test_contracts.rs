@@ -27,9 +27,20 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// The callee of an `assert_eq!(callee(…)` on one line.
+/// The first free call inside `assert_eq!` or `assert!` on one line.
 fn callee(line: &str) -> Option<&str> {
-    let rest = line.split("assert_eq!(").nth(1)?.trim_start();
+    let rest = if let Some(rest) = line
+        .split("assert_eq!(")
+        .nth(1)
+        .or_else(|| line.split("assert_ne!(").nth(1))
+    {
+        rest.trim_start()
+    } else {
+        line.split("assert!(")
+            .nth(1)?
+            .trim_start()
+            .trim_start_matches('!')
+    };
     let end = rest.find('(')?;
     let name = rest[..end].trim();
     (!name.is_empty()
@@ -51,8 +62,13 @@ fn workspace_functions_are_judged_against_their_own_tests() {
             continue;
         };
         let mut seen = BTreeSet::new();
-        for line in source.lines() {
-            let Some(name) = callee(line) else {
+        // A quoted `assert!` is data, not a test.
+        let code = rheo_reason::test_contract::code_only(&source);
+        for (line, code_line) in source.lines().zip(code.lines()) {
+            let is_code = code_line.contains("assert_eq!(")
+                || code_line.contains("assert_ne!(")
+                || code_line.contains("assert!(");
+            let Some(name) = callee(line).filter(|_| is_code) else {
                 continue;
             };
             if !seen.insert(name.to_string()) {

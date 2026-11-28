@@ -5629,3 +5629,40 @@ The path was: struct literal -> `None` unbound -> `Vec::new` unknown ->
 `Box::new` unknown. Each was a real gap; the row (`edit_plan(step).len() == 1`)
 is now exact. The remaining 99 refuse on call-built locals (`&solution`) and
 types outside the model, which is the next boundary.
+
+### Test contracts as relations: 7 -> 8 real functions, 0 violations
+
+A test may state a **relative** observation, not only a value:
+`assert!(kind_rank("definition") < kind_rank("passage"))`. The checker now
+evaluates both sides (a call to the named function with literal arguments, a
+literal, or a method on a call), applies `<`, `<=`, `>`, `>=`, `==`, or `!=`,
+and counts the row. `assert_ne!` is the same law with `!=`.
+
+```
+test-contracts: satisfies=8, violates=0, refused=183
+```
+
+The honest series is **7 -> 8**: `kind_rank` (four ordinal relations) is new,
+and `split_words` now checks two rows instead of one.
+
+**A fixture was being counted.** The earlier "8" included `below`, a function
+defined only inside the `SOURCE` raw string of `test_contract.rs`'s own unit
+test. The checker read quoted `assert!` as code. Assertions are now read from
+code only: string, raw-string, and comment contents are blanked (newlines
+preserved) before a line is considered, while the real line supplies the
+literal arguments. The unit test `a_false_relation_is_a_violation` is what
+exposed it: the gate read the fixture and reported `violates=1`.
+
+Two more defects fixed on the way: `call_arguments` used `rfind(')')`, so
+`discover(...).is_empty()` was read as a call with arguments `"...").is_empty(`
+and never reached the fallback; it now matches the balanced closing paren.
+
+### Byte/hex/suffix lexer: reached further, moved nothing
+
+To bind the multi-line ANSI sample in `cmd_help`, the setup scanner and the
+evaluator lexer gained: a balanced multi-line `let` terminator, `\xHH`
+escapes, byte literals (`b'['`), hex integers (`0x1b`), and numeric suffixes
+(`0usize`). The sample is now bound and the refusal moves from "non-literal
+argument" to "expected an identifier" inside `strip_escapes` (range expressions
+and method chains): **exact 17 -> 17, mismatch 0**. No verdict rise, so the
+lexer addition is recorded and reverted; the relation law above is the gain.

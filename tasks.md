@@ -163,8 +163,12 @@ and remain in the commit gate.
        **Test-derived fallback:** when the doc is not a mechanism, the
        function's own literal-argument `assert_eq!` pairs are the contract; the
        body is evaluated and compared with the assertion; a positive
-       `assert!(f(<literal>))` counts, and same-file helpers are evaluated.
-       Workspace: **8 satisfied, 0 violations, 71 refused**.
+       `assert!(f(<literal>))` counts, a relation `assert!(f(..) < g(..))`
+       or `assert_ne!` compares two evaluated values, a method on a call is
+       evaluated, and same-file helpers are evaluated. Assertions are read
+       from code only (fixture strings and comments are blanked).
+       Workspace: **8 satisfied, 0 violations, 183 refused** (7 before the
+       relation law; the earlier 8 counted a fixture).
        The test's assertion is the witness, so a violation is structural. The
        dogfood found and fixed a checker defect (string escapes were not
        unescaped: 2 false violations, then 0).

@@ -1093,11 +1093,16 @@ same file is a value observation; the body is evaluated on those arguments and
 compared with the assertion. All evaluable asserts hold -> yes; one disagrees
 -> no with the test's own call, the body's value, and the expectation; none
 evaluable -> refused with a count. A positive `assert!(f(<literal>))` is the
-same observation (`true`), and the function may call a helper in the same file
-(the file's functions are evaluated as a closed set). The test's assertion is
-the witness, so a violation is structural, not guessed. Measured on the
-workspace: **8 functions satisfied, 0 violations, 71 refused** (calls outside
-the file, non-literal arguments, structs). The contract gate is the **leading predicate**: only `returns`,
+same observation (`true`); a relation `assert!(f(<literal>) < g(<literal>))`
+(or `<=`, `>`, `>=`, `==`, `!=`) and `assert_ne!` are relative observations
+over two evaluated values, a method on a call (`f(...).is_empty()`,
+`f(...).len()`) is evaluated against the file's functions, and the function
+may call a helper in the same file (the file's functions are evaluated as a
+closed set). Assertions are read from **code only**: string, raw-string, and
+comment contents are blanked first, so a fixture that quotes `assert!` cannot
+judge a function. Measured on the workspace: **8 functions satisfied, 0
+violations, 183 refused** (calls outside the file, non-literal arguments,
+structs). The contract gate is the **leading predicate**: only `returns`,
 `keeps`, `maps`, `opens`, `closes`, `starts`, `stops`, `reports`, `turns`,
 `binds`, `evicts`, or `runs` begins a contract. This matters because
 `project_prose` is permissive with prose: of 1,035 documented workspace

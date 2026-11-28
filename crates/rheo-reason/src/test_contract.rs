@@ -45,7 +45,13 @@ pub fn check(source: &str, name: &str) -> TestVerdict {
     let mut checked = 0usize;
     let mut skipped = 0usize;
     let mut found = 0usize;
-    for line in source.lines() {
+    // Assertions are read from code, never from a string or a comment: a test
+    // fixture that quotes `assert!` must not judge the function it describes.
+    let code = code_only(source);
+    for (line, code_line) in source.lines().zip(code.lines()) {
+        if !code_line.contains("assert_eq!(") {
+            continue;
+        }
         let Some((left, right)) = assert_pair(line.trim()) else {
             continue;
         };
@@ -87,11 +93,31 @@ pub fn check(source: &str, name: &str) -> TestVerdict {
             };
         }
     }
-    for line in source.lines() {
+    for (line, code_line) in source.lines().zip(code.lines()) {
+        if !code_line.contains("assert!(") {
+            continue;
+        }
         let Some((call, _)) = assert_truth(line.trim()) else {
             continue;
         };
+        // A method on the call (`discover(...).is_empty()`) is judged by
+        // evaluating the whole expression against the file's functions.
         let Some(args_text) = call_arguments(call, name) else {
+            if !mentions_call(call, name) {
+                continue;
+            }
+            found += 1;
+            match evaluate_with(call, &[], &consts, &functions) {
+                Ok(outcome) if outcome.value == Value::Bool(true) => checked += 1,
+                Ok(outcome) => {
+                    return TestVerdict::Violates {
+                        call: call.to_string(),
+                        got: outcome.value.display(),
+                        want: "true".to_string(),
+                    };
+                }
+                Err(_) => skipped += 1,
+            }
             continue;
         };
         found += 1;
@@ -125,6 +151,67 @@ pub fn check(source: &str, name: &str) -> TestVerdict {
             };
         }
     }
+    for (line, code_line) in source.lines().zip(code.lines()) {
+        if !code_line.contains("assert_ne!(") {
+            continue;
+        }
+        let Some((left, right)) = assert_two(line.trim(), "assert_ne!(") else {
+            continue;
+        };
+        if !mentions_call(left, name) && !mentions_call(right, name) {
+            continue;
+        }
+        found += 1;
+        let (Ok(got), Ok(want)) = (
+            operand(left, name, &params, body, &consts, &functions),
+            operand(right, name, &params, body, &consts, &functions),
+        ) else {
+            skipped += 1;
+            continue;
+        };
+        match relation("!=", &got, &want) {
+            Some(true) => checked += 1,
+            Some(false) => {
+                return TestVerdict::Violates {
+                    call: format!("{left} != {right}"),
+                    got: format!("{} != {}", got.display(), want.display()),
+                    want: "a true comparison".to_string(),
+                };
+            }
+            None => skipped += 1,
+        }
+    }
+    for (line, code_line) in source.lines().zip(code.lines()) {
+        if !code_line.contains("assert!(") {
+            continue;
+        }
+        let Some((left, op, right)) = assert_relation(line.trim()) else {
+            continue;
+        };
+        // The judgment is about `name`: at least one operand must call it.
+        if !mentions_call(left, name) && !mentions_call(right, name) {
+            continue;
+        }
+        found += 1;
+        let (Ok(got), Ok(want)) = (
+            operand(left, name, &params, body, &consts, &functions),
+            operand(right, name, &params, body, &consts, &functions),
+        ) else {
+            skipped += 1;
+            continue;
+        };
+        match relation(op, &got, &want) {
+            Some(true) => checked += 1,
+            Some(false) => {
+                return TestVerdict::Violates {
+                    call: format!("{left} {op} {right}"),
+                    got: format!("{} {op} {}", got.display(), want.display()),
+                    want: "a true comparison".to_string(),
+                };
+            }
+            None => skipped += 1,
+        }
+    }
     if found == 0 {
         return TestVerdict::Refused(format!("`{name}` has no literal-argument test"));
     }
@@ -134,6 +221,200 @@ pub fn check(source: &str, name: &str) -> TestVerdict {
         ));
     }
     TestVerdict::Satisfies { checked, skipped }
+}
+
+/// The source with string, raw-string, and line-comment contents blanked, so
+/// a quoted `assert!` is data, not a test. Newlines are preserved.
+pub fn code_only(source: &str) -> String {
+    let bytes = source.as_bytes();
+    let mut out = bytes.to_vec();
+    let blank = |out: &mut [u8], from: usize, to: usize| {
+        for (index, slot) in out.iter_mut().enumerate().take(to).skip(from) {
+            if bytes[index] != b'\n' {
+                *slot = b' ';
+            }
+        }
+    };
+    let mut index = 0usize;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if byte == b'/' && bytes.get(index + 1) == Some(&b'/') {
+            let start = index;
+            while index < bytes.len() && bytes[index] != b'\n' {
+                index += 1;
+            }
+            blank(&mut out, start, index);
+            continue;
+        }
+        // `r"..."`, `r#"..."#`, and the byte-string `br#"..."#` forms.
+        let raw = if byte == b'r' {
+            Some(index)
+        } else if byte == b'b' && bytes.get(index + 1) == Some(&b'r') {
+            Some(index + 1)
+        } else {
+            None
+        };
+        if let Some(raw) = raw {
+            let mut cursor = raw + 1;
+            let mut hashes = 0usize;
+            while bytes.get(cursor) == Some(&b'#') {
+                hashes += 1;
+                cursor += 1;
+            }
+            if bytes.get(cursor) == Some(&b'"') {
+                let mut end = cursor + 1;
+                while end < bytes.len() {
+                    if bytes[end] == b'"'
+                        && (0..hashes).all(|k| bytes.get(end + 1 + k) == Some(&b'#'))
+                    {
+                        end += 1 + hashes;
+                        break;
+                    }
+                    end += 1;
+                }
+                blank(&mut out, index, end.min(bytes.len()));
+                index = end;
+                continue;
+            }
+        }
+        if byte == b'"' {
+            let start = index;
+            let mut cursor = index + 1;
+            while cursor < bytes.len() {
+                match bytes[cursor] {
+                    b'\\' => cursor += 2,
+                    b'"' => {
+                        cursor += 1;
+                        break;
+                    }
+                    b'\n' => break,
+                    _ => cursor += 1,
+                }
+            }
+            blank(&mut out, start, cursor.min(bytes.len()));
+            index = cursor;
+            continue;
+        }
+        index += 1;
+    }
+    String::from_utf8(out).unwrap_or_else(|_| source.to_string())
+}
+
+/// Does `text` begin with a call to `name`? A method may follow the call.
+fn mentions_call(text: &str, name: &str) -> bool {
+    let text = text.trim().trim_start_matches('&').trim_start();
+    text.strip_prefix(name)
+        .is_some_and(|rest| rest.starts_with('('))
+}
+
+/// Evaluate one operand of a relation: a call to `name` with literal
+/// arguments, or a literal. Anything else refuses.
+fn operand(
+    text: &str,
+    name: &str,
+    params: &[String],
+    body: &str,
+    consts: &BTreeMap<String, Value>,
+    functions: &BTreeMap<String, FnDef>,
+) -> Result<Value, ()> {
+    let Some(args_text) = call_arguments(text, name) else {
+        // A method on a call (`discover("...").is_empty()`) or a call to a
+        // same-file helper still evaluates if every argument is grounded.
+        return evaluate_with(text.trim_start_matches('&'), &[], consts, functions)
+            .map(|outcome| outcome.value)
+            .or_else(|_| literal(text).ok_or(()));
+    };
+    let mut values = Vec::new();
+    for arg in split_top(args_text) {
+        values.push(literal(arg).ok_or(())?);
+    }
+    if values.len() != params.len() {
+        return Err(());
+    }
+    let args: Vec<(&str, Value)> = params.iter().map(String::as_str).zip(values).collect();
+    evaluate_with(body, &args, consts, functions)
+        .map(|outcome| outcome.value)
+        .map_err(|_| ())
+}
+
+/// `left <op> right` for the values the evaluator models; `None` when the
+/// values do not compare.
+fn relation(op: &str, left: &Value, right: &Value) -> Option<bool> {
+    let ordering = match (left, right) {
+        (Value::Int(a), Value::Int(b)) => a.partial_cmp(b),
+        (Value::Str(a), Value::Str(b)) => a.partial_cmp(b),
+        (Value::Char(a), Value::Char(b)) => a.partial_cmp(b),
+        _ => None,
+    };
+    match op {
+        "==" => Some(left == right),
+        "!=" => Some(left != right),
+        "<" => ordering.map(|order| order.is_lt()),
+        "<=" => ordering.map(|order| order.is_le()),
+        ">" => ordering.map(|order| order.is_gt()),
+        ">=" => ordering.map(|order| order.is_ge()),
+        _ => None,
+    }
+}
+
+/// `assert!(<left> <op> <right>)` at the top level: a relative observation.
+fn assert_relation(line: &str) -> Option<(&str, &str, &str)> {
+    let at = line.find("assert!(")?;
+    let rest = &line[at + "assert!(".len()..];
+    let mut depth = 0usize;
+    let mut close = None;
+    for (index, ch) in rest.char_indices() {
+        match ch {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' if depth == 0 => {
+                close = Some(index);
+                break;
+            }
+            ')' | ']' | '}' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    let inner = &rest[..close?];
+    let (at, op) = comparison(inner)?;
+    Some((inner[..at].trim(), op, inner[at + op.len()..].trim()))
+}
+
+/// The first comparison operator outside brackets and strings.
+fn comparison(text: &str) -> Option<(usize, &'static str)> {
+    const OPS: [&str; 6] = ["<=", ">=", "==", "!=", "<", ">"];
+    let bytes = text.as_bytes();
+    let mut depth = 0i32;
+    let mut string = false;
+    let mut index = 0usize;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if string {
+            if byte == b'\\' {
+                index += 2;
+                continue;
+            }
+            if byte == b'"' {
+                string = false;
+            }
+            index += 1;
+            continue;
+        }
+        match byte {
+            b'"' => string = true,
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth -= 1,
+            _ if depth == 0 => {
+                for op in OPS {
+                    if text[index..].starts_with(op) {
+                        return Some((index, op));
+                    }
+                }
+            }
+            _ => {}
+        }
+        index += 1;
+    }
+    None
 }
 
 /// `assert!(f(<literal args>))`: a positive boolean observation. A message
@@ -219,8 +500,13 @@ fn function_defs(source: &str) -> BTreeMap<String, FnDef> {
 
 /// `assert_eq!(left, right)` at the top level, split at the first top comma.
 fn assert_pair(line: &str) -> Option<(&str, &str)> {
-    let at = line.find("assert_eq!(")?;
-    let rest = &line[at + "assert_eq!(".len()..];
+    assert_two(line, "assert_eq!(")
+}
+
+/// Two top-level arguments after `marker`.
+fn assert_two<'a>(line: &'a str, marker: &str) -> Option<(&'a str, &'a str)> {
+    let at = line.find(marker)?;
+    let rest = &line[at + marker.len()..];
     let mut depth = 0usize;
     let mut split = None;
     for (index, ch) in rest.char_indices() {
@@ -240,15 +526,43 @@ fn assert_pair(line: &str) -> Option<(&str, &str)> {
     Some((left, right))
 }
 
-/// The argument text when `call` is exactly `<name>(…)`.
+/// The argument text when `call` is exactly `<name>(…)`; a method after the
+/// call (`f(…).len()`) is not an argument list.
 fn call_arguments<'a>(call: &'a str, name: &str) -> Option<&'a str> {
-    let rest = call.strip_prefix(name)?.trim_start();
+    let rest = call.trim_start().strip_prefix(name)?.trim_start();
     let inner = rest.strip_prefix('(')?;
-    let close = inner.rfind(')')?;
-    inner[close + 1..]
-        .trim()
-        .is_empty()
-        .then(|| &inner[..close])
+    let bytes = inner.as_bytes();
+    let mut depth = 1i32;
+    let mut string = false;
+    let mut index = 0usize;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if string {
+            match byte {
+                b'\\' => index += 1,
+                b'"' => string = false,
+                _ => {}
+            }
+            index += 1;
+            continue;
+        }
+        match byte {
+            b'"' => string = true,
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return inner[index + 1..]
+                        .trim()
+                        .is_empty()
+                        .then(|| &inner[..index]);
+                }
+            }
+            _ => {}
+        }
+        index += 1;
+    }
+    None
 }
 
 /// `const NAME: T = <literal>;`
@@ -428,5 +742,40 @@ fn tests() {
     fn a_function_without_a_literal_test_refuses() {
         let verdict = check("fn f(x: i64) -> i64 { x + 1 }", "f");
         assert!(matches!(verdict, TestVerdict::Refused(_)), "{verdict:?}");
+    }
+
+    #[test]
+    fn an_ordinal_relation_is_a_judgment() {
+        let source = r#"
+fn rank(x: i64) -> i64 { x }
+
+#[test]
+fn tests() {
+    assert!(rank(1) < rank(2));
+    assert!(rank(3) > rank(2));
+}
+"#;
+        assert_eq!(
+            check(source, "rank"),
+            TestVerdict::Satisfies {
+                checked: 2,
+                skipped: 0
+            }
+        );
+    }
+
+    #[test]
+    fn a_false_relation_is_a_violation() {
+        let source = r#"
+fn rank(x: i64) -> i64 { x }
+
+#[test]
+fn tests() { assert!(rank(1) > rank(2)); }
+"#;
+        let verdict = check(source, "rank");
+        assert!(
+            matches!(verdict, TestVerdict::Violates { .. }),
+            "{verdict:?}"
+        );
     }
 }
