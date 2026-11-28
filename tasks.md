@@ -144,9 +144,13 @@ and remain in the commit gate.
        effect IR (name erased; sum fold normalises to sum reduction).
        Authored 5/5: satisfies, violates, contract outside the mechanisms,
        missing function, unnamed function; a `for` loop satisfies `returns the
-       sum of xs`. Real doc comments are descriptive, not mechanism sentences,
-       so a workspace function refuses by name (`the contract is outside the
-       declared mechanisms`). Coverage is authored-only; 0 false verdicts.
+       sum of xs`. Real doc comments are descriptive, not mechanism sentences.
+       Measured: **496 of 1,035** documented functions *parse* as mechanisms but
+       are prose descriptions; with the leading-predicate gate only **2 of
+       1,035** are mechanism-shaped, both authored fixtures. The checker refuses
+       real docs by name. Coverage is authored-only; 0 false verdicts. The next
+       capability is a closed expression term (`SpannedTerm`), not a wider doc
+       parser.
 8. [ ] **External prose plateau.** **97/200 (0.485), 0 false positives**
        (was 95). A token-subsequence alias (same head, ≥2 tokens:
        `Sky Mexico` / `Sky Sports Mexico`) unified two rows. **Property-head

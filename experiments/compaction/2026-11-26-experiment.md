@@ -5043,3 +5043,30 @@ round-trip:  exact=10 idempotent=7 derived=3 compiled=5 wrong=0  (was 11/8/4)
 
 The three derived bodies are unchanged; the difference was 129 prose/string
 slices that should never have counted.
+
+### Ordinary doc prose is not a contract: 496 parses, 2 real
+
+`project_prose` is a mechanism reader, not a contract reader. Applied to the
+workspace's doc comments it accepts **496 of 1,035** as mechanisms — but they
+are descriptions:
+
+```
+One action only: this is the measured baseline.
+Parse a linear expression like `3x + 2y - z` ...
+Max-min fairness: maximize the smallest allocation subject to ...
+```
+
+Judging a body against such a "contract" would produce false verdicts. The
+checker now requires the doc's **leading predicate** to be a declared mechanism
+(`returns`, `keeps`, `maps`, `opens`, …). Measured with the gate:
+
+```
+doc-contracts: functions=4804 documented=1035 mechanisms=2 refused=0
+  2 = the authored fixtures (classify/wrong, total)
+```
+
+Both are fixtures; **0 real workspace docs** are mechanism-shaped. The
+extension from mechanism docs to ordinary prose is therefore closed by
+measurement: it would need a contract lexicon, not a permissive parse. The next
+capability is a closed expression term (`SpannedTerm`), where the fence is
+syntax, not English.

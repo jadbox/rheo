@@ -207,6 +207,34 @@ fn documented_contract(source: &str, name: &str) -> Option<String> {
     (!doc.is_empty()).then_some(doc)
 }
 
+/// Whether a doc comment's leading predicate is a declared mechanism. A
+/// description (`Project a trace onto effects`) refuses; a contract
+/// (`returns the sum of xs`, `opens the door when …`) passes.
+fn mechanism_contract(doc: &str) -> bool {
+    let mut text = doc.trim();
+    if let Some(rest) = text.strip_prefix('`')
+        && let Some((_, tail)) = rest.split_once('`')
+    {
+        text = tail.trim();
+    }
+    let first = text.split_whitespace().next().unwrap_or("").to_lowercase();
+    matches!(
+        first.as_str(),
+        "returns"
+            | "keeps"
+            | "maps"
+            | "opens"
+            | "closes"
+            | "starts"
+            | "stops"
+            | "reports"
+            | "turns"
+            | "binds"
+            | "evicts"
+            | "runs"
+    )
+}
+
 /// The mechanism a spec states, with the function's own label erased so a
 /// contract and a body can be compared.
 fn anonymous(mut spec: rheo_reason::spec::Spec) -> rheo_reason::spec::Spec {
@@ -250,6 +278,13 @@ fn check_contract(file: &Path, name: Option<&str>, json: bool) -> Result<ExitCod
         println!("refused: `{name}` has no documented contract (a `///` block)");
         return Ok(ExitCode::from(1));
     };
+    // A contract is a mechanism statement, not description. `project_prose` is
+    // permissive with prose; a doc that merely contains a cue word would become
+    // a bogus contract, so the leading predicate decides.
+    if !mechanism_contract(&doc) {
+        println!("refused: the contract of `{name}` does not begin with a declared mechanism");
+        return Ok(ExitCode::from(1));
+    }
     let contract = match rheo_reason::spec::project_prose("contract", &doc) {
         Ok(spec) => anonymous(spec),
         Err(reason) => {

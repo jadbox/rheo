@@ -1057,7 +1057,15 @@ with `returns sum`) normalises to a **sum reduction**, so the loop and
 `returns the sum of xs` are one mechanism in two spellings. `compare` returns
 `Satisfies`, `Violates(field)`, or a named refusal. A descriptive doc, a
 missing doc, or a body outside the declared shapes refuses by name and never
-guesses.
+guesses. The contract gate is the **leading predicate**: only `returns`,
+`keeps`, `maps`, `opens`, `closes`, `starts`, `stops`, `reports`, `turns`,
+`binds`, `evicts`, or `runs` begins a contract. This matters because
+`project_prose` is permissive with prose: of 1,035 documented workspace
+functions, 496 doc comments *parse* as mechanisms but are descriptions
+(`One action only: this is the measured baseline`). Trusting them would produce
+false verdicts. With the gate, **2 of 1,035** are mechanism-shaped, both
+authored fixtures. Ordinary doc prose is not a contract; the checker refuses it
+by name.
 
 A **total literal dispatch** is one implicate form with two explicate Rust
 forms: `match x { k1 => v1, …, _ => d }` and the early-return chain
