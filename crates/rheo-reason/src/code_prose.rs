@@ -213,7 +213,9 @@ fn loop_then_tail(name: &str, prefix: &str, rest: &str) -> Result<String, String
         let lead = if prefix.is_empty() {
             format!("`{name}`")
         } else {
-            format!("`{name}` {prefix};")
+            // The join supplies the separator; a trailing `;` here would
+            // render `;;`.
+            format!("`{name}` {prefix}")
         };
         let mut clauses = vec![lead, format!("for each `{pattern}` in `{iter}`")];
         for statement in &segments {

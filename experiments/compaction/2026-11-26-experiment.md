@@ -4869,3 +4869,13 @@ produced.
 
 Pinned: `a_quoted_expression_is_data_not_prose` (expression preserved byte for
 byte; prose punctuation still normalized).
+
+### Separator: no more `;;`
+
+A binding followed by a loop rendered ``binds `x` to `0`;; for each …`` — the
+lead clause carried its own `;` and the join added another. The lead now ends
+without it; the join supplies the separator. `fnv1a64` reads:
+
+```
+`fnv1a64` binds `hash` to `0xcbf2_9ce4_8422_2325_u64`; for each `&byte` in `bytes`; then `hash ^= u64::from(byte)`; …; returns `hash`.
+```
