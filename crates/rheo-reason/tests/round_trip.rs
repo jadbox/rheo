@@ -434,7 +434,18 @@ fn workspace_bodies_round_trip_without_a_wrong() {
     let mut seen_files = 0usize;
     let mut last = std::time::Instant::now();
     let mut previous = std::path::PathBuf::new();
-    for file in files() {
+    eprintln!("collecting at {:?}", started.elapsed());
+    // Point the harness at one file: the fastest way to iterate on a body.
+    let only = std::env::var("RHEO_ONLY_FILE").ok();
+    let all_files: Vec<_> = files()
+        .into_iter()
+        .filter(|file| {
+            only.as_ref()
+                .is_none_or(|needle| file.to_string_lossy().contains(needle))
+        })
+        .collect();
+    eprintln!("collected {} at {:?}", all_files.len(), started.elapsed());
+    for file in all_files {
         let gap = last.elapsed();
         if time_phases && gap > std::time::Duration::from_millis(200) {
             eprintln!("slow {} {:?}", previous.display(), gap);
@@ -442,6 +453,9 @@ fn workspace_bodies_round_trip_without_a_wrong() {
         previous = file.clone();
         last = std::time::Instant::now();
         seen_files += 1;
+        if time_phases && seen_files <= 5 {
+            eprintln!("start {seen_files} {:?}", file);
+        }
         if time_phases && seen_files % 10 == 0 {
             eprintln!("file {seen_files} {:?} at {:?}", file, started.elapsed());
         }
@@ -453,10 +467,12 @@ fn workspace_bodies_round_trip_without_a_wrong() {
         let mut from = 0usize;
         while let Some(at) = text[from..].find("fn ") {
             let at = from + at;
+            // Advance before any `continue`: a masked occurrence must not
+            // spin on the same offset.
+            from = at + 3;
             if !mask.get(at).copied().unwrap_or(false) {
                 continue;
             }
-            from = at + 3;
             if !function_item(&text, at) {
                 continue;
             }

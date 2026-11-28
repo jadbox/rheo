@@ -1587,12 +1587,20 @@ function in `crates/`, explains it, projects the sentence, synthesizes, and
 compares; a subset is compiled and evaluated.
 
 ```bash
-# fast loop: every count except the compile probes, seconds not minutes
-RHEO_SKIP_PROBES=1 cargo test -p rheo-reason --test round_trip -- --nocapture
+# fast loop: explain + project + synth, no interpreter, no probes — 3.5 s
+RHEO_FAST=1 RHEO_SKIP_PROBES=1 cargo test -p rheo-reason --test round_trip -- --nocapture
 
-# gate: the same with the probes, in parallel
+# gate: the same with evaluation and the compile probes — 19 s at 8 workers
 RHEO_PROBE_WORKERS=8 cargo test -p rheo-reason --test round_trip -- --nocapture
+
+# one file, while iterating on a body
+RHEO_ONLY_FILE=plugin-api/src/action.rs ...
 ```
+
+Measured on 386 files: the fast loop 3.5 s, the full loop 19 s. An earlier
+version took 18 minutes for the same corpus because a masked `fn` (one quoted
+in a doc comment) hit `continue` before the scan offset advanced: an infinite
+loop, not a slow algorithm. Advance the cursor first, then skip.
 
 Two rules the harness itself obeys:
 
