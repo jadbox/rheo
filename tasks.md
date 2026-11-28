@@ -162,6 +162,11 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (rectangular geometry).** The line law is a function of board shape:
+> `geometry_runs(columns, rows, run)` enumerates every horizontal, vertical,
+> and diagonal window. Tested at 3x3x3 (8 lines) and 7x6x4 (69 windows) — the
+> Connect Four board is geometry, not a new enumeration. Gate 1286/0.
+>
 > **Status (draw and geometry).** `is_draw` is derived (a guarded return plus
 > a loop with a guarded return) and the line geometry is a function of board
 > size, tested at 3 and 4 (4x4 has ten lines of four). The family is

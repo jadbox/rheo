@@ -158,15 +158,38 @@ fn marks_lines(size: usize) -> String {
 /// The lines of a square board, independent of its size: rows, columns, and
 /// the two diagonals. The geometry is the law; 3 is one instance.
 fn geometry_lines(size: usize) -> Vec<Vec<usize>> {
+    geometry_runs(size, size, size)
+}
+
+/// Every run of `run` cells along a row, a column, or a diagonal of a
+/// `columns` x `rows` board, in row-major indices. The geometry is the law:
+/// 3x3 runs of 3 is eight lines, 7x6 runs of 4 is sixty-nine.
+fn geometry_runs(columns: usize, rows: usize, run: usize) -> Vec<Vec<usize>> {
     let mut lines: Vec<Vec<usize>> = Vec::new();
-    for row in 0..size {
-        lines.push((0..size).map(|col| row * size + col).collect());
+    if run == 0 || columns < run || rows < run {
+        return lines;
     }
-    for col in 0..size {
-        lines.push((0..size).map(|row| row * size + col).collect());
+    let cell = |row: usize, col: usize| row * columns + col;
+    for row in 0..rows {
+        for start in 0..=columns - run {
+            lines.push((0..run).map(|at| cell(row, start + at)).collect());
+        }
     }
-    lines.push((0..size).map(|i| i * size + i).collect());
-    lines.push((0..size).map(|i| i * size + (size - 1 - i)).collect());
+    for col in 0..columns {
+        for start in 0..=rows - run {
+            lines.push((0..run).map(|at| cell(start + at, col)).collect());
+        }
+    }
+    for row in 0..=rows - run {
+        for col in 0..=columns - run {
+            lines.push((0..run).map(|at| cell(row + at, col + at)).collect());
+        }
+    }
+    for row in 0..=rows - run {
+        for col in run - 1..columns {
+            lines.push((0..run).map(|at| cell(row + at, col - at)).collect());
+        }
+    }
     lines
 }
 
@@ -704,6 +727,20 @@ mod tests {
 #[cfg(test)]
 mod geometry_tests {
     use super::geometry_lines;
+
+    #[test]
+    fn a_rectangular_board_has_runs_of_four() {
+        // Connect Four: seven columns, six rows, four in a line.
+        let lines = super::geometry_runs(7, 6, 4);
+        // 6*4 horizontal + 7*3 vertical + 2 * (3*4) diagonal.
+        assert_eq!(lines.len(), 24 + 21 + 12 + 12);
+        assert!(lines.iter().all(|line| line.len() == 4));
+        // Row-major from row 0: the first horizontal window is 0..=3.
+        assert_eq!(lines[0], vec![0, 1, 2, 3]);
+        // The last horizontal window is the bottom row's 38..=41.
+        assert_eq!(lines[23], vec![38, 39, 40, 41]);
+        assert!(lines.iter().all(|line| line.iter().all(|cell| *cell < 42)));
+    }
 
     #[test]
     fn the_line_geometry_generalizes() {
