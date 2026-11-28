@@ -22,7 +22,7 @@ and remain in the commit gate.
 
 | Surface | Current | Note |
 | --- | --- | --- |
-| Prose consistency | 101/200 REFUTES (0.505), 0 false positives | alias 95->97, clause->topic 97->101 |
+| Prose consistency | 102/200 REFUTES (0.510), 0 false positives | alias 95->97, clause->topic 97->101, head noun 101->102 |
 | Evaluator (workspace asserts) | 16/106 exact, 0 mismatch, 90 refused | 62 setup-dependent arguments (calls, structs, enums, tuples); boundary measured |
 | Go spec transfer | 8/41 exact, 0 wrong | refusals are descriptive claims |
 | Code → prose | 805 exact, 0 wrong, 4,119 refused | syntactic faithfulness |
@@ -132,12 +132,16 @@ and remain in the commit gate.
        naming rule. **Implemented:** a phrase with a digit or more than four
        words is a clause, not an entity; the measurement binds to the document
        topic instead. Recall **101/200 (0.505), 0 false positives** (97 → 101).
+       **Head-noun selection** then binds a quantity to the last plural of its
+       noun phrase (`UEFA Champions League seasons` → `season`; a singular
+       noun still refuses, so `1-1 draw` binds nothing): recall **102/200
+       (0.510), 0 false positives** (101 → 102).
        Residual: 51 numeric-no-shared-key, 26 no-measurement, 26 non-numeric,
        23 entity-mismatch, 18 numeric-no-topic. Two follow-ups were measured and
        **rejected**: per-clause splitting (101 → 65; it loses the sentence
        topic/pronoun), a topic fallback for a subjectless sentence (103 with
        **2 false positives**), and **per-clause subject inheritance** (95/200,
-       0 false) — the sentence-level subject is better. The remaining 51
+       0 false) — the sentence-level subject is better. The remaining 49
        numeric rows need semantic coreference (a work title vs `the video`) or
        typo tolerance, both outside the allowed laws; the boundary is recorded,
        not fitted. A **clause-subject fallback** (use the number's clause subject

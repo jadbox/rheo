@@ -4740,3 +4740,23 @@ The first family is head-noun selection under a closed paradigm; the second is
 cross-sentence coreference; the third is a computed quantity. None is a naming
 rule; all are recorded, not fitted. Standing: **101/200 (0.505), 0 false
 positives**.
+
+### Head-noun selection: 102/200, 0 false positives
+
+A quantity measures the **head** of its noun phrase, not its first word.
+`property_after` scanned only the first content word, so `18 UEFA Champions
+League seasons` failed on `UEFA` and bound nothing.
+
+The scan now takes the **last plural** within four content tokens, ending at a
+verb or a stopword:
+
+```
+before: found=101  false_positives=0
+after:  found=102  false_positives=0
+```
+
+A singular noun still refuses (only a declared unit binds), which matters: an
+earlier variant that admitted any noun gained one recall row and produced a
+**false positive** on `a 1-1 draw` vs `a 0–0 draw` (two different matches
+sharing the property `draw`). Requiring a plural, or a unit, keeps that row
+out. Only the head law is kept.

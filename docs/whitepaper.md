@@ -778,7 +778,12 @@ function words and numbers are not titles.
 
 A measurement also carries an **`average rating of X/10`** property (the
 denominator stays in the key), and a possessive topic takes its possessor
-(`The Night Before 's average rating` → `night before`).
+(`The Night Before 's average rating` → `night before`). The property after a
+quantity is the **head** of its noun phrase, not its first word: the last
+plural within four content tokens (`UEFA Champions League seasons` →
+`season`), ending at a verb or a stopword. A singular noun after a quantity is
+not a property unless it is a declared unit, so a score line (`1-1 draw`)
+binds nothing.
 
 The frame is sound where it applies and narrow by construction: it compares
 only equal entity and property with overlapping dates, and refuses otherwise.

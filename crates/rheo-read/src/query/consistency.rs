@@ -1008,7 +1008,10 @@ fn read_bound_measurements(
                     clause_subject.clone(),
                     Some(currency_property(sentence, &words, index)),
                 ),
-                _ => (clause_subject.clone(), property_after(&words, cursor)),
+                _ => (
+                    clause_subject.clone(),
+                    property_after(&words, cursor, wordnet),
+                ),
             }
         };
         let (Some(entity), Some(property)) = (entity, property) else {
@@ -1171,7 +1174,14 @@ fn content_word(word: &str) -> bool {
     word.chars().all(|ch| ch.is_alphabetic()) && !crate::reader::stopword(word)
 }
 
-fn property_after(words: &[String], cursor: usize) -> Option<String> {
+/// The head noun of the noun phrase after a quantity.
+///
+/// A quantity measures the phrase's **head**, not its first word:
+/// `UEFA Champions League seasons` is one phrase whose head is `seasons`, and
+/// `15,000 employees` has head `employees`. The scan takes the last noun
+/// before a verb, a stopword, or four tokens. A unit (`9 seconds`) keeps its
+/// established `unit tail` form.
+fn property_after(words: &[String], cursor: usize, wordnet: &WordNet) -> Option<String> {
     let unit_like = |word: &str| {
         matches!(
             word,
@@ -1205,25 +1215,34 @@ fn property_after(words: &[String], cursor: usize) -> Option<String> {
                 | "fahrenheit"
         )
     };
-    for (offset, candidate) in words[cursor..].iter().take(3).enumerate() {
-        if !content_word(candidate) || measure_modifier(candidate) {
+    let mut head: Option<String> = None;
+    for (offset, candidate) in words[cursor..].iter().take(4).enumerate() {
+        if measure_modifier(candidate) {
             continue;
         }
-        let head = candidate.trim_end_matches('s');
-        if unit_like(head) {
+        if !content_word(candidate) {
+            // A stopword or punctuation ends the noun phrase.
+            break;
+        }
+        let lemma = wordnet.lemmatize(candidate);
+        if unit_like(&lemma) {
             let tail = words[cursor + offset + 1..]
                 .iter()
                 .find(|next| content_word(next))
                 .map(String::as_str)
                 .unwrap_or("");
-            return Some(format!("{head} {tail}").trim().to_string());
+            return Some(format!("{lemma} {tail}").trim().to_string());
         }
         if candidate.ends_with('s') && candidate.len() > 3 {
-            return Some(head.to_string());
+            // The head is the last plural of the phrase: `UEFA Champions
+            // League seasons` measures `season`, not `UEFA`.
+            head = Some(lemma);
+        } else if head.is_some() || wordnet.verb_lemmas().contains(&lemma) {
+            // A verb closes the phrase; adjectives before the head do not.
+            break;
         }
-        return None;
     }
-    None
+    head
 }
 
 /// `1,735,880` is one grouped number; `1,5` is a decimal comma. The word
