@@ -1062,6 +1062,16 @@ it is declared, so an unimplemented render or tick is `missing`, not a promise.
 The plan is the honest measure of a program: how many parts the laws discharge
 and which named vocabulary items remain.
 
+**An index loop is a range.** `for (let i = 0; i < xs.length; i++)` is the
+same accumulator law as `for (const x of xs)`: the reader emits
+``for each `i` in `0..xs.length` `` with the indexed value, and the fold
+projection recognizes `0..xs.length` together with `xs[i]` as the whole
+collection, so the body synthesizes to `.iter().copied().sum()` (or
+`.product()` for a product seeded at `1`). An inclusive range or a mismatched
+seed refuses: the normalization holds only for the whole collection. A loop
+body that is more than one statement refuses by name — reading its first
+fragment would explain code that is not there.
+
 **A law is read by every adapter.** The TypeScript reader now recognizes the
 guard chain (`if (c) { return a; } … return e;`) and the element mutation
 (`body.unshift(head)`, `push`, `pop`, `shift`, guarded by `if (!grow)`) and

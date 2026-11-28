@@ -134,6 +134,13 @@ later item to dodge a failing earlier one.
 > **Status (TS/Py).** Real TypeScript and Python each read 3/3 (chain, state,
 > compute), and `rheo update` round-trips both the chain and the mutation in
 > each, with `node --test` and `unittest` green and numbered backups.
+>
+> **Status (TS, index for).** `for (let i = 0; i < xs.length; i++)` explains as
+> the index range; the fold projection normalizes `0..xs.length` + `xs[i]` to
+> the collection, so `total`/`product` synthesize to `.sum()`/`.product()`
+> (`tmpagent/ts-loop/total.ts`). A multi-statement loop body refuses by name,
+> so `syntaxHighlighter.ts` stays 3/6 with honest reasons; the next laws are
+> loop+tail composition and the quoted object-literal return.
 
 > **Status (IR, phase 1b).** `block::Block` (stmts + optional tail, validated)
 > is on the synthesis path; `to_body` is its exact inverse, so the emitters are

@@ -308,14 +308,14 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     // An accumulating fold, the form code→prose emits for a loop:
     // `` `total` binds `sum` to `0`; for each `x` in `xs`, adds `x` to `sum`;
     // returns `sum`. ``
-    if let Some((name, acc, iter, var)) = fold_spec(text) {
+    if let Some((name, acc, iter, var, op)) = fold_spec(text) {
         return Ok(Spec {
             claim: lowered.trim().to_string(),
             effects: vec![
                 Effect {
                     kind: "bind",
                     subject: ident(&acc),
-                    relation: "0".to_string(),
+                    relation: if op == "product" { "1" } else { "0" }.to_string(),
                     object: "let".to_string(),
                     span: span.clone(),
                 },
@@ -323,7 +323,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     kind: "fold",
                     subject: ident(&var),
                     relation: ident(&iter),
-                    object: "sum".to_string(),
+                    object: op,
                     span: span.clone(),
                 },
                 Effect {
@@ -1413,7 +1413,23 @@ fn reduction(text: &str) -> Option<(String, String, String)> {
 
 /// The accumulating-loop form: `binds sum to 0; for each x in xs, adds x to
 /// sum; returns sum`. Only the plain sum is admitted.
-fn fold_spec(text: &str) -> Option<(String, String, String, String)> {
+/// `0..xs.length` with `xs[i]` is the collection `xs`; `0..=n` is not a whole
+/// collection and refuses.
+fn index_range(iter: &str, var: &str, value: &str) -> Option<String> {
+    let (start, rest) = iter.split_once("..")?;
+    if start.trim() != "0" || rest.trim_start().starts_with('=') {
+        return None;
+    }
+    let rest = rest.trim();
+    let collection = rest
+        .strip_suffix(".length")
+        .or_else(|| rest.strip_suffix(".len()"))
+        .or_else(|| rest.strip_suffix(".len"))
+        .map(str::trim)?;
+    (value.trim() == format!("{collection}[{var}]")).then(|| collection.to_string())
+}
+
+fn fold_spec(text: &str) -> Option<(String, String, String, String, String)> {
     let clean = |text: &str| {
         text.trim()
             .trim_end_matches('.')
@@ -1423,6 +1439,31 @@ fn fold_spec(text: &str) -> Option<(String, String, String, String)> {
             .to_string()
     };
     let parts: Vec<&str> = text.split("; ").collect();
+    let parse_clause = |after_in: &str| -> Option<(String, String, String, &'static str)> {
+        if let Some(comma) = after_in.find(", adds ") {
+            let after = after_in.get(comma + ", adds ".len()..)?;
+            let to = after.to_lowercase().find(" to ")?;
+            return Some((
+                clean(&after_in[..comma]),
+                clean(&after[..to]),
+                clean(&after[to + " to ".len()..]),
+                "sum",
+            ));
+        }
+        let comma = after_in.find(", multiplies ")?;
+        let after = after_in.get(comma + ", multiplies ".len()..)?;
+        let by = after.to_lowercase().find(" by ")?;
+        Some((
+            clean(&after_in[..comma]),
+            clean(&after[by + " by ".len()..]),
+            clean(&after[..by])
+                .trim_start_matches("multiplies ")
+                .trim()
+                .to_string(),
+            "product",
+        ))
+    };
+
     if parts.len() != 3 {
         return None;
     }
@@ -1464,23 +1505,21 @@ fn fold_spec(text: &str) -> Option<(String, String, String, String)> {
     }
     let var = clean(&after[..in_at]);
     let after_in = &after[in_at + " in ".len()..];
-    let comma = after_in.find(", adds ")?;
-    if !after_in.is_char_boundary(comma) {
-        return None;
-    }
-    let iter = clean(&after_in[..comma]);
-    let after_adds = &after_in[comma + ", adds ".len()..];
-    let to2 = after_adds.to_lowercase().find(" to ")?;
-    if !after_adds.is_char_boundary(to2) {
-        return None;
-    }
-    let value = clean(&after_adds[..to2]);
-    let target = clean(&after_adds[to2 + " to ".len()..]);
+    // Sum updates read `<value> to <target>`; a product reads
+    // `<target> by <value>`; both are the same accumulator law.
+    let (iter, value, target, op) = parse_clause(after_in)?;
     let tail = clean(parts[2].strip_prefix("returns ")?);
-    if init != "0" || value != var || target != acc || tail != acc {
+    // An index fold (`for i in 0..xs.length { acc += xs[i] }`) is the same
+    // reduction over `xs`: the whole range visits every element once.
+    let (iter, indexed) = match index_range(&iter, &var, &value) {
+        Some(collection) => (collection, true),
+        None => (iter, false),
+    };
+    let identity = if op == "product" { "1" } else { "0" };
+    if init != identity || (!indexed && value != var) || target != acc || tail != acc {
         return None;
     }
-    Some((name, acc, iter, var))
+    Some((name, acc, iter, var, op.to_string()))
 }
 
 /// `` `name` binds `x` to `<expr>` and returns `<expr>` ``. The expressions are
@@ -3616,7 +3655,11 @@ pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, Str
             .filter(|name| !name.is_empty())
             .ok_or("the signature has no function name")?
             .to_string();
-        let body = format!("{iter}.iter().copied().sum()");
+        let body = match fold.object.as_str() {
+            "sum" => format!("{iter}.iter().copied().sum()"),
+            "product" => format!("{iter}.iter().copied().product()"),
+            other => return Err(format!("no fold emitter for `{other}`")),
+        };
         let source = format!("{signature} {{\n    {body}\n}}\n");
         return Ok(Generated {
             source,
@@ -4535,6 +4578,24 @@ mod tests {
         let spec = project_prose("x", prose).expect("spec");
         let made = synth_with(&spec, Some("fn total(xs: &[i64]) -> i64")).expect("synth");
         assert!(made.body.contains(".copied().sum()"), "{}", made.body);
+    }
+
+    #[test]
+    fn an_index_loop_projects_and_synthesizes() {
+        let prose = "`total` binds `sum` to `0`; for each `i` in `0..values.length`, adds `values[i]` to `sum`; returns `sum`.";
+        let spec = project_prose("t", prose).expect("sum fold");
+        let made = synth_with(&spec, Some("fn total(values: &[i64]) -> i64")).expect("sum");
+        assert_eq!(made.body, "values.iter().copied().sum()");
+        let prose = "`product` binds `acc` to `1`; for each `i` in `0..values.length`, multiplies `acc` by `values[i]`; returns `acc`.";
+        let spec = project_prose("t", prose).expect("product fold");
+        let made = synth_with(&spec, Some("fn product(values: &[i64]) -> i64")).expect("product");
+        assert_eq!(made.body, "values.iter().copied().product()");
+        // An inclusive range is not the whole collection: it refuses, and a
+        // product seeded with the sum's identity refuses too.
+        let inclusive = "`total` binds `sum` to `0`; for each `i` in `0..=values.length`, adds `values[i]` to `sum`; returns `sum`.";
+        assert!(project_prose("t", inclusive).is_err());
+        let wrong_seed = "`total` binds `sum` to `1`; for each `i` in `0..values.length`, adds `values[i]` to `sum`; returns `sum`.";
+        assert!(project_prose("t", wrong_seed).is_err());
     }
 
     #[test]

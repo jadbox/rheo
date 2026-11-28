@@ -242,18 +242,30 @@ fn loop_tail(name: &str, prefix: &str, body: &str) -> Result<String, String> {
         .ok_or("not a for loop")?
         .trim_start();
     let (header, rest) = parens(after)?;
-    let (pattern, iter) = header.split_once(" of ").ok_or("a for loop needs ` of `")?;
-    let pattern = pattern
-        .trim()
-        .strip_prefix("const ")
-        .or_else(|| pattern.trim().strip_prefix("let "))
-        .unwrap_or(pattern.trim())
-        .trim();
-    let iter = flat(iter.trim());
+    // Two spellings of the same law: `for (const x of xs)` and the index
+    // form `for (let i = 0; i < xs.length; i++)`, which is the index's range.
+    let (pattern, iter) = match header.split_once(" of ") {
+        Some((pattern, iter)) => {
+            let pattern = pattern
+                .trim()
+                .strip_prefix("const ")
+                .or_else(|| pattern.trim().strip_prefix("let "))
+                .unwrap_or(pattern.trim())
+                .trim();
+            (pattern.to_string(), flat(iter.trim()))
+        }
+        None => index_header(&header).ok_or("a for loop needs ` of ` or an index header")?,
+    };
     let rest = rest.trim_start();
     let open = rest.find('{').ok_or("no loop body")?;
     let close = matching(rest, open, '{', '}').ok_or("unbalanced loop body")?;
     let statement = rest[open + 1..close].trim().trim_end_matches(';').trim();
+    // A loop body that is more than one statement (a nested guard, several
+    // pushes) is not this law: reading its first fragment would invent an
+    // explanation the code does not support.
+    if statement.contains(';') || statement.contains(['{', '}']) {
+        return Err("a multi-statement loop body is not the shape".to_string());
+    }
     let (verb, target, value) = loop_statement(statement)?;
     let tail = rest[close + 1..].trim();
     let ret = tail
@@ -265,13 +277,49 @@ fn loop_tail(name: &str, prefix: &str, body: &str) -> Result<String, String> {
     Ok(crate::prose::loop_sentence(crate::prose::Loop {
         name,
         prefix,
-        pattern,
+        pattern: &pattern,
         iter: &iter,
         verb,
         target: &target,
         value: &value,
         tail: &flat(ret),
     }))
+}
+
+/// `let i = 0; i < xs.length; i++` → `("i", "0..xs.length")`; `<=` keeps its
+/// inclusive end. An index loop is the same accumulator law over a range.
+fn index_header(header: &str) -> Option<(String, String)> {
+    let parts: Vec<&str> = header.split(';').map(str::trim).collect();
+    let [init, test, step] = parts.as_slice() else {
+        return None;
+    };
+    let (init, test, step) = (*init, *test, *step);
+    let init = init
+        .strip_prefix("let ")
+        .or_else(|| init.strip_prefix("var "))?;
+    let (var, start) = init.split_once(" = ")?;
+    let var = var.trim();
+    let (test_var, bound) = test
+        .split_once(" < ")
+        .map(|(left, right)| (left.trim(), (right.trim(), false)))
+        .or_else(|| {
+            test.split_once(" <= ")
+                .map(|(left, right)| (left.trim(), (right.trim(), true)))
+        })?;
+    if test_var != var {
+        return None;
+    }
+    let increments =
+        step == format!("{var}++") || step == format!("++{var}") || step == format!("{var} += 1");
+    if !increments {
+        return None;
+    }
+    let range = if bound.1 {
+        format!("{}..={}", start.trim(), bound.0)
+    } else {
+        format!("{}..{}", start.trim(), bound.0)
+    };
+    Some((var.to_string(), range))
 }
 
 fn loop_statement(statement: &str) -> Result<(&'static str, String, String), String> {
@@ -995,6 +1043,27 @@ pub fn function_range(source: &str, name: &str) -> Option<(usize, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_multi_statement_loop_body_refuses() {
+        let source = "function rules(): string {\n  const out: string[] = [];\n  for (let i = 1; i <= 3; i++) {\n    if (i & 1) { out.push('odd'); }\n    out.push('row');\n  }\n  return out.join('\\n');\n}\n";
+        let reason = explain_function(source, "rules").expect_err("nested body");
+        assert!(reason.contains("multi-statement"), "{reason}");
+    }
+
+    #[test]
+    fn an_index_loop_explains_as_its_range() {
+        let source = "export function total(values: number[]): number {\n  let sum = 0;\n  for (let i = 0; i < values.length; i++) {\n    sum += values[i];\n  }\n  return sum;\n}\n";
+        assert_eq!(
+            explain_function(source, "total").expect("index loop"),
+            "`total` binds `sum` to `0`; for each `i` in `0..values.length`, adds `values[i]` to `sum`; returns `sum`."
+        );
+        let source = "export function product(values: number[]): number {\n  let acc = 1;\n  for (let i = 0; i < values.length; i++) {\n    acc *= values[i];\n  }\n  return acc;\n}\n";
+        assert_eq!(
+            explain_function(source, "product").expect("product loop"),
+            "`product` binds `acc` to `1`; for each `i` in `0..values.length`, multiplies `acc` by `values[i]`; returns `acc`."
+        );
+    }
 
     #[test]
     fn a_guard_chain_and_a_state_body_explain() {
