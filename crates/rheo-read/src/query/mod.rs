@@ -1204,6 +1204,12 @@ fn strip_whole_document_cue(text: &str) -> String {
     out
 }
 
+/// Whether the question is a document-level consistency question. The CLI uses
+/// this to answer in-process instead of spawning the discovery reader.
+pub fn is_consistency_question(question: &str) -> bool {
+    consistency_question(&question.to_lowercase()).is_some()
+}
+
 /// A document-level consistency question. The shapes are explicit; this is not
 /// a general “does this sound logical” classifier.
 fn consistency_question(lower: &str) -> Option<ConsistencyKind> {

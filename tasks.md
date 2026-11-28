@@ -76,9 +76,14 @@ and remain in the commit gate.
        return/filter/map (the update was emitting `filtered`/`mapped` or the
        prose name; caught before the compiler could hide it). The template set
        stays frozen (static / counter / render counter).
-4. [ ] **One answer path (0140).** Reader first in-process; the profile plan is
-       a refinement. Removes subprocess binary skew; reader-owned folds yield on
-       `Unknown`; never under `--as-of`/`--through-*`.
+4. [~] **One answer path (0140).** **Consistency is in-process:** the CLI calls
+       the reader directly for a document-level consistency question — no
+       discovery subprocess, no stale-binary trap, no second document load. A
+       fixture pair asserts the same verdict and citation for the same text as
+       `.txt` and `.md`, and that no "using discovery" banner appears. Remaining
+       reader-owned shapes (copula, polar, comparison, definition) still use the
+       subprocess; they yield on `Unknown` and never run under
+       `--as-of`/`--through-*`.
 5. [ ] **Evaluator setup.** The 62 non-literal arguments (locals built by test
        setup); a bounded `given`/fixture schema, measured with 0 wrong.
 6. [ ] **Cross-sentence anaphora.** A pronoun binding with provenance; today

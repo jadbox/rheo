@@ -1460,6 +1460,47 @@ fn ask_one(options: &Options) -> Result<u8, String> {
         .take(6000)
         .collect::<String>()
         .to_lowercase();
+    // A reader-owned shape answers in-process: no discovery subprocess, so no
+    // stale binary and no second document load. JSON keeps the discovery shape.
+    // A matched profile owns its document: its state relation and curated rows
+    // must not be shadowed, so the reader yields there.
+    let profile = load_profile(options.profile.as_deref(), &title)?;
+    if profile.is_none()
+        && !options.json
+        && options.as_of.is_none()
+        && rheo_read::query::is_consistency_question(options.question())
+    {
+        let Some((wordnet_dir, _)) = find_lexicons() else {
+            return Err("no WordNet found; set RHEO_LEXICONS".to_string());
+        };
+        let wordnet = rheo_read::wordnet::WordNet::load_cached(
+            &wordnet_dir,
+            Some(&rheo_read::wordnet::shared_cache_dir()),
+        )?;
+        // The raw text keeps the page boundaries the timeline needs; the
+        // profile path joins pages for its title.
+        let index = rheo_read::index::build(&text, None);
+        let graph = rheo_read::graph::build(&text, &index, &wordnet);
+        let reply = rheo_read::query::reply_with_text(
+            options.question(),
+            &index,
+            &graph,
+            &wordnet,
+            None,
+            Some(&text),
+        )?;
+        println!("{reply}");
+        return Ok(
+            if matches!(
+                reply.outcome(),
+                rheo_read::query::Outcome::Unknown | rheo_read::query::Outcome::Refused
+            ) {
+                1
+            } else {
+                0
+            },
+        );
+    }
     // Structure scopes are a discovery feature; a profile that matched still
     // routes here when a chapter, section, page range, or comparison is asked
     // for — including when the scope is only in the question.
@@ -1477,7 +1518,7 @@ fn ask_one(options: &Options) -> Result<u8, String> {
     {
         return ask_discover(&discovery_args(options));
     }
-    let Some(profile) = load_profile(options.profile.as_deref(), &title)? else {
+    let Some(profile) = profile else {
         if options.as_of.is_some() {
             return Err("`--as-of` requires a profile with a state relation".to_string());
         }

@@ -993,7 +993,10 @@ or test failure is a wrong. The service answers an update request with the
 **proposal** (function, derived test, byte range) for a file under its root and
 does not write. The client step is built: `rheo update <file> "<prompt>"` backs
 up the file, splices, runs `cargo test`, and restores the backup on failure; a
-change requires the derived test to pass and the named old test to fail.
+change requires the derived test to pass and the named old test to fail. The
+CLI likewise answers a **document-level consistency** question **in-process**
+from the reader, not through the discovery subprocess; the same text gives the
+same verdict and citation as `.txt` or `.md`.
 
 A **filter** (`keeps the xs when x > 0`) is
 `iter().copied().filter(|x| *x > 0).collect()`, and a **map**

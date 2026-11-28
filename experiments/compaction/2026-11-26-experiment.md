@@ -4617,3 +4617,17 @@ split loses the wider context. The clause-binding line is closed at this level.
 The remaining 51 numeric rows need semantic coreference (`Thrift Shop` / `the
 video`) or typo tolerance (`Orlovsky` / `Orlovskly`), both outside the allowed
 laws — a recorded boundary, not a fit.
+
+### One answer path, first shape: consistency in-process
+
+The CLI previously spawned the discovery reader for every prose question, so a
+stale subprocess could contradict the source (twice during dogfooding). A
+document-level consistency question now calls the reader **in-process**:
+
+- no discovery subprocess, no second document load;
+- the same `.txt` and `.md` give the same verdict and citation;
+- the Blended pair is found (`quantity_range: 128 vs <127`);
+- JSON keeps the discovery shape for now.
+
+`rheo-cli/tests/one_path.rs` pins the fixture pair. Copula, polar, comparison,
+and definition still take the subprocess; that is the next slice.
