@@ -1149,6 +1149,18 @@ by the request's effects (a line stream), not by the word `cli` alone; a
 sentence with neither grid nor stream refuses. Measured: `cargo test` in the
 generated crate passes and the binary prints `2` for the sample.
 
+**Assignment is a rebinding, and a sentence is preferred only if it
+projects.** ``sets `x` to `v`` is the state relation `set`: `x = v` in Rust,
+TypeScript, and Python, and a field or index chain is a place (`game.score`,
+`xs[i]`) while a call is not. A compound assignment `x op= v` is desugared to
+`x = x op v` for a plain name, which evaluates the name exactly as the compound
+operator does; a loop whose body is only an accumulator stays a fold, and the
+fold law keeps it. When the older shape laws write a sentence that does not
+project, the composer's projecting clause sequence replaces it; a sentence that
+projects is never displaced. A final `if`/`else` is the function's value, not a
+statement block, and refuses the block clause. Measured: explanations 1443 →
+1349, exact 1357 → 1407, wrong 0.
+
 **A branch body is clauses inside brackets.** ``when `c` [ … ] otherwise
 [ … ]`` is a block-bodied conditional: the projection opens a `when` scope,
 recurses through the same clause grammar for each arm, and closes it with

@@ -74,13 +74,20 @@ fn explain_body(name: &str, body: &str) -> Result<String, String> {
             explain_bound(name, &bindings, rest)
         }
     };
+    // An explanation that cannot be recomposed from its own sentence is
+    // weaker than one that can: the composed clause sequence is preferred
+    // only when the sentence the older laws wrote does not project.
+    let composed = || crate::reader_seq::explain_sequence(name, body);
     match parsed() {
-        Ok(text) => Ok(text),
-        Err(reason) => match crate::reader_seq::explain_sequence(name, body) {
-            Some(text) => Ok(text),
-            None => Err(reason),
-        },
+        Ok(text) if projects(&text) => Ok(text),
+        Ok(text) => Ok(composed().filter(|text| projects(text)).unwrap_or(text)),
+        Err(reason) => composed().map(Ok).unwrap_or(Err(reason)),
     }
+}
+
+/// Whether a sentence projects onto the shared effects.
+fn projects(text: &str) -> bool {
+    crate::spec::project_prose("explain", text).is_ok()
 }
 
 fn explain_after_bindings(name: &str, body: &str) -> Result<String, String> {
@@ -1443,10 +1450,9 @@ mod tests {
     fn an_early_return_explains() {
         let text = explain_function("fn sign(x: i64) -> i64 { if x < 0 { return -1; } 1 }")
             .expect("early");
-        assert!(
-            text.contains("returns `-1` when `x < 0`; otherwise `1`"),
-            "{text}"
-        );
+        // The guard sentence projects and is kept; the composer's clause is a
+        // fallback for sentences that do not.
+        assert_eq!(text, "`sign` returns `-1` when `x < 0`; otherwise `1`.");
     }
 
     #[test]
@@ -1456,8 +1462,9 @@ mod tests {
         )
         .expect("multi loop");
         assert!(text.contains("for each `x` in `xs`"), "{text}");
-        assert!(text.contains("then `sum += x`"), "{text}");
-        assert!(text.contains("then `count += 1`"), "{text}");
+        // A compound assignment is the desugared rebinding.
+        assert!(text.contains("sets `sum` to `sum + x`"), "{text}");
+        assert!(text.contains("sets `count` to `count + 1`"), "{text}");
         assert!(text.contains("returns `sum + count`"), "{text}");
     }
 
@@ -1701,9 +1708,10 @@ mod tests {
         let text =
             explain_function("fn f(x: i64) -> i64 { if x > 0 { a(); b(); } else { c(); } d() }")
                 .expect("explain");
-        assert!(text.contains("when `x > 0`, then `a()`, then `b()`"));
-        assert!(text.contains("otherwise `c()`"));
-        assert!(text.contains("returns `d()`"));
+        assert_eq!(
+            text,
+            "`f` when `x > 0` [then `a()`; then `b()`]; otherwise [then `c()`]; returns `d()`."
+        );
     }
 
     #[test]
@@ -1711,8 +1719,10 @@ mod tests {
         let text =
             explain_function("fn f(xs: &[i64]) -> i64 { for x in xs { g(x); h(x); } total() }")
                 .expect("explain");
-        assert!(text.contains("for each `x` in `xs`, then `g(x)`, then `h(x)`"));
-        assert!(text.contains("returns `total()`"));
+        assert_eq!(
+            text,
+            "`f` for each `x` in `xs` [then `g(x)`; then `h(x)`]; returns `total()`."
+        );
     }
 
     #[test]

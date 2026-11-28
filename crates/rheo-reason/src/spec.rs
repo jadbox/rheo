@@ -90,9 +90,11 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     // loops with a body. It must carry a statement or a loop; a bind and a
     // return alone is the older restatement law.
     if let Some(effects) = crate::sequence::sequence_spec(text, &span)
-        && effects
+        && (effects
             .iter()
             .any(|effect| matches!(effect.kind, "stmt" | "loop" | "retif" | "when"))
+            || (effects.iter().any(|effect| effect.kind == "bind")
+                && effects.iter().any(|effect| effect.kind == "state")))
     {
         return Ok(Spec {
             claim: lowered.trim().to_string(),
@@ -2183,6 +2185,9 @@ fn synth_rust_body(
                     crate::synth_body::StateRelation::DropFirst => {
                         format!("{}.remove(0);", step.collection)
                     }
+                    crate::synth_body::StateRelation::Set => {
+                        format!("{} = {};", step.collection, step.value)
+                    }
                 };
                 match &step.guard {
                     Some(guard) => {
@@ -2446,6 +2451,7 @@ fn rust_sequence(stmts: &[crate::block::Stmt], indent: usize) -> Result<String, 
                     StateRelation::Append => format!("{collection}.push({});", value(mutated)?),
                     StateRelation::DropLast => format!("{collection}.pop();"),
                     StateRelation::DropFirst => format!("{collection}.remove(0);"),
+                    StateRelation::Set => format!("{collection} = {};", value(mutated)?),
                 };
                 match guard {
                     Some(guard) => {
@@ -5017,6 +5023,27 @@ mod tests {
         let reason = synth_with(&spec, Some("fn f(tokens: &[Token]) -> Snapshot"))
             .expect_err("Rust refuses");
         assert!(reason.contains("loop continuation"), "{reason}");
+    }
+
+    #[test]
+    fn an_assignment_synthesizes() {
+        let prose = "`mix` binds `mut hash` to `0`; sets `hash` to `hash.wrapping_mul(31)`; returns `hash`.";
+        let spec = project_prose("t", prose).expect("assignment");
+        let made = synth_with(&spec, Some("fn mix() -> i64")).expect("assignment");
+        assert!(
+            made.source.contains("hash = hash.wrapping_mul(31);"),
+            "{}",
+            made.source
+        );
+        // A field is a place too.
+        let prose =
+            "`bump` binds `mut game` to `Game::new()`; sets `game.score` to `0`; returns `game`.";
+        let spec = project_prose("t", prose).expect("field assignment");
+        let made = synth_with(&spec, Some("fn bump() -> Game")).expect("field assignment");
+        assert!(made.source.contains("game.score = 0;"), "{}", made.source);
+        // A call is not a place.
+        let bad = "`bump` sets `game.score()` to `0`; returns `game`.";
+        assert!(project_prose("t", bad).is_err());
     }
 
     #[test]

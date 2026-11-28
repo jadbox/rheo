@@ -135,6 +135,13 @@ later item to dodge a failing earlier one.
 > compute), and `rheo update` round-trips both the chain and the mutation in
 > each, with `node --test` and `unittest` green and numbered backups.
 >
+> **Status (assignment).** `sets `x` to `v`` projects as the `set` state
+> relation (Rust, TS, Python); a field or index chain is a place, a call is
+> not; `x op= v` desugars for a plain name; a single-accumulator loop still
+> belongs to the fold. `explain` prefers a sentence that projects, so a
+> composing clause replaces a non-projecting one. Explanations 1443 → 1349,
+> exact 1357 → 1407, wrong 0; tetris 11/18 → 13/18.
+>
 > **Status (branch blocks).** A block-bodied `if`/`else` is `when … [ … ]
 > otherwise [ … ]`: `Stmt::When` carries an `otherwise` arm, Rust and TS emit
 > the `else`, and the projection recurses per arm. Clauses nest (a clause in a

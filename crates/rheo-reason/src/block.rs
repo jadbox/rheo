@@ -419,7 +419,11 @@ impl Block {
                     value,
                     guard,
                 } => {
-                    if !identifier(collection) {
+                    if *op == StateRelation::Set {
+                        if !place(collection) {
+                            return Err("an assignment needs a place".to_string());
+                        }
+                    } else if !identifier(collection) {
                         return Err("a mutation needs a collection name".to_string());
                     }
                     match (op, value) {
@@ -437,6 +441,15 @@ impl Block {
                             return Err("a drop takes no value".to_string());
                         }
                         (StateRelation::DropLast | StateRelation::DropFirst, None) => {}
+                        (StateRelation::Set, Some(Expr::Text(text)))
+                            if !crate::code_source::is_expression(text) =>
+                        {
+                            return Err(format!("`{text}` is not one assigned value"));
+                        }
+                        (StateRelation::Set, Some(_)) => {}
+                        (StateRelation::Set, None) => {
+                            return Err("an assignment needs a value".to_string());
+                        }
                     }
                     if let Some(guard) = guard
                         && !identifier(&guard.text)
@@ -520,6 +533,37 @@ fn step_of_stmt(stmt: &Stmt) -> Result<StateStep, String> {
         | Stmt::Store { .. }
         | Stmt::ReturnIf { .. } => Err("a statement block has no state-step inverse".to_string()),
     }
+}
+
+/// A place: a name, a deref, a field path, or an index chain — the target of
+/// an assignment. A call or a binary expression is not a place.
+pub(crate) fn place(text: &str) -> bool {
+    let text = text.trim();
+    if text.is_empty() || !crate::code_source::is_expression(text) {
+        return false;
+    }
+    let rest = text.strip_prefix('*').map(str::trim_start).unwrap_or(text);
+    let head_end = rest.find(['.', '[']).unwrap_or(rest.len());
+    if !identifier(rest[..head_end].trim()) {
+        return false;
+    }
+    let mut depth = 0i32;
+    for ch in rest[head_end..].chars() {
+        match ch {
+            '[' => depth += 1,
+            ']' => {
+                depth -= 1;
+                if depth < 0 {
+                    return false;
+                }
+            }
+            _ if depth > 0 => {}
+            '.' | '_' => {}
+            ch if ch.is_ascii_alphanumeric() => {}
+            _ => return false,
+        }
+    }
+    depth == 0
 }
 
 fn identifier(text: &str) -> bool {

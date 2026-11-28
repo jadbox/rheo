@@ -7,9 +7,9 @@
 //! outside the closed clause set makes the whole body decline, so the older
 //! shape laws still see it.
 //!
-//! Deliberately not here yet: a branch whose body is itself a block, `match`,
-//! and `while`. Those need the recursive block grammar; until then they refuse
-//! by name at the caller.
+//! A clause may itself be a block: `when … [ … ]`, `for each … [ … ]`, and a
+//! branch or loop at either depth use the same grammar. Deliberately not here
+//! yet: `match`, `while`, and an unbounded `loop`.
 
 /// Compose the sentence for a multi-statement body, or `None` when a
 /// statement is outside the clause set.
@@ -34,7 +34,19 @@ pub fn explain_sequence(name: &str, body: &str) -> Option<String> {
             returned = true;
             continue;
         }
+        // A final `if`/`else` is the function's value, not a statement: the
+        // block form would drop the arm values.
+        if at + 1 == statements.len()
+            && statement.starts_with("if ")
+            && statement.contains(" else ")
+        {
+            return None;
+        }
         if let Some(clause) = bind_clause(statement) {
+            clauses.push(clause);
+            continue;
+        }
+        if let Some(clause) = assignment_clause(statement) {
             clauses.push(clause);
             continue;
         }
@@ -146,6 +158,57 @@ fn bind_clause(statement: &str) -> Option<String> {
     ))
 }
 
+/// `<target> = <value>;` — a rebinding, `sets `target` to `value``. A `let`
+/// is a binding; a comparison, compound assignment, or chained assignment is
+/// not this shape.
+fn assignment_clause(statement: &str) -> Option<String> {
+    let statement = statement.trim_end_matches(';').trim();
+    if statement.starts_with("let ") {
+        return None;
+    }
+    // `x op= v` is `x = x op v` when the place is a plain name: one
+    // evaluation of the name, exactly the compound operator's meaning.
+    for op in ["+=", "-=", "*=", "/=", "%=", "^=", "&=", "|="] {
+        if let Some((target, value)) = statement.split_once(&format!(" {op} ")) {
+            let target = target.trim();
+            if target.is_empty() || !identifier(target) {
+                return None;
+            }
+            let value = value.trim();
+            if value.is_empty() {
+                return None;
+            }
+            let symbol = &op[..op.len() - 1];
+            return Some(format!(
+                "sets {} to {}",
+                fence(target),
+                fence(&flat(&format!("{target} {symbol} {value}")))
+            ));
+        }
+    }
+    let (target, value) = statement.split_once(" = ")?;
+    let target = target.trim();
+    let value = value.trim();
+    if target.is_empty() || value.is_empty() || value.contains(" = ") {
+        return None;
+    }
+    if target.contains(['=', '!', '<', '>', '{', '}']) {
+        return None;
+    }
+    Some(format!("sets {} to {}", fence(target), fence(&flat(value))))
+}
+
+fn identifier(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .chars()
+            .next()
+            .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_')
+        && text
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+}
+
 /// `if <cond> { <one mutation or return> }` — a guard scoping one statement.
 fn guarded_clause(statement: &str) -> Option<String> {
     let rest = statement.strip_prefix("if ")?;
@@ -173,6 +236,9 @@ fn guarded_clause(statement: &str) -> Option<String> {
             fence(condition),
             append_clause(target, value)
         ));
+    }
+    if let Some(clause) = assignment_clause(inner) {
+        return Some(format!("when {}, then {}", fence(condition), clause));
     }
     None
 }
@@ -298,6 +364,15 @@ fn loop_clause(statement: &str) -> Option<String> {
     let inner = statements(inner);
     // One append keeps the flat sentence; any other body is a bracketed
     // block of clauses (a single accumulator included).
+    // A loop whose only statement accumulates into a name is a fold; the
+    // fold law states it as a sum/product over the iterator.
+    if let [(statement, _)] = inner.as_slice()
+        && ["+=", "-=", "*=", "/="]
+            .iter()
+            .any(|op| statement.contains(&format!(" {op} ")))
+    {
+        return None;
+    }
     if let [(statement, _)] = inner.as_slice()
         && let Some((target, value)) = mutation(statement)
     {
@@ -328,6 +403,9 @@ fn loop_clause(statement: &str) -> Option<String> {
 /// law's shape.
 fn clause_of(statement: &str) -> Option<String> {
     if let Some(clause) = bind_clause(statement) {
+        return Some(clause);
+    }
+    if let Some(clause) = assignment_clause(statement) {
         return Some(clause);
     }
     // A block clause is a clause all the way down: an `if`, an `if/else`, or
@@ -507,6 +585,23 @@ mod tests {
             explain_sequence("f", body).expect("if/else"),
             "`f` when `value > limit` [appends `limit` to `out`; appends `0` to `out`]; otherwise [appends `value` to `out`]; returns `out`."
         );
+    }
+
+    #[test]
+    fn an_assignment_is_a_rebinding() {
+        let body = "let mut hash = 0;\n    hash = hash.wrapping_mul(31);\n    hash";
+        assert_eq!(
+            explain_sequence("f", body).expect("assignment"),
+            "`f` binds `mut hash` to `0`; sets `hash` to `hash.wrapping_mul(31)`; returns `hash`."
+        );
+        // A comparison and a compound assignment are not rebindings.
+        assert!(explain_sequence("f", "let mut x = 0;\n    if x == 0 { x = 1; }\n    x").is_some());
+        // A compound assignment is the desugared rebinding, exact for a name.
+        assert_eq!(
+            assignment_clause("x += 1").as_deref(),
+            Some("sets `x` to `x + 1`")
+        );
+        assert!(assignment_clause("x == 1").is_none());
     }
 
     #[test]

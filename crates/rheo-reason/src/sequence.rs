@@ -96,6 +96,16 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
                 &fenced(value)?,
                 span,
             ));
+        } else if let Some(assigned) = then.strip_prefix("sets ") {
+            let (target, value) = assigned.split_once(" to ")?;
+            effects.push(effect("guard", &condition, "holds", "true", span));
+            effects.push(effect(
+                "state",
+                &fenced(target)?,
+                "set",
+                &fenced(value)?,
+                span,
+            ));
         } else {
             effects.push(effect("guard", &condition, "holds", "true", span));
             effects.push(effect("stmt", "", "then", &then, span));
@@ -140,6 +150,18 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
                 span,
             ));
         }
+        return Some(());
+    }
+    if let Some(assigned) = clause.strip_prefix("sets ") {
+        // `sets `x` to `v`` rebinds one place.
+        let (target, value) = assigned.split_once(" to ")?;
+        effects.push(effect(
+            "state",
+            &fenced(target)?,
+            "set",
+            &fenced(value)?,
+            span,
+        ));
         return Some(());
     }
     if let Some(appended) = clause.strip_prefix("appends ") {
@@ -280,6 +302,20 @@ mod tests {
         .expect("loop");
         let kinds: Vec<&str> = effects.iter().map(|effect| effect.kind).collect();
         assert_eq!(kinds, vec!["loop", "state", "return"]);
+    }
+
+    #[test]
+    fn an_assignment_projects() {
+        let effects = sequence_spec(
+            "`f` binds `mut hash` to `0`; sets `hash` to `hash.wrapping_mul(31)`; returns `hash`.",
+            &span(),
+        )
+        .expect("assignment");
+        let kinds: Vec<&str> = effects.iter().map(|effect| effect.kind).collect();
+        assert_eq!(kinds, vec!["bind", "state", "return"]);
+        assert_eq!(effects[1].relation, "set");
+        assert_eq!(effects[1].subject, "hash");
+        assert_eq!(effects[1].object, "hash.wrapping_mul(31)");
     }
 
     #[test]

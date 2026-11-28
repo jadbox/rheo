@@ -115,6 +115,8 @@ pub enum StateRelation {
     Append,
     DropLast,
     DropFirst,
+    /// `x = v`: a rebinding, the seed or step of a fold.
+    Set,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -166,7 +168,10 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
             .iter()
             .any(|effect| wanted.contains(&effect.kind))
     };
-    if kinds(&["stmt", "loop", "retif", "when"]) || (kinds(&["bind"]) && kinds(&["state"])) {
+    if kinds(&["stmt", "loop", "retif", "when"])
+        || (kinds(&["bind"]) && kinds(&["state"]))
+        || (kinds(&["return"]) && kinds(&["state"]))
+    {
         return sequence_body(spec);
     }
     if spec.effects.iter().any(|effect| effect.kind == "bind") {
@@ -465,6 +470,7 @@ fn build_sequence(
                         "insert_front" => StateRelation::InsertFront,
                         "drop_last" => StateRelation::DropLast,
                         "drop_first" => StateRelation::DropFirst,
+                        "set" => StateRelation::Set,
                         other => return Err(format!("no state relation `{other}`")),
                     },
                     value: Some(Expr::Text(effect.object.clone())),
@@ -589,9 +595,14 @@ fn state_body(spec: &Spec) -> Result<Body, String> {
                     "append" => StateRelation::Append,
                     "drop_last" => StateRelation::DropLast,
                     "drop_first" => StateRelation::DropFirst,
+                    "set" => StateRelation::Set,
                     other => return Err(format!("an unsupported state relation `{other}`")),
                 };
-                if !identifier(&effect.subject) {
+                if relation == StateRelation::Set {
+                    if !crate::block::place(&effect.subject) {
+                        return Err("an assignment needs a place".to_string());
+                    }
+                } else if !identifier(&effect.subject) {
                     return Err("the collection is not a parameter name".to_string());
                 }
                 let value = effect.object.trim().to_string();
@@ -604,6 +615,11 @@ fn state_body(spec: &Spec) -> Result<Body, String> {
                     StateRelation::DropLast | StateRelation::DropFirst => {
                         if !value.is_empty() {
                             return Err("a drop takes no value".to_string());
+                        }
+                    }
+                    StateRelation::Set => {
+                        if !crate::code_source::is_expression(&value) {
+                            return Err("an assignment needs one value".to_string());
                         }
                     }
                 }

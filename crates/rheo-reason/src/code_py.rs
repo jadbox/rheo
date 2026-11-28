@@ -602,6 +602,9 @@ fn py_source(
                     crate::synth_body::StateRelation::DropFirst => {
                         format!("{}.pop(0)", step.collection)
                     }
+                    crate::synth_body::StateRelation::Set => {
+                        format!("{} = {}", step.collection, step.value)
+                    }
                 };
                 match &step.guard {
                     Some(guard) => {
