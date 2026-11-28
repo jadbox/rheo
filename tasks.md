@@ -162,6 +162,12 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (flat loop closes).** The flat single-append loop projected a
+> `loop` and a `state` but no `endloop`, so its frame leaked into the next
+> clause. It now closes. Measured: exact 2482 -> 2492, synth refusals 233 ->
+> 217, unclosed-loop 15 -> 0, wrong 0, gate green; the sentence law and its
+> test are updated together.
+>
 > **Status (nested loop).** A nesting flag is threaded through
 > `clauses_of` → `clause_of` → `loop_clause`: a single-mutation `for` inside a
 > bracket body is always bracketed, so its frame closes. Measured: exact 2474 ->

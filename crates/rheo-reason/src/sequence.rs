@@ -256,6 +256,8 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
                 &fenced(value)?,
                 span,
             ));
+            // The flat form is still a loop: its frame closes here.
+            effects.push(effect("endloop", "", "", "", span));
         }
         return Some(());
     }
@@ -454,7 +456,8 @@ mod tests {
         )
         .expect("loop");
         let kinds: Vec<&str> = effects.iter().map(|effect| effect.kind).collect();
-        assert_eq!(kinds, vec!["loop", "state", "return"]);
+        // The flat form still closes its frame.
+        assert_eq!(kinds, vec!["loop", "state", "endloop", "return"]);
     }
 
     #[test]
