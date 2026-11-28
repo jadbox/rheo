@@ -90,6 +90,13 @@ later item to dodge a failing earlier one.
 
 ### 4. Declared templates (the effect vocabulary is data)
 
+> **Status.** The registry is in (`crates/rheo-reason/src/template.rs`):
+> name, effect kind, holes, source; `instantiate` binds and refuses by name;
+> the plan claims a template only when it is declared. Rows so far:
+> `tick_sleep {ms}`, `frame_home`, `line_clear`, `hud_line {left, right}`.
+> The whole-program assembly (`render`/`tick_loop` over a real state) and the
+> headless oracle remain — the acceptance below is unchanged.
+
 - `Template { name, params, source }` for terminal read/write, tick, and
   render, parameterized by size, glyphs, and controls; stored as engine data,
   reviewed and tested, not hand-written per program.

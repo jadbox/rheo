@@ -50,6 +50,7 @@ pub mod support;
 pub mod syntax;
 pub mod synth_body;
 pub mod table;
+pub mod template;
 pub mod term;
 pub mod test_contract;
 pub mod trace;

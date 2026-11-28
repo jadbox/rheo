@@ -1,0 +1,174 @@
+//! Declared effect templates: the IO vocabulary as data.
+//!
+//! A raw terminal write, a tick sleep, or a key read is not derivable from the
+//! value laws; it is a *declared* fragment of the engine's vocabulary. Each
+//! template names the effect it discharges, the holes it leaves, and its
+//! source. `instantiate` binds every hole and refuses a missing or extra one by
+//! name, so a program assembled from templates cannot silently omit an effect.
+//!
+//! A template is claimed by the plan only when it is declared here; an absent
+//! name is a named refusal, never a promise.
+
+use std::collections::BTreeMap;
+
+/// The effect a template discharges.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EffectKind {
+    Read,
+    Write,
+    Sleep,
+    Turn,
+}
+
+impl EffectKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            EffectKind::Read => "read",
+            EffectKind::Write => "write",
+            EffectKind::Sleep => "sleep",
+            EffectKind::Turn => "turn",
+        }
+    }
+}
+
+/// One declared template.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Template {
+    pub name: &'static str,
+    pub effect: EffectKind,
+    /// The holes in `source`, written `{name}`.
+    pub params: &'static [&'static str],
+    pub source: &'static str,
+}
+
+/// The declared vocabulary. Adding a capability is adding a row here and a
+/// test; nothing else may claim the name.
+pub const TEMPLATES: &[Template] = &[
+    Template {
+        name: "tick_sleep",
+        effect: EffectKind::Sleep,
+        params: &["ms"],
+        source: "std::thread::sleep(std::time::Duration::from_millis({ms}));",
+    },
+    Template {
+        name: "frame_home",
+        effect: EffectKind::Write,
+        params: &[],
+        source: "print!(\"\\x1b[H\");",
+    },
+    Template {
+        name: "line_clear",
+        effect: EffectKind::Write,
+        params: &[],
+        source: "print!(\"\\x1b[2J\");",
+    },
+    Template {
+        name: "hud_line",
+        effect: EffectKind::Write,
+        params: &["left", "right"],
+        source: "println!(\"{left} | {right}\");",
+    },
+];
+
+/// The declared template with this name, if any.
+pub fn get(name: &str) -> Option<&'static Template> {
+    TEMPLATES.iter().find(|template| template.name == name)
+}
+
+/// Every declared name, for a refusal message.
+pub fn names() -> Vec<&'static str> {
+    TEMPLATES.iter().map(|template| template.name).collect()
+}
+
+/// Bind every hole. A missing binding, an extra binding, or an unbindable
+/// value refuses by name; the result is source text, not a guess.
+pub fn instantiate(name: &str, bindings: &BTreeMap<&str, String>) -> Result<String, String> {
+    let template = get(name).ok_or_else(|| {
+        format!(
+            "no declared template `{name}`; declared: {}",
+            names().join(", ")
+        )
+    })?;
+    for binding in bindings.keys() {
+        if !template.params.contains(binding) {
+            return Err(format!("template `{name}` has no hole `{binding}`"));
+        }
+    }
+    let mut source = template.source.to_string();
+    for param in template.params {
+        let value = bindings
+            .get(param)
+            .ok_or_else(|| format!("template `{name}` needs a value for `{{{param}}}`"))?;
+        if value.trim().is_empty() {
+            return Err(format!("template `{name}` binds `{{{param}}}` to nothing"));
+        }
+        if value.contains(['{', '}', '"', '\'', ';']) || value.len() > 200 || value.contains('\n') {
+            return Err(format!(
+                "template `{name}` binds `{{{param}}}` to an expression with structure"
+            ));
+        }
+        source = source.replace(&format!("{{{param}}}"), value.trim());
+    }
+    Ok(source)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bindings(pairs: &[(&'static str, &str)]) -> BTreeMap<&'static str, String> {
+        pairs
+            .iter()
+            .map(|(key, value)| (*key, value.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn every_declared_hole_occurs_in_its_source() {
+        for template in TEMPLATES {
+            for param in template.params {
+                assert!(
+                    template.source.contains(&format!("{{{param}}}")),
+                    "{} declares `{param}` but never uses it",
+                    template.name
+                );
+            }
+            assert!(!template.name.is_empty());
+            assert!(!template.source.trim().is_empty());
+        }
+    }
+
+    #[test]
+    fn a_template_binds_every_hole() {
+        let text = instantiate("tick_sleep", &bindings(&[("ms", "33")])).expect("sleep");
+        assert_eq!(
+            text,
+            "std::thread::sleep(std::time::Duration::from_millis(33));"
+        );
+        let hud = instantiate(
+            "hud_line",
+            &bindings(&[("left", "score 3"), ("right", "wasd")]),
+        )
+        .expect("hud");
+        assert_eq!(hud, "println!(\"score 3 | wasd\");");
+    }
+
+    #[test]
+    fn a_missing_or_extra_binding_refuses_by_name() {
+        let missing = instantiate("tick_sleep", &BTreeMap::new()).expect_err("missing");
+        assert!(missing.contains("`{ms}`"), "{missing}");
+        let extra = instantiate("frame_home", &bindings(&[("ms", "1")])).expect_err("extra");
+        assert!(extra.contains("no hole `ms`"), "{extra}");
+        let absent = instantiate("terminal_render", &BTreeMap::new()).expect_err("absent");
+        assert!(absent.contains("no declared template"), "{absent}");
+    }
+
+    #[test]
+    fn a_structured_binding_refuses() {
+        let reason = instantiate("tick_sleep", &bindings(&[("ms", "1; 2")])).expect_err("bad");
+        assert!(reason.contains("structure"), "{reason}");
+        let quoted = instantiate("hud_line", &bindings(&[("left", "a\"b"), ("right", "c")]))
+            .expect_err("quote");
+        assert!(quoted.contains("structure"), "{quoted}");
+    }
+}

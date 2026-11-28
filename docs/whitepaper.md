@@ -1062,6 +1062,16 @@ it is declared, so an unimplemented render or tick is `missing`, not a promise.
 The plan is the honest measure of a program: how many parts the laws discharge
 and which named vocabulary items remain.
 
+**The effect vocabulary is declared data.** A terminal write, a tick sleep,
+and a key read are not derivable from the value laws, so they are `Template`
+rows in one registry: a name, the effect kind (`read`/`write`/`sleep`/`turn`),
+the holes it leaves, and its source. `instantiate` binds every hole and refuses
+a missing, extra, or structured binding by name; a name absent from the
+registry refuses with the declared names. A plan claims a `template` only when
+the registry declares it, so a `missing` component names the next row to write.
+The rule holds: a template is engine vocabulary, reviewed and tested, not a
+hand-written game file.
+
 **A state mutation is an effect, not a quoted call.** `xs.insert(0, v)`,
 `xs.push(v)`, `xs.pop()`, and `xs.remove(0)` read as one of four element
 clauses: `inserts v at the front of xs`, `appends v to xs`, `drops the last xs

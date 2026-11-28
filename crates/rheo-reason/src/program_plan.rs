@@ -23,6 +23,8 @@ pub struct ProgramComponent {
     pub kind: ComponentKind,
     pub obligation: String,
     pub realization: Realization,
+    /// The holes a declared template must be bound with.
+    pub params: Vec<&'static str>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -65,6 +67,17 @@ pub enum Realization {
     Missing(String),
 }
 
+impl ProgramComponent {
+    /// The realization, with a declared template's holes.
+    pub fn realization_label(&self) -> String {
+        let mut label = self.realization.label();
+        if !self.params.is_empty() {
+            label.push_str(&format!(" {{{}}}", self.params.join(", ")));
+        }
+        label
+    }
+}
+
 impl Realization {
     pub fn label(&self) -> String {
         match self {
@@ -84,19 +97,22 @@ pub fn plan_program(request: &str) -> Result<ProgramPlan, String> {
         kind: ComponentKind::Board,
         obligation: format!("`0 <= x < {width}` and `0 <= y < {height}`"),
         realization: Realization::Derived("literal board size"),
+        params: Vec::new(),
     }];
     components.push(motion(&lower));
     if lower.contains("food") {
         components.push(ProgramComponent {
             kind: ComponentKind::Spawn,
             obligation: "the spawn is on the board and not on an occupied cell".to_string(),
-            realization: undeclared("prng_not_on_entity"),
+            realization: template_or_missing("prng_not_on_entity"),
+            params: template_params("prng_not_on_entity"),
         });
     } else if lower.contains("ball") {
         components.push(ProgramComponent {
             kind: ComponentKind::Spawn,
             obligation: "the ball starts at the center with a velocity".to_string(),
-            realization: undeclared("center_spawn"),
+            realization: template_or_missing("center_spawn"),
+            params: template_params("center_spawn"),
         });
     }
     if lower.contains("grow") || lower.contains("eats") {
@@ -104,6 +120,7 @@ pub fn plan_program(request: &str) -> Result<ProgramPlan, String> {
             kind: ComponentKind::Growth,
             obligation: "the body gains one cell and the tail is kept".to_string(),
             realization: Realization::Derived("state mutation"),
+            params: Vec::new(),
         });
     }
     if lower.contains("paddle") || lower.contains("collide") {
@@ -111,6 +128,7 @@ pub fn plan_program(request: &str) -> Result<ProgramPlan, String> {
             kind: ComponentKind::Collision,
             obligation: "a contact changes the velocity or the score".to_string(),
             realization: Realization::Missing("a contact rule over state".to_string()),
+            params: Vec::new(),
         });
     }
     if let Some(controls) = controls(&lower) {
@@ -120,6 +138,7 @@ pub fn plan_program(request: &str) -> Result<ProgramPlan, String> {
                 "each `{controls}` key maps to one direction, and no immediate reversal"
             ),
             realization: Realization::Derived("literal dispatch"),
+            params: Vec::new(),
         });
     }
     if lower.contains("score") {
@@ -127,24 +146,37 @@ pub fn plan_program(request: &str) -> Result<ProgramPlan, String> {
             kind: ComponentKind::Score,
             obligation: "the score increases by a fixed step on an event".to_string(),
             realization: Realization::Derived("literal arithmetic"),
+            params: Vec::new(),
         });
     }
     components.push(ProgramComponent {
         kind: ComponentKind::Render,
         obligation: "every board cell and the hud are written once per turn".to_string(),
-        realization: undeclared("terminal_render"),
+        realization: template_or_missing("terminal_render"),
+        params: template_params("terminal_render"),
     });
     components.push(ProgramComponent {
         kind: ComponentKind::Loop,
         obligation: "one turn per tick, with input drained before the step".to_string(),
-        realization: undeclared("tick_loop"),
+        realization: template_or_missing("tick_loop"),
+        params: template_params("tick_loop"),
     });
     Ok(ProgramPlan { name, components })
 }
 
-/// A template the vocabulary names but does not yet declare.
-fn undeclared(name: &str) -> Realization {
-    Realization::Missing(format!("template `{name}` not declared"))
+/// A template is claimed only when the registry declares it.
+fn template_or_missing(name: &'static str) -> Realization {
+    match crate::template::get(name) {
+        Some(_) => Realization::Template(name),
+        None => Realization::Missing(format!("template `{name}` not declared")),
+    }
+}
+
+/// The holes a declared template must be bound with; empty when absent.
+fn template_params(name: &str) -> Vec<&'static str> {
+    crate::template::get(name)
+        .map(|template| template.params.to_vec())
+        .unwrap_or_default()
 }
 
 impl ProgramPlan {
@@ -168,18 +200,21 @@ fn motion(lower: &str) -> ProgramComponent {
             kind: ComponentKind::Motion,
             obligation: "the head stays on the board after a move".to_string(),
             realization: Realization::Derived("conditional chain"),
+            params: Vec::new(),
         }
     } else if lower.contains("bounc") || lower.contains("reflect") {
         ProgramComponent {
             kind: ComponentKind::Motion,
             obligation: "the velocity reflects at an edge".to_string(),
             realization: Realization::Missing("reflect a velocity at an edge".to_string()),
+            params: Vec::new(),
         }
     } else {
         ProgramComponent {
             kind: ComponentKind::Motion,
             obligation: "the head moves by one cell per turn".to_string(),
             realization: Realization::Missing("a declared motion law".to_string()),
+            params: Vec::new(),
         }
     }
 }
@@ -295,6 +330,18 @@ mod tests {
         assert!(kinds.contains(&ComponentKind::Loop));
         assert_eq!(pong.name, "pong");
         assert!(!kinds.contains(&ComponentKind::Growth));
+    }
+
+    #[test]
+    fn a_declared_template_is_claimed_with_its_holes() {
+        let component = ProgramComponent {
+            kind: ComponentKind::Loop,
+            obligation: "one turn per tick".to_string(),
+            realization: template_or_missing("tick_sleep"),
+            params: template_params("tick_sleep"),
+        };
+        assert_eq!(component.realization, Realization::Template("tick_sleep"));
+        assert_eq!(component.realization_label(), "template: tick_sleep {ms}");
     }
 
     #[test]
