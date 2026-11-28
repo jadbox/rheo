@@ -126,3 +126,18 @@ fn a_pacman_is_built_from_one_description() {
     }
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn a_lines_cli_is_built_from_one_description() {
+    let (stdout, dir, ok) = build("a cli that counts non-empty lines from stdin");
+    assert!(ok, "{stdout}");
+    assert!(stdout.contains("1 derived, 2 templated"), "{stdout}");
+    assert!(stdout.contains("cli: 2"), "{stdout}");
+    assert!(stdout.contains("1 passed"), "{stdout}");
+    let dir = std::path::PathBuf::from(dir);
+    let source = fs::read_to_string(dir.join("src/main.rs")).expect("main.rs");
+    assert!(source.contains("!line.trim().is_empty()"), "{source}");
+    assert!(source.contains("map_while(Result::ok)"), "{source}");
+    assert!(dir.join("tests/run.rs").is_file());
+    let _ = fs::remove_dir_all(dir);
+}

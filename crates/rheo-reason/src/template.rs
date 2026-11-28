@@ -317,6 +317,20 @@ pub const TEMPLATES: &[Template] = &[
         source: include_str!("../templates/maze_contract_tests.rs"),
     },
     Template {
+        name: "lines_main",
+        effect: EffectKind::Read,
+        params: &["predicate"],
+        fields: &[],
+        source: include_str!("../templates/lines_main.rs"),
+    },
+    Template {
+        name: "lines_test",
+        effect: EffectKind::Write,
+        params: &["binary", "sample", "expected"],
+        fields: &[],
+        source: include_str!("../templates/lines_test.rs"),
+    },
+    Template {
         name: "tick_sleep",
         effect: EffectKind::Sleep,
         params: &["ms"],

@@ -135,6 +135,12 @@ later item to dodge a failing earlier one.
 > compute), and `rheo update` round-trips both the chain and the mutation in
 > each, with `node --test` and `unittest` green and numbered backups.
 >
+> **Status (non-game Rust).** `build a cli that counts non-empty lines from
+> stdin` generates a crate (predicate derived; stdin loop and print declared
+> templates) whose integration test spawns the binary and passes; the demo
+> feeds the sample and prints `2`. Early returns (`retif`) and bind+tail
+> lowering raised the round trip to exact 1235, synth refusals 217, wrong 0.
+>
 > **Status (sequence).** A run of clauses projects to `bind`/`stmt`/`state`/
 > `guard`/`loop … endloop`/`return` and lowers to one `Block`; Rust and
 > TypeScript emit the same statements; a loop block (guarded pushes) emits on

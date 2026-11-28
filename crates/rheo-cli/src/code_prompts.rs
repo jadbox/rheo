@@ -155,8 +155,16 @@ pub(crate) fn maybe_build(prompt: &str) -> Result<Option<ExitCode>, String> {
     if dir.as_os_str().is_empty() {
         return Err("a build needs a target directory: `build <sentence> into <dir>`".to_string());
     }
-    let plan = rheo_reason::program_plan::plan_program(request)?;
-    let program = rheo_reason::assemble::assemble(&plan, request)?;
+    // The plan selects the family. A sentence with no grid may still be a
+    // line-stream CLI; anything else refuses.
+    let program = match rheo_reason::program_plan::plan_program(request) {
+        Ok(plan) => rheo_reason::assemble::assemble(&plan, request)?,
+        Err(reason) if reason.contains("grid") && request.to_lowercase().contains("cli") => {
+            rheo_reason::assemble::assemble_lines(request)?
+        }
+        Err(reason) => return Err(reason),
+    };
+    let plan_name = "cli";
     std::fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
     for (path, source) in &program.files {
         let target = dir.join(path);
@@ -169,7 +177,7 @@ pub(crate) fn maybe_build(prompt: &str) -> Result<Option<ExitCode>, String> {
     }
     println!(
         "built `{}` into {}: {} derived, {} templated",
-        plan.name,
+        plan_name,
         dir.display(),
         program.derived.len(),
         program.templated.len()
@@ -200,11 +208,35 @@ pub(crate) fn maybe_build(prompt: &str) -> Result<Option<ExitCode>, String> {
         .collect::<Vec<_>>()
         .join("; ");
     println!("{passed}");
-    let demo = std::process::Command::new("cargo")
-        .arg("run")
-        .arg("--quiet")
+    // A CLI reads its sample from stdin; a game renders demo frames.
+    let is_cli = request.to_lowercase().contains("cli");
+    let mut command = std::process::Command::new("cargo");
+    command.arg("run").arg("--quiet").current_dir(dir);
+    if is_cli {
+        command
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped());
+        let mut child = command
+            .spawn()
+            .map_err(|error| format!("cargo run: {error}"))?;
+        if let Some(mut stdin) = child.stdin.take() {
+            use std::io::Write;
+            let _ = stdin.write_all(b"a\n\nb\n");
+        }
+        let demo = child
+            .wait_with_output()
+            .map_err(|error| format!("cargo run: {error}"))?;
+        if !demo.status.success() {
+            return Err(format!(
+                "the generated program does not run:\n{}",
+                String::from_utf8_lossy(&demo.stderr)
+            ));
+        }
+        println!("cli: {}", String::from_utf8_lossy(&demo.stdout).trim());
+        return Ok(Some(ExitCode::SUCCESS));
+    }
+    let demo = command
         .env("RHEO_DEMO", "1")
-        .current_dir(dir)
         .output()
         .map_err(|error| format!("cargo run: {error}"))?;
     if !demo.status.success() {

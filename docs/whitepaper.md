@@ -1140,6 +1140,15 @@ mistaken for an expression. The emitter is the last gate: a backtick in a Rust
 body refuses. Measured: the workspace round trip is exact on 814 bodies (from
 574), wrong 0.
 
+**A line-stream CLI is a second family.** A sentence with no grid may still
+name a program: `build a cli that counts non-empty lines from stdin` assembles
+a crate whose predicate is the derived part (`!line.trim().is_empty()`), whose
+stdin loop and print are declared templates, and whose own integration test
+spawns the binary with a sample and asserts the count. The family is selected
+by the request's effects (a line stream), not by the word `cli` alone; a
+sentence with neither grid nor stream refuses. Measured: `cargo test` in the
+generated crate passes and the binary prints `2` for the sample.
+
 **A sequence is a block.** A body that is a run of clauses — ``binds `x` to
 `v`; then `statement`; returns `y` `` — projects clause by clause to `bind`,
 `stmt`, `state`, `guard`, `loop`, and `return`; a loop's body is delimited by an
