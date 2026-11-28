@@ -86,6 +86,15 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         source: label.to_string(),
         line: 1,
     };
+    // A loop continuation: the loop accumulates, then bindings and a return.
+    // `` `f` binds `total` to `0`; for each `token` in `tokens`, adds
+    // `token.length` to `total`; binds `range` to …; returns `{ … }` ``
+    if let Some(effects) = loop_then_spec(text, &span) {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects,
+        });
+    }
     // A loop body block, the delimited form:
     // `` `f` binds `acc` to `0`; for each `i` in `1..=15` [appends `x` to
     // `out` when `i & 1`]; returns `out.join('')`. ``
@@ -561,6 +570,80 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
 /// backticked span untouched. A quoted expression is data, not prose:
 /// `prompt.to_lowercase()` must survive as written, or no code→prose→code
 /// round trip is possible.
+/// A loop continuation, projected from its clauses: the seed binding, the
+/// accumulation, the post-loop bindings, and the returned tail.
+fn loop_then_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
+    let mut rest = text.trim();
+    if let Some(after) = rest.strip_prefix('`') {
+        let close = after.find('`')?;
+        rest = after[close + 1..].trim_start();
+    }
+    let rest = rest.strip_prefix("binds ")?;
+    let (seed, rest) = rest.split_once("; for each ")?;
+    let (acc, init) = seed.split_once(" to ")?;
+    let (pattern, rest) = rest.split_once(" in ")?;
+    let (iter, rest) = rest.split_once(", ")?;
+    let (accumulate, mut rest) = rest.split_once("; ")?;
+    let (kind, target, value) = accumulate_clause(accumulate)?;
+    if target != fenced(acc)? {
+        return None;
+    }
+    let mut effects = vec![
+        Effect {
+            kind: "bind",
+            subject: fenced(acc)?,
+            relation: fenced(init)?,
+            object: "let".to_string(),
+            span: span.clone(),
+        },
+        Effect {
+            kind,
+            subject: fenced(pattern)?,
+            relation: fenced(iter)?,
+            object: value,
+            span: span.clone(),
+        },
+    ];
+    while let Some(after) = rest.strip_prefix("binds ") {
+        let (decl, after) = after.split_once(" to ")?;
+        let (value, after) = after.split_once("; ")?;
+        effects.push(Effect {
+            kind: "bind",
+            subject: fenced(decl)?,
+            relation: fenced(value)?,
+            object: "let".to_string(),
+            span: span.clone(),
+        });
+        rest = after;
+    }
+    // Without a post-loop binding this is the identity fold, which its own
+    // law owns; the continuation is the loop *plus* a continued block.
+    if effects.len() < 3 {
+        return None;
+    }
+    let tail = rest.strip_prefix("returns ")?;
+    effects.push(Effect {
+        kind: "return",
+        subject: String::new(),
+        relation: fenced(tail)?,
+        object: "then".to_string(),
+        span: span.clone(),
+    });
+    Some(effects)
+}
+
+/// `adds `v` to `t`` is a sum; `multiplies `t` by `v`` is a product.
+fn accumulate_clause(text: &str) -> Option<(&'static str, String, String)> {
+    let text = text.trim();
+    if let Some(rest) = text.strip_prefix("adds ") {
+        let (value, target) = rest.split_once(" to ")?;
+        return Some(("loop_sum", fenced(target)?, fenced(value)?));
+    }
+    let rest = text.strip_prefix("multiplies ")?;
+    let (target, value) = rest.split_once(" by ")?;
+    Some(("loop_product", fenced(target)?, fenced(value)?))
+}
+
 /// A loop with a delimited body block: the seed binding, the range, the body
 /// clauses (bindings and guarded appends), and the tail.
 fn loop_block_spec(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
@@ -663,9 +746,10 @@ fn clause_split(body: &str) -> Vec<String> {
 
 /// A fenced span, trimmed of the fence and sentence punctuation.
 fn fenced(text: &str) -> Option<String> {
-    let text = text.trim();
+    // The sentence's `.` sits outside the closing fence.
+    let text = text.trim().trim_end_matches(['.', ',', ';']).trim();
     let inner = text.strip_prefix('`')?.strip_suffix('`')?;
-    let inner = inner.trim_end_matches(['.', ',', ';']).trim();
+    let inner = inner.trim();
     (!inner.is_empty()).then(|| inner.to_string())
 }
 
@@ -1921,6 +2005,11 @@ fn synth_rust_body(
 ) -> Result<Generated, String> {
     use crate::synth_body::{Body, Reduction};
     match body {
+        // The loop continuation's tail is the source language's code; only
+        // that language's adapter may emit it.
+        Body::LoopThen { .. } => Err(
+            "a loop continuation has a quoted tail; the Rust emitter is not declared".to_string(),
+        ),
         Body::Restate { steps, tail } => {
             let signature =
                 signature.ok_or("a binding body needs the declared signature of the function")?;
@@ -3646,9 +3735,20 @@ const BODY_KINDS: &[&str] = &[
     "filter",
     "map",
     "loop",
+    "loop_sum",
+    "loop_product",
 ];
 const BODY_REQUIRED: &[&str] = &[
-    "bind", "state", "arm", "compute", "reduce", "filter", "map", "loop",
+    "bind",
+    "state",
+    "arm",
+    "compute",
+    "reduce",
+    "filter",
+    "map",
+    "loop",
+    "loop_sum",
+    "loop_product",
 ];
 
 fn body_shaped(spec: &Spec) -> bool {
@@ -4759,6 +4859,21 @@ mod tests {
         let spec = project_prose("x", prose).expect("spec");
         let made = synth_with(&spec, Some("fn total(xs: &[i64]) -> i64")).expect("synth");
         assert!(made.body.contains(".copied().sum()"), "{}", made.body);
+    }
+
+    #[test]
+    fn a_loop_continuation_projects() {
+        let prose = "`makeSnapshot` binds `total` to `0`; for each `token` in `tokens`, adds `token.length` to `total`; binds `range` to `OffsetRange.ofLength(total)`; returns `{ getTokens: () => ({ range, tokens }) }`.";
+        let spec = project_prose("t", prose).expect("loop continuation");
+        let kinds: Vec<&str> = spec.effects.iter().map(|effect| effect.kind).collect();
+        assert_eq!(kinds, vec!["bind", "loop_sum", "bind", "return"]);
+        assert_eq!(spec.effects[1].subject, "token");
+        assert_eq!(spec.effects[1].relation, "tokens");
+        assert_eq!(spec.effects[1].object, "token.length");
+        // Rust cannot emit a TypeScript object literal: the refusal is named.
+        let reason = synth_with(&spec, Some("fn f(tokens: &[Token]) -> Snapshot"))
+            .expect_err("Rust refuses");
+        assert!(reason.contains("loop continuation"), "{reason}");
     }
 
     #[test]

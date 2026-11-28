@@ -72,6 +72,17 @@ pub enum Body {
         steps: Vec<(String, String)>,
         tail: String,
     },
+    /// A loop that accumulates, then bindings and a returned tail.
+    LoopThen {
+        seed: String,
+        init: String,
+        pattern: String,
+        iter: String,
+        sum: bool,
+        value: String,
+        steps: Vec<(String, String)>,
+        tail: String,
+    },
 }
 
 /// One element mutation, with the guard that scopes it.
@@ -122,6 +133,13 @@ pub fn from_spec(spec: &Spec) -> Result<Body, String> {
 
 /// The shape parsing, before the block structure and its validation.
 pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
+    if spec
+        .effects
+        .iter()
+        .any(|effect| matches!(effect.kind, "loop_sum" | "loop_product"))
+    {
+        return loop_then_body(spec);
+    }
     // A loop body block is read (its sentence projects to effects) and has no
     // emitter yet: the refusal is the mechanism's own, not a guess.
     if spec.effects.iter().any(|effect| effect.kind == "loop") {
@@ -321,6 +339,45 @@ fn guards_body(spec: &Spec) -> Result<Body, String> {
     Ok(Body::Guards { arms, otherwise })
 }
 
+/// A loop continuation: seed bind, the accumulation, post-loop binds, return.
+fn loop_then_body(spec: &Spec) -> Result<Body, String> {
+    let mut seed = None;
+    let mut accumulate = None;
+    let mut steps = Vec::new();
+    let mut tail = None;
+    for effect in &spec.effects {
+        match effect.kind {
+            "bind" => match seed {
+                None => seed = Some((effect.subject.clone(), effect.relation.clone())),
+                Some(_) => steps.push((effect.subject.clone(), effect.relation.clone())),
+            },
+            "loop_sum" | "loop_product" => {
+                accumulate = Some((
+                    effect.subject.clone(),
+                    effect.relation.clone(),
+                    effect.kind == "loop_sum",
+                    effect.object.clone(),
+                ));
+            }
+            "return" => tail = Some(effect.relation.clone()),
+            other => return Err(format!("a loop continuation carries no `{other}`")),
+        }
+    }
+    let (acc, init) = seed.ok_or("a loop continuation needs its seed")?;
+    let (pattern, iter, sum, value) =
+        accumulate.ok_or("a loop continuation needs its accumulation")?;
+    Ok(Body::LoopThen {
+        seed: acc,
+        init,
+        pattern,
+        iter,
+        sum,
+        value,
+        steps,
+        tail: tail.ok_or("a loop continuation needs a returned tail")?,
+    })
+}
+
 /// A state body: `state` effects in sentence order, each with the `guard` that
 /// precedes it. A guard with no following mutation refuses.
 fn state_body(spec: &Spec) -> Result<Body, String> {
@@ -414,6 +471,11 @@ pub fn signature(name: &str, body: &Body) -> Signature {
                 ret: Type::Int,
             }
         }
+        Body::LoopThen { .. } => Signature {
+            name: name.to_string(),
+            params: Vec::new(),
+            ret: Type::Unit,
+        },
         Body::Restate { .. } => Signature {
             name: name.to_string(),
             params: Vec::new(),

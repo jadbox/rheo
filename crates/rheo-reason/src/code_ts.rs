@@ -268,22 +268,64 @@ fn loop_tail(name: &str, prefix: &str, body: &str) -> Result<String, String> {
     if !block.contains(['{', '}'])
         && let Ok((verb, target, value)) = loop_statement(statement)
     {
-        let ret = tail
+        // The loop may hand its value to a continuation: bindings, then a
+        // returned tail. The loop clause keeps the accumulator; the tail is
+        // what the function returns.
+        let mut steps = Vec::new();
+        let mut rest = tail;
+        while let Some(after) = rest
+            .strip_prefix("const ")
+            .or_else(|| rest.strip_prefix("let "))
+        {
+            let semi = top_level(after, ';').ok_or("a binding has no `;`")?;
+            let (decl, value) = after[..semi]
+                .split_once(" = ")
+                .ok_or("a binding has no `=`")?;
+            let name = decl.split(':').next().unwrap_or(decl).trim();
+            steps.push((name.to_string(), flat(value.trim())));
+            rest = after[semi + 1..].trim_start();
+        }
+        let ret = rest
             .strip_prefix("return ")
             .ok_or("a loop needs a returned accumulator")?
             .trim()
             .trim_end_matches(';')
             .trim();
-        return Ok(crate::prose::loop_sentence(crate::prose::Loop {
-            name,
-            prefix,
-            pattern: &pattern,
-            iter: &iter,
-            verb,
-            target: &target,
-            value: &value,
-            tail: &flat(ret),
-        }));
+        if steps.is_empty() {
+            return Ok(crate::prose::loop_sentence(crate::prose::Loop {
+                name,
+                prefix,
+                pattern: &pattern,
+                iter: &iter,
+                verb,
+                target: &target,
+                value: &value,
+                tail: &flat(ret),
+            }));
+        }
+        let lead = if prefix.is_empty() {
+            crate::prose::fence(name)
+        } else {
+            format!("{} {prefix}", crate::prose::fence(name))
+        };
+        let mut clauses = vec![
+            lead,
+            format!(
+                "for each {} in {}, {}",
+                crate::prose::fence(&pattern),
+                crate::prose::fence(&iter),
+                crate::prose::loop_clause(verb, &target, &value)
+            ),
+        ];
+        for (step, value) in &steps {
+            clauses.push(format!(
+                "binds {} to {}",
+                crate::prose::fence(step),
+                crate::prose::fence(value)
+            ));
+        }
+        clauses.push(format!("returns {}", crate::prose::fence(&flat(ret))));
+        return Ok(format!("{}.", clauses.join("; ")));
     }
     loop_block(name, prefix, &pattern, &iter, block, tail)
 }
@@ -1085,6 +1127,48 @@ fn ts_statements(body: &crate::synth_body::Body) -> Option<String> {
     }
 }
 
+/// Emit a TypeScript function from a spec and its declared header. The header
+/// is reused verbatim, so a refactor keeps the signature it found.
+pub fn synthesize_spec(spec: &crate::spec::Spec, header: &str) -> Result<GeneratedTs, String> {
+    let body = crate::synth_body::from_spec(spec)?;
+    match &body {
+        crate::synth_body::Body::LoopThen {
+            seed,
+            init,
+            pattern,
+            iter,
+            sum,
+            value,
+            steps,
+            tail,
+        } => {
+            let name = header
+                .split("function ")
+                .nth(1)
+                .and_then(|rest| rest.split('(').next())
+                .map(str::trim)
+                .unwrap_or("computed")
+                .to_string();
+            let op = if *sum { "+=" } else { "*=" };
+            let mut source = format!("{header} {{\n");
+            source.push_str(&format!("  let {seed} = {init};\n"));
+            source.push_str(&format!(
+                "  for (const {pattern} of {iter}) {{\n    {seed} {op} {value};\n  }}\n"
+            ));
+            for (decl, value) in steps {
+                source.push_str(&format!("  const {decl} = {value};\n"));
+            }
+            source.push_str(&format!("  return {tail};\n}}\n"));
+            Ok(GeneratedTs {
+                source: source.clone(),
+                name,
+                body: source,
+            })
+        }
+        _ => Err("synthesize_spec emits a loop continuation only".to_string()),
+    }
+}
+
 fn ts_type(ty: crate::synth_body::Type) -> &'static str {
     match ty {
         crate::synth_body::Type::Int => "number",
@@ -1099,7 +1183,7 @@ fn ts_expression(body: &crate::synth_body::Body) -> Result<String, String> {
     match body {
         Body::Compute { left, op, right } => Ok(format!("{left} {op} {right}")),
         Body::Transform(transform) => Ok(ts_chain(transform)),
-        Body::State(_) | Body::Guards { .. } | Body::Restate { .. } => Err(
+        Body::State(_) | Body::Guards { .. } | Body::Restate { .. } | Body::LoopThen { .. } => Err(
             "a statement body (state or guard chain) needs a statement emitter; \
              the TypeScript adapter emits expressions only"
                 .to_string(),
@@ -1170,6 +1254,36 @@ mod tests {
         assert_eq!(
             text,
             "`rules` binds `out` to `[]`; for each `i` in `1..=3` [appends `'odd'` to `out` when `i & 1`; appends `'row'` to `out`]; returns `out.join('\\n')`."
+        );
+    }
+
+    #[test]
+    fn a_loop_continuation_emits_from_its_spec() {
+        let prose = "`makeSnapshot` binds `total` to `0`; for each `token` in `tokens`, adds `token.length` to `total`; binds `range` to `OffsetRange.ofLength(total)`; returns `{ getTokens: () => ({ range, tokens }) }`.";
+        let spec = crate::spec::project_prose("t", prose).expect("spec");
+        let made = synthesize_spec(
+            &spec,
+            "export function makeSnapshot(tokens: readonly IRenderToken[]): ISnapshot",
+        )
+        .expect("emit");
+        assert!(made.source.contains("let total = 0;"), "{}", made.source);
+        assert!(
+            made.source
+                .contains("for (const token of tokens) {\n    total += token.length;\n  }"),
+            "{}",
+            made.source
+        );
+        assert!(
+            made.source
+                .contains("const range = OffsetRange.ofLength(total);"),
+            "{}",
+            made.source
+        );
+        assert!(
+            made.source
+                .contains("return { getTokens: () => ({ range, tokens }) };"),
+            "{}",
+            made.source
         );
     }
 

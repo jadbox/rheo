@@ -41,6 +41,15 @@ pub enum Stmt {
     },
     /// An effectful conditional: a guarded statement block, no value.
     When { cond: String, then: Vec<Stmt> },
+    /// A numeric fold over a collection into a seed.
+    Fold {
+        seed: String,
+        init: String,
+        pattern: String,
+        iter: String,
+        sum: bool,
+        value: String,
+    },
 }
 
 /// A terminal, value-producing form.
@@ -213,6 +222,31 @@ impl Block {
                     otherwise: Box::new(value_block(otherwise)),
                 }),
             },
+            Body::LoopThen {
+                seed,
+                init,
+                pattern,
+                iter,
+                sum,
+                value,
+                steps,
+                tail,
+            } => Block {
+                stmts: std::iter::once(Stmt::Fold {
+                    seed: seed.clone(),
+                    init: init.clone(),
+                    pattern: pattern.clone(),
+                    iter: iter.clone(),
+                    sum: *sum,
+                    value: value.clone(),
+                })
+                .chain(steps.iter().map(|(decl, value)| Stmt::Let {
+                    decl: decl.clone(),
+                    value: Expr::Text(value.clone()),
+                }))
+                .collect(),
+                tail: Some(Tail::Value(Expr::Text(tail.clone()))),
+            },
             Body::Restate { steps, tail } => Block {
                 stmts: steps
                     .iter()
@@ -242,6 +276,41 @@ impl Block {
                 .map(step_of_stmt)
                 .collect::<Result<Vec<_>, _>>()?;
             return Ok(Body::State(steps));
+        }
+        // A fold first: the loop continuation's inverse.
+        if let Some(Stmt::Fold {
+            seed,
+            init,
+            pattern,
+            iter,
+            sum,
+            value,
+        }) = self.stmts.first()
+        {
+            let tail = match self.tail.as_ref() {
+                Some(Tail::Value(Expr::Text(text))) => text.clone(),
+                _ => return Err("a loop continuation returns a quoted tail".to_string()),
+            };
+            let steps = self.stmts[1..]
+                .iter()
+                .map(|stmt| match stmt {
+                    Stmt::Let {
+                        decl,
+                        value: Expr::Text(value),
+                    } => Ok((decl.clone(), value.clone())),
+                    _ => Err("a loop continuation carries bindings".to_string()),
+                })
+                .collect::<Result<Vec<_>, String>>()?;
+            return Ok(Body::LoopThen {
+                seed: seed.clone(),
+                init: init.clone(),
+                pattern: pattern.clone(),
+                iter: iter.clone(),
+                sum: *sum,
+                value: value.clone(),
+                steps,
+                tail,
+            });
         }
         if !self.stmts.is_empty() {
             let steps = self
@@ -332,6 +401,23 @@ impl Block {
                             tail: None,
                         }
                         .validate()?;
+                    }
+                }
+                Stmt::Fold {
+                    seed,
+                    init,
+                    pattern,
+                    iter,
+                    sum: _,
+                    value,
+                } => {
+                    if !identifier(seed)
+                        || !identifier(pattern)
+                        || iter.trim().is_empty()
+                        || !crate::code_source::is_expression(init)
+                        || !crate::code_source::is_expression(value)
+                    {
+                        return Err("a fold needs a seed, a range, and a value".to_string());
                     }
                 }
                 Stmt::When { cond, then } => {
@@ -447,7 +533,7 @@ fn step_of_stmt(stmt: &Stmt) -> Result<StateStep, String> {
             }),
         }),
         Stmt::Let { .. } => Err("a state body carries mutations only".to_string()),
-        Stmt::Loop { .. } | Stmt::When { .. } => {
+        Stmt::Loop { .. } | Stmt::When { .. } | Stmt::Fold { .. } => {
             Err("a loop body block has no state-step inverse".to_string())
         }
     }
