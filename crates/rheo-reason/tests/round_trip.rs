@@ -537,7 +537,8 @@ fn workspace_bodies_round_trip_without_a_wrong() {
                     use std::sync::atomic::{AtomicUsize, Ordering};
                     static SHOWN: AtomicUsize = AtomicUsize::new(0);
                     if SHOWN.fetch_add(1, Ordering::Relaxed) < 10 {
-                        eprintln!("synth-sample: {reason} :: {explanation}");
+                        let kinds: Vec<&str> = spec.effects.iter().map(|e| e.kind).collect();
+                        eprintln!("synth-sample: kinds={kinds:?} :: {reason} :: {explanation}");
                     }
                 }
                 let kind = spec
