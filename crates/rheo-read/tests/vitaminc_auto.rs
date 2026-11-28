@@ -151,6 +151,9 @@ fn vitaminc_claims_are_measured() {
                 if claim_view.sentences > 1 || evidence_view.sentences > 1 {
                     *classes.entry("multi-sentence-flag").or_default() += 1;
                 }
+                if std::env::var_os("RHEO_VITAMINC_ALL").is_some() {
+                    println!("miss\t{class}\t{claim}\t{evidence}");
+                }
             }
         } else if label == "SUPPORTS" {
             supports += 1;

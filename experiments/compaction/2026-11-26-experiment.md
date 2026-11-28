@@ -5390,3 +5390,34 @@ vitaminc: found=122 -> 125, false_positives=0
 The source exclusion is what makes it safe: the rating site is a name too, but
 it is not the work. The risk — a lone person name as the only object — did not
 appear on the 200 SUPPORTS rows.
+
+### The 75 remaining VitamINC misses, read from data
+
+The harness can now print every miss (`RHEO_VITAMINC_ALL=1 miss<TAB>class<TAB>claim<TAB>evidence`).
+The 125/200 state leaves 75:
+
+```
+numeric-no-shared-key 40   non-numeric 26   numeric-no-topic 6   numeric-shared-key 3
+```
+
+Reading the 40, they are semantic, not syntactic:
+
+- **synonymy**: `14,000 employees` vs `15,000 people` — no shared key, and the
+  under/over bounds can both hold.
+- **scale without a denominator**: `rating of less than 5.6` vs `5.7/10` — the
+  claim has no scale; inferring `/10` would be a guess.
+- **entity number/plural**: `PlayStation 3 and Xbox 360 versions` vs `… version`;
+  adding `fps` to the unit table was measured at **125/200, 0 false** (no gain)
+  and reverted.
+- **events**: `born` vs `died` on the same date — a person can die on their
+  birth date; the label needs role semantics.
+- **ordinal properties**: `90th appearance` vs `91st season` — different
+  properties.
+- **paraphrase/negation**: `fixtures appeared in June` vs `were not announced on
+  18 June`.
+- **no consistency**: `1-1 draw` vs a report that also says `1-1`; refusing is
+  correct.
+
+The boundary is now explicit: another window or unit toggle will not move
+these. They need a semantic layer (synonym sets, scales, role frames) or a
+different corpus.
