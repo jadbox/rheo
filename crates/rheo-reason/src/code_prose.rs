@@ -87,6 +87,21 @@ fn explain_after_bindings(name: &str, body: &str) -> Result<String, String> {
     if let Some(text) = sequence(name, "", body)? {
         return Ok(text);
     }
+    // A body that is one code-shaped expression is still read: the span is
+    // quoted, so the claim keeps its provenance even when no value law names
+    // it. Projection decides whether that value can be synthesized.
+    let expr = body.trim().trim_end_matches(';').trim();
+    if !expr.contains(';')
+        && crate::code_source::is_expression(expr)
+        && !["if ", "for ", "while ", "match ", "let ", "return "]
+            .iter()
+            .any(|cue| expr.starts_with(cue))
+    {
+        return Ok(format!(
+            "`{name}` returns `{}`.",
+            expr.split_whitespace().collect::<Vec<_>>().join(" ")
+        ));
+    }
     if let Some(chain) = if_chain(name, body) {
         return chain;
     }
@@ -1538,11 +1553,11 @@ mod tests {
         )
         .expect("struct literal");
         assert!(text.contains("EditStep {"), "{text}");
-        // A proposition is not a value.
-        assert!(
-            explain_function("fn f(a: bool, b: bool) -> bool { a || b }").is_err(),
-            "a disjunction must refuse"
-        );
+        // A disjunction is a value the laws do not name: it is quoted, so the
+        // claim keeps its span.
+        let text =
+            explain_function("fn f(a: bool, b: bool) -> bool { a || b }").expect("disjunction");
+        assert_eq!(text, "`f` returns `a || b`.");
     }
 
     #[test]

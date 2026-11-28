@@ -247,6 +247,10 @@ impl Block {
                 .collect(),
                 tail: Some(Tail::Value(Expr::Text(tail.clone()))),
             },
+            Body::Quote { value } => Block {
+                stmts: Vec::new(),
+                tail: Some(Tail::Value(Expr::Text(value.clone()))),
+            },
             Body::Restate { steps, tail } => Block {
                 stmts: steps
                     .iter()
@@ -353,9 +357,8 @@ impl Block {
                 }),
                 None => Ok(Body::Transform(transform.clone())),
             },
-            Tail::Value(Expr::Text(text)) => Ok(Body::Restate {
-                steps: Vec::new(),
-                tail: text.clone(),
+            Tail::Value(Expr::Text(text)) => Ok(Body::Quote {
+                value: text.clone(),
             }),
             Tail::Branch { arms, otherwise } => {
                 let mut pairs = Vec::new();

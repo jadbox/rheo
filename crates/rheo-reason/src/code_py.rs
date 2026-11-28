@@ -659,6 +659,9 @@ fn py_source(
             };
             Ok((py_function(name, params, &expression), expression))
         }
+        Body::Quote { .. } => {
+            Err("a quoted value has no Python emitter; its span is source code".to_string())
+        }
         Body::LoopThen { .. } => Err(
             "a loop continuation has a quoted tail; the Python emitter is not declared".to_string(),
         ),

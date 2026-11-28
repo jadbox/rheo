@@ -557,6 +557,22 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         });
     }
 
+    // A body that is one code-shaped expression: `returns ``x < 0 || …`` `.
+    // A plain term the arithmetic or reduction law already named is theirs;
+    // this is the quoted fallback, so the value keeps its span and the
+    // projection can still refuse it.
+    if let Some(value) = quoted_return(text) {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects: vec![Effect {
+                kind: "quote",
+                subject: String::new(),
+                relation: String::new(),
+                object: value,
+                span,
+            }],
+        });
+    }
     if effects.is_empty() {
         return Err("no declared mechanism cue; declared mechanisms: sum/product/count/max/min of a slice, filter (`keeps the xs when x > 0`), map (`maps each x to x * 2`), filter+map+reduce, `returns a + b`, literal dispatch (`returns 1 when x is 0; otherwise 2`), and string predicates (ends_with/starts_with/contains/is_empty)".to_string());
     }
@@ -1752,6 +1768,26 @@ fn fold_spec(text: &str) -> Option<(String, String, String, String, String, Stri
 
 /// `` `name` binds `x` to `<expr>` and returns `<expr>` ``. The expressions are
 /// kept verbatim: the spec carries a call, it does not invent one.
+/// `returns ``X``.` with no clause cue: a single code-shaped value.
+fn quoted_return(text: &str) -> Option<String> {
+    let text = text.trim();
+    let rest = text
+        .strip_prefix('`')
+        .and_then(|after| after.find('`').map(|close| after[close + 1..].trim_start()))
+        .unwrap_or(text);
+    let value = rest.strip_prefix("returns ")?;
+    if value.contains(" when ") || value.contains(" otherwise ") || value.contains(" for each ") {
+        return None;
+    }
+    let value = unfence(value);
+    // A flattened line continuation (`\` before whitespace) is not valid
+    // code; quoting it would emit a body the compiler rejects.
+    if value.contains("\\ ") || value.ends_with('\\') {
+        return None;
+    }
+    crate::code_source::is_expression(&value).then_some(value)
+}
+
 /// A binding sentence: the owner, each `(declaration, value)`, and the tail.
 type Bindings = (String, Vec<(String, String)>, String);
 
@@ -2005,6 +2041,24 @@ fn synth_rust_body(
 ) -> Result<Generated, String> {
     use crate::synth_body::{Body, Reduction};
     match body {
+        Body::Quote { value } => {
+            let signature =
+                signature.ok_or("a quoted value needs the declared signature of the function")?;
+            let name = signature
+                .split("fn ")
+                .nth(1)
+                .and_then(|rest| rest.split('(').next())
+                .map(|name| name.trim().to_string())
+                .ok_or("the signature has no function name")?;
+            Ok(Generated {
+                source: function_source(signature, value),
+                name,
+                body: value.clone(),
+                params: Vec::new(),
+                sample: Vec::new(),
+                expected: false,
+            })
+        }
         // The loop continuation's tail is the source language's code; only
         // that language's adapter may emit it.
         Body::LoopThen { .. } => Err(
@@ -3737,6 +3791,7 @@ const BODY_KINDS: &[&str] = &[
     "loop",
     "loop_sum",
     "loop_product",
+    "quote",
 ];
 const BODY_REQUIRED: &[&str] = &[
     "bind",
@@ -3749,6 +3804,7 @@ const BODY_REQUIRED: &[&str] = &[
     "loop",
     "loop_sum",
     "loop_product",
+    "quote",
 ];
 
 fn body_shaped(spec: &Spec) -> bool {

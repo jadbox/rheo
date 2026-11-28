@@ -135,6 +135,12 @@ later item to dodge a failing earlier one.
 > compute), and `rheo update` round-trips both the chain and the mutation in
 > each, with `node --test` and `unittest` green and numbered backups.
 >
+> **Status (quoted values).** A body that is one code-shaped expression is
+> quoted (``returns `<span>` ``), last among the projection frames; Rust emits
+> it as the tail with the declared signature, TypeScript as `return …;`. Round
+> trip exact 83 → 404, wrong 0. A flattened `\`-continuation refuses. This is
+> what `occupied`, `fits`, and many workspace bodies needed.
+>
 > **Status (TS fill).** `rheo ask "fill <file.ts> with <name>: <sentence> | …"`
 > builds every named function (existing keeps its header, missing is appended),
 > one splice, one `node --test`, numbered backup, and nothing written on a

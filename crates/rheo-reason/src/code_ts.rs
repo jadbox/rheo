@@ -1254,7 +1254,11 @@ fn ts_expression(body: &crate::synth_body::Body) -> Result<String, String> {
     match body {
         Body::Compute { left, op, right } => Ok(format!("{left} {op} {right}")),
         Body::Transform(transform) => Ok(ts_chain(transform)),
-        Body::State(_) | Body::Guards { .. } | Body::Restate { .. } | Body::LoopThen { .. } => Err(
+        Body::State(_)
+        | Body::Guards { .. }
+        | Body::Restate { .. }
+        | Body::LoopThen { .. }
+        | Body::Quote { .. } => Err(
             "a statement body (state or guard chain) needs a statement emitter; \
              the TypeScript adapter emits expressions only"
                 .to_string(),

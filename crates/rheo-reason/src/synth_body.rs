@@ -72,6 +72,10 @@ pub enum Body {
         steps: Vec<(String, String)>,
         tail: String,
     },
+    /// A body that is one code-shaped expression.
+    Quote {
+        value: String,
+    },
     /// A loop that accumulates, then bindings and a returned tail.
     LoopThen {
         seed: String,
@@ -133,6 +137,14 @@ pub fn from_spec(spec: &Spec) -> Result<Body, String> {
 
 /// The shape parsing, before the block structure and its validation.
 pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
+    if let Some(quote) = spec.effects.iter().find(|effect| effect.kind == "quote") {
+        if !crate::code_source::is_expression(&quote.object) {
+            return Err(format!("`{}` is not an expression", quote.object));
+        }
+        return Ok(Body::Quote {
+            value: quote.object.clone(),
+        });
+    }
     if spec
         .effects
         .iter()
@@ -471,6 +483,11 @@ pub fn signature(name: &str, body: &Body) -> Signature {
                 ret: Type::Int,
             }
         }
+        Body::Quote { .. } => Signature {
+            name: name.to_string(),
+            params: Vec::new(),
+            ret: Type::Int,
+        },
         Body::LoopThen { .. } => Signature {
             name: name.to_string(),
             params: Vec::new(),

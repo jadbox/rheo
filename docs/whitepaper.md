@@ -1129,6 +1129,16 @@ the slice ends at its matching `}`. This is the scanner the reader, the range,
 and the refactor path share; taking the first `{` or the file's last `}` reads
 the wrong function.
 
+**A value the laws do not name is quoted, not guessed.** A body that is one
+code-shaped expression (`x < 0 || …`, an object literal, a spread, a call the
+value laws do not model) explains as ``returns `<span>` ``. The span keeps its
+provenance; the quote law is the *last* projection frame, so arithmetic,
+reductions, filters, chains, and state still claim their own sentences. A
+quoted body needs the declared signature to be emitted, refuses a flattened
+line continuation (`\` before whitespace, which is not valid code), and the
+TypeScript adapter emits `return <span>;` while Rust emits it as the tail.
+Measured: workspace round trip exact 83 → 404, wrong 0.
+
 **A file can be filled from sentences.** `rheo ask "fill <path> with <name>:
 <sentence> | <name>: <sentence> | …"` builds each named function: an existing
 one keeps its declared header, a missing one is built from the request and
