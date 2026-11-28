@@ -162,6 +162,14 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (if-let guard, rejected).** The `when let P = E, …` branch was
+> implemented twice: alone (exact 2265 -> 2255, spec 234 -> 126, synth 318 ->
+> 375) and with the Rust emitter spelling the head `if let` (exact 2319 ->
+> 2255, spec 61 -> 126, synth 344 -> 375). Both move refusals from projection
+> into synthesis and lose exact bodies, so both are reverted; the fence-run
+> splitter from the same bucket stays. Baseline: exact 2319, wrong 0, check
+> spec.rs 50/21/54, map 1318/109.
+>
 > **Status (fences and clause splitting).** A span that itself contains a
 > backtick is double-fenced by the reader, but the clause splitter toggled on
 > every single backtick and cut inside the span; it now tracks the fence run
