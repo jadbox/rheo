@@ -4601,3 +4601,19 @@ subject. Two laws were tried:
 
 The next capability is a clause binding that inherits the subject across
 coordinated clauses while keeping the full sentence for the citation.
+
+### Per-clause subject inheritance: measured, worse, reverted
+
+Splitting the sentence into clauses and inheriting the nearest preceding
+subject:
+
+```
+before: found=101  false_positives=0
+after:  found=95   false_positives=0
+```
+
+Rejected: the sentence-level subject plus topic binding is better; the clause
+split loses the wider context. The clause-binding line is closed at this level.
+The remaining 51 numeric rows need semantic coreference (`Thrift Shop` / `the
+video`) or typo tolerance (`Orlovsky` / `Orlovskly`), both outside the allowed
+laws — a recorded boundary, not a fit.

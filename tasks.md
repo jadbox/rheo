@@ -105,10 +105,12 @@ and remain in the commit gate.
        Residual: 51 numeric-no-shared-key, 26 no-measurement, 26 non-numeric,
        23 entity-mismatch, 18 numeric-no-topic. Two follow-ups were measured and
        **rejected**: per-clause splitting (101 → 65; it loses the sentence
-       topic/pronoun) and a topic fallback for a subjectless sentence (103 with
-       **2 false positives**). The next capability is a clause binding that
-       inherits a subject across coordinated clauses while keeping the full
-       sentence for the citation, gated at 0 false positives.
+       topic/pronoun), a topic fallback for a subjectless sentence (103 with
+       **2 false positives**), and **per-clause subject inheritance** (95/200,
+       0 false) — the sentence-level subject is better. The remaining 51
+       numeric rows need semantic coreference (a work title vs `the video`) or
+       typo tolerance, both outside the allowed laws; the boundary is recorded,
+       not fitted.
 9. [ ] **Geometric constraints (0141, parked).** Domain adapter only; trigger
        is a real 3D/kinematic corpus or a measured symbolic failure.
 
