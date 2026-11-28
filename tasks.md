@@ -162,6 +162,16 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (gate).** `cargo test --workspace` runs 194 binaries one at a
+> time: ~139 s of execution, ~0.7 s of startup each, dominated by the six
+> subprocess-bound suites (planner, cli, live, round_trip, code_apply,
+> dune_dynamic). `scripts/test-parallel.sh` runs them concurrently (~57-86 s
+> under load; heavy suites keep their own thread count, small ones are capped
+> at two). `scripts/gate.sh changed` tests only the crates the working tree
+> touched plus their reverse dependencies (`scripts/reverse-deps.py`), and
+> `gate.sh fast` runs the round trip in `RHEO_FAST` mode. The strict commit
+> gate is still `gate.sh full`.
+>
 > **Status (TypeScript renderer).** The expression chain has a TypeScript
 > rendering: a predicate chain emits the early-return chain, a pattern chain
 > and a literal dispatch emit `switch`; a Rust pattern refuses by name. The
