@@ -18,7 +18,7 @@ fn plan_selects_components_by_effect_signature() {
     let frobnicator =
         ask("a 30x15 frobnicator that wraps, eats food, grows, keeps score, wasd controls");
     assert!(
-        snake.contains("plan `snake`: 5 derived, 0 template, 3 missing"),
+        snake.contains("plan `snake`: 5 derived, 3 template, 0 missing"),
         "{snake}"
     );
     assert!(snake.contains("motion"), "{snake}");

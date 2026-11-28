@@ -1716,11 +1716,11 @@ fn synth_rust_body(
             for (at, (condition, outcome)) in arms.iter().enumerate() {
                 let outcome = chain_outcome_text(outcome)?;
                 let branch = if at == 0 { "if" } else { "} else if" };
-                body.push_str(&format!("{branch} {condition} {{\n        {outcome}\n    "));
+                body.push_str(&format!("{branch} {condition} {{\n    {outcome}\n"));
             }
             let otherwise = chain_outcome_text(otherwise)?;
-            body.push_str(&format!("}} else {{\n        {otherwise}\n    }}"));
-            let mut source = format!("{signature} {{\n    {body}\n}}\n");
+            body.push_str(&format!("}} else {{\n    {otherwise}\n}}"));
+            let mut source = function_source(signature, &body);
             if let Some(test) = derived_chain_test(&name, arms, &otherwise, &declared) {
                 source.push_str(&test);
             }
@@ -1771,14 +1771,14 @@ fn synth_rust_body(
                         } else {
                             guard.subject.clone()
                         };
-                        lines.push(format!("if {condition} {{\n        {call}\n    }}"));
+                        lines.push(format!("if {condition} {{\n    {call}\n}}"));
                     }
                     None => lines.push(call),
                 }
             }
             let body = lines.join("\n");
             Ok(Generated {
-                source: format!("{signature} {{\n    {body}\n}}\n"),
+                source: function_source(signature, &body),
                 name,
                 body,
                 params: Vec::new(),
@@ -1987,6 +1987,23 @@ fn rust_chain(transform: &crate::synth_body::Transform, copied: bool) -> Result<
         out.push_str(&format!(".map(|{param}| {value})"));
     }
     Ok(out)
+}
+
+/// A function from its signature and a body whose lines carry their own
+/// relative indentation; the body is indented one level inside the braces.
+fn function_source(signature: &str, body: &str) -> String {
+    let indented = body
+        .lines()
+        .map(|line| {
+            if line.is_empty() {
+                String::new()
+            } else {
+                format!("    {line}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    format!("{signature} {{\n{indented}\n}}\n")
 }
 
 /// An outcome expression: a boolean literal, or a closed term.
@@ -4715,7 +4732,7 @@ mod tests {
             synth_with(&spec, Some("fn wrap(value: i32, limit: i32) -> i32")).expect("synth");
         assert_eq!(
             made.body,
-            "if value < 0 {\n        limit - 1\n    } else if value >= limit {\n        0\n    } else {\n        value\n    }"
+            "if value < 0 {\n    limit - 1\n} else if value >= limit {\n    0\n} else {\n    value\n}"
         );
         assert_eq!(made.params, vec!["value".to_string(), "limit".to_string()]);
         // An undeclared name in the chain refuses: the signature is the scope.

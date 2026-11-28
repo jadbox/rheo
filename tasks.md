@@ -110,6 +110,12 @@ later item to dodge a failing earlier one.
 > law now declines a chained sentence; before this, a chain projected to its
 > first arm and the crate test was the only thing that caught it.
 
+> **Status.** Assembled end to end: `rheo ask "build a 30x15 snake that wraps,
+> eats food, grows, keeps score, wasd controls into <dir>"` writes a crate with
+> 3 law-derived functions (`wrap`, `advance`, `score_for`) and 7 declared
+> templates; its 6 tests pass and `RHEO_DEMO=1` renders 3 frames. A pong
+> sentence refuses, naming `motion` as missing; no file is written.
+
 ### 5. Composition and the whole-program oracle
 
 - Per-component tests plus a headless assembly harness; the plan is accepted

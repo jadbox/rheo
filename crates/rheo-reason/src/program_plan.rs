@@ -14,6 +14,13 @@
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProgramPlan {
     pub name: String,
+    /// The request's grid, once parsed.
+    pub width: u32,
+    pub height: u32,
+    /// The declared key family (`wasd`, `arrows`, `hjkl`), if any.
+    pub controls: Option<&'static str>,
+    /// The score a declared event awards; a plan parameter, not a guess.
+    pub score_step: i64,
     pub components: Vec<ProgramComponent>,
 }
 
@@ -93,6 +100,7 @@ pub fn plan_program(request: &str) -> Result<ProgramPlan, String> {
     let lower = request.to_lowercase();
     let (width, height) = grid(&lower).ok_or("a plan needs a grid: `<width>x<height>`")?;
     let name = name(&lower);
+    let keys = controls(&lower);
     let mut components = vec![ProgramComponent {
         kind: ComponentKind::Board,
         obligation: format!("`0 <= x < {width}` and `0 <= y < {height}`"),
@@ -131,7 +139,7 @@ pub fn plan_program(request: &str) -> Result<ProgramPlan, String> {
             params: Vec::new(),
         });
     }
-    if let Some(controls) = controls(&lower) {
+    if let Some(controls) = keys {
         components.push(ProgramComponent {
             kind: ComponentKind::Input,
             obligation: format!(
@@ -161,7 +169,14 @@ pub fn plan_program(request: &str) -> Result<ProgramPlan, String> {
         realization: template_or_missing("tick_loop"),
         params: template_params("tick_loop"),
     });
-    Ok(ProgramPlan { name, components })
+    Ok(ProgramPlan {
+        name,
+        width,
+        height,
+        controls: keys,
+        score_step: 10,
+        components,
+    })
 }
 
 /// A template is claimed only when the registry declares it.
@@ -304,14 +319,20 @@ mod tests {
             kinds(&frobnicator),
             "the game name must not select components"
         );
-        // A template is claimed only when it is declared. Today none is.
-        assert!(
-            snake
-                .components
-                .iter()
-                .all(|component| !matches!(component.realization, Realization::Template(_)))
+        // A template is claimed only when it is declared.
+        let claimed: Vec<_> = snake
+            .components
+            .iter()
+            .filter_map(|component| match component.realization {
+                Realization::Template(name) => Some(name),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            claimed,
+            vec!["prng_not_on_entity", "terminal_render", "tick_loop"]
         );
-        assert_eq!(snake.summary(), (5, 0, 3), "{:?}", snake.components);
+        assert_eq!(snake.summary(), (5, 3, 0), "{:?}", snake.components);
     }
 
     #[test]

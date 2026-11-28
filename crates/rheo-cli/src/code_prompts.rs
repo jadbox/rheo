@@ -132,6 +132,93 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// `build <feature sentence> into <dir>`: assemble the plan, write the files,
+/// then verify with the target crate's tests and its demo.
+pub(crate) fn maybe_build(prompt: &str) -> Result<Option<ExitCode>, String> {
+    let trimmed = prompt.trim();
+    let lower = trimmed.to_lowercase();
+    let Some(rest) = lower.strip_prefix("build ") else {
+        return Ok(None);
+    };
+    let Some((_, dir)) = rest.rsplit_once(" into ") else {
+        return Ok(None);
+    };
+    // The request keeps its case; the cue matched the lowercased copy.
+    let (request, _) = trimmed["build ".len()..]
+        .rsplit_once(" into ")
+        .ok_or("a build needs `build <sentence> into <dir>`")?;
+    let dir = std::path::Path::new(dir.trim());
+    if dir.as_os_str().is_empty() {
+        return Err("a build needs a target directory: `build <sentence> into <dir>`".to_string());
+    }
+    let plan = rheo_reason::program_plan::plan_program(request)?;
+    let program = rheo_reason::assemble::assemble(&plan, request)?;
+    std::fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+    for (path, source) in &program.files {
+        let target = dir.join(path);
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|error| format!("{}: {error}", parent.display()))?;
+        }
+        std::fs::write(&target, source)
+            .map_err(|error| format!("{}: {error}", target.display()))?;
+    }
+    println!(
+        "built `{}` into {}: {} derived, {} templated",
+        plan.name,
+        dir.display(),
+        program.derived.len(),
+        program.templated.len()
+    );
+    for name in &program.derived {
+        println!("  derived   {name}");
+    }
+    for name in &program.templated {
+        println!("  template  {name}");
+    }
+    // The program is accepted only if its own tests pass and the demo runs.
+    let test = std::process::Command::new("cargo")
+        .arg("test")
+        .arg("--quiet")
+        .current_dir(dir)
+        .output()
+        .map_err(|error| format!("cargo test: {error}"))?;
+    if !test.status.success() {
+        return Err(format!(
+            "the generated program does not pass its tests:\n{}",
+            String::from_utf8_lossy(&test.stderr)
+        ));
+    }
+    let passed = String::from_utf8_lossy(&test.stdout)
+        .lines()
+        .filter(|line| line.contains("test result"))
+        .map(str::to_string)
+        .collect::<Vec<_>>()
+        .join("; ");
+    println!("{passed}");
+    let demo = std::process::Command::new("cargo")
+        .arg("run")
+        .arg("--quiet")
+        .env("RHEO_DEMO", "1")
+        .current_dir(dir)
+        .output()
+        .map_err(|error| format!("cargo run: {error}"))?;
+    if !demo.status.success() {
+        return Err(format!(
+            "the generated program does not run in demo mode:\n{}",
+            String::from_utf8_lossy(&demo.stderr)
+        ));
+    }
+    let last = String::from_utf8_lossy(&demo.stdout)
+        .lines()
+        .rev()
+        .find(|line| line.starts_with("demo:"))
+        .unwrap_or("demo ran")
+        .to_string();
+    println!("{last}");
+    Ok(Some(ExitCode::SUCCESS))
+}
+
 /// `plan <feature sentence>`: a program plan whose components are selected by
 /// effect signature. A feature sentence without a grid is not a plan prompt.
 pub(crate) fn maybe_program_plan(prompt: &str) -> Result<Option<ExitCode>, String> {

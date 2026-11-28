@@ -376,6 +376,14 @@ pub struct OptimizeReport {
 /// canonical body, and apply the rewrites whose test covers them. The whole
 /// file is backed up once and `cargo test` runs once; a failure restores it.
 pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
+    // The file-scope pass is declared for Rust: its splice, covering-test
+    // rule, and `cargo test` oracle are Rust's. `review` covers every adapter.
+    if rheo_reason::code_reader::language_of(file) != rheo_reason::code_reader::Language::Rust {
+        return Err(format!(
+            "optimize is declared for Rust only; `review {}` explains the other adapters",
+            file.display()
+        ));
+    }
     let source =
         std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let crate_dir = crate_root(file)?;
@@ -439,7 +447,20 @@ pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
     }
     let mut spliced = source.clone();
     for (start, end, _, body) in candidates.iter().rev() {
-        spliced.replace_range(*start..*end, &format!("\n    {body}\n"));
+        // The body carries its own relative indentation; one level inside the
+        // braces puts it at the function's indent.
+        let indented = body
+            .lines()
+            .map(|line| {
+                if line.is_empty() {
+                    String::new()
+                } else {
+                    format!("    {line}")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        spliced.replace_range(*start..*end, &format!("\n{indented}\n"));
     }
     let backup = backup_path(file);
     std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;

@@ -1049,6 +1049,9 @@ pub(crate) fn pre_resolve(args: &[String]) -> Result<Option<ExitCode>, String> {
     let Some(prompt) = crate::agent::prompt(args) else {
         return Ok(None);
     };
+    if let Some(code) = crate::code_prompts::maybe_build(&prompt)? {
+        return Ok(Some(code));
+    }
     if let Some(code) = crate::code_prompts::maybe_program_plan(&prompt)? {
         return Ok(Some(code));
     }

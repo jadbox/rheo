@@ -45,6 +45,76 @@ pub struct Template {
 /// test; nothing else may claim the name.
 pub const TEMPLATES: &[Template] = &[
     Template {
+        name: "grid_state",
+        effect: EffectKind::Turn,
+        params: &["state_ty", "body", "point", "spawn"],
+        source: include_str!("../templates/grid_state.rs"),
+    },
+    Template {
+        name: "grid_step",
+        effect: EffectKind::Turn,
+        params: &["step", "point", "wrap"],
+        source: include_str!("../templates/grid_step.rs"),
+    },
+    Template {
+        name: "input_delta",
+        effect: EffectKind::Read,
+        params: &["delta", "point", "up", "down", "left", "right"],
+        source: include_str!("../templates/input_delta.rs"),
+    },
+    Template {
+        name: "prng_not_on_entity",
+        effect: EffectKind::Turn,
+        params: &["spawn_fn", "body", "point", "multiplier", "increment"],
+        source: include_str!("../templates/prng_not_on_entity.rs"),
+    },
+    Template {
+        name: "terminal_render",
+        effect: EffectKind::Write,
+        params: &[
+            "render",
+            "state",
+            "state_ty",
+            "spawn",
+            "body",
+            "spawn_glyph",
+            "head_glyph",
+            "body_glyph",
+            "empty_glyph",
+            "controls",
+        ],
+        source: include_str!("../templates/terminal_render.rs"),
+    },
+    Template {
+        name: "tick_loop",
+        effect: EffectKind::Turn,
+        params: &[
+            "demo_var",
+            "state_ty",
+            "width",
+            "height",
+            "body",
+            "spawn",
+            "spawn_fn",
+            "cx",
+            "cy",
+            "delta",
+            "step",
+            "advance",
+            "score",
+            "render",
+            "demo_frames",
+            "tick_ms",
+        ],
+        source: include_str!("../templates/grid_loop.rs"),
+    },
+    Template {
+        name: "grid_contract_tests",
+        effect: EffectKind::Turn,
+        params: &["width", "height", "score_step", "spawn_fn"],
+        source: include_str!("../templates/grid_contract_tests.rs"),
+    },
+    Template {
         name: "tick_sleep",
         effect: EffectKind::Sleep,
         params: &["ms"],
@@ -102,7 +172,7 @@ pub fn instantiate(name: &str, bindings: &BTreeMap<&str, String>) -> Result<Stri
         if value.trim().is_empty() {
             return Err(format!("template `{name}` binds `{{{param}}}` to nothing"));
         }
-        if value.contains(['{', '}', '"', '\'', ';']) || value.len() > 200 || value.contains('\n') {
+        if value.contains(['{', '}', '"', ';']) || value.len() > 200 || value.contains('\n') {
             return Err(format!(
                 "template `{name}` binds `{{{param}}}` to an expression with structure"
             ));
@@ -159,7 +229,7 @@ mod tests {
         assert!(missing.contains("`{ms}`"), "{missing}");
         let extra = instantiate("frame_home", &bindings(&[("ms", "1")])).expect_err("extra");
         assert!(extra.contains("no hole `ms`"), "{extra}");
-        let absent = instantiate("terminal_render", &BTreeMap::new()).expect_err("absent");
+        let absent = instantiate("no_such_template", &BTreeMap::new()).expect_err("absent");
         assert!(absent.contains("no declared template"), "{absent}");
     }
 
