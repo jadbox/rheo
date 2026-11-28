@@ -162,6 +162,13 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (one board schema).** `assemble_board_game(board, request)` takes a
+> schema — columns, rows, run, gravity — and *generates* the sentences from the
+> numbers: the winner's conjunction has `run` terms, the placement is a reverse
+> gravity scan or a guarded assignment, the render loops over the shape. Marks
+> {3,3,3,false} and Connect Four {7,6,4,true} are two values; each writes
+> 6 derived functions and 2 templates. Gate 1287/0; exact 2171, wrong 0.
+>
 > **Status (Connect Four).** A second placement game from one sentence:
 > `build a connect four game with gravity and four in a row into <dir>` writes
 > 4 derived functions (`drop` — a gravity loop with a guarded return, `winner`

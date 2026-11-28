@@ -14,6 +14,8 @@ mod tests {
         assert_eq!(drop(&mut board, 1, 'O'), Some(22));
         assert_eq!(drop(&mut board, 0, 'X'), Some(14));
         assert_eq!(winner(&board), Some('X'));
+        assert!(has_winner(&board));
+        assert!(!is_draw(&board));
         assert_eq!(turn('X'), 'O');
         // A full column refuses, and gravity fills from the bottom.
         assert!(drop(&mut board, 0, 'O').is_some());

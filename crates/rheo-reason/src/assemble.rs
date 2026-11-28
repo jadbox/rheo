@@ -134,9 +134,6 @@ pub fn assemble_counts(request: &str) -> Result<GeneratedProgram, String> {
 
 /// The lines of a square board: its rows, its columns, and its two diagonals.
 /// A fact about geometry, emitted as the constant the derived functions quote.
-fn marks_lines(size: usize) -> String {
-    runs_const(size, size, size)
-}
 
 /// The constant the derived functions quote, for any rectangular run board.
 fn runs_const(columns: usize, rows: usize, run: usize) -> String {
@@ -162,9 +159,6 @@ fn runs_const(columns: usize, rows: usize, run: usize) -> String {
 
 /// The lines of a square board, independent of its size: rows, columns, and
 /// the two diagonals. The geometry is the law; 3 is one instance.
-fn geometry_lines(size: usize) -> Vec<Vec<usize>> {
-    geometry_runs(size, size, size)
-}
 
 /// Every run of `run` cells along a row, a column, or a diagonal of a
 /// `columns` x `rows` board, in row-major indices. The geometry is the law:
@@ -198,26 +192,77 @@ fn geometry_runs(columns: usize, rows: usize, run: usize) -> Vec<Vec<usize>> {
     lines
 }
 
-/// Whether the request asks for a Connect Four style board.
-pub fn is_connect(request: &str) -> bool {
-    let lower = request.to_lowercase();
-    lower.contains("connect four") || lower.contains("connect 4")
+/// A board game's shape, not its name: columns, rows, run length, and whether
+/// gravity applies. Tic-tac-toe and Connect Four are two values of this.
+pub struct Board<'a> {
+    pub columns: usize,
+    pub rows: usize,
+    pub run: usize,
+    pub gravity: bool,
+    pub binary: &'a str,
+    main: &'a str,
+    test: &'a str,
 }
 
-/// The drop family: a 7x6 board, gravity, four in a line. The laws are the
-/// same as the marks game; only the board shape and the run differ.
-pub fn assemble_connect(request: &str) -> Result<GeneratedProgram, String> {
-    let binary = "connectfour";
+/// The sentences are generated from the schema: a run of four and a run of
+/// three are the same law with a different bound.
+pub fn assemble_board_game(board: &Board<'_>, request: &str) -> Result<GeneratedProgram, String> {
+    let cells = board.columns * board.rows;
     let mut derived = Vec::new();
-    let mut source = runs_const(7, 6, 4);
+    let mut source = runs_const(board.columns, board.rows, board.run);
+    if board.gravity {
+        let sentence = format!(
+            "`drop` for each `row` in `(0..{rows}).rev()` [when `board[row * {columns} + column] == ' '` [sets `board[row * {columns} + column]` to `mark`; returns `Some(row * {columns} + column)`]]; returns `None`.",
+            rows = board.rows,
+            columns = board.columns,
+        );
+        source.push_str(&derived_function(
+            &sentence,
+            &format!(
+                "fn drop(board: &mut [char; {cells}], column: usize, mark: char) -> Option<usize>"
+            ),
+            &mut derived,
+        )?);
+    } else {
+        let sentence = format!(
+            "`place` when `cell >= {cells} || board[cell] != ' '`, then `return false`; then `board[cell] = mark`; returns `true`.",
+        );
+        source.push_str(&derived_function(
+            &sentence,
+            &format!("fn place(board: &mut [char; {cells}], cell: usize, mark: char) -> bool"),
+            &mut derived,
+        )?);
+    }
+    // A win is the same run law at any length: the first cell is non-empty and
+    // every later cell equals it.
+    let mut terms = vec!["board[line[0]] != ' '".to_string()];
+    for at in 1..board.run {
+        terms.push(format!("board[line[0]] == board[line[{at}]]"));
+    }
+    let sentence = format!(
+        "`winner` for each `line` in `LINES` [when `{condition}`, then `return Some(board[line[0]])`]; returns `None`.",
+        condition = terms.join(" && "),
+    );
     source.push_str(&derived_function(
-        "`drop` for each `row` in `(0..6).rev()` [when `board[row * 7 + column] == ' '` [sets `board[row * 7 + column]` to `mark`; returns `Some(row * 7 + column)`]]; returns `None`.",
-        "fn drop(board: &mut [char; 42], column: usize, mark: char) -> Option<usize>",
+        &sentence,
+        &format!("fn winner(board: &[char; {cells}]) -> Option<char>"),
         &mut derived,
     )?);
+    let any_sentence = format!(
+        "`has_winner` returns whether any `line` in `LINES` satisfies `{condition}`.",
+        condition = terms.join(" && "),
+    );
     source.push_str(&derived_function(
-        "`winner` for each `line` in `LINES` [when `board[line[0]] != ' ' && board[line[0]] == board[line[1]] && board[line[0]] == board[line[2]] && board[line[0]] == board[line[3]]`, then `return Some(board[line[0]])`]; returns `None`.",
-        "fn winner(board: &[char; 42]) -> Option<char>",
+        &any_sentence,
+        &format!("fn has_winner(board: &[char; {cells}]) -> bool"),
+        &mut derived,
+    )?);
+    let draw = format!(
+        "`is_draw` when `has_winner(board)`, then `return false`; for each `cell` in `board` [when `*cell == ' '`, then `return false`]; returns `true`.",
+    );
+    source.push_str(&derived_function(
+        &draw,
+        &format!("fn is_draw(board: &[char; {cells}]) -> bool"),
         &mut derived,
     )?);
     source.push_str(&derived_function(
@@ -225,15 +270,22 @@ pub fn assemble_connect(request: &str) -> Result<GeneratedProgram, String> {
         "fn turn(mark: char) -> char",
         &mut derived,
     )?);
+    let render = format!(
+        "`render` binds `mut out` to `String::new()`; for each `row` in `0..{rows}` [for each `col` in `0..{columns}` [appends `board[row * {columns} + col]` to `out`; when `col < {last}`, then appends `' '` to `out`]; appends `'\\n'` to `out`]; returns `out`.",
+        rows = board.rows,
+        columns = board.columns,
+        last = board.columns - 1,
+    );
     source.push_str(&derived_function(
-        "`render` binds `mut out` to `String::new()`; for each `row` in `0..6` [for each `col` in `0..7` [appends `board[row * 7 + col]` to `out`; when `col < 6`, then appends `' '` to `out`]; appends `'\\n'` to `out`]; returns `out`.",
-        "fn render(board: &[char; 42]) -> String",
+        &render,
+        &format!("fn render(board: &[char; {cells}]) -> String"),
         &mut derived,
     )?);
-    for name in ["connect_main", "connect_test"] {
+    for name in [board.main, board.test] {
         source.push_str(&bind(name, &BTreeMap::new())?);
         source.push('\n');
     }
+    let binary = board.binary;
     let cargo = format!(
         "[package]\nname = \"{binary}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[[bin]]\nname = \"{binary}\"\npath = \"src/main.rs\"\n\n[workspace]\n"
     );
@@ -242,15 +294,11 @@ pub fn assemble_connect(request: &str) -> Result<GeneratedProgram, String> {
             ("Cargo.toml".to_string(), cargo),
             (
                 "src/main.rs".to_string(),
-                format!(
-                    "//! Generated by rheo from: {request}
-
-{source}"
-                ),
+                format!("//! Generated by rheo from: {request}\n\n{source}"),
             ),
         ],
         derived,
-        templated: vec!["connect_main".to_string(), "connect_test".to_string()],
+        templated: vec![board.main.to_string(), board.test.to_string()],
     })
 }
 
@@ -264,64 +312,36 @@ pub fn is_marks(request: &str) -> bool {
         && (lower.contains("3x3") || lower.contains("3 x 3"))
 }
 
-/// The placement family: a 3x3 board, a mark placed in an empty cell, turns,
-/// and a winner when one mark fills a line. The winner is the quantifier law —
-/// `any` line where all three cells agree.
 pub fn assemble_marks(request: &str) -> Result<GeneratedProgram, String> {
-    let binary = "tictactoe";
-    let mut derived = Vec::new();
-    // The lines are a fact about the board's geometry, computed here from
-    // rows, columns, and the two diagonals — not a pasted table.
-    let size = 3usize;
-    let mut source = marks_lines(size);
-    source.push_str(&derived_function(
-        "`place` when `cell >= 9 || board[cell] != ' '`, then `return false`; then `board[cell] = mark`; returns `true`.",
-        "fn place(board: &mut [char; 9], cell: usize, mark: char) -> bool",
-        &mut derived,
-    )?);
-    source.push_str(&derived_function(
-        "`turn` returns `'O'` when `mark == 'X'`; otherwise `'X'`.",
-        "fn turn(mark: char) -> char",
-        &mut derived,
-    )?);
-    source.push_str(&derived_function(
-        "`has_winner` returns whether any `line` in `LINES` satisfies `board[line[0]] != ' ' && board[line[0]] == board[line[1]] && board[line[0]] == board[line[2]]`.",
-        "fn has_winner(board: &[char]) -> bool",
-        &mut derived,
-    )?);
-    source.push_str(&derived_function(
-        "`winner` for each `line` in `LINES` [when `board[line[0]] != ' ' && board[line[0]] == board[line[1]] && board[line[0]] == board[line[2]]`, then `return Some(board[line[0]])`]; returns `None`.",
-        "fn winner(board: &[char; 9]) -> Option<char>",
-        &mut derived,
-    )?);
-    source.push_str(&derived_function(
-        "`render` binds `mut out` to `String::new()`; for each `row` in `0..3` [for each `col` in `0..3` [appends `board[row * 3 + col]` to `out`; when `col < 2`, then appends `' '` to `out`]; appends `'\\n'` to `out`]; returns `out`.",
-        "fn render(board: &[char; 9]) -> String",
-        &mut derived,
-    )?);
-    source.push_str(&derived_function(
-        "`is_draw` when `has_winner(board)`, then `return false`; for each `cell` in `board` [when `*cell == ' '`, then `return false`]; returns `true`.",
-        "fn is_draw(board: &[char; 9]) -> bool",
-        &mut derived,
-    )?);
-    for name in ["marks_main", "marks_test"] {
-        source.push_str(&bind(name, &BTreeMap::new())?);
-        source.push('\n');
-    }
-    let cargo = format!(
-        "[package]\nname = \"{binary}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[[bin]]\nname = \"{binary}\"\npath = \"src/main.rs\"\n\n[workspace]\n"
-    );
-    Ok(GeneratedProgram {
-        files: vec![
-            ("Cargo.toml".to_string(), cargo),
-            (
-                "src/main.rs".to_string(),
-                format!("//! Generated by rheo from: {request}\n\n{source}"),
-            ),
-        ],
-        derived,
-        templated: vec!["marks_main".to_string(), "marks_test".to_string()],
-    })
+    let board = Board {
+        columns: 3,
+        rows: 3,
+        run: 3,
+        gravity: false,
+        binary: "tictactoe",
+        main: "marks_main",
+        test: "marks_test",
+    };
+    assemble_board_game(&board, request)
+}
+
+/// Whether the request asks for a Connect Four style board.
+pub fn is_connect(request: &str) -> bool {
+    let lower = request.to_lowercase();
+    lower.contains("connect four") || lower.contains("connect 4")
+}
+
+pub fn assemble_connect(request: &str) -> Result<GeneratedProgram, String> {
+    let board = Board {
+        columns: 7,
+        rows: 6,
+        run: 4,
+        gravity: true,
+        binary: "connectfour",
+        main: "connect_main",
+        test: "connect_test",
+    };
+    assemble_board_game(&board, request)
 }
 
 /// The grid-body family is the assembler's first shape./// The components the grid-body assembler knows how to compose.
@@ -787,7 +807,7 @@ mod tests {
 
 #[cfg(test)]
 mod geometry_tests {
-    use super::geometry_lines;
+    use super::geometry_runs;
 
     #[test]
     fn a_rectangular_board_has_runs_of_four() {
@@ -805,7 +825,7 @@ mod geometry_tests {
 
     #[test]
     fn the_line_geometry_generalizes() {
-        let three = geometry_lines(3);
+        let three = super::geometry_runs(3, 3, 3);
         assert_eq!(three.len(), 8);
         assert!(three.iter().all(|line| line.len() == 3));
         assert_eq!(three[0], vec![0, 1, 2]);
@@ -813,7 +833,7 @@ mod geometry_tests {
         assert_eq!(three[6], vec![0, 4, 8]);
         assert_eq!(three[7], vec![2, 4, 6]);
         // A second size: four rows, four columns, two diagonals of four.
-        let four = geometry_lines(4);
+        let four = super::geometry_runs(4, 4, 4);
         assert_eq!(four.len(), 10);
         assert!(four.iter().all(|line| line.len() == 4));
         assert_eq!(four[0], vec![0, 1, 2, 3]);

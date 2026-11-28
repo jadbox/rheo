@@ -97,11 +97,12 @@ fn a_tic_tac_toe_is_built_from_one_sentence() {
 fn a_connect_four_is_built_from_one_sentence() {
     let (stdout, dir, ok) = build("a connect four game with gravity and four in a row");
     assert!(ok, "{stdout}");
-    assert!(stdout.contains("4 derived, 2 templated"), "{stdout}");
+    assert!(stdout.contains("6 derived, 2 templated"), "{stdout}");
     assert!(stdout.contains("test result: ok"), "{stdout}");
     let source = fs::read_to_string(std::path::Path::new(&dir).join("src/main.rs")).expect("main");
     for part in [
         "fn drop(board: &mut [char; 42]",
+        "fn has_winner(board: &[char; 42]) -> bool",
         "fn winner(board: &[char; 42]) -> Option<char>",
         "for line in LINES",
         "fn render(board: &[char; 42])",
