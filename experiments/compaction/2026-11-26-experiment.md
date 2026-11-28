@@ -5155,3 +5155,24 @@ commutative pair, so there is nothing to differ. The property is pinned by
 `a_commutative_term_synthesizes_a_different_but_equal_body`; the falsifier was
 met by the three-stage composition. `map`, `filter`, `guard`, and `return`
 still carry strings; moving them onto `Term` is the next slice.
+
+### The tests are the contract: 7 satisfied, 0 violations, 70 refused
+
+When the doc is not a mechanism, `is fn X illogical?` now falls back to the
+function's own literal-argument tests: `assert_eq!(X(<literal>), <literal>)`.
+The body is evaluated on those arguments and compared with the assertion.
+
+```
+workspace: satisfies=7 violates=0 refused=70   (library code; tests/ excluded)
+```
+
+The dogfood found a real defect in the checker: string literals were not
+unescaped, so `"one \n two\tthree"` reached the evaluator with literal
+backslashes and produced **2 false violations** (`compact_quote`). After
+`unescape`, both hold and violations are 0. That is the value of using the
+workspace's own tests as the oracle: the checker's bugs surface as violations
+against code that already passes `cargo test`.
+
+The 70 refusals are honest: calls to other functions, non-literal arguments,
+structs, and bodies the evaluator cannot run. A function with no literal test
+refuses with `no literal-argument test`.

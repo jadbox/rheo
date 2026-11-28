@@ -26,6 +26,16 @@ pub fn total(xs: &[i64]) -> i64 {
     for value in xs { sum += value; }
     sum
 }
+
+pub fn doubled(x: i64) -> i64 { x * 2 }
+
+pub fn broken(x: i64) -> i64 { x + 1 }
+
+#[test]
+fn values() {
+    assert_eq!(doubled(3), 6);
+    assert_eq!(broken(2), 4);
+}
 "#;
 
 fn fixture() -> PathBuf {
@@ -67,9 +77,21 @@ fn a_documented_contract_is_judged_against_its_body() {
     assert!(stdout.contains("yes:"), "{stdout}");
     assert_eq!(code, Some(0), "{stdout}");
 
+    // No mechanism doc: the function's own tests are the contract.
+    let (stdout, code) = ask(&path, "is fn doubled illogical?");
+    assert!(stdout.contains("yes:"), "{stdout}");
+    assert!(stdout.contains("literal-argument test"), "{stdout}");
+    assert_eq!(code, Some(0), "{stdout}");
+
+    let (stdout, code) = ask(&path, "is fn broken illogical?");
+    assert!(stdout.contains("no:"), "{stdout}");
+    assert!(stdout.contains("broken(2) = 3"), "{stdout}");
+    assert!(stdout.contains("expects `4`"), "{stdout}");
+    assert_eq!(code, Some(0), "{stdout}");
+
     let (stdout, code) = ask(&path, "is fn plain illogical?");
     assert!(stdout.contains("refused:"), "{stdout}");
-    assert!(stdout.contains("contract"), "{stdout}");
+    assert!(stdout.contains("literal-argument test"), "{stdout}");
     assert_eq!(code, Some(1), "{stdout}");
 
     let (stdout, code) = ask(&path, "is fn missing illogical?");

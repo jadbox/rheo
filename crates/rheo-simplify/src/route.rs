@@ -266,63 +266,109 @@ fn anonymous(mut spec: rheo_reason::spec::Spec) -> rheo_reason::spec::Spec {
 
 fn check_contract(file: &Path, name: Option<&str>, json: bool) -> Result<ExitCode, String> {
     let Some(name) = name else {
-        println!("refused: name the function (`is fn <name> illogical?`)");
-        return Ok(ExitCode::from(1));
+        return Ok(emit_verdict(
+            "refused",
+            "refused: name the function (`is fn <name> illogical?`)",
+            1,
+            json,
+        ));
     };
     let source = fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
     let Some(slice) = function_slice(&source, name) else {
-        println!("refused: no function `{name}` in the file");
-        return Ok(ExitCode::from(1));
+        return Ok(emit_verdict(
+            "refused",
+            &format!("refused: no function `{name}` in the file"),
+            1,
+            json,
+        ));
     };
-    let Some(doc) = documented_contract(&source, name) else {
-        println!("refused: `{name}` has no documented contract (a `///` block)");
-        return Ok(ExitCode::from(1));
-    };
-    // A contract is a mechanism statement, not description. `project_prose` is
-    // permissive with prose; a doc that merely contains a cue word would become
-    // a bogus contract, so the leading predicate decides.
-    if !mechanism_contract(&doc) {
-        println!("refused: the contract of `{name}` does not begin with a declared mechanism");
-        return Ok(ExitCode::from(1));
-    }
-    let contract = match rheo_reason::spec::project_prose("contract", &doc) {
-        Ok(spec) => anonymous(spec),
-        Err(reason) => {
-            println!("refused: the contract is outside the declared mechanisms: {reason}");
-            return Ok(ExitCode::from(1));
-        }
-    };
-    let body = match rheo_reason::code_prose::explain_function(slice)
-        .and_then(|explanation| rheo_reason::spec::project_prose("body", &explanation))
+    // A mechanism-shaped doc is the primary contract. `project_prose` is
+    // permissive with prose; a description would become a bogus contract, so
+    // the leading predicate decides.
+    if let Some(doc) = documented_contract(&source, name)
+        && mechanism_contract(&doc)
     {
-        Ok(spec) => anonymous(spec),
-        Err(reason) => {
-            println!("refused: the body is outside the declared mechanisms: {reason}");
-            return Ok(ExitCode::from(1));
+        let contract = match rheo_reason::spec::project_prose("contract", &doc) {
+            Ok(spec) => anonymous(spec),
+            Err(reason) => {
+                return Ok(emit_verdict(
+                    "refused",
+                    &format!("refused: the contract is outside the declared mechanisms: {reason}"),
+                    1,
+                    json,
+                ));
+            }
+        };
+        let body = match rheo_reason::code_prose::explain_function(slice)
+            .and_then(|explanation| rheo_reason::spec::project_prose("body", &explanation))
+        {
+            Ok(spec) => anonymous(spec),
+            Err(reason) => {
+                return Ok(emit_verdict(
+                    "refused",
+                    &format!("refused: the body is outside the declared mechanisms: {reason}"),
+                    1,
+                    json,
+                ));
+            }
+        };
+        let (status, message, code) = match rheo_reason::spec::compare(&contract, &body) {
+            rheo_reason::spec::Verdict::Satisfies => (
+                "satisfies",
+                format!("yes: the body of `{name}` satisfies its documented contract."),
+                0,
+            ),
+            rheo_reason::spec::Verdict::Violates(field) => (
+                "violates",
+                format!("no: the body of `{name}` violates the contract at {field}."),
+                0,
+            ),
+            rheo_reason::spec::Verdict::Refuses(reason) => {
+                ("refused", format!("refused: {reason}"), 1)
+            }
+        };
+        return Ok(emit_verdict(status, &message, code, json));
+    }
+    // No mechanism doc: the function's own literal-argument tests are the
+    // contract. A disagreement is the test's own witness.
+    let (status, message, code) = match rheo_reason::test_contract::check(&source, name) {
+        rheo_reason::test_contract::TestVerdict::Satisfies { checked, skipped } => {
+            let skipped = if skipped > 0 {
+                format!("; {skipped} skipped")
+            } else {
+                String::new()
+            };
+            (
+                "satisfies",
+                format!(
+                    "yes: the body of `{name}` satisfies {checked} literal-argument test(s){skipped}."
+                ),
+                0,
+            )
+        }
+        rheo_reason::test_contract::TestVerdict::Violates { call, got, want } => (
+            "violates",
+            format!("no: the body gives `{call} = {got}`, the test expects `{want}`."),
+            0,
+        ),
+        rheo_reason::test_contract::TestVerdict::Refused(reason) => {
+            ("refused", format!("refused: {reason}"), 1)
         }
     };
-    let (status, message, code) = match rheo_reason::spec::compare(&contract, &body) {
-        rheo_reason::spec::Verdict::Satisfies => (
-            "satisfies",
-            format!("yes: the body of `{name}` satisfies its documented contract."),
-            0,
-        ),
-        rheo_reason::spec::Verdict::Violates(field) => (
-            "violates",
-            format!("no: the body of `{name}` violates the contract at {field}."),
-            0,
-        ),
-        rheo_reason::spec::Verdict::Refuses(reason) => ("refused", format!("refused: {reason}"), 1),
-    };
+    Ok(emit_verdict(status, &message, code, json))
+}
+
+/// Print a verdict in text or JSON and return its exit code.
+fn emit_verdict(status: &str, message: &str, code: u8, json: bool) -> ExitCode {
     if json {
         println!(
             "{}",
-            serde_json::json!({"status": status, "function": name, "message": message})
+            serde_json::json!({"status": status, "message": message})
         );
     } else {
         println!("{message}");
     }
-    Ok(ExitCode::from(code))
+    ExitCode::from(code)
 }
 
 fn finish_code_report(

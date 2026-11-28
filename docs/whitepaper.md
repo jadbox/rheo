@@ -1055,9 +1055,16 @@ explainer and then `project_prose`. The function's own name is erased before
 comparison (a label, not a mechanism), and a **sum fold** (`for … { sum += x }`
 with `returns sum`) normalises to a **sum reduction**, so the loop and
 `returns the sum of xs` are one mechanism in two spellings. `compare` returns
-`Satisfies`, `Violates(field)`, or a named refusal. A descriptive doc, a
-missing doc, or a body outside the declared shapes refuses by name and never
-guesses. The contract gate is the **leading predicate**: only `returns`,
+`Satisfies`, `Violates(field)`, or a named refusal. A descriptive doc or a
+body outside the declared shapes falls back to the **tests as the contract**:
+for the named function, every `assert_eq!(f(<literal args>), <literal>)` in the
+same file is a value observation; the body is evaluated on those arguments and
+compared with the assertion. All evaluable asserts hold -> yes; one disagrees
+-> no with the test's own call, the body's value, and the expectation; none
+evaluable -> refused with a count. The test's assertion is the witness, so a
+violation is structural, not guessed. Measured on the workspace: **7 functions
+satisfied, 0 violations, 70 refused** (calls to other functions, non-literal
+arguments, structs). The contract gate is the **leading predicate**: only `returns`,
 `keeps`, `maps`, `opens`, `closes`, `starts`, `stops`, `reports`, `turns`,
 `binds`, `evicts`, or `runs` begins a contract. This matters because
 `project_prose` is permissive with prose: of 1,035 documented workspace

@@ -160,9 +160,13 @@ and remain in the commit gate.
        Measured: **496 of 1,035** documented functions *parse* as mechanisms but
        are prose descriptions; with the leading-predicate gate only **2 of
        1,035** are mechanism-shaped, both authored fixtures. The checker refuses
-       real docs by name. Coverage is authored-only; 0 false verdicts. The next
-       capability is a closed expression term (`SpannedTerm`), not a wider doc
-       parser.
+       **Test-derived fallback:** when the doc is not a mechanism, the
+       function's own literal-argument `assert_eq!` pairs are the contract; the
+       body is evaluated and compared with the assertion. Workspace: **7
+       satisfied, 0 violations, 70 refused** (library code; `tests/` excluded).
+       The test's assertion is the witness, so a violation is structural. The
+       dogfood found and fixed a checker defect (string escapes were not
+       unescaped: 2 false violations, then 0).
 8. [ ] **External prose plateau.** **97/200 (0.485), 0 false positives**
        (was 95). A token-subsequence alias (same head, ≥2 tokens:
        `Sky Mexico` / `Sky Sports Mexico`) unified two rows. **Property-head

@@ -44,6 +44,7 @@ pub mod support;
 pub mod syntax;
 pub mod table;
 pub mod term;
+pub mod test_contract;
 pub mod trace;
 pub mod translator;
 pub mod typo;
