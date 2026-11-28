@@ -18,6 +18,11 @@ pub fn take(pair: (i64, i64)) -> i64 {
     let (a, b) = pair;
     a + b
 }
+
+pub fn pair_sum(pair: [i64; 2]) -> i64 {
+    let [a, b] = pair;
+    a + b
+}
 "#;
 
 fn fixture(tag: &str) -> PathBuf {
@@ -54,9 +59,13 @@ fn a_sentence_rebuilds_its_own_body() {
 }
 
 #[test]
-fn a_shape_outside_the_clause_set_refuses_by_name() {
+fn a_tuple_pattern_rebuilds_and_a_shape_outside_refuses_by_name() {
     let path = fixture("refused");
     let (stdout, stderr, code) = rebuild(&path, "take");
+    assert!(stdout.contains("identical"), "{stdout:?} {stderr}");
+    assert_eq!(code, Some(0), "{stdout:?} {stderr}");
+    // A slice pattern is not a binding form the law knows.
+    let (stdout, stderr, code) = rebuild(&path, "pair_sum");
     assert!(
         stderr.contains("refused:") || stdout.contains("refused:"),
         "{stdout:?} {stderr}"

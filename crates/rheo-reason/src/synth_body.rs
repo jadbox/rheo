@@ -321,6 +321,20 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
 /// The declared parameter and return types of a body.
 /// A binding body: `bind` effects in order, then one `return`. Every value
 /// must be code-shaped; the law composes the spans, it does not invent them.
+/// A binding subject: a name, `_`, a tuple pattern, or a variant with a
+/// payload (`Some(x)`). The pattern is written verbatim; the compiler checks
+/// the binders and the type.
+fn binding_pattern(text: &str) -> bool {
+    identifier(text)
+        || text == "_"
+        || (text.starts_with('(') && text.ends_with(')'))
+        || (text
+            .chars()
+            .next()
+            .is_some_and(|ch| ch.is_ascii_uppercase())
+            && text.contains('('))
+}
+
 fn restate_body(spec: &Spec) -> Result<Body, String> {
     let mut steps = Vec::new();
     let mut tail = None;
@@ -329,7 +343,7 @@ fn restate_body(spec: &Spec) -> Result<Body, String> {
             "bind" => {
                 let name = effect.subject.trim();
                 let value = effect.relation.trim();
-                if !identifier(name) {
+                if !binding_pattern(name) {
                     return Err(format!("`{name}` is not a binding name"));
                 }
                 if !crate::code_source::is_expression(value) {

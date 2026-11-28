@@ -6154,6 +6154,17 @@ mod tests {
     }
 
     #[test]
+    fn a_let_else_pattern_binding_round_trips() {
+        let source = "fn first(values: &[i64]) -> i64 {\n    let Some(value) = values.first() else {\n        return 0;\n    };\n    *value\n}\n";
+        let explanation = crate::code_prose::explain_function(source).expect("explain");
+        assert!(explanation.contains("Some(value)"), "{explanation}");
+        let spec = project_prose("body", &explanation).expect("project");
+        let made = synth_with(&spec, Some("fn first(values: &[i64]) -> i64")).expect("synth");
+        assert!(made.body.contains("let Some(value)"), "{}", made.body);
+        assert!(made.body.contains("else"), "{}", made.body);
+    }
+
+    #[test]
     fn a_state_mutation_round_trips() {
         let source = "fn advance(snake: &mut Vec<(i32, i32)>, head: (i32, i32), grow: bool) {\n    snake.insert(0, head);\n    if !grow {\n        snake.pop();\n    }\n}\n";
         let explanation = crate::code_prose::explain_function(source).expect("explain");

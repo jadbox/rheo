@@ -864,6 +864,12 @@ fn reduction(expr: &str) -> Option<(String, String, String)> {
         return None;
     }
     let inside = group_at(expr, at + ".reduce".len())?;
+    // The reduction must be the whole expression: `reduce(...) / n` is an
+    // average, not a sum, and reading it as a sum would drop the division.
+    let close = matching(expr, at + ".reduce".len(), '(', ')')?;
+    if !expr[close + 1..].trim().is_empty() {
+        return None;
+    }
     let (closure, init) = split_top_comma(&inside)?;
     let init = init.trim();
     let closure = closure.trim();
@@ -1818,6 +1824,13 @@ mod tests {
         let reason = synthesize_spec(&spec, "export function tag(x: unknown): number")
             .expect_err("no pattern");
         assert!(reason.contains("no pattern"), "{reason}");
+    }
+
+    #[test]
+    fn a_reduction_with_a_trailing_operation_is_quoted() {
+        let source = "export function average(values: number[]): number {\n  return values.reduce((a, b) => a + b, 0) / values.length;\n}\n";
+        let explanation = explain_function(source, "average").expect("explain");
+        assert!(explanation.contains("/ values.length"), "{explanation}");
     }
 
     #[test]

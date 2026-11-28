@@ -162,6 +162,18 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (map and pattern bindings).** `map <path>` prints one line per
+> function, `file:name<TAB><sentence>` — the logical sentence is the prompt
+> `write` consumes, so a map is greppable and a line is replayable. Measured:
+> `crates/rheo-reason/src` 1425 functions, 1286 mapped, 139 refused;
+> `crates/rheo-host/src` 189, 183 mapped, 6 refused. The map exposed a
+> soundness bug: `values.reduce(...) / values.length` was read as "the sum of
+> values", dropping the division; a reduction now must span the whole
+> expression, and `ts-metrics` checks 4/4 exact. A binding subject may be a
+> pattern (`let Some(x) = … else`, a tuple), so `in_scope` rebuilds
+> identically; round-trip exact 2195 -> 2260, synth refusals 392 -> 318,
+> spec.rs check 49 exact, 58 refused.
+>
 > **Status (check and undo).** `check <path>` is read-only: explain, project,
 > re-emit, compare, no cargo. It reports exact / not exact / refused per
 > function; `check --diff <path>` scopes to the working-tree and index hunks;

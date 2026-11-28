@@ -171,6 +171,42 @@ fn audit_file(path: &Path) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// `map <path>`: one line per function, `file:name<TAB><sentence>`. The
+/// sentence is the logical form and the prompt the write verb consumes, so a
+/// map can be grepped and a line can be replayed.
+pub(crate) fn map_path(path: &str) -> Result<ExitCode, String> {
+    let root = Path::new(path);
+    let mut files = Vec::new();
+    if root.is_dir() {
+        collect(root, &mut files);
+    } else {
+        files.push(root.to_path_buf());
+    }
+    files.sort();
+    let (mut total, mut explained, mut refused) = (0usize, 0usize, 0usize);
+    for file in &files {
+        let Ok(source) = fs::read_to_string(file) else {
+            continue;
+        };
+        let language = rheo_reason::code_reader::language_of(file);
+        for function in rheo_reason::code_reader::audit(language, &source) {
+            total += 1;
+            match &function.outcome {
+                Ok(sentence) => {
+                    explained += 1;
+                    println!("{}:{}\t{sentence}", file.display(), function.name);
+                }
+                Err(reason) => {
+                    refused += 1;
+                    println!("{}:{}\tREFUSED\t{reason}", file.display(), function.name);
+                }
+            }
+        }
+    }
+    eprintln!("{total} functions: {explained} mapped, {refused} refused");
+    Ok(ExitCode::SUCCESS)
+}
+
 fn audit_dir(dir: &Path) -> Result<ExitCode, String> {
     let mut files = Vec::new();
     collect(dir, &mut files);
@@ -489,6 +525,12 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
             let path = trimmed["optimize ".len()..].trim();
             if !path.is_empty() {
                 return Ok(Some(optimize_path(path)?));
+            }
+        }
+        if lower.starts_with("map ") {
+            let path = trimmed["map ".len()..].trim();
+            if !path.is_empty() && std::path::Path::new(path).exists() {
+                return Ok(Some(map_path(path)?));
             }
         }
         // `audit` is a strong cue and reports a missing path; `review` is
