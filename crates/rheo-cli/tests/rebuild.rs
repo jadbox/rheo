@@ -2,7 +2,7 @@
 //! the reader writes must synthesize the same body, or name why not.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const SOURCE: &str = r#"pub fn add(a: i64, b: i64) -> i64 {
@@ -20,8 +20,8 @@ pub fn take(pair: (i64, i64)) -> i64 {
 }
 "#;
 
-fn fixture() -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("rheo-rebuild-{}", std::process::id()));
+fn fixture(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("rheo-rebuild-{}-{tag}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let path = dir.join("lib.rs");
@@ -29,7 +29,7 @@ fn fixture() -> PathBuf {
     path
 }
 
-fn rebuild(path: &PathBuf, name: &str) -> (String, String, Option<i32>) {
+fn rebuild(path: &Path, name: &str) -> (String, String, Option<i32>) {
     let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .arg("ask")
         .arg(format!("rebuild {}:{name}", path.display()))
@@ -44,7 +44,7 @@ fn rebuild(path: &PathBuf, name: &str) -> (String, String, Option<i32>) {
 
 #[test]
 fn a_sentence_rebuilds_its_own_body() {
-    let path = fixture();
+    let path = fixture("identical");
     for name in ["add", "sign"] {
         let (stdout, stderr, code) = rebuild(&path, name);
         assert!(stdout.contains("identical"), "{name}: {stdout:?} {stderr}");
@@ -55,7 +55,7 @@ fn a_sentence_rebuilds_its_own_body() {
 
 #[test]
 fn a_shape_outside_the_clause_set_refuses_by_name() {
-    let path = fixture();
+    let path = fixture("refused");
     let (stdout, stderr, code) = rebuild(&path, "take");
     assert!(
         stderr.contains("refused:") || stdout.contains("refused:"),

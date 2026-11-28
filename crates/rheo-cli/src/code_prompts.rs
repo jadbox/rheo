@@ -155,14 +155,19 @@ pub(crate) fn maybe_build(prompt: &str) -> Result<Option<ExitCode>, String> {
     if dir.as_os_str().is_empty() {
         return Err("a build needs a target directory: `build <sentence> into <dir>`".to_string());
     }
-    // The plan selects the family. A sentence with no grid may still be a
-    // line-stream CLI; anything else refuses.
-    let program = match rheo_reason::program_plan::plan_program(request) {
-        Ok(plan) => rheo_reason::assemble::assemble(&plan, request)?,
-        Err(reason) if reason.contains("grid") && request.to_lowercase().contains("cli") => {
-            rheo_reason::assemble::assemble_lines(request)?
+    // The sentence selects the family. A ranked frequency is its own
+    // mechanism; a sentence with no grid may still be a line-stream CLI;
+    // anything else refuses.
+    let program = if rheo_reason::assemble::is_counting(request) {
+        rheo_reason::assemble::assemble_counts(request)?
+    } else {
+        match rheo_reason::program_plan::plan_program(request) {
+            Ok(plan) => rheo_reason::assemble::assemble(&plan, request)?,
+            Err(reason) if reason.contains("grid") && request.to_lowercase().contains("cli") => {
+                rheo_reason::assemble::assemble_lines(request)?
+            }
+            Err(reason) => return Err(reason),
         }
-        Err(reason) => return Err(reason),
     };
     let plan_name = "cli";
     std::fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;

@@ -135,6 +135,13 @@ later item to dodge a failing earlier one.
 > compute), and `rheo update` round-trips both the chain and the mutation in
 > each, with `node --test` and `unittest` green and numbered backups.
 >
+> **Status (counting family).** `build … "ten most common words" … into <dir>`
+> now writes a `wordcount` crate: a map from token to count, ordered by count
+> then word, cut at the sentence's limit, with a test that ranks a sample.
+> The limit is parsed from the sentence (`ten`, `five`, a numeral). This is a
+> declared family, not a special case: `is_counting` is the mechanism, the two
+> templates are the vocabulary.
+>
 > **Status (clause delegation).** The composer delegates each top-level
 > statement to `clause_of`, so the sequence path and the block path share one
 > classifier. Compound assignment desugars for any pure place; `if let` is a

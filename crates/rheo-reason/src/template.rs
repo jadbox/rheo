@@ -331,6 +331,20 @@ pub const TEMPLATES: &[Template] = &[
         source: include_str!("../templates/lines_test.rs"),
     },
     Template {
+        name: "counts_main",
+        effect: EffectKind::Read,
+        params: &["limit"],
+        fields: &[],
+        source: include_str!("../templates/counts_main.rs"),
+    },
+    Template {
+        name: "counts_test",
+        effect: EffectKind::Write,
+        params: &["binary", "sample", "expected"],
+        fields: &[],
+        source: include_str!("../templates/counts_test.rs"),
+    },
+    Template {
         name: "tick_sleep",
         effect: EffectKind::Sleep,
         params: &["ms"],

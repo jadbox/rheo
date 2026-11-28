@@ -1149,6 +1149,17 @@ by the request's effects (a line stream), not by the word `cli` alone; a
 sentence with neither grid nor stream refuses. Measured: `cargo test` in the
 generated crate passes and the binary prints `2` for the sample.
 
+**A family is a declared projection, and a ranked count is one.** The
+`build … into <dir>` surface selects a family from the sentence's own
+mechanism, not from a corpus: a grid body, a line predicate, or a ranked
+frequency. ``reads words and prints the ten most common`` is the projection
+`counts each token; orders by count, then word; takes N`, where N is the
+sentence's number; the crate it writes carries its own test, and the count
+order is total so the output is deterministic. A sentence outside every
+declared mechanism still refuses by name rather than writing a guess.
+Measured: the request generates a crate whose test passes and whose ranking
+is `3 pear, 2 apple, 1 banana` on a sample.
+
 **A statement is a clause at any depth, and a tail ends its block.** The
 composer delegates every top-level statement to the same clause classifier the
 blocks use, so the two paths cannot disagree. `x op= v` desugars for any pure
