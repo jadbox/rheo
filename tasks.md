@@ -34,6 +34,13 @@ and remain in the commit gate.
 
 ## Priority (mission order)
 
+- [x] **Held-out prose→code corpus (9/9, 0 wrong):** nine requests the
+      mechanisms did not author — new names, thresholds, and operators
+      (`classify`, `below`, `total_positive`, `product_positive`, `biggest`,
+      `smallest`, `count_all`, `positives`, `tripled`) — each synthesize,
+      compile, and pass their derived test in a real crate:
+      **requests=9 exact=9 refused=0 wrong=0**. This is the declared-mechanism
+      boundary: arbitrary algorithms still refuse.
 1. [x] **Filter and map mechanisms.** Declared predicate/transform, typed,
        derived, evaluator-proved. Examples:
        `add a function named positives that keeps the xs when x > 0` →

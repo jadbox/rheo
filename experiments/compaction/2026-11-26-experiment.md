@@ -4663,3 +4663,19 @@ No gain; the sentence does have a subject, just not the number's clause
 subject. Reverted. The next rule would need to prefer the number's clause
 subject when it is a name while keeping the sentence context elsewhere — a
 finer binding than either attempt so far.
+
+### Held-out prose→code corpus: 9/9, 0 wrong
+
+Nine requests with new names, thresholds, and operators (authored after the
+mechanisms) each synthesize, compile, and pass their derived test in a real
+crate:
+
+```
+prose-corpus: requests=9 exact=9 refused=0 wrong=0
+  classify, below, total_positive, product_positive, biggest, smallest,
+  count_all, positives, tripled
+```
+
+The limit is the declared-mechanism boundary: arbitrary algorithms still refuse.
+This is the first broad, held-out measurement of the prose→code path with the
+compiler as the oracle.

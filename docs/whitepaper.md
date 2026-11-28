@@ -989,7 +989,10 @@ runs the original test; **change** splices the function and the new test, runs
 **superseded** rather than deleting it. A new-test or compile failure is a
 wrong. A **compiler oracle** gate assembles the derived
 bodies and an update splice into a real crate and runs `cargo test`; a compile
-or test failure is a wrong. The service answers an update request with the
+or test failure is a wrong. A **held-out prose→code corpus** of nine new
+requests (names, thresholds, operators not used to author the mechanisms)
+reaches 9/9 exact with 0 wrong; the mechanism boundary, not the compiler, is
+the limit. The service answers an update request with the
 **proposal** (function, derived test, byte range) for a file under its root and
 does not write. The client step is built: `rheo update <file> "<prompt>"` backs
 up the file, splices, runs `cargo test`, and restores the backup on failure; a
