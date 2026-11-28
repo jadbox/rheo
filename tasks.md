@@ -162,6 +162,16 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (edit loop).** A three-edit loop on `tmpagent/edit-demo:label`
+> (dir -> folder -> directory, otherwise -> unknown) applied each clause, the
+> crate's tests stayed green, and three undos restored the file byte-for-byte.
+> The loop exposed a quoting bug: the verb stripped *double* quotes from the
+> clause, so a string literal could not be named (it matched "other" inside
+> "otherwise"). Only the shell's single-quote convention is trimmed now. A
+> crates/ edit to `is_control` ("while " -> "whilst ") was reverted by the
+> crate's own tests, which is the gate doing its job. Exact 2473, wrong 0,
+> gate green.
+>
 > **Status (chain ownership, rejected).** Making the chain guard own a
 > first clause that carries the function name routes every single-arm chain to
 > the arm law: Rust exact 2473 -> 2379 (−94), TS unchanged. Reverted. The

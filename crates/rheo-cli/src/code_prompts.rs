@@ -514,8 +514,8 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
             let (old, new) = clauses
                 .split_once(" -> ")
                 .ok_or("an edit needs `with '<old>' -> '<new>'`")?;
-            let old = old.trim().trim_matches(['\'', '"']).trim();
-            let new = new.trim().trim_matches(['\'', '"']).trim();
+            let old = old.trim().trim_matches('\'').trim();
+            let new = new.trim().trim_matches('\'').trim();
             let (path, name) = target
                 .rsplit_once(':')
                 .ok_or("an edit needs `edit <path>:<fn> with '<old>' -> '<new>'`")?;
