@@ -713,6 +713,12 @@ fn dates_overlap(left: Option<Date>, right: Option<Date>) -> bool {
 fn canonical_property(property: &str) -> String {
     match property {
         "critic" | "reviewer" => "review".to_string(),
+        // A closed British/American spelling table: one property, not a guess.
+        "theatre" | "theater" => "theater".to_string(),
+        "centre" | "center" => "center".to_string(),
+        "metre" | "meter" => "meter".to_string(),
+        "litre" | "liter" => "liter".to_string(),
+        "fibre" | "fiber" => "fiber".to_string(),
         _ => property.to_string(),
     }
 }
@@ -868,14 +874,26 @@ fn clause_subject(
             return Some(subject);
         }
     }
+    let fronted = temporal_fronted_end(sentence, words).unwrap_or(0);
     let auxiliary = words
         .iter()
-        .position(|word| matches!(word.as_str(), "has" | "have" | "had"));
-    let main = main_verb(sentence, words, verbs, wordnet).map(|(index, _)| index);
+        .enumerate()
+        .find(|(index, word)| *index >= fronted && matches!(word.as_str(), "has" | "have" | "had"))
+        .map(|(index, _)| index);
+    let main = main_verb_from(sentence, words, verbs, wordnet, fronted).map(|(index, _)| index);
     let index = match (auxiliary, main) {
         (Some(auxiliary), Some(main)) => auxiliary.min(main),
         (Some(auxiliary), None) => auxiliary,
         (None, Some(main)) => main,
+        // A copula after a temporal phrase (`the film is projected to …`)
+        // carries the subject. This fallback is confined to that case; the
+        // broad version cost 19 rows.
+        (None, None) if fronted > 0 => {
+            let offset = words[fronted.min(words.len())..]
+                .iter()
+                .position(|word| matches!(word.as_str(), "is" | "are" | "was" | "were"))?;
+            fronted + offset
+        }
         (None, None) => return None,
     };
     let index = finite_index(words, index);
@@ -2146,13 +2164,70 @@ fn main_verb<'a>(
     verbs: &BTreeSet<String>,
     wordnet: &WordNet,
 ) -> Option<(usize, &'a String)> {
+    main_verb_from(sentence, tokens, verbs, wordnet, 0)
+}
+
+/// A temporal fronted PP ends at its comma: `In its opening weekend , …`,
+/// `By August 2015 , …`. The main verb cannot be inside the phrase; the clause
+/// runs from the token after the comma.
+fn temporal_fronted_end(sentence: &str, tokens: &[String]) -> Option<usize> {
+    let opener = tokens.first()?;
+    if !matches!(
+        opener.as_str(),
+        "in" | "on" | "during" | "after" | "before" | "since" | "by"
+    ) {
+        return None;
+    }
+    // Punctuation is not a token: map the comma back to the token list.
+    let end = comma_positions(sentence)
+        .into_iter()
+        .find(|position| *position > 0 && *position < 8)?;
+    let temporal = tokens[..end.min(tokens.len())].iter().any(|token| {
+        matches!(
+            token.as_str(),
+            "day"
+                | "days"
+                | "week"
+                | "weeks"
+                | "weekend"
+                | "weekends"
+                | "month"
+                | "months"
+                | "year"
+                | "years"
+                | "season"
+                | "seasons"
+                | "quarter"
+                | "quarters"
+                | "decade"
+                | "decades"
+        ) || (token.len() == 4 && token.chars().all(|ch| ch.is_ascii_digit()))
+    });
+    temporal.then_some(end)
+}
+
+fn main_verb_from<'a>(
+    sentence: &str,
+    tokens: &'a [String],
+    verbs: &BTreeSet<String>,
+    wordnet: &WordNet,
+    from: usize,
+) -> Option<(usize, &'a String)> {
     let passive = tokens.iter().any(|token| token == "by");
     let raw = crate::reader::split_words(sentence);
     for (index, token) in tokens.iter().enumerate() {
+        if index < from {
+            continue;
+        }
         let lemma = wordnet.inflected_lemma(token);
         let known =
             verbs.contains(token) || (lemma != *token && wordnet.verb_lemmas().contains(&lemma));
         if !known || auxiliary(token) {
+            continue;
+        }
+        // `projected to gross $12 million`: a verb after `to` is an infinitive,
+        // not the finite clause verb.
+        if index > 0 && tokens[index - 1] == "to" {
             continue;
         }
         // `By 23 March 2014, the album sold`: a month beside a number is a

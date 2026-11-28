@@ -5333,3 +5333,25 @@ Reverted. The boundary is now recorded as a design fact: fronted-phrase
 subjects cannot be repaired by another token toggle; they need a syntactic
 role layer (a phrase boundary with its own role) — the same term/AST direction
 as the code side, not another heuristic.
+
+### The temporal clause layer: four rules, 118 -> 120
+
+The theatre pair needed a scoped `Clause`, not a broad toggle. Four laws, each
+necessary:
+
+1. a temporal fronted PP (`in its opening weekend ,`) ends at its comma; the
+   main verb search starts after it, so `weekend` (a verb lemma) is not the
+   clause verb;
+2. a verb after `to` is an infinitive, not finite (`to gross $12 million`);
+3. a copula after the phrase carries the subject when no finite verb exists
+   (`the film is projected`);
+4. a closed British/American property table unifies `theatre`/`theater`.
+
+```
+vitaminc: found=118 -> 120, false_positives=0
+```
+
+The earlier failures are the lesson: the broad versions (all prepositions, any
+copula) cost 19-27 rows; the temporal-only scope with the infinitive rule
+gains. The comma mapping was the second bug: tokens carry no punctuation, so
+`comma_positions(sentence)` is the only way to find the phrase end.

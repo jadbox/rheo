@@ -778,7 +778,12 @@ function words and numbers are not titles.
 
 A measurement also carries an **`average rating of X/10`** property (the
 denominator stays in the key), and a possessive topic takes its possessor
-(`The Night Before 's average rating` → `night before`). A document that states the same **difference** with two different values is a
+(`The Night Before 's average rating` → `night before`). A **temporal fronted phrase** (`In its opening weekend , …`, `By August 2015 ,
+…`) ends at its comma: the main verb search starts after it, so a verb lemma
+inside the phrase (`weekend`) is not the clause verb; a verb after `to` is an
+infinitive, not finite; a copula after the phrase carries the subject. The
+closed British/American property table (`theatre`/`theater`, `metre`/`meter`,
+…) makes one property. A document that states the same **difference** with two different values is a
 contradiction; the arithmetic of the underlying durations is not the judgment,
 so two arithmetically wrong but equal statements stay consistent. A **scaled currency amount in a temporal adjunct** (`$3.6 million on its first
 day`) measures that unit (`day`); it is not the scale word or a nearby noun.
