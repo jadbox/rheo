@@ -72,6 +72,14 @@ pub enum Body {
         steps: Vec<(String, String)>,
         tail: String,
     },
+    /// A quantification: `xs.iter().any(|x| cond)` / `.all(…)`. The same node
+    /// is a prose quantifier (`any A is B`) and a code fold.
+    Quantify {
+        any: bool,
+        pattern: String,
+        iter: String,
+        condition: String,
+    },
     /// A body that is one code-shaped expression.
     Quote {
         value: String,
@@ -144,6 +152,18 @@ pub fn from_spec(spec: &Spec) -> Result<Body, String> {
 
 /// The shape parsing, before the block structure and its validation.
 pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
+    if let Some(effect) = spec
+        .effects
+        .iter()
+        .find(|effect| matches!(effect.kind, "any" | "all"))
+    {
+        return Ok(Body::Quantify {
+            any: effect.kind == "any",
+            pattern: effect.subject.clone(),
+            iter: effect.relation.clone(),
+            condition: effect.object.clone(),
+        });
+    }
     if let Some(quote) = spec.effects.iter().find(|effect| effect.kind == "quote") {
         if !crate::code_source::is_expression(&quote.object) {
             return Err(format!("`{}` is not an expression", quote.object));
@@ -728,6 +748,11 @@ fn state_body(spec: &Spec) -> Result<Body, String> {
 
 pub fn signature(name: &str, body: &Body) -> Signature {
     match body {
+        Body::Quantify { iter, .. } => Signature {
+            name: name.to_string(),
+            params: vec![(iter.clone(), Type::IntSlice)],
+            ret: Type::Bool,
+        },
         Body::Reduce { collection, .. } => Signature {
             name: name.to_string(),
             params: vec![(collection.clone(), Type::IntSlice)],

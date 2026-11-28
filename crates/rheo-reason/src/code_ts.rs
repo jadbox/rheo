@@ -1423,6 +1423,16 @@ fn ts_type(ty: crate::synth_body::Type) -> &'static str {
 fn ts_expression(body: &crate::synth_body::Body) -> Result<String, String> {
     use crate::synth_body::{Body, Reduction};
     match body {
+        Body::Quantify {
+            any,
+            pattern,
+            iter,
+            condition,
+        } => {
+            // The same node, the other spelling: `.some` is `any`, `.every` all.
+            let verb = if *any { "some" } else { "every" };
+            Ok(format!("{iter}.{verb}(({pattern}) => {condition})"))
+        }
         Body::Compute { left, op, right } => Ok(format!("{left} {op} {right}")),
         Body::Transform(transform) => Ok(ts_chain(transform)),
         Body::State(_)

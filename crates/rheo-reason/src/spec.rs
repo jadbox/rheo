@@ -74,6 +74,48 @@ pub fn project_code(
 /// Whether a sentence opens with a backticked name and a statement cue *and*
 /// is a long clause run. A short sentence may be a value in another law; a
 /// long run that the clause grammar declined must not be reinterpreted.
+/// A quantified sentence: the name, then "returns whether any/all <pattern>
+/// in <iter> satisfies <condition>". The same node is `all`; `any` and
+/// `all` differ only in the empty case.
+fn quantify_spec(text: &str, span: &Span) -> Option<Spec> {
+    let text = text.trim();
+    let after = text.strip_prefix('`')?;
+    let close = after.find('`')?;
+    let rest = after[close + 1..].trim_start();
+    let rest = rest.strip_prefix("returns whether ")?;
+    let (any, rest) = match rest.strip_prefix("any ") {
+        Some(rest) => (true, rest),
+        None => (false, rest.strip_prefix("all ")?),
+    };
+    let (pattern, rest) = take_fenced(rest)?;
+    let rest = rest.trim_start().strip_prefix("in ")?;
+    let (iter, rest) = take_fenced(rest)?;
+    let rest = rest.trim_start().strip_prefix("satisfies ")?;
+    let (condition, tail) = take_fenced(rest)?;
+    if !tail.trim().trim_end_matches('.').trim().is_empty() {
+        return None;
+    }
+    Some(Spec {
+        claim: text.to_string(),
+        effects: vec![Effect {
+            kind: if any { "any" } else { "all" },
+            subject: pattern,
+            relation: iter,
+            object: condition,
+            span: span.clone(),
+        }],
+    })
+}
+
+/// A leading fenced span and the text after it.
+fn take_fenced(text: &str) -> Option<(String, &str)> {
+    let text = text.trim_start();
+    let after = text.strip_prefix('`')?;
+    let close = after.find('`')?;
+    let inner = after[..close].trim();
+    (!inner.is_empty()).then(|| (inner.to_string(), &after[close + 1..]))
+}
+
 fn opens_statement(text: &str) -> bool {
     if text.matches(';').count() < 5 {
         return false;
@@ -99,6 +141,13 @@ fn opens_statement(text: &str) -> bool {
 }
 
 pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
+    let span = Span {
+        source: label.to_string(),
+        line: 1,
+    };
+    if let Some(spec) = quantify_spec(text, &span) {
+        return Ok(spec);
+    }
     let lowered = normalize_prose(text);
     // A code fragment is not a prose mechanism sentence, whatever cues it
     // contains (`func …` with a `// reports …` comment).
@@ -2065,6 +2114,31 @@ fn synth_rust_body(
 ) -> Result<Generated, String> {
     use crate::synth_body::{Body, Reduction};
     match body {
+        Body::Quantify {
+            any,
+            pattern,
+            iter,
+            condition,
+        } => {
+            let signature = signature
+                .ok_or("a quantified body needs the declared signature of the function")?;
+            let name = signature
+                .split("fn ")
+                .nth(1)
+                .and_then(|rest| rest.split('(').next())
+                .map(|name| name.trim().to_string())
+                .ok_or("the signature has no function name")?;
+            let verb = if *any { "any" } else { "all" };
+            let body = format!("{iter}.iter().{verb}(|{pattern}| {condition})");
+            Ok(Generated {
+                source: function_source(signature, &body),
+                name,
+                body,
+                params: Vec::new(),
+                sample: Vec::new(),
+                expected: false,
+            })
+        }
         Body::Quote { value } => {
             let signature =
                 signature.ok_or("a quoted value needs the declared signature of the function")?;
@@ -3962,6 +4036,8 @@ const BODY_KINDS: &[&str] = &[
     "otherwise",
     "endwhen",
     "dispatch",
+    "any",
+    "all",
     "arm",
     "endarm",
     "enddispatch",
@@ -3980,6 +4056,8 @@ const BODY_KINDS: &[&str] = &[
 const BODY_REQUIRED: &[&str] = &[
     "bind",
     "state",
+    "any",
+    "all",
     "when",
     "dispatch",
     "arm",
@@ -5112,6 +5190,30 @@ mod tests {
         let reason = synth_with(&spec, Some("fn f(tokens: &[Token]) -> Snapshot"))
             .expect_err("Rust refuses");
         assert!(reason.contains("loop continuation"), "{reason}");
+    }
+
+    #[test]
+    fn a_quantified_body_synthesizes() {
+        // One node, two spellings: `any` is `.iter().any`, `all` is `.all`.
+        let prose = "`has_positive` returns whether any `x` in `xs` satisfies `*x > 0`.";
+        let spec = project_prose("t", prose).expect("any");
+        assert_eq!(spec.effects.len(), 1);
+        assert_eq!(spec.effects[0].kind, "any");
+        let made = synth_with(&spec, Some("fn has_positive(xs: &[i64]) -> bool")).expect("synth");
+        assert_eq!(made.body, "xs.iter().any(|x| *x > 0)");
+        let prose = "`all_positive` returns whether all `x` in `xs` satisfies `*x > 0`.";
+        let spec = project_prose("t", prose).expect("all");
+        let made = synth_with(&spec, Some("fn all_positive(xs: &[i64]) -> bool")).expect("synth");
+        assert_eq!(made.body, "xs.iter().all(|x| *x > 0)");
+        // The tic-tac-toe winner predicate is one quantification over lines.
+        let winner = "`has_winner` returns whether any `line` in `LINES` satisfies `board[line[0]] != ' ' && board[line[0]] == board[line[1]] && board[line[0]] == board[line[2]]`.";
+        let spec = project_prose("t", winner).expect("winner");
+        let made = synth_with(&spec, Some("fn has_winner(board: &[char]) -> bool")).expect("synth");
+        assert!(
+            made.body.starts_with("LINES.iter().any(|line|"),
+            "{}",
+            made.body
+        );
     }
 
     #[test]

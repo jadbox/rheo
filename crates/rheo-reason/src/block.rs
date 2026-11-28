@@ -119,6 +119,20 @@ impl Block {
     /// The structural lowering of the emitter-facing body.
     pub fn from_body(body: &Body) -> Block {
         match body {
+            Body::Quantify {
+                any,
+                pattern,
+                iter,
+                condition,
+            } => {
+                let verb = if *any { "any" } else { "all" };
+                Block {
+                    stmts: Vec::new(),
+                    tail: Some(Tail::Value(Expr::Text(format!(
+                        "{iter}.iter().{verb}(|{pattern}| {condition})"
+                    )))),
+                }
+            }
             Body::Compute { left, op, right } => Block {
                 stmts: Vec::new(),
                 tail: Some(Tail::Value(Expr::Binary {

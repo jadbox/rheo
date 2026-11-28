@@ -668,6 +668,9 @@ fn py_source(
         Body::Quote { .. } => {
             Err("a quoted value has no Python emitter; its span is source code".to_string())
         }
+        Body::Quantify { .. } => {
+            Err("a quantified body has no Python emitter yet; the node is declared".to_string())
+        }
         Body::LoopThen { .. } => Err(
             "a loop continuation has a quoted tail; the Python emitter is not declared".to_string(),
         ),

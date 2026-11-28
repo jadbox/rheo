@@ -162,6 +162,12 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (quantifier).** `any`/`all <pattern> in <iter> where <condition>` is
+> one IR node: Rust `.iter().any/.all`, TS `.some/.every`, Python declared and
+> refused. The tic-tac-toe winner predicate is one quantification over `LINES`
+> and synthesizes: `fn has_winner(board: &[char]) -> bool` from one sentence.
+> Gate 1283/0; exact 2164 fast, wrong 0.
+>
 > **Status (loop iter bracket).** The loop's body bracket is also the first
 > one outside a fence: an iter that is a list literal (`["a", "b"]`)
 > no longer breaks the clause. `rebuild ask.rs:strip_in_book_cue` is identical.
