@@ -6435,3 +6435,24 @@ Two general laws came out of the game, not from a fixture:
 game's own test passed (4/4). Still refused: `advance` (side effects, no
 return), `food_at` (PRNG loop), `render` (terminal output) — correct refusals,
 not gaps to paper over.
+
+### Unify, don't specialize: the call body
+
+A call body (`fn reply(...) { reply_scoped(question, index, ...) }`) had its own
+effect (`eval`), its own sentence, and its own emitter with two artificial
+constraints ("a method on its own parameter", "literal arguments only"): 309
+synthesis refusals and no new capability. The holistic read: the explanation
+was already ``returns `reply_scoped(question, index, …)` `` — a quoted value.
+Deleting the `eval` effect, its projection frame, and both emitter branches let
+the quote law claim every call body with the declared signature, and the
+round trip moved exact 814 → 1056 with `wrong = 0` and synth refusals 577 →
+228. The lesson: when a specialization exists only to restate a span with
+constraints, it is the general law wearing a costume.
+
+The next unification, in the same spirit: the reader already explains a
+sequence (`then …; binds …; returns …`) and a guarded early return, but the
+projection of a sequence has no body law, so those explanations refuse
+(`refused_spec = 428`). The `Block` already has `Let`, `When`, `Mutate`, and a
+`tail`; the missing statement is `ReturnIf { cond, value }`. One projection from
+clause to statement and one emitter per language would cover early returns,
+guarded pushes, and local bindings as the same law — not three readers.
