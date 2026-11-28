@@ -327,6 +327,11 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
 fn binding_pattern(text: &str) -> bool {
     identifier(text)
         || text == "_"
+        // A typed declaration: `span: Span`. The type is written verbatim and
+        // the compiler checks it.
+        || text
+            .split_once(':')
+            .is_some_and(|(name, ty)| identifier(name.trim()) && !ty.trim().is_empty())
         || (text.starts_with('(') && text.ends_with(')'))
         || (text
             .chars()

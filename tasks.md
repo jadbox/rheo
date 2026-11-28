@@ -162,6 +162,15 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (block-arm match and typed bindings).** A body that is one match is
+> now routed to the composer only when `match_clause` accepts it (every arm a
+> block or a statement call; a value arm declines, so the match-expression law
+> keeps its ground). The clause `binds `span: Span` to …` was the remaining
+> blocker: a binding subject may be a typed declaration, written verbatim.
+> Measured: exact 2329 -> 2361, synth refusals 358 -> 325, wrong 0; map 1332 ->
+> 1335 mapped; check spec.rs 51 -> 52 exact, 53 -> 52 refused. Both boundary
+> tests stay green (a bare `while` body and a value-arm match still refuse).
+>
 > **Status (single control statement, rejected).** A body that is one control
 > statement (a `match` at the top of the function) was routed to the composer,
 > which raised reading coverage (map 1332 -> 1383 mapped, 96 -> 45 refused) but

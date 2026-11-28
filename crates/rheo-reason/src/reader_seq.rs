@@ -32,6 +32,15 @@ pub fn explain_sequence(name: &str, body: &str) -> Option<String> {
             // method chain are values, braces and all. An assignment is not,
             // and neither is a block with an inner `;`.
             // A bare block is a statement, not the function's value.
+            // A block-arm match is a dispatch: every arm is a bracketed
+            // block. A value-arm match is a value and stays with the match
+            // expression law, not the composer.
+            if !terminated
+                && block_arm_match(statement)
+                && let Some(clause) = clause_of(statement)
+            {
+                return Some(format!("`{name}` {clause}."));
+            }
             if !terminated
                 && !statement.starts_with('{')
                 && !is_control(statement)
@@ -528,6 +537,12 @@ fn match_arms(block: &str) -> Option<Vec<String>> {
         out.push(format!("{} => {}", fence(pattern), body));
     }
     (!out.is_empty()).then_some(out)
+}
+
+/// A match the dispatcher can carry: every arm is a block or a statement
+/// call. A value arm is a match expression and declines here.
+fn block_arm_match(statement: &str) -> bool {
+    match_clause(statement).is_some()
 }
 
 fn looks_like_statement(value: &str) -> bool {
