@@ -71,6 +71,33 @@ pub fn project_code(
 
 /// Project a prose mechanism sentence onto the shared effects. The lexicon is
 /// declared; a sentence outside it refuses rather than guessing.
+/// Whether a sentence opens with a backticked name and a statement cue *and*
+/// is a long clause run. A short sentence may be a value in another law; a
+/// long run that the clause grammar declined must not be reinterpreted.
+fn opens_statement(text: &str) -> bool {
+    if text.matches(';').count() < 5 {
+        return false;
+    }
+    let text = text.trim_start();
+    let Some(after) = text.strip_prefix('`') else {
+        return false;
+    };
+    let Some(close) = after.find('`') else {
+        return false;
+    };
+    let rest = after[close + 1..].trim_start();
+    [
+        "binds ",
+        "when ",
+        "then ",
+        "for each ",
+        "loop [",
+        "dispatch ",
+    ]
+    .iter()
+    .any(|cue| rest.starts_with(cue))
+}
+
 pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     let lowered = normalize_prose(text);
     // A code fragment is not a prose mechanism sentence, whatever cues it
@@ -102,6 +129,12 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             claim: lowered.trim().to_string(),
             effects,
         });
+    }
+    // A sentence that opens with a statement cue is a clause sequence. If the
+    // clause grammar declined it, a value law must not reinterpret it: that is
+    // how a 100-clause body once synthesized to `true`.
+    if opens_statement(text) {
+        return Err("the clause sequence is outside the declared grammar".to_string());
     }
     // A loop continuation: the loop accumulates, then bindings and a return.
     // `` `f` binds `total` to `0`; for each `token` in `tokens`, adds
@@ -3577,6 +3610,12 @@ fn clause_after<'a>(text: &'a str, cues: &[&str]) -> Option<&'a str> {
 }
 
 fn condition(clause: &str) -> Option<(String, String, String)> {
+    // A condition is prose: its symbolic form is written bare (`x < 0`). A
+    // backticked span is code, and an operator inside it is not a comparison
+    // of the sentence's own terms.
+    if clause.contains('`') {
+        return None;
+    }
     // The symbolic form is what code→prose emits: `x < 0`. A compound
     // comparison has no declared relation and refuses.
     if clause.contains("<=") || clause.contains(">=") {

@@ -162,6 +162,13 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (comparison and sequence guards).** A prose comparison has no code
+> span: an operator inside backticks is not a comparison (`Vec<Json>`,
+> `map(|x| …)`), which removed the bogus guard-only specs. A long clause run
+> that the clause grammar declines is refused as a sequence rather than
+> reinterpreted by a value law (one 100-clause body had synthesized to
+> `true`). Exact 1877 → 1938, synth refusals 421 → 250, wrong 0; gate 1282/0.
+>
 > **Status (quantity pairs).** Two measurements compare only when they name
 > the same subject exactly (after aliasing), the same property, and the same
 > declared scope (`measured on X`). The whitepaper's four "contradictions"
