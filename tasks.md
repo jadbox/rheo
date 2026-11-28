@@ -135,6 +135,14 @@ later item to dodge a failing earlier one.
 > compute), and `rheo update` round-trips both the chain and the mutation in
 > each, with `node --test` and `unittest` green and numbered backups.
 >
+> **Status (branch blocks).** A block-bodied `if`/`else` is `when … [ … ]
+> otherwise [ … ]`: `Stmt::When` carries an `otherwise` arm, Rust and TS emit
+> the `else`, and the projection recurses per arm. Clauses nest (a clause in a
+> loop or branch may itself be a loop or an `if/else`), and a body that is one
+> expression with braces only inside a call is accepted as the tail.
+> Explanations 1571 → 1443, exact 1301 → 1357, wrong 0. The block brace is the
+> first `{` at depth zero: a closure in the condition is not the block.
+>
 > **Status (loop blocks).** A loop body is a bracketed block of clauses; the
 > projection recurses and closes it with `endloop`, the composer writes it for
 > multi-statement or non-append bodies, and a guard may trail an append.

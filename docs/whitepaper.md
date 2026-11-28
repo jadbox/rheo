@@ -1149,6 +1149,20 @@ by the request's effects (a line stream), not by the word `cli` alone; a
 sentence with neither grid nor stream refuses. Measured: `cargo test` in the
 generated crate passes and the binary prints `2` for the sample.
 
+**A branch body is clauses inside brackets.** ``when `c` [ … ] otherwise
+[ … ]`` is a block-bodied conditional: the projection opens a `when` scope,
+recurses through the same clause grammar for each arm, and closes it with
+`endwhen`; `otherwise` starts the else arm. The composer writes it whenever an
+arm holds more than one statement, so `if`/`else` at any depth — a loop body, a
+branch, a top-level sequence — is one law. A flat `when `c`, then `v`` keeps
+the single-statement form. Measured: explanations 1516 → 1443, exact 1357,
+wrong 0.
+
+The block brace is the first `{` at the top level of the condition: a closure
+inside a call (`lines().any(|line| { … })`) sits at depth one and is not the
+block. A reader that takes the first `{` cuts the condition and emits an
+unbalanced body; the round trip caught exactly that.
+
 **A loop body is clauses inside brackets.** ``for each `p` in `iter` [ … ]``
 is the block form of a loop: the projection recurses through the same clause
 grammar and closes it with `endloop`, so a flat effect list still knows the

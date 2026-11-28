@@ -16,7 +16,10 @@
 pub fn explain_sequence(name: &str, body: &str) -> Option<String> {
     let statements = statements(body);
     if statements.len() < 2 {
-        return None;
+        // One expression is still a tail: `map(|x| { … }).collect()` has
+        // braces and `;` only inside its call, never at the top level.
+        let expr = one_expression(body)?;
+        return Some(format!("`{name}` returns {}.", fence(&flat(expr))));
     }
     let mut clauses = Vec::new();
     let mut returned = false;
@@ -46,6 +49,10 @@ pub fn explain_sequence(name: &str, body: &str) -> Option<String> {
             returned = true;
             continue;
         }
+        if let Some(clause) = if_else_clause(statement) {
+            clauses.push(clause);
+            continue;
+        }
         if let Some(clause) = guarded_clause(statement) {
             clauses.push(clause);
             continue;
@@ -65,6 +72,56 @@ pub fn explain_sequence(name: &str, body: &str) -> Option<String> {
         return None;
     }
     Some(format!("`{name}` {}.", clauses.join("; ")))
+}
+
+/// A body that is one expression: no `;` and no `{` at the top level. Braces
+/// and semicolons inside a call, closure, or literal do not count.
+fn one_expression(body: &str) -> Option<&str> {
+    let body = body.trim();
+    if body.is_empty() || body.starts_with(['"', '\'']) {
+        return None;
+    }
+    let mut depth = 0i32;
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    for ch in body.chars() {
+        if let Some(open) = quote {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == open {
+                quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '"' | '\'' => quote = Some(ch),
+            '{' if depth == 0 => return None,
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => {
+                depth -= 1;
+                if depth < 0 {
+                    return None;
+                }
+            }
+            ';' if depth == 0 => return None,
+            _ => {}
+        }
+    }
+    if depth != 0 || quote.is_some() {
+        return None;
+    }
+    // A keyword at the top level is a statement, not a value.
+    if [
+        "if ", "for ", "while ", "loop ", "match ", "let ", "return ", "use ", "const ", "static ",
+    ]
+    .iter()
+    .any(|cue| body.starts_with(cue))
+    {
+        return None;
+    }
+    Some(body)
 }
 
 /// `let <decl> = <value>;` — the declaration is quoted whole, as the writer
@@ -95,7 +152,7 @@ fn guarded_clause(statement: &str) -> Option<String> {
     if rest.starts_with("let ") || rest.contains(" else ") {
         return None;
     }
-    let open = rest.find('{')?;
+    let open = block_open(rest)?;
     let condition = rest[..open].trim();
     let block = rest[open..].trim();
     let inner = block.strip_prefix('{')?.strip_suffix('}')?.trim();
@@ -120,11 +177,120 @@ fn guarded_clause(statement: &str) -> Option<String> {
     None
 }
 
+/// `if <c> { … } else { … }` — `when `c` [ … ] otherwise [ … ]`. A single
+/// statement in each arm keeps the flat guarded form instead.
+fn if_else_clause(statement: &str) -> Option<String> {
+    let rest = statement.strip_prefix("if ")?;
+    let open = block_open(rest)?;
+    let condition = rest[..open].trim();
+    let (then_block, after) = block_after(&rest[open..])?;
+    let after = after.trim_start();
+    let then_clauses = clauses_of(then_block)?;
+    if then_clauses.len() < 2 && !after.starts_with("else ") {
+        // One guarded statement is the flat clause's business.
+        return None;
+    }
+    match after.strip_prefix("else ") {
+        Some(else_rest) => {
+            let (else_block, tail) = block_after(else_rest.trim_start())?;
+            if !tail.trim().is_empty() {
+                return None;
+            }
+            let else_clauses = clauses_of(else_block)?;
+            Some(format!(
+                "when {} [{}]; otherwise [{}]",
+                fence(condition),
+                then_clauses.join("; "),
+                else_clauses.join("; ")
+            ))
+        }
+        None => Some(format!(
+            "when {} [{}]",
+            fence(condition),
+            then_clauses.join("; ")
+        )),
+    }
+}
+
+/// The clauses of a block body, or `None` when a statement is not one.
+fn clauses_of(block: &str) -> Option<Vec<String>> {
+    let statements = statements(block);
+    if statements.is_empty() {
+        return None;
+    }
+    let mut clauses = Vec::new();
+    for (statement, _) in &statements {
+        clauses.push(clause_of(statement)?);
+    }
+    Some(clauses)
+}
+
+/// The body of a `{ … }` block and the text after it.
+fn block_after(text: &str) -> Option<(&str, &str)> {
+    let text = text.trim_start();
+    let rest = text.strip_prefix('{')?;
+    let mut depth = 1i32;
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    for (at, ch) in rest.char_indices() {
+        if let Some(open) = quote {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == open {
+                quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '"' | '\'' => quote = Some(ch),
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some((&rest[..at], &rest[at + 1..]));
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The first `{` at the top level: a closure's brace sits inside its call, so
+/// it is not the block.
+fn block_open(text: &str) -> Option<usize> {
+    let mut depth = 0i32;
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    for (at, ch) in text.char_indices() {
+        if let Some(open) = quote {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == open {
+                quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '"' | '\'' => quote = Some(ch),
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth -= 1,
+            '{' if depth == 0 => return Some(at),
+            _ => {}
+        }
+    }
+    None
+}
+
 /// `for <pattern> in <iter> { … }` — a flat append, or a bracketed block when
 /// the body is more than one statement.
 fn loop_clause(statement: &str) -> Option<String> {
     let rest = statement.strip_prefix("for ")?;
-    let open = rest.find('{')?;
+    let open = block_open(rest)?;
     let header = rest[..open].trim();
     let block = rest[open..].trim();
     let inner = block.strip_prefix('{')?.strip_suffix('}')?.trim();
@@ -164,7 +330,15 @@ fn clause_of(statement: &str) -> Option<String> {
     if let Some(clause) = bind_clause(statement) {
         return Some(clause);
     }
+    // A block clause is a clause all the way down: an `if`, an `if/else`, or
+    // a loop inside a block uses the same grammar.
+    if let Some(clause) = if_else_clause(statement) {
+        return Some(clause);
+    }
     if let Some(clause) = guarded_clause(statement) {
+        return Some(clause);
+    }
+    if let Some(clause) = loop_clause(statement) {
         return Some(clause);
     }
     if statement.starts_with("return ") || statement.contains(['{', '}']) {
@@ -326,13 +500,38 @@ mod tests {
     }
 
     #[test]
+    fn a_block_bodied_if_else_composes() {
+        let body =
+            "if value > limit { out.push(limit); out.push(0); } else { out.push(value); }\n    out";
+        assert_eq!(
+            explain_sequence("f", body).expect("if/else"),
+            "`f` when `value > limit` [appends `limit` to `out`; appends `0` to `out`]; otherwise [appends `value` to `out`]; returns `out`."
+        );
+    }
+
+    #[test]
+    fn a_closure_brace_is_not_the_block() {
+        let body = "if body.lines().any(|line| { let line = line.trim(); line.is_empty() }) { return None; }
+    out";
+        let text = explain_sequence("f", body).expect("closure condition");
+        assert_eq!(
+            text,
+            "`f` when `body.lines().any(|line| { let line = line.trim(); line.is_empty() })`, then `return None`; returns `out`."
+        );
+    }
+
+    #[test]
     fn a_nested_block_declines() {
         let body = "if flag { out.push(1); }\n    if other { return None; }\n    out";
         // The second guarded push is an append, not a return; it composes.
         assert!(explain_sequence("f", body).is_some());
         let nested = "if flag { if other { return None; } }\n    out";
         assert!(explain_sequence("f", nested).is_none());
+        // A single statement in each arm is a flat guarded clause.
         let else_branch = "if flag { out.push(1); } else { out.push(2); }\n    out";
-        assert!(explain_sequence("f", else_branch).is_none());
+        assert_eq!(
+            explain_sequence("f", else_branch).expect("else"),
+            "`f` when `flag` [appends `1` to `out`]; otherwise [appends `2` to `out`]; returns `out`."
+        );
     }
 }

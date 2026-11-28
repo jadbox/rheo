@@ -166,7 +166,7 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
             .iter()
             .any(|effect| wanted.contains(&effect.kind))
     };
-    if kinds(&["stmt", "loop", "retif"]) || (kinds(&["bind"]) && kinds(&["state"])) {
+    if kinds(&["stmt", "loop", "retif", "when"]) || (kinds(&["bind"]) && kinds(&["state"])) {
         return sequence_body(spec);
     }
     if spec.effects.iter().any(|effect| effect.kind == "bind") {
@@ -417,6 +417,26 @@ fn sequence_body(spec: &Spec) -> Result<Body, String> {
 }
 
 #[allow(clippy::type_complexity)]
+struct WhenScope {
+    cond: String,
+    then: Vec<crate::block::Stmt>,
+    otherwise: Vec<crate::block::Stmt>,
+    in_else: bool,
+}
+
+fn branch<'a>(
+    stmts: &'a mut Vec<crate::block::Stmt>,
+    when: &'a mut Option<WhenScope>,
+) -> &'a mut Vec<crate::block::Stmt> {
+    if let Some(scope) = when {
+        if scope.in_else {
+            return &mut scope.otherwise;
+        }
+        return &mut scope.then;
+    }
+    stmts
+}
+
 fn build_sequence(
     effects: &[crate::spec::Effect],
     at: &mut usize,
@@ -426,6 +446,7 @@ fn build_sequence(
     let mut stmts: Vec<Stmt> = Vec::new();
     let mut tail = None;
     let mut guard: Option<Cond> = None;
+    let mut when: Option<WhenScope> = None;
     while *at < effects.len() {
         let effect = &effects[*at];
         if scoped && effect.kind == "endloop" {
@@ -453,7 +474,7 @@ fn build_sequence(
             }
         };
         match effect.kind {
-            "bind" => stmts.push(Stmt::Let {
+            "bind" => branch(&mut stmts, &mut when).push(Stmt::Let {
                 decl: effect.subject.clone(),
                 value: Expr::Text(effect.relation.clone()),
             }),
@@ -463,24 +484,49 @@ fn build_sequence(
                     negated: effect.relation == "negated",
                 });
             }
-            "retif" => stmts.push(Stmt::ReturnIf {
+            "retif" => branch(&mut stmts, &mut when).push(Stmt::ReturnIf {
                 cond: effect.subject.clone(),
                 value: effect.object.clone(),
             }),
+            "when" => {
+                if when.is_some() {
+                    return Err("a guarded block cannot nest".to_string());
+                }
+                when = Some(WhenScope {
+                    cond: effect.subject.clone(),
+                    then: Vec::new(),
+                    otherwise: Vec::new(),
+                    in_else: false,
+                });
+            }
+            "otherwise" => match &mut when {
+                Some(scope) => scope.in_else = true,
+                None => return Err("an `otherwise` needs a `when`".to_string()),
+            },
+            "endwhen" => {
+                let scope = when.take().ok_or("an `endwhen` needs a `when`")?;
+                stmts.push(Stmt::When {
+                    cond: scope.cond,
+                    then: scope.then,
+                    otherwise: scope.otherwise,
+                });
+            }
             "stmt" | "state" => {
                 let made = node(effect)?;
-                stmts.push(match guard.take() {
+                let made = match guard.take() {
                     Some(cond) => Stmt::When {
                         cond: cond.text,
                         then: vec![made],
+                        otherwise: Vec::new(),
                     },
                     None => made,
-                });
+                };
+                branch(&mut stmts, &mut when).push(made);
             }
             "loop" => {
                 *at += 1;
                 let (body, _) = build_sequence(effects, at, true)?;
-                stmts.push(Stmt::Loop {
+                branch(&mut stmts, &mut when).push(Stmt::Loop {
                     pattern: effect.subject.clone(),
                     iter: effect.relation.clone(),
                     body,
@@ -495,7 +541,7 @@ fn build_sequence(
                 };
                 // A guard before a return is an early return, not the tail.
                 match guard.take() {
-                    Some(cond) => stmts.push(Stmt::ReturnIf {
+                    Some(cond) => branch(&mut stmts, &mut when).push(Stmt::ReturnIf {
                         cond: cond.text,
                         value,
                     }),
@@ -509,6 +555,9 @@ fn build_sequence(
     }
     if guard.is_some() {
         return Err("a guard must scope a statement".to_string());
+    }
+    if when.is_some() {
+        return Err("an unclosed `when`".to_string());
     }
     Ok((stmts, tail))
 }

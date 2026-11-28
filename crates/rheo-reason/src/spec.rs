@@ -92,7 +92,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     if let Some(effects) = crate::sequence::sequence_spec(text, &span)
         && effects
             .iter()
-            .any(|effect| matches!(effect.kind, "stmt" | "loop" | "retif"))
+            .any(|effect| matches!(effect.kind, "stmt" | "loop" | "retif" | "when"))
     {
         return Ok(Spec {
             claim: lowered.trim().to_string(),
@@ -2459,10 +2459,20 @@ fn rust_sequence(stmts: &[crate::block::Stmt], indent: usize) -> Result<String, 
                     None => out.push_str(&format!("{pad}{call}\n")),
                 }
             }
-            Stmt::When { cond, then } => {
+            Stmt::When {
+                cond,
+                then,
+                otherwise,
+            } => {
                 out.push_str(&format!("{pad}if {cond} {{\n"));
                 out.push_str(&rust_sequence(then, indent + 1)?);
-                out.push_str(&format!("{pad}}}\n"));
+                if otherwise.is_empty() {
+                    out.push_str(&format!("{pad}}}\n"));
+                } else {
+                    out.push_str(&format!("{pad}}} else {{\n"));
+                    out.push_str(&rust_sequence(otherwise, indent + 1)?);
+                    out.push_str(&format!("{pad}}}\n"));
+                }
             }
             Stmt::Loop {
                 pattern,
@@ -3858,7 +3868,9 @@ const BODY_KINDS: &[&str] = &[
     "state",
     "guard",
     "arm",
+    "when",
     "otherwise",
+    "endwhen",
     "compute",
     "reduce",
     "filter",
@@ -3874,6 +3886,7 @@ const BODY_KINDS: &[&str] = &[
 const BODY_REQUIRED: &[&str] = &[
     "bind",
     "state",
+    "when",
     "arm",
     "compute",
     "reduce",
@@ -5004,6 +5017,31 @@ mod tests {
         let reason = synth_with(&spec, Some("fn f(tokens: &[Token]) -> Snapshot"))
             .expect_err("Rust refuses");
         assert!(reason.contains("loop continuation"), "{reason}");
+    }
+
+    #[test]
+    fn a_block_bodied_if_else_projects_and_synthesizes() {
+        let prose = "`pick` binds `out` to `Vec::new()`; when `x > 0` [appends `x` to `out`; appends `0` to `out`]; otherwise [appends `y` to `out`]; returns `out`.";
+        let spec = project_prose("t", prose).expect("if/else block");
+        let kinds: Vec<&str> = spec.effects.iter().map(|effect| effect.kind).collect();
+        assert_eq!(
+            kinds,
+            vec![
+                "bind",
+                "when",
+                "state",
+                "state",
+                "otherwise",
+                "state",
+                "endwhen",
+                "return"
+            ]
+        );
+        let made =
+            synth_with(&spec, Some("fn pick(x: i64, y: i64) -> Vec<i64>")).expect("if/else block");
+        assert!(made.source.contains("if x > 0 {"), "{}", made.source);
+        assert!(made.source.contains("} else {"), "{}", made.source);
+        assert!(made.source.contains("out.push(y)"), "{}", made.source);
     }
 
     #[test]

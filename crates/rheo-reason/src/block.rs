@@ -39,8 +39,13 @@ pub enum Stmt {
         iter: String,
         body: Vec<Stmt>,
     },
-    /// An effectful conditional: a guarded statement block, no value.
-    When { cond: String, then: Vec<Stmt> },
+    /// An effectful conditional: a guarded statement block, with an optional
+    /// else block.
+    When {
+        cond: String,
+        then: Vec<Stmt>,
+        otherwise: Vec<Stmt>,
+    },
     /// A statement restated from its span (`lines.extend(…)`).
     Store { value: String },
     /// An early return: `if c { return v; }`.
@@ -392,11 +397,15 @@ impl Block {
                         return Err("a fold needs a seed, a range, and a value".to_string());
                     }
                 }
-                Stmt::When { cond, then } => {
-                    if cond.trim().is_empty() || then.is_empty() {
+                Stmt::When {
+                    cond,
+                    then,
+                    otherwise,
+                } => {
+                    if cond.trim().is_empty() || (then.is_empty() && otherwise.is_empty()) {
                         return Err("a guarded block needs a condition and a statement".to_string());
                     }
-                    for stmt in then {
+                    for stmt in then.iter().chain(otherwise) {
                         Block {
                             stmts: vec![stmt.clone()],
                             tail: None,

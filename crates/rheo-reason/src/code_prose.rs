@@ -1078,9 +1078,13 @@ fn top_level_proposition(flat: &str) -> bool {
             b'(' | b'[' | b'{' => depth += 1,
             b')' | b']' | b'}' => depth -= 1,
             _ if depth == 0 => {
-                for op in ["||", "&&", "==", "!=", "<=", ">=", " < ", " > "] {
-                    if flat[index..].starts_with(op) {
-                        return true;
+                // Operators are ASCII; a byte offset inside a multibyte
+                // character is not a boundary and cannot start one.
+                if flat.is_char_boundary(index) {
+                    for op in ["||", "&&", "==", "!=", "<=", ">=", " < ", " > "] {
+                        if flat[index..].starts_with(op) {
+                            return true;
+                        }
                     }
                 }
             }

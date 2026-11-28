@@ -1312,10 +1312,20 @@ fn ts_sequence(stmts: &[crate::block::Stmt], indent: usize) -> Result<String, St
                     None => out.push_str(&format!("{pad}{call}\n")),
                 }
             }
-            Stmt::When { cond, then } => {
+            Stmt::When {
+                cond,
+                then,
+                otherwise,
+            } => {
                 out.push_str(&format!("{pad}if ({cond}) {{\n"));
                 out.push_str(&ts_sequence(then, indent + 1)?);
-                out.push_str(&format!("{pad}}}\n"));
+                if otherwise.is_empty() {
+                    out.push_str(&format!("{pad}}}\n"));
+                } else {
+                    out.push_str(&format!("{pad}}} else {{\n"));
+                    out.push_str(&ts_sequence(otherwise, indent + 1)?);
+                    out.push_str(&format!("{pad}}}\n"));
+                }
             }
             Stmt::Loop {
                 pattern,

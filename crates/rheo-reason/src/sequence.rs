@@ -17,8 +17,35 @@ pub fn sequence_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
         return None;
     }
     let mut effects = Vec::new();
-    for clause in clauses {
-        clause_effects(clause.trim().trim_end_matches('.'), span, &mut effects)?;
+    for (at, clause) in clauses.iter().enumerate() {
+        let clause = clause.trim().trim_end_matches('.');
+        if let Some(guarded) = clause.strip_prefix("when ")
+            && let Some((condition, inner)) = bracket(guarded)
+            && !inner.is_empty()
+        {
+            effects.push(effect("when", &fenced(condition)?, "", "", span));
+            for clause in split_clauses(inner) {
+                clause_effects(clause.trim(), span, &mut effects)?;
+            }
+            let next_is_otherwise = clauses
+                .get(at + 1)
+                .is_some_and(|next| next.trim_start().starts_with("otherwise "));
+            if !next_is_otherwise {
+                effects.push(effect("endwhen", "", "", "", span));
+            }
+            continue;
+        }
+        if let Some(tail) = clause.strip_prefix("otherwise ")
+            && let Some((_, inner)) = bracket(tail)
+        {
+            effects.push(effect("otherwise", "", "", "", span));
+            for clause in split_clauses(inner) {
+                clause_effects(clause.trim(), span, &mut effects)?;
+            }
+            effects.push(effect("endwhen", "", "", "", span));
+            continue;
+        }
+        clause_effects(clause, span, &mut effects)?;
     }
     (!effects.is_empty()).then_some(effects)
 }
@@ -140,6 +167,13 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
     }
     // A clause outside the closed grammar: this law declines.
     None
+}
+
+/// `\`x\` [ inner ]` → (`\`x\``, `inner`). The bracket is the block delimiter.
+fn bracket(text: &str) -> Option<(&str, &str)> {
+    let (head, inner) = text.split_once('[')?;
+    let inner = inner.strip_suffix(']')?.trim();
+    (!inner.is_empty()).then_some((head.trim(), inner))
 }
 
 /// Split on `;` at the top level, outside fences and brackets. A value may
