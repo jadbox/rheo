@@ -6060,3 +6060,27 @@ $26.3 million`: `total` 33M (>) vs 26.3M is a contradiction. The `less than`
 sibling stays consistent (26.3 < 33), so it is not a false positive. The
 synonym alone was measured at 131->131 in an earlier turn; it needed the
 evidence key to stop being `america`.
+
+### External code→prose: 375 exact / 282 refused / 0 wrong
+
+The first code→prose measurement on code the project did not write: library
+functions in four real crates from the cargo registry.
+
+```
+itoa-1.0.19         exact=8    refused=8    wrong=0
+memchr-2.8.3        exact=336  refused=267  wrong=0
+equivalent-1.0.3    exact=2    refused=2    wrong=0
+heck-0.5.0          exact=29   refused=5    wrong=0
+total               exact=375  refused=282  wrong=0
+```
+
+`cfg-if-1.0.5` reports 0/0: its functions are generated or test-only, and the
+`#[cfg(test)]` ranges are skipped. The scan locates items in a comment/string
+blanked view (offsets preserved) and slices the real text, so a `fn` inside a
+string is not an item.
+
+**Caveat, stated plainly:** a verbatim quote passes the containment check. This
+is coverage, not derivation. The round trip remains the bar, and it has not
+been measured on these crates.
+
+Reproduce: `cargo run -q -p rheo-reason --example ext_scan -- <crate-dir> ...`
