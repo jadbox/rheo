@@ -1317,6 +1317,10 @@ fn ts_sequence(stmts: &[crate::block::Stmt], indent: usize) -> Result<String, St
                 then,
                 otherwise,
             } => {
+                // An `if let` condition is a Rust pattern, not a value.
+                if cond.trim_start().starts_with("let ") {
+                    return Err("TypeScript has no `if let`".to_string());
+                }
                 out.push_str(&format!("{pad}if ({cond}) {{\n"));
                 out.push_str(&ts_sequence(then, indent + 1)?);
                 if otherwise.is_empty() {
