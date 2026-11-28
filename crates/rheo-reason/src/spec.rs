@@ -2246,7 +2246,7 @@ fn synth_rust_body(
                 .all(|outcome| {
                     outcome.parse::<i64>().is_ok() || matches!(outcome, "true" | "false")
                 });
-            if !literal_chain {
+            if !literal_chain && !integer_type(&ret) && ret != "bool" {
                 let mut body = String::new();
                 for (condition, outcome) in arms {
                     body.push_str(&format!(
@@ -5859,10 +5859,11 @@ mod tests {
         assert_eq!(made.params, vec!["value".to_string(), "limit".to_string()]);
         // An undeclared name in the chain refuses: the signature is the scope.
         assert!(synth_with(&spec, Some("fn wrap(value: i32) -> i32")).is_err());
-        // A non-integer return refuses by name.
-        let reason =
-            synth_with(&spec, Some("fn wrap(value: f64, limit: f64) -> f64")).expect_err("f64");
-        assert!(reason.contains("integer"), "{reason}");
+        // A non-integer return is a quoted chain: the spans are verbatim and
+        // the declared type is the signature's.
+        let made =
+            synth_with(&spec, Some("fn wrap(value: f64, limit: f64) -> f64")).expect("f64 chain");
+        assert!(made.body.contains("return limit - 1;"), "{}", made.body);
     }
 
     #[test]
