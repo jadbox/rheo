@@ -1072,6 +1072,13 @@ and Python each 3/3 explained, and both `rheo update` round trips — the state
 body and the chain — rewrite the function to its canonical form with
 `node --test` and `unittest` still green.
 
+**A template declares the state surface it reads.** Every row carries the
+field names it touches; a test scans each source for `{state}.field` (and the
+literal role variable) and fails when a field is neither declared nor a hole.
+Composition never hides a coupling: the adversary contact was split out of
+`pellet_collect` because it read `ghosts`, so a maze without ghosts no longer
+breaks a collectible template.
+
 **Mechanism rows are disjoint, not ordered.** A body is a spec that carries a
 body-required kind (`bind`, `state`, `arm`, `compute`, `reduce`, `filter`,
 `map`) and nothing outside the body kinds. The value laws (`fold`, the literal

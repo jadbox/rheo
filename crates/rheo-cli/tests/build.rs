@@ -107,7 +107,7 @@ fn a_tetris_is_built_from_one_description() {
 fn a_pacman_is_built_from_one_description() {
     let (stdout, dir, ok) = build("a 28x31 pacman maze with pellets, ghosts, score, arrow keys");
     assert!(ok, "{stdout}");
-    assert!(stdout.contains("1 derived, 9 templated"), "{stdout}");
+    assert!(stdout.contains("1 derived, 10 templated"), "{stdout}");
     assert!(stdout.contains("test result: ok"), "{stdout}");
     assert!(stdout.contains("demo: 3 frames"), "{stdout}");
     let dir = std::path::PathBuf::from(dir);

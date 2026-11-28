@@ -7,7 +7,4 @@ fn {collect}({state}: &mut {state_ty}) {
         {state}.pellets.remove(at);
         {state}.score += {score}(1);
     }
-    if {state}.ghosts.iter().any(|ghost| *ghost == {state}.player) {
-        {state}.over = true;
-    }
 }

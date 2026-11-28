@@ -139,6 +139,11 @@ later item to dodge a failing earlier one.
 > (tested across all kind pairs), and a body refusal is final. Round trip:
 > exact 62, idempotent 55, wrong 0.
 >
+> **Status (plans).** Every template declares its state fields; an audit test
+> fails a template that reads an undeclared one. `adversary_contact` is its own
+> template, so `pellet_collect` no longer assumes ghosts (pacman: 10 templates,
+> 6 tests, demo).
+>
 > **IR roadmap (Neon review, 2026-11-28).** Phase 1b: replace the six body
 > variants with `Block { stmts: Vec<Stmt>, tail: Option<Tail> }` —
 > `Stmt::{Let(decl), Mutate, When, ReturnIf}`, `Tail::{Return, Branch}`,

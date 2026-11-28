@@ -38,6 +38,9 @@ pub struct Template {
     pub effect: EffectKind,
     /// The holes in `source`, written `{name}`.
     pub params: &'static [&'static str],
+    /// The state fields the template reads, so a component that does not
+    /// provide one is caught here rather than by the compiler.
+    pub fields: &'static [&'static str],
     pub source: &'static str,
 }
 
@@ -48,24 +51,28 @@ pub const TEMPLATES: &[Template] = &[
         name: "grid_state",
         effect: EffectKind::Turn,
         params: &["state_ty", "body", "point", "spawn"],
+        fields: &[],
         source: include_str!("../templates/grid_state.rs"),
     },
     Template {
         name: "grid_step",
         effect: EffectKind::Turn,
         params: &["step", "point", "wrap"],
+        fields: &[],
         source: include_str!("../templates/grid_step.rs"),
     },
     Template {
         name: "input_delta",
         effect: EffectKind::Read,
         params: &["delta", "point", "up", "down", "left", "right"],
+        fields: &[],
         source: include_str!("../templates/input_delta.rs"),
     },
     Template {
         name: "prng_not_on_entity",
         effect: EffectKind::Turn,
         params: &["spawn_fn", "body", "point", "multiplier", "increment"],
+        fields: &[],
         source: include_str!("../templates/prng_not_on_entity.rs"),
     },
     Template {
@@ -83,6 +90,7 @@ pub const TEMPLATES: &[Template] = &[
             "empty_glyph",
             "controls",
         ],
+        fields: &["width", "height", "score"],
         source: include_str!("../templates/terminal_render.rs"),
     },
     Template {
@@ -106,30 +114,35 @@ pub const TEMPLATES: &[Template] = &[
             "demo_frames",
             "tick_ms",
         ],
+        fields: &["seed", "width", "height", "dir", "pending", "score"],
         source: include_str!("../templates/grid_loop.rs"),
     },
     Template {
         name: "grid_contract_tests",
         effect: EffectKind::Turn,
         params: &["width", "height", "score_step", "spawn_fn"],
+        fields: &[],
         source: include_str!("../templates/grid_contract_tests.rs"),
     },
     Template {
         name: "falling_state",
         effect: EffectKind::Turn,
         params: &["state_ty"],
+        fields: &[],
         source: include_str!("../templates/falling_state.rs"),
     },
     Template {
         name: "falling_shape",
         effect: EffectKind::Turn,
         params: &["state", "state_ty", "kinds"],
+        fields: &["width", "height", "cells"],
         source: include_str!("../templates/falling_shape.rs"),
     },
     Template {
         name: "gravity_step",
         effect: EffectKind::Turn,
         params: &["step", "state", "state_ty", "lock", "spawn"],
+        fields: &["kind", "rot", "px", "py"],
         source: include_str!("../templates/gravity_step.rs"),
     },
     Template {
@@ -143,24 +156,32 @@ pub const TEMPLATES: &[Template] = &[
             "increment",
             "kinds",
         ],
+        fields: &["seed", "kind", "rot", "px", "width", "py", "over"],
         source: include_str!("../templates/piece_spawn.rs"),
     },
     Template {
         name: "piece_lock",
         effect: EffectKind::Turn,
         params: &["lock", "state", "state_ty", "clear", "score"],
+        fields: &[
+            "kind", "rot", "px", "py", "height", "width", "cells", "score",
+        ],
         source: include_str!("../templates/piece_lock.rs"),
     },
     Template {
         name: "line_clear",
         effect: EffectKind::Turn,
         params: &["clear", "state", "state_ty"],
+        fields: &["width", "cells", "height"],
         source: include_str!("../templates/line_clear.rs"),
     },
     Template {
         name: "falling_render",
         effect: EffectKind::Write,
         params: &["render", "state", "state_ty", "controls"],
+        fields: &[
+            "width", "height", "kind", "rot", "cells", "px", "py", "score",
+        ],
         source: include_str!("../templates/falling_render.rs"),
     },
     Template {
@@ -178,6 +199,7 @@ pub const TEMPLATES: &[Template] = &[
             "demo_frames",
             "tick_ms",
         ],
+        fields: &["rot", "kind", "px", "py", "over", "score"],
         source: include_str!("../templates/falling_loop.rs"),
     },
     Template {
@@ -193,48 +215,67 @@ pub const TEMPLATES: &[Template] = &[
             "score",
             "score_step",
         ],
+        fields: &[
+            "kind", "rot", "px", "py", "over", "width", "height", "cells",
+        ],
         source: include_str!("../templates/falling_contract_tests.rs"),
     },
     Template {
         name: "maze_state",
         effect: EffectKind::Turn,
         params: &["state_ty"],
+        fields: &[],
         source: include_str!("../templates/maze_state.rs"),
     },
     Template {
         name: "maze_walls",
         effect: EffectKind::Turn,
         params: &["state", "state_ty"],
+        fields: &["walls", "width", "height"],
         source: include_str!("../templates/maze_walls.rs"),
     },
     Template {
         name: "maze_step",
         effect: EffectKind::Turn,
         params: &["step", "state", "state_ty"],
+        fields: &["player", "dir"],
         source: include_str!("../templates/maze_step.rs"),
     },
     Template {
         name: "scatter_pellets",
         effect: EffectKind::Turn,
         params: &["spawn", "state", "state_ty"],
+        fields: &["pellets", "height", "width", "player"],
         source: include_str!("../templates/scatter_pellets.rs"),
     },
     Template {
         name: "chase_step",
         effect: EffectKind::Turn,
         params: &["ghosts_start", "chase", "state", "state_ty"],
+        fields: &["ghosts", "width", "player", "height", "walls"],
         source: include_str!("../templates/chase_step.rs"),
     },
     Template {
         name: "pellet_collect",
         effect: EffectKind::Turn,
         params: &["collect", "state", "state_ty", "score"],
+        fields: &["player", "pellets", "score"],
         source: include_str!("../templates/pellet_collect.rs"),
+    },
+    Template {
+        name: "adversary_contact",
+        effect: EffectKind::Turn,
+        params: &["contact", "state", "state_ty"],
+        fields: &["ghosts", "player", "over"],
+        source: include_str!("../templates/adversary_contact.rs"),
     },
     Template {
         name: "maze_render",
         effect: EffectKind::Write,
         params: &["render", "state", "state_ty", "controls"],
+        fields: &[
+            "width", "height", "walls", "player", "ghosts", "pellets", "score",
+        ],
         source: include_str!("../templates/maze_render.rs"),
     },
     Template {
@@ -256,6 +297,7 @@ pub const TEMPLATES: &[Template] = &[
             "demo_frames",
             "tick_ms",
         ],
+        fields: &["player", "dir", "over", "score"],
         source: include_str!("../templates/maze_loop.rs"),
     },
     Template {
@@ -271,30 +313,35 @@ pub const TEMPLATES: &[Template] = &[
             "collect",
             "score",
         ],
+        fields: &["player", "width", "height", "pellets", "score", "ghosts"],
         source: include_str!("../templates/maze_contract_tests.rs"),
     },
     Template {
         name: "tick_sleep",
         effect: EffectKind::Sleep,
         params: &["ms"],
+        fields: &[],
         source: "std::thread::sleep(std::time::Duration::from_millis({ms}));",
     },
     Template {
         name: "frame_home",
         effect: EffectKind::Write,
         params: &[],
+        fields: &[],
         source: "print!(\"\\x1b[H\");",
     },
     Template {
         name: "screen_clear",
         effect: EffectKind::Write,
         params: &[],
+        fields: &[],
         source: "print!(\"\\x1b[2J\");",
     },
     Template {
         name: "hud_line",
         effect: EffectKind::Write,
         params: &["left", "right"],
+        fields: &[],
         source: "println!(\"{left} | {right}\");",
     },
 ];
@@ -364,6 +411,35 @@ mod tests {
             }
             assert!(!template.name.is_empty());
             assert!(!template.source.trim().is_empty());
+        }
+    }
+
+    #[test]
+    fn every_state_field_a_template_reads_is_declared() {
+        for template in TEMPLATES {
+            let mut found = Vec::new();
+            for pattern in ["{state}.", "game."] {
+                let mut from = 0;
+                while let Some(at) = template.source[from..].find(pattern) {
+                    let at = from + at + pattern.len();
+                    let field: String = template.source[at..]
+                        .chars()
+                        .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
+                        .collect();
+                    if !field.is_empty() && !found.contains(&field) {
+                        found.push(field);
+                    }
+                    from = at;
+                }
+            }
+            for field in found {
+                assert!(
+                    template.fields.contains(&field.as_str())
+                        || template.params.contains(&field.as_str()),
+                    "{} reads `{field}` without declaring it",
+                    template.name
+                );
+            }
         }
     }
 
