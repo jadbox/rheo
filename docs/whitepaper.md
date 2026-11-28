@@ -1062,6 +1062,14 @@ it is declared, so an unimplemented render or tick is `missing`, not a promise.
 The plan is the honest measure of a program: how many parts the laws discharge
 and which named vocabulary items remain.
 
+**A law is read by every adapter.** The TypeScript reader now recognizes the
+guard chain (`if (c) { return a; } … return e;`) and the element mutation
+(`body.unshift(head)`, `push`, `pop`, `shift`, guarded by `if (!grow)`) and
+emits the same sentences as Rust; the plan's laws are language-neutral, the
+adapter only supplies syntax. Measured on a real module: 3/3 explained, and
+both `rheo update` round trips — the state body and the chain — rewrite the
+function to its canonical form with the `node --test` suite still green.
+
 **Composition is a law, and it must carry its declarations.** A body of the
 form `let x = v; …; tail` is one `Restate` body: the binding values are the
 explanation's quoted spans, and the law composes them with the tail. The

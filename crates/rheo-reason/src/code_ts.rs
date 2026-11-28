@@ -75,7 +75,15 @@ fn explain_body(name: &str, body: &str) -> Result<String, String> {
 }
 
 fn explain_after(name: &str, body: &str) -> Result<String, String> {
+    // A state body and a guard chain are shared laws; check them before the
+    // single-conditional shape, which would otherwise claim the first arm.
+    if let Some(text) = state_body(name, body) {
+        return Ok(text);
+    }
     if body.starts_with("if ") {
+        if let Some(text) = guard_chain(name, body) {
+            return Ok(text);
+        }
         return guard(name, body);
     }
     if body.starts_with("for ") {
@@ -289,6 +297,106 @@ fn loop_statement(statement: &str) -> Result<(&'static str, String, String), Str
 }
 
 /// `if (cond) { return a; } return b;`
+/// A state body: element mutations, optionally guarded, in sequence.
+fn state_body(name: &str, body: &str) -> Option<String> {
+    let mut clauses = Vec::new();
+    let mut rest = body.trim();
+    while !rest.is_empty() {
+        if let Some(after) = rest.strip_prefix("if ") {
+            let (condition, after) = parens(after.trim_start()).ok()?;
+            let block = after.trim_start();
+            let close = matching(block, 0, '{', '}')?;
+            let (relation, target, value) = mutation(block[1..close].trim())?;
+            let condition = flat(&condition);
+            let phrase = match condition.strip_prefix('!') {
+                Some(inner) => format!("{} is false", fence(inner.trim())),
+                None => fence(&condition),
+            };
+            clauses.push(format!(
+                "{} when {}",
+                crate::prose::state_clause(relation, &target, &value),
+                phrase
+            ));
+            rest = block[close + 1..].trim_start();
+        } else {
+            let semi = top_level(rest, ';')?;
+            let (relation, target, value) = mutation(rest[..semi].trim())?;
+            clauses.push(crate::prose::state_clause(relation, &target, &value));
+            rest = rest[semi + 1..].trim_start();
+        }
+        if let Some(after) = rest.strip_prefix(';') {
+            rest = after.trim_start();
+        }
+    }
+    (!clauses.is_empty()).then(|| format!("`{name}` {}.", clauses.join("; ")))
+}
+
+/// One element mutation in TypeScript spelling.
+fn mutation(statement: &str) -> Option<(&'static str, String, String)> {
+    let (target, call) = statement.trim().trim_end_matches(';').split_once('.')?;
+    let (method, args) = call.split_once('(')?;
+    let args = args.trim().strip_suffix(')')?.trim();
+    let target = target.trim();
+    if !target
+        .chars()
+        .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    {
+        return None;
+    }
+    match (method.trim(), args) {
+        ("unshift", value) => Some(("insert_front", target.to_string(), value.to_string())),
+        ("push", value) => Some(("append", target.to_string(), value.to_string())),
+        ("pop", "") => Some(("drop_last", target.to_string(), String::new())),
+        ("shift", "") => Some(("drop_first", target.to_string(), String::new())),
+        _ => None,
+    }
+}
+
+/// Sequential guarded returns and a final return: the chain law.
+fn guard_chain(name: &str, body: &str) -> Option<String> {
+    let mut arms = Vec::new();
+    let mut rest = body.trim();
+    loop {
+        let after = rest.strip_prefix("if ")?;
+        let (condition, after) = parens(after.trim_start()).ok()?;
+        let block = after.trim_start();
+        let close = matching(block, 0, '{', '}')?;
+        let returned = block[1..close]
+            .trim()
+            .strip_prefix("return ")?
+            .trim()
+            .trim_end_matches(';')
+            .trim();
+        arms.push((flat(&condition), flat(returned)));
+        rest = block[close + 1..].trim_start();
+        if !rest.starts_with("if ") {
+            break;
+        }
+    }
+    let otherwise = rest
+        .strip_prefix("return ")?
+        .trim()
+        .trim_end_matches(';')
+        .trim();
+    if arms.len() == 1 {
+        return Some(crate::prose::guard_sentence(
+            name,
+            &arms[0].0,
+            &arms[0].1,
+            &flat(otherwise),
+        ));
+    }
+    let clauses = arms
+        .iter()
+        .map(|(condition, outcome)| format!("returns {} when {}", fence(outcome), fence(condition)))
+        .collect::<Vec<_>>()
+        .join("; ");
+    Some(format!(
+        "`{name}` {clauses}; otherwise {}.",
+        fence(&flat(otherwise))
+    ))
+}
+
 fn guard(name: &str, body: &str) -> Result<String, String> {
     let after = body
         .strip_prefix("if ")
@@ -887,6 +995,20 @@ pub fn function_range(source: &str, name: &str) -> Option<(usize, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_guard_chain_and_a_state_body_explain() {
+        let source = "export function wrap(value: number, limit: number): number {\n  if (value < 0) {\n    return limit - 1;\n  }\n  if (value >= limit) {\n    return 0;\n  }\n  return value;\n}\n";
+        assert_eq!(
+            explain_function(source, "wrap").expect("chain"),
+            "`wrap` returns `limit - 1` when `value < 0`; returns `0` when `value >= limit`; otherwise `value`."
+        );
+        let source = "export function advance(body: number[], head: number, grow: boolean): void {\n  body.unshift(head);\n  if (!grow) {\n    body.pop();\n  }\n}\n";
+        assert_eq!(
+            explain_function(source, "advance").expect("state"),
+            "`advance` inserts `head` at the front of `body`; drops the last `body` element when `grow` is false."
+        );
+    }
 
     #[test]
     fn a_binding_body_needs_the_declared_signature() {

@@ -131,6 +131,10 @@ later item to dodge a failing earlier one.
 > The family is selected by the component set (`clear`, `adversary`), never by
 > the game's name. Measured: one prompt per program, 0 hand-written lines.
 
+> **Status (TS).** Real TypeScript reads 3/3 on `tmpagent/ts-real` (chain,
+> state, compute), and `rheo update` round-trips the chain and the mutation
+> with `node --test` green, numbered backups.
+
 > **Status (IR).** The body IR gained composition: a binding body (`let x = v;
 > tail`) restates its quoted values with the declaration intact, and the
 > workspace round trip is exact 61 / idempotent 55 / wrong 0 (was 15/8/0). A
