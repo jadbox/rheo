@@ -1069,7 +1069,7 @@ two slots under one arithmetic operator, or a slice reduction (`sum`,
 `product`, `max`, `min`, `count`). The function name is a label; no name
 pattern decides the mechanism. A body outside those shapes refuses with the
 explainer's reason. The measurement is the workspace's own functions, with
-every backticked part required to occur in the body: **1,109 exact, 3,748
+every backticked part required to occur in the body: **1,109 exact, 3,749
 refused, 0 wrong**. The boundary is stated: arbitrary algorithms, nested
 closures, and trait-method dispatch refuse rather than guess. **A quoted expression is data.** `project_prose` lowercases the sentence and
 drops its punctuation, but a **backticked span keeps its punctuation**:

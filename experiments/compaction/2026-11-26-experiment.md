@@ -5705,7 +5705,8 @@ A tuple pattern is **quoted verbatim** like any other binding:
 resolved or inferred, so the law is coverage, not derivation.
 
 ```
-code-prose: exact=1,084 -> 1,109, refused=3,773 -> 3,748, wrong=0
+code-prose: exact=1,084 -> 1,109, refused=3,773 -> 3,749, wrong=0
+(one new refused row is the unit test added with the law)
 destructuring refusals: 446 -> 279 (the rest move to deeper shape refusals)
 ```
 
