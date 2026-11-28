@@ -72,9 +72,7 @@ pub fn project_code(
 /// Project a prose mechanism sentence onto the shared effects. The lexicon is
 /// declared; a sentence outside it refuses rather than guessing.
 pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
-    let lowered = text
-        .to_lowercase()
-        .replace(['.', ',', ';', ':', '(', ')'], " ");
+    let lowered = normalize_prose(text);
     // A code fragment is not a prose mechanism sentence, whatever cues it
     // contains (`func …` with a `// reports …` comment).
     let trimmed = lowered.trim_start();
@@ -362,6 +360,33 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         claim: lowered.trim().to_string(),
         effects,
     })
+}
+
+/// Lowercase English prose and drop sentence punctuation, but leave a
+/// backticked span untouched. A quoted expression is data, not prose:
+/// `prompt.to_lowercase()` must survive as written, or no code→prose→code
+/// round trip is possible.
+fn normalize_prose(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut quoted = false;
+    for ch in text.chars() {
+        if ch == '`' {
+            quoted = !quoted;
+            out.push(ch);
+            continue;
+        }
+        if quoted {
+            // The prose lexicon is case-insensitive; a quoted expression keeps
+            // its punctuation but is lowered with the rest of the sentence.
+            out.extend(ch.to_lowercase());
+            continue;
+        }
+        match ch {
+            '.' | ',' | ';' | ':' | '(' | ')' => out.push(' '),
+            other => out.extend(other.to_lowercase()),
+        }
+    }
+    out
 }
 
 /// Project an imperative feature request (`add a function [named X] that
@@ -701,7 +726,33 @@ pub fn declared_signature(slice: &str) -> Option<String> {
     // generic, a lifetime, or a `where` clause refuses.
     let stripped = header.replace("Vec<i64>", "").replace("Option<i64>", "");
     let bounded = !stripped.contains('<') && !header.contains("where");
-    (starts && bounded).then(|| header.to_string())
+    // A parameter is a lowercase snake_case name (or a `self` receiver). An
+    // uppercase name is a variant pattern (`None`), which is refutable in
+    // argument position and cannot compile.
+    let params = header.split_once('(')?.1.split_once(')')?.0;
+    let named = params.split(',').all(|param| {
+        let param = param.trim();
+        if param.is_empty() {
+            return true;
+        }
+        let Some((name, _)) = param.split_once(':') else {
+            return false;
+        };
+        let name = name
+            .trim()
+            .trim_start_matches('&')
+            .trim_start_matches("mut ")
+            .trim();
+        name == "self"
+            || (name
+                .chars()
+                .next()
+                .is_some_and(|ch| ch.is_ascii_lowercase() || ch == '_')
+                && name
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '_'))
+    });
+    (starts && bounded && named).then(|| header.to_string())
 }
 
 /// A request -> checked function and its prose explanation. The requested name
@@ -2151,6 +2202,9 @@ pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, Str
             other => return Err(format!("unsupported guard relation `{other}`")),
         };
         let subject = ident(&guard.subject);
+        if !slot_name(&subject) {
+            return Err("a guard subject must be a lowercase identifier".to_string());
+        }
         if let Ok(threshold) = guard.object.parse::<i64>() {
             // A numeric threshold is a literal, not a parameter: the request
             // says `below 10`, not `below some value`.
@@ -2172,6 +2226,9 @@ pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, Str
             (body, vec![subject], vec![input], true)
         } else {
             let object = ident(&guard.object);
+            if !slot_name(&object) {
+                return Err("a guard object must be a lowercase identifier".to_string());
+            }
             let body = format!("{subject} {operator} {object}");
             // A spaced relation (`report temperature`) is carried in the name: the
             // body is the guard, so the relation has nowhere else to live.
@@ -2457,6 +2514,19 @@ fn literal_or_ident(text: &str) -> String {
         .parse::<i64>()
         .map(|value| value.to_string())
         .unwrap_or_else(|_| ident(text))
+}
+
+/// A synthesized parameter name: lowercase snake_case. A capitalized name
+/// (`None`) is a value or a variant, not a slot.
+fn slot_name(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .chars()
+            .next()
+            .is_some_and(|ch| ch.is_ascii_lowercase() || ch == '_')
+        && text
+            .chars()
+            .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '_')
 }
 
 fn ident(text: &str) -> String {

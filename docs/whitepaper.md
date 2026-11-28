@@ -1035,11 +1035,17 @@ pattern decides the mechanism. A body outside those shapes refuses with the
 explainer's reason. The measurement is the workspace's own functions, with
 every backticked part required to occur in the body: **844 exact, 4,282
 refused, 0 wrong**. The boundary is stated: arbitrary algorithms, nested
-closures, and trait-method dispatch refuse rather than guess. Round-tripping an
-expression back to code additionally needs a translator law for quoted
-expressions: `project_prose` replaces punctuation **inside backticks**, so
-`prompt.to_lowercase()` becomes `prompt to_lowercase ` and no longer parses.
-A quoted expression must be data, not prose; that is the named next law.
+closures, and trait-method dispatch refuse rather than guess. **A quoted expression is data.** `project_prose` lowercases the sentence and
+drops its punctuation, but a **backticked span keeps its punctuation**:
+`prompt.to_lowercase()` survives as written, while the prose around it is
+normalized. Without this law an expression could not cross from code to prose
+and back. A synthesized **parameter** must also be a lowercase snake_case name:
+a capitalized token (`None`) is a value or a variant, not a slot, and the
+synthesis refuses it. The production round trip is measured with `wrong = 0`;
+`exact` stays 0 because a body that recomposes to itself is counted as a
+**restatement**, and the workspace's loop-sum bodies live only in test
+scaffolding, which the funnel excludes. The fold derivation itself is proven in
+the authored synthesis tests.
 
 A **filter** (`keeps the xs when x > 0`) is
 `iter().copied().filter(|x| *x > 0).collect()`, and a **map**

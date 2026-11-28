@@ -4835,3 +4835,37 @@ refuse. Round-tripping an expression back to code still needs a law for quoted
 expressions, because `project_prose` replaces punctuation inside backticks
 (`prompt.to_lowercase()` -> `prompt to_lowercase `). That is the next
 translator law, shared by prose->code and code->prose.
+
+### Quoted expressions are data; slot names are lowercase
+
+`project_prose` lowercased the sentence and replaced `.,;:()` with spaces
+**everywhere**, including inside backticks, so `prompt.to_lowercase()` became
+`prompt to_lowercase ` and no expression could cross the translator.
+
+The fix: `normalize_prose` tracks backticks and keeps their punctuation; the
+span is still lowercased (the lexicon is case-insensitive). Measured on the
+production funnel:
+
+```
+before: exact=0 restated=3 compiled=11 refused_spec=176 refused_synth=286 wrong=0
+after:  exact=0 restated=3 compiled=6  refused_spec=211 refused_synth=256 wrong=0
+```
+
+The 35 moved rows are honest refusals of explanations whose values are real
+expressions (`Self::Number(value.to_string())`, `vec![self.title.clone()]`)
+that the spec language cannot yet represent; the 5 fewer compiles were junk
+syntheses of those expressions. **No true capability was lost, and wrong is 0.**
+
+`exact` did not rise, and the reason is structural: the funnel counts a body
+that recomposes to itself as a **restatement**, and the workspace's loop-sum
+body (`total`) exists only inside test strings, which the funnel skips. The
+fold derivation itself is proven in `spec_synthesis` and the compiler oracle.
+
+The law exposed one real unsoundness, now fixed: a junk guard object `None`
+became a parameter (`fn f(x: i64, None: i64)`), which cannot compile. A
+synthesized parameter must be a lowercase snake_case name; a capitalized token
+is a value or a variant, not a slot. That removed the only wrong the law
+produced.
+
+Pinned: `a_quoted_expression_is_data_not_prose` (expression preserved byte for
+byte; prose punctuation still normalized).

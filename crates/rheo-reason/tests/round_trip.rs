@@ -334,6 +334,7 @@ fn workspace_bodies_round_trip_without_a_wrong() {
             compiled += 1;
         } else {
             wrong += 1;
+            println!("compile-fail\t{name}\t{source}");
         }
     }
     for example in &examples {

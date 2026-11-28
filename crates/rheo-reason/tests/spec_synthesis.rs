@@ -221,3 +221,30 @@ fn the_mechanism_contracts_synthesize_compile_and_test() {
     assert!(failures.is_empty(), "{failures:#?}");
     assert_eq!(tested, contracts.len());
 }
+
+#[test]
+fn a_quoted_expression_is_data_not_prose() {
+    // Punctuation inside backticks survives; the rest of the sentence is
+    // normalized as prose. Without this, `prompt.to_lowercase()` became
+    // `prompt to_lowercase ` and no expression could round-trip.
+    let spec = project_prose(
+        "p",
+        "`f` binds `lower` to `clause.trim().to_ascii_lowercase()` and returns `lower`.",
+    )
+    .expect("quoted expression");
+    assert_eq!(
+        spec.effects[0].relation,
+        "clause.trim().to_ascii_lowercase()"
+    );
+    assert_eq!(spec.effects[1].relation, "lower");
+    // Prose punctuation outside the quotes is still sentence punctuation.
+    let quoted = project_prose("p", "returns `1` when `x > 10`; otherwise `0`.")
+        .expect("conditional with quoted values");
+    assert!(
+        quoted
+            .effects
+            .iter()
+            .any(|effect| effect.kind == "guard" && effect.object == "10"),
+        "{quoted:?}"
+    );
+}
