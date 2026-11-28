@@ -4930,3 +4930,55 @@ to the same two effects. Compiler oracle on the corpus:
 prose-corpus: requests=17 exact=17 refused=0 wrong=0
   sum_positive, product_positive, biggest_positive, count_negative added
 ```
+
+### Map then reduce composes too: 19/19
+
+The same composition law covers a map followed by a reduction:
+
+```
+request: add a function named doubled_total that maps each x in xs to x * 2
+         and returns the sum of them
+source:  pub fn doubled_total(xs: &[i64]) -> i64 {
+             xs.iter().copied().map(|x| x * 2).sum()
+         }
+prose-corpus: requests=19 exact=19 refused=0 wrong=0
+```
+
+The anaphor is the first effect's output; the reduction is one pass over it.
+A different set noun still refuses.
+
+### Total literal dispatch: derived 0 -> 3, wrong 0
+
+Neon's advisory named the law and the three rows; the measurement confirms both.
+
+One implicate form — a total map from ground literals to ground literals — has
+two Rust projections:
+
+```
+match kind { "definition" => 0, "passage" => 1, _ => 5 }
+if kind == "definition" { return 0; } if kind == "passage" { return 1; } 5
+```
+
+`project_prose` reads the observed sentence into `case`/`default` effects;
+`synth_with` emits the early-return chain. Keys are distinct ground literals of
+one primitive kind; the default covers the rest; the compiler checks types.
+
+```
+before: exact=8  idempotent=8 derived=0 compiled=5 wrong=0
+after:  exact=11 idempotent=8 derived=3 compiled=4 wrong=0
+  derived: kind_rank (multidoc.rs), kind_name (plugin-lsp/client.rs),
+           claim_term (p1_model_gate.rs)
+```
+
+Two soundness guards came with it:
+
+1. **Arm-derived witness grid.** The funnel evaluates every key the spec names
+   plus one miss, so a synthesis that drops an arm cannot agree vacuously. A
+   mutant with one arm removed is asserted to disagree on that key and to agree
+   on the others.
+2. **Case preservation.** `normalize_prose` no longer lowercases inside
+   backticks — Neon showed `"HTML5"` would become `"html5"`. A dispatch with
+   `"HTML5"` -> `"Markup"` is pinned.
+
+The sample grid also covers every primitive integer type now (`u8`..`usize`),
+which is why `kind_rank` (`-> u8`) can reach `derived` instead of `compiled`.

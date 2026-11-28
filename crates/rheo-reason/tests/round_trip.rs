@@ -55,6 +55,56 @@ fn matching(text: &str, open: usize) -> Option<usize> {
 }
 
 /// One parameter `(name, type)`, or `None` for zero/multiple parameters.
+/// A ground literal as an evaluator value (string, integer, or boolean).
+fn sample_value(literal: &str) -> Option<Value> {
+    if literal.len() >= 2 && literal.starts_with('"') && literal.ends_with('"') {
+        Some(Value::Str(literal[1..literal.len() - 1].to_string()))
+    } else if let Ok(value) = literal.parse::<i64>() {
+        Some(Value::Int(value))
+    } else if matches!(literal, "true" | "false") {
+        Some(Value::Bool(literal == "true"))
+    } else {
+        None
+    }
+}
+
+/// A value outside every key, so the default arm is exercised.
+fn miss_sample(ty: &str, keys: &[Value]) -> Option<Value> {
+    if matches!(ty, "&str" | "String") {
+        return Some(Value::Str("__no_such_key__".to_string()));
+    }
+    if matches!(
+        ty,
+        "i8" | "i16" | "i32" | "i64" | "isize" | "u8" | "u16" | "u32" | "u64" | "usize"
+    ) {
+        let taken: Vec<i64> = keys
+            .iter()
+            .filter_map(|value| match value {
+                Value::Int(number) => Some(*number),
+                _ => None,
+            })
+            .collect();
+        let mut miss = 999_999i64;
+        while taken.contains(&miss) {
+            miss += 1;
+        }
+        return Some(Value::Int(miss));
+    }
+    if ty == "bool" {
+        let has = |wanted: bool| {
+            keys.iter()
+                .any(|value| matches!(value, Value::Bool(flag) if *flag == wanted))
+        };
+        if !has(true) {
+            return Some(Value::Bool(true));
+        }
+        if !has(false) {
+            return Some(Value::Bool(false));
+        }
+    }
+    None
+}
+
 fn one_param(slice: &str) -> Option<(String, String)> {
     let open = slice.find('(')?;
     let close = slice[open..].find(')')? + open;
@@ -84,6 +134,18 @@ fn samples_for(ty: &str) -> Option<Vec<Value>> {
             Value::Int(0),
             Value::Int(1),
             Value::Int(10),
+        ]);
+    }
+    if matches!(
+        ty,
+        "i8" | "i16" | "i32" | "isize" | "u8" | "u16" | "u32" | "u64" | "usize"
+    ) {
+        return Some(vec![
+            Value::Int(0),
+            Value::Int(1),
+            Value::Int(2),
+            Value::Int(3),
+            Value::Int(9),
         ]);
     }
     if ty == "&str" || ty == "String" {
@@ -290,10 +352,22 @@ fn workspace_bodies_round_trip_without_a_wrong() {
                 pending.push((made.name.clone(), made.source.clone()));
                 continue;
             };
-            let Some(samples) = samples_for(&ty) else {
+            let Some(mut samples) = samples_for(&ty) else {
                 pending.push((made.name.clone(), made.source.clone()));
                 continue;
             };
+            // A dispatch is exercised on every key it names, plus one miss, so
+            // a synthesis that drops an arm cannot agree vacuously.
+            let mut keys = Vec::new();
+            for case in spec.effects.iter().filter(|effect| effect.kind == "case") {
+                if let Some(value) = sample_value(&case.subject) {
+                    keys.push(value.clone());
+                    samples.push(value);
+                }
+            }
+            if let Some(miss) = miss_sample(&ty, &keys) {
+                samples.push(miss);
+            }
             let consts = BTreeMap::new();
             let mut checked = true;
             let mut same = true;
@@ -323,6 +397,7 @@ fn workspace_bodies_round_trip_without_a_wrong() {
                 pending.push((made.name.clone(), made.source.clone()));
             } else if same {
                 exact += 1;
+                println!("derived\t{}\t{name}", file.display());
                 if examples.len() < 5 {
                     examples.push(format!("{}: {}", made.name, explanation));
                 }

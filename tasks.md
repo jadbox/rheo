@@ -28,23 +28,31 @@ and remain in the commit gate.
 | Code → prose | 805 exact, 0 wrong, 4,119 refused | syntactic faithfulness |
 | Held-out book (`undivided`) | 11/11 exact, 0 wrong | authored rows |
 | Struct/`Option` fixtures | 5/5 exact, 0 wrong | declared fixture corpus |
-| Round trip (production) | exact 8 (idempotent 8, derived 0), compiled 5, wrong 0 | `eval` law; a synthesized equal body is a closed loop |
+| Round trip (production) | exact 11 (idempotent 8, derived 3), compiled 4, wrong 0 | `match` ↔ early-return chain, arm-derived witness grid |
 | Code→prose via `ask` | 1,105 exact, 4,028 refused, 0 wrong (workspace scan) | call expressions via `eval` |
 | Static server | `<h1>Hello Cats On The Page</h1>` | declared template |
 | Counter server | generated `cargo test` 2/2 | declared stateful template |
 
 ## Priority (mission order)
 
-- [x] **Composition (filter → reduce), 17/17, 0 wrong:** a filter and a
-      reduction compose in one pass from one sentence (`keeps the xs when x > 0
-      and returns the sum of them` → `filter(...).sum()`); the anaphor `them`
-      is the filtered set. Four held-out rows: sum, product, largest, count.
+- [x] **Total literal dispatch (derived 3, 0 wrong):** `match` over ground
+      literals and an early-return `if ==` chain are one implicate form. Three
+      real functions lower (`kind_rank`, `kind_name`, `claim_term`); the funnel
+      exercises every key plus a miss, and a dropped-arm mutant must fail.
+      Quoted literals keep their case.
+- [x] **Composition (filter/map → reduce), 19/19, 0 wrong:** a filter or a map
+      and a reduction compose in one pass from one sentence
+      (`keeps the xs when x > 0 and returns the sum of them` →
+      `filter(...).sum()`; `maps each x in xs to x * 2 and returns the sum of
+      them` → `map(...).sum()`); the anaphor `them` is the intermediate set.
+      Six held-out rows: sum, product, largest, count, doubled sum, shifted
+      largest.
 - [x] **Held-out prose→code corpus (17/17, 0 wrong):** seventeen requests the
       mechanisms did not author — new names, thresholds, and operators
       (`classify`, `below`, `total_positive`, `product_positive`, `biggest`,
       `smallest`, `count_all`, `positives`, `tripled`) — each synthesize,
       compile, and pass their derived test in a real crate:
-      **requests=17 exact=17 refused=0 wrong=0**.
+      **requests=19 exact=19 refused=0 wrong=0**.
 - [x] **Binary arithmetic mechanism (`compute`):** `returns a + b` synthesizes
       a two-parameter `i64` body and a derived test; `+ - * /` (symbol and
       `plus`/`minus`/`times`/`divided by`). A declared signature binds the two

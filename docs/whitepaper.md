@@ -1048,18 +1048,34 @@ one `eval` effect and re-synthesizes the same call. A synthesized call must
 arguments — or it refuses, because an isolated crate cannot resolve a free or
 module-relative callee (`self::number`, a closure over an outer name).
 
+A **total literal dispatch** is one implicate form with two explicate Rust
+forms: `match x { k1 => v1, …, _ => d }` and the early-return chain
+`if x == k1 { return v1; } … d`. `project_prose` reads the observed sentence
+(`` `kind_rank` returns `0` when `kind` is `"definition"`; …; otherwise `5`. ``)
+into `case` effects and one `default`; `synth_with` emits the chain. The keys
+are distinct ground literals of one primitive kind and the default covers the
+rest, so the two forms are extensionally equal on the whole parameter domain.
+The compiler checks the types. The funnel exercises **every key the spec names
+plus one miss**, so a synthesis that drops an arm cannot agree vacuously, and a
+mutant with one arm removed must disagree on that key. A quoted literal keeps
+its case (`"HTML5"` is not `"html5"`).
+
 The production round trip counts two closed outcomes: **idempotent** (the
 synthesizer, which never sees the original body, reproduces it from the spec)
-and **derived** (a different body that evaluates the same on the sample grid).
+and **derived** (a different body that evaluates the same on the witness grid).
 An equal body is not a copy: the synthesizer has no access to the source.
-Current: 8 idempotent, 0 derived, 0 wrong. The fold derivation is proven in the
-authored synthesis tests.
+Current: 8 idempotent, 3 derived, 0 wrong. The three derived bodies are
+`kind_rank`, `kind_name`, and `claim_term`, lowered from `match` to
+early-return chains. The fold derivation is proven in the authored synthesis
+tests.
 
 A **filter then a reduction** (`keeps the xs when x > 0 and returns the sum of
-them`) composes two effects in order: one pass,
-`iter().copied().filter(|x| *x > 0).sum()`, with the anaphor `them` bound to
-the filtered set. The composition is declared, not inferred: another noun
-(`the sum of the scores`) refuses. A **filter** (`keeps the xs when x > 0`) is
+them`) and a **map then a reduction** (`maps each x in xs to x * 2 and returns
+the sum of them`) compose two effects in order: one pass,
+`iter().copied().filter(|x| *x > 0).sum()` or
+`iter().copied().map(|x| x * 2).sum()`, with the anaphor `them` bound to the
+set the first effect produces. The composition is declared, not inferred:
+another noun (`the sum of the scores`) refuses. A **filter** (`keeps the xs when x > 0`) is
 `iter().copied().filter(|x| *x > 0).collect()`, and a **map**
 (`maps each x in xs to x * 2`) is `iter().copied().map(|x| x * 2).collect()`;
 both are typed `Vec<i64>` and proved on list samples. A **reduction request**

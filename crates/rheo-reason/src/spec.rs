@@ -110,6 +110,29 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             ],
         });
     }
+    // A map then a reduction: `maps each x in xs to x * 2 and returns the sum
+    // of them`.
+    if let Some((iter, var, expr, op)) = map_reduce(&lowered) {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects: vec![
+                Effect {
+                    kind: "map",
+                    subject: ident(&iter),
+                    relation: ident(&var),
+                    object: expr,
+                    span: span.clone(),
+                },
+                Effect {
+                    kind: "reduce",
+                    subject: ident(&iter),
+                    relation: op,
+                    object: "value".to_string(),
+                    span,
+                },
+            ],
+        });
+    }
     // A map: `maps each x in xs to x * 2`.
     if let Some((iter, var, expr)) = map_clause(&lowered) {
         return Ok(Spec {
@@ -238,6 +261,39 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     span,
                 },
             ],
+        });
+    }
+    // A total literal dispatch, the form code→prose emits for a `match`:
+    // `` `kind_rank` returns `0` when `kind` is `"definition"`; …; otherwise
+    // `5`. `` It is parsed from the raw text so a ground literal keeps its
+    // case (`"HTML5"`).
+    if let Some(dispatch) = dispatch(text) {
+        let mut effects = vec![Effect {
+            kind: "name",
+            subject: dispatch.name,
+            relation: "fn".to_string(),
+            object: String::new(),
+            span: span.clone(),
+        }];
+        for (key, value) in dispatch.arms {
+            effects.push(Effect {
+                kind: "case",
+                subject: key,
+                relation: dispatch.scrutinee.clone(),
+                object: value,
+                span: span.clone(),
+            });
+        }
+        effects.push(Effect {
+            kind: "default",
+            subject: dispatch.scrutinee,
+            relation: "otherwise".to_string(),
+            object: dispatch.default,
+            span,
+        });
+        return Ok(Spec {
+            claim: text.trim().to_string(),
+            effects,
         });
     }
     // A value return, the form code→prose emits:
@@ -413,9 +469,9 @@ fn normalize_prose(text: &str) -> String {
             continue;
         }
         if quoted {
-            // The prose lexicon is case-insensitive; a quoted expression keeps
-            // its punctuation but is lowered with the rest of the sentence.
-            out.extend(ch.to_lowercase());
+            // A quoted span is data: punctuation and case both survive.
+            // `"HTML5"` must not become `"html5"`.
+            out.push(ch);
             continue;
         }
         match ch {
@@ -536,6 +592,27 @@ fn return_conditional(lowered: &str) -> Option<(String, String, String, String)>
 }
 
 /// `maps each x in xs to x * 2`.
+/// `maps each x in xs to x * 2 and returns the sum of them`: a map and a
+/// reduction of the mapped set, in one pass.
+fn map_reduce(lowered: &str) -> Option<(String, String, String, String)> {
+    let (left, right) = lowered.split_once(" and returns ")?;
+    let (iter, var, expr) = map_clause(left)?;
+    let right = right.trim().strip_prefix("the ").unwrap_or(right.trim());
+    let op = ["sum", "product", "largest", "smallest", "count"]
+        .into_iter()
+        .find(|op| right.starts_with(&format!("{op} of ")))?;
+    let object = right.split(" of ").nth(1)?.split(" to ").next()?.trim();
+    if !matches!(object, "them" | "it" | "the values" | "the results") {
+        return None;
+    }
+    let op = match op {
+        "largest" => "max",
+        "smallest" => "min",
+        other => other,
+    };
+    Some((iter, var, expr, op.to_string()))
+}
+
 fn map_clause(lowered: &str) -> Option<(String, String, String)> {
     let rest = lowered.strip_prefix("maps each ")?;
     let (var, rest) = rest.split_once(" in ")?;
@@ -646,6 +723,95 @@ fn call_return(lowered: &str) -> Option<(String, String)> {
         return None;
     }
     Some((callee.to_string(), rest[open + 1..close].trim().to_string()))
+}
+
+/// A total ground-literal dispatch: one scrutinee, distinct keys, one default.
+/// Keys and values are string, integer, boolean, or character literals; a
+/// non-literal (a call, a pattern, a binding) refuses.
+struct Dispatch {
+    name: String,
+    scrutinee: String,
+    arms: Vec<(String, String)>,
+    default: String,
+}
+
+fn dispatch(text: &str) -> Option<Dispatch> {
+    let at = text.find(" returns ")?;
+    let name = text[..at].trim().trim_matches('`').trim().to_string();
+    let rest = text[at + " returns ".len()..]
+        .trim()
+        .trim_end_matches('.')
+        .trim();
+    let clauses: Vec<&str> = rest.split("; ").collect();
+    let (last, arms_text) = clauses.split_last()?;
+    let default = last.trim().strip_prefix("otherwise ")?.trim();
+    let default = default.trim_matches('`').trim().to_string();
+    literal_kind(&default)?;
+    let mut scrutinee: Option<String> = None;
+    let mut arms = Vec::new();
+    for clause in arms_text {
+        // The first clause follows the shared `returns` of the sentence.
+        let clause = clause.trim();
+        let clause = clause.strip_prefix("returns ").unwrap_or(clause).trim();
+        let (value, rest) = clause.split_once(" when ")?;
+        let (subject, key) = rest
+            .split_once(" is ")
+            .or_else(|| rest.split_once(" == "))?;
+        let value = value.trim().trim_matches('`').trim().to_string();
+        let subject = subject.trim().trim_matches('`').trim().to_string();
+        let key = key.trim().trim_matches('`').trim().to_string();
+        if literal_kind(&key).is_none() || literal_kind(&value).is_none() {
+            return None;
+        }
+        match &scrutinee {
+            Some(existing) if existing != &subject => return None,
+            None => scrutinee = Some(subject),
+            _ => {}
+        }
+        arms.push((key, value));
+    }
+    let scrutinee = scrutinee?;
+    if arms.is_empty() {
+        return None;
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    if !arms.iter().all(|(key, _)| seen.insert(key.clone())) {
+        return None;
+    }
+    Some(Dispatch {
+        name,
+        scrutinee,
+        arms,
+        default,
+    })
+}
+
+/// The primitive kind of a ground literal.
+fn literal_kind(text: &str) -> Option<&'static str> {
+    if text.len() >= 2 && text.starts_with('"') && text.ends_with('"') {
+        Some("str")
+    } else if text.parse::<i64>().is_ok() {
+        Some("int")
+    } else if matches!(text, "true" | "false") {
+        Some("bool")
+    } else if text.len() >= 3 && text.starts_with('\'') && text.ends_with('\'') {
+        Some("char")
+    } else {
+        None
+    }
+}
+
+/// The primitive kind of a declared parameter or return type.
+fn type_kind(ty: &str) -> Option<&'static str> {
+    match ty.trim() {
+        "&str" | "&'static str" => Some("str"),
+        "bool" => Some("bool"),
+        "char" => Some("char"),
+        "i8" | "i16" | "i32" | "i64" | "isize" | "u8" | "u16" | "u32" | "u64" | "usize" => {
+            Some("int")
+        }
+        _ => None,
+    }
 }
 
 /// `returns <left> <op> <right>` with an arithmetic operator. The operands are
@@ -1055,6 +1221,29 @@ fn derived_test(name: &str, iter: &str, body: &str, samples: &[&[i64]]) -> Optio
     ))
 }
 
+/// A name, exactly one parameter with its type, and a return type.
+fn signature_one_param(signature: &str) -> Option<(String, String, String, String)> {
+    let name = signature
+        .split("fn ")
+        .nth(1)?
+        .split('(')
+        .next()?
+        .trim()
+        .to_string();
+    let params = signature.split_once('(')?.1.split_once(')')?.0;
+    if params.contains(',') {
+        return None;
+    }
+    let (param, ty) = params.split_once(':')?;
+    let ret = signature.rsplit_once("->")?.1.trim().to_string();
+    Some((
+        name,
+        param.trim().trim_start_matches("mut ").to_string(),
+        ty.trim().to_string(),
+        ret,
+    ))
+}
+
 /// A name, exactly two `i64` parameters in order, and a return type.
 fn signature_two_params(signature: &str) -> Option<(String, Vec<String>, String)> {
     let name = signature
@@ -1175,6 +1364,24 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
             compound(&transform.object)
         ));
     }
+    // A total literal dispatch, back to the observed prose.
+    if let Some(default) = spec.effects.iter().find(|effect| effect.kind == "default") {
+        let mut clauses = Vec::new();
+        for case in spec.effects.iter().filter(|effect| effect.kind == "case") {
+            clauses.push(format!(
+                "returns `{}` when `{}` is `{}`",
+                case.object, case.relation, case.subject
+            ));
+        }
+        clauses.push(format!("otherwise `{}`", default.object));
+        let prefix = spec
+            .effects
+            .iter()
+            .find(|effect| effect.kind == "name")
+            .map(|effect| format!("`{}` ", effect.subject))
+            .unwrap_or_default();
+        return Ok(format!("{prefix}{}.", clauses.join("; ")));
+    }
     // A call return: `returns `f(a)`.`.
     if let Some(eval) = spec.effects.iter().find(|effect| effect.kind == "eval") {
         return Ok(format!("returns `{}({})`.", eval.subject, eval.object));
@@ -1184,6 +1391,25 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
         return Ok(format!(
             "returns {} {} {}.",
             compute.subject, compute.relation, compute.object
+        ));
+    }
+    // A map then a reduction: `maps each x in xs to x * 2 and returns the sum
+    // of them`.
+    if let (Some(map), Some(reduce)) = (
+        spec.effects.iter().find(|effect| effect.kind == "map"),
+        spec.effects.iter().find(|effect| effect.kind == "reduce"),
+    ) {
+        let name = match reduce.relation.as_str() {
+            "sum" => "sum",
+            "product" => "product",
+            "max" => "largest",
+            "min" => "smallest",
+            "count" => "count",
+            other => return Err(format!("no prose cue for reduction `{other}`")),
+        };
+        return Ok(format!(
+            "maps each {} in {} to {} and returns the {} of them.",
+            map.relation, map.subject, map.object, name
         ));
     }
     // A map: `maps each x in xs to x * 2`.
@@ -1970,6 +2196,59 @@ pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, Str
     if spec.effects.iter().all(|effect| effect.kind == "predicate") {
         return Err("a predicate is a claim, not a program".to_string());
     }
+    // A total literal dispatch: an early-return chain. The `match` and the
+    // chain are extensionally equal on the whole primitive domain because the
+    // keys are distinct ground literals and the default covers the rest. The
+    // compiler checks the types; the funnel checks every key and a miss.
+    if spec.effects.iter().any(|effect| effect.kind == "case") {
+        let signature =
+            signature.ok_or("a dispatch needs the declared signature of the function")?;
+        let (name, param, ty, ret) = signature_one_param(signature)
+            .ok_or("a dispatch needs one declared parameter and a return")?;
+        let param_kind = type_kind(&ty).ok_or("a dispatch needs a primitive parameter")?;
+        let ret_kind = type_kind(&ret).ok_or("a dispatch needs a primitive return")?;
+        let mut parts = Vec::new();
+        for case in spec.effects.iter().filter(|effect| effect.kind == "case") {
+            if literal_kind(&case.subject) != Some(param_kind) {
+                return Err(format!(
+                    "the key `{}` is not a `{param_kind}` literal",
+                    case.subject
+                ));
+            }
+            if literal_kind(&case.object) != Some(ret_kind) {
+                return Err(format!(
+                    "the value `{}` is not a `{ret_kind}` literal",
+                    case.object
+                ));
+            }
+            parts.push(format!(
+                "if {param} == {} {{ return {}; }}",
+                case.subject, case.object
+            ));
+        }
+        let default = spec
+            .effects
+            .iter()
+            .find(|effect| effect.kind == "default")
+            .ok_or("a dispatch needs a default")?;
+        if literal_kind(&default.object) != Some(ret_kind) {
+            return Err(format!(
+                "the default `{}` is not a `{ret_kind}` literal",
+                default.object
+            ));
+        }
+        parts.push(default.object.clone());
+        let body = parts.join(" ");
+        let source = format!("{signature} {{\n    {body}\n}}\n");
+        return Ok(Generated {
+            source,
+            name,
+            body,
+            params: vec![param],
+            sample: Vec::new(),
+            expected: false,
+        });
+    }
     // A call return: the body is the call the prose names. It needs the
     // declared signature of the function being recomposed.
     if let Some(eval) = spec.effects.iter().find(|effect| effect.kind == "eval") {
@@ -2051,6 +2330,62 @@ pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, Str
             name,
             body,
             params: vec![left, right],
+            sample: Vec::new(),
+            expected: false,
+        });
+    }
+    // A map then a reduction: one pass, no intermediate vector.
+    if let (Some(map), Some(reduce)) = (
+        spec.effects.iter().find(|effect| effect.kind == "map"),
+        spec.effects.iter().find(|effect| effect.kind == "reduce"),
+    ) {
+        let iter = ident(&map.subject);
+        let var = ident(&map.relation);
+        let expr = map.object.trim();
+        if expr.is_empty()
+            || !expr
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || " +-*/()".contains(ch))
+        {
+            return Err("a map expression must be integer arithmetic".to_string());
+        }
+        let (chain, ret) = match reduce.relation.as_str() {
+            "sum" => ("sum()", "i64"),
+            "product" => ("product()", "i64"),
+            "max" => ("max().unwrap_or(0)", "i64"),
+            "min" => ("min().unwrap_or(0)", "i64"),
+            "count" => ("count()", "usize"),
+            other => return Err(format!("no reduction for `{other}`")),
+        };
+        let (signature_text, name) = match signature {
+            Some(signature) => {
+                let (name, param, declared) = signature_parts(signature)
+                    .ok_or("the signature has no function name, parameter, and return")?;
+                if !matches!(param.as_str(), "xs" | "values")
+                    || !signature.contains("&[i64]") && !signature.contains("Vec<i64>")
+                {
+                    return Err("a mapped reduction needs an integer slice".to_string());
+                }
+                if declared != ret {
+                    return Err(format!("the signature returns `{declared}`, not `{ret}`"));
+                }
+                (signature.to_string(), name)
+            }
+            None => (
+                format!("pub fn composed({iter}: &[i64]) -> {ret}"),
+                "composed".to_string(),
+            ),
+        };
+        let body = format!("{iter}.iter().copied().map(|{var}| {expr}).{chain}");
+        let mut source = format!("{signature_text} {{\n    {body}\n}}\n");
+        if let Some(test) = derived_test(&name, &iter, &body, &[&[-1, 2, 3], &[1, 2, 3]]) {
+            source.push_str(&test);
+        }
+        return Ok(Generated {
+            source,
+            name,
+            body,
+            params: vec![iter],
             sample: Vec::new(),
             expected: false,
         });

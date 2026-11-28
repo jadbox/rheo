@@ -2,7 +2,9 @@
 //! generated test, and the code-spec projection of the generated body.
 
 use rheo_reason::code_eval::Value;
-use rheo_reason::spec::{compare, project_code, project_code_source, project_prose, synth};
+use rheo_reason::spec::{
+    compare, project_code, project_code_source, project_prose, render_prose, synth, synth_with,
+};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::Command;
@@ -247,4 +249,62 @@ fn a_quoted_expression_is_data_not_prose() {
             .any(|effect| effect.kind == "guard" && effect.object == "10"),
         "{quoted:?}"
     );
+}
+
+#[test]
+fn a_total_literal_dispatch_crosses_match_and_an_early_return_chain() {
+    use rheo_reason::code_eval::{Value, evaluate};
+    let prose =
+        "`k` returns `0` when `x` is `\"a\"`; returns `1` when `x` is `\"b\"`; otherwise `9`.";
+    let spec = project_prose("p", prose).expect("dispatch");
+    let full = synth_with(&spec, Some("fn k(x: &str) -> u8")).expect("full chain");
+    assert_eq!(
+        full.body,
+        "if x == \"a\" { return 0; } if x == \"b\" { return 1; } 9"
+    );
+    // The prose renders back to the observed sentence.
+    assert_eq!(
+        render_prose(&spec).expect("render"),
+        "`k` returns `0` when `x` is `\"a\"`; returns `1` when `x` is `\"b\"`; otherwise `9`."
+    );
+    // A dropped arm must disagree on the key it dropped: the grid is not
+    // vacuous.
+    let mut mutant = spec.clone();
+    mutant
+        .effects
+        .retain(|effect| !(effect.kind == "case" && effect.subject == "\"a\""));
+    let broken = synth_with(&mutant, Some("fn k(x: &str) -> u8")).expect("mutant");
+    let consts = BTreeMap::new();
+    let value = |body: &str, key: &str| {
+        evaluate(body, &[("x", Value::Str(key.to_string()))], &consts)
+            .expect("eval")
+            .value
+            .display()
+    };
+    assert_ne!(value(&full.body, "a"), value(&broken.body, "a"));
+    assert_eq!(value(&full.body, "b"), value(&broken.body, "b"));
+    assert_eq!(value(&full.body, "z"), value(&broken.body, "z"));
+}
+
+#[test]
+fn a_quoted_literal_keeps_its_case() {
+    let prose = "`tag` returns `\"Markup\"` when `x` is `\"HTML5\"`; otherwise `\"Other\"`.";
+    let spec = project_prose("p", prose).expect("dispatch");
+    let keys: Vec<&str> = spec
+        .effects
+        .iter()
+        .filter(|effect| effect.kind == "case")
+        .map(|effect| effect.subject.as_str())
+        .collect();
+    assert_eq!(keys, vec!["\"HTML5\""]);
+    let values: Vec<&str> = spec
+        .effects
+        .iter()
+        .filter(|effect| effect.kind == "case" || effect.kind == "default")
+        .map(|effect| effect.object.as_str())
+        .collect();
+    assert_eq!(values, vec!["\"Markup\"", "\"Other\""]);
+    let made = synth_with(&spec, Some("fn tag(x: &str) -> &'static str")).expect("synth");
+    assert!(made.body.contains("\"HTML5\""), "{}", made.body);
+    assert!(made.body.contains("\"Markup\""), "{}", made.body);
 }
