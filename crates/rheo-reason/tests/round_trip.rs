@@ -276,6 +276,14 @@ fn out_of_scope(stderr: &str) -> bool {
         "cannot find type",
         "cannot find function",
         "unresolved import",
+        "undeclared type",
+        "undeclared crate",
+        "no method named",
+        "could not find",
+        "failed to resolve",
+        "cannot find module",
+        "cannot find crate",
+        "only allowed in associated functions",
     ]
     .iter()
     .any(|needle| stderr.contains(needle))

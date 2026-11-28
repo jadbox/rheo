@@ -1133,10 +1133,12 @@ the wrong function.
 The header parser keeps the function's name and accepts generics, lifetimes,
 tuples, slices, `Option`/`Result`, and multi-line parameter lists; each emitter
 then checks only the types its law needs (an integer return, an integer slice,
-unit). A declaration statement (`use`, `static`, `type`, …) is restated, never
-read as a value, so a sequence of statements cannot be mistaken for an
-expression. Measured: the workspace round trip is exact on 574 bodies (from
-404), wrong 0.
+unit). A `where` clause, `impl Trait`, a lifetime, or a pattern parameter is
+restated verbatim. A declaration statement (`use`, `static`, `type`, …) is
+restated, never read as a value, so a sequence of statements cannot be
+mistaken for an expression. The emitter is the last gate: a backtick in a Rust
+body refuses. Measured: the workspace round trip is exact on 814 bodies (from
+574), wrong 0.
 
 **A value the laws do not name is quoted, not guessed.** A body that is one
 code-shaped expression (`x < 0 || …`, an object literal, a spread, a call the

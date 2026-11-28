@@ -135,7 +135,12 @@ later item to dodge a failing earlier one.
 > compute), and `rheo update` round-trips both the chain and the mutation in
 > each, with `node --test` and `unittest` green and numbered backups.
 >
-> **Status (signatures).** The declared-signature parser accepts generics,
+> **Status (signatures).** The parser accepts `where` clauses, `impl Trait`,
+> lifetimes, tuples, and pattern parameters; declarations are restated; a
+> backtick in a Rust body refuses at the emitter. Round trip exact 574 → 814,
+> wrong 0.
+>
+> **Status (signatures, first pass).** The declared-signature parser accepts generics,
 > lifetimes, tuples, `Option`/`Result`, and multi-line headers; emitters still
 > gate their own types. Declaration statements (`use`, `static`, …) are
 > restated, not read as values. Round trip exact 404 → 574, wrong 0.

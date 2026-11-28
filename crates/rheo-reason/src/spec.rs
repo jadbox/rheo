@@ -1858,54 +1858,32 @@ pub fn declared_signature(slice: &str) -> Option<String> {
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ");
-    let starts = header.starts_with("pub fn ") || header.starts_with("fn ");
-    // A `where` clause or a `;` before the body is not this slice's own
-    // declaration. Everything else is the declared signature: each emitter
-    // checks the types it needs (`i64`, `&[i64]`, an integer return, unit),
-    // and a restated value needs only the name.
-    let declared = !header.contains("where") && !header.contains(';');
-    // A parameter is a lowercase snake_case name (or a `self` receiver). An
-    // uppercase name is a variant pattern (`None`), which is refutable in
-    // argument position and cannot compile.
-    let params = header.split_once('(')?.1.rsplit_once(')')?.0;
-    let mut depth = 0i32;
-    let mut named = true;
-    let mut start = 0usize;
-    let check = |part: &str| {
-        let part = part.trim();
-        if part.is_empty() {
-            return true;
-        }
-        let Some((name, _)) = part.split_once(':') else {
-            return false;
-        };
-        let name = name
-            .trim()
-            .trim_start_matches('&')
-            .trim_start_matches("mut ")
-            .trim();
-        name == "self"
-            || (name
-                .chars()
-                .next()
-                .is_some_and(|ch| ch.is_ascii_lowercase() || ch == '_')
-                && name
-                    .chars()
-                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '_'))
-    };
-    for (at, ch) in params.char_indices() {
+    if !(header.starts_with("pub fn ") || header.starts_with("fn ")) || header.contains(';') {
+        return None;
+    }
+    // The parameter list must be balanced. Generics, lifetimes, `impl Trait`,
+    // a `where` clause, and pattern parameters are part of the declaration and
+    // are restated verbatim; each emitter checks the types it needs.
+    // The first `(` is consumed; the list closes when the depth returns to
+    // zero. Lifetimes (`&'a`) are not char literals and must not open a quote.
+    let params = header.split_once('(')?.1;
+    let mut depth = 1i32;
+    for ch in params.chars() {
         match ch {
             '(' | '<' | '[' => depth += 1,
-            ')' | '>' | ']' => depth -= 1,
-            ',' if depth == 0 => {
-                named &= check(&params[start..at]);
-                start = at + 1;
+            ')' | '>' | ']' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(header);
+                }
+                if depth < 0 {
+                    return None;
+                }
             }
             _ => {}
         }
     }
-    named &= check(&params[start..]);
-    (starts && declared && named).then_some(header)
+    None
 }
 
 /// A request -> checked function and its prose explanation. The requested name
@@ -3852,6 +3830,16 @@ fn body_shaped(spec: &Spec) -> bool {
 /// Synthesize with the declared signature of the function being recomposed.
 /// A binding needs it; a self-contained return does not.
 pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, String> {
+    let made = synth_inner(spec, signature)?;
+    // A backtick in a Rust body is a sentence that leaked past the projection:
+    // the emitter is the last gate, and a restated span never carries one.
+    if made.source.contains('`') || made.body.contains('`') {
+        return Err("the body is a sentence, not code".to_string());
+    }
+    Ok(made)
+}
+
+fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String> {
     // A descriptive predicate is a claim, not a program.
     if spec.effects.iter().all(|effect| effect.kind == "predicate") {
         return Err("a predicate is a claim, not a program".to_string());
