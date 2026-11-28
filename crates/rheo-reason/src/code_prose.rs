@@ -44,6 +44,31 @@ fn explain_after_bindings(name: &str, body: &str) -> Result<String, String> {
 }
 
 fn explain_bound(name: &str, bindings: &[(String, String)], rest: &str) -> Result<String, String> {
+    // A binding whose value is a control expression composes with the rest:
+    // `let x = if c { a } else { b }; tail` is "binds x to a when c;
+    // otherwise b; and <tail>". The value's own law supplies the sentence.
+    if let Some(((binding, value), tail)) = bindings.split_first()
+        && control_value(value)
+        && !value.trim_start().starts_with("if let ")
+        && !value.trim_start().starts_with("while let ")
+    {
+        let value_text = explain_after_bindings(name, value)?;
+        let value_tail = strip_lead(name, &value_text)?;
+        let value_tail = value_tail
+            .strip_prefix("returns ")
+            .map(|rest| format!("binds `{binding}` to {rest}"))
+            .ok_or("a control binding did not return")?;
+        let rest_text = if tail.is_empty() {
+            explain_after_bindings(name, rest)?
+        } else {
+            explain_bound(name, tail, rest)?
+        };
+        let rest_tail = strip_lead(name, &rest_text)?;
+        return Ok(format!(
+            "`{name}` {}; and {rest_tail}",
+            value_tail.trim_end_matches('.')
+        ));
+    }
     let prefix = bindings
         .iter()
         .map(|(binding, value)| format!("binds `{binding}` to `{value}`"))
@@ -75,6 +100,36 @@ fn explain_bound(name: &str, bindings: &[(String, String)], rest: &str) -> Resul
         "`{name}` {prefix} and returns `{}`.",
         tail.split_whitespace().collect::<Vec<_>>().join(" ")
     ))
+}
+
+/// A binding value that is one control expression: `if`/`match`/`for`/`while`
+/// with balanced braces.
+fn control_value(value: &str) -> bool {
+    let value = value.trim_start();
+    if !["if ", "match ", "while ", "for "]
+        .iter()
+        .any(|cue| value.starts_with(cue))
+    {
+        return false;
+    }
+    let mut depth = 0i32;
+    for ch in value.chars() {
+        match ch {
+            '{' => depth += 1,
+            '}' => depth -= 1,
+            _ => {}
+        }
+        if depth < 0 {
+            return false;
+        }
+    }
+    depth == 0
+}
+
+/// The tail of a sentence that leads with the function name.
+fn strip_lead<'a>(name: &str, text: &'a str) -> Result<&'a str, String> {
+    text.strip_prefix(&format!("`{name}` "))
+        .ok_or_else(|| "an explanation did not lead with the name".to_string())
 }
 
 type Bindings<'a> = (Vec<(String, String)>, &'a str);
@@ -314,7 +369,9 @@ fn leading_bindings(mut rest: &str) -> Result<Bindings<'_>, String> {
         }
         let semi = semi.ok_or("a binding has no `;`")?;
         let value = tail[..semi].trim();
-        if value.contains(';') || value.contains(['{', '}']) {
+        // A control expression is one value even though it has braces and
+        // inner `;`; its own law explains it, so the binding composes.
+        if !control_value(value) && (value.contains(';') || value.contains(['{', '}'])) {
             return Err("a binding body is not one expression".to_string());
         }
         bindings.push((
@@ -870,6 +927,27 @@ mod tests {
         assert!(text.contains("then `sum += x`"), "{text}");
         assert!(text.contains("then `count += 1`"), "{text}");
         assert!(text.contains("returns `sum + count`"), "{text}");
+    }
+
+    #[test]
+    fn a_control_valued_binding_composes() {
+        let text = explain_function(
+            "fn label(kind: i64) -> &'static str { let name = match kind { 1 => \"one\", _ => \"many\" }; name }",
+        )
+        .expect("match binding");
+        assert!(
+            text.contains("binds `name` to `\"one\"` when `kind` is `1`; otherwise `\"many\"`"),
+            "{text}"
+        );
+        assert!(text.contains("and returns `name`"), "{text}");
+        let text = explain_function(
+            "fn pick(flag: bool) -> i64 { let value = if flag { 1 } else { 2 }; value }",
+        )
+        .expect("if binding");
+        assert!(
+            text.contains("binds `value` to `1` when `flag`; otherwise `2`"),
+            "{text}"
+        );
     }
 
     #[test]

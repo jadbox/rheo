@@ -5764,3 +5764,31 @@ The kept law quotes the body verbatim; a top-level `;`, a control keyword,
 lesson of the rejected variant: a proposition restated as a value let the
 round trip synthesize a constant that disagreed with the original on the
 witness grid.
+
+### Control-valued bindings compose: 1,506 -> 1,525 exact, wrong 0
+
+The `a binding body is not one expression` class (618) is mostly struct
+literals and test fixtures, but 52 bindings have a control value:
+`let x = if c { a } else { b };` (23) and `let x = match … { … };` (29).
+
+The law composes the value's own explanation with the rest's:
+
+```
+let name = match kind { 1 => "one", _ => "many" }; name
+-> `label` binds `name` to `"one"` when `kind` is `1`; otherwise `"many"`;
+   and returns `name`.
+```
+
+No quoting of the control block; the existing `if`/`match` law supplies the
+sentence, and the binding verb replaces `returns`. A `if let`/`while let`
+value still refuses (its condition is a pattern, not a proposition).
+
+```
+code-prose: exact=1,506 -> 1,525, refused=3,354 -> 3,338, wrong=0
+binding-body refusals: 618 -> 547 (the rest move to deeper shape refusals)
+round-trip: exact=13 idempotent=8 derived=5 wrong=0
+```
+
++19 exact from 71 reclassified: the rest of the composition still refuses
+because the tail (often an assertion or an unsupported operator form) is
+outside the explainer.
