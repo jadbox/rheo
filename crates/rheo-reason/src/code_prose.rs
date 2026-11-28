@@ -787,7 +787,14 @@ fn match_body(name: &str, body: &str) -> Result<String, String> {
     for arm in split_arms(&rest[open + 1..close]) {
         let (pattern, value) = arm.split_once("=>").ok_or("an arm has no `=>`")?;
         let pattern = pattern.trim();
-        let value = outcome(value)?;
+        // A block arm is a value block: the whole match is one quoted value,
+        // written verbatim and attributed to its span.
+        let Ok(value) = outcome(value) else {
+            return Ok(format!(
+                "`{name}` returns {}.",
+                crate::prose::fence(&flat(body))
+            ));
+        };
         if pattern.contains('{') || pattern.contains(" if ") {
             return Err("a guarded or block arm is not the shape".to_string());
         }

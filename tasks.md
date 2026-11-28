@@ -162,6 +162,14 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (match expression with block arms).** A match whose arm values
+> include a block is a value, not a dispatch: the reader quotes the whole
+> match (one attributed span), and the projection carries it as a quoted
+> value. Measured: exact 2361 -> 2432, explain refusals 225 -> 142, map 1335 ->
+> 1372 mapped (94 -> 57 refused), rheo-branch.rs 8 -> 10 exact, wrong 0, gate
+> green. `delta` itself is now explained but re-emits differently (the flat
+> quote and the source differ); the rest of the batch is exact.
+>
 > **Status (block-arm match and typed bindings).** A body that is one match is
 > now routed to the composer only when `match_clause` accepts it (every arm a
 > block or a statement call; a value arm declines, so the match-expression law
