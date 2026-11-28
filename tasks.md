@@ -162,6 +162,12 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (postfix guard).** `returns v when c` is an early return and may sit
+> inside a longer clause sequence; a pure chain of `returns … when …`/
+> `otherwise v` stays a value chain (the arm law keeps its shape and its
+> diagnosis), and a bare `otherwise` may only be the last clause. Synth
+> refusals 748 → 727, exact 1564 (fast loop), wrong 0.
+>
 > **Status (evaluator budget).** `for` is bounded like `while` (100k
 > iterations, named error): a body whose sample loops past the budget is
 > inconclusive. The harness also prints per-file slow paths

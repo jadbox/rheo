@@ -421,7 +421,7 @@ fn workspace_bodies_round_trip_without_a_wrong() {
         mut wrong,
     ) = (0usize, 0usize, 0usize, 0usize, 0usize, 0usize, 0usize);
     let mut pending: Vec<(String, String)> = Vec::new();
-    let mut examples = Vec::new();
+    let mut examples: Vec<String> = Vec::new();
     let mut spec_refusals: Vec<String> = Vec::new();
     let mut synth_reasons: std::collections::BTreeMap<String, usize> =
         std::collections::BTreeMap::new();
@@ -538,6 +538,24 @@ fn workspace_bodies_round_trip_without_a_wrong() {
                 *synth_reasons
                     .entry(format!("{kind}: {reason}"))
                     .or_default() += 1;
+                if std::env::var_os("RHEO_SAMPLE_REFUSALS").is_some()
+                    && reason.contains("no action to synthesize")
+                    && examples
+                        .iter()
+                        .filter(|e| e.starts_with("no-action"))
+                        .count()
+                        < 3
+                {
+                    let kinds: Vec<&str> = spec.effects.iter().map(|e| e.kind).collect();
+                    let span = rheo_reason::spec::Span {
+                        source: "sample".to_string(),
+                        line: 1,
+                    };
+                    examples.push(format!(
+                        "no-action: kinds={kinds:?} seq={} {explanation}",
+                        rheo_reason::sequence::sequence_spec(&explanation, &span).is_some()
+                    ));
+                }
                 continue;
             };
             let Some(body) = body_of(slice) else {

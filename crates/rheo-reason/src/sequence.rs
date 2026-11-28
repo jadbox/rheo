@@ -23,6 +23,16 @@ pub fn sequence_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
     if clauses.is_empty() {
         return None;
     }
+    // A pure guard chain (`returns a when c; otherwise b`) is a value, not a
+    // statement sequence: the arm law owns its shape and its diagnosis.
+    let chain = clauses.iter().all(|clause| {
+        let clause = clause.trim();
+        (clause.starts_with("returns ") && clause.contains(" when ") && !clause.contains('['))
+            || clause.starts_with("otherwise ")
+    });
+    if chain && !clauses.iter().any(|clause| clause.contains('[')) {
+        return None;
+    }
     let mut effects = Vec::new();
     block_effects(&clauses, span, &mut effects)?;
     (!effects.is_empty()).then_some(effects)
@@ -34,8 +44,17 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
     let mut at = 0;
     while at < clauses.len() {
         let clause = clauses[at].trim().trim_end_matches('.');
-        // A tail must be the last clause of its block.
-        if clause.starts_with("returns ") && at + 1 < clauses.len() {
+        // A bare `otherwise v` is a tail too, and only the last clause may be
+        // one; the bracketed form is a branch and is handled below.
+        if clause.starts_with("otherwise ")
+            && bracketed(clause.trim_start_matches("otherwise ")).is_none()
+            && at + 1 < clauses.len()
+        {
+            return None;
+        }
+        // A plain tail must be the last clause of its block; `returns v when c`
+        // is an early return and may sit before others.
+        if clause.starts_with("returns ") && !clause.contains(" when ") && at + 1 < clauses.len() {
             return None;
         }
         if let Some(rest) = clause.strip_prefix("dispatch ")
@@ -148,6 +167,27 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
                 effects.push(effect("stmt", "", "then", &then, span));
             }
         }
+        return Some(());
+    }
+    // A postfix guard is the same claim as a prefix one: `returns v when c`
+    // is an early return, and it may sit inside a longer clause sequence.
+    if let Some((value, condition)) = clause
+        .strip_prefix("returns ")
+        .and_then(|rest| rest.rsplit_once(" when "))
+    {
+        effects.push(effect(
+            "retif",
+            &fenced(condition)?,
+            "then",
+            &fenced(value)?,
+            span,
+        ));
+        return Some(());
+    }
+    if let Some(value) = clause.strip_prefix("otherwise ")
+        && bracketed(value).is_none()
+    {
+        effects.push(effect("return", "", "then", &fenced(value)?, span));
         return Some(());
     }
     if let Some(returned) = clause.strip_prefix("returns ") {
