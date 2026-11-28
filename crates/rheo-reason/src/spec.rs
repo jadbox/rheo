@@ -2311,6 +2311,9 @@ fn synth_rust_body(
                     crate::synth_body::StateRelation::Set => {
                         format!("{} = {};", step.collection, step.value)
                     }
+                    crate::synth_body::StateRelation::AppendText => {
+                        format!("{}.push({});", step.collection, step.value)
+                    }
                 };
                 match &step.guard {
                     Some(guard) => {
@@ -2597,6 +2600,7 @@ fn rust_sequence(stmts: &[crate::block::Stmt], indent: usize) -> Result<String, 
                     StateRelation::DropLast => format!("{collection}.pop();"),
                     StateRelation::DropFirst => format!("{collection}.remove(0);"),
                     StateRelation::Set => format!("{collection} = {};", value(mutated)?),
+                    StateRelation::AppendText => format!("{collection}.push({});", value(mutated)?),
                 };
                 match guard {
                     Some(guard) => {

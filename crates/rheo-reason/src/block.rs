@@ -504,6 +504,15 @@ impl Block {
                         (StateRelation::Set, None) => {
                             return Err("an assignment needs a value".to_string());
                         }
+                        (StateRelation::AppendText, Some(Expr::Text(text)))
+                            if !crate::code_source::is_expression(text) =>
+                        {
+                            return Err(format!("`{text}` is not one appended value"));
+                        }
+                        (StateRelation::AppendText, Some(_)) => {}
+                        (StateRelation::AppendText, None) => {
+                            return Err("a text append needs a value".to_string());
+                        }
                     }
                     if let Some(guard) = guard
                         && !identifier(&guard.text)

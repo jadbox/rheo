@@ -605,6 +605,9 @@ fn py_source(
                     crate::synth_body::StateRelation::Set => {
                         format!("{} = {}", step.collection, step.value)
                     }
+                    crate::synth_body::StateRelation::AppendText => {
+                        format!("{} += {}", step.collection, step.value)
+                    }
                 };
                 match &step.guard {
                     Some(guard) => {

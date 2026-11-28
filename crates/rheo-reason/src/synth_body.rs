@@ -125,6 +125,8 @@ pub enum StateRelation {
     DropFirst,
     /// `x = v`: a rebinding, the seed or step of a fold.
     Set,
+    /// `t += v`: text accumulation, one value at a time.
+    AppendText,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -729,6 +731,11 @@ fn state_body(spec: &Spec) -> Result<Body, String> {
                     StateRelation::Set => {
                         if !crate::code_source::is_expression(&value) {
                             return Err("an assignment needs one value".to_string());
+                        }
+                    }
+                    StateRelation::AppendText => {
+                        if !crate::code_source::is_expression(&value) {
+                            return Err("a text append needs one value".to_string());
                         }
                     }
                 }

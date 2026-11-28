@@ -247,6 +247,19 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
         ));
         return Some(());
     }
+    if let Some(written) = clause.strip_prefix("writes ") {
+        // `writes `v` to `t`` is text accumulation: one value at a time, in
+        // the target's own way (push in Rust, += elsewhere).
+        let (value, target) = written.split_once(" to ")?;
+        effects.push(effect(
+            "state",
+            &fenced(target)?,
+            "append_text",
+            &fenced(value)?,
+            span,
+        ));
+        return Some(());
+    }
     if let Some(appended) = clause.strip_prefix("appends ") {
         // The writer may put the guard after the append: `appends v to t
         // when c`. One clause, two effects.

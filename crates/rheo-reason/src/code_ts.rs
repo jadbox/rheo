@@ -1185,6 +1185,7 @@ fn ts_statements(body: &crate::synth_body::Body) -> Option<String> {
                     StateRelation::DropLast => format!("{}.pop();", step.collection),
                     StateRelation::DropFirst => format!("{}.shift();", step.collection),
                     StateRelation::Set => format!("{} = {};", step.collection, step.value),
+                    StateRelation::AppendText => format!("{} += {};", step.collection, step.value),
                 };
                 match &step.guard {
                     Some(guard) => {
@@ -1347,6 +1348,9 @@ fn ts_sequence(stmts: &[crate::block::Stmt], indent: usize) -> Result<String, St
                     }
                     crate::synth_body::StateRelation::Set => {
                         format!("{collection} = {};", value(mutated)?)
+                    }
+                    crate::synth_body::StateRelation::AppendText => {
+                        format!("{collection} += {};", value(mutated)?)
                     }
                 };
                 match guard {
