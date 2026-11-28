@@ -719,6 +719,9 @@ fn canonical_property(property: &str) -> String {
         "metre" | "meter" => "meter".to_string(),
         "litre" | "liter" => "liter".to_string(),
         "fibre" | "fiber" => "fiber".to_string(),
+        // One measure under several adverbs/nouns: a worldwide total is a
+        // total. A closed table, not a similarity.
+        "globally" | "worldwide" | "overall" => "total".to_string(),
         _ => property.to_string(),
     }
 }
@@ -1058,6 +1061,15 @@ fn currency_property(sentence: &str, words: &[String], index: usize) -> String {
             return normalize(last);
         }
     }
+    // `budget of $N`, `worldwide total of $N`: the noun before `of` names the
+    // quantity. The fronted fallback must not take a word from an earlier
+    // clause (a worldwide total is not North America).
+    if index >= 2
+        && words.get(index - 1).map(String::as_str) == Some("of")
+        && let Some(noun) = words[..index - 1].iter().rev().find(|word| content(word))
+    {
+        return normalize(noun);
+    }
     let fronted = comma_positions(sentence)
         .into_iter()
         .find(|position| *position > 0 && *position < index)
@@ -1262,6 +1274,7 @@ fn read_bound_measurements(
         return out;
     }
     let words = crate::reader::tokenize(&normalize_numbers(sentence).replace('%', " percent "));
+
     let clause_subject = reported_object(sentence, &words, verbs, wordnet)
         .or_else(|| clause_subject(sentence, &words, verbs, wordnet, binding));
     let date = sentence_date(sentence);
@@ -1407,11 +1420,12 @@ fn read_bound_measurements(
         ) {
             continue;
         }
+        let bound = bound_before(&words, index);
         out.push(BoundMeasurement {
             entity,
             property,
             value,
-            bound: bound_before(&words, index),
+            bound,
             date,
             sentence: sentence.to_string(),
         });
@@ -3748,6 +3762,17 @@ fn object_head(tokens: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_noun_before_of_names_the_currency_quantity() {
+        let view = |text: &str| crate::reader::tokenize(&normalize_numbers(text));
+        let w =
+            view("for a worldwide total of $ 26.3 million , against a budget of $ 25 million .");
+        let at = w.iter().position(|token| token == "26.3").expect("total");
+        assert_eq!(currency_property("", &w, at), "total");
+        let at = w.iter().position(|token| token == "25").expect("budget");
+        assert_eq!(currency_property("", &w, at), "budget");
+    }
 
     #[test]
     fn a_location_adjunct_keeps_its_preposition() {

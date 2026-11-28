@@ -6034,3 +6034,29 @@ North America` vs `… $1.2 in other territories`: `international` 1 (<) vs 1.2
 (equal) is a contradiction. The inside `$32 million in North America` stays
 `north america`, so the false contradiction between 1 and 32 is not created.
 A unit test pins all three keys.
+
+### The total property: 132 -> 133, false_positives=0
+
+The raw-vs-scaled premise was false: the corpus evidence already says
+`$ 559,907 million` (the debug sentence shows it), so that quantity is 5.6e11
+and the claim `more than $1 million` is consistent — correctly not refuted.
+
+The real blocker was the **fronted fallback**: `worldwide total of $26.3
+million` was keyed `america`, the last place word before an earlier comma, so
+the claim's `globally` and the evidence's total never met.
+
+Two laws, measured together:
+
+1. a noun before `of` names the currency quantity (`total of $N` -> `total`,
+   `budget of $N` -> `budget`);
+2. the closed `globally`/`worldwide`/`overall` -> `total` table.
+
+```
+vitaminc: found=132 -> 133, false_positives=0
+```
+
+The gained row is `more than $33 million globally` vs `worldwide total of
+$26.3 million`: `total` 33M (>) vs 26.3M is a contradiction. The `less than`
+sibling stays consistent (26.3 < 33), so it is not a false positive. The
+synonym alone was measured at 131->131 in an earlier turn; it needed the
+evidence key to stop being `america`.

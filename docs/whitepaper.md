@@ -798,7 +798,11 @@ infinitive, not finite; a copula after the phrase carries the subject. The
 closed British/American property table (`theatre`/`theater`, `metre`/`meter`,
 …) makes one property. A document that states the same **difference** with two different values is a
 contradiction; the arithmetic of the underlying durations is not the judgment,
-so two arithmetically wrong but equal statements stay consistent. A **scaled currency amount in a temporal adjunct** (`$3.6 million on its first
+so two arithmetically wrong but equal statements stay consistent. A **noun
+before `of`** names a currency quantity (`worldwide total of $26.3 million` ->
+`total`, `budget of $25 million` -> `budget`); the fronted fallback never takes
+a word from an earlier clause, so a worldwide total is not keyed by the North
+America figure beside it. A **scaled currency amount in a temporal adjunct** (`$3.6 million on its first
 day`) measures that unit (`day`); it is not the scale word or a nearby noun.
 Only a temporal preposition (`on`, `in`, `during`, `by`) and a temporal unit
 enter this frame, so `from its Thursday preview screenings` keeps its own
