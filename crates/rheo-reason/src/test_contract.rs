@@ -32,9 +32,14 @@ pub enum TestVerdict {
 
 /// Judge `name`'s body against the literal-argument assertions in `source`.
 pub fn check(source: &str, name: &str) -> TestVerdict {
-    let Some((params, body)) = function_parts(source, name) else {
+    let Some(slice) = crate::code_source::function_slice(source, name) else {
         return TestVerdict::Refused(format!("no function `{name}` in the file"));
     };
+    let params = crate::code_source::parameter_names(slice);
+    let Some(open) = slice.find('{') else {
+        return TestVerdict::Refused(format!("no body for `{name}`"));
+    };
+    let body = slice[open + 1..slice.len() - 1].trim();
     let consts = module_consts(source);
     let mut checked = 0usize;
     let mut skipped = 0usize;
@@ -91,51 +96,6 @@ pub fn check(source: &str, name: &str) -> TestVerdict {
         ));
     }
     TestVerdict::Satisfies { checked, skipped }
-}
-
-/// The declared parameter names and the brace-balanced body of `name`.
-fn function_parts<'a>(source: &'a str, name: &str) -> Option<(Vec<String>, &'a str)> {
-    let needle = format!("fn {name}(");
-    let at = source.find(&needle)?;
-    let open_paren = at + needle.len() - 1;
-    let close_paren = source[open_paren..]
-        .find(')')
-        .map(|offset| open_paren + offset)?;
-    let params = &source[open_paren + 1..close_paren];
-    let mut names = Vec::new();
-    for param in params.split(',') {
-        let param = param.trim();
-        if param.is_empty() {
-            continue;
-        }
-        let (name, _) = param.split_once(':')?;
-        let name = name
-            .trim()
-            .trim_start_matches("mut ")
-            .trim_start_matches('&')
-            .trim();
-        if !name.is_empty() && name != "self" {
-            names.push(name.to_string());
-        }
-    }
-    let open = close_paren + source[close_paren..].find('{')?;
-    let mut depth = 0usize;
-    let mut close = None;
-    for (offset, ch) in source[open..].char_indices() {
-        match ch {
-            '{' => depth += 1,
-            '}' => {
-                depth = depth.saturating_sub(1);
-                if depth == 0 {
-                    close = Some(open + offset);
-                    break;
-                }
-            }
-            _ => {}
-        }
-    }
-    let close = close?;
-    Some((names, source[open + 1..close].trim()))
 }
 
 /// `assert_eq!(left, right)` at the top level, split at the first top comma.

@@ -111,7 +111,7 @@ fn explain_target(prompt: &str) -> Option<String> {
 /// shapes is an engine refusal, not a routing refusal.
 fn explain_function(file: &Path, name: &str, json: bool) -> Result<ExitCode, String> {
     let source = fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
-    let answer = function_slice(&source, name)
+    let answer = rheo_reason::code_source::function_slice(&source, name)
         .ok_or_else(|| format!("no function `{name}` in the file"))
         .and_then(rheo_reason::code_prose::explain_function);
     match answer {
@@ -140,27 +140,6 @@ fn explain_function(file: &Path, name: &str, json: bool) -> Result<ExitCode, Str
     }
 }
 
-/// The `fn <name> … { … }` slice of a source file, braces balanced.
-fn function_slice<'a>(source: &'a str, name: &str) -> Option<&'a str> {
-    let needle = format!("fn {name}(");
-    let at = source.find(&needle)?;
-    let open = at + source[at..].find('{')?;
-    let mut depth = 0usize;
-    for (offset, ch) in source[open..].char_indices() {
-        match ch {
-            '{' => depth += 1,
-            '}' => {
-                depth = depth.saturating_sub(1);
-                if depth == 0 {
-                    return Some(&source[at..=open + offset]);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
-}
-
 /// `is fn X illogical?`, `is this function illogical?`. `Some(None)` names no
 /// function, so the caller can ask for one. `is this file illogical?` is not
 /// this question and falls through to the file audit.
@@ -183,28 +162,6 @@ fn illogical_target(prompt: &str) -> Option<Option<String>> {
             .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
         && !name.chars().next().is_some_and(|ch| ch.is_ascii_digit());
     valid.then(|| Some(name.to_string()))
-}
-
-/// The `///` block immediately above a function (attributes may intervene).
-fn documented_contract(source: &str, name: &str) -> Option<String> {
-    let at = source.find(&format!("fn {name}("))?;
-    // Start at the function's own line: `pub ` on that line is not a comment.
-    let line_start = source[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
-    let mut doc = Vec::new();
-    for line in source[..line_start].lines().rev() {
-        let trimmed = line.trim();
-        if trimmed.starts_with("#[") {
-            continue;
-        }
-        if let Some(rest) = trimmed.strip_prefix("///") {
-            doc.push(rest.trim());
-            continue;
-        }
-        break;
-    }
-    doc.reverse();
-    let doc = doc.join(" ").trim().to_string();
-    (!doc.is_empty()).then_some(doc)
 }
 
 /// Whether a doc comment's leading predicate is a declared mechanism. A
@@ -274,7 +231,7 @@ fn check_contract(file: &Path, name: Option<&str>, json: bool) -> Result<ExitCod
         ));
     };
     let source = fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
-    let Some(slice) = function_slice(&source, name) else {
+    let Some(slice) = rheo_reason::code_source::function_slice(&source, name) else {
         return Ok(emit_verdict(
             "refused",
             &format!("refused: no function `{name}` in the file"),
@@ -285,7 +242,7 @@ fn check_contract(file: &Path, name: Option<&str>, json: bool) -> Result<ExitCod
     // A mechanism-shaped doc is the primary contract. `project_prose` is
     // permissive with prose; a description would become a bogus contract, so
     // the leading predicate decides.
-    if let Some(doc) = documented_contract(&source, name)
+    if let Some(doc) = rheo_reason::code_source::documented_contract(&source, name)
         && mechanism_contract(&doc)
     {
         let contract = match rheo_reason::spec::project_prose("contract", &doc) {

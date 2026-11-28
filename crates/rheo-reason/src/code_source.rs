@@ -1,0 +1,105 @@
+//! One reader for a named function in Rust source.
+//!
+//! The slice is `fn <name>(…) { … }` with balanced braces; the contract is the
+//! `///` block immediately above the function's own line (attributes may
+//! intervene). Four hand copies of this logic had drifted apart; this is the
+//! one.
+
+/// The `fn <name>(…) { … }` slice, braces balanced.
+pub fn function_slice<'a>(source: &'a str, name: &str) -> Option<&'a str> {
+    let needle = format!("fn {name}(");
+    let at = source.find(&needle)?;
+    let open = at + source[at..].find('{')?;
+    let mut depth = 0usize;
+    for (offset, ch) in source[open..].char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return Some(&source[at..=open + offset]);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The declared parameter names of the function slice, in order.
+pub fn parameter_names(slice: &str) -> Vec<String> {
+    let Some(open) = slice.find('(') else {
+        return Vec::new();
+    };
+    let Some(close) = slice[open..].find(')').map(|offset| open + offset) else {
+        return Vec::new();
+    };
+    let mut names = Vec::new();
+    for param in slice[open + 1..close].split(',') {
+        let param = param.trim();
+        if param.is_empty() {
+            continue;
+        }
+        let Some((name, _)) = param.split_once(':') else {
+            continue;
+        };
+        let name = name
+            .trim()
+            .trim_start_matches("mut ")
+            .trim_start_matches('&')
+            .trim();
+        if !name.is_empty() && name != "self" {
+            names.push(name.to_string());
+        }
+    }
+    names
+}
+
+/// The `///` block immediately above the function's own line. A blank line or
+/// an ordinary comment ends it; attributes are skipped.
+pub fn documented_contract(source: &str, name: &str) -> Option<String> {
+    let at = source.find(&format!("fn {name}("))?;
+    let line_start = source[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
+    let mut doc = Vec::new();
+    for line in source[..line_start].lines().rev() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("#[") {
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_prefix("///") {
+            doc.push(rest.trim());
+            continue;
+        }
+        break;
+    }
+    doc.reverse();
+    let doc = doc.join(" ").trim().to_string();
+    (!doc.is_empty()).then_some(doc)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SOURCE: &str = r#"/// returns 1 when x > 10; otherwise 0
+pub fn classify(x: i64) -> i64 {
+    if x > 10 { 1 } else { 0 }
+}
+
+pub fn plain(a: i64, b: i64) -> i64 { a + b }
+"#;
+
+    #[test]
+    fn the_slice_and_its_parameters_are_read_once() {
+        let slice = function_slice(SOURCE, "classify").expect("slice");
+        assert!(slice.starts_with("fn classify("), "{slice}");
+        assert_eq!(parameter_names(slice), vec!["x"]);
+        assert_eq!(
+            documented_contract(SOURCE, "classify").as_deref(),
+            Some("returns 1 when x > 10; otherwise 0")
+        );
+        let slice = function_slice(SOURCE, "plain").expect("slice");
+        assert_eq!(parameter_names(slice), vec!["a", "b"]);
+        assert_eq!(documented_contract(SOURCE, "plain"), None);
+    }
+}

@@ -5209,3 +5209,19 @@ The reason is soundness, not coverage: the Henry Schein pair is
 Burkina Faso pair is `more than 100 people` vs `more than 50 people` — both
 lower bounds, which can hold together, so the law correctly refuses. Reverted;
 the boundary is synonymy and bound overlap, not the plural.
+
+### One reader for a function slice and its contract (-92 lines of copies)
+
+Four hand copies of "find `fn name(`, balance braces, read the `///` block"
+had drifted: the doc extraction was fixed in `route.rs` only, and the
+parameter parse existed twice. They are now one module
+(`rheo_reason::code_source`): `function_slice`, `parameter_names`,
+`documented_contract`, used by the explainer route and the test-derived
+contract checker.
+
+```
+test-contracts: satisfies=7 violates=0 refused=72   (unchanged verdicts)
+```
+
+The duplication is the kind of defect that silently diverges; the logic is
+now read once.
