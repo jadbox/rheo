@@ -789,7 +789,9 @@ binds nothing. A **fronted participial phrase** ends at its comma when a
 clause with a verb follows, so the clause subject is what follows it
 (`Averaged over 100 critics , the film Paranoia rated …` -> `paranoia`); a
 comma followed by an appositive (`Rotten Tomatoes , a review aggregator ,
-reports …`) is not a clause boundary. A rating score `N/10` is one property
+reports …`) is not a clause boundary. A sentence-initial `Based on N reviews`
+is a fronted review adjunct **without** a comma; the pronoun after it
+(`it was rated 68 %`) is the subject and binds to the document topic. A rating score `N/10` is one property
 whatever its wording (`average rating of 3.8/10`, `rated under 3.75/10`), with
 the denominator in the key; a frame the sentence already names (`a score of
 60/100`) owns the number, so a broad cue cannot override it. In

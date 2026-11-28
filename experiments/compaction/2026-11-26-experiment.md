@@ -5225,3 +5225,20 @@ test-contracts: satisfies=7 violates=0 refused=72   (unchanged verdicts)
 
 The duplication is the kind of defect that silently diverges; the logic is
 now read once.
+
+### A fronted `Based on N reviews` takes the pronoun: 110 -> 114
+
+`Based on 37 reviews it was rated 68 % .` has no comma, so the clause subject
+was read as `based` and the review count and percentage never met the
+evidence's `the film`. A sentence-initial `Based on …` is a fronted adjunct
+regardless of punctuation; the pronoun after it is the subject and binds to the
+document topic.
+
+```
+vitaminc: found=110 -> 114, false_positives=0
+miss-class: entity-mismatch 19 -> 15
+```
+
+The four rows are the reviewer-rating class (37/39 reviews, 68/64 %): claim and
+evidence now share `(film, review)` and `(film, percent)`. External corpus, not
+an authored one.

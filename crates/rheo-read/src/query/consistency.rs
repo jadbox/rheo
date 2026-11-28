@@ -804,6 +804,29 @@ fn clause_subject(
             return Some(subject);
         }
     }
+    // `Based on 37 reviews it was rated 68%`: a fronted review phrase with no
+    // comma. The subject is the first pronoun or definite noun after the
+    // phrase; the phrase itself is an adjunct, not the subject.
+    if words.first().map(String::as_str) == Some("based")
+        && words.get(1).map(String::as_str) == Some("on")
+        && let Some(at) = (2..words.len())
+            .find(|index| is_unresolved_pronoun(&words[*index]) || words[*index] == "the")
+    {
+        // A sentence-initial pronoun after the phrase is the subject; the
+        // copula path may have no finite main verb (`was rated`).
+        if is_unresolved_pronoun(&words[at]) {
+            let subject = binding
+                .topic
+                .map(str::to_string)
+                .unwrap_or_else(|| words[at].clone());
+            return (!is_unresolved_pronoun(&subject)).then_some(subject);
+        }
+        let tail = words[at..].join(" ");
+        let tokens = crate::reader::tokenize(&tail);
+        if let Some(subject) = clause_subject(&tail, &tokens, verbs, wordnet, binding) {
+            return Some(subject);
+        }
+    }
     let auxiliary = words
         .iter()
         .position(|word| matches!(word.as_str(), "has" | "have" | "had"));
