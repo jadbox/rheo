@@ -135,6 +135,13 @@ later item to dodge a failing earlier one.
 > compute), and `rheo update` round-trips both the chain and the mutation in
 > each, with `node --test` and `unittest` green and numbered backups.
 >
+> **Status (one scope stack).** The projection keeps a frame stack for
+> branches and loops; the clause projector recurses at every depth, so a
+> block inside a block is the same grammar. Nested `if`, `if` in a loop, and
+> loop in an `if` all compose and synthesize with the original brace nesting.
+> Explanations 1316 → 1150, exact 1423 → 1496, wrong 0. The remaining
+> `nested block` refusals are `match` statements.
+>
 > **Status (returns and the eternal loop).** `Stmt::Return` carries an early
 > return inside a block; `returns nothing` is the unit return; a guard scopes
 > any clause, a binding included. `loop [ … ]` is the eternal loop with empty

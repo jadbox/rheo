@@ -5045,6 +5045,21 @@ mod tests {
     }
 
     #[test]
+    fn a_branch_inside_a_branch_synthesizes() {
+        let prose = "`f` binds `y` to `1`; when `a` [when `b`, then `return 1`]; returns `2`.";
+        let spec = project_prose("t", prose).expect("nested branch");
+        let made = synth_with(&spec, Some("fn f(x: i64) -> i64")).expect("nested branch");
+        assert!(made.source.contains("if a {"), "{}", made.source);
+        assert!(made.source.contains("if b {"), "{}", made.source);
+        assert!(made.source.contains("return 1;"), "{}", made.source);
+        // The braces nest; a flat emission would compile only by accident.
+        let body = &made.body;
+        let a = body.find("if a {").expect("a");
+        let b = body.find("if b {").expect("b");
+        assert!(a < b, "{}", body);
+    }
+
+    #[test]
     fn a_guarded_binding_synthesizes() {
         let prose = "`new` when `active`, then binds `_` to `setup()`; returns `Self { active }`.";
         let spec = project_prose("t", prose).expect("guarded binding");

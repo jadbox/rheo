@@ -1726,9 +1726,13 @@ mod tests {
     }
 
     #[test]
-    fn a_nested_block_then_tail_refuses() {
-        assert!(
-            explain_function("fn f(x: i64) -> i64 { if x > 0 { if x > 1 { a() } } b() }").is_err()
+    fn a_nested_block_then_tail_composes() {
+        // A block inside a block is a scope inside a scope.
+        let text = explain_function("fn f(x: i64) -> i64 { if x > 0 { if x > 1 { a() } } b() }")
+            .expect("nested");
+        assert_eq!(
+            text,
+            "`f` when `x > 0` [when `x > 1` [then `a()`]]; returns `b()`."
         );
     }
 

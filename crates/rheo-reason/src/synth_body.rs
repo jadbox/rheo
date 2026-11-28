@@ -413,91 +413,107 @@ fn loop_then_body(spec: &Spec) -> Result<Body, String> {
 /// A statement sequence: `bind`, `stmt`, `state`, `guard`, a `loop … endloop`
 /// scope, and a `return`, lowered to the block statements the emitters share.
 fn sequence_body(spec: &Spec) -> Result<Body, String> {
-    let mut at = 0usize;
-    let (stmts, tail) = build_sequence(&spec.effects, &mut at, false)?;
-    if at != spec.effects.len() {
-        return Err("a sequence has trailing effects after its end".to_string());
-    }
+    let (stmts, tail) = build_sequence(&spec.effects)?;
     if stmts.is_empty() {
         return Err("an empty sequence".to_string());
     }
     Ok(Body::Sequence { stmts, tail })
 }
 
-#[allow(clippy::type_complexity)]
-struct WhenScope {
-    cond: String,
-    then: Vec<crate::block::Stmt>,
-    otherwise: Vec<crate::block::Stmt>,
-    in_else: bool,
+/// A block frame: a branch or a loop. A scope is a frame; a frame is pushed,
+/// filled, and popped. Nesting is the stack, not a special case.
+enum Frame {
+    When {
+        cond: String,
+        then: Vec<crate::block::Stmt>,
+        otherwise: Vec<crate::block::Stmt>,
+        in_else: bool,
+    },
+    Loop {
+        pattern: String,
+        iter: String,
+        body: Vec<crate::block::Stmt>,
+    },
 }
 
-fn branch<'a>(
-    stmts: &'a mut Vec<crate::block::Stmt>,
-    when: &'a mut Option<WhenScope>,
-) -> &'a mut Vec<crate::block::Stmt> {
-    if let Some(scope) = when {
-        if scope.in_else {
-            return &mut scope.otherwise;
+impl Frame {
+    fn body(&mut self) -> &mut Vec<crate::block::Stmt> {
+        match self {
+            Frame::When {
+                then,
+                otherwise,
+                in_else,
+                ..
+            } => {
+                if *in_else {
+                    otherwise
+                } else {
+                    then
+                }
+            }
+            Frame::Loop { body, .. } => body,
         }
-        return &mut scope.then;
     }
-    stmts
+}
+
+/// The body the next statement belongs to: the innermost frame, or the
+/// function's statement list.
+fn open<'a>(
+    frames: &'a mut [Frame],
+    stmts: &'a mut Vec<crate::block::Stmt>,
+) -> &'a mut Vec<crate::block::Stmt> {
+    match frames.last_mut() {
+        Some(frame) => frame.body(),
+        None => stmts,
+    }
 }
 
 fn build_sequence(
     effects: &[crate::spec::Effect],
-    at: &mut usize,
-    scoped: bool,
 ) -> Result<(Vec<crate::block::Stmt>, Option<String>), String> {
     use crate::block::{Cond, Expr, Stmt};
     let mut stmts: Vec<Stmt> = Vec::new();
+    let mut frames: Vec<Frame> = Vec::new();
     let mut tail = None;
     let mut guard: Option<Cond> = None;
-    let mut when: Option<WhenScope> = None;
-    while *at < effects.len() {
-        let effect = &effects[*at];
-        if scoped && effect.kind == "endloop" {
-            *at += 1;
-            return Ok((stmts, tail));
+    let node = |effect: &crate::spec::Effect| -> Result<Stmt, String> {
+        match effect.kind {
+            "stmt" => Ok(Stmt::Store {
+                value: effect.object.clone(),
+            }),
+            "state" => Ok(Stmt::Mutate {
+                collection: effect.subject.clone(),
+                op: match effect.relation.as_str() {
+                    "append" => StateRelation::Append,
+                    "insert_front" => StateRelation::InsertFront,
+                    "drop_last" => StateRelation::DropLast,
+                    "drop_first" => StateRelation::DropFirst,
+                    "set" => StateRelation::Set,
+                    other => return Err(format!("no state relation `{other}`")),
+                },
+                value: Some(Expr::Text(effect.object.clone())),
+                guard: None,
+            }),
+            other => Err(format!("a sequence carries no `{other}`")),
         }
-        let node = |effect: &crate::spec::Effect| -> Result<Stmt, String> {
-            match effect.kind {
-                "stmt" => Ok(Stmt::Store {
-                    value: effect.object.clone(),
-                }),
-                "state" => Ok(Stmt::Mutate {
-                    collection: effect.subject.clone(),
-                    op: match effect.relation.as_str() {
-                        "append" => StateRelation::Append,
-                        "insert_front" => StateRelation::InsertFront,
-                        "drop_last" => StateRelation::DropLast,
-                        "drop_first" => StateRelation::DropFirst,
-                        "set" => StateRelation::Set,
-                        other => return Err(format!("no state relation `{other}`")),
-                    },
-                    value: Some(Expr::Text(effect.object.clone())),
-                    guard: None,
-                }),
-                other => Err(format!("a sequence carries no `{other}`")),
-            }
-        };
+    };
+    // A guard scopes the next node; a binding included.
+    let scoped = |made: Stmt, guard: &mut Option<Cond>| match guard.take() {
+        Some(cond) => Stmt::When {
+            cond: cond.text,
+            then: vec![made],
+            otherwise: Vec::new(),
+        },
+        None => made,
+    };
+    for effect in effects {
         match effect.kind {
             "bind" => {
                 let made = Stmt::Let {
                     decl: effect.subject.clone(),
                     value: Expr::Text(effect.relation.clone()),
                 };
-                // A guard on a binding scopes it: `if c { let x = v; }`.
-                let made = match guard.take() {
-                    Some(cond) => Stmt::When {
-                        cond: cond.text,
-                        then: vec![made],
-                        otherwise: Vec::new(),
-                    },
-                    None => made,
-                };
-                branch(&mut stmts, &mut when).push(made);
+                open(&mut frames, &mut stmts).push(scoped(made, &mut guard));
             }
             "guard" => {
                 guard = Some(Cond {
@@ -505,54 +521,53 @@ fn build_sequence(
                     negated: effect.relation == "negated",
                 });
             }
-            "retif" => branch(&mut stmts, &mut when).push(Stmt::ReturnIf {
+            "retif" => open(&mut frames, &mut stmts).push(Stmt::ReturnIf {
                 cond: effect.subject.clone(),
                 value: effect.object.clone(),
             }),
-            "when" => {
-                if when.is_some() {
-                    return Err("a guarded block cannot nest".to_string());
-                }
-                when = Some(WhenScope {
-                    cond: effect.subject.clone(),
-                    then: Vec::new(),
-                    otherwise: Vec::new(),
-                    in_else: false,
-                });
-            }
-            "otherwise" => match &mut when {
-                Some(scope) => scope.in_else = true,
-                None => return Err("an `otherwise` needs a `when`".to_string()),
+            "when" => frames.push(Frame::When {
+                cond: effect.subject.clone(),
+                then: Vec::new(),
+                otherwise: Vec::new(),
+                in_else: false,
+            }),
+            "otherwise" => match frames.last_mut() {
+                Some(Frame::When { in_else, .. }) => *in_else = true,
+                _ => return Err("an `otherwise` needs a `when`".to_string()),
             },
-            "endwhen" => {
-                let scope = when.take().ok_or("an `endwhen` needs a `when`")?;
-                stmts.push(Stmt::When {
-                    cond: scope.cond,
-                    then: scope.then,
-                    otherwise: scope.otherwise,
-                });
-            }
+            "endwhen" => match frames.pop() {
+                Some(Frame::When {
+                    cond,
+                    then,
+                    otherwise,
+                    ..
+                }) => open(&mut frames, &mut stmts).push(Stmt::When {
+                    cond,
+                    then,
+                    otherwise,
+                }),
+                _ => return Err("an `endwhen` needs a `when`".to_string()),
+            },
+            "loop" => frames.push(Frame::Loop {
+                pattern: effect.subject.clone(),
+                iter: effect.relation.clone(),
+                body: Vec::new(),
+            }),
+            "endloop" => match frames.pop() {
+                Some(Frame::Loop {
+                    pattern,
+                    iter,
+                    body,
+                }) => open(&mut frames, &mut stmts).push(Stmt::Loop {
+                    pattern,
+                    iter,
+                    body,
+                }),
+                _ => return Err("an unbalanced loop body".to_string()),
+            },
             "stmt" | "state" => {
                 let made = node(effect)?;
-                let made = match guard.take() {
-                    Some(cond) => Stmt::When {
-                        cond: cond.text,
-                        then: vec![made],
-                        otherwise: Vec::new(),
-                    },
-                    None => made,
-                };
-                branch(&mut stmts, &mut when).push(made);
-            }
-            "loop" => {
-                *at += 1;
-                let (body, _) = build_sequence(effects, at, true)?;
-                branch(&mut stmts, &mut when).push(Stmt::Loop {
-                    pattern: effect.subject.clone(),
-                    iter: effect.relation.clone(),
-                    body,
-                });
-                continue;
+                open(&mut frames, &mut stmts).push(scoped(made, &mut guard));
             }
             "return" => {
                 let value = if effect.object == "then" {
@@ -560,32 +575,34 @@ fn build_sequence(
                 } else {
                     effect.object.clone()
                 };
-                // A guard before a return is an early return, not the tail.
                 match guard.take() {
-                    Some(cond) => branch(&mut stmts, &mut when).push(Stmt::ReturnIf {
+                    // A guard before a return is an early return.
+                    Some(cond) => open(&mut frames, &mut stmts).push(Stmt::ReturnIf {
                         cond: cond.text,
                         value,
                     }),
                     // Inside a block a return is a statement; only the
                     // top-level clause sequence has a tail.
-                    None if scoped || when.is_some() => {
-                        branch(&mut stmts, &mut when).push(Stmt::Return { value })
+                    None if !frames.is_empty() => {
+                        open(&mut frames, &mut stmts).push(Stmt::Return { value })
                     }
                     // `return;` at the end is no tail at all.
                     None if value.trim().is_empty() => {}
                     None => tail = Some(value),
                 }
             }
-            "endloop" => return Err("an unbalanced loop body".to_string()),
             other => return Err(format!("a sequence carries no `{other}`")),
         }
-        *at += 1;
+    }
+    if let Some(frame) = frames.first() {
+        let kind = match frame {
+            Frame::When { .. } => "when",
+            Frame::Loop { .. } => "loop",
+        };
+        return Err(format!("an unclosed `{kind}`"));
     }
     if guard.is_some() {
         return Err("a guard must scope a statement".to_string());
-    }
-    if when.is_some() {
-        return Err("an unclosed `when`".to_string());
     }
     Ok((stmts, tail))
 }

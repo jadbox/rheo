@@ -1149,6 +1149,16 @@ by the request's effects (a line stream), not by the word `cli` alone; a
 sentence with neither grid nor stream refuses. Measured: `cargo test` in the
 generated crate passes and the binary prints `2` for the sample.
 
+**A scope is a frame.** The projection keeps a stack, not a single branch:
+`when … otherwise … endwhen` pushes, fills, and pops a frame; `loop … endloop`
+does the same with the loop header. The body the next clause belongs to is the
+innermost frame's, so a branch inside a branch, a loop in a branch, and a
+branch in a loop are one law with three spellings. The clause projector
+(`block_effects`) runs the same grammar at every depth, so a bracketed body is
+clauses all the way down. An unclosed frame is a named refusal, never a
+shorter program. Measured: explanations 1316 → 1150, exact 1423 → 1496,
+wrong 0.
+
 **A block carries a return, and a loop may have no header.** A `returns `v``
 clause inside a loop or branch is a return statement, not the block's value:
 only the top-level clause sequence has a tail, which the projection decides by

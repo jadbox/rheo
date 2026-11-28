@@ -24,37 +24,55 @@ pub fn sequence_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
         return None;
     }
     let mut effects = Vec::new();
-    for (at, clause) in clauses.iter().enumerate() {
-        let clause = clause.trim().trim_end_matches('.');
+    block_effects(&clauses, span, &mut effects)?;
+    (!effects.is_empty()).then_some(effects)
+}
+
+/// A clause run at any depth. A branch and a loop are bodies of clauses, so
+/// the same projector serves the top level and every nested block.
+fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> Option<()> {
+    let mut at = 0;
+    while at < clauses.len() {
+        let clause = clauses[at].trim().trim_end_matches('.');
         if let Some(guarded) = clause.strip_prefix("when ")
             && let Some((condition, inner)) = bracket(guarded)
             && !inner.is_empty()
         {
             effects.push(effect("when", &fenced(condition)?, "", "", span));
-            for clause in split_clauses(inner) {
-                clause_effects(clause.trim(), span, &mut effects)?;
-            }
+            block_effects(&split_clauses(inner), span, effects)?;
+            // The next sibling may carry the else arm; otherwise the when
+            // closes here.
             let next_is_otherwise = clauses
                 .get(at + 1)
                 .is_some_and(|next| next.trim_start().starts_with("otherwise "));
             if !next_is_otherwise {
                 effects.push(effect("endwhen", "", "", "", span));
             }
+            at += 1;
             continue;
         }
         if let Some(tail) = clause.strip_prefix("otherwise ")
             && let Some((_, inner)) = bracket(tail)
         {
             effects.push(effect("otherwise", "", "", "", span));
-            for clause in split_clauses(inner) {
-                clause_effects(clause.trim(), span, &mut effects)?;
-            }
+            block_effects(&split_clauses(inner), span, effects)?;
             effects.push(effect("endwhen", "", "", "", span));
+            at += 1;
             continue;
         }
-        clause_effects(clause, span, &mut effects)?;
+        if let Some(inner) = clause.strip_prefix("loop [") {
+            // An eternal loop: no pattern, no iterator, one body.
+            let inner = inner.strip_suffix(']')?;
+            effects.push(effect("loop", "", "", "body", span));
+            block_effects(&split_clauses(inner), span, effects)?;
+            effects.push(effect("endloop", "", "", "", span));
+            at += 1;
+            continue;
+        }
+        clause_effects(clause, span, effects)?;
+        at += 1;
     }
-    (!effects.is_empty()).then_some(effects)
+    Some(())
 }
 
 fn without_name(text: &str) -> Option<&str> {
@@ -119,16 +137,6 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
         }
         return Some(());
     }
-    // An eternal loop: no pattern, no iterator, one bracketed body.
-    if let Some(inner) = clause.strip_prefix("loop [") {
-        let inner = inner.strip_suffix(']')?;
-        effects.push(effect("loop", "", "", "body", span));
-        for clause in split_clauses(inner) {
-            clause_effects(clause.trim(), span, effects)?;
-        }
-        effects.push(effect("endloop", "", "", "", span));
-        return Some(());
-    }
     if let Some(loop_text) = clause.strip_prefix("for each ") {
         let (pattern, rest) = loop_text.split_once(" in ")?;
         let (iter, body, blocked) = match rest.split_once('[') {
@@ -146,9 +154,7 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
             span,
         ));
         if blocked {
-            for clause in split_clauses(body) {
-                clause_effects(clause.trim(), span, effects)?;
-            }
+            block_effects(&split_clauses(body), span, effects)?;
             effects.push(effect("endloop", "", "", "", span));
         } else {
             // The flat form is one append; an accumulator (`adds x to sum`)

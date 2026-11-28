@@ -230,33 +230,40 @@ fn guarded_clause(statement: &str) -> Option<String> {
     let block = rest[open..].trim();
     let inner = block.strip_prefix('{')?.strip_suffix('}')?.trim();
     let inner = inner.trim_end_matches(';').trim();
-    if inner.contains(['{', '}']) || inner.contains(';') {
-        return None;
+    // A single statement keeps the flat clause; anything else is a block.
+    if !inner.contains(['{', '}']) && !inner.contains(';') {
+        if inner == "return" || inner == "return;" {
+            return Some(format!("when {}, then `return nothing`", fence(condition)));
+        }
+        if let Some(tail) = inner.strip_prefix("return ") {
+            return Some(format!(
+                "when {}, then `return {}`",
+                fence(condition),
+                flat(tail)
+            ));
+        }
+        if let Some((target, value)) = mutation(inner) {
+            return Some(format!(
+                "when {}, then {}",
+                fence(condition),
+                append_clause(target, value)
+            ));
+        }
+        if let Some(clause) = assignment_clause(inner) {
+            return Some(format!("when {}, then {}", fence(condition), clause));
+        }
+        if let Some(clause) = bind_clause(inner) {
+            return Some(format!("when {}, then {}", fence(condition), clause));
+        }
     }
-    if inner == "return" || inner == "return;" {
-        return Some(format!("when {}, then `return nothing`", fence(condition)));
-    }
-    if let Some(tail) = inner.strip_prefix("return ") {
-        return Some(format!(
-            "when {}, then `return {}`",
-            fence(condition),
-            flat(tail)
-        ));
-    }
-    if let Some((target, value)) = mutation(inner) {
-        return Some(format!(
-            "when {}, then {}",
-            fence(condition),
-            append_clause(target, value)
-        ));
-    }
-    if let Some(clause) = assignment_clause(inner) {
-        return Some(format!("when {}, then {}", fence(condition), clause));
-    }
-    if let Some(clause) = bind_clause(inner) {
-        return Some(format!("when {}, then {}", fence(condition), clause));
-    }
-    None
+    // A nested block: the guard scopes a clause sequence, and the same
+    // grammar applies inside it.
+    let clauses = clauses_of(inner)?;
+    Some(format!(
+        "when {} [{}]",
+        fence(condition),
+        clauses.join("; ")
+    ))
 }
 
 /// `if <c> { … } else { … }` — `when `c` [ … ] otherwise [ … ]`. A single
@@ -690,8 +697,12 @@ mod tests {
         let body = "if flag { out.push(1); }\n    if other { return None; }\n    out";
         // The second guarded push is an append, not a return; it composes.
         assert!(explain_sequence("f", body).is_some());
+        // A block inside a block is the same grammar, one scope deeper.
         let nested = "if flag { if other { return None; } }\n    out";
-        assert!(explain_sequence("f", nested).is_none());
+        assert_eq!(
+            explain_sequence("f", nested).expect("nested"),
+            "`f` when `flag` [when `other`, then `return None`]; returns `out`."
+        );
         // A single statement in each arm is a flat guarded clause.
         let else_branch = "if flag { out.push(1); } else { out.push(2); }\n    out";
         assert_eq!(
