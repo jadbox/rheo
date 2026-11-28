@@ -6377,3 +6377,32 @@ One entry per function, with the refusal's reason, from the same
 a small fragment: the user sees what the tool can read in *their* file before
 asking it to act. A CLI test pins the format (`2 functions, 1 explained, 1
 refused`).
+
+### Directory audit: the repository inventory
+
+```
+rheo audit crates/rheo-read/src
+  ... 858 functions, 381 explained, 477 refused
+rheo audit tmpagent
+  ... 974 functions, 934 explained, 40 refused
+```
+
+Per-file summaries and a total, from the same `code_reader::audit`. `target/`,
+`node_modules/`, `.git/`, `dist/`, `build/` are skipped. Test functions are
+counted (the inventory is syntactic), which inflates `tmpagent` — a
+library-only view is the next refinement, not a silent filter.
+
+### The inventory is a question, not a subcommand
+
+`rheo audit <path>` moved into the one ask surface:
+
+```
+rheo ask "audit <path>"
+rheo ask "review <path>"
+rheo ask "code review <path>"
+```
+
+`audit` is a strong cue and reports a missing path; `review` is also ordinary
+prose ("review the claims"), so it routes only when the path exists. The old
+subcommand prints a redirect. The inventory itself is unchanged and
+language-neutral; the CLI test now drives it through `ask`.

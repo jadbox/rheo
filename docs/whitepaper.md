@@ -1078,13 +1078,16 @@ mechanisms are the shared body: `synth_rust_body` is the Rust emitter, and the
 older per-shape branches are unreachable for those mechanisms (deletion is
 pending).
 
-**`rheo audit <file>` is the inventory.** For every function in a Rust,
-TypeScript, or Python file it prints the explainer's verdict and its named
-reason. Measured: VS Code's `syntaxHighlighter.ts` — 6 functions, **3
+**`rheo ask "audit <path>"` is the inventory** (also `"review <path>"` or
+`"code review <path>"`). For every function in a Rust, TypeScript, or Python
+file it prints the explainer's verdict and its named reason. Measured: VS Code's `syntaxHighlighter.ts` — 6 functions, **3
 explained**, 3 refused; the registry `itoa` crate — 10 functions, **4
 explained**, 6 refused (macro-generated APIs are not literal `fn` items). This
 turns a narrow engine into usable guidance: a user sees what it can read in
-their file, not one refusal at a time.
+their file, not one refusal at a time. A **directory** is audited file by file
+with a total; on this repository's `crates/rheo-read/src` that is **858
+functions, 381 explained, 477 refused**. Test functions are counted (the
+inventory is syntactic); a library-only view is the next refinement.
 
 **Real code is not the fixture.** On `tmpagent/real-rust` (the `itoa` crate
 from the registry, 11 tests passing) the explainer is **8 exact / 8 refused,

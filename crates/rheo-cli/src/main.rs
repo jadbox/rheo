@@ -62,7 +62,12 @@ fn run() -> Result<ExitCode, String> {
     match raw.first().map(String::as_str) {
         Some("help") => return help_command(&raw[1..]),
         Some("ask") => return ask::ask_command(&raw[1..]),
-        Some("audit") => return audit::audit_command(&raw[1..]),
+        Some("audit") => {
+            return Err(
+                "`rheo audit` is a question now: `rheo ask \"audit <path>\"`                  (or `review <path>`)"
+                    .to_string(),
+            );
+        }
         Some("add") => return library::add_command(&raw[1..]),
         Some("rm") => return library::rm_command(&raw[1..]),
         Some("ls") => return library::ls_command(&raw[1..]),

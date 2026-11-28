@@ -1066,10 +1066,41 @@ pub(crate) fn pre_resolve(args: &[String]) -> Result<Option<ExitCode>, String> {
     Ok(Some(ExitCode::from(output.exit)))
 }
 
+/// `audit <path>`, `code review <path>`, or `review <path>`: the function
+/// inventory, in the one question surface.
+fn maybe_audit(args: &[String]) -> Result<Option<ExitCode>, String> {
+    for arg in args {
+        let trimmed = arg.trim();
+        let lower = trimmed.to_lowercase();
+        // `audit` is a strong cue and reports a missing path; `review` is
+        // also ordinary prose ("review the claims"), so it routes only to a
+        // path that exists.
+        for (prefix, strong) in [
+            ("code review ", false),
+            ("audit ", true),
+            ("review ", false),
+        ] {
+            if lower.starts_with(prefix) {
+                let path = trimmed[prefix.len()..].trim();
+                if !path.is_empty() && (strong || std::path::Path::new(path).exists()) {
+                    return Ok(Some(crate::audit::audit_path(path)?));
+                }
+            }
+        }
+        if matches!(lower.as_str(), "audit" | "code review" | "review") {
+            return Err("an audit needs a path: `rheo ask \"audit <path>\"`".to_string());
+        }
+    }
+    Ok(None)
+}
+
 pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
     if args.iter().any(|arg| arg == "-h" || arg == "--help") {
         print_help();
         return Ok(ExitCode::SUCCESS);
+    }
+    if let Some(code) = maybe_audit(args)? {
+        return Ok(code);
     }
     if let Some(code) = crate::numeric_questions(args)? {
         return Ok(code);
@@ -4093,6 +4124,10 @@ fn print_help() {
 A source is a document, folder, path glob, or library entry. The document
 profile defines relations, cues, roles, entities, scopes, and labels; the CLI
 hard-codes none of them.
+
+A code inventory is a question: `rheo ask "audit <path>"` (also
+`"review <path>"` or `"code review <path>"`) lists every function in a Rust,
+TypeScript, or Python file or directory with the explainer's verdict.
 
 Options:
       --profile DIR      Profile directory (default: auto-detect by title)
