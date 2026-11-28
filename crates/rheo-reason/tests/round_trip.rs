@@ -362,7 +362,7 @@ fn compiles(name: &str, source: &str, index: usize) -> Option<bool> {
 }
 
 fn flat(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
+    rheo_reason::code_source::normalize_code(text)
 }
 
 fn body_of(slice: &str) -> Option<&str> {

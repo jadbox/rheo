@@ -162,6 +162,18 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (optimize on real code).** A file pass over `spec.rs` (45 library
+> functions) finds 1 genuine simplification (`copula`: five lines to one) and
+> 80 named refusals, with the crate's tests green; `project_code` is refused
+> because its collapsed chain exceeds 100 columns. Three splice bugs were
+> found by the dogfood and fixed: the definition was located by a first-match
+> `fn <name>(` search (a doc-comment mention corrupted `spec.rs`), the raw
+> brace scan counted `'{'` in a char literal (the slice ran to EOF), and
+> `#[cfg(test)]` range finding used `code_only`, which does not mask char
+> literals, letting test functions through. Comments and quoted blocks are
+> refused rather than silently rewritten. The round-trip comparison now folds
+> whitespace beside punctuation (`a .b()` = `a.b()`): exact 2190, wrong 0.
+>
 > **Status (gate).** `cargo test --workspace` runs 194 binaries one at a
 > time: ~139 s of execution, ~0.7 s of startup each, dominated by the six
 > subprocess-bound suites (planner, cli, live, round_trip, code_apply,

@@ -39,29 +39,43 @@ pub fn function_names(source: &str) -> Vec<String> {
 
 /// The literal functions outside `#[cfg(test)]` modules.
 pub fn library_function_names(source: &str) -> Vec<String> {
-    let code = crate::test_contract::code_only(source);
-    let tests = cfg_test_ranges(&code);
+    let tests = cfg_test_ranges(source);
     function_names(source)
         .into_iter()
         .filter(|name| {
-            let at = source.find(&format!("fn {name}(")).unwrap_or(0);
+            // The definition, not a mention in a comment: the same law as
+            // `function_slice`.
+            let at = function_slice(source, name)
+                .and_then(|slice| source.find(slice))
+                .unwrap_or(0);
             !tests.iter().any(|(start, end)| at >= *start && at <= *end)
         })
         .collect()
 }
 
-fn cfg_test_ranges(code: &str) -> Vec<(usize, usize)> {
+fn cfg_test_ranges(source: &str) -> Vec<(usize, usize)> {
+    // The mask, not `code_only`: a `'{'` or `'}'` in a char literal is data,
+    // and counting it truncates the range, letting test functions through.
+    let mask = code_mask(source);
     let mut out = Vec::new();
     let mut from = 0usize;
-    while let Some(at) = code[from..].find("#[cfg(test)]") {
-        let at = from + at;
+    while let Some(at) = find_code(source, &mask, "#[cfg(test)]", from) {
         from = at + "#[cfg(test)]".len();
-        let Some(open) = code[at..].find('{') else {
+        let mut open = None;
+        for (offset, ch) in source[at..].char_indices() {
+            if ch == '{' && mask[at + offset] {
+                open = Some(at + offset);
+                break;
+            }
+        }
+        let Some(open) = open else {
             continue;
         };
-        let open = at + open;
         let mut depth = 0usize;
-        for (offset, ch) in code[open..].char_indices() {
+        for (offset, ch) in source[open..].char_indices() {
+            if !mask[open + offset] {
+                continue;
+            }
             match ch {
                 '{' => depth += 1,
                 '}' => {
@@ -79,10 +93,42 @@ fn cfg_test_ranges(code: &str) -> Vec<(usize, usize)> {
     out
 }
 
-/// The `fn <name>(…) { … }` slice, braces balanced.
+/// The first occurrence of `needle` whose start is code.
+fn find_code(text: &str, mask: &[bool], needle: &str, from: usize) -> Option<usize> {
+    let mut at = from;
+    while let Some(found) = text[at..].find(needle) {
+        let candidate = at + found;
+        if mask[candidate] {
+            return Some(candidate);
+        }
+        at = candidate + needle.len();
+    }
+    None
+}
+
 pub fn function_slice<'a>(source: &'a str, name: &str) -> Option<&'a str> {
     let needle = format!("fn {name}(");
-    let at = source.find(&needle)?;
+    // A mention in a doc comment or a string is not the definition: the text
+    // before `fn` on its own line is a declaration prefix, nothing else.
+    let mut from = 0usize;
+    let at = loop {
+        let found = from + source[from..].find(&needle)?;
+        let line_start = source[..found]
+            .rfind('\n')
+            .map(|index| index + 1)
+            .unwrap_or(0);
+        let prefix = source[line_start..found].trim();
+        let declaration = prefix.split_whitespace().all(|word| {
+            matches!(
+                word,
+                "pub" | "pub(crate)" | "async" | "const" | "unsafe" | "extern" | "default"
+            )
+        });
+        if declaration {
+            break found;
+        }
+        from = found + needle.len();
+    };
     let mask = code_mask(source);
     let open = at
         + source[at..]
@@ -241,6 +287,34 @@ pub fn is_expression(text: &str) -> bool {
 }
 
 #[cfg(test)]
+mod slice_tests {
+    use super::{function_slice, library_function_names};
+
+    #[test]
+    fn a_doc_comment_mention_is_not_the_definition() {
+        let source =
+            "/// Calls fn hidden( in prose.\npub fn hidden(value: i64) -> i64 {\n    value\n}\n";
+        let slice = function_slice(source, "hidden").expect("slice");
+        assert!(slice.starts_with("fn hidden("), "{slice}");
+        assert!(slice.ends_with('}'), "{slice}");
+    }
+
+    #[test]
+    fn a_char_literal_brace_does_not_close_the_body() {
+        let source = "fn open(text: &str) -> Option<usize> {\n    let brace = text.find('{')?;\n    Some(brace)\n}\nfn next() {}\n";
+        let slice = function_slice(source, "open").expect("slice");
+        assert!(slice.contains("Some(brace)"), "{slice}");
+        assert!(!slice.contains("fn next"), "{slice}");
+    }
+
+    #[test]
+    fn a_test_module_is_not_a_library() {
+        let source = "pub fn count() -> i64 { 1 }\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn brace() {\n        let _ = '{';\n        let _ = '}';\n    }\n}\n";
+        assert_eq!(library_function_names(source), vec!["count".to_string()]);
+    }
+}
+
+#[cfg(test)]
 mod expression_tests {
     use super::is_expression;
 
@@ -270,6 +344,36 @@ mod expression_tests {
             assert!(!is_expression(prose), "{prose}");
         }
     }
+}
+
+/// Two bodies are the same code when they differ only in whitespace that the
+/// language ignores: a newline before `.method()` and `a.method()` are the
+/// same program. Fold whitespace, then drop it beside punctuation.
+pub fn normalize_code(text: &str) -> String {
+    let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut out = String::with_capacity(collapsed.len());
+    let mut chars = collapsed.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == ' ' {
+            let previous = out.chars().last();
+            let next = chars.peek().copied();
+            let binds_left = matches!(next, Some('.' | ',' | ')' | ']' | '}' | ';' | '?' | ':'));
+            let opens = matches!(previous, Some('(' | '[' | '{' | '.' | '!' | '&' | '*'));
+            if binds_left || opens {
+                continue;
+            }
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// A block comment outside a string or a char literal.
+pub fn has_block_comment(text: &str) -> bool {
+    let mask = code_mask(text);
+    text.bytes()
+        .enumerate()
+        .any(|(at, byte)| byte == b'/' && mask[at] && text.as_bytes().get(at + 1) == Some(&b'*'))
 }
 
 /// True where a byte is code: false inside a string, a char literal, or a

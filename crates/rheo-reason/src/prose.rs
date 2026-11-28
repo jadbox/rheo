@@ -187,7 +187,10 @@ pub(crate) fn flatten(text: &str) -> String {
             space = true;
             continue;
         }
-        if space && !out.is_empty() {
+        // A token that binds to the left (a method call, a closing delimiter,
+        // a postfix `?`) continues the line it came from: `slice[..open]` then
+        // `.split_whitespace()`, never ` .split_whitespace()`.
+        if space && !out.is_empty() && !matches!(ch, '.' | ',' | ')' | ']' | '?' | ':') {
             out.push(' ');
         }
         space = false;

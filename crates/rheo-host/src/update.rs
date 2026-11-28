@@ -447,16 +447,32 @@ pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
         let Some(slice) = rheo_reason::code_source::function_slice(&source, &name) else {
             continue;
         };
-        let Some(at) = source.find(&format!("fn {name}(")) else {
+        // Locate the slice itself: `fn <name>(` can occur earlier in a doc
+        // comment or a string, and splicing there corrupts the file.
+        let Some(at) = source.find(slice) else {
             continue;
         };
         let Some(rel_open) = slice.find('{') else {
             continue;
         };
         let open = at + rel_open;
-        let Some(close) = matching_body(&source, open) else {
+        // The slice ends at the function's own closing brace, found with the
+        // one masked brace rule; a raw scan counts `'{'` inside a char literal.
+        let Some(rel_close) = slice.rfind('}') else {
             continue;
         };
+        let close = at + rel_close;
+        // Comments are not code, so a rewrite would drop them. Refuse instead
+        // of silently deleting a reader's notes.
+        let body = &slice[rel_open + 1..slice.rfind('}').unwrap_or(slice.len())];
+        if rheo_reason::code_prose::strip_comments(body) != body
+            || rheo_reason::code_source::has_block_comment(body)
+        {
+            report
+                .refused
+                .push((name, "its comments would be lost".to_string()));
+            continue;
+        }
         let explanation = match rheo_reason::code_prose::explain_function(slice) {
             Ok(explanation) => explanation,
             Err(reason) => {
@@ -464,6 +480,18 @@ pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
                 continue;
             }
         };
+        // A quoted block reproduces itself byte for byte (the round trip is
+        // exact), but a splice re-indents it and adds a `;`. Rewrite only a
+        // body the laws built.
+        let quotes_block = ["`for ", "`while ", "`loop ", "`match ", "`if "]
+            .iter()
+            .any(|cue| explanation.contains(cue));
+        if quotes_block {
+            report
+                .refused
+                .push((name, "its sentence quotes a block".to_string()));
+            continue;
+        }
         let spec = match rheo_reason::spec::project_prose("body", &explanation) {
             Ok(spec) => spec,
             Err(reason) => {
@@ -484,6 +512,38 @@ pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
             report.unchanged.push(name);
             continue;
         }
+        // A canonical rewrite is not an improvement if it is wider or taller:
+        // the reader's quotes collapse a chain onto one line, and that line
+        // would replace a readable body.
+        let width = |body: &str| {
+            body.lines()
+                .map(|line| line.trim_end().len())
+                .max()
+                .unwrap_or(0)
+        };
+        let current = &source[open + 1..close];
+        if std::env::var_os("RHEO_OPT_DEBUG").is_some() {
+            eprintln!(
+                "{name}: current={} generated={}
+--- current ---
+{current}
+--- generated ---
+{}
+---",
+                width(current),
+                width(&generated.body),
+                generated.body
+            );
+        }
+        // A rewrite may collapse a loop into one expression; it may not emit
+        // a line the formatter would have to wrap. 100 is rustfmt's default.
+        const MAX_LINE: usize = 100;
+        if width(&generated.body) > width(current).max(MAX_LINE) {
+            report
+                .refused
+                .push((name, "the canonical form is too wide".to_string()));
+            continue;
+        }
         if !covering_test(&crate_dir, &name) {
             report.no_test.push(name);
             continue;
@@ -492,6 +552,16 @@ pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
     }
     if candidates.is_empty() {
         return Ok(report);
+    }
+    let mut ordered = candidates.clone();
+    ordered.sort_by_key(|(start, _, _, _)| *start);
+    for pair in ordered.windows(2) {
+        if pair[0].1 > pair[1].0 {
+            return Err(format!(
+                "`{}` and `{}` have overlapping slices",
+                pair[0].2, pair[1].2
+            ));
+        }
     }
     let mut spliced = source.clone();
     for (start, end, _, body) in candidates.iter().rev() {
@@ -789,25 +859,8 @@ pub fn optimize_ts(file: &Path) -> Result<OptimizeReport, String> {
     }
 }
 
-fn matching_body(source: &str, open: usize) -> Option<usize> {
-    let mut depth = 0usize;
-    for (offset, ch) in source[open..].char_indices() {
-        match ch {
-            '{' => depth += 1,
-            '}' => {
-                depth = depth.saturating_sub(1);
-                if depth == 0 {
-                    return Some(open + offset);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
-}
-
 fn normalize_body(body: &str) -> String {
-    body.split_whitespace().collect::<Vec<_>>().join(" ")
+    rheo_reason::code_source::normalize_code(body)
 }
 
 fn package_root(file: &Path) -> Result<PathBuf, String> {
