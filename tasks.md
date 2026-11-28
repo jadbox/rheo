@@ -162,6 +162,12 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (map element fact, no movement).** Deriving `copied` from the
+> declared signature (a numeric element) and accepting any `Vec<…>` return
+> left exact at 2509 and synth at 199: the 12 still refuse, so their failure is
+> past the transform emitter. Reverted. Next instrument: print the emitted
+> body against the source for these 12, not the reason.
+>
 > **Status (map emitter, reverted).** Teaching `rust_chain` a general closure
 > (drop `.copied()` for a non-arithmetic value, accept any `Vec<…>` return)
 > gives exact 2508, synth 199: the 12 still refuse and one exact body regresses
