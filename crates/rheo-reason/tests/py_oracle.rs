@@ -23,7 +23,7 @@ fn python_synthesis_passes_a_unittest_oracle() {
         eprintln!("skip: python3 not found");
         return;
     }
-    let cases: [(&str, &str); 7] = [
+    let cases: [(&str, &str); 10] = [
         (
             "add a function named total that returns the sum of values",
             "self.assertEqual(total([2, 3, 4]), 9)\n        self.assertEqual(total([]), 0)",
@@ -43,6 +43,18 @@ fn python_synthesis_passes_a_unittest_oracle() {
         (
             "add a function named kept that keeps the values when x > 0 and maps each x to x * 2",
             "self.assertEqual(kept([-1, 2, 3]), [4, 6])",
+        ),
+        (
+            "add a function named wrap that returns 1 when value < 0, otherwise 0",
+            "self.assertEqual(wrap(-1), 1)\n        self.assertEqual(wrap(2), 0)",
+        ),
+        (
+            "add a function named grow that appends head to xs",
+            "xs = [1]\n        grow(xs, 2)\n        self.assertEqual(xs, [1, 2])",
+        ),
+        (
+            "add a function named advance that inserts head at the front of xs and drops the last xs element when grow is false",
+            "xs = [1, 2]\n        advance(xs, 3, False)\n        self.assertEqual(xs, [3, 1])\n        advance(xs, 4, True)\n        self.assertEqual(xs, [4, 3, 1])",
         ),
         (
             "add a function named twice that returns a + b",
@@ -76,5 +88,5 @@ fn python_synthesis_passes_a_unittest_oracle() {
         );
         let _ = fs::remove_dir_all(&dir);
     }
-    println!("py-oracle: 7/7 passed");
+    println!("py-oracle: 10/10 passed");
 }

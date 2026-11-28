@@ -426,11 +426,45 @@ fn py_source(
             let expression = py_comprehension(transform);
             Ok((py_function(name, params, &expression), expression))
         }
-        Body::State(_) | Body::Guards { .. } => Err(
-            "a statement body (state or guard chain) needs a statement emitter; \
-             the Python adapter emits expressions only"
-                .to_string(),
-        ),
+        Body::Guards { arms, otherwise } => {
+            let mut out = format!("def {name}({params}):\n");
+            for (condition, outcome) in arms {
+                out.push_str(&format!("    if {condition}:\n        return {outcome}\n"));
+            }
+            out.push_str(&format!("    return {otherwise}\n"));
+            Ok((out.clone(), out))
+        }
+        Body::State(steps) => {
+            let mut out = format!("def {name}({params}):\n");
+            for step in steps {
+                let call = match step.relation {
+                    crate::synth_body::StateRelation::InsertFront => {
+                        format!("{}.insert(0, {})", step.collection, step.value)
+                    }
+                    crate::synth_body::StateRelation::Append => {
+                        format!("{}.append({})", step.collection, step.value)
+                    }
+                    crate::synth_body::StateRelation::DropLast => {
+                        format!("{}.pop()", step.collection)
+                    }
+                    crate::synth_body::StateRelation::DropFirst => {
+                        format!("{}.pop(0)", step.collection)
+                    }
+                };
+                match &step.guard {
+                    Some(guard) => {
+                        let condition = if guard.negated {
+                            format!("not {}", guard.subject)
+                        } else {
+                            guard.subject.clone()
+                        };
+                        out.push_str(&format!("    if {condition}:\n        {call}\n"));
+                    }
+                    None => out.push_str(&format!("    {call}\n")),
+                }
+            }
+            Ok((out.clone(), out))
+        }
         Body::Reduce {
             reduction,
             transform,

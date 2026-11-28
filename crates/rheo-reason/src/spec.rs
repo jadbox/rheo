@@ -641,7 +641,12 @@ fn state_effects(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
     });
     let mut effects = Vec::new();
     for clause in marked.split('\u{1}') {
-        let clause = clause.trim();
+        // A request joins clauses with `and`; the sentence uses `;`.
+        let clause = clause
+            .trim()
+            .trim_start_matches("and ")
+            .trim_end_matches(" and")
+            .trim();
         if clause.is_empty() {
             continue;
         }
@@ -673,14 +678,19 @@ fn state_effects(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
 
 /// `inserts `v` at the front of `xs`` and the other three clauses.
 fn state_clause_effect(clause: &str) -> Option<(String, String, String)> {
-    let parts: Vec<&str> = clause.split('`').collect();
-    let (relation, collection, value) = match parts.as_slice() {
-        ["inserts ", value, " at the front of ", collection, ""] => {
+    // A code span and a bare word are the same clause: the emitter quotes,
+    // a request may not. Tokens, not backticks, carry the grammar.
+    let tokens: Vec<&str> = clause
+        .split_whitespace()
+        .map(|token| token.trim_matches(['`', ',', '.']))
+        .collect();
+    let (relation, collection, value) = match tokens.as_slice() {
+        ["inserts", value, "at", "the", "front", "of", collection] => {
             ("insert_front", *collection, *value)
         }
-        ["appends ", value, " to ", collection, ""] => ("append", *collection, *value),
-        ["drops the last ", collection, " element"] => ("drop_last", *collection, ""),
-        ["drops the first ", collection, " element"] => ("drop_first", *collection, ""),
+        ["appends", value, "to", collection] => ("append", *collection, *value),
+        ["drops", "the", "last", collection, "element"] => ("drop_last", *collection, ""),
+        ["drops", "the", "first", collection, "element"] => ("drop_first", *collection, ""),
         _ => return None,
     };
     if !plain_ident(collection) || (!value.is_empty() && !plain_ident(value)) {
@@ -695,14 +705,15 @@ fn state_clause_effect(clause: &str) -> Option<(String, String, String)> {
 
 /// `` `cond` is false `` is a negated guard; `` `cond` `` is a guard.
 fn guard_effect(condition: &str) -> Option<(String, String)> {
-    let parts: Vec<&str> = condition.split('`').collect();
-    match parts.as_slice() {
-        ["", subject, " is false"] if plain_ident(subject) => {
+    let tokens: Vec<&str> = condition
+        .split_whitespace()
+        .map(|token| token.trim_matches(['`', '.', ',']))
+        .collect();
+    match tokens.as_slice() {
+        [subject, "is", "false"] if plain_ident(subject) => {
             Some((subject.to_string(), "negated".to_string()))
         }
-        ["", subject, ""] if plain_ident(subject) => {
-            Some((subject.to_string(), "holds".to_string()))
-        }
+        [subject] if plain_ident(subject) => Some((subject.to_string(), "holds".to_string())),
         _ => None,
     }
 }

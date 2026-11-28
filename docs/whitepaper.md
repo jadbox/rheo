@@ -1062,6 +1062,15 @@ it is declared, so an unimplemented render or tick is `missing`, not a promise.
 The plan is the honest measure of a program: how many parts the laws discharge
 and which named vocabulary items remain.
 
+**The statement bodies are emitted by every adapter.** A guard chain and a
+state mutation are statements, not expressions: Rust writes if/else-if and
+`insert`/`push`/`pop`/`remove`, TypeScript writes `if`/`return`, `unshift`,
+`push`, `pop`, `shift`, and Python writes the same with `insert`, `append`,
+`pop`, `pop(0)`. The signature a request does not declare is inferred from the
+cases; a state value is typed as its adapter's integer or list, and a guard as
+a boolean. Oracles: TypeScript 10/10 and Python 10/10, including a guarded
+mutation and a two-arm chain.
+
 **A guard chain is one law, both ways.** A chain with no declared signature
 infers one from its own names (parameters) and outcomes (`bool` when every
 outcome is a boolean literal, `i64` otherwise), and derives its test from the

@@ -28,7 +28,7 @@ fn typescript_synthesis_passes_a_node_oracle() {
         eprintln!("skip: node not found");
         return;
     }
-    let cases: [(&str, &str); 7] = [
+    let cases: [(&str, &str); 10] = [
         (
             "add a function named total that returns the sum of values",
             "assert.equal(total([2, 3, 4]), 9);\nassert.equal(total([]), 0);",
@@ -57,6 +57,18 @@ fn typescript_synthesis_passes_a_node_oracle() {
             "add a function named kept that keeps the values when x > 0 and maps each x to x * 2",
             "assert.deepEqual(kept([-1, 2, 3]), [4, 6]);",
         ),
+        (
+            "add a function named wrap that returns 1 when value < 0, otherwise 0",
+            "assert.equal(wrap(-1), 1);\nassert.equal(wrap(2), 0);",
+        ),
+        (
+            "add a function named grow that appends head to xs",
+            "const xs = [1];\ngrow(xs, 2);\nassert.deepEqual(xs, [1, 2]);",
+        ),
+        (
+            "add a function named advance that inserts head at the front of xs and drops the last xs element when grow is false",
+            "const xs = [1, 2];\nadvance(xs, 3, false);\nassert.deepEqual(xs, [3, 1]);\nadvance(xs, 4, true);\nassert.deepEqual(xs, [4, 3, 1]);",
+        ),
     ];
     for (tag, (request, checks)) in cases.iter().enumerate() {
         let generated = synthesize(request).unwrap_or_else(|error| panic!("{request}: {error}"));
@@ -81,5 +93,5 @@ fn typescript_synthesis_passes_a_node_oracle() {
         );
         let _ = fs::remove_dir_all(&dir);
     }
-    println!("ts-oracle: 7/7 passed");
+    println!("ts-oracle: 10/10 passed");
 }

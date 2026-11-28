@@ -740,27 +740,79 @@ pub fn synthesize(request: &str) -> Result<GeneratedTs, String> {
     let (name, spec) = crate::spec::request_spec(request)?;
     let body = crate::synth_body::from_spec(&spec)?;
     let signature = crate::synth_body::signature(&name, &body);
-    let expression = ts_expression(&body)?;
     let params = signature
         .params
         .iter()
         .map(|(param, ty)| format!("{param}: {}", ts_type(*ty)))
         .collect::<Vec<_>>()
         .join(", ");
+    let ret = ts_type(signature.ret);
+    // A statement body is not an expression: the chain and the mutation
+    // sequence are written as statements, one law each.
+    if let Some(statements) = ts_statements(&body) {
+        return Ok(GeneratedTs {
+            source: format!("export function {name}({params}): {ret} {{\n{statements}}}\n"),
+            name,
+            body: statements.trim_end().to_string(),
+        });
+    }
+    let expression = ts_expression(&body)?;
     Ok(GeneratedTs {
-        source: format!(
-            "export function {name}({params}): {} {{\n  return {expression};\n}}\n",
-            ts_type(signature.ret)
-        ),
+        source: format!("export function {name}({params}): {ret} {{\n  return {expression};\n}}\n"),
         name,
         body: expression,
     })
+}
+
+/// The two statement laws: a guard chain returns per arm; a state body mutates
+/// its collection. `None` means the body is an expression.
+fn ts_statements(body: &crate::synth_body::Body) -> Option<String> {
+    use crate::synth_body::{Body, StateRelation};
+    match body {
+        Body::Guards { arms, otherwise } => {
+            let mut out = String::new();
+            for (condition, outcome) in arms {
+                out.push_str(&format!(
+                    "  if ({condition}) {{\n    return {outcome};\n  }}\n"
+                ));
+            }
+            out.push_str(&format!("  return {otherwise};\n"));
+            Some(out)
+        }
+        Body::State(steps) => {
+            let mut out = String::new();
+            for step in steps {
+                let call = match step.relation {
+                    StateRelation::InsertFront => {
+                        format!("{}.unshift({});", step.collection, step.value)
+                    }
+                    StateRelation::Append => format!("{}.push({});", step.collection, step.value),
+                    StateRelation::DropLast => format!("{}.pop();", step.collection),
+                    StateRelation::DropFirst => format!("{}.shift();", step.collection),
+                };
+                match &step.guard {
+                    Some(guard) => {
+                        let condition = if guard.negated {
+                            format!("!{}", guard.subject)
+                        } else {
+                            guard.subject.clone()
+                        };
+                        out.push_str(&format!("  if ({condition}) {{\n    {call}\n  }}\n"));
+                    }
+                    None => out.push_str(&format!("  {call}\n")),
+                }
+            }
+            Some(out)
+        }
+        _ => None,
+    }
 }
 
 fn ts_type(ty: crate::synth_body::Type) -> &'static str {
     match ty {
         crate::synth_body::Type::Int => "number",
         crate::synth_body::Type::IntSlice => "number[]",
+        crate::synth_body::Type::Bool => "boolean",
         crate::synth_body::Type::Unit => "void",
     }
 }

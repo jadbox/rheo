@@ -94,6 +94,7 @@ pub enum StateRelation {
 pub enum Type {
     Int,
     IntSlice,
+    Bool,
     /// A body that returns nothing (`()`).
     Unit,
 }
@@ -352,21 +353,56 @@ pub fn signature(name: &str, body: &Body) -> Signature {
                 ret: Type::Int,
             }
         }
-        // No emitter builds a declared signature for a chain from the body:
-        // the cases are the source's own parameters.
-        Body::Guards { .. } => Signature {
-            name: name.to_string(),
-            params: Vec::new(),
-            ret: Type::Int,
-        },
-        Body::State(steps) => Signature {
-            name: name.to_string(),
-            params: steps
+        // The cases name the parameters; the outcomes give the shape, not the
+        // types, so the adapter types every parameter as its integer type.
+        Body::Guards { arms, otherwise } => {
+            let mut params = Vec::new();
+            for (condition, outcome) in arms
                 .iter()
-                .map(|step| (step.collection.clone(), Type::IntSlice))
-                .collect(),
-            ret: Type::Unit,
-        },
+                .chain(std::iter::once(&(String::new(), otherwise.clone())))
+            {
+                for token in condition
+                    .split_whitespace()
+                    .chain(outcome.split_whitespace())
+                {
+                    let token =
+                        token.trim_matches(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_');
+                    if identifier(token)
+                        && !matches!(token, "true" | "false")
+                        && !params.iter().any(|(param, _)| param == token)
+                    {
+                        params.push((token.to_string(), Type::Int));
+                    }
+                }
+            }
+            Signature {
+                name: name.to_string(),
+                params,
+                ret: Type::Int,
+            }
+        }
+        Body::State(steps) => {
+            let mut params = Vec::new();
+            for step in steps {
+                if !params.iter().any(|(param, _)| param == &step.collection) {
+                    params.push((step.collection.clone(), Type::IntSlice));
+                }
+                if identifier(&step.value) && !params.iter().any(|(param, _)| param == &step.value)
+                {
+                    params.push((step.value.clone(), Type::Int));
+                }
+                if let Some(guard) = &step.guard
+                    && !params.iter().any(|(param, _)| param == &guard.subject)
+                {
+                    params.push((guard.subject.clone(), Type::Bool));
+                }
+            }
+            Signature {
+                name: name.to_string(),
+                params,
+                ret: Type::Unit,
+            }
+        }
     }
 }
 
