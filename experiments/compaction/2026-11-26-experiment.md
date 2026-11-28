@@ -4720,3 +4720,23 @@ value domain. Reverted.
 Kept: the scanner now asserts `mismatch == 0`, so a wrong evaluation fails the
 gate instead of being reported. `code-eval: pairs=106 exact=16 mismatch=0
 refused=90` is now enforced.
+
+### External prose plateau: both sides measured, three families recorded
+
+The miss harness only recorded sub-class examples when the bucket already
+existed (a `get_mut` that never inserted), so the plateau was classified from
+the claim alone. It now records `claim || evidence`:
+
+- **entity-mismatch 23** — the evidence names the work as `the film`, or makes
+  the source (`Rotten Tomatoes`) the subject of a reporting clause.
+- **no-measurement 26** — `15,000 people` and `UEFA Champions League seasons`
+  bind no property: `property_after` admits a plural and takes the first
+  content noun, so an irregular plural or a compound NP is lost.
+- **property-mismatch 2** — `earned over $ 3.7 million` vs `made $ 3.6 million
+  on its first day`: the evidence number binds to `day`, and the entity is
+  only `the film`.
+
+The first family is head-noun selection under a closed paradigm; the second is
+cross-sentence coreference; the third is a computed quantity. None is a naming
+rule; all are recorded, not fitted. Standing: **101/200 (0.505), 0 false
+positives**.

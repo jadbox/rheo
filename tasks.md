@@ -145,6 +145,20 @@ and remain in the commit gate.
        — no gain, reverted: the sentence already has a subject, just not the
        number's. A later rule must prefer the number's clause subject when it
        is a name, without losing the sentence context elsewhere.
+       **The plateau is now classified from both sides of each miss** (the
+       harness records `claim || evidence`; the old `get_mut` silently dropped
+       sub-class examples). Three families, none a naming rule: (a) **head-noun
+       selection** — `15,000 people` does not bind (`property_after` admits a
+       plural, so `people`/`staff`/`revenue` refuse) and `UEFA Champions
+       League seasons` binds to `UEFA`, because the head is the *last* noun of
+       the NP; (b) **semantic role/coreference** — `the film made $ 3.6
+       million` names the work only as `the film`, and `Rotten Tomatoes …,
+       reports that … Paranoia` makes the *source* the sentence subject, so the
+       measured entity is the object, not the subject; (c) **arithmetic
+       derivation** — `9 seconds` follows from `2m 25s − 2m 14s`, a computed
+       quantity, not a stated one. (a) is a closed-paradigm syntax fix with a
+       false-positive risk; (b) is cross-sentence anaphora; (c) is the value
+       evaluator. None is admitted on the current evidence.
 9. [ ] **Geometric constraints (0141, parked).** Domain adapter only; trigger
        is a real 3D/kinematic corpus or a measured symbolic failure.
 

@@ -67,7 +67,7 @@ fn vitaminc_claims_are_measured() {
         .collect();
     let (mut refutes, mut found, mut supports, mut false_positives, mut refused) = (0, 0, 0, 0, 0);
     let mut classes: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
-    let mut examples: std::collections::BTreeMap<&str, Vec<&str>> =
+    let mut examples: std::collections::BTreeMap<&str, Vec<String>> =
         std::collections::BTreeMap::new();
     for row in &rows {
         let label = row["label"].as_str().expect("label");
@@ -128,7 +128,7 @@ fn vitaminc_claims_are_measured() {
                 *classes.entry(class).or_default() += 1;
                 let bucket = examples.entry(class).or_default();
                 if bucket.len() < 2 {
-                    bucket.push(claim);
+                    bucket.push(format!("{claim} || {evidence}"));
                 }
                 if class == "numeric-no-shared-key" {
                     let claim_entities: std::collections::BTreeSet<&str> =
@@ -143,10 +143,9 @@ fn vitaminc_claims_are_measured() {
                         "property-mismatch"
                     };
                     *classes.entry(sub).or_default() += 1;
-                    if let Some(bucket) = examples.get_mut(sub)
-                        && bucket.len() < 2
-                    {
-                        bucket.push(claim);
+                    let bucket = examples.entry(sub).or_default();
+                    if bucket.len() < 4 {
+                        bucket.push(format!("{claim} || {evidence}"));
                     }
                 }
                 if claim_view.sentences > 1 || evidence_view.sentences > 1 {
