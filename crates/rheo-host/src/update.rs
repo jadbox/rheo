@@ -97,6 +97,149 @@ pub fn apply_update(root: &Path, file: &str, prompt: &str, mode: Mode) -> Result
     outcome
 }
 
+/// The result of a read-only check: the body re-emits exactly, it does not,
+/// or the sentence is outside the declared law.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct CheckReport {
+    pub exact: Vec<String>,
+    pub not_exact: Vec<String>,
+    pub refused: Vec<(String, String)>,
+}
+
+/// `check <path>`: explain, project, re-emit, compare — and write nothing.
+/// No cargo, no backup: this is the pre-edit and post-edit probe.
+pub fn check_file(file: &Path) -> Result<CheckReport, String> {
+    check_file_lines(file, None)
+}
+
+/// A check limited to line ranges (1-based, inclusive) from a diff. A function
+/// is in scope when its body intersects one of them.
+pub fn check_file_lines(
+    file: &Path,
+    lines: Option<&[(usize, usize)]>,
+) -> Result<CheckReport, String> {
+    let source =
+        std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
+    match file.extension().and_then(|ext| ext.to_str()) {
+        Some("ts" | "js") => check_ts(&source, lines),
+        Some("rs") => check_rust(&source, lines),
+        _ => Err(format!(
+            "check is declared for Rust and TypeScript; {} has no adapter",
+            file.display()
+        )),
+    }
+}
+
+fn line_of(source: &str, at: usize) -> usize {
+    source[..at].bytes().filter(|byte| *byte == b'\n').count() + 1
+}
+
+fn in_scope(source: &str, start: usize, end: usize, lines: Option<&[(usize, usize)]>) -> bool {
+    let Some(lines) = lines else {
+        return true;
+    };
+    let (first, last) = (line_of(source, start), line_of(source, end));
+    lines.iter().any(|(from, to)| first <= *to && last >= *from)
+}
+
+fn check_rust(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckReport, String> {
+    let mut report = CheckReport::default();
+    for name in rheo_reason::code_source::library_function_names(source) {
+        let Some(slice) = rheo_reason::code_source::function_slice(source, &name) else {
+            continue;
+        };
+        let Some(at) = source.find(slice) else {
+            continue;
+        };
+        let Some(open) = slice.find('{') else {
+            continue;
+        };
+        let Some(close) = slice.rfind('}') else {
+            continue;
+        };
+        if !in_scope(source, at, at + close, lines) {
+            continue;
+        }
+        let body = &slice[open + 1..close];
+        let made = rheo_reason::code_prose::explain_function(slice)
+            .and_then(|explanation| {
+                rheo_reason::spec::project_prose("body", &explanation)
+                    .map(|spec| (spec, explanation))
+            })
+            .and_then(|(spec, explanation)| {
+                rheo_reason::spec::synth_with(&spec, Some(slice[..open].trim()))
+                    .map(|made| (made, explanation))
+            });
+        match made {
+            Ok((made, _)) => {
+                if normalize_body(&made.body) == normalize_body(body) {
+                    report.exact.push(name);
+                } else {
+                    report.not_exact.push(name);
+                }
+            }
+            Err(reason) => report.refused.push((name, reason)),
+        }
+    }
+    Ok(report)
+}
+
+fn check_ts(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckReport, String> {
+    let mut report = CheckReport::default();
+    for name in rheo_reason::code_ts::function_names(source) {
+        let Some((start, end)) = rheo_reason::code_ts::function_range(source, &name) else {
+            continue;
+        };
+        if !in_scope(source, start, end, lines) {
+            continue;
+        }
+        let slice = &source[start..end];
+        let Some(header) = rheo_reason::code_ts::function_header(slice) else {
+            report
+                .refused
+                .push((name, "the function has no body".to_string()));
+            continue;
+        };
+        let made = rheo_reason::code_ts::explain_function(source, &name).and_then(|explanation| {
+            rheo_reason::spec::project_prose("body", &explanation).and_then(|spec| {
+                rheo_reason::code_ts::synthesize_spec(&spec, &header)
+                    .map(|made| (made, explanation))
+            })
+        });
+        match made {
+            // The whole function is the comparison: a TypeScript body may be
+            // a bare expression while the source keeps its `return`.
+            Ok((made, _)) => {
+                if normalize_body(&made.source) == normalize_body(slice) {
+                    report.exact.push(name);
+                } else {
+                    report.not_exact.push(name);
+                }
+            }
+            Err(reason) => report.refused.push((name, reason)),
+        }
+    }
+    Ok(report)
+}
+
+/// `undo <path>`: restore the newest numbered backup and leave it in place,
+/// so a second undo steps further back.
+pub fn undo_file(file: &Path) -> Result<PathBuf, String> {
+    let mut newest = file.with_extension("rheo-backup");
+    if !newest.exists() {
+        return Err(format!("no backup for {}", file.display()));
+    }
+    for index in 1u32.. {
+        let candidate = file.with_extension(format!("rheo-backup.{index}"));
+        if !candidate.exists() {
+            break;
+        }
+        newest = candidate;
+    }
+    std::fs::copy(&newest, file).map_err(|error| format!("{}: {error}", file.display()))?;
+    Ok(newest)
+}
+
 /// `lib.rheo-backup`, then `lib.rheo-backup.1`, `.2`, … so an earlier undo
 /// point is never overwritten.
 fn backup_path(path: &Path) -> PathBuf {

@@ -18,6 +18,98 @@ pub(crate) fn audit_path(path: &str) -> Result<ExitCode, String> {
     audit_file(&path)
 }
 
+/// `check <path>` / `check --diff <path>`: read-only, no cargo.
+pub(crate) fn check_path(path: &str, diff: bool) -> Result<ExitCode, String> {
+    let file = Path::new(path);
+    if !file.is_file() {
+        return Err(format!("{} is not a file", file.display()));
+    }
+    let lines = if diff {
+        Some(changed_lines(file)?)
+    } else {
+        None
+    };
+    if let Some(lines) = &lines
+        && lines.is_empty()
+    {
+        println!("{}: no changed lines", file.display());
+        return Ok(ExitCode::SUCCESS);
+    }
+    let report = rheo_host::update::check_file_lines(file, lines.as_deref())?;
+    let total = report.exact.len() + report.not_exact.len() + report.refused.len();
+    println!(
+        "{}: {total} functions, {} exact, {} not exact, {} refused",
+        file.display(),
+        report.exact.len(),
+        report.not_exact.len(),
+        report.refused.len()
+    );
+    for name in &report.not_exact {
+        println!("  {name:<24} not exact: the body re-emits differently");
+    }
+    for (name, reason) in &report.refused {
+        println!("  {name:<24} refused: {reason}");
+    }
+    if report.not_exact.is_empty() {
+        Ok(ExitCode::SUCCESS)
+    } else {
+        Ok(ExitCode::FAILURE)
+    }
+}
+
+/// The new-file line ranges of the working tree and index diffs for one path.
+fn changed_lines(file: &Path) -> Result<Vec<(usize, usize)>, String> {
+    let dir = file.parent().unwrap_or_else(|| Path::new("."));
+    let name = file
+        .file_name()
+        .ok_or_else(|| format!("{} has no file name", file.display()))?;
+    let mut ranges: Vec<(usize, usize)> = Vec::new();
+    for staged in [false, true] {
+        let mut command = std::process::Command::new("git");
+        command.arg("-C").arg(dir).args(["diff", "-U0"]);
+        if staged {
+            command.arg("--cached");
+        }
+        let output = command
+            .arg("--")
+            .arg(name)
+            .output()
+            .map_err(|error| format!("git diff: {error}"))?;
+        if !output.status.success() {
+            return Err(format!(
+                "git diff: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
+        }
+        for line in String::from_utf8_lossy(&output.stdout).lines() {
+            let Some(rest) = line.strip_prefix("@@ ") else {
+                continue;
+            };
+            let Some(plus) = rest.split(' ').find(|part| part.starts_with('+')) else {
+                continue;
+            };
+            let plus = &plus[1..];
+            let (start, count) = match plus.split_once(',') {
+                Some((start, count)) => (start, count.parse::<usize>().unwrap_or(1)),
+                None => (plus, 1),
+            };
+            let start = start.parse::<usize>().unwrap_or(1);
+            // A pure deletion reports a zero-length range at the new position;
+            // the enclosing function still changed.
+            ranges.push((start, start + count.saturating_sub(1)));
+        }
+    }
+    ranges.sort_unstable();
+    Ok(ranges)
+}
+
+/// `rheo ask "undo <path>"`: restore the newest backup.
+pub(crate) fn undo_path(path: &str) -> Result<ExitCode, String> {
+    let restored = rheo_host::update::undo_file(Path::new(path))?;
+    println!("restored {} from {}", path, restored.display());
+    Ok(ExitCode::SUCCESS)
+}
+
 /// `rheo ask "optimize <path>"`: one pass over the file's canonical bodies.
 pub(crate) fn optimize_path(path: &str) -> Result<ExitCode, String> {
     let file = Path::new(path);
@@ -377,6 +469,21 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                 println!("backup {}", backup.display());
             }
             return Ok(Some(ExitCode::SUCCESS));
+        }
+        if lower.starts_with("check ") || lower.starts_with("check --diff ") {
+            let (diff, path) = match trimmed.strip_prefix("check --diff ") {
+                Some(path) => (true, path.trim()),
+                None => (false, trimmed["check ".len()..].trim()),
+            };
+            if !path.is_empty() {
+                return Ok(Some(check_path(path, diff)?));
+            }
+        }
+        if lower.starts_with("undo ") {
+            let path = trimmed["undo ".len()..].trim();
+            if !path.is_empty() {
+                return Ok(Some(undo_path(path)?));
+            }
         }
         if lower.starts_with("optimize ") {
             let path = trimmed["optimize ".len()..].trim();

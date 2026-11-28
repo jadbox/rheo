@@ -162,6 +162,15 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (check and undo).** `check <path>` is read-only: explain, project,
+> re-emit, compare, no cargo. It reports exact / not exact / refused per
+> function; `check --diff <path>` scopes to the working-tree and index hunks;
+> `undo <path>` restores the newest numbered backup. Measured: rust-tools 5/5
+> exact; ts-metrics 3/4 (average not exact); real VS Code syntaxHighlighter.ts
+> 1/6 exact, 3 not exact, 2 refused; spec.rs 44/125 exact, 15 not exact, 66
+> refused in 0.8 s. The three functions written this turn report not exact,
+> which is the honest state of fresh code. Gate 194 binaries green.
+>
 > **Status (optimize on real code).** A file pass over `spec.rs` (45 library
 > functions) finds 1 genuine simplification (`copula`: five lines to one) and
 > 80 named refusals, with the crate's tests green; `project_code` is refused

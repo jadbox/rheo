@@ -1,6 +1,8 @@
 //! The guarded update: splice, run the test, revert on failure.
 
-use rheo_host::update::{Mode, apply_update, optimize_file};
+use rheo_host::update::{
+    Mode, apply_update, check_file, check_file_lines, optimize_file, undo_file,
+};
 use std::fs;
 use std::path::PathBuf;
 
@@ -169,5 +171,66 @@ fn a_failed_refactor_restores_the_backup() {
     .expect_err("the old test fails");
     assert!(error.contains("cargo test failed"), "{error}");
     assert_eq!(fs::read_to_string(&file).unwrap(), original);
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn check_reports_without_writing() {
+    let lib = "pub fn one() -> i64 { 1 }\n\npub fn sign(x: i64) -> i64 {\n    if x < 0 { return -1; } 1\n}\n";
+    let (root, file) = case("check", lib);
+    let before = fs::read_to_string(&file).unwrap();
+    let report = check_file(&file).expect("check");
+    assert_eq!(report.exact, vec!["one".to_string()]);
+    assert_eq!(report.not_exact, vec!["sign".to_string()]);
+    assert!(report.refused.is_empty(), "{report:?}");
+    assert_eq!(fs::read_to_string(&file).unwrap(), before, "read-only");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn check_scopes_to_changed_lines() {
+    let lib = "pub fn one() -> i64 { 1 }\n\npub fn sign(x: i64) -> i64 {\n    if x < 0 { return -1; } 1\n}\n";
+    let (root, file) = case("check-diff", lib);
+    let only_second = check_file_lines(&file, Some(&[(3, 5)])).expect("check");
+    assert!(only_second.exact.is_empty(), "{only_second:?}");
+    assert_eq!(only_second.not_exact, vec!["sign".to_string()]);
+    let only_first = check_file_lines(&file, Some(&[(1, 1)])).expect("check");
+    assert_eq!(only_first.exact, vec!["one".to_string()]);
+    assert!(only_first.not_exact.is_empty(), "{only_first:?}");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn check_reads_typescript_and_refuses_other_languages() {
+    let root = std::env::temp_dir().join(format!("rheo-check-ts-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).unwrap();
+    let file = root.join("sign.ts");
+    fs::write(
+        &file,
+        "export function one(): number {\n  return 1;\n}\n\nexport function unstyled(length: number): number[] {\n  return length > 0 ? [length] : [];\n}\n",
+    )
+    .unwrap();
+    let report = check_file(&file).expect("ts check");
+    assert_eq!(
+        report.exact.len() + report.not_exact.len() + report.refused.len(),
+        2
+    );
+    assert_eq!(report.exact, vec!["one".to_string()]);
+    let python = root.join("x.py");
+    fs::write(&python, "def one():\n    return 1\n").unwrap();
+    assert!(check_file(&python).is_err());
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn undo_restores_the_newest_backup() {
+    let (root, file) = case("undo", "fn one() {}\n");
+    fs::write(file.with_extension("rheo-backup"), "fn first() {}\n").unwrap();
+    fs::write(file.with_extension("rheo-backup.1"), "fn second() {}\n").unwrap();
+    fs::write(&file, "fn current() {}\n").unwrap();
+    let restored = undo_file(&file).expect("undo");
+    assert!(restored.ends_with("lib.rheo-backup.1"));
+    assert_eq!(fs::read_to_string(&file).unwrap(), "fn second() {}\n");
     let _ = fs::remove_dir_all(&root);
 }
