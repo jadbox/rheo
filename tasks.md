@@ -162,6 +162,13 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (string conditional, open).** A real feature edit (`label` with
+> `n > 10`) refuses: `a returned value must be an integer or a boolean` — the
+> value-return law does not admit string literals ("Strings need a raw-text
+> parser and are not admitted yet"). The patch was started but landed in the
+> wrong `value_type` copy and was reverted; the law remains open. Baseline:
+> exact 2524, wrong 0.
+>
 > **Status (pattern return).** The return-guard law declared a pattern
 > condition (`returns V when S is P`) an early return, so value chains whose
 > values contain `[` were claimed by the statement path and emitted
