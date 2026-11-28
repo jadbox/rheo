@@ -778,7 +778,9 @@ function words and numbers are not titles.
 
 A measurement also carries an **`average rating of X/10`** property (the
 denominator stays in the key), and a possessive topic takes its possessor
-(`The Night Before 's average rating` → `night before`). A **scaled currency amount in a temporal adjunct** (`$3.6 million on its first
+(`The Night Before 's average rating` → `night before`). A document that states the same **difference** with two different values is a
+contradiction; the arithmetic of the underlying durations is not the judgment,
+so two arithmetically wrong but equal statements stay consistent. A **scaled currency amount in a temporal adjunct** (`$3.6 million on its first
 day`) measures that unit (`day`); it is not the scale word or a nearby noun.
 Only a temporal preposition (`on`, `in`, `during`, `by`) and a temporal unit
 enter this frame, so `from its Thursday preview screenings` keeps its own

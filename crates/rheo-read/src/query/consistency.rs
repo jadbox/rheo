@@ -556,9 +556,50 @@ fn numeric_conflicts(
         }
     }
     out.extend(quantity_conflicts(measurements, aliases));
+    out.extend(stated_difference_conflicts(document, scope));
     out
 }
 
+/// A document that states the same difference with two different values is
+/// contradictory. The arithmetic of the durations is not the judgment — the
+/// pair's own stated values are, so two arithmetically wrong but equal
+/// statements stay consistent.
+fn stated_difference_conflicts(document: &str, scope: &Scope) -> Vec<NumericConflict> {
+    let mut statements: Vec<(String, i64)> = Vec::new();
+    for page in crate::reader::pages(document) {
+        if page.number < scope.start || page.number > scope.end {
+            continue;
+        }
+        for sentence in crate::reader::sentences(&page.text) {
+            let words = crate::reader::split_words(&sentence);
+            if !words.iter().any(|word| word == "difference") {
+                continue;
+            }
+            for pair in words.windows(2) {
+                let (number, unit) = (pair[0].as_str(), pair[1].as_str());
+                if (unit == "second" || unit == "seconds")
+                    && let Ok(value) = number.parse::<i64>()
+                {
+                    statements.push((sentence.clone(), value));
+                }
+            }
+        }
+    }
+    let Some((_, first)) = statements.first() else {
+        return Vec::new();
+    };
+    for (sentence, stated) in statements.iter().skip(1) {
+        if *stated != *first {
+            return vec![NumericConflict {
+                kind: "difference".to_string(),
+                section: "time".to_string(),
+                sentence: sentence.clone(),
+                detail: format!("the stated differences disagree: {first} vs {stated} seconds"),
+            }];
+        }
+    }
+    Vec::new()
+}
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Bound {
     Exact,

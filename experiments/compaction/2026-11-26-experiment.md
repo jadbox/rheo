@@ -5273,3 +5273,25 @@ numeric-no-shared-key: 39 -> 37
 ```
 
 External corpus; the two rows are the `Night Before` pair.
+
+### Two stated differences disagree: 116 -> 118
+
+`The difference in the records time is 9 seconds` vs `…, an 11-second
+difference`: the pair states the same difference twice with different values.
+
+The first law compared each statement with the **computed** difference
+(25 − 14 = 11) and produced a false positive: a SUPPORTS row where claim and
+evidence both say 9 (arithmetically wrong, but consistent with each other).
+The judgment must be between the **stated** values, not against the arithmetic:
+
+```
+claim 9, evidence 9   -> consistent (SUPPORTS)
+claim 9, evidence 11  -> contradiction
+```
+
+```
+vitaminc: found=116 -> 118, false_positives=0
+```
+
+The durations still ground the frame (a sentence must say `difference` and a
+number of seconds); the pair's own values decide.
