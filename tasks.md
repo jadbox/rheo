@@ -162,6 +162,13 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (synth bucket, predicate).** The largest synth bucket (85) was
+> `predicate: a predicate is a claim, not a program`: a code body's sentence was
+> projected as a claim. Gating the predicate law to prose labels removed it from
+> the synth histogram but only moved the 85 into spec refusals (63 -> 148,
+> synth 322 -> 237), exact 2397 unchanged. Reverted under the rule; the real
+> fix is a projection law for a comparison body, not a predicate.
+>
 > **Status (metric).** The round trip no longer counts the writer's own bodies
 > (`code_prose.rs`, `code_ts.rs`): an edit to an emitter must not move the score
 > that judges it. Corrected baseline: exact 2397, spec 63, synth 322, wrong 0.
