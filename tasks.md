@@ -162,6 +162,12 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (marks reasons).** `render` is derived from its loop sentence, and
+> `LINES` is computed from geometry (rows, columns, two diagonals) instead of
+> pasted. The family is 5 derived, 2 templated (`main`, the test); the only
+> hard-coded shape left is the process boundary. Gate 1284/0; a played line
+> prints `X wins`.
+>
 > **Status (marks winner).** The game reports the winning mark: `winner` is a
 > loop with a guarded return (the clause law), derived beside `has_winner`
 > (the quantifier). 4 derived, 3 templated; the generated test asserts both and

@@ -132,6 +132,37 @@ pub fn assemble_counts(request: &str) -> Result<GeneratedProgram, String> {
     })
 }
 
+/// The lines of a square board: its rows, its columns, and its two diagonals.
+/// A fact about geometry, emitted as the constant the derived functions quote.
+fn marks_lines(size: usize) -> String {
+    let mut lines: Vec<Vec<usize>> = Vec::new();
+    for row in 0..size {
+        lines.push((0..size).map(|col| row * size + col).collect());
+    }
+    for col in 0..size {
+        lines.push((0..size).map(|row| row * size + col).collect());
+    }
+    lines.push((0..size).map(|i| i * size + i).collect());
+    lines.push((0..size).map(|i| i * size + (size - 1 - i)).collect());
+    let body = lines
+        .iter()
+        .map(|line| {
+            format!(
+                "    [{}],",
+                line.iter()
+                    .map(|index| index.to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    format!(
+        "const LINES: [[usize; {size}]; {}] = [\n{body}\n];\n\n",
+        lines.len()
+    )
+}
+
 /// Whether the request asks for a 3x3 marks game.
 pub fn is_marks(request: &str) -> bool {
     let lower = request.to_lowercase();
@@ -148,15 +179,10 @@ pub fn is_marks(request: &str) -> bool {
 pub fn assemble_marks(request: &str) -> Result<GeneratedProgram, String> {
     let binary = "tictactoe";
     let mut derived = Vec::new();
-    let mut source = String::from(
-        "const LINES: [[usize; 3]; 8] = [
-    [0, 1, 2], [3, 4, 5], [6, 7, 8],
-    [0, 3, 6], [1, 4, 7], [2, 5, 8],
-    [0, 4, 8], [2, 4, 6],
-];
-
-",
-    );
+    // The lines are a fact about the board's geometry, computed here from
+    // rows, columns, and the two diagonals — not a pasted table.
+    let size = 3usize;
+    let mut source = marks_lines(size);
     source.push_str(&derived_function(
         "`place` when `cell >= 9 || board[cell] != ' '`, then `return false`; then `board[cell] = mark`; returns `true`.",
         "fn place(board: &mut [char; 9], cell: usize, mark: char) -> bool",
@@ -177,7 +203,12 @@ pub fn assemble_marks(request: &str) -> Result<GeneratedProgram, String> {
         "fn winner(board: &[char; 9]) -> Option<char>",
         &mut derived,
     )?);
-    for name in ["marks_render", "marks_main", "marks_test"] {
+    source.push_str(&derived_function(
+        "`render` binds `mut out` to `String::new()`; for each `row` in `0..3` [for each `col` in `0..3` [appends `board[row * 3 + col]` to `out`; when `col < 2`, then appends `' '` to `out`]; appends `'\\n'` to `out`]; returns `out`.",
+        "fn render(board: &[char; 9]) -> String",
+        &mut derived,
+    )?);
+    for name in ["marks_main", "marks_test"] {
         source.push_str(&bind(name, &BTreeMap::new())?);
         source.push('\n');
     }
@@ -193,11 +224,7 @@ pub fn assemble_marks(request: &str) -> Result<GeneratedProgram, String> {
             ),
         ],
         derived,
-        templated: vec![
-            "marks_render".to_string(),
-            "marks_main".to_string(),
-            "marks_test".to_string(),
-        ],
+        templated: vec!["marks_main".to_string(), "marks_test".to_string()],
     })
 }
 
