@@ -19,12 +19,10 @@ pub(crate) struct Loop<'a> {
 /// A code span. A span that contains a backtick uses a double-backtick fence,
 /// so a template literal is quoted without splitting the sentence.
 pub(crate) fn fence(text: &str) -> String {
+    // A span that itself contains a backtick is double-fenced with a space on
+    // each side, so the closing run is unambiguous to a reader.
     if text.contains('`') {
-        if text.starts_with('`') || text.ends_with('`') {
-            format!("`` {text} ``")
-        } else {
-            format!("``{text}``")
-        }
+        format!("`` {text} ``")
     } else {
         format!("`{text}`")
     }

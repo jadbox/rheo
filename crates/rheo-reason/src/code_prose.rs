@@ -127,7 +127,7 @@ fn explain_bound(name: &str, bindings: &[(String, String)], rest: &str) -> Resul
         let value_tail = strip_lead(name, &value_text)?;
         let value_tail = value_tail
             .strip_prefix("returns ")
-            .map(|rest| format!("binds `{binding}` to {rest}"))
+            .map(|rest| format!("binds {} to {rest}", crate::prose::fence(binding)))
             .ok_or("a control binding did not return")?;
         let rest_text = if tail.is_empty() {
             explain_after_bindings(name, rest)?
@@ -142,7 +142,13 @@ fn explain_bound(name: &str, bindings: &[(String, String)], rest: &str) -> Resul
     }
     let prefix = bindings
         .iter()
-        .map(|(binding, value)| format!("binds `{binding}` to `{value}`"))
+        .map(|(binding, value)| {
+            format!(
+                "binds {} to {}",
+                crate::prose::fence(binding),
+                crate::prose::fence(value)
+            )
+        })
         .collect::<Vec<_>>()
         .join("; ");
     let rest = rest.trim_start();
@@ -270,7 +276,7 @@ fn sequence(name: &str, prefix: &str, body: &str) -> Result<Option<String>, Stri
             clauses.push(strip_lead(name, &text)?.trim_end_matches('.').to_string());
         } else {
             let value = tail.strip_prefix("return ").unwrap_or(tail).trim();
-            clauses.push(format!("returns `{value}`"));
+            clauses.push(format!("returns {}", crate::prose::fence(value)));
         }
     }
     if clauses.is_empty() {
@@ -365,7 +371,7 @@ fn statement_clause(name: &str, statement: &str) -> Result<String, String> {
     .iter()
     .any(|cue| statement.starts_with(cue))
     {
-        return Ok(format!("then `{statement}`"));
+        return Ok(format!("then {}", crate::prose::fence(statement)));
     }
     if let Some((collection, relation, value)) = state_mutation(statement) {
         return Ok(crate::prose::state_clause(relation, &collection, &value));
@@ -375,7 +381,7 @@ fn statement_clause(name: &str, statement: &str) -> Result<String, String> {
             .iter()
             .any(|cue| statement.starts_with(cue))
     {
-        return Ok(format!("then `{statement}`"));
+        return Ok(format!("then {}", crate::prose::fence(statement)));
     }
     // A lone binding (`let x = value`, the `;` consumed by the split) is one
     // clause, not a body.
@@ -385,7 +391,11 @@ fn statement_clause(name: &str, statement: &str) -> Result<String, String> {
         && bindings.len() == 1
     {
         let (binding, value) = &bindings[0];
-        return Ok(format!("binds `{binding}` to `{value}`"));
+        return Ok(format!(
+            "binds {} to {}",
+            crate::prose::fence(binding),
+            crate::prose::fence(value)
+        ));
     }
     let text = explain_body(name, statement)?;
     let clause = strip_lead(name, &text)?.trim_end_matches('.').to_string();
@@ -486,11 +496,18 @@ fn loop_then_tail(name: &str, prefix: &str, rest: &str) -> Result<String, String
             // render `;;`.
             format!("`{name}` {prefix}")
         };
-        let mut clauses = vec![lead, format!("for each `{pattern}` in `{iter}`")];
+        let mut clauses = vec![
+            lead,
+            format!(
+                "for each {} in {}",
+                crate::prose::fence(pattern),
+                crate::prose::fence(iter)
+            ),
+        ];
         for statement in &segments {
-            clauses.push(format!("then `{statement}`"));
+            clauses.push(format!("then {}", crate::prose::fence(statement)));
         }
-        clauses.push(format!("returns `{tail}`"));
+        clauses.push(format!("returns {}", crate::prose::fence(tail)));
         return Ok(format!("{}.", clauses.join("; ")));
     }
     let statement = body.trim_end_matches(';').trim();
@@ -657,7 +674,13 @@ fn guard_chain(name: &str, body: &str) -> Option<Result<String, String>> {
     }
     let mut clauses: Vec<String> = guards
         .iter()
-        .map(|(condition, value)| format!("returns `{value}` when `{condition}`"))
+        .map(|(condition, value)| {
+            format!(
+                "returns {} when {}",
+                crate::prose::fence(value),
+                crate::prose::fence(condition)
+            )
+        })
         .collect();
     clauses.push(format!(
         "otherwise `{}`",
