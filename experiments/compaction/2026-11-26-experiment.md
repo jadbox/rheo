@@ -5309,3 +5309,27 @@ fallback in `clause_subject` (`the film is projected`). The entity is still
 `opening`, which means the fronted-phrase handling wins before the copula path.
 Reverted. The earlier all-preposition fronting experiment cost 27 rows
 (102 → 75); this corner needs a subject-role law, not another fronting toggle.
+
+### Fronted-phrase subjects: third attempt, 118 -> 99, reverted
+
+The theatre row's defect is now exact: `main_verb` picks `weekend` (a WordNet
+verb) inside `In its opening weekend`, so the clause subject is the fronted
+phrase and the amount binds `opening`, not `film`.
+
+A subject-role attempt — skip main-verb candidates before the fronted comma,
+fall back to a copula after the comma, and normalise British/American
+properties — measured **99/200** with 0 false positives (was 118). The
+token-level skip changes subjects across the corpus.
+
+This is the third fronted-adjunct regression:
+
+```
+all-preposition fronting      102 -> 75
+scaled-currency window        118 -> 113
+main-verb skip + copula       118 -> 99
+```
+
+Reverted. The boundary is now recorded as a design fact: fronted-phrase
+subjects cannot be repaired by another token toggle; they need a syntactic
+role layer (a phrase boundary with its own role) — the same term/AST direction
+as the code side, not another heuristic.
