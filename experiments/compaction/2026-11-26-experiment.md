@@ -4649,3 +4649,17 @@ how is the table different from the cache? -> contrast
 ```
 
 and no "using discovery" banner appears.
+
+### Clause-subject fallback: measured, no gain, reverted
+
+Using the number's clause subject only when the sentence names no subject:
+
+```
+before: found=101  false_positives=0
+after:  found=101  false_positives=0
+```
+
+No gain; the sentence does have a subject, just not the number's clause
+subject. Reverted. The next rule would need to prefer the number's clause
+subject when it is a name while keeping the sentence context elsewhere — a
+finer binding than either attempt so far.

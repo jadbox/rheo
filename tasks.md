@@ -117,7 +117,11 @@ and remain in the commit gate.
        0 false) — the sentence-level subject is better. The remaining 51
        numeric rows need semantic coreference (a work title vs `the video`) or
        typo tolerance, both outside the allowed laws; the boundary is recorded,
-       not fitted.
+       not fitted. A **clause-subject fallback** (use the number's clause subject
+       only when the sentence names none) was measured at **101/200, 0 false**
+       — no gain, reverted: the sentence already has a subject, just not the
+       number's. A later rule must prefer the number's clause subject when it
+       is a name, without losing the sentence context elsewhere.
 9. [ ] **Geometric constraints (0141, parked).** Domain adapter only; trigger
        is a real 3D/kinematic corpus or a measured symbolic failure.
 
