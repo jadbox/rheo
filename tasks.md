@@ -111,8 +111,18 @@ and remain in the commit gate.
        any mismatch** (16/106, 0), so a wrong evaluation can no longer pass as
        a measurement. Raising this needs a wider `Value` domain (Option,
        tuple, enum payload), not a setup guess.
-6. [ ] **Cross-sentence anaphora.** A pronoun binding with provenance; today
-       only a coordinated pronoun inherits its leading subject.
+6. [~] **Cross-sentence anaphora: measured, no recall gain, reverted.**
+       Category anchors were implemented — `the album `` The Heist ''` →
+       `album → heist`, `the music video for `` Thrift Shop ''` → `video →
+       thrift shop`, from the document's own apposition (no similarity), with
+       conflicting assignments dropped. Entity-mismatch fell **23 → 22**, but
+       recall stayed **102/200, 0 false**. The one newly unified row is
+       correctly **refused**: `under 1.4 million copies as of March 2014` vs
+       `1,735,880 copies as of June 2015` is a state change, not a
+       contradiction (rule 7). `Thrift Shop` / `the video` was already unified
+       by the topic binding (`>670M` vs `<670M` is found). Reverted: no
+       measured answer change. A pronoun binding still needs a provenance
+       law; the remaining rows are role/time, not reference.
 7. [ ] **Code consistency.** `is this function illogical?` = contract vs body
        over the spec/effect IR; a real contradiction found, 0 false positives.
 8. [ ] **External prose plateau.** **97/200 (0.485), 0 false positives**

@@ -4760,3 +4760,25 @@ earlier variant that admitted any noun gained one recall row and produced a
 **false positive** on `a 1-1 draw` vs `a 0–0 draw` (two different matches
 sharing the property `draw`). Requiring a plural, or a unit, keeps that row
 out. Only the head law is kept.
+
+### Category anchors (definite NP -> named work): no recall gain, reverted
+
+`the album `` The Heist ''` and `the music video for `` Thrift Shop ''` are
+attested category assignments. A later `the album` / `the video` was bound to
+that name, and a conflicting assignment dropped the anchor:
+
+```
+entity-mismatch: 23 -> 22
+found:           102 -> 102
+false positives: 0 -> 0
+```
+
+The newly unified `The Heist` row is not a contradiction under the law: the
+claim is `under 1.4 million copies as of March 2014`, the evidence `1,735,880
+copies as of June 2015`. Non-overlapping dates make it a state change (rule 7),
+so refusing is correct. `Thrift Shop` / `the video` was already unified by the
+topic binding; `>670 million` vs `<670 million` is found.
+
+No recall gain, so the anchors were reverted. The lesson: the residual
+entity mismatches are not reference failures the anchor law can repair; they
+are role and time structure.
