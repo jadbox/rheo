@@ -201,8 +201,10 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
     }
     if let Some(loop_text) = clause.strip_prefix("for each ") {
         let (pattern, rest) = loop_text.split_once(" in ")?;
-        let (iter, body, blocked) = match rest.split_once('[') {
-            Some((iter, inner)) => (iter, inner.strip_suffix(']')?.trim(), true),
+        // The body bracket is the first one outside a fence: an iter may be a
+        // list literal (`["a", "b"]`), whose brackets are data.
+        let (iter, body, blocked) = match bracket(rest) {
+            Some((iter, inner)) => (iter, inner.trim(), true),
             None => {
                 let (iter, body) = rest.split_once(", ")?;
                 (iter, body.trim(), false)

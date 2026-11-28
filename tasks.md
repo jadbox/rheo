@@ -162,6 +162,11 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (loop iter bracket).** The loop's body bracket is also the first
+> one outside a fence: an iter that is a list literal (`["a", "b"]`)
+> no longer breaks the clause. `rebuild ask.rs:strip_in_book_cue` is identical.
+> Exact 2094 → 2176, spec 385 → 274, wrong 0; gate 1282/0.
+>
 > **Status (restatement quote).** A pure restatement (`binds …; returns …`) has
 > its own projection branch: the declarations are quoted verbatim and the tail
 > is read with the same convention the sequence uses. The earlier attempts
