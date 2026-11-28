@@ -31,6 +31,8 @@ pub enum Value {
     },
     /// A unit enum variant (`Formality::Thanks`); matched by path, not value.
     Enum(String),
+    /// A tuple value `(a, b)`.
+    Tuple(Vec<Value>),
 }
 
 impl Value {
@@ -52,6 +54,14 @@ impl Value {
                 format!("{name} {{ {body} }}")
             }
             Value::Enum(name) => name.clone(),
+            Value::Tuple(values) => format!(
+                "({})",
+                values
+                    .iter()
+                    .map(Value::display)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
         }
     }
 
@@ -113,6 +123,26 @@ enum Pattern {
     Wildcard,
     Some(String),
     None,
+    Tuple(Vec<Pattern>),
+}
+
+fn pattern_matches(pattern: &Pattern, value: &Value) -> bool {
+    match pattern {
+        Pattern::Wildcard => true,
+        Pattern::Lit(literal) => literal == value,
+        Pattern::None => matches!(value, Value::None),
+        Pattern::Tuple(patterns) => match value {
+            Value::Tuple(values) => {
+                patterns.len() == values.len()
+                    && patterns
+                        .iter()
+                        .zip(values)
+                        .all(|(pattern, value)| pattern_matches(pattern, value))
+            }
+            _ => false,
+        },
+        Pattern::Some(_) => false,
+    }
 }
 
 #[derive(Debug)]
@@ -127,6 +157,11 @@ enum Expr {
         args: Vec<Expr>,
     },
     Vec(Vec<Expr>),
+    Tuple(Vec<Expr>),
+    Range {
+        start: Option<Box<Expr>>,
+        end: Option<Box<Expr>>,
+    },
     Index {
         base: Box<Expr>,
         index: Box<Expr>,
@@ -194,6 +229,17 @@ enum Stmt {
     While {
         cond: Expr,
         body: Vec<Stmt>,
+    },
+    For {
+        name: String,
+        iter: Expr,
+        body: Vec<Stmt>,
+    },
+    LetSome {
+        line: usize,
+        name: String,
+        value: Expr,
+        otherwise: Vec<Stmt>,
     },
     Continue,
     Break,
@@ -276,6 +322,26 @@ impl Parser {
         let line = self.line();
         if self.eat_ident("let") {
             self.eat_ident("mut");
+            // `let Some(name) = <expr> else { … };`
+            if matches!(self.peek(), Some((_, Token::Ident(found))) if found == "Some") {
+                self.pos += 1;
+                self.expect_punct("(")?;
+                let name = self.ident()?;
+                self.expect_punct(")")?;
+                self.expect_punct("=")?;
+                let value = self.parse_expr()?;
+                if !self.eat_ident("else") {
+                    return Err("expected `else` in a let-else".to_string());
+                }
+                let otherwise = self.parse_block()?;
+                self.expect_punct(";")?;
+                return Ok(Stmt::LetSome {
+                    line,
+                    name,
+                    value,
+                    otherwise,
+                });
+            }
             let name = self.ident()?;
             if self.eat_punct(":") {
                 // Skip a type annotation up to `=`.
@@ -295,9 +361,18 @@ impl Parser {
             return Ok(Stmt::Return(value));
         }
         if self.eat_ident("while") {
-            let cond = self.parse_expr()?;
+            let cond = self.condition_expr()?;
             let body = self.parse_block()?;
             return Ok(Stmt::While { cond, body });
+        }
+        if self.eat_ident("for") {
+            let name = self.ident()?;
+            if !self.eat_ident("in") {
+                return Err("expected `in` after the for binding".to_string());
+            }
+            let iter = self.condition_expr()?;
+            let body = self.parse_block()?;
+            return Ok(Stmt::For { name, iter, body });
         }
         if self.eat_ident("continue") {
             self.expect_punct(";")?;
@@ -426,7 +501,7 @@ impl Parser {
                 continue;
             }
             if self.eat_punct("[") {
-                let index = self.parse_expr()?;
+                let index = self.parse_index()?;
                 self.expect_punct("]")?;
                 expr = Expr::Index {
                     base: Box::new(expr),
@@ -437,6 +512,30 @@ impl Parser {
             break;
         }
         Ok(expr)
+    }
+
+    /// An index or a half-open range `[..b]`, `[a..]`, `[a..b]`.
+    fn parse_index(&mut self) -> Result<Expr, String> {
+        if self.eat_punct("..") {
+            let end = self.index_bound()?;
+            return Ok(Expr::Range { start: None, end });
+        }
+        let start = self.parse_expr()?;
+        if self.eat_punct("..") {
+            let end = self.index_bound()?;
+            return Ok(Expr::Range {
+                start: Some(Box::new(start)),
+                end,
+            });
+        }
+        Ok(start)
+    }
+
+    fn index_bound(&mut self) -> Result<Option<Box<Expr>>, String> {
+        if matches!(self.peek(), Some((_, Token::Punct("]")))) {
+            return Ok(None);
+        }
+        Ok(Some(Box::new(self.parse_expr()?)))
     }
 
     fn parse_primary(&mut self) -> Result<Expr, String> {
@@ -503,9 +602,34 @@ impl Parser {
             }
             Some((_, Token::Punct("("))) => {
                 self.pos += 1;
-                let expr = self.parse_expr()?;
+                if self.eat_punct(")") {
+                    return Ok(Expr::Tuple(Vec::new()));
+                }
+                let mut items = vec![self.parse_expr()?];
+                while self.eat_punct(",") {
+                    if self.eat_punct(")") {
+                        return Ok(Expr::Tuple(items));
+                    }
+                    items.push(self.parse_expr()?);
+                }
                 self.expect_punct(")")?;
-                Ok(expr)
+                if items.len() == 1 {
+                    Ok(items.pop().expect("one item"))
+                } else {
+                    Ok(Expr::Tuple(items))
+                }
+            }
+            Some((_, Token::Punct("["))) => {
+                self.pos += 1;
+                let mut items = Vec::new();
+                while !self.eat_punct("]") {
+                    items.push(self.parse_expr()?);
+                    if !self.eat_punct(",") {
+                        self.expect_punct("]")?;
+                        break;
+                    }
+                }
+                Ok(Expr::Vec(items))
             }
             Some((_, Token::Punct("|"))) => self.parse_closure(),
             Some((_, Token::Punct("{"))) => {
@@ -635,42 +759,7 @@ impl Parser {
             if self.eat_punct("}") {
                 break;
             }
-            let pattern = match self.tokens.get(self.pos).cloned() {
-                Some((_, Token::Int(number))) => {
-                    self.pos += 1;
-                    Pattern::Lit(Value::Int(number))
-                }
-                Some((_, Token::Char(ch))) => {
-                    self.pos += 1;
-                    Pattern::Lit(Value::Char(ch))
-                }
-                Some((_, Token::Str(text))) => {
-                    self.pos += 1;
-                    Pattern::Lit(Value::Str(text))
-                }
-                Some((_, Token::Ident(name))) if name == "_" => {
-                    self.pos += 1;
-                    Pattern::Wildcard
-                }
-                Some((_, Token::Ident(name))) if name == "Some" => {
-                    self.pos += 1;
-                    self.expect_punct("(")?;
-                    let binding = self.ident()?;
-                    self.expect_punct(")")?;
-                    Pattern::Some(binding)
-                }
-                Some((_, Token::Ident(name))) if name == "None" => {
-                    self.pos += 1;
-                    Pattern::None
-                }
-                Some((_, Token::Ident(name))) => {
-                    self.pos += 1;
-                    self.expect_punct("::")?;
-                    let variant = self.ident()?;
-                    Pattern::Lit(Value::Enum(format!("{name}::{variant}")))
-                }
-                other => return Err(format!("unsupported match pattern: {other:?}")),
-            };
+            let pattern = self.parse_pattern()?;
             self.expect_punct("=>")?;
             let body = self.parse_expr()?;
             arms.push((pattern, body));
@@ -682,6 +771,61 @@ impl Parser {
             value: Box::new(value),
             arms,
         })
+    }
+
+    fn parse_pattern(&mut self) -> Result<Pattern, String> {
+        match self.tokens.get(self.pos).cloned() {
+            Some((_, Token::Int(number))) => {
+                self.pos += 1;
+                Ok(Pattern::Lit(Value::Int(number)))
+            }
+            Some((_, Token::Char(ch))) => {
+                self.pos += 1;
+                Ok(Pattern::Lit(Value::Char(ch)))
+            }
+            Some((_, Token::Str(text))) => {
+                self.pos += 1;
+                Ok(Pattern::Lit(Value::Str(text)))
+            }
+            Some((_, Token::Ident(name))) if name == "_" => {
+                self.pos += 1;
+                Ok(Pattern::Wildcard)
+            }
+            Some((_, Token::Ident(name))) if name == "Some" => {
+                self.pos += 1;
+                self.expect_punct("(")?;
+                let binding = self.ident()?;
+                self.expect_punct(")")?;
+                Ok(Pattern::Some(binding))
+            }
+            Some((_, Token::Ident(name))) if name == "None" => {
+                self.pos += 1;
+                Ok(Pattern::None)
+            }
+            Some((_, Token::Ident(name))) if name == "true" || name == "false" => {
+                self.pos += 1;
+                Ok(Pattern::Lit(Value::Bool(name == "true")))
+            }
+            Some((_, Token::Ident(name))) => {
+                self.pos += 1;
+                self.expect_punct("::")?;
+                let variant = self.ident()?;
+                Ok(Pattern::Lit(Value::Enum(format!("{name}::{variant}"))))
+            }
+            Some((_, Token::Punct("("))) => {
+                self.pos += 1;
+                let mut items = Vec::new();
+                while !self.eat_punct(")") {
+                    items.push(self.parse_pattern()?);
+                    if !self.eat_punct(",") {
+                        self.expect_punct(")")?;
+                        break;
+                    }
+                }
+                Ok(Pattern::Tuple(items))
+            }
+            other => Err(format!("unsupported match pattern: {other:?}")),
+        }
     }
 
     fn parse_vec(&mut self) -> Result<Expr, String> {
@@ -813,6 +957,7 @@ fn lex(body: &str) -> Result<Vec<(usize, Token)>, String> {
             "||" => Some("||"),
             "->" => Some("->"),
             "=>" => Some("=>"),
+            ".." => Some(".."),
             _ => None,
         } {
             if punct == "::" && chars.get(index + 2) == Some(&'<') {
@@ -1008,6 +1153,50 @@ impl Evaluator<'_> {
                         _ => return Err(format!("unsupported assignment `{op}`")),
                     }
                 }
+                Stmt::For {
+                    name, iter, body, ..
+                } => {
+                    let values = match self.eval(iter)? {
+                        Value::List(items) => items,
+                        Value::Str(text) => text.chars().map(Value::Char).collect(),
+                        _ => return Err("for needs a list or a string".to_string()),
+                    };
+                    for value in values {
+                        self.env.insert(name.clone(), value);
+                        self.eval_stmts(body)?;
+                        match self.flow.take() {
+                            Some(Flow::Continue) => continue,
+                            Some(Flow::Break) => break,
+                            Some(flow @ Flow::Return(_)) => {
+                                self.flow = Some(flow);
+                                return Ok(last);
+                            }
+                            None => {}
+                        }
+                    }
+                }
+                Stmt::LetSome {
+                    line,
+                    name,
+                    value,
+                    otherwise,
+                } => {
+                    let value = self.eval(value)?;
+                    match value {
+                        Value::Some(inner) => {
+                            self.steps.push(Step {
+                                line: *line,
+                                name: name.clone(),
+                                value: inner.display(),
+                            });
+                            self.env.insert(name.clone(), *inner);
+                        }
+                        Value::None => {
+                            self.eval_stmts(otherwise)?;
+                        }
+                        _ => return Err("let-else needs an Option".to_string()),
+                    }
+                }
                 Stmt::While { cond, body } => {
                     let mut budget = 0usize;
                     loop {
@@ -1115,6 +1304,31 @@ impl Evaluator<'_> {
             }
             Expr::Index { base, index } => {
                 let base = self.eval(base)?;
+                if let Expr::Range { start, end } = &**index {
+                    let len = match &base {
+                        Value::Str(text) => text.chars().count(),
+                        Value::List(items) => items.len(),
+                        _ => return Err("a range index needs a list or a string".to_string()),
+                    };
+                    let from = match start {
+                        Some(expr) => self.eval(expr)?.as_int()?.max(0) as usize,
+                        None => 0,
+                    }
+                    .min(len);
+                    let to = match end {
+                        Some(expr) => self.eval(expr)?.as_int()?.max(0) as usize,
+                        None => len,
+                    }
+                    .min(len)
+                    .max(from);
+                    return match base {
+                        Value::Str(text) => Ok(Value::Str(
+                            text.chars().skip(from).take(to - from).collect(),
+                        )),
+                        Value::List(items) => Ok(Value::List(items[from..to].to_vec())),
+                        _ => Err("a range index needs a list or a string".to_string()),
+                    };
+                }
                 let index = self.eval(index)?.as_int()?;
                 if index < 0 {
                     return Err("negative index".to_string());
@@ -1133,6 +1347,14 @@ impl Evaluator<'_> {
                     _ => Err("index needs a list or string".to_string()),
                 }
             }
+            Expr::Tuple(items) => {
+                let mut values = Vec::new();
+                for item in items {
+                    values.push(self.eval(item)?);
+                }
+                Ok(Value::Tuple(values))
+            }
+            Expr::Range { .. } => Err("a range is only an index".to_string()),
             Expr::Call { name, args } if name == "Box::new" && args.len() == 1 => {
                 self.eval(&args[0])
             }
@@ -1206,6 +1428,17 @@ impl Evaluator<'_> {
                         }
                         Pattern::None => {
                             if matches!(value, Value::None) {
+                                return self.eval(body);
+                            }
+                        }
+                        Pattern::Tuple(patterns) => {
+                            if let Value::Tuple(values) = &value
+                                && patterns.len() == values.len()
+                                && patterns
+                                    .iter()
+                                    .zip(values)
+                                    .all(|(pattern, value)| pattern_matches(pattern, value))
+                            {
                                 return self.eval(body);
                             }
                         }
@@ -1583,13 +1816,60 @@ fn method(receiver: Value, name: &str, args: &[Value]) -> Result<Value, String> 
         },
         "starts_with" | "ends_with" | "contains" => {
             let text = text_of(&receiver).ok_or("needs a string")?;
-            let needle = args.first().ok_or("needs an argument")?.display();
-            let value = match name {
-                "starts_with" => text.starts_with(&needle),
-                "ends_with" => text.ends_with(&needle),
-                _ => text.contains(&needle),
+            let argument = args.first().ok_or("needs an argument")?;
+            // `starts_with(['?', '.'])` is "any of": a list argument.
+            let needles: Vec<String> = match argument {
+                Value::List(items) => items.iter().map(Value::display).collect(),
+                _ => vec![argument.display()],
             };
+            let value = needles.iter().any(|needle| match name {
+                "starts_with" => text.starts_with(needle),
+                "ends_with" => text.ends_with(needle),
+                _ => text.contains(needle),
+            });
             Ok(Value::Bool(value))
+        }
+        "find" => {
+            let text = text_of(&receiver).ok_or("find needs a string")?;
+            let needle = args.first().ok_or("find needs a needle")?.display();
+            Ok(match text.find(&needle) {
+                Some(byte) => {
+                    Value::Some(Box::new(Value::Int(text[..byte].chars().count() as i64)))
+                }
+                None => Value::None,
+            })
+        }
+        "trim_end" => Ok(Value::Str(
+            text_of(&receiver)
+                .ok_or("trim_end needs a string")?
+                .trim_end()
+                .to_string(),
+        )),
+        "trim_start" => Ok(Value::Str(
+            text_of(&receiver)
+                .ok_or("trim_start needs a string")?
+                .trim_start()
+                .to_string(),
+        )),
+        "trim_end_matches" | "trim_start_matches" => {
+            let text = text_of(&receiver).ok_or("trim_matches needs a string")?;
+            let chars: Vec<char> = match args.first() {
+                Some(Value::Char(ch)) => vec![*ch],
+                Some(Value::List(items)) => items
+                    .iter()
+                    .filter_map(|item| match item {
+                        Value::Char(ch) => Some(*ch),
+                        _ => None,
+                    })
+                    .collect(),
+                _ => return Err("trim_matches needs a char or a char list".to_string()),
+            };
+            let trimmed = if name == "trim_end_matches" {
+                text.trim_end_matches(|ch| chars.contains(&ch))
+            } else {
+                text.trim_start_matches(|ch| chars.contains(&ch))
+            };
+            Ok(Value::Str(trimmed.to_string()))
         }
         "repeat" => {
             let count = args.first().ok_or("repeat needs a count")?.as_int()?;
@@ -1734,6 +2014,55 @@ mod tests {
         )
         .expect("evaluate");
         assert_eq!(outcome.value, Value::Int(3));
+    }
+
+    #[test]
+    fn a_scan_evaluates_for_arrays_ranges_and_tuple_patterns() {
+        let body = r#"
+            let mut out = text.to_string();
+            for cue in ["in this document", "in the book"] {
+                let lower = out.to_lowercase();
+                if let Some(at) = lower.find(cue) {
+                    let before = out[..at].trim_end();
+                    let after = out[at + cue.len()..].trim_start();
+                    out = match (before.is_empty(), after.is_empty()) {
+                        (true, true) => String::new(),
+                        (true, false) => after.to_string(),
+                        (false, true) => before.to_string(),
+                        (false, false) => {
+                            if after.starts_with(['?', '.', '!', ',', ';']) {
+                                format!("{before}{after}")
+                            } else {
+                                format!("{before} {after}")
+                            }
+                        }
+                    };
+                }
+            }
+            out
+        "#;
+        let run = |text: &str| {
+            evaluate_with(
+                body,
+                &[("text", Value::Str(text.to_string()))],
+                &consts(),
+                &BTreeMap::new(),
+            )
+            .expect("evaluate")
+            .value
+        };
+        assert_eq!(
+            run("Who died in this document?"),
+            Value::Str("Who died?".to_string())
+        );
+        assert_eq!(
+            run("How many people died in the book?"),
+            Value::Str("How many people died?".to_string())
+        );
+        assert_eq!(
+            run("Who wrote this book?"),
+            Value::Str("Who wrote this book?".to_string())
+        );
     }
 
     #[test]

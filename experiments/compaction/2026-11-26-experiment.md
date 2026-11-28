@@ -5666,3 +5666,31 @@ escapes, byte literals (`b'['`), hex integers (`0x1b`), and numeric suffixes
 argument" to "expected an identifier" inside `strip_escapes` (range expressions
 and method chains): **exact 17 -> 17, mismatch 0**. No verdict rise, so the
 lexer addition is recorded and reverted; the relation law above is the gain.
+
+### The string fragment: 17 -> 18 exact, 8 -> 9 satisfied
+
+`strip_in_book_cue` was the measured boundary. Its refusal chain, read in
+order:
+
+1. `expected ]` at `starts_with(['?', '.', '!', ',', ';'])` — no list literal;
+2. `for cue in [...]` — no `for`;
+3. `let Some(at) = lower.find(cue) else` — no let-else, no `find`;
+4. `out[..at]` / `out[at + cue.len()..]` — no ranges;
+5. `match (before.is_empty(), after.is_empty())` — no tuple, no tuple pattern;
+6. `trim_end` / `trim_start` — missing methods.
+
+The fragment added one general capability per gap; none is specific to the
+function. `starts_with`/`ends_with`/`contains`/`trim_*_matches` take a list as
+"any of", which is the Rust array-pattern meaning.
+
+```
+value-contract: pairs=116 exact=17 -> 18, mismatch=0, refused=99 -> 98
+test-contracts: satisfies=8 -> 9, violates=0, refused=183 -> 182
+```
+
+`strip_in_book_cue` now evaluates all three of its calls:
+`"Who died in this document?" -> "Who died?"`, including the punctuation join.
+
+`discover` (functions.rs) still refuses: `BTreeSet::new()`, a module-qualified
+`reader::pages`, and closure chains are outside the value model. That is the
+next boundary, not a window.

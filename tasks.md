@@ -23,7 +23,7 @@ and remain in the commit gate.
 | Surface | Current | Note |
 | --- | --- | --- |
 | Prose consistency | 131/200 REFUTES (0.655), 0 false positives | name layer 125->129, coordinated clauses 129->131 |
-| Evaluator (workspace asserts) | 17/116 exact, 0 mismatch, 99 refused | setup layer: `let` bindings, `Some`/`None`, `Vec::new`/`String::new`/`Box::new`; call-built locals and tuples remain refused |
+| Evaluator (workspace asserts) | 18/116 exact, 0 mismatch, 98 refused | string fragment: `for`, list literals, tuples and tuple patterns, ranges, `find`, `trim_*`; call-built locals remain refused |
 | Go spec transfer | 8/41 exact, 0 wrong | refusals are descriptive claims |
 | Code → prose | 1,002 exact, 0 wrong, 3,803 refused | one explainer; term-backed predicate; function-item scan |
 | Held-out book (`undivided`) | 11/11 exact, 0 wrong | authored rows |
@@ -167,8 +167,8 @@ and remain in the commit gate.
        or `assert_ne!` compares two evaluated values, a method on a call is
        evaluated, and same-file helpers are evaluated. Assertions are read
        from code only (fixture strings and comments are blanked).
-       Workspace: **8 satisfied, 0 violations, 183 refused** (7 before the
-       relation law; the earlier 8 counted a fixture).
+       Workspace: **9 satisfied, 0 violations, 182 refused** (8 before the
+       string fragment; the earlier 8 included a fixture that is now excluded).
        The test's assertion is the witness, so a violation is structural. The
        dogfood found and fixed a checker defect (string escapes were not
        unescaped: 2 false violations, then 0).

@@ -897,9 +897,12 @@ wrong path; that run is a recorded lesson, not a contract result. The
 straight-line value evaluator reads literal arguments, literal borrows,
 **unit enum variants**, `Some`/`None`, `Vec::new`, `String::new`, and
 `Box::new`; a test's own `let` bindings at the function body's depth — including
-a multi-line struct literal — are setup values, not guesses. A local the
-evaluator cannot build (`&solution`) or an unknown struct is refused, never
-guessed.
+a multi-line struct literal — are setup values, not guesses. The string
+fragment runs `for` over a list or a string's chars, `if let`/`let … else`,
+list literals, tuple values and tuple patterns, half-open ranges
+(`s[..at]`, `s[at..]`), `find`, `trim_end`/`trim_start`, and an "any of"
+pattern (`starts_with(['?', '.', '!', ',', ';'])`). A local the evaluator
+cannot build (`&solution`) or an unknown struct is refused, never guessed.
 
 **Shared specification IR (seed).** A `Spec` is an observed claim plus an
 ordered effect sequence, each effect carrying a span (`assign`, `guard`,
