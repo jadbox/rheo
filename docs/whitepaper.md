@@ -1149,6 +1149,21 @@ by the request's effects (a line stream), not by the word `cli` alone; a
 sentence with neither grid nor stream refuses. Measured: `cargo test` in the
 generated crate passes and the binary prints `2` for the sample.
 
+**A universal negative is a negation of the quantifier.** `No A is B` is
+`Every A is not B`: the determiner carries the negation, the quantifier stays
+universal, and the subject is the class (`response`), not the quantified phrase
+(`every response`). A claim's quantifier is therefore its own field, and the
+subject key is the class it quantifies, so `Every response is compressed` and
+`No response is compressed` meet as one positive/negative pair with both spans.
+Measured on a prose file: the pair is reported with both passages; a claim the
+document does not attest returns `unknown` with the missing link. An answer is
+the pair, not the first witness: when `is A B?` finds both an assertion and a
+denial, it returns both rows and says `contradicted`, because two observations
+are two facts and neither outranks the other by position. A Markdown heading is
+a sentence of its own, so it separates nothing: `# Policy` followed by a claim
+asserts and denies like any other section. Measured: the headed file reports
+the pair, and a one-sided file still answers `yes`.
+
 **A family is a declared projection, and a ranked count is one.** The
 `build … into <dir>` surface selects a family from the sentence's own
 mechanism, not from a corpus: a grid body, a line predicate, or a ranked

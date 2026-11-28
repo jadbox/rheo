@@ -1660,9 +1660,22 @@ fn copula_contrast(question: &str, lower: &str, document: Option<&str>) -> Optio
     let splits: Vec<(String, String)> = indices
         .into_iter()
         .map(|at| (words[..at].join(" "), words[at..].join(" ")))
+        // The question's quantifier is not part of the class it names:
+        // `is every response …?` asks about `response`, the same subject the
+        // document's own facts carry.
+        .map(|(subject, predicate)| match subject.split_once(' ') {
+            Some((first, rest)) if consistency::is_quantifier(first) => {
+                (rest.to_string(), predicate)
+            }
+            _ => (subject, predicate),
+        })
         .collect();
+    // An assertion and a denial of the same pair are two observations, not
+    // one answer with a preference: collect the first of each polarity.
+    let mut asserted: Option<(usize, String, String, String)> = None;
+    let mut denied: Option<(usize, String, String, String)> = None;
     let mut contrast: Option<(usize, String, String, String)> = None;
-    for page in crate::reader::pages(document) {
+    'scan: for page in crate::reader::pages(document) {
         for sentence in crate::reader::sentences(&page.text) {
             for (subject, predicate) in &splits {
                 if !(term_adjacent(&sentence, subject) && copula_after(&sentence, subject)) {
@@ -1671,29 +1684,19 @@ fn copula_contrast(question: &str, lower: &str, document: Option<&str>) -> Optio
                 // The predicate in the copula's own slot answers the question;
                 // a mention elsewhere is only a contrast.
                 if let Some(negated) = copula_predicate(&sentence, subject, predicate) {
-                    let term = term_label(subject);
-                    let mut reply = Reply::new(
-                        question,
-                        Verdict::Passages {
-                            term: term.clone(),
-                            rows: vec![Row {
-                                label: term,
-                                page: page.number,
-                                sentence: sentence
-                                    .trim_start_matches(['>', ' '])
-                                    .trim()
-                                    .to_string(),
-                                proof: None,
-                            }],
-                        },
-                    );
-                    reply.notes.push(if negated {
-                        format!("no: the document denies `{subject} is {predicate}`")
-                    } else {
-                        format!("yes: the document asserts `{subject} is {predicate}`")
-                    });
-                    reply.polar = true;
-                    return Some(reply);
+                    let slot = if negated { &mut denied } else { &mut asserted };
+                    if slot.is_none() {
+                        *slot = Some((
+                            page.number,
+                            sentence.trim_start_matches(['>', ' ']).trim().to_string(),
+                            subject.clone(),
+                            predicate.clone(),
+                        ));
+                    }
+                    if asserted.is_some() && denied.is_some() {
+                        break 'scan;
+                    }
+                    continue;
                 }
                 if contrast.is_none() && term_in(&sentence, predicate) {
                     contrast = Some((
@@ -1705,6 +1708,51 @@ fn copula_contrast(question: &str, lower: &str, document: Option<&str>) -> Optio
                 }
             }
         }
+    }
+    if asserted.is_some() || denied.is_some() {
+        let subject_for_label = asserted
+            .as_ref()
+            .map(|witness| witness.2.as_str())
+            .or_else(|| denied.as_ref().map(|witness| witness.2.as_str()))
+            .unwrap_or_default();
+        let term = term_label(subject_for_label);
+        let mut rows = Vec::new();
+        for (page, sentence, _, _) in asserted.iter().chain(denied.iter()) {
+            rows.push(Row {
+                label: term.clone(),
+                page: *page,
+                sentence: sentence.clone(),
+                proof: None,
+            });
+        }
+        let subject = asserted
+            .as_ref()
+            .or(denied.as_ref())
+            .map(|witness| witness.2.clone())
+            .unwrap_or_default();
+        let predicate = asserted
+            .as_ref()
+            .or(denied.as_ref())
+            .map(|witness| witness.3.clone())
+            .unwrap_or_default();
+        let mut reply = Reply::new(
+            question,
+            Verdict::Passages {
+                term: term.clone(),
+                rows,
+            },
+        );
+        reply.polar = true;
+        reply.notes.push(match (&asserted, &denied) {
+            (Some(asserted), Some(denied)) => format!(
+                "contradicted: p{} asserts and p{} denies `{subject} is {predicate}`",
+                asserted.0, denied.0
+            ),
+            (Some(_), None) => format!("yes: the document asserts `{subject} is {predicate}`"),
+            (None, Some(_)) => format!("no: the document denies `{subject} is {predicate}`"),
+            (None, None) => String::new(),
+        });
+        return Some(reply);
     }
     if let Some((page, sentence, subject, predicate)) = contrast {
         let term = term_label(&subject);
@@ -2026,8 +2074,9 @@ fn copula_predicate(sentence: &str, subject: &str, predicate: &str) -> Option<bo
         ) {
             continue;
         }
+        // `No response is …` negates at the determiner, before the subject.
+        let mut negated = at > 0 && words[at - 1] == "no";
         let mut at = at + parts.len() + 1;
-        let mut negated = false;
         if words.get(at).is_some_and(|word| negation_marker(word)) {
             negated = true;
             at += 1;
@@ -4684,6 +4733,44 @@ mod tests {
         Some(
             WordNet::load_cached(&dir, Some(&crate::wordnet::shared_cache_dir())).expect("wordnet"),
         )
+    }
+
+    #[test]
+    fn an_assertion_and_its_denial_answer_as_a_pair() {
+        let Some(wordnet) = entry_wordnet() else {
+            return;
+        };
+        let text = "=== page 1 ===\nEvery response is compressed.\nNo response is compressed.\n";
+        let index = crate::index::build(text, None);
+        let graph = crate::graph::build(text, &index, &wordnet);
+        let answered = reply_with_text(
+            "is every response compressed?",
+            &index,
+            &graph,
+            &wordnet,
+            None,
+            Some(text),
+        )
+        .expect("reply")
+        .to_string();
+        // Two observations are two rows, not one answer with a preference.
+        assert!(answered.contains("contradicted"), "{answered}");
+        assert_eq!(answered.matches("response — p1").count(), 2, "{answered}");
+        // One side alone still answers yes.
+        let one = "=== page 1 ===\nEvery response is compressed.\n";
+        let index = crate::index::build(one, None);
+        let graph = crate::graph::build(one, &index, &wordnet);
+        let yes = reply_with_text(
+            "is every response compressed?",
+            &index,
+            &graph,
+            &wordnet,
+            None,
+            Some(one),
+        )
+        .expect("reply")
+        .to_string();
+        assert!(yes.contains("yes: the document asserts"), "{yes}");
     }
 
     #[test]

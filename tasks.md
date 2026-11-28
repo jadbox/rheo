@@ -135,6 +135,20 @@ later item to dodge a failing earlier one.
 > compute), and `rheo update` round-trips both the chain and the mutation in
 > each, with `node --test` and `unittest` green and numbered backups.
 >
+> **Status (answer is the pair).** `is A B?` collects the asserted and denied
+> witnesses of one pair; both are returned with a `contradicted` note, one
+> side alone keeps `yes`/`no`, and an unattested claim stays `unknown`. A
+> Markdown heading is its own sentence, so a heading no longer hides the
+> contradiction in its section. Tests: universal-negative pair, pair answer,
+> one-sided answer, headed section.
+>
+> **Status (prose contradiction).** `No A is B` now pairs with `Every A is B`:
+> `no` is a universal negative, and the subject key is the class without its
+> quantifier. A prose file reports `1 inconsistency(ies)` with both passages;
+> an unattested claim returns `unknown` naming the missing link. Gaps: a
+> Markdown heading between the sentences suppresses the pair; `is A B?` does
+> not surface a contradiction the document also states.
+>
 > **Status (rebuild).** `rheo ask "rebuild <path>:<fn>"` explains the
 > function, projects the sentence, synthesizes it, and reports `identical`,
 > `not identical` (first divergence), or `refused: <reason>`. It never writes;

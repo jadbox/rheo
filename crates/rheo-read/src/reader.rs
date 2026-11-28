@@ -467,7 +467,46 @@ pub(crate) fn sentences(text: &str) -> Vec<String> {
 /// Byte spans of the same sentences `sentences` returns. Redaction needs the
 /// exact range, not a copy, so the original bytes survive outside a cut.
 pub(crate) fn sentence_spans(text: &str) -> Vec<(usize, usize)> {
+    // A Markdown heading is a sentence of its own: it has no terminator, so
+    // without this boundary it would merge into the first sentence of its
+    // section and hide the claim's subject.
     let mut out = Vec::new();
+    let mut start = 0usize;
+    for (line_start, line) in line_spans(text) {
+        if heading_line(line) {
+            scan_terminators(text, start, line_start, &mut out);
+            push_trimmed_span(&mut out, text, line_start, line_start + line.len());
+            start = line_start + line.len();
+        }
+    }
+    scan_terminators(text, start, text.len(), &mut out);
+    out
+}
+
+/// The lines of a text with their byte starts.
+fn line_spans(text: &str) -> Vec<(usize, &str)> {
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    for line in text.split_inclusive('\n') {
+        out.push((start, line));
+        start += line.len();
+    }
+    out
+}
+
+/// An ATX heading: one to six `#` at the line start, then space or end.
+fn heading_line(line: &str) -> bool {
+    let trimmed = line.trim_start();
+    let hashes = trimmed.chars().take_while(|ch| *ch == '#').count();
+    (1..=6).contains(&hashes)
+        && trimmed[hashes..]
+            .chars()
+            .next()
+            .is_none_or(char::is_whitespace)
+}
+
+fn scan_terminators(full: &str, base: usize, end: usize, out: &mut Vec<(usize, usize)>) {
+    let text = &full[base..end];
     let mut start = 0usize;
     for (index, ch) in text.char_indices() {
         if !matches!(ch, '.' | '!' | '?') {
@@ -483,12 +522,11 @@ pub(crate) fn sentence_spans(text: &str) -> Vec<(usize, usize)> {
         }
         let next = text[end..].chars().next();
         if next.is_none() || next.is_some_and(char::is_whitespace) {
-            push_trimmed_span(&mut out, text, start, end);
+            push_trimmed_span(out, full, base + start, base + end);
             start = end;
         }
     }
-    push_trimmed_span(&mut out, text, start, text.len());
-    out
+    push_trimmed_span(out, full, base + start, base + text.len());
 }
 
 fn push_trimmed_span(out: &mut Vec<(usize, usize)>, text: &str, start: usize, end: usize) {

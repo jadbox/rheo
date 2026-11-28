@@ -208,6 +208,38 @@ fn reply(text: &str, question: &str) -> Result<String, String> {
     Ok(reply.to_string())
 }
 
+const UNIVERSAL_NEGATIVE: &str =
+    "=== page 1 ===\nEvery response is compressed.\nNo response is compressed.\n";
+
+#[test]
+fn a_universal_negative_contradicts_a_universal_positive() {
+    if wordnet_dir().is_none() {
+        eprintln!("skip: WordNet not found");
+        return;
+    }
+    // `No A is B` is `every A is not B`; it denies `Every A is B`.
+    let logical = reply(UNIVERSAL_NEGATIVE, "does the document contradict itself?").expect("reply");
+    assert!(logical.contains("1 inconsistency"), "{logical}");
+    let _ = UNIVERSAL_NEGATIVE;
+}
+
+const HEADED: &str = "=== page 1 ===
+# Policy
+Every response is compressed.
+No response is compressed.
+";
+
+#[test]
+fn a_heading_does_not_separate_claims() {
+    if wordnet_dir().is_none() {
+        eprintln!("skip: WordNet not found");
+        return;
+    }
+    // A heading is a sentence, not a scope wall between its section's claims.
+    let logical = reply(HEADED, "does the document contradict itself?").expect("reply");
+    assert!(logical.contains("1 inconsistency"), "{logical}");
+}
+
 #[test]
 fn an_explicit_contradiction_is_cited_both_ways() {
     if wordnet_dir().is_none() {

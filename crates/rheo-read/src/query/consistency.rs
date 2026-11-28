@@ -1993,6 +1993,16 @@ fn read_sentence(
 
     // A copular adjective is a state: `X is [not] A`.
     if let Some((subject, object, negative)) = copula_claim(sentence) {
+        // `No A is B` is `every A is not B`: the determiner carries the
+        // negation, and the quantifier stays universal, so it pairs with
+        // `Every A is B`.
+        let (subject, negative, universal_negative) = match leading_no(&subject) {
+            Some(rest) => (rest.to_string(), true, true),
+            None => (subject, negative, false),
+        };
+        // The quantifier is the sentence's, read before normalization drops it.
+        let declared_quantifier = quantifier_of(&subject);
+        let subject = strip_universal(&subject);
         let subject = match roster {
             Some(roster) => roster
                 .canonical(&subject)
@@ -2014,7 +2024,11 @@ fn read_sentence(
             let state = wordnet.states().canonical(&state_word);
             let scope = scope_of(sentence);
             let measurement = parse_measurement(object);
-            let quantifier = quantifier_of(&subject);
+            let quantifier = if universal_negative {
+                Some("every".to_string())
+            } else {
+                declared_quantifier.clone()
+            };
             for subject in distribute_subject(&subject) {
                 reading.claims.insert((
                     subject.clone(),
@@ -2536,6 +2550,26 @@ fn analyze(
 /// An appositive or exemplar clause is not part of the subject head:
 /// `pacus, South American fish …` -> `pacus`; `fossil fuels such as …` ->
 /// `fossil fuels`.
+/// The class a universal quantifier names: `every response` -> `response`.
+/// Only the copula branch strips it, because that branch records the
+/// quantifier as its own field.
+fn strip_universal(subject: &str) -> String {
+    for cue in ["every ", "all ", "Every ", "All "] {
+        if let Some(rest) = subject.strip_prefix(cue) {
+            return rest.trim().to_string();
+        }
+    }
+    subject.to_string()
+}
+
+/// The noun phrase after a leading `no`, or `None`.
+fn leading_no(subject: &str) -> Option<&str> {
+    let rest = subject
+        .strip_prefix("no ")
+        .or_else(|| subject.strip_prefix("No "))?;
+    (!rest.trim().is_empty()).then_some(rest.trim())
+}
+
 fn core_subject(subject: &str) -> String {
     let lower = subject.to_ascii_lowercase();
     for marker in [" such as ", " including ", " related to "] {
@@ -2740,7 +2774,7 @@ fn subjective_state(word: &str) -> bool {
     )
 }
 
-fn is_quantifier(word: &str) -> bool {
+pub(crate) fn is_quantifier(word: &str) -> bool {
     matches!(
         word,
         "some" | "most" | "many" | "few" | "several" | "all" | "every" | "any" | "each" | "both"

@@ -130,7 +130,13 @@ fn negation_parse(
         .enumerate()
         .skip(negation + 1)
         .find(|(_, token)| verbs.contains(*token))?;
-    let subject = phrase(&tokens[..negation], true);
+    // `No A <verb> B` denies the predicate of every A: the determiner is the
+    // negation, and the subject is the noun phrase after it.
+    let subject = if negation == 0 {
+        phrase(&tokens[1..verb_index], true)
+    } else {
+        phrase(&tokens[..negation], true)
+    };
     let object = phrase(&tokens[verb_index + 1..], false).replace_first("by ");
     if subject.is_empty() || object.is_empty() {
         return None;
@@ -1076,6 +1082,22 @@ mod tests {
         assert!(parses[0].negative);
         assert_eq!(parses[0].subject, "model");
         assert_eq!(parses[0].object, "truth");
+    }
+
+    #[test]
+    fn a_leading_no_is_a_negation_of_the_subject() {
+        for (sentence, subject) in [
+            ("No model implies truth.", "model"),
+            ("No response is compressed.", "response"),
+        ] {
+            let parses = parse_sentence(sentence, 1, &verbs());
+            assert!(
+                parses
+                    .iter()
+                    .any(|parse| parse.negative && parse.subject == subject),
+                "{sentence}: {parses:?}"
+            );
+        }
     }
 
     #[test]
