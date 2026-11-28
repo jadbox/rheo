@@ -162,6 +162,14 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (single control statement, rejected).** A body that is one control
+> statement (a `match` at the top of the function) was routed to the composer,
+> which raised reading coverage (map 1332 -> 1383 mapped, 96 -> 45 refused) but
+> kept exact at 2329 and broke two declared boundaries: a `while` body and a
+> value-arm match were explained where the laws say they must refuse. Reverted;
+> the baseline stands (exact 2329, wrong 0, check spec.rs 51/21/53, map
+> 1332/96, gate green).
+>
 > **Status (braces in strings).** The reader counted `{` inside a format
 > string as a nested block: a match arm `format!("{}")` refused. The one mask
 > rule now decides (a brace in code, not in a string or comment), at the arm
