@@ -94,6 +94,25 @@ fn a_tic_tac_toe_is_built_from_one_sentence() {
 }
 
 #[test]
+fn a_connect_four_is_built_from_one_sentence() {
+    let (stdout, dir, ok) = build("a connect four game with gravity and four in a row");
+    assert!(ok, "{stdout}");
+    assert!(stdout.contains("4 derived, 2 templated"), "{stdout}");
+    assert!(stdout.contains("test result: ok"), "{stdout}");
+    let source = fs::read_to_string(std::path::Path::new(&dir).join("src/main.rs")).expect("main");
+    for part in [
+        "fn drop(board: &mut [char; 42]",
+        "fn winner(board: &[char; 42]) -> Option<char>",
+        "for line in LINES",
+        "fn render(board: &[char; 42])",
+        "fn main()",
+    ] {
+        assert!(source.contains(part), "missing `{part}`");
+    }
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn a_plan_the_family_does_not_build_refuses_by_name() {
     let (stdout, dir, ok) =
         build("a 40x20 pong with two paddles, a bouncing ball, keeps score, arrows");

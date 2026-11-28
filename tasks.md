@@ -162,6 +162,13 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (Connect Four).** A second placement game from one sentence:
+> `build a connect four game with gravity and four in a row into <dir>` writes
+> 4 derived functions (`drop` — a gravity loop with a guarded return, `winner`
+> — the same loop over runs of four, `turn`, `render`) and 2 templates; the
+> crate's test plays a vertical win and a full column refuses. Same laws as
+> the marks game; only the board shape and run differ. Gate pending.
+>
 > **Status (rectangular geometry).** The line law is a function of board shape:
 > `geometry_runs(columns, rows, run)` enumerates every horizontal, vertical,
 > and diagonal window. Tested at 3x3x3 (8 lines) and 7x6x4 (69 windows) — the

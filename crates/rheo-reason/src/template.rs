@@ -331,6 +331,20 @@ pub const TEMPLATES: &[Template] = &[
         source: include_str!("../templates/lines_test.rs"),
     },
     Template {
+        name: "connect_main",
+        effect: EffectKind::Read,
+        params: &[],
+        fields: &[],
+        source: include_str!("../templates/connect_main.rs"),
+    },
+    Template {
+        name: "connect_test",
+        effect: EffectKind::Write,
+        params: &[],
+        fields: &[],
+        source: include_str!("../templates/connect_test.rs"),
+    },
+    Template {
         name: "marks_render",
         effect: EffectKind::Write,
         params: &[],
