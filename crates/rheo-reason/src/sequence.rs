@@ -34,6 +34,24 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
     let mut at = 0;
     while at < clauses.len() {
         let clause = clauses[at].trim().trim_end_matches('.');
+        if let Some(rest) = clause.strip_prefix("dispatch ")
+            && let Some((scrutinee, inner)) = bracket(rest)
+        {
+            effects.push(effect("dispatch", &fenced(scrutinee)?, "", "", span));
+            for arm in split_clauses(inner) {
+                let (pattern, body) = arm.split_once(" => ")?;
+                effects.push(effect("arm", &fenced(pattern.trim())?, "", "", span));
+                let body = body.trim();
+                match bracketed(body) {
+                    Some(inner) => block_effects(&split_clauses(inner), span, effects)?,
+                    None => clause_effects(body, span, effects)?,
+                }
+                effects.push(effect("endarm", "", "", "", span));
+            }
+            effects.push(effect("enddispatch", "", "", "", span));
+            at += 1;
+            continue;
+        }
         if let Some(guarded) = clause.strip_prefix("when ")
             && let Some((condition, inner)) = bracket(guarded)
             && !inner.is_empty()
@@ -211,6 +229,11 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
 }
 
 /// `\`x\` [ inner ]` → (`\`x\``, `inner`). The bracket is the block delimiter.
+/// A body that is one bracketed block.
+fn bracketed(text: &str) -> Option<&str> {
+    text.trim().strip_prefix('[')?.strip_suffix(']')
+}
+
 fn bracket(text: &str) -> Option<(&str, &str)> {
     let (head, inner) = text.split_once('[')?;
     let inner = inner.strip_suffix(']')?.trim();

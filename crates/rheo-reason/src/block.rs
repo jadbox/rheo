@@ -52,6 +52,12 @@ pub enum Stmt {
     ReturnIf { cond: String, value: String },
     /// A bare return inside a block: `return v;`. An empty value is `return;`.
     Return { value: String },
+    /// A dispatch on one scrutinee: `match s { pat => { … } }`. Arms are
+    /// pattern and body, in source order.
+    Match {
+        scrutinee: String,
+        arms: Vec<(String, Vec<Stmt>)>,
+    },
     /// A numeric fold over a collection into a seed.
     Fold {
         seed: String,
@@ -377,7 +383,9 @@ impl Block {
                     }
                 }
                 Stmt::Store { value } => {
-                    if !crate::code_source::is_expression(value) {
+                    // A restated statement is an expression or a loop control.
+                    let control = matches!(value.trim(), "break" | "continue");
+                    if !control && !crate::code_source::is_expression(value) {
                         return Err(format!("`{value}` is not a statement expression"));
                     }
                 }
@@ -392,6 +400,23 @@ impl Block {
                 Stmt::Return { value } => {
                     if !value.trim().is_empty() && !crate::code_source::is_expression(value) {
                         return Err(format!("`{value}` is not one returned value"));
+                    }
+                }
+                Stmt::Match { scrutinee, arms } => {
+                    if !crate::code_source::is_expression(scrutinee) || arms.is_empty() {
+                        return Err("a dispatch needs a scrutinee and an arm".to_string());
+                    }
+                    for (pattern, body) in arms {
+                        if pattern.trim().is_empty() || body.is_empty() {
+                            return Err("an arm needs a pattern and a body".to_string());
+                        }
+                        for stmt in body {
+                            Block {
+                                stmts: vec![stmt.clone()],
+                                tail: None,
+                            }
+                            .validate()?;
+                        }
                     }
                 }
                 Stmt::Fold {
@@ -546,7 +571,8 @@ fn step_of_stmt(stmt: &Stmt) -> Result<StateStep, String> {
         | Stmt::Fold { .. }
         | Stmt::Store { .. }
         | Stmt::ReturnIf { .. }
-        | Stmt::Return { .. } => Err("a statement block has no state-step inverse".to_string()),
+        | Stmt::Return { .. }
+        | Stmt::Match { .. } => Err("a statement block has no state-step inverse".to_string()),
     }
 }
 

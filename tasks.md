@@ -135,6 +135,12 @@ later item to dodge a failing earlier one.
 > compute), and `rheo update` round-trips both the chain and the mutation in
 > each, with `node --test` and `unittest` green and numbered backups.
 >
+> **Status (dispatch).** `dispatch `s` [ `pat` => clause; … ]` is the third
+> frame kind; `Stmt::Match` emits Rust `match`, TS `switch` for literal
+> patterns only (a Rust pattern is a named refusal), Python refuses. An
+> arm-block's omitted comma is a boundary. Explanations 1150 → 1136, exact
+> 1496 → 1504, wrong 0.
+>
 > **Status (one scope stack).** The projection keeps a frame stack for
 > branches and loops; the clause projector recurses at every depth, so a
 > block inside a block is the same grammar. Nested `if`, `if` in a loop, and

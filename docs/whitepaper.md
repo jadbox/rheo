@@ -1149,6 +1149,16 @@ by the request's effects (a line stream), not by the word `cli` alone; a
 sentence with neither grid nor stream refuses. Measured: `cargo test` in the
 generated crate passes and the binary prints `2` for the sample.
 
+**A dispatch is a scope of arms.** ``dispatch `s` [ `pat` => clause; … ]`` is
+a third frame kind beside `when` and `loop`: the dispatch frame holds arms, an
+arm frame holds its clauses, and `endarm`/`enddispatch` pop the way
+`endwhen`/`endloop` do. A reader writes it for `match … { pat => … }`, where an
+arm body is a block of clauses or one statement clause; a bare-value arm is the
+arm's value, not a statement, and declines. Rust emits `match` with a block per
+arm; TypeScript emits `switch` only for literal patterns and refuses any other
+pattern by name; Python refuses a sequence. Measured: explanations 1150 → 1136,
+exact 1496 → 1504, wrong 0.
+
 **A scope is a frame.** The projection keeps a stack, not a single branch:
 `when … otherwise … endwhen` pushes, fills, and pops a frame; `loop … endloop`
 does the same with the loop header. The body the next clause belongs to is the

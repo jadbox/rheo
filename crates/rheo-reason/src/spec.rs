@@ -2444,6 +2444,16 @@ fn rust_sequence(stmts: &[crate::block::Stmt], indent: usize) -> Result<String, 
                     out.push_str(&format!("{pad}return {value};\n"));
                 }
             }
+            Stmt::Match { scrutinee, arms } => {
+                out.push_str(&format!("{pad}match {scrutinee} {{\n"));
+                let arm_pad = format!("{pad}    ");
+                for (pattern, body) in arms {
+                    out.push_str(&format!("{arm_pad}{pattern} => {{\n"));
+                    out.push_str(&rust_sequence(body, indent + 2)?);
+                    out.push_str(&format!("{arm_pad}}}\n"));
+                }
+                out.push_str(&format!("{pad}}}\n"));
+            }
             Stmt::ReturnIf { cond, value } => {
                 let returned = if value.trim().is_empty() {
                     "return;".to_string()
@@ -3896,6 +3906,10 @@ const BODY_KINDS: &[&str] = &[
     "when",
     "otherwise",
     "endwhen",
+    "dispatch",
+    "arm",
+    "endarm",
+    "enddispatch",
     "compute",
     "reduce",
     "filter",
@@ -3912,6 +3926,7 @@ const BODY_REQUIRED: &[&str] = &[
     "bind",
     "state",
     "when",
+    "dispatch",
     "arm",
     "compute",
     "reduce",
@@ -5042,6 +5057,31 @@ mod tests {
         let reason = synth_with(&spec, Some("fn f(tokens: &[Token]) -> Snapshot"))
             .expect_err("Rust refuses");
         assert!(reason.contains("loop continuation"), "{reason}");
+    }
+
+    #[test]
+    fn a_dispatch_synthesizes() {
+        let prose = "`f` dispatch `x` [`0` => [returns `1`]; `_` => [then `step()`]]; returns `3`.";
+        let spec = project_prose("t", prose).expect("dispatch");
+        let kinds: Vec<&str> = spec.effects.iter().map(|effect| effect.kind).collect();
+        assert_eq!(
+            kinds,
+            vec![
+                "dispatch",
+                "arm",
+                "return",
+                "endarm",
+                "arm",
+                "stmt",
+                "endarm",
+                "enddispatch",
+                "return"
+            ]
+        );
+        let made = synth_with(&spec, Some("fn f(x: i64) -> i64")).expect("dispatch");
+        assert!(made.source.contains("match x {"), "{}", made.source);
+        assert!(made.source.contains("0 => {"), "{}", made.source);
+        assert!(made.source.contains("_ => {"), "{}", made.source);
     }
 
     #[test]

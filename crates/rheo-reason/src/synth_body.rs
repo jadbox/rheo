@@ -171,7 +171,7 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
     // A sequence is anything the restatement, guard, and state laws do not
     // own: a block child, a mutation beside a binding or a return, or a guard
     // that scopes a binding.
-    if kinds(&["stmt", "loop", "retif", "when"])
+    if kinds(&["stmt", "loop", "retif", "when", "dispatch"])
         || (kinds(&["bind", "return"]) && kinds(&["state"]))
         || (kinds(&["bind"]) && kinds(&["guard"]))
     {
@@ -434,24 +434,28 @@ enum Frame {
         iter: String,
         body: Vec<crate::block::Stmt>,
     },
+    Arm {
+        pattern: String,
+        body: Vec<crate::block::Stmt>,
+    },
+    Dispatch {
+        scrutinee: String,
+        arms: Vec<(String, Vec<crate::block::Stmt>)>,
+    },
 }
 
 impl Frame {
-    fn body(&mut self) -> &mut Vec<crate::block::Stmt> {
+    fn body(&mut self) -> Result<&mut Vec<crate::block::Stmt>, String> {
         match self {
             Frame::When {
                 then,
                 otherwise,
                 in_else,
                 ..
-            } => {
-                if *in_else {
-                    otherwise
-                } else {
-                    then
-                }
-            }
-            Frame::Loop { body, .. } => body,
+            } => Ok(if *in_else { otherwise } else { then }),
+            Frame::Loop { body, .. } | Frame::Arm { body, .. } => Ok(body),
+            // A dispatch holds arms; a bare statement is not one.
+            Frame::Dispatch { .. } => Err("a dispatch carries arms, not statements".to_string()),
         }
     }
 }
@@ -461,10 +465,10 @@ impl Frame {
 fn open<'a>(
     frames: &'a mut [Frame],
     stmts: &'a mut Vec<crate::block::Stmt>,
-) -> &'a mut Vec<crate::block::Stmt> {
+) -> Result<&'a mut Vec<crate::block::Stmt>, String> {
     match frames.last_mut() {
         Some(frame) => frame.body(),
-        None => stmts,
+        None => Ok(stmts),
     }
 }
 
@@ -513,7 +517,7 @@ fn build_sequence(
                     decl: effect.subject.clone(),
                     value: Expr::Text(effect.relation.clone()),
                 };
-                open(&mut frames, &mut stmts).push(scoped(made, &mut guard));
+                open(&mut frames, &mut stmts)?.push(scoped(made, &mut guard));
             }
             "guard" => {
                 guard = Some(Cond {
@@ -521,7 +525,7 @@ fn build_sequence(
                     negated: effect.relation == "negated",
                 });
             }
-            "retif" => open(&mut frames, &mut stmts).push(Stmt::ReturnIf {
+            "retif" => open(&mut frames, &mut stmts)?.push(Stmt::ReturnIf {
                 cond: effect.subject.clone(),
                 value: effect.object.clone(),
             }),
@@ -541,7 +545,7 @@ fn build_sequence(
                     then,
                     otherwise,
                     ..
-                }) => open(&mut frames, &mut stmts).push(Stmt::When {
+                }) => open(&mut frames, &mut stmts)?.push(Stmt::When {
                     cond,
                     then,
                     otherwise,
@@ -558,16 +562,40 @@ fn build_sequence(
                     pattern,
                     iter,
                     body,
-                }) => open(&mut frames, &mut stmts).push(Stmt::Loop {
+                }) => open(&mut frames, &mut stmts)?.push(Stmt::Loop {
                     pattern,
                     iter,
                     body,
                 }),
                 _ => return Err("an unbalanced loop body".to_string()),
             },
+            "dispatch" => frames.push(Frame::Dispatch {
+                scrutinee: effect.subject.clone(),
+                arms: Vec::new(),
+            }),
+            "arm" => match frames.last() {
+                Some(Frame::Dispatch { .. }) => frames.push(Frame::Arm {
+                    pattern: effect.subject.clone(),
+                    body: Vec::new(),
+                }),
+                _ => return Err("an `arm` needs a `dispatch`".to_string()),
+            },
+            "endarm" => match frames.pop() {
+                Some(Frame::Arm { pattern, body }) => match frames.last_mut() {
+                    Some(Frame::Dispatch { arms, .. }) => arms.push((pattern, body)),
+                    _ => return Err("an `arm` needs a `dispatch`".to_string()),
+                },
+                _ => return Err("an `endarm` needs an `arm`".to_string()),
+            },
+            "enddispatch" => match frames.pop() {
+                Some(Frame::Dispatch { scrutinee, arms }) => {
+                    open(&mut frames, &mut stmts)?.push(Stmt::Match { scrutinee, arms })
+                }
+                _ => return Err("an `enddispatch` needs a `dispatch`".to_string()),
+            },
             "stmt" | "state" => {
                 let made = node(effect)?;
-                open(&mut frames, &mut stmts).push(scoped(made, &mut guard));
+                open(&mut frames, &mut stmts)?.push(scoped(made, &mut guard));
             }
             "return" => {
                 let value = if effect.object == "then" {
@@ -577,14 +605,14 @@ fn build_sequence(
                 };
                 match guard.take() {
                     // A guard before a return is an early return.
-                    Some(cond) => open(&mut frames, &mut stmts).push(Stmt::ReturnIf {
+                    Some(cond) => open(&mut frames, &mut stmts)?.push(Stmt::ReturnIf {
                         cond: cond.text,
                         value,
                     }),
                     // Inside a block a return is a statement; only the
                     // top-level clause sequence has a tail.
                     None if !frames.is_empty() => {
-                        open(&mut frames, &mut stmts).push(Stmt::Return { value })
+                        open(&mut frames, &mut stmts)?.push(Stmt::Return { value })
                     }
                     // `return;` at the end is no tail at all.
                     None if value.trim().is_empty() => {}
@@ -598,6 +626,8 @@ fn build_sequence(
         let kind = match frame {
             Frame::When { .. } => "when",
             Frame::Loop { .. } => "loop",
+            Frame::Arm { .. } => "arm",
+            Frame::Dispatch { .. } => "dispatch",
         };
         return Err(format!("an unclosed `{kind}`"));
     }

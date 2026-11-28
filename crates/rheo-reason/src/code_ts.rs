@@ -1256,6 +1256,20 @@ pub fn synthesize_spec(spec: &crate::spec::Spec, header: &str) -> Result<Generat
 }
 
 /// The TypeScript spelling of the shared block statements.
+/// A JavaScript `case` label: a number, a quoted string, or a boolean.
+fn ts_case(pattern: &str) -> bool {
+    let text = pattern.trim();
+    if text == "true" || text == "false" {
+        return true;
+    }
+    if text.parse::<f64>().is_ok() {
+        return true;
+    }
+    let quoted = (text.starts_with('"') && text.ends_with('"'))
+        || (text.starts_with('\'') && text.ends_with('\''));
+    quoted && !text.contains(['(', '{'])
+}
+
 fn ts_sequence(stmts: &[crate::block::Stmt], indent: usize) -> Result<String, String> {
     use crate::block::{Expr, Stmt};
     let pad = "  ".repeat(indent);
@@ -1284,6 +1298,23 @@ fn ts_sequence(stmts: &[crate::block::Stmt], indent: usize) -> Result<String, St
                 } else {
                     out.push_str(&format!("{pad}return {value};\n"));
                 }
+            }
+            Stmt::Match { scrutinee, arms } => {
+                out.push_str(&format!("{pad}switch ({scrutinee}) {{\n"));
+                for (pattern, body) in arms {
+                    let pattern = pattern.trim();
+                    if pattern == "_" {
+                        out.push_str(&format!("{pad}  default:\n"));
+                    } else if ts_case(pattern) {
+                        out.push_str(&format!("{pad}  case {pattern}:\n"));
+                    } else {
+                        // A Rust pattern is not a JavaScript value.
+                        return Err(format!("TypeScript has no pattern `{pattern}`"));
+                    }
+                    out.push_str(&ts_sequence(body, indent + 2)?);
+                    out.push_str(&format!("{pad}    break;\n"));
+                }
+                out.push_str(&format!("{pad}}}\n"));
             }
             Stmt::ReturnIf { cond, value } => {
                 let returned = if value.trim().is_empty() {

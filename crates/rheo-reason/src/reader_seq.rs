@@ -83,6 +83,10 @@ pub fn explain_sequence(name: &str, body: &str) -> Option<String> {
             clauses.push(clause);
             continue;
         }
+        if let Some(clause) = match_clause(statement) {
+            clauses.push(clause);
+            continue;
+        }
         // An expression statement is restated; a control statement whose body
         // is a block is not this law's shape.
         if statement.contains(['{', '}']) || statement.starts_with("return ") {
@@ -421,6 +425,131 @@ fn loop_clause(statement: &str) -> Option<String> {
     ))
 }
 
+/// `match <s> { <pat> => … }` — `dispatch `s` [ `pat` => clause; … ]`.
+fn match_clause(statement: &str) -> Option<String> {
+    let rest = statement.strip_prefix("match ")?;
+    let open = block_open(rest)?;
+    let scrutinee = rest[..open].trim();
+    let (block, tail) = block_after(&rest[open..])?;
+    if !tail.trim().is_empty() {
+        return None;
+    }
+    let arms = match_arms(block)?;
+    Some(format!(
+        "dispatch {} [{}]",
+        fence(scrutinee),
+        arms.join("; ")
+    ))
+}
+
+/// The arms of a match: a pattern and a clause, or a pattern and a bracketed
+/// block. A value arm is not a statement and declines.
+fn match_arms(block: &str) -> Option<Vec<String>> {
+    let mut out = Vec::new();
+    for arm in split_arms(block) {
+        let arm = arm.trim();
+        if arm.is_empty() {
+            continue;
+        }
+        let (pattern, value) = arm.split_once("=>")?;
+        let pattern = pattern.trim();
+        let value = value.trim();
+        // A guard on an arm is a condition the clause grammar does not carry.
+        if pattern.is_empty() || pattern.contains(" if ") || value.is_empty() {
+            return None;
+        }
+        let body = if value.starts_with('{') {
+            let (inner, tail) = block_after(value)?;
+            if !tail.trim().is_empty() {
+                return None;
+            }
+            format!("[{}]", clauses_of(inner)?.join("; "))
+        } else {
+            if !looks_like_statement(value) {
+                // A bare expression is the arm's value, not a statement.
+                return None;
+            }
+            clause_of(value)?
+        };
+        out.push(format!("{} => {}", fence(pattern), body));
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+fn looks_like_statement(value: &str) -> bool {
+    matches!(value, "break" | "continue" | "return")
+        || [
+            "return ",
+            "break ",
+            "continue ",
+            "let ",
+            "if ",
+            "for ",
+            "while ",
+            "loop ",
+            "match ",
+        ]
+        .iter()
+        .any(|cue| value.starts_with(cue))
+}
+
+/// Split a match body into arms: on `,` at the top level, and at the end of
+/// an arm whose body is a block (Rust lets that comma be omitted).
+fn split_arms(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut current = String::new();
+    let mut depth = 0i32;
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    let mut skip = false;
+    for ch in text.chars() {
+        if let Some(open) = quote {
+            current.push(ch);
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == open {
+                quote = None;
+            }
+            continue;
+        }
+        if skip && ch.is_whitespace() {
+            continue;
+        }
+        skip = false;
+        match ch {
+            '"' | '\'' => {
+                quote = Some(ch);
+                current.push(ch);
+            }
+            '(' | '[' | '{' => {
+                depth += 1;
+                current.push(ch);
+            }
+            ')' | ']' | '}' => {
+                depth -= 1;
+                current.push(ch);
+                // A block arm ends here even without a comma.
+                if ch == '}' && depth == 0 && current.contains("=>") {
+                    out.push(current.trim().to_string());
+                    current.clear();
+                    skip = true;
+                }
+            }
+            ',' if depth == 0 => {
+                out.push(current.trim().to_string());
+                current.clear();
+            }
+            _ => current.push(ch),
+        }
+    }
+    if !current.trim().is_empty() {
+        out.push(current.trim().to_string());
+    }
+    out
+}
+
 /// `loop { … }` — an eternal loop, `loop [ … ]`.
 fn eternal_loop_clause(statement: &str) -> Option<String> {
     let rest = statement.strip_prefix("loop ")?;
@@ -454,6 +583,9 @@ fn clause_of(statement: &str) -> Option<String> {
         return Some(clause);
     }
     if let Some(clause) = eternal_loop_clause(statement) {
+        return Some(clause);
+    }
+    if let Some(clause) = match_clause(statement) {
         return Some(clause);
     }
     // A return inside a block is a statement, not the block's value.
@@ -631,6 +763,21 @@ mod tests {
         assert_eq!(
             explain_sequence("f", body).expect("if/else"),
             "`f` when `value > limit` [appends `limit` to `out`; appends `0` to `out`]; otherwise [appends `value` to `out`]; returns `out`."
+        );
+    }
+
+    #[test]
+    fn a_match_is_a_dispatch() {
+        let body = "match x { 0 => { return 1; } 1 => return 2, _ => { step(); } }\n    3";
+        assert_eq!(
+            explain_sequence("f", body).expect("dispatch"),
+            "`f` dispatch `x` [`0` => [returns `1`]; `1` => returns `2`; `_` => [then `step()`]]; returns `3`."
+        );
+        // An arm whose body is a bare value is not a statement.
+        assert!(explain_sequence("f", "match x { 0 => 1, _ => 2 }").is_none());
+        // A guard on an arm is not this clause.
+        assert!(
+            explain_sequence("f", "match x { n if n > 0 => return 1, _ => return 2 }").is_none()
         );
     }
 
