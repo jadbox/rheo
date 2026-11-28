@@ -37,7 +37,7 @@ pub fn explain_sequence(name: &str, body: &str) -> Option<String> {
             // expression law, not the composer.
             if !terminated
                 && block_arm_match(statement)
-                && let Some(clause) = clause_of(statement)
+                && let Some(clause) = clause_of(statement, false)
             {
                 return Some(format!("`{name}` {clause}."));
             }
@@ -96,7 +96,7 @@ pub fn explain_sequence(name: &str, body: &str) -> Option<String> {
             // A trailing unit return adds no clause.
             continue;
         }
-        clauses.push(clause_of(statement)?);
+        clauses.push(clause_of(statement, false)?);
     }
     if clauses.len() < 2 {
         return None;
@@ -376,7 +376,7 @@ fn clauses_of(block: &str) -> Option<Vec<String>> {
     }
     let mut clauses = Vec::new();
     for (statement, _) in &statements {
-        clauses.push(clause_of(statement)?);
+        clauses.push(clause_of(statement, true)?);
     }
     Some(clauses)
 }
@@ -444,7 +444,7 @@ fn block_open(text: &str) -> Option<usize> {
 
 /// `for <pattern> in <iter> { … }` — a flat append, or a bracketed block when
 /// the body is more than one statement.
-fn loop_clause(statement: &str) -> Option<String> {
+fn loop_clause(statement: &str, nested: bool) -> Option<String> {
     let rest = statement.strip_prefix("for ")?;
     let open = block_open(rest)?;
     let header = rest[..open].trim();
@@ -463,7 +463,10 @@ fn loop_clause(statement: &str) -> Option<String> {
     {
         return None;
     }
-    if let [(statement, _)] = inner.as_slice()
+    // Inside a bracket body the flat form has no closing bracket: always
+    // bracket a nested loop so its frame closes.
+    if !nested
+        && let [(statement, _)] = inner.as_slice()
         && let Some((target, value)) = mutation(statement)
     {
         return Some(format!(
@@ -478,7 +481,7 @@ fn loop_clause(statement: &str) -> Option<String> {
     }
     let mut clauses = Vec::new();
     for (statement, _) in &inner {
-        clauses.push(clause_of(statement)?);
+        clauses.push(clause_of(statement, true)?);
     }
     Some(format!(
         "for each {} in {} [{}]",
@@ -532,7 +535,7 @@ fn match_arms(block: &str) -> Option<Vec<String>> {
                 // A bare expression is the arm's value, not a statement.
                 return None;
             }
-            clause_of(value)?
+            clause_of(value, true)?
         };
         out.push(format!("{} => {}", fence(pattern), body));
     }
@@ -633,19 +636,19 @@ fn eternal_loop_clause(statement: &str) -> Option<String> {
 /// One statement as a clause inside a block: a binding, a guarded statement,
 /// an append, or a restated statement. A return inside a block is not this
 /// law's shape.
-fn clause_of(statement: &str) -> Option<String> {
+fn clause_of(statement: &str, nested: bool) -> Option<String> {
     // The branch laws parse a block, and a failed branch falls to the next
     // law: without a memo a nested if is parsed once per path down the tree.
-    let key = statement.trim().to_string();
+    let key = format!("{nested}|{}", statement.trim());
     if let Some(hit) = CLAUSE_MEMO.with(|memo| memo.borrow().get(&key).cloned()) {
         return hit;
     }
-    let made = clause_of_uncached(statement);
+    let made = clause_of_uncached(statement, nested);
     CLAUSE_MEMO.with(|memo| memo.borrow_mut().insert(key, made.clone()));
     made
 }
 
-fn clause_of_uncached(statement: &str) -> Option<String> {
+fn clause_of_uncached(statement: &str, nested: bool) -> Option<String> {
     if let Some(clause) = bind_clause(statement) {
         return Some(clause);
     }
@@ -664,7 +667,7 @@ fn clause_of_uncached(statement: &str) -> Option<String> {
     if let Some(clause) = guarded_clause(statement) {
         return Some(clause);
     }
-    if let Some(clause) = loop_clause(statement) {
+    if let Some(clause) = loop_clause(statement, nested) {
         return Some(clause);
     }
     if let Some(clause) = eternal_loop_clause(statement) {
@@ -894,7 +897,7 @@ mod tests {
             let head: String = statement.chars().take(60).collect();
             println!(
                 "--- {terminated} {head:?} => {:?}",
-                clause_of(&statement).map(|c| c.chars().take(40).collect::<String>())
+                clause_of(&statement, true).map(|c| c.chars().take(40).collect::<String>())
             );
         }
     }

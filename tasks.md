@@ -162,6 +162,13 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (nested loop).** A nesting flag is threaded through
+> `clauses_of` → `clause_of` → `loop_clause`: a single-mutation `for` inside a
+> bracket body is always bracketed, so its frame closes. Measured: exact 2474 ->
+> 2482, synth refusals 247 -> 233, unclosed-loop 19 -> 15, wrong 0, gate green.
+> The remaining 15 have a second shape (a nested loop whose body is a guarded
+> append).
+>
 > **Status (nested loop, diagnosed).** The 19 `unclosed loop` bodies are a
 > single-mutation `for` written flat (`for each x in xs, appends v to t`)
 > inside a bracketed body. The projection opens a loop frame and the outer
