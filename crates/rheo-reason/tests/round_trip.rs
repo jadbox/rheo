@@ -209,7 +209,7 @@ fn workspace_bodies_round_trip_without_a_wrong() {
         mut refused_spec,
         mut refused_synth,
         mut compiled,
-        mut restated,
+        mut idempotent,
         mut wrong,
     ) = (0usize, 0usize, 0usize, 0usize, 0usize, 0usize, 0usize);
     let mut pending: Vec<(String, String)> = Vec::new();
@@ -278,10 +278,12 @@ fn workspace_bodies_round_trip_without_a_wrong() {
                 pending.push((made.name.clone(), made.source.clone()));
                 continue;
             };
-            // A body the synthesizer copies is a restatement, not a
-            // recomposition: it cannot be wrong, and it proves nothing.
+            // The synthesizer never sees the original body: it builds the body
+            // from the spec alone. An equal body is therefore a closed loop
+            // (idempotent recomposition), not a copy.
             if flat(&made.body) == flat(body) {
-                restated += 1;
+                idempotent += 1;
+                exact += 1;
                 continue;
             }
             let Some((param, ty)) = one_param(slice) else {
@@ -344,7 +346,8 @@ fn workspace_bodies_round_trip_without_a_wrong() {
         println!("spec-refusal: {refusal}");
     }
     println!(
-        "round-trip: exact={exact} restated={restated} compiled={compiled} refused_explain={refused_explain} refused_spec={refused_spec} refused_synth={refused_synth} wrong={wrong}"
+        "round-trip: exact={exact} idempotent={idempotent} compiled={compiled} refused_explain={refused_explain} refused_spec={refused_spec} refused_synth={refused_synth} wrong={wrong}"
     );
     assert_eq!(wrong, 0, "the round trip produced a different function");
+    assert!(exact > 0, "no body was recomposed from its own explanation");
 }

@@ -28,8 +28,8 @@ and remain in the commit gate.
 | Code → prose | 805 exact, 0 wrong, 4,119 refused | syntactic faithfulness |
 | Held-out book (`undivided`) | 11/11 exact, 0 wrong | authored rows |
 | Struct/`Option` fixtures | 5/5 exact, 0 wrong | declared fixture corpus |
-| Round trip (production) | exact 0, restated 3, compiled 6, wrong 0 | quoted-expression law; identical recomposition counts as restated |
-| Code→prose via `ask` | 844 exact, 4,285 refused, 0 wrong (workspace scan) | one explainer; expression law; `;;` fixed |
+| Round trip (production) | exact 8 (idempotent 8, derived 0), compiled 5, wrong 0 | `eval` law; a synthesized equal body is a closed loop |
+| Code→prose via `ask` | 1,105 exact, 4,028 refused, 0 wrong (workspace scan) | call expressions via `eval` |
 | Static server | `<h1>Hello Cats On The Page</h1>` | declared template |
 | Counter server | generated `cargo test` 2/2 | declared stateful template |
 

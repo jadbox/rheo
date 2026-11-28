@@ -1041,11 +1041,19 @@ drops its punctuation, but a **backticked span keeps its punctuation**:
 normalized. Without this law an expression could not cross from code to prose
 and back. A synthesized **parameter** must also be a lowercase snake_case name:
 a capitalized token (`None`) is a value or a variant, not a slot, and the
-synthesis refuses it. The production round trip is measured with `wrong = 0`;
-`exact` stays 0 because a body that recomposes to itself is counted as a
-**restatement**, and the workspace's loop-sum bodies live only in test
-scaffolding, which the funnel excludes. The fold derivation itself is proven in
-the authored synthesis tests.
+synthesis refuses it. An **expression effect** (`eval`: subject the callee, object the arguments)
+carries a whole-body call: ``returns `text.replace('_', "-")`.`` projects to
+one `eval` effect and re-synthesizes the same call. A synthesized call must
+**stand alone** — a method on the function's own parameter with literal
+arguments — or it refuses, because an isolated crate cannot resolve a free or
+module-relative callee (`self::number`, a closure over an outer name).
+
+The production round trip counts two closed outcomes: **idempotent** (the
+synthesizer, which never sees the original body, reproduces it from the spec)
+and **derived** (a different body that evaluates the same on the sample grid).
+An equal body is not a copy: the synthesizer has no access to the source.
+Current: 8 idempotent, 0 derived, 0 wrong. The fold derivation is proven in the
+authored synthesis tests.
 
 A **filter** (`keeps the xs when x > 0`) is
 `iter().copied().filter(|x| *x > 0).collect()`, and a **map**

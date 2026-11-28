@@ -46,10 +46,6 @@ fn matching(text: &str, open: usize) -> Option<usize> {
     None
 }
 
-fn flat(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
 #[test]
 fn workspace_functions_explain_without_a_wrong() {
     let (mut exact, mut refused, mut wrong) = (0usize, 0usize, 0usize);
@@ -73,12 +69,19 @@ fn workspace_functions_explain_without_a_wrong() {
             match explain_function(slice) {
                 Ok(explanation) => {
                     let parts: Vec<&str> = explanation.split('`').collect();
+                    // Code formatting is not meaning: compare without
+                    // whitespace so a reflowed argument list is not a lie.
+                    let compact = |text: &str| {
+                        text.chars()
+                            .filter(|ch| !ch.is_whitespace())
+                            .collect::<String>()
+                    };
                     let faithful = parts.len() >= 4
                         && parts
                             .iter()
                             .skip(1)
                             .step_by(2)
-                            .all(|part| flat(slice).contains(&flat(part)));
+                            .all(|part| compact(slice).contains(&compact(part)));
                     if faithful {
                         exact += 1;
                         if examples.len() < 4 {

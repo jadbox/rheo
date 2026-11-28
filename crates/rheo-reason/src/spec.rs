@@ -248,6 +248,19 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             ],
         });
     }
+    // A call return: `returns `f(a)`.` is one evaluated expression.
+    if let Some((callee, args)) = call_return(&lowered) {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects: vec![Effect {
+                kind: "eval",
+                subject: callee,
+                relation: "call".to_string(),
+                object: args,
+                span,
+            }],
+        });
+    }
     let mut effects = Vec::new();
 
     // A condition clause: `when|if <subject> <relation> <object>`.
@@ -537,6 +550,58 @@ fn filter_clause(lowered: &str) -> Option<(String, String, String)> {
 }
 
 /// `returns the product of xs` / `sum` / `largest` / `smallest` / `count`.
+/// `returns `<callee>(<args>)`.` with one balanced call. A conditional or a
+/// reduction is not a call; the caller's earlier branches own those.
+fn call_return(lowered: &str) -> Option<(String, String)> {
+    let at = if lowered.trim_start().starts_with("returns ") {
+        lowered.len() - lowered.trim_start().len()
+    } else {
+        lowered.find(" returns ")? + 1
+    };
+    let rest = lowered[at + "returns ".len()..]
+        .trim()
+        .trim_end_matches(['.', ';'])
+        .trim();
+    let rest = rest.trim_matches('`').trim();
+    if rest.contains(" when ") || rest.contains(" otherwise ") {
+        return None;
+    }
+    let open = rest.find('(')?;
+    let callee = rest[..open].trim();
+    if callee.is_empty()
+        || !callee
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | ':' | '.'))
+        || callee.chars().next().is_some_and(|ch| ch.is_ascii_digit())
+        || matches!(
+            callee,
+            "if" | "match" | "for" | "while" | "loop" | "return" | "let" | "unsafe"
+        )
+    {
+        return None;
+    }
+    let mut depth = 0usize;
+    let mut close = None;
+    for (offset, ch) in rest[open..].char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    close = Some(open + offset);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let close = close?;
+    if !rest[close + 1..].trim().is_empty() {
+        return None;
+    }
+    Some((callee.to_string(), rest[open + 1..close].trim().to_string()))
+}
+
 /// `returns <left> <op> <right>` with an arithmetic operator. The operands are
 /// parameter slots, so the prose names them and the signature may rename them.
 fn binary_return(text: &str) -> Option<(String, String, String)> {
@@ -1063,6 +1128,10 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
             compound(&transform.subject),
             compound(&transform.object)
         ));
+    }
+    // A call return: `returns `f(a)`.`.
+    if let Some(eval) = spec.effects.iter().find(|effect| effect.kind == "eval") {
+        return Ok(format!("returns `{}({})`.", eval.subject, eval.object));
     }
     // A binary arithmetic return: `returns a + b`.
     if let Some(compute) = spec.effects.iter().find(|effect| effect.kind == "compute") {
@@ -1830,6 +1899,46 @@ pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, Str
     // A descriptive predicate is a claim, not a program.
     if spec.effects.iter().all(|effect| effect.kind == "predicate") {
         return Err("a predicate is a claim, not a program".to_string());
+    }
+    // A call return: the body is the call the prose names. It needs the
+    // declared signature of the function being recomposed.
+    if let Some(eval) = spec.effects.iter().find(|effect| effect.kind == "eval") {
+        let signature = signature.ok_or("a call needs the declared signature of the function")?;
+        let name = signature
+            .split("fn ")
+            .nth(1)
+            .and_then(|rest| rest.split('(').next())
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .ok_or("the signature has no function name")?
+            .to_string();
+        // The body must stand alone in an isolated crate: a method on the
+        // function's own parameter (`value.to_string()`). A free or
+        // module-relative call (`self::number`, `g`) needs context the function
+        // does not carry and would not compile.
+        let (_, param, _) = signature_parts(signature)
+            .ok_or("the signature has no function name, parameter, and return")?;
+        let callee = eval.subject.trim();
+        if !callee.starts_with(&format!("{param}.")) {
+            return Err(
+                "a call body must be a method on its own parameter to stand alone".to_string(),
+            );
+        }
+        // Its arguments must also stand alone: literals only (usually none).
+        // A closure or a free name (`punctuation`) needs outer context.
+        if eval.object.chars().any(|ch| ch.is_alphabetic()) {
+            return Err("a standalone call takes literal arguments only".to_string());
+        }
+        let body = format!("{}({})", callee, eval.object);
+        let source = format!("{signature} {{\n    {body}\n}}\n");
+        return Ok(Generated {
+            source,
+            name,
+            body,
+            params: Vec::new(),
+            sample: Vec::new(),
+            expected: false,
+        });
     }
     // A binary arithmetic transform over two integer parameters: `a + b`.
     if let Some(compute) = spec.effects.iter().find(|effect| effect.kind == "compute") {

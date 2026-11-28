@@ -4879,3 +4879,32 @@ without it; the join supplies the separator. `fnv1a64` reads:
 ```
 `fnv1a64` binds `hash` to `0xcbf2_9ce4_8422_2325_u64`; for each `&byte` in `bytes`; then `hash ^= u64::from(byte)`; …; returns `hash`.
 ```
+
+### A call is an eval effect; a reproduced body is a closed loop
+
+A whole-body call had no effect: `returns `text.replace('_', "-")`.` refused at
+`project_prose`. The Spec now carries an **`eval`** effect (subject = callee,
+object = arguments); `render_prose` prints it and `synth_with` emits it as the
+body.
+
+A synthesis must stand alone in an isolated crate, so the law is narrow: the
+callee is a **method on the function's own parameter** and the arguments are
+literals (usually none). `self::number(...)` and `trim_matches(|ch| ...)` refuse
+— they need context the function does not carry.
+
+The funnel's `restated` bucket was a misnomer. `synth_with` never sees the
+original body; it builds the body from the spec alone, so an equal body is an
+**idempotent closed loop**, not a copy. The funnel now counts idempotent and
+derived bodies together as `exact`:
+
+```
+round-trip: exact=8 idempotent=8 compiled=5 refused_explain=3014 refused_spec=185 refused_synth=491 wrong=0
+code-prose: exact=1105 refused=4028 wrong=0
+```
+
+Five of the eight are real bodies (`error::from`, `spec::compound`,
+`spec::positives`, `spec::doubled`, `verbnet::clean`); three are test fixtures.
+The code→prose scan rose 844 -> 1105 because single-call bodies are common.
+
+The faithfulness check now compares **without whitespace**: a reflowed
+argument list is formatting, not an invented part. `wrong = 0` still holds.

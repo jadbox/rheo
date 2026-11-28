@@ -451,6 +451,53 @@ fn function_body(source: &str) -> Result<(String, &str), String> {
     Ok((name.to_string(), rest[open + 1..close].trim()))
 }
 
+/// A whole-body call: `callee(args)` with balanced brackets. A control word
+/// (`if`, `match`, `for`, `while`, `return`, `let`) is not a callee.
+fn call_expression(flat: &str) -> Option<(String, String)> {
+    let open = flat.find('(')?;
+    let callee = flat[..open].trim();
+    if callee.is_empty()
+        || !callee
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | ':' | '.'))
+        || callee.chars().next().is_some_and(|ch| ch.is_ascii_digit())
+        || matches!(
+            callee,
+            "if" | "match" | "for" | "while" | "loop" | "return" | "let" | "unsafe"
+        )
+    {
+        return None;
+    }
+    let mut depth = 0usize;
+    let mut close = None;
+    for (offset, ch) in flat[open..].char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    close = Some(open + offset);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let close = close?;
+    if !flat[close + 1..].trim().is_empty() {
+        return None;
+    }
+    let args = flat[open + 1..close].trim();
+    if args.contains(['{', '}']) {
+        return None;
+    }
+    Some((callee.to_string(), args.to_string()))
+}
+
+fn render_call(call: &(String, String)) -> String {
+    format!("{}({})", call.0, call.1)
+}
+
 /// A body that is one expression: a two-slot arithmetic term or a slice
 /// reduction. The name is a label; the body's syntax is the claim.
 fn expression(name: &str, body: &str) -> Option<String> {
@@ -471,6 +518,10 @@ fn expression(name: &str, body: &str) -> Option<String> {
         && left != right
     {
         return Some(format!("`{name}` returns `{left} {op} {right}`."));
+    }
+    // A single call: `g(a)` / `self.g(a)` / `T::f(a)`.
+    if let Some(call) = call_expression(flat) {
+        return Some(format!("`{name}` returns `{}`.", render_call(&call)));
     }
     for (suffix, op) in [
         (".iter().copied().sum()", "sum"),
