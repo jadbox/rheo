@@ -80,6 +80,9 @@ fn explain_after_bindings(name: &str, body: &str) -> Result<String, String> {
     if let Some(text) = bare_expression(name, body) {
         return Ok(text);
     }
+    if let Some(text) = guarded_state(name, body) {
+        return Ok(text);
+    }
     if let Some(text) = sequence(name, "", body)? {
         return Ok(text);
     }
@@ -265,7 +268,72 @@ fn sequence(name: &str, prefix: &str, body: &str) -> Result<Option<String>, Stri
 
 /// A non-tail statement of a sequence: a flat call is quoted; a binding or a
 /// control block is explained by its own law and spliced as a clause.
+/// A state mutation on a receiver: `xs.insert(0, v)`, `xs.push(v)`,
+/// `xs.pop()`, `xs.remove(0)`, in any adapter's spelling. Returns
+/// `(collection, relation, value)` for the four element laws.
+fn state_mutation(statement: &str) -> Option<(String, &'static str, String)> {
+    let statement = statement.trim().trim_end_matches(';').trim();
+    let (receiver, call) = statement.split_once('.')?;
+    let receiver = receiver.trim();
+    if !plain(receiver) {
+        return None;
+    }
+    let (method, args) = call.split_once('(')?;
+    let args = args.trim().strip_suffix(')')?.trim();
+    let value = |text: &str| {
+        (!text.is_empty() && !text.contains([';', '{', '}'])).then(|| text.to_string())
+    };
+    match (method.trim(), args) {
+        ("insert", args) => {
+            let (at, value) = args.split_once(',')?;
+            (at.trim() == "0").then_some(())?;
+            Some((
+                receiver.to_string(),
+                "insert_front",
+                value.trim().to_string(),
+            ))
+        }
+        ("push" | "append", args) => Some((receiver.to_string(), "append", value(args)?)),
+        ("pop", "") => Some((receiver.to_string(), "drop_last", String::new())),
+        ("pop" | "remove", "0") | ("shift", "") => {
+            Some((receiver.to_string(), "drop_first", String::new()))
+        }
+        ("unshift" | "push_front", args) => {
+            Some((receiver.to_string(), "insert_front", value(args)?))
+        }
+        _ => None,
+    }
+}
+
+/// A guarded mutation: `if !grow { xs.pop(); }` is one conditional effect.
+fn guarded_state(name: &str, body: &str) -> Option<String> {
+    let rest = body.trim().strip_prefix("if ")?;
+    let open = rest.find('{')?;
+    let condition = rest[..open].trim();
+    let block = rest[open..].trim();
+    let inner = block.strip_prefix('{')?.strip_suffix('}')?.trim();
+    let (collection, relation, value) = state_mutation(inner)?;
+    let clause = crate::prose::state_clause(relation, &collection, &value);
+    let condition = match condition.strip_prefix('!') {
+        Some(inner) if plain(inner.trim()) => {
+            format!("{} is false", crate::prose::fence(inner.trim()))
+        }
+        _ => crate::prose::fence(condition),
+    };
+    Some(format!("`{name}` {clause} when {condition}."))
+}
+
+fn plain(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+}
+
 fn statement_clause(name: &str, statement: &str) -> Result<String, String> {
+    if let Some((collection, relation, value)) = state_mutation(statement) {
+        return Ok(crate::prose::state_clause(relation, &collection, &value));
+    }
     if !statement.contains(['{', '}'])
         && !["if ", "for ", "while ", "match ", "let "]
             .iter()
@@ -1266,6 +1334,16 @@ mod tests {
         assert!(text.contains("prompt.starts_with(\"compact\")"), "{text}");
         assert!(text.contains("Intent::Compact"), "{text}");
         assert!(text.contains("Intent::Query"), "{text}");
+    }
+
+    #[test]
+    fn a_state_mutation_explains() {
+        let source = "fn advance(snake: &mut Vec<(i32, i32)>, head: (i32, i32), grow: bool) {\n    snake.insert(0, head);\n    if !grow {\n        snake.pop();\n    }\n}\n";
+        let text = explain_function(source).expect("advance");
+        assert_eq!(
+            text,
+            "`advance` inserts `head` at the front of `snake`; drops the last `snake` element when `grow` is false."
+        );
     }
 
     #[test]

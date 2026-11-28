@@ -1049,7 +1049,7 @@ pub(crate) fn pre_resolve(args: &[String]) -> Result<Option<ExitCode>, String> {
     let Some(prompt) = crate::agent::prompt(args) else {
         return Ok(None);
     };
-    if let Some(code) = maybe_program_plan(&prompt)? {
+    if let Some(code) = crate::code_prompts::maybe_program_plan(&prompt)? {
         return Ok(Some(code));
     }
     let registry = crate::plugin_host::CliRegistry::load();
@@ -1069,74 +1069,12 @@ pub(crate) fn pre_resolve(args: &[String]) -> Result<Option<ExitCode>, String> {
     Ok(Some(ExitCode::from(output.exit)))
 }
 
-/// `plan <feature sentence>`: a program plan whose components are selected by
-/// effect signature. A feature sentence without a grid is not a plan prompt.
-fn maybe_program_plan(prompt: &str) -> Result<Option<ExitCode>, String> {
-    let lower = prompt.trim().to_lowercase();
-    let Some(rest) = lower.strip_prefix("plan ") else {
-        return Ok(None);
-    };
-    if !rheo_reason::program_plan::has_grid(rest) {
-        return Ok(None);
-    }
-    let plan = rheo_reason::program_plan::plan_program(rest)?;
-    let (derived, templates, missing) = plan.summary();
-    println!(
-        "plan `{}`: {derived} derived, {templates} template, {missing} missing",
-        plan.name
-    );
-    for component in &plan.components {
-        println!(
-            "  {:<10} {:<50} {}",
-            component.kind.label(),
-            component.realization.label(),
-            component.obligation
-        );
-    }
-    Ok(Some(ExitCode::SUCCESS))
-}
-
-/// File-scope prompts in the one question surface:
-/// `audit|review|code review <path>` (the inventory) and
-/// `optimize <path>` (the canonical rewrite pass).
-fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, String> {
-    for arg in args {
-        let trimmed = arg.trim();
-        let lower = trimmed.to_lowercase();
-        if lower.starts_with("optimize ") {
-            let path = trimmed["optimize ".len()..].trim();
-            if !path.is_empty() {
-                return Ok(Some(crate::audit::optimize_path(path)?));
-            }
-        }
-        // `audit` is a strong cue and reports a missing path; `review` is
-        // also ordinary prose ("review the claims"), so it routes only to a
-        // path that exists.
-        for (prefix, strong) in [
-            ("code review ", false),
-            ("audit ", true),
-            ("review ", false),
-        ] {
-            if lower.starts_with(prefix) {
-                let path = trimmed[prefix.len()..].trim();
-                if !path.is_empty() && (strong || std::path::Path::new(path).exists()) {
-                    return Ok(Some(crate::audit::audit_path(path)?));
-                }
-            }
-        }
-        if matches!(lower.as_str(), "audit" | "code review" | "review") {
-            return Err("an audit needs a path: `rheo ask \"audit <path>\"`".to_string());
-        }
-    }
-    Ok(None)
-}
-
 pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
     if args.iter().any(|arg| arg == "-h" || arg == "--help") {
         print_help();
         return Ok(ExitCode::SUCCESS);
     }
-    if let Some(code) = maybe_file_prompt(args)? {
+    if let Some(code) = crate::code_prompts::maybe_file_prompt(args)? {
         return Ok(code);
     }
     if let Some(code) = crate::numeric_questions(args)? {

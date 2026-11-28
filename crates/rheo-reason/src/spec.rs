@@ -86,6 +86,15 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         source: label.to_string(),
         line: 1,
     };
+    // A state mutation sequence: `inserts `v` at the front of `xs`; drops
+    // the last `xs` element when `grow` is false`. Only clauses in the four
+    // element laws parse, so ordinary prose with `when` cannot match.
+    if let Some(effects) = state_effects(&lowered, &span) {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects,
+        });
+    }
     // A causal report: `if X finds no Y, it reports E` / `if X wasn't found,
     // it reports E`. The raw comma separates the condition from the main
     // clause; this frame is parsed before the generic condition/action split.
@@ -524,6 +533,100 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
 /// backticked span untouched. A quoted expression is data, not prose:
 /// `prompt.to_lowercase()` must survive as written, or no code→prose→code
 /// round trip is possible.
+/// The four element laws, projected from their sentence clauses.
+fn state_effects(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
+    let mut rest = lowered.trim();
+    // A leading `` `name` `` is the subject, not a clause.
+    if let Some(after) = rest.strip_prefix('`') {
+        let close = after.find('`')?;
+        rest = after[close + 1..].trim_start();
+    }
+    // `normalize_prose` drops `;`, so clauses are split on their own starts.
+    let marked = [
+        "inserts ",
+        "appends ",
+        "drops the last ",
+        "drops the first ",
+    ]
+    .into_iter()
+    .fold(rest.to_string(), |text, start| {
+        text.replace(&format!(" {start}"), &format!("\u{1}{start}"))
+    });
+    let mut effects = Vec::new();
+    for clause in marked.split('\u{1}') {
+        let clause = clause.trim();
+        if clause.is_empty() {
+            continue;
+        }
+        let (body, condition) = match clause.split_once(" when ") {
+            Some((body, condition)) => (body.trim(), Some(condition.trim())),
+            None => (clause, None),
+        };
+        let (collection, relation, value) = state_clause_effect(body)?;
+        if let Some(condition) = condition {
+            let (subject, relation) = guard_effect(condition)?;
+            effects.push(Effect {
+                kind: "guard",
+                subject,
+                relation,
+                object: "true".to_string(),
+                span: span.clone(),
+            });
+        }
+        effects.push(Effect {
+            kind: "state",
+            subject: collection,
+            relation,
+            object: value,
+            span: span.clone(),
+        });
+    }
+    (!effects.is_empty()).then_some(effects)
+}
+
+/// `inserts `v` at the front of `xs`` and the other three clauses.
+fn state_clause_effect(clause: &str) -> Option<(String, String, String)> {
+    let parts: Vec<&str> = clause.split('`').collect();
+    let (relation, collection, value) = match parts.as_slice() {
+        ["inserts ", value, " at the front of ", collection, ""] => {
+            ("insert_front", *collection, *value)
+        }
+        ["appends ", value, " to ", collection, ""] => ("append", *collection, *value),
+        ["drops the last ", collection, " element"] => ("drop_last", *collection, ""),
+        ["drops the first ", collection, " element"] => ("drop_first", *collection, ""),
+        _ => return None,
+    };
+    if !plain_ident(collection) || (!value.is_empty() && !plain_ident(value)) {
+        return None;
+    }
+    Some((
+        collection.to_string(),
+        relation.to_string(),
+        value.to_string(),
+    ))
+}
+
+/// `` `cond` is false `` is a negated guard; `` `cond` `` is a guard.
+fn guard_effect(condition: &str) -> Option<(String, String)> {
+    let parts: Vec<&str> = condition.split('`').collect();
+    match parts.as_slice() {
+        ["", subject, " is false"] if plain_ident(subject) => {
+            Some((subject.to_string(), "negated".to_string()))
+        }
+        ["", subject, ""] if plain_ident(subject) => {
+            Some((subject.to_string(), "holds".to_string()))
+        }
+        _ => None,
+    }
+}
+
+fn plain_ident(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+}
+
 fn normalize_prose(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut quoted = false;
@@ -4052,6 +4155,47 @@ mod tests {
             prose("the valve is open", "the valve is closed"),
             Verdict::Violates(_)
         ));
+    }
+
+    #[test]
+    fn a_state_mutation_projects_to_state_effects() {
+        let spec = project_prose(
+            "body",
+            "`advance` inserts `head` at the front of `snake`; drops the last `snake` element when `grow` is false.",
+        )
+        .expect("state");
+        assert_eq!(spec.effects.len(), 3, "{:?}", spec.effects);
+        // Effects keep the sentence order: the guard precedes the effect it
+        // scopes, and each mutation carries its own collection.
+        assert_eq!(
+            (
+                spec.effects[0].kind,
+                spec.effects[0].subject.as_str(),
+                spec.effects[0].relation.as_str(),
+                spec.effects[0].object.as_str()
+            ),
+            ("state", "snake", "insert_front", "head")
+        );
+        assert_eq!(
+            (
+                spec.effects[1].kind,
+                spec.effects[1].subject.as_str(),
+                spec.effects[1].relation.as_str()
+            ),
+            ("guard", "grow", "negated")
+        );
+        assert_eq!(
+            (
+                spec.effects[2].subject.as_str(),
+                spec.effects[2].relation.as_str()
+            ),
+            ("snake", "drop_last")
+        );
+        // The round trip is refused by name until a state emitter exists.
+        let reason = crate::synth_body::from_spec(&spec)
+            .expect_err("no state emitter")
+            .to_string();
+        assert!(reason.contains("mechanism"), "{reason}");
     }
 
     #[test]

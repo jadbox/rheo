@@ -1062,6 +1062,17 @@ it is declared, so an unimplemented render or tick is `missing`, not a promise.
 The plan is the honest measure of a program: how many parts the laws discharge
 and which named vocabulary items remain.
 
+**A state mutation is an effect, not a quoted call.** `xs.insert(0, v)`,
+`xs.push(v)`, `xs.pop()`, and `xs.remove(0)` read as one of four element
+clauses: `inserts v at the front of xs`, `appends v to xs`, `drops the last xs
+element`, `drops the first xs element` (TypeScript's `unshift`/`shift` and
+Python's `append`/`pop(0)` are the same four). A plain `if c { xs.pop(); }`
+with no else is a **guarded effect**, not a missing else. `project_prose` maps
+the sentence to `state` effects, preceded by a `guard` effect when the mutation
+is scoped, so a stateful procedure has a machine-readable contract. The emitter
+for a state body is a named gap: a state spec refuses synthesis until one
+exists.
+
 **The same `Spec` emits TypeScript.** `code_ts::synthesize` parses the request
 with `project_request`/`project_prose` — the Rust mechanism law — and emits the
 TypeScript realization: `values.reduce((a, b) => a + b, 0)`, `a * b, 1`,

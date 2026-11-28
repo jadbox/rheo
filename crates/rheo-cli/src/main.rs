@@ -12,8 +12,8 @@
 
 mod agent;
 mod ask;
-mod audit;
 mod cmd_help;
+mod code_prompts;
 mod fix;
 mod ledger_io;
 mod library;

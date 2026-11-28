@@ -1,5 +1,8 @@
-//! `rheo audit <path>`: every function, explained or refused with its reason.
-//! A directory is audited file by file, with a total.
+//! Code prompts in the one question surface: `plan <feature>`,
+//! `audit|review|code review <path>`, and `optimize <path>`.
+//!
+//! The law lives in `rheo-reason`; the file mutation in `rheo-host`; this
+//! module only routes a prompt and prints the report.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -127,4 +130,66 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
             out.push(path);
         }
     }
+}
+
+/// `plan <feature sentence>`: a program plan whose components are selected by
+/// effect signature. A feature sentence without a grid is not a plan prompt.
+pub(crate) fn maybe_program_plan(prompt: &str) -> Result<Option<ExitCode>, String> {
+    let lower = prompt.trim().to_lowercase();
+    let Some(rest) = lower.strip_prefix("plan ") else {
+        return Ok(None);
+    };
+    if !rheo_reason::program_plan::has_grid(rest) {
+        return Ok(None);
+    }
+    let plan = rheo_reason::program_plan::plan_program(rest)?;
+    let (derived, templates, missing) = plan.summary();
+    println!(
+        "plan `{}`: {derived} derived, {templates} template, {missing} missing",
+        plan.name
+    );
+    for component in &plan.components {
+        println!(
+            "  {:<10} {:<50} {}",
+            component.kind.label(),
+            component.realization.label(),
+            component.obligation
+        );
+    }
+    Ok(Some(ExitCode::SUCCESS))
+}
+
+/// File-scope prompts in the one question surface:
+/// `audit|review|code review <path>` (the inventory) and
+/// `optimize <path>` (the canonical rewrite pass).
+pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, String> {
+    for arg in args {
+        let trimmed = arg.trim();
+        let lower = trimmed.to_lowercase();
+        if lower.starts_with("optimize ") {
+            let path = trimmed["optimize ".len()..].trim();
+            if !path.is_empty() {
+                return Ok(Some(optimize_path(path)?));
+            }
+        }
+        // `audit` is a strong cue and reports a missing path; `review` is
+        // also ordinary prose ("review the claims"), so it routes only to a
+        // path that exists.
+        for (prefix, strong) in [
+            ("code review ", false),
+            ("audit ", true),
+            ("review ", false),
+        ] {
+            if lower.starts_with(prefix) {
+                let path = trimmed[prefix.len()..].trim();
+                if !path.is_empty() && (strong || std::path::Path::new(path).exists()) {
+                    return Ok(Some(audit_path(path)?));
+                }
+            }
+        }
+        if matches!(lower.as_str(), "audit" | "code review" | "review") {
+            return Err("an audit needs a path: `rheo ask \"audit <path>\"`".to_string());
+        }
+    }
+    Ok(None)
 }

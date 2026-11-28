@@ -73,6 +73,12 @@ later item to dodge a failing earlier one.
 
 ### 3. Effect/state vocabulary
 
+> **Status.** The state law is in for **reading**: `advance` explains as
+> ``inserts `head` at the front of `snake`; drops the last `snake` element when
+> `grow` is false``, and the sentence projects to `state`/`guard` effects
+> (snake audit 9 → 10 of 14; plan `5 derived, 0 template, 3 missing`). The
+> state **emitter** and the IO effects (`read`/`write`/`sleep`/`turn`) remain.
+
 - Extend the shared `Spec`/`Effect` with the state and IO algebra:
   `State`, `Read`, `Write`, `Sleep`, `Turn`, each with a span and a contract.
 - A stateful procedure (`advance`) gets a contract from the plan (“moves the

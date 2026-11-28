@@ -143,6 +143,21 @@ pub(crate) fn render_sentence(
     )
 }
 
+/// One state mutation clause: a collection changes by one element.
+pub(crate) fn state_clause(relation: &str, collection: &str, value: &str) -> String {
+    match relation {
+        "insert_front" => format!(
+            "inserts {} at the front of {}",
+            fence(value),
+            fence(collection)
+        ),
+        "append" => format!("appends {} to {}", fence(value), fence(collection)),
+        "drop_last" => format!("drops the last {} element", fence(collection)),
+        "drop_first" => format!("drops the first {} element", fence(collection)),
+        _ => format!("changes {}", fence(collection)),
+    }
+}
+
 pub(crate) fn arithmetic_sentence(name: &str, left: &str, op: &str, right: &str) -> String {
     format!(
         "{} returns {}.",

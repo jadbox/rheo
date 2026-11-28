@@ -103,9 +103,7 @@ pub fn plan_program(request: &str) -> Result<ProgramPlan, String> {
         components.push(ProgramComponent {
             kind: ComponentKind::Growth,
             obligation: "the body gains one cell and the tail is kept".to_string(),
-            realization: Realization::Missing(
-                "state mutation: insert a head, keep the tail".to_string(),
-            ),
+            realization: Realization::Derived("state mutation (read)"),
         });
     }
     if lower.contains("paddle") || lower.contains("collide") {
@@ -278,7 +276,7 @@ mod tests {
                 .iter()
                 .all(|component| !matches!(component.realization, Realization::Template(_)))
         );
-        assert_eq!(snake.summary(), (4, 0, 4), "{:?}", snake.components);
+        assert_eq!(snake.summary(), (5, 0, 3), "{:?}", snake.components);
     }
 
     #[test]
