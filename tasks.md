@@ -162,6 +162,13 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (string conditional).** The trace showed the branch values arrive
+> unquoted, so the law now treats a bare word as a string when the declared
+> return is `&'static str`/`&str` and re-quotes it in the body. The real feature
+> edit applies: `label` becomes `if n > 10 { "zero" } else { "many" }`, its
+> updated test passes 2/2, and `undo` restores. Exact stays 2524 (no corpus
+> body of this shape), wrong 0, gate green — kept for capability, not score.
+>
 > **Status (string conditional, diagnosed).** `RHEO_PROJECT_TRACE=1` on the
 > feature edit prints the sentence, the effect kinds, and each effect. The
 > sentence projects as `guard, return, return` with values `zero` and `many` —
