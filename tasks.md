@@ -162,6 +162,11 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (map projection, no change).** Widening a map's transform from
+> integer arithmetic to any expression moved nothing: exact 2509, synth 199
+> unchanged. The 12 `map` bodies refuse earlier than that check, so the law
+> was reverted pending a sample of their sentences.
+>
 > **Status (mut binding).** A `mut`-prefixed binding is a binding: the prefix
 > is stripped for validation and written verbatim. Measured: exact 2492 ->
 > 2509, synth refusals 217 -> 199, wrong 0, gate green; the old "a mutable
