@@ -787,7 +787,11 @@ sentence-initial title, then a **unique proper name in object position that is
 not a source or a person introduction** (`reviewed The Night Before` is the
 work; `On Rotten Tomatoes` is a source), then a unique definite description. A **release statement** with a date (`will be released on 25 November 2015`) is
 a dated measurement of `release` on the document's topic; two different dates
-for the same work contradict. A **temporal fronted phrase** (`In its opening weekend , …`, `By August 2015 ,
+for the same work contradict. A **coordinated sentence** (`while`, `but`, `;`) is measured clause by
+clause, each with its own subject, so `The PS4 … run at 60 fps , while
+PlayStation 3 … run at 60 fps` binds two platform sets independently. A comma
+inside a phrase is not a split; the earlier comma split lost 27 rows. A closed
+abbreviation table (`fps`, `mph`, `kph`) makes those units. A **temporal fronted phrase** (`In its opening weekend , …`, `By August 2015 ,
 …`) ends at its comma: the main verb search starts after it, so a verb lemma
 inside the phrase (`weekend`) is not the clause verb; a verb after `to` is an
 infinitive, not finite; a copula after the phrase carries the subject. The

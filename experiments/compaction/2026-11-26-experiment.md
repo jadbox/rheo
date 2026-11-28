@@ -5552,3 +5552,23 @@ land on different entities. A unit tail also leaks the next clause's subject
 Measured: **129/200, 0 false** (no gain), reverted. This is the per-clause
 subject problem again; the earlier clause-splitting attempt cost 27 rows
 (102 -> 75), so it needs a role layer, not a unit or a window.
+
+### Coordinated clauses: 129 -> 131
+
+`The PS4 and Xbox One versions … run at 60 fps , while PlayStation 3 and Xbox
+360 version … run at 60 fps`: one sentence, two clauses with their own
+subjects. `clause_subject` was computed once per sentence, so the claim's
+PS3/Xbox360 `45 fps` and the evidence's PS3/Xbox360 `60 fps` landed on
+different entities.
+
+The clause layer splits a sentence at ` while `, ` but `, and `; ` and measures
+each clause independently (the full sentence stays the citation). Only
+coordination splits; a comma inside a phrase does not, which is why the earlier
+comma split lost 27 rows. The abbreviation table (`fps`, `mph`, `kph`) makes
+the units.
+
+```
+vitaminc: found=129 -> 131, false_positives=0
+```
+
+Two rows; the FPS pair.

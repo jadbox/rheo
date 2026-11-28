@@ -1202,12 +1202,51 @@ fn release_measurement(
     })
 }
 
+/// Split a coordinated sentence into clause texts at `while`, `but`, or `;`.
+/// Coordination joins two predicates with their own subjects; a comma inside a
+/// phrase is not a split.
+fn coordinated_clauses(sentence: &str) -> Vec<&str> {
+    const SPLITS: [&str; 3] = [" while ", " but ", "; "];
+    let lower = sentence.to_lowercase();
+    let mut bounds = Vec::new();
+    for split in SPLITS {
+        let mut from = 0;
+        while let Some(at) = lower[from..].find(split) {
+            let at = from + at;
+            bounds.push((at, at + split.len()));
+            from = at + split.len();
+        }
+    }
+    if bounds.is_empty() {
+        return vec![sentence];
+    }
+    bounds.sort();
+    let mut out = Vec::new();
+    let mut start = 0;
+    for (at, end) in bounds {
+        out.push(sentence[start..at].trim());
+        start = end;
+    }
+    out.push(sentence[start..].trim());
+    out.into_iter()
+        .filter(|clause| !clause.is_empty())
+        .collect()
+}
+
 fn read_bound_measurements(
     sentence: &str,
     verbs: &BTreeSet<String>,
     wordnet: &WordNet,
     binding: Binding<'_>,
 ) -> Vec<BoundMeasurement> {
+    let clauses = coordinated_clauses(sentence);
+    if clauses.len() > 1 {
+        let mut out = Vec::new();
+        for clause in clauses {
+            out.extend(read_bound_measurements(clause, verbs, wordnet, binding));
+        }
+        return out;
+    }
     let words = crate::reader::tokenize(&normalize_numbers(sentence).replace('%', " percent "));
     let clause_subject = reported_object(sentence, &words, verbs, wordnet)
         .or_else(|| clause_subject(sentence, &words, verbs, wordnet, binding));
@@ -1552,6 +1591,15 @@ fn property_after(words: &[String], cursor: usize, wordnet: &WordNet) -> Option<
             break;
         }
         let lemma = wordnet.lemmatize(candidate);
+        // A closed abbreviation table: `45 fps`, `60 mph`.
+        if matches!(candidate.as_str(), "fps" | "mph" | "kph") {
+            let tail = words[cursor + offset + 1..]
+                .iter()
+                .find(|next| content_word(next))
+                .map(String::as_str)
+                .unwrap_or("");
+            return Some(format!("{candidate} {tail}").trim().to_string());
+        }
         if unit_like(&lemma) {
             let tail = words[cursor + offset + 1..]
                 .iter()
