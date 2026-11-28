@@ -162,6 +162,12 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (map emitter, reverted).** Teaching `rust_chain` a general closure
+> (drop `.copied()` for a non-arithmetic value, accept any `Vec<…>` return)
+> gives exact 2508, synth 199: the 12 still refuse and one exact body regresses
+> because the copy semantics of the element type are not in the IR. Reverted.
+> The transform needs an element-type/copy fact, not another gate.
+>
 > **Status (map projection, still no change).** Instrumented by sentence and
 > effects (RHEO_SAMPLE_MAP=1): all 12 are `kinds=["map"]` with values that are
 > calls, struct literals, or blocks. Widening the value check and then the
