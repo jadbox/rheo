@@ -86,6 +86,19 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         source: label.to_string(),
         line: 1,
     };
+    // A run of clauses: bindings, restated statements, guarded statements,
+    // loops with a body. It must carry a statement or a loop; a bind and a
+    // return alone is the older restatement law.
+    if let Some(effects) = crate::sequence::sequence_spec(text, &span)
+        && effects
+            .iter()
+            .any(|effect| matches!(effect.kind, "stmt" | "loop"))
+    {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects,
+        });
+    }
     // A loop continuation: the loop accumulates, then bindings and a return.
     // `` `f` binds `total` to `0`; for each `token` in `tokens`, adds
     // `token.length` to `total`; binds `range` to …; returns `{ … }` ``
@@ -724,10 +737,17 @@ fn loop_block_spec(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
         });
     }
     effects.push(Effect {
+        kind: "endloop",
+        subject: String::new(),
+        relation: String::new(),
+        object: String::new(),
+        span: span.clone(),
+    });
+    effects.push(Effect {
         kind: "return",
         subject: String::new(),
-        relation: tail,
-        object: "then".to_string(),
+        relation: String::new(),
+        object: tail,
         span: span.clone(),
     });
     Some(effects)
@@ -2005,6 +2025,30 @@ fn synth_rust_body(
                 expected: false,
             })
         }
+        Body::Sequence { stmts, tail } => {
+            let signature =
+                signature.ok_or("a statement body needs the declared signature of the function")?;
+            let name = signature
+                .split("fn ")
+                .nth(1)
+                .and_then(|rest| rest.split('(').next())
+                .map(|name| name.trim().to_string())
+                .ok_or("the signature has no function name")?;
+            let mut text = rust_sequence(stmts, 0)?;
+            if let Some(tail) = tail {
+                text.push_str(tail);
+            } else {
+                text = text.trim_end().to_string();
+            }
+            Ok(Generated {
+                source: function_source(signature, &text),
+                name,
+                body: text,
+                params: Vec::new(),
+                sample: Vec::new(),
+                expected: false,
+            })
+        }
         // The loop continuation's tail is the source language's code; only
         // that language's adapter may emit it.
         Body::LoopThen { .. } => Err(
@@ -2354,6 +2398,85 @@ fn rust_chain(transform: &crate::synth_body::Transform, copied: bool) -> Result<
             return Err("a map expression must be integer arithmetic".to_string());
         }
         out.push_str(&format!(".map(|{param}| {value})"));
+    }
+    Ok(out)
+}
+
+/// The Rust spelling of the shared block statements, one level per `indent`.
+fn rust_sequence(stmts: &[crate::block::Stmt], indent: usize) -> Result<String, String> {
+    use crate::block::{Expr, Stmt};
+    use crate::synth_body::StateRelation;
+    let pad = "    ".repeat(indent);
+    let inner = "    ".repeat(indent + 1);
+    let mut out = String::new();
+    let value = |value: &Option<Expr>| -> Result<String, String> {
+        match value {
+            Some(Expr::Text(text)) => Ok(text.clone()),
+            _ => Err("a mutation needs one value".to_string()),
+        }
+    };
+    for stmt in stmts {
+        match stmt {
+            Stmt::Let {
+                decl,
+                value: Expr::Text(text),
+            } => out.push_str(&format!("{pad}let {decl} = {text};\n")),
+            Stmt::Let { .. } => return Err("a sequence binding is a quoted value".to_string()),
+            Stmt::Store { value } => out.push_str(&format!("{pad}{value};\n")),
+            Stmt::Mutate {
+                collection,
+                op,
+                value: mutated,
+                guard,
+            } => {
+                let call = match op {
+                    StateRelation::InsertFront => {
+                        format!("{collection}.insert(0, {});", value(mutated)?)
+                    }
+                    StateRelation::Append => format!("{collection}.push({});", value(mutated)?),
+                    StateRelation::DropLast => format!("{collection}.pop();"),
+                    StateRelation::DropFirst => format!("{collection}.remove(0);"),
+                };
+                match guard {
+                    Some(guard) => {
+                        let cond = if guard.negated {
+                            format!("!{}", guard.text)
+                        } else {
+                            guard.text.clone()
+                        };
+                        out.push_str(&format!("{pad}if {cond} {{\n{inner}{call}\n{pad}}}\n"));
+                    }
+                    None => out.push_str(&format!("{pad}{call}\n")),
+                }
+            }
+            Stmt::When { cond, then } => {
+                out.push_str(&format!("{pad}if {cond} {{\n"));
+                out.push_str(&rust_sequence(then, indent + 1)?);
+                out.push_str(&format!("{pad}}}\n"));
+            }
+            Stmt::Loop {
+                pattern,
+                iter,
+                body,
+            } => {
+                out.push_str(&format!("{pad}for {pattern} in {iter} {{\n"));
+                out.push_str(&rust_sequence(body, indent + 1)?);
+                out.push_str(&format!("{pad}}}\n"));
+            }
+            Stmt::Fold {
+                seed,
+                init,
+                pattern,
+                iter,
+                sum,
+                value: step,
+            } => {
+                let op = if *sum { "+=" } else { "*=" };
+                out.push_str(&format!(
+                    "{pad}let mut {seed} = {init};\n{pad}for {pattern} in {iter} {{\n{inner}{seed} {op} {step};\n{pad}}}\n"
+                ));
+            }
+        }
     }
     Ok(out)
 }
@@ -3734,6 +3857,8 @@ const BODY_KINDS: &[&str] = &[
     "loop_sum",
     "loop_product",
     "quote",
+    "stmt",
+    "endloop",
 ];
 const BODY_REQUIRED: &[&str] = &[
     "bind",
@@ -3747,6 +3872,8 @@ const BODY_REQUIRED: &[&str] = &[
     "loop_sum",
     "loop_product",
     "quote",
+    "stmt",
+    "endloop",
 ];
 
 fn body_shaped(spec: &Spec) -> bool {
@@ -4851,13 +4978,18 @@ mod tests {
         let kinds: Vec<&str> = spec.effects.iter().map(|effect| effect.kind).collect();
         assert_eq!(
             kinds,
-            vec!["bind", "loop", "guard", "state", "state", "return"]
+            vec![
+                "bind", "loop", "guard", "state", "state", "endloop", "return"
+            ]
         );
         assert_eq!(spec.effects[1].subject, "i");
         assert_eq!(spec.effects[1].relation, "1..=3");
-        // The reader holds the block; the emitter is a named gap.
-        let reason = synth_with(&spec, Some("fn rules() -> String")).expect_err("no emitter");
-        assert!(reason.contains("loop body block"), "{reason}");
+        // The block emits: the loop and its guarded statement are one body.
+        let made = synth_with(&spec, Some("fn rules() -> String")).expect("loop block");
+        assert!(made.source.contains("for i in 1..=3 {"), "{}", made.source);
+        assert!(made.source.contains("if i & 1 {"), "{}", made.source);
+        assert!(made.source.contains("out.push('odd')"), "{}", made.source);
+        assert!(made.source.contains("out.join('')"), "{}", made.source);
     }
 
     #[test]

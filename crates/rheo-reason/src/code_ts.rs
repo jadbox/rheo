@@ -1137,6 +1137,13 @@ fn ts_statements(body: &crate::synth_body::Body) -> Option<String> {
             out.push_str(&format!("  return {otherwise};\n"));
             Some(out)
         }
+        Body::Sequence { stmts, tail } => {
+            let mut out = ts_sequence(stmts, 0).ok()?;
+            if let Some(tail) = tail {
+                out.push_str(&format!("  return {tail};\n"));
+            }
+            Some(out)
+        }
         Body::LoopThen {
             seed,
             init,
@@ -1247,6 +1254,93 @@ pub fn synthesize_spec(spec: &crate::spec::Spec, header: &str) -> Result<Generat
     })
 }
 
+/// The TypeScript spelling of the shared block statements.
+fn ts_sequence(stmts: &[crate::block::Stmt], indent: usize) -> Result<String, String> {
+    use crate::block::{Expr, Stmt};
+    let pad = "  ".repeat(indent);
+    let inner = "  ".repeat(indent + 1);
+    let mut out = String::new();
+    let value = |value: &Option<Expr>| -> Result<String, String> {
+        match value {
+            Some(Expr::Text(text)) => Ok(text.clone()),
+            _ => Err("a mutation needs one value".to_string()),
+        }
+    };
+    for stmt in stmts {
+        match stmt {
+            Stmt::Let {
+                decl,
+                value: Expr::Text(text),
+            } => {
+                let decl = decl.trim_start_matches("mut ").trim();
+                out.push_str(&format!("{pad}const {decl} = {text};\n"));
+            }
+            Stmt::Let { .. } => return Err("a sequence binding is a quoted value".to_string()),
+            Stmt::Store { value } => out.push_str(&format!("{pad}{value};\n")),
+            Stmt::Mutate {
+                collection,
+                op,
+                value: mutated,
+                guard,
+            } => {
+                let call = match op {
+                    crate::synth_body::StateRelation::InsertFront => {
+                        format!("{collection}.unshift({});", value(mutated)?)
+                    }
+                    crate::synth_body::StateRelation::Append => {
+                        format!("{collection}.push({});", value(mutated)?)
+                    }
+                    crate::synth_body::StateRelation::DropLast => {
+                        format!("{collection}.pop();")
+                    }
+                    crate::synth_body::StateRelation::DropFirst => {
+                        format!("{collection}.shift();")
+                    }
+                };
+                match guard {
+                    Some(guard) => {
+                        let cond = if guard.negated {
+                            format!("!{}", guard.text)
+                        } else {
+                            guard.text.clone()
+                        };
+                        out.push_str(&format!("{pad}if ({cond}) {{\n{inner}{call}\n{pad}}}\n"));
+                    }
+                    None => out.push_str(&format!("{pad}{call}\n")),
+                }
+            }
+            Stmt::When { cond, then } => {
+                out.push_str(&format!("{pad}if ({cond}) {{\n"));
+                out.push_str(&ts_sequence(then, indent + 1)?);
+                out.push_str(&format!("{pad}}}\n"));
+            }
+            Stmt::Loop {
+                pattern,
+                iter,
+                body,
+            } => {
+                out.push_str(&format!("{pad}for (const {pattern} of {iter}) {{\n"));
+                out.push_str(&ts_sequence(body, indent + 1)?);
+                out.push_str(&format!("{pad}}}\n"));
+            }
+            Stmt::Fold {
+                seed,
+                init,
+                pattern,
+                iter,
+                sum,
+                value: step,
+            } => {
+                let op = if *sum { "+=" } else { "*=" };
+                out.push_str(&format!(
+                    "{pad}let {seed} = {init};\n{pad}for (const {pattern} of {iter}) {{\n{inner}{seed} {op} {step};\n{pad}}}\n"
+                ));
+            }
+        }
+    }
+    Ok(out)
+}
+
 fn ts_type(ty: crate::synth_body::Type) -> &'static str {
     match ty {
         crate::synth_body::Type::Int => "number",
@@ -1265,6 +1359,7 @@ fn ts_expression(body: &crate::synth_body::Body) -> Result<String, String> {
         | Body::Guards { .. }
         | Body::Restate { .. }
         | Body::LoopThen { .. }
+        | Body::Sequence { .. }
         | Body::Quote { .. } => Err(
             "a statement body (state or guard chain) needs a statement emitter; \
              the TypeScript adapter emits expressions only"

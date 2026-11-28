@@ -1140,7 +1140,16 @@ mistaken for an expression. The emitter is the last gate: a backtick in a Rust
 body refuses. Measured: the workspace round trip is exact on 814 bodies (from
 574), wrong 0.
 
-**A value the laws do not name is quoted, not guessed.** A body that is one
+**A sequence is a block.** A body that is a run of clauses — ``binds `x` to
+`v`; then `statement`; returns `y` `` — projects clause by clause to `bind`,
+`stmt`, `state`, `guard`, `loop`, and `return`; a loop's body is delimited by an
+explicit `endloop`, so a flat effect list still knows the loop's extent. The
+same `Block` statements are emitted by Rust (`value;`, `let`, `if`, `for`) and
+TypeScript (`const`, `if (c)`, `for (const x of xs)`); a restated statement
+keeps its span. Measured: the workspace round trip is exact on 1184 bodies
+(from 1056), with the guarded-push loop block now emitting on both sides.
+
+**A sequence is not one expression.****A value the laws do not name is quoted, not guessed.** A body that is one
 code-shaped expression (`x < 0 || …`, an object literal, a spread, a call the
 value laws do not model) explains as ``returns `<span>` ``. The span keeps its
 provenance; the quote law is the *last* projection frame, so arithmetic,

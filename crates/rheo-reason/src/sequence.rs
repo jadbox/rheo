@@ -26,7 +26,7 @@ pub fn sequence_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
         let clause = clause.trim().trim_end_matches('.');
         if let Some(binding) = clause.strip_prefix("binds ") {
             let (decl, value) = binding.split_once(" to ")?;
-            effects.push(effect("bind", &fenced(decl)?, "let", &fenced(value)?, span));
+            effects.push(effect("bind", &fenced(decl)?, &fenced(value)?, "let", span));
             continue;
         }
         if let Some(statement) = clause.strip_prefix("then ") {
@@ -186,6 +186,7 @@ mod tests {
         let effects = sequence_spec("`f` binds `x` to `\"a; b\"`; returns `x`.", &span())
             .expect("fenced semicolon");
         assert_eq!(effects.len(), 2);
-        assert_eq!(effects[0].object, "\"a; b\"");
+        assert_eq!(effects[0].relation, "\"a; b\"");
+        assert_eq!(effects[0].object, "let");
     }
 }

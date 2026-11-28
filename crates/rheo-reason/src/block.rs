@@ -41,6 +41,8 @@ pub enum Stmt {
     },
     /// An effectful conditional: a guarded statement block, no value.
     When { cond: String, then: Vec<Stmt> },
+    /// A statement restated from its span (`lines.extend(…)`).
+    Store { value: String },
     /// A numeric fold over a collection into a seed.
     Fold {
         seed: String,
@@ -94,81 +96,9 @@ impl Block {
     /// `synth_body` already owns; this module supplies the structure and the
     /// refusal boundary.
     pub fn from_spec(spec: &Spec) -> Result<Block, String> {
-        let block = if spec.effects.iter().any(|effect| effect.kind == "loop") {
-            Block::from_loop(spec)?
-        } else {
-            Block::from_body(&crate::synth_body::body_from_spec(spec)?)
-        };
+        let block = Block::from_body(&crate::synth_body::body_from_spec(spec)?);
         block.validate()?;
         Ok(block)
-    }
-
-    /// A loop with a block body: the seed binding, the loop, its guarded
-    /// statements, and the returned tail.
-    fn from_loop(spec: &Spec) -> Result<Block, String> {
-        let mut stmts = Vec::new();
-        let mut body = Vec::new();
-        let mut tail = None;
-        let mut pending_guard: Option<String> = None;
-        for effect in &spec.effects {
-            match effect.kind {
-                "loop" => {}
-                "bind" => {
-                    let stmt = Stmt::Let {
-                        decl: effect.subject.clone(),
-                        value: Expr::Text(effect.relation.clone()),
-                    };
-                    if body.is_empty() && stmts.is_empty() {
-                        stmts.push(stmt);
-                    } else {
-                        body.push(stmt);
-                    }
-                }
-                "guard" => pending_guard = Some(effect.subject.clone()),
-                "state" => {
-                    let mutate = Stmt::Mutate {
-                        collection: effect.subject.clone(),
-                        op: match effect.relation.as_str() {
-                            "append" => StateRelation::Append,
-                            "insert_front" => StateRelation::InsertFront,
-                            "drop_last" => StateRelation::DropLast,
-                            "drop_first" => StateRelation::DropFirst,
-                            other => {
-                                return Err(format!("an unsupported loop mutation `{other}`"));
-                            }
-                        },
-                        value: (!effect.object.is_empty())
-                            .then(|| Expr::Text(effect.object.clone())),
-                        guard: None,
-                    };
-                    match pending_guard.take() {
-                        Some(cond) => body.push(Stmt::When {
-                            cond,
-                            then: vec![mutate],
-                        }),
-                        None => body.push(mutate),
-                    }
-                }
-                "return" => tail = Some(effect.relation.clone()),
-                other => return Err(format!("a loop block carries no `{other}`")),
-            }
-        }
-        let loop_effect = spec
-            .effects
-            .iter()
-            .find(|effect| effect.kind == "loop")
-            .ok_or("a loop block needs its range")?;
-        stmts.push(Stmt::Loop {
-            pattern: loop_effect.subject.clone(),
-            iter: loop_effect.relation.clone(),
-            body,
-        });
-        Ok(Block {
-            stmts,
-            tail: Some(Tail::Value(Expr::Text(
-                tail.ok_or("a loop block needs a returned tail")?,
-            ))),
-        })
     }
 
     /// The structural lowering of the emitter-facing body.
@@ -247,6 +177,12 @@ impl Block {
                 .collect(),
                 tail: Some(Tail::Value(Expr::Text(tail.clone()))),
             },
+            Body::Sequence { stmts, tail } => Block {
+                stmts: stmts.clone(),
+                tail: tail
+                    .as_ref()
+                    .map(|value| Tail::Value(Expr::Text(value.clone()))),
+            },
             Body::Quote { value } => Block {
                 stmts: Vec::new(),
                 tail: Some(Tail::Value(Expr::Text(value.clone()))),
@@ -266,13 +202,6 @@ impl Block {
 
     /// The exact inverse of [`Block::from_body`] for the shapes it carries.
     pub fn to_body(&self) -> Result<Body, String> {
-        if self
-            .stmts
-            .iter()
-            .any(|stmt| matches!(stmt, Stmt::Loop { .. } | Stmt::When { .. }))
-        {
-            return Err("a loop body block is read; no emitter is declared".to_string());
-        }
         if self.tail.is_none() {
             let steps = self
                 .stmts
@@ -317,28 +246,43 @@ impl Block {
             });
         }
         if !self.stmts.is_empty() {
-            let steps = self
+            let plain = self
                 .stmts
                 .iter()
-                .map(|stmt| match stmt {
-                    Stmt::Let { decl, value } => match value {
-                        Expr::Text(text) => Ok((decl.clone(), text.clone())),
-                        other => Err(format!(
-                            "a binding body carries quoted values, not {other:?}"
-                        )),
-                    },
-                    _ => Err("a binding body carries bindings only".to_string()),
-                })
-                .collect::<Result<Vec<_>, String>>()?;
-            let tail = match self.tail.as_ref().expect("checked above") {
-                Tail::Value(Expr::Text(text)) => text.clone(),
-                other => {
-                    return Err(format!(
-                        "a binding body returns a quoted tail, not {other:?}"
-                    ));
+                .all(|stmt| matches!(stmt, Stmt::Let { .. }));
+            if plain {
+                let steps = self
+                    .stmts
+                    .iter()
+                    .map(|stmt| match stmt {
+                        Stmt::Let {
+                            decl,
+                            value: Expr::Text(text),
+                        } => Ok((decl.clone(), text.clone())),
+                        _ => Err("a binding body carries quoted values".to_string()),
+                    })
+                    .collect::<Result<Vec<_>, String>>()?;
+                let tail = match self.tail.as_ref().expect("checked above") {
+                    Tail::Value(Expr::Text(text)) => text.clone(),
+                    other => {
+                        return Err(format!(
+                            "a binding body returns a quoted tail, not {other:?}"
+                        ));
+                    }
+                };
+                return Ok(Body::Restate { steps, tail });
+            }
+            let tail = match self.tail.as_ref() {
+                Some(Tail::Value(Expr::Text(text))) => Some(text.clone()),
+                None => None,
+                Some(other) => {
+                    return Err(format!("a sequence returns a quoted tail, not {other:?}"));
                 }
             };
-            return Ok(Body::Restate { steps, tail });
+            return Ok(Body::Sequence {
+                stmts: self.stmts.clone(),
+                tail,
+            });
         }
         match self.tail.as_ref().expect("checked above") {
             Tail::Value(Expr::Binary { left, op, right }) => Ok(Body::Compute {
@@ -404,6 +348,11 @@ impl Block {
                             tail: None,
                         }
                         .validate()?;
+                    }
+                }
+                Stmt::Store { value } => {
+                    if !crate::code_source::is_expression(value) {
+                        return Err(format!("`{value}` is not a statement expression"));
                     }
                 }
                 Stmt::Fold {
@@ -536,8 +485,8 @@ fn step_of_stmt(stmt: &Stmt) -> Result<StateStep, String> {
             }),
         }),
         Stmt::Let { .. } => Err("a state body carries mutations only".to_string()),
-        Stmt::Loop { .. } | Stmt::When { .. } | Stmt::Fold { .. } => {
-            Err("a loop body block has no state-step inverse".to_string())
+        Stmt::Loop { .. } | Stmt::When { .. } | Stmt::Fold { .. } | Stmt::Store { .. } => {
+            Err("a statement block has no state-step inverse".to_string())
         }
     }
 }
@@ -590,23 +539,25 @@ mod tests {
         .expect("loop spec");
         let block = Block::from_spec(&spec).expect("loop block");
         block.validate().expect("valid");
-        assert!(matches!(block.stmts[0], Stmt::Let { .. }));
-        match &block.stmts[1] {
-            Stmt::Loop {
-                pattern,
-                iter,
-                body,
-            } => {
-                assert_eq!(pattern, "i");
-                assert_eq!(iter, "1..=3");
-                assert!(matches!(body[0], Stmt::When { .. }));
-                assert!(matches!(body[1], Stmt::Mutate { .. }));
-            }
-            other => panic!("{other:?}"),
-        }
-        // The reader holds it; the emitter is the declared gap.
-        let reason = block.to_body().expect_err("no emitter");
-        assert!(reason.contains("no emitter"), "{reason}");
+        // The loop is a block statement; its guarded push is inside it.
+        let (pattern, iter, body) = block
+            .stmts
+            .iter()
+            .find_map(|stmt| match stmt {
+                Stmt::Loop {
+                    pattern,
+                    iter,
+                    body,
+                } => Some((pattern, iter, body)),
+                _ => None,
+            })
+            .expect("a loop statement");
+        assert_eq!(pattern, "i");
+        assert_eq!(iter, "1..=3");
+        assert!(matches!(body[0], Stmt::When { .. }));
+        // It lowers to a statement sequence: the loop is a block statement.
+        let body = block.to_body().expect("sequence");
+        assert!(matches!(body, Body::Sequence { .. }), "{body:?}");
     }
 
     #[test]

@@ -135,6 +135,12 @@ later item to dodge a failing earlier one.
 > compute), and `rheo update` round-trips both the chain and the mutation in
 > each, with `node --test` and `unittest` green and numbered backups.
 >
+> **Status (sequence).** A run of clauses projects to `bind`/`stmt`/`state`/
+> `guard`/`loop … endloop`/`return` and lowers to one `Block`; Rust and
+> TypeScript emit the same statements; a loop block (guarded pushes) emits on
+> both sides. Round trip exact 1056 → 1184, wrong 0. Gate: `scripts/gate.sh`
+> fast (9.9s, 308 tests) vs full (1249 tests).
+>
 > **Status (non-game TS).** `tmpagent/ts-metrics` generated from four sentences
 > in one `fill`: percent (quoted), clamp (chain), isBlank (quoted), average
 > (reduction) — `node --test` 4/4. Node-gated test added.

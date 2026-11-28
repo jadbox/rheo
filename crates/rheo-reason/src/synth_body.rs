@@ -76,6 +76,11 @@ pub enum Body {
     Quote {
         value: String,
     },
+    /// A run of statements and a returned tail (or none, for a unit body).
+    Sequence {
+        stmts: Vec<crate::block::Stmt>,
+        tail: Option<String>,
+    },
     /// A loop that accumulates, then bindings and a returned tail.
     LoopThen {
         seed: String,
@@ -152,10 +157,14 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
     {
         return loop_then_body(spec);
     }
-    // A loop body block is read (its sentence projects to effects) and has no
-    // emitter yet: the refusal is the mechanism's own, not a guess.
-    if spec.effects.iter().any(|effect| effect.kind == "loop") {
-        return Err("a loop body block is read; no emitter is declared".to_string());
+    // A run of clauses (bindings, restated statements, guarded statements,
+    // loops with a body) is one statement sequence.
+    if spec
+        .effects
+        .iter()
+        .any(|effect| matches!(effect.kind, "stmt" | "loop"))
+    {
+        return sequence_body(spec);
     }
     if spec.effects.iter().any(|effect| effect.kind == "bind") {
         return restate_body(spec);
@@ -390,6 +399,105 @@ fn loop_then_body(spec: &Spec) -> Result<Body, String> {
     })
 }
 
+/// A statement sequence: `bind`, `stmt`, `state`, `guard`, a `loop … endloop`
+/// scope, and a `return`, lowered to the block statements the emitters share.
+fn sequence_body(spec: &Spec) -> Result<Body, String> {
+    let mut at = 0usize;
+    let (stmts, tail) = build_sequence(&spec.effects, &mut at, false)?;
+    if at != spec.effects.len() {
+        return Err("a sequence has trailing effects after its end".to_string());
+    }
+    if stmts.is_empty() {
+        return Err("an empty sequence".to_string());
+    }
+    Ok(Body::Sequence { stmts, tail })
+}
+
+#[allow(clippy::type_complexity)]
+fn build_sequence(
+    effects: &[crate::spec::Effect],
+    at: &mut usize,
+    scoped: bool,
+) -> Result<(Vec<crate::block::Stmt>, Option<String>), String> {
+    use crate::block::{Cond, Expr, Stmt};
+    let mut stmts: Vec<Stmt> = Vec::new();
+    let mut tail = None;
+    let mut guard: Option<Cond> = None;
+    while *at < effects.len() {
+        let effect = &effects[*at];
+        if scoped && effect.kind == "endloop" {
+            *at += 1;
+            return Ok((stmts, tail));
+        }
+        let node = |effect: &crate::spec::Effect| -> Result<Stmt, String> {
+            match effect.kind {
+                "stmt" => Ok(Stmt::Store {
+                    value: effect.object.clone(),
+                }),
+                "state" => Ok(Stmt::Mutate {
+                    collection: effect.subject.clone(),
+                    op: match effect.relation.as_str() {
+                        "append" => StateRelation::Append,
+                        "insert_front" => StateRelation::InsertFront,
+                        "drop_last" => StateRelation::DropLast,
+                        "drop_first" => StateRelation::DropFirst,
+                        other => return Err(format!("no state relation `{other}`")),
+                    },
+                    value: Some(Expr::Text(effect.object.clone())),
+                    guard: None,
+                }),
+                other => Err(format!("a sequence carries no `{other}`")),
+            }
+        };
+        match effect.kind {
+            "bind" => stmts.push(Stmt::Let {
+                decl: effect.subject.clone(),
+                value: Expr::Text(effect.relation.clone()),
+            }),
+            "guard" => {
+                guard = Some(Cond {
+                    text: effect.subject.clone(),
+                    negated: effect.relation == "negated",
+                });
+            }
+            "stmt" | "state" => {
+                let made = node(effect)?;
+                stmts.push(match guard.take() {
+                    Some(cond) => Stmt::When {
+                        cond: cond.text,
+                        then: vec![made],
+                    },
+                    None => made,
+                });
+            }
+            "loop" => {
+                *at += 1;
+                let (body, _) = build_sequence(effects, at, true)?;
+                stmts.push(Stmt::Loop {
+                    pattern: effect.subject.clone(),
+                    iter: effect.relation.clone(),
+                    body,
+                });
+                continue;
+            }
+            "return" => {
+                tail = Some(if effect.object == "then" {
+                    effect.relation.clone()
+                } else {
+                    effect.object.clone()
+                });
+            }
+            "endloop" => return Err("an unbalanced loop body".to_string()),
+            other => return Err(format!("a sequence carries no `{other}`")),
+        }
+        *at += 1;
+    }
+    if guard.is_some() {
+        return Err("a guard must scope a statement".to_string());
+    }
+    Ok((stmts, tail))
+}
+
 /// A state body: `state` effects in sentence order, each with the `guard` that
 /// precedes it. A guard with no following mutation refuses.
 fn state_body(spec: &Spec) -> Result<Body, String> {
@@ -483,6 +591,15 @@ pub fn signature(name: &str, body: &Body) -> Signature {
                 ret: Type::Int,
             }
         }
+        Body::Sequence { tail, .. } => Signature {
+            name: name.to_string(),
+            params: Vec::new(),
+            ret: if tail.is_some() {
+                Type::Int
+            } else {
+                Type::Unit
+            },
+        },
         Body::Quote { .. } => Signature {
             name: name.to_string(),
             params: Vec::new(),
