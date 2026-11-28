@@ -66,6 +66,29 @@ fn optimize_applies_a_covered_loop_in_one_prompt() {
 }
 
 #[test]
+fn optimize_refuses_a_non_rust_file_by_name() {
+    let dir = std::env::temp_dir().join(format!("rheo-opt-ts-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("lib.ts");
+    fs::write(
+        &file,
+        "export function sumOf(xs: number[]): number {\n  return 0;\n}\n",
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .arg("ask")
+        .arg(format!("optimize {}", file.display()))
+        .output()
+        .expect("run");
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("Rust only"), "{stderr}");
+    assert!(stderr.contains("review"), "{stderr}");
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn audit_of_a_directory_summarises_each_file_and_the_total() {
     let dir = std::env::temp_dir().join(format!("rheo-audit-dir-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);

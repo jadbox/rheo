@@ -770,8 +770,9 @@ fn ts_expression(body: &crate::synth_body::Body) -> Result<String, String> {
     match body {
         Body::Compute { left, op, right } => Ok(format!("{left} {op} {right}")),
         Body::Transform(transform) => Ok(ts_chain(transform)),
-        Body::State(_) => Err(
-            "a state body needs the Rust emitter; the TypeScript adapter does not emit it"
+        Body::State(_) | Body::Guards { .. } => Err(
+            "a statement body (state or guard chain) needs a statement emitter; \
+             the TypeScript adapter emits expressions only"
                 .to_string(),
         ),
         Body::Reduce {

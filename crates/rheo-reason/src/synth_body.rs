@@ -60,6 +60,11 @@ pub enum Body {
     },
     /// A sequence of element mutations on a mutable collection.
     State(Vec<StateStep>),
+    /// A guard chain: `(condition, outcome)` arms and one `otherwise`.
+    Guards {
+        arms: Vec<(String, String)>,
+        otherwise: String,
+    },
 }
 
 /// One element mutation, with the guard that scopes it.
@@ -102,6 +107,9 @@ pub struct Signature {
 
 /// The one mechanism selection: a `Spec` to a body, or a named refusal.
 pub fn from_spec(spec: &Spec) -> Result<Body, String> {
+    if spec.effects.iter().any(|effect| effect.kind == "arm") {
+        return guards_body(spec);
+    }
     if spec.effects.iter().any(|effect| effect.kind == "state") {
         return state_body(spec);
     }
@@ -207,6 +215,50 @@ pub fn from_spec(spec: &Spec) -> Result<Body, String> {
 }
 
 /// The declared parameter and return types of a body.
+/// A guard chain: `arm` effects in order, then one `otherwise`. An arm after
+/// the otherwise, or a missing otherwise, refuses.
+fn guards_body(spec: &Spec) -> Result<Body, String> {
+    let mut arms = Vec::new();
+    let mut otherwise: Option<String> = None;
+    for effect in &spec.effects {
+        match effect.kind {
+            "arm" => {
+                if otherwise.is_some() {
+                    return Err("a guard arm cannot follow `otherwise`".to_string());
+                }
+                let condition = effect.subject.trim();
+                let outcome = effect.object.trim();
+                if condition.is_empty() || outcome.is_empty() {
+                    return Err("a guard arm needs a condition and an outcome".to_string());
+                }
+                if condition.contains(['{', '}', ';']) || outcome.contains(['{', '}', ';']) {
+                    return Err("a guard arm carries an expression, not statements".to_string());
+                }
+                arms.push((condition.to_string(), outcome.to_string()));
+            }
+            "otherwise" => {
+                if otherwise.is_some() {
+                    return Err("a guard chain has one `otherwise`".to_string());
+                }
+                otherwise = Some(effect.object.trim().to_string());
+            }
+            other => {
+                return Err(format!(
+                    "a guard chain carries arm and otherwise effects, not `{other}`"
+                ));
+            }
+        }
+    }
+    let otherwise = otherwise.ok_or("a guard chain needs an `otherwise` arm")?;
+    if otherwise.is_empty() {
+        return Err("the `otherwise` arm needs an outcome".to_string());
+    }
+    if arms.is_empty() {
+        return Err("a guard chain needs at least one arm".to_string());
+    }
+    Ok(Body::Guards { arms, otherwise })
+}
+
 /// A state body: `state` effects in sentence order, each with the `guard` that
 /// precedes it. A guard with no following mutation refuses.
 fn state_body(spec: &Spec) -> Result<Body, String> {
@@ -300,6 +352,13 @@ pub fn signature(name: &str, body: &Body) -> Signature {
                 ret: Type::Int,
             }
         }
+        // No emitter builds a declared signature for a chain from the body:
+        // the cases are the source's own parameters.
+        Body::Guards { .. } => Signature {
+            name: name.to_string(),
+            params: Vec::new(),
+            ret: Type::Int,
+        },
         Body::State(steps) => Signature {
             name: name.to_string(),
             params: steps

@@ -69,7 +69,12 @@ fn a_documented_contract_is_judged_against_its_body() {
 
     let (stdout, code) = ask(&path, "is fn wrong illogical?");
     assert!(stdout.contains("no:"), "{stdout}");
-    assert!(stdout.contains("return"), "{stdout}");
+    // The diagnosis names the arm: contract 2, body 1.
+    assert!(
+        stdout.contains("contract arm `x > 10` returns `2`"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("body returns `1`"), "{stdout}");
     assert_eq!(code, Some(0), "{stdout}");
 
     // A loop sum and a `returns the sum of xs` contract are one mechanism.

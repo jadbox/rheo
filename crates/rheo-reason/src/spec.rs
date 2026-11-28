@@ -86,6 +86,15 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         source: label.to_string(),
         line: 1,
     };
+    // A guard chain: `returns `a` when `c`; returns `b` when `d`; otherwise
+    // `e`. Checked before the single-return law so an arm is never mistaken
+    // for the whole body.
+    if let Some(effects) = guard_arm_effects(&lowered, &span) {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects,
+        });
+    }
     // A state mutation sequence: `inserts `v` at the front of `xs`; drops
     // the last `xs` element when `grow` is false`. Only clauses in the four
     // element laws parse, so ordinary prose with `when` cannot match.
@@ -533,6 +542,84 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
 /// backticked span untouched. A quoted expression is data, not prose:
 /// `prompt.to_lowercase()` must survive as written, or no code→prose→code
 /// round trip is possible.
+/// A guard chain, projected arm by arm.
+fn guard_arm_effects(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
+    let text = lowered.trim();
+    let mut rest = text;
+    if let Some(after) = rest.strip_prefix('`') {
+        let close = after.find('`')?;
+        rest = after[close + 1..].trim_start();
+    }
+    let (head, otherwise) = rest.split_once(" otherwise ")?;
+    let otherwise = quoted_or_plain(otherwise.trim())?;
+    if !return_term(&otherwise) {
+        return None;
+    }
+    let mut effects = Vec::new();
+    let arms = head.trim_start().strip_prefix("returns ")?;
+    for arm in arms.split(" returns ") {
+        let (outcome, condition) = arm.trim().split_once(" when ")?;
+        let condition = quoted_or_plain(condition.trim())?;
+        let outcome = quoted_or_plain(outcome.trim())?;
+        if !closed_comparison(&condition) || !return_term(&outcome) {
+            return None;
+        }
+        effects.push(Effect {
+            kind: "arm",
+            subject: condition,
+            relation: "guard".to_string(),
+            object: outcome,
+            span: span.clone(),
+        });
+    }
+    if effects.is_empty() {
+        return None;
+    }
+    effects.push(Effect {
+        kind: "otherwise",
+        subject: String::new(),
+        relation: "return".to_string(),
+        object: otherwise,
+        span: span.clone(),
+    });
+    Some(effects)
+}
+
+/// A quoted span, or a bare word (a literal).
+fn quoted_or_plain(text: &str) -> Option<String> {
+    let text = text.trim();
+    let inner = text
+        .strip_prefix('`')
+        .and_then(|inner| inner.strip_suffix('`'))
+        .unwrap_or(text);
+    (!inner.is_empty()).then(|| inner.to_string())
+}
+
+/// `value < 0`, `value >= limit`, `a != b`: a closed comparison.
+fn closed_comparison(text: &str) -> bool {
+    let tokens: Vec<&str> = text.split_whitespace().collect();
+    let [left, op, right] = tokens.as_slice() else {
+        return false;
+    };
+    matches!(*op, "<" | "<=" | ">" | ">=" | "==" | "!=") && scalar(left) && scalar(right)
+}
+
+/// A parameter name or an integer literal.
+fn scalar(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+}
+
+/// A returned expression: an identifier, a literal, or one binary term.
+fn return_term(text: &str) -> bool {
+    if scalar(text) {
+        return true;
+    }
+    binary_return(&format!("returns {text}")).is_some()
+}
+
 /// The four element laws, projected from their sentence clauses.
 fn state_effects(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
     let mut rest = lowered.trim();
@@ -1191,6 +1278,11 @@ fn binary_return(text: &str) -> Option<(String, String, String)> {
         text.find(&format!(" {cue}"))? + 1
     };
     let rest = text.get(at + cue.len()..)?.trim();
+    // A clause cue after the expression means a chain, not one return; the
+    // chain has its own law and must not be read as its first arm.
+    if rest.contains(" when ") || rest.contains(" otherwise ") {
+        return None;
+    }
     let tokens: Vec<&str> = rest.split_whitespace().collect();
     let (left, op, right) = match tokens.as_slice() {
         [left, "divided", "by", right, ..] => (*left, "/", *right),
@@ -1572,6 +1664,75 @@ fn synth_rust_body(
 ) -> Result<Generated, String> {
     use crate::synth_body::{Body, Reduction};
     match body {
+        Body::Guards { arms, otherwise } => {
+            let signature =
+                signature.ok_or("a guard chain needs the declared signature of the function")?;
+            let name = signature
+                .split("fn ")
+                .nth(1)
+                .and_then(|rest| rest.split('(').next())
+                .map(|name| name.trim().to_string())
+                .ok_or("the signature has no function name")?;
+            let ret = signature
+                .rsplit_once("->")
+                .map(|(_, ret)| ret.trim().to_string())
+                .ok_or("a guard chain needs an integer or boolean return type")?;
+            let boolean_chain = arms
+                .iter()
+                .map(|(_, outcome)| outcome.trim())
+                .chain(std::iter::once(otherwise.trim()))
+                .all(|outcome| matches!(outcome, "true" | "false"));
+            if !integer_type(&ret) && !(ret == "bool" && boolean_chain) {
+                return Err(format!(
+                    "a guard chain returns `{ret}`, not an integer type or `bool`"
+                ));
+            }
+            let declared = declared_params(signature);
+            for (condition, outcome) in arms
+                .iter()
+                .map(|(condition, outcome)| (condition, outcome))
+                .chain(std::iter::once((&String::new(), otherwise)))
+            {
+                for token in condition
+                    .split_whitespace()
+                    .chain(outcome.split_whitespace())
+                {
+                    let token =
+                        token.trim_matches(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_');
+                    if token.is_empty()
+                        || token.chars().all(|ch| ch.is_ascii_digit())
+                        || matches!(token, "true" | "false")
+                    {
+                        continue;
+                    }
+                    if !declared.iter().any(|param| param == token) {
+                        return Err(format!(
+                            "the chain uses `{token}`, which the signature does not declare"
+                        ));
+                    }
+                }
+            }
+            let mut body = String::new();
+            for (at, (condition, outcome)) in arms.iter().enumerate() {
+                let outcome = chain_outcome_text(outcome)?;
+                let branch = if at == 0 { "if" } else { "} else if" };
+                body.push_str(&format!("{branch} {condition} {{\n        {outcome}\n    "));
+            }
+            let otherwise = chain_outcome_text(otherwise)?;
+            body.push_str(&format!("}} else {{\n        {otherwise}\n    }}"));
+            let mut source = format!("{signature} {{\n    {body}\n}}\n");
+            if let Some(test) = derived_chain_test(&name, arms, &otherwise, &declared) {
+                source.push_str(&test);
+            }
+            Ok(Generated {
+                source,
+                name,
+                body,
+                params: declared,
+                sample: Vec::new(),
+                expected: false,
+            })
+        }
         Body::State(steps) => {
             let signature =
                 signature.ok_or("a state body needs the declared signature of the function")?;
@@ -1826,6 +1987,259 @@ fn rust_chain(transform: &crate::synth_body::Transform, copied: bool) -> Result<
         out.push_str(&format!(".map(|{param}| {value})"));
     }
     Ok(out)
+}
+
+/// An outcome expression: a boolean literal, or a closed term.
+fn chain_outcome_text(text: &str) -> Result<String, String> {
+    let text = text.trim();
+    if matches!(text, "true" | "false") {
+        return Ok(text.to_string());
+    }
+    crate::term::SpannedTerm::parse(text)
+        .map(|term| term.emit_rust())
+        .ok_or_else(|| "a guard outcome must be a closed term".to_string())
+}
+
+/// A chain's signature from its own names: parameters are the identifiers the
+/// conditions and outcomes use; the return is `bool` when every outcome is a
+/// boolean literal, `i64` otherwise.
+fn infer_chain_signature(spec: &Spec) -> Result<String, String> {
+    let name = spec
+        .claim
+        .split('`')
+        .nth(1)
+        .map(str::to_string)
+        .unwrap_or_else(|| "computed".to_string());
+    let mut params: Vec<String> = Vec::new();
+    let mut boolean = true;
+    let mut arms = 0usize;
+    for effect in &spec.effects {
+        match effect.kind {
+            "arm" => arms += 1,
+            "otherwise" => {}
+            _ => continue,
+        }
+        boolean &= matches!(effect.object.trim(), "true" | "false");
+        for token in effect
+            .subject
+            .split_whitespace()
+            .chain(effect.object.split_whitespace())
+        {
+            let token = token.trim_matches(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_');
+            if token.is_empty()
+                || token.chars().all(|ch| ch.is_ascii_digit())
+                || matches!(token, "true" | "false")
+            {
+                continue;
+            }
+            if !params.iter().any(|param| param == token) {
+                params.push(token.to_string());
+            }
+        }
+    }
+    if arms == 0 || params.is_empty() {
+        return Err("a guard chain needs a parameter".to_string());
+    }
+    let ret = if boolean { "bool" } else { "i64" };
+    Ok(format!(
+        "fn {name}({}) -> {ret}",
+        params
+            .iter()
+            .map(|param| format!("{param}: i64"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    ))
+}
+
+/// A sample that satisfies one arm's comparison, and one that misses it.
+fn arm_sample(condition: &str) -> Option<i64> {
+    let (op, rhs) = comparison_literal(condition)?;
+    Some(match op {
+        "<" => rhs - 1,
+        "<=" | "==" => rhs,
+        ">" => rhs + 1,
+        ">=" => rhs,
+        "!=" => rhs + 1,
+        _ => return None,
+    })
+}
+
+fn miss_sample(condition: &str) -> Option<i64> {
+    let (op, rhs) = comparison_literal(condition)?;
+    Some(match op {
+        "<" => rhs,
+        "<=" | ">" => rhs - 1,
+        ">=" => rhs - 1,
+        "==" => rhs + 1,
+        "!=" => rhs,
+        _ => return None,
+    })
+}
+
+/// `x > 0` with the parameter on the left and a literal on the right.
+fn comparison_literal(condition: &str) -> Option<(&'static str, i64)> {
+    let tokens: Vec<&str> = condition.split_whitespace().collect();
+    let [_, op, rhs] = tokens.as_slice() else {
+        return None;
+    };
+    let op = match *op {
+        "<" => "<",
+        "<=" => "<=",
+        ">" => ">",
+        ">=" => ">=",
+        "==" => "==",
+        "!=" => "!=",
+        _ => return None,
+    };
+    Some((op, rhs.parse().ok()?))
+}
+
+/// Does this arm hold at `sample` for the declared parameter?
+fn comparison_holds(condition: &str, param: &str, sample: i64) -> Option<bool> {
+    let tokens: Vec<&str> = condition.split_whitespace().collect();
+    let [left, op, right] = tokens.as_slice() else {
+        return None;
+    };
+    let (op, rhs) = if *left == param {
+        comparison_literal(condition)?
+    } else if *right == param {
+        let (op, rhs) = comparison_literal(&format!("{param} {op} {left}"))?;
+        // Flip the relation: `0 < x` is `x > 0`.
+        (
+            match op {
+                "<" => ">",
+                "<=" => ">=",
+                ">" => "<",
+                ">=" => "<=",
+                other => other,
+            },
+            rhs,
+        )
+    } else {
+        return None;
+    };
+    Some(match op {
+        "<" => sample < rhs,
+        "<=" => sample <= rhs,
+        ">" => sample > rhs,
+        ">=" => sample >= rhs,
+        "==" => sample == rhs,
+        "!=" => sample != rhs,
+        _ => return None,
+    })
+}
+
+/// The outcome the chain returns at one sample, in source form.
+fn chain_outcome(
+    arms: &[(String, String)],
+    otherwise: &str,
+    param: &str,
+    sample: i64,
+) -> Option<String> {
+    for (condition, outcome) in arms {
+        if comparison_holds(condition, param, sample)? {
+            return chain_value(outcome);
+        }
+    }
+    chain_value(otherwise)
+}
+
+fn chain_value(text: &str) -> Option<String> {
+    let text = text.trim();
+    if matches!(text, "true" | "false") {
+        return Some(text.to_string());
+    }
+    let value = crate::code_eval::evaluate(text, &[], &std::collections::BTreeMap::new())
+        .ok()?
+        .value;
+    match value {
+        crate::code_eval::Value::Int(number) => Some(number.to_string()),
+        crate::code_eval::Value::Bool(flag) => Some(flag.to_string()),
+        _ => None,
+    }
+}
+
+/// A derived test for a one-parameter chain: each arm's satisfying sample, the
+/// first arm's miss, and the evaluator's outcome for each.
+fn derived_chain_test(
+    name: &str,
+    arms: &[(String, String)],
+    otherwise: &str,
+    params: &[String],
+) -> Option<String> {
+    let [param] = params else {
+        return None;
+    };
+    let mut samples = Vec::new();
+    for (condition, _) in arms {
+        let sample = arm_sample(condition)?;
+        if !samples.contains(&sample) {
+            samples.push(sample);
+        }
+    }
+    let miss = miss_sample(&arms.first()?.0)?;
+    if !samples.contains(&miss) {
+        samples.push(miss);
+    }
+    let mut lines = Vec::new();
+    for sample in samples {
+        let outcome = chain_outcome(arms, otherwise, param, sample)?;
+        lines.push(format!("assert_eq!({name}({sample}), {outcome});"));
+    }
+    Some(format!(
+        "\n#[cfg(test)]\nmod {name}_tests {{\n    use super::*;\n    #[test]\n    fn derived() {{\n        {}\n    }}\n}}\n",
+        lines.join("\n        ")
+    ))
+}
+
+/// The integer types a guard chain may return.
+fn integer_type(text: &str) -> bool {
+    matches!(
+        text,
+        "i8" | "i16"
+            | "i32"
+            | "i64"
+            | "i128"
+            | "u8"
+            | "u16"
+            | "u32"
+            | "u64"
+            | "u128"
+            | "isize"
+            | "usize"
+    )
+}
+
+/// The declared parameter names, splitting only at top-level commas.
+fn declared_params(signature: &str) -> Vec<String> {
+    let Some(params) = signature.split_once('(').map(|(_, rest)| rest) else {
+        return Vec::new();
+    };
+    let mut depth = 0usize;
+    let mut names = Vec::new();
+    let mut start = 0usize;
+    let push = |part: &str, names: &mut Vec<String>| {
+        if let Some((name, _)) = part.split_once(':') {
+            let name = name.trim().trim_start_matches("mut ").trim();
+            if !name.is_empty() {
+                names.push(name.to_string());
+            }
+        }
+    };
+    for (offset, ch) in params.char_indices() {
+        match ch {
+            '(' | '<' | '[' => depth += 1,
+            ')' | '>' | ']' if depth > 0 => depth -= 1,
+            ')' if depth == 0 => break,
+            ',' if depth == 0 => {
+                push(&params[start..offset], &mut names);
+                start = offset + 1;
+            }
+            _ => {}
+        }
+    }
+    push(&params[start..], &mut names);
+    names
 }
 
 fn is_identifier(text: &str) -> bool {
@@ -2320,10 +2734,13 @@ pub fn compare(contract: &Spec, body: &Spec) -> Verdict {
                     ));
                 }
                 if a.object != b.object {
-                    return Verdict::Violates(format!(
-                        "{} {}: {} vs {}",
-                        a.kind, a.subject, a.object, b.object
-                    ));
+                    return Verdict::Violates(match a.kind {
+                        "arm" => format!(
+                            "the contract arm `{}` returns `{}`; the body returns `{}`",
+                            a.subject, a.object, b.object
+                        ),
+                        other => format!("{other} {}: {} vs {}", a.subject, a.object, b.object),
+                    });
                 }
             }
         }
@@ -2925,6 +3342,13 @@ pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, Str
     // The four slice/compute mechanisms are selected once, by the shared
     // `synth_body`; this module is the Rust emitter for that body.
     if let Ok(body) = crate::synth_body::from_spec(spec) {
+        // A chain has no generic emitter signature: the cases are the source's
+        // own parameters, so the signature is inferred from the claim and the
+        // outcomes when the caller declares none.
+        if matches!(body, crate::synth_body::Body::Guards { .. }) && signature.is_none() {
+            let declared = infer_chain_signature(spec)?;
+            return synth_rust_body(&body, Some(&declared));
+        }
         return synth_rust_body(&body, signature);
     }
     // A total literal dispatch: an early-return chain. The `match` and the
@@ -3999,12 +4423,12 @@ mod tests {
         let made = synth(&spec).expect("synth");
         assert!(made.source.contains("-> bool"), "{}", made.source);
         assert!(
-            made.source.contains("is_positive(1) == true"),
+            made.source.contains("is_positive(1), true)"),
             "{}",
             made.source
         );
         assert!(
-            made.source.contains("is_positive(-1) == false"),
+            made.source.contains("is_positive(-1), false)"),
             "{}",
             made.source
         );
@@ -4211,6 +4635,20 @@ mod tests {
     }
 
     #[test]
+    fn a_guard_chain_projects_arm_by_arm() {
+        let spec = project_prose(
+            "body",
+            "`wrap` returns `limit - 1` when `value < 0`; returns `0` when `value >= limit`; otherwise `value`.",
+        )
+        .expect("chain");
+        let kinds: Vec<&str> = spec.effects.iter().map(|effect| effect.kind).collect();
+        assert_eq!(kinds, ["arm", "arm", "otherwise"], "{:?}", spec.effects);
+        assert_eq!(spec.effects[0].subject, "value < 0");
+        assert_eq!(spec.effects[0].object, "limit - 1");
+        assert_eq!(spec.effects[2].object, "value");
+    }
+
+    #[test]
     fn a_state_mutation_projects_to_state_effects() {
         let spec = project_prose(
             "body",
@@ -4266,6 +4704,26 @@ mod tests {
                 },
             ])
         );
+    }
+
+    #[test]
+    fn a_guard_chain_round_trips_with_any_integer_type() {
+        let source = "fn wrap(value: i32, limit: i32) -> i32 {\n    if value < 0 {\n        limit - 1\n    } else if value >= limit {\n        0\n    } else {\n        value\n    }\n}\n";
+        let explanation = crate::code_prose::explain_function(source).expect("explain");
+        let spec = project_prose("body", &explanation).expect("project");
+        let made =
+            synth_with(&spec, Some("fn wrap(value: i32, limit: i32) -> i32")).expect("synth");
+        assert_eq!(
+            made.body,
+            "if value < 0 {\n        limit - 1\n    } else if value >= limit {\n        0\n    } else {\n        value\n    }"
+        );
+        assert_eq!(made.params, vec!["value".to_string(), "limit".to_string()]);
+        // An undeclared name in the chain refuses: the signature is the scope.
+        assert!(synth_with(&spec, Some("fn wrap(value: i32) -> i32")).is_err());
+        // A non-integer return refuses by name.
+        let reason =
+            synth_with(&spec, Some("fn wrap(value: f64, limit: f64) -> f64")).expect_err("f64");
+        assert!(reason.contains("integer"), "{reason}");
     }
 
     #[test]

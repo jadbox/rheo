@@ -104,6 +104,12 @@ later item to dodge a failing earlier one.
   derived and whose IO is a declared template; the headless demo runs; the
   template has its own test; no hand-written game file.
 
+> **Status.** The guard-chain round trip is in: `wrap` (i32) explains,
+> projects to `arm`/`otherwise`, and re-emits its own body, so `optimize`
+> reports it canonical in the snake and in a fixture crate. The single-return
+> law now declines a chained sentence; before this, a chain projected to its
+> first arm and the crate test was the only thing that caught it.
+
 ### 5. Composition and the whole-program oracle
 
 - Per-component tests plus a headless assembly harness; the plan is accepted

@@ -242,11 +242,19 @@ fn a_quoted_expression_is_data_not_prose() {
     // Prose punctuation outside the quotes is still sentence punctuation.
     let quoted = project_prose("p", "returns `1` when `x > 10`; otherwise `0`.")
         .expect("conditional with quoted values");
+    // A chain is one arm per condition, then the otherwise; the condition
+    // survives whole rather than splitting into a threshold guard.
+    assert!(
+        quoted.effects.iter().any(|effect| effect.kind == "arm"
+            && effect.subject == "x > 10"
+            && effect.object == "1"),
+        "{quoted:?}"
+    );
     assert!(
         quoted
             .effects
             .iter()
-            .any(|effect| effect.kind == "guard" && effect.object == "10"),
+            .any(|effect| effect.kind == "otherwise" && effect.object == "0"),
         "{quoted:?}"
     );
 }

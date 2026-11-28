@@ -1062,6 +1062,20 @@ it is declared, so an unimplemented render or tick is `missing`, not a promise.
 The plan is the honest measure of a program: how many parts the laws discharge
 and which named vocabulary items remain.
 
+**A guard chain is one law, both ways.** A chain with no declared signature
+infers one from its own names (parameters) and outcomes (`bool` when every
+outcome is a boolean literal, `i64` otherwise), and derives its test from the
+evaluator: each arm's satisfying sample, the first arm's miss, and the outcome
+the chain returns at each.
+
+**A guard chain is one law, both ways.** ``returns `a` when `c`; returns `b`
+when `d`; otherwise `e`` projects to `arm` effects in sentence order and one
+`otherwise`, never to the first arm alone; the Rust emitter writes the
+if/else-if/else chain and accepts any integer width (`i32` included), requiring
+every name in the conditions and outcomes to be a declared parameter. A clause
+cue after a returned expression therefore makes the single-return law decline,
+which is the soundness fix this law earned.
+
 **The effect vocabulary is declared data.** A terminal write, a tick sleep,
 and a key read are not derivable from the value laws, so they are `Template`
 rows in one registry: a name, the effect kind (`read`/`write`/`sleep`/`turn`),
