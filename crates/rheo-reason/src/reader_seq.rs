@@ -146,11 +146,10 @@ fn bind_clause(statement: &str) -> Option<String> {
     let rest = statement.strip_prefix("let ")?;
     let (decl, value) = split_equals(rest)?;
     let value = value.trim();
-    if value.starts_with('{')
-        || ["if ", "match ", "for ", "while "]
-            .iter()
-            .any(|cue| value.starts_with(cue))
-    {
+    // A block is a statement, not a value; a control expression is a value,
+    // quoted whole. The specific laws name an `if` value first; a `match`
+    // value reaches this clause and is restated, never interpreted.
+    if value.starts_with('{') {
         return None;
     }
     Some(format!(
@@ -851,6 +850,18 @@ mod tests {
                 clause_of(&statement).map(|c| c.chars().take(40).collect::<String>())
             );
         }
+    }
+
+    #[test]
+    fn a_match_value_is_a_quoted_binding() {
+        // A control expression is one value: the binding quotes it, and the
+        // inner arms are not claims of the outer sequence.
+        let body = "let green = match visit(0) { Ok(x) => x, Err(_) => return };
+    green";
+        assert_eq!(
+            explain_sequence("f", body).expect("match value"),
+            "`f` binds `green` to `match visit(0) { Ok(x) => x, Err(_) => return }`; returns `green`."
+        );
     }
 
     #[test]

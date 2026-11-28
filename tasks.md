@@ -162,6 +162,11 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (quoted control value).** A `let x = match …;` binding quotes its
+> control value; the specific laws name an `if` value first, and a `match`
+> value is restated, never interpreted. `rebuild planner.rs:search` (three
+> match bindings) is identical. Explanations 446 → 292, exact 1643, wrong 0.
+>
 > **Status (binding split).** A binding and a rebinding split at the first
 > standalone `=`, so a broken line after `=` is one binding. Destructuring
 > refusals 83 → 46, explanations 519 → 446, exact 1596, wrong 0.
