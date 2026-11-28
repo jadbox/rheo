@@ -5197,3 +5197,15 @@ miss-class: numeric-no-topic 19 -> 18, numeric-shared-key 4 -> 3
 A bare ordinal (`the 25th`) and an ordinal with a unit (`18th century`) stay
 outside the frame. The two gains are on the external VitamINC corpus, not an
 authored one.
+
+### Irregular plurals: measured, no gain, reverted
+
+`15,000 people` now binds `person` through a closed irregular-plural table
+(`people`, `children`, `men`, `women`, `feet`, `mice`, `teeth`, `geese`). The
+VitamINC measurement is unchanged: **110/200, 0 false positives**.
+
+The reason is soundness, not coverage: the Henry Schein pair is
+`14,000 employees` vs `15,000 people` (two synonyms, no shared key), and the
+Burkina Faso pair is `more than 100 people` vs `more than 50 people` — both
+lower bounds, which can hold together, so the law correctly refuses. Reverted;
+the boundary is synonymy and bound overlap, not the plural.
