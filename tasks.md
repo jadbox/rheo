@@ -29,7 +29,7 @@ and remain in the commit gate.
 | Held-out book (`undivided`) | 11/11 exact, 0 wrong | authored rows |
 | Struct/`Option` fixtures | 5/5 exact, 0 wrong | declared fixture corpus |
 | Round trip (production) | exact 11 (idempotent 7, derived 4), compiled 6, wrong 0 | `match` ↔ early-return chain, arm-derived witness grid |
-| Code→prose via `ask` | same scan; `explain <fn>` answers from the body | call expressions via `eval` |
+| Code→prose via `ask` | 1,080 exact, 3,755 refused, 0 wrong | method-chain coverage (verbatim) |
 | Static server | `<h1>Hello Cats On The Page</h1>` | declared template |
 | Counter server | generated `cargo test` 2/2 | declared stateful template |
 

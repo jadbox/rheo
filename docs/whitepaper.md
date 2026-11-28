@@ -1094,7 +1094,12 @@ false verdicts. With the gate, **2 of 1,035** are mechanism-shaped, both
 authored fixtures. Ordinary doc prose is not a contract; the checker refuses it
 by name.
 
-**One expression algebra.** An expression is a `Term`: `Lit` (integer,
+A **method chain** body (`xs.iter().copied().map(…).collect()`) is explained
+verbatim: the chain is quoted and nothing is invented. A boolean expression is
+not a chain (`a || b` refuses); the first version accepted one and produced a
+wrong spec. This is coverage, not a derivation — the explanation is the body,
+and the round trip still refuses a chain because the closed `eval` law carries
+a single call. **One expression algebra.** An expression is a `Term`: `Lit` (integer,
 boolean, string, char), `Var`, or `App { op, args }` over a closed operator
 table (arithmetic, comparison, boolean, and the string methods
 `ends_with`/`starts_with`/`contains`/`is_empty`). Arity is fixed, depth is

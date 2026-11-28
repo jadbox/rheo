@@ -64,6 +64,7 @@ fn matching(text: &str, open: usize) -> Option<usize> {
 #[test]
 fn workspace_functions_explain_without_a_wrong() {
     let (mut exact, mut refused, mut wrong) = (0usize, 0usize, 0usize);
+    let mut refusals: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
     let mut examples = Vec::new();
     for file in files() {
         let Ok(text) = std::fs::read_to_string(&file) else {
@@ -110,7 +111,10 @@ fn workspace_functions_explain_without_a_wrong() {
                         println!("wrong\t{}\t{explanation}", file.display());
                     }
                 }
-                Err(_) => refused += 1,
+                Err(reason) => {
+                    refused += 1;
+                    *refusals.entry(reason).or_default() += 1;
+                }
             }
         }
     }
@@ -118,5 +122,12 @@ fn workspace_functions_explain_without_a_wrong() {
         println!("example: {example}");
     }
     println!("code-prose: exact={exact} refused={refused} wrong={wrong}");
+    if std::env::var_os("RHEO_CODE_PROSE_REASONS").is_some() {
+        let mut reasons: Vec<(String, usize)> = refusals.into_iter().collect();
+        reasons.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+        for (reason, count) in reasons.iter().take(20) {
+            println!("refusal: {count}\t{reason}");
+        }
+    }
     assert_eq!(wrong, 0, "an explanation invented a part");
 }

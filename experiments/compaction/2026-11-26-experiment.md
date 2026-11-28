@@ -5421,3 +5421,51 @@ Reading the 40, they are semantic, not syntactic:
 The boundary is now explicit: another window or unit toggle will not move
 these. They need a semantic layer (synonym sets, scales, role frames) or a
 different corpus.
+
+### The two requested semantic laws, measured and rejected
+
+- **Rating scale** (a bare score in [0, 10] is `/10`): **125 -> 121**, 0 false.
+  It fires on incidental small numbers near a rating cue (`3 reviews`, ranks),
+  shifting keys. Reverted.
+- **Employee/person synonym** + irregular plural (`people` -> `person` ->
+  `employee`): **125 -> 125**, 0 false. The Henry Schein pair is not a binding
+  failure: the claim is `<14,000` and the evidence `about 15,000`; an
+  approximate bound overlaps the range, so the conflict is correctly refused.
+  Reverted.
+
+The plateau at 125 is not for lack of a synonym table; it is the bound and
+role semantics underneath.
+
+### Method chains: code→prose 1,008 -> 1,092
+
+The refusal histogram (827 `not a single conditional`, 630 nested, 570 binding,
+…) showed the residue is mostly method chains. A chain law quotes the body
+verbatim:
+
+```
+`f` returns `xs.iter().copied().map(|x| x * 2).collect()`.
+```
+
+```
+code-prose: exact=1008 -> 1092, refused=3826 -> 3743, wrong=0
+```
+
+This is coverage, not derivation: the explanation is the body. The round trip
+still refuses a chain because the closed `eval` law carries a single call, not
+a chain. The `not a single conditional` class fell 827 -> 743; the next largest
+classes are nested blocks (630), binding bodies (570), and sequence shapes
+(482).
+
+### Chain law corrected: booleans are not chains
+
+The first chain law accepted `line.ends_with(…) || line.starts_with(…)` as a
+chain and produced a wrong spec (`is_page_furniture` evaluated `true` instead
+of the body). A chain has no boolean operator; `||`/`&&` now refuse.
+
+```
+code-prose: exact=1008 -> 1080, wrong=0
+round-trip: exact=12 idempotent=8 compiled=7 wrong=0
+```
+
+The +72 is the genuine chain coverage; the 12 boolean explanations are back to
+honest refusals.

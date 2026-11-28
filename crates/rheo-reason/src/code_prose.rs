@@ -451,6 +451,48 @@ fn function_body(source: &str) -> Result<(String, &str), String> {
     Ok((name.to_string(), rest[open + 1..close].trim()))
 }
 
+/// A method chain: an identifier or path, then at least one `.method(…)`, over
+/// a closed character set. No assignment, block, or statement.
+fn chain_expression(flat: &str) -> bool {
+    // A boolean expression (`a || b`, `a && b`) is not a chain; treating it as
+    // one produced a wrong spec.
+    if flat.contains([';', '{', '}', '=']) || flat.contains("||") || flat.contains("&&") {
+        return false;
+    }
+    let Some(first) = flat.find('.') else {
+        return false;
+    };
+    let head = &flat[..first];
+    if head.is_empty()
+        || !head
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | ':'))
+    {
+        return false;
+    }
+    flat.matches('(').count() >= 1
+        && flat.chars().all(|ch| {
+            ch.is_ascii_alphanumeric()
+                || matches!(
+                    ch,
+                    '_' | '.'
+                        | ':'
+                        | '('
+                        | ')'
+                        | '['
+                        | ']'
+                        | ','
+                        | '"'
+                        | '\''
+                        | '&'
+                        | '*'
+                        | '|'
+                        | ' '
+                        | '!'
+                )
+        })
+}
+
 /// A whole-body call: `callee(args)` with balanced brackets. A control word
 /// (`if`, `match`, `for`, `while`, `return`, `let`) is not a callee.
 fn call_expression(flat: &str) -> Option<(String, String)> {
@@ -535,6 +577,11 @@ fn expression(name: &str, body: &str) -> Option<String> {
         {
             return Some(format!("`{name}` returns the {op} of `{iter}`."));
         }
+    }
+    // A method chain, only after the specific reductions: `xs.iter().copied()
+    // .sum()` is "the sum of xs", not a chain.
+    if chain_expression(flat) {
+        return Some(format!("`{name}` returns `{flat}`."));
     }
     None
 }
