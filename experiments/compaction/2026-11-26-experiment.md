@@ -4679,3 +4679,22 @@ prose-corpus: requests=9 exact=9 refused=0 wrong=0
 The limit is the declared-mechanism boundary: arbitrary algorithms still refuse.
 This is the first broad, held-out measurement of the prose→code path with the
 compiler as the oracle.
+
+### Binary arithmetic mechanism: 13/13, 0 wrong
+
+`returns a + b` is now a declared mechanism (`compute`): a two-`i64` body and
+a derived test, with `+ - * /` in symbol or word form (`plus`, `minus`,
+`times`, `divided by`). A declared signature binds the two slots positionally.
+
+```
+prose-corpus: requests=13 exact=13 refused=0 wrong=0
+  add_them, gap, scale, ratio added to the nine
+```
+
+Refused by construction: literal operands (`1 + 2`), a repeated slot
+(`a + a`), a one-parameter signature. Multi-operand English (`the total of a +
+b`) refuses: without a declared signature, function words cannot be separated
+from parameter names. That is the boundary; it is not fitted.
+
+The evaluator agrees with Rust integer division on the negative sample
+(`-7 / 2 = -3`), so the derived test and the body share one arithmetic.

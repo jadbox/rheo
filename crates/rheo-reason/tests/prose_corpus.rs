@@ -9,8 +9,9 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 use rheo_reason::spec::request_loop;
+use rheo_reason::spec::{project_request, synth_with};
 
-const REQUESTS: [&str; 9] = [
+const REQUESTS: [&str; 13] = [
     "add a function named classify that returns 1 when x > 10, otherwise 0 to src/lib.rs",
     "add a function named below that returns -1 when x < -5, otherwise 5 to src/lib.rs",
     "add a function named total_positive that returns the sum of xs to src/lib.rs",
@@ -20,6 +21,10 @@ const REQUESTS: [&str; 9] = [
     "add a function named count_all that returns the count of xs to src/lib.rs",
     "add a function named positives that keeps the xs when x > 0 to src/lib.rs",
     "add a function named tripled that maps each x in xs to x * 3 to src/lib.rs",
+    "add a function named add_them that returns a + b to src/lib.rs",
+    "add a function named gap that returns a - b to src/lib.rs",
+    "add a function named scale that returns a times b to src/lib.rs",
+    "add a function named ratio that returns a divided by b to src/lib.rs",
 ];
 
 fn write_crate(dir: &Path, source: &str) {
@@ -73,4 +78,28 @@ fn held_out_requests_are_code_with_tests() {
         REQUESTS.len()
     );
     assert_eq!(wrong, 0, "a held-out request produced failing code");
+}
+
+#[test]
+fn a_binary_return_needs_two_distinct_parameter_slots() {
+    for request in [
+        "add a function named k that returns 1 + 2 to src/lib.rs",
+        "add a function named same that returns a + a to src/lib.rs",
+        "add a function named half that returns a divided to src/lib.rs",
+    ] {
+        assert!(request_loop(request).is_err(), "{request}");
+    }
+}
+
+#[test]
+fn a_declared_signature_binds_binary_slots_by_position() {
+    let (_, spec) = project_request(
+        "r",
+        "add a function named add_them that returns a + b to src/lib.rs",
+    )
+    .unwrap();
+    let made = synth_with(&spec, Some("pub fn sum2(x: i64, y: i64) -> i64")).unwrap();
+    assert_eq!(made.body, "x + y");
+    // One parameter cannot host a binary law.
+    assert!(synth_with(&spec, Some("pub fn sum2(x: i64) -> i64")).is_err());
 }

@@ -34,13 +34,20 @@ and remain in the commit gate.
 
 ## Priority (mission order)
 
-- [x] **Held-out prose→code corpus (9/9, 0 wrong):** nine requests the
+- [x] **Held-out prose→code corpus (13/13, 0 wrong):** thirteen requests the
       mechanisms did not author — new names, thresholds, and operators
       (`classify`, `below`, `total_positive`, `product_positive`, `biggest`,
       `smallest`, `count_all`, `positives`, `tripled`) — each synthesize,
       compile, and pass their derived test in a real crate:
-      **requests=9 exact=9 refused=0 wrong=0**. This is the declared-mechanism
-      boundary: arbitrary algorithms still refuse.
+      **requests=13 exact=13 refused=0 wrong=0**.
+- [x] **Binary arithmetic mechanism (`compute`):** `returns a + b` synthesizes
+      a two-parameter `i64` body and a derived test; `+ - * /` (symbol and
+      `plus`/`minus`/`times`/`divided by`). A declared signature binds the two
+      slots **positionally** and must declare two `i64` parameters. Literal
+      operands, a repeated slot (`a + a`), and a one-parameter signature
+      refuse. This is the declared-mechanism boundary: multi-operand English
+      expressions (`the total of a + b`) refuse rather than guess which words
+      are parameters; arbitrary algorithms still refuse.
 1. [x] **Filter and map mechanisms.** Declared predicate/transform, typed,
        derived, evaluator-proved. Examples:
        `add a function named positives that keeps the xs when x > 0` →

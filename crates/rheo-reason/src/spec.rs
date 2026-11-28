@@ -138,6 +138,19 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             }],
         });
     }
+    // A binary arithmetic return: `returns a + b`.
+    if let Some((left, op, right)) = binary_return(&lowered) {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects: vec![Effect {
+                kind: "compute",
+                subject: ident(&left),
+                relation: op.to_string(),
+                object: ident(&right),
+                span,
+            }],
+        });
+    }
     // A reduction: `returns the product of xs`.
     if let Some((_name, op, iter)) = reduction(text) {
         return Ok(Spec {
@@ -499,6 +512,46 @@ fn filter_clause(lowered: &str) -> Option<(String, String, String)> {
 }
 
 /// `returns the product of xs` / `sum` / `largest` / `smallest` / `count`.
+/// `returns <left> <op> <right>` with an arithmetic operator. The operands are
+/// parameter slots, so the prose names them and the signature may rename them.
+fn binary_return(text: &str) -> Option<(String, String, String)> {
+    let cue = "returns ";
+    let at = if text.trim_start().starts_with(cue) {
+        text.len() - text.trim_start().len()
+    } else {
+        text.find(&format!(" {cue}"))? + 1
+    };
+    let rest = text.get(at + cue.len()..)?.trim();
+    let tokens: Vec<&str> = rest.split_whitespace().collect();
+    let (left, op, right) = match tokens.as_slice() {
+        [left, "divided", "by", right, ..] => (*left, "/", *right),
+        [left, op, right, ..] => {
+            let op = match *op {
+                "+" | "plus" => "+",
+                "-" | "minus" => "-",
+                "*" | "times" => "*",
+                "/" => "/",
+                _ => return None,
+            };
+            (*left, op, *right)
+        }
+        _ => return None,
+    };
+    let slot = |text: &str| {
+        let text = text.trim_matches(['`', '"', '\'', ',', '.']);
+        (!text.is_empty()
+            && text
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+            && !text.chars().next().is_some_and(|ch| ch.is_ascii_digit()))
+        .then(|| text.to_string())
+    };
+    let left = slot(left)?;
+    let right = slot(right)?;
+    // Two slots, not one repeated: `x + x` is a doubling, not a binary law.
+    (left != right).then(|| (left, op.to_string(), right))
+}
+
 fn reduction(text: &str) -> Option<(String, String, String)> {
     let lower = text.to_lowercase();
     let cue = "returns the ";
@@ -840,6 +893,55 @@ fn derived_test(name: &str, iter: &str, body: &str, samples: &[&[i64]]) -> Optio
     ))
 }
 
+/// A name, exactly two `i64` parameters in order, and a return type.
+fn signature_two_params(signature: &str) -> Option<(String, Vec<String>, String)> {
+    let name = signature
+        .split("fn ")
+        .nth(1)?
+        .split('(')
+        .next()?
+        .trim()
+        .to_string();
+    let params = signature.split_once('(')?.1.split_once(')')?.0;
+    let mut names = Vec::new();
+    for param in params.split(',') {
+        let (name, ty) = param.trim().split_once(':')?;
+        if ty.trim() != "i64" {
+            return None;
+        }
+        names.push(name.trim().trim_start_matches("mut ").to_string());
+    }
+    let ret = signature.rsplit_once("->")?.1.trim().to_string();
+    (names.len() == 2).then_some((name, names, ret))
+}
+
+/// A test module for a derived binary body; expected values come from the
+/// evaluator on two integer samples that avoid a zero divisor.
+fn derived_binary_test(name: &str, left: &str, right: &str, body: &str) -> Option<String> {
+    let consts = std::collections::BTreeMap::new();
+    let mut lines = Vec::new();
+    for (a, b) in [(6, 3), (-7, 2)] {
+        let out = crate::code_eval::evaluate(
+            body,
+            &[
+                (left, crate::code_eval::Value::Int(a)),
+                (right, crate::code_eval::Value::Int(b)),
+            ],
+            &consts,
+        )
+        .ok()?
+        .value;
+        let crate::code_eval::Value::Int(expected) = out else {
+            return None;
+        };
+        lines.push(format!("assert_eq!({name}({a}, {b}), {expected});"));
+    }
+    Some(format!(
+        "\n#[cfg(test)]\nmod {name}_tests {{\n    use super::*;\n    #[test]\n    fn derived() {{\n        {}\n    }}\n}}\n",
+        lines.join("\n        ")
+    ))
+}
+
 fn first_param(signature: &str) -> Option<String> {
     let params = signature.split_once('(')?.1.split_once(')')?.0;
     let first = params.split(',').next()?.trim();
@@ -909,6 +1011,13 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
             "the mechanism turns {} into {}.",
             compound(&transform.subject),
             compound(&transform.object)
+        ));
+    }
+    // A binary arithmetic return: `returns a + b`.
+    if let Some(compute) = spec.effects.iter().find(|effect| effect.kind == "compute") {
+        return Ok(format!(
+            "returns {} {} {}.",
+            compute.subject, compute.relation, compute.object
         ));
     }
     // A map: `maps each x in xs to x * 2`.
@@ -1670,6 +1779,51 @@ pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, Str
     // A descriptive predicate is a claim, not a program.
     if spec.effects.iter().all(|effect| effect.kind == "predicate") {
         return Err("a predicate is a claim, not a program".to_string());
+    }
+    // A binary arithmetic transform over two integer parameters: `a + b`.
+    if let Some(compute) = spec.effects.iter().find(|effect| effect.kind == "compute") {
+        let op = compute.relation.trim();
+        if !matches!(op, "+" | "-" | "*" | "/") {
+            return Err(format!("unsupported arithmetic operator `{op}`"));
+        }
+        let (signature_text, name, left, right) = match signature {
+            Some(signature) => {
+                let (name, params, ret) = signature_two_params(signature)
+                    .ok_or("the signature needs a name, two parameters, and a return")?;
+                if ret != "i64" {
+                    return Err(format!("the signature returns `{ret}`, not `i64`"));
+                }
+                (
+                    signature.to_string(),
+                    name,
+                    params[0].clone(),
+                    params[1].clone(),
+                )
+            }
+            None => {
+                let left = ident(&compute.subject);
+                let right = ident(&compute.object);
+                (
+                    format!("pub fn computed({left}: i64, {right}: i64) -> i64"),
+                    "computed".to_string(),
+                    left,
+                    right,
+                )
+            }
+        };
+        let body = format!("{left} {op} {right}");
+        let mut source = format!("{signature_text} {{\n    {body}\n}}\n");
+        if let Some(test) = derived_binary_test(&name, &left, &right, &body) {
+            source.push_str(&test);
+        }
+        return Ok(Generated {
+            source,
+            name,
+            body,
+            params: vec![left, right],
+            sample: Vec::new(),
+            expected: false,
+        });
     }
     // A map: `xs.iter().copied().map(|x| x * 2).collect()`.
     if let Some(map) = spec.effects.iter().find(|effect| effect.kind == "map") {
