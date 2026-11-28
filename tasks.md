@@ -162,6 +162,14 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (ternary tail, rejected by the metric).** The TypeScript emitter now
+> renders one early return plus a tail as a ternary; `unstyledTokens` became
+> exact (TS file 2 -> 3). Rust exact fell 2434 -> 2433 because the edited
+> `ts_statements` body is itself in the corpus, so the rule rejected it and it
+> was reverted. The law is right; the metric counts the implementation body it
+> touches. `classNameFor` still needs the guarded-append projection, which was
+> separately measured as a Rust loss.
+>
 > **Status (guarded append, rejected).** The projection loss behind
 > `classNameFor` is real: the reader writes a guard without the word `then`
 > (`when C, appends v to xs`) and a trailing `otherwise v`. Both were taught:
