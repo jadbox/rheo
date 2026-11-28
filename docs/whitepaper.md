@@ -778,7 +778,11 @@ function words and numbers are not titles.
 
 A measurement also carries an **`average rating of X/10`** property (the
 denominator stays in the key), and a possessive topic takes its possessor
-(`The Night Before 's average rating` → `night before`). An ordinal in a **rank frame** (`placed 42nd`, `the 43rd most subscribed`) is a
+(`The Night Before 's average rating` → `night before`). A **scaled currency amount in a temporal adjunct** (`$3.6 million on its first
+day`) measures that unit (`day`); it is not the scale word or a nearby noun.
+Only a temporal preposition (`on`, `in`, `during`, `by`) and a temporal unit
+enter this frame, so `from its Thursday preview screenings` keeps its own
+property. An ordinal in a **rank frame** (`placed 42nd`, `the 43rd most subscribed`) is a
 measurement of `rank`, not a date to skip; a bare ordinal (`the 25th`) or an
 ordinal with a unit (`18th century`) stays outside the frame. The property
 after a quantity is the **head** of its noun phrase, not its first word: the last

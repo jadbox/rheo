@@ -897,6 +897,35 @@ fn currency_indices(sentence: &str) -> BTreeSet<usize> {
 /// `weekend`), otherwise `dollar`.
 fn currency_property(sentence: &str, words: &[String], index: usize) -> String {
     let content = |word: &String| content_word(word) && !scale(word).is_some();
+    // `$3.6 million on its first day`: a scaled amount in a **temporal**
+    // adjunct measures that unit (`day`), not the scale or a nearby noun. Only
+    // a temporal preposition and a temporal unit enter; `from its Thursday
+    // preview screenings` is not this frame.
+    if words
+        .get(index + 1)
+        .is_some_and(|word| scale(word).is_some())
+        && words
+            .get(index + 2)
+            .is_some_and(|next| matches!(next.as_str(), "on" | "in" | "during" | "by"))
+    {
+        let unit = words[index + 2..].iter().take(6).find(|word| {
+            matches!(
+                word.as_str(),
+                "day"
+                    | "days"
+                    | "week"
+                    | "weeks"
+                    | "weekend"
+                    | "month"
+                    | "months"
+                    | "year"
+                    | "years"
+            )
+        });
+        if let Some(unit) = unit {
+            return unit.trim_end_matches('s').to_string();
+        }
+    }
     let after = words.get(index + 1);
     let preposition = after.is_some_and(|next| adjunct_preposition(next));
     if preposition {

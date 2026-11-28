@@ -5255,3 +5255,21 @@ does fix the key (`day` on both sides), but the corpus fell **114 -> 113** with
 0 false positives: the change costs one shared-key row elsewhere. Reverted and
 recorded. The pair needs the *first* amount's property left alone as well, or a
 subject-role law, not a wider window.
+
+### A scaled amount in a temporal adjunct measures the unit: 114 -> 116
+
+`The film made … $3.6 million on its first day`: the amount bound `film`, not
+`day`, so `over $3.7 million` had no common key with it.
+
+A wider currency window fixed the key but cost a row (114 -> 113, reverted).
+The law that works is narrower: **only** a scaled amount followed by a temporal
+preposition (`on`, `in`, `during`, `by`) and a temporal unit takes that unit as
+its property. `$550,000 from its Thursday preview screenings` is not this frame.
+
+```
+vitaminc: found=114 -> 116, false_positives=0
+property-mismatch: 2 -> 0
+numeric-no-shared-key: 39 -> 37
+```
+
+External corpus; the two rows are the `Night Before` pair.
