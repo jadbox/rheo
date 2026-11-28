@@ -361,6 +361,8 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
 /// payload (`Some(x)`). The pattern is written verbatim; the compiler checks
 /// the binders and the type.
 fn binding_pattern(text: &str) -> bool {
+    // A rebindable binding carries its `mut`; the emitter writes it verbatim.
+    let text = text.strip_prefix("mut ").unwrap_or(text).trim();
     identifier(text)
         || text == "_"
         // A typed declaration: `span: Span`. The type is written verbatim and

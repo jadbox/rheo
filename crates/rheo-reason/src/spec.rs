@@ -5814,13 +5814,12 @@ mod tests {
             made.source
         );
         assert!(made.source.contains("name.to_string()"), "{}", made.source);
-        // A declaration the sentence cannot reproduce verbatim refuses: `mut`
-        // and a type annotation are data, not decoration.
+        // A mutable binding is a binding: the `mut` is written verbatim.
         let prose = "`f` binds `mut chars` to `text.chars()` and returns `chars.next()`.";
         let spec = project_prose("roundtrip", prose).expect("spec");
-        let error = synth_with(&spec, Some("pub fn f(text: &str) -> Option<char>"))
-            .expect_err("a mutable binding refuses");
-        assert!(error.contains("not a binding name"), "{error}");
+        let made = synth_with(&spec, Some("pub fn f(text: &str) -> Option<char>"))
+            .expect("a mutable binding");
+        assert!(made.source.contains("let mut chars"), "{}", made.source);
         // Prose is not code: the value must be code-shaped.
         let prose = "`f` binds `x` to the value of the flag and returns `x`.";
         let spec = project_prose("roundtrip", prose).expect("spec");

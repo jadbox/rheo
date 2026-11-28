@@ -162,6 +162,14 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (mut binding).** A `mut`-prefixed binding is a binding: the prefix
+> is stripped for validation and written verbatim. Measured: exact 2492 ->
+> 2509, synth refusals 217 -> 199, wrong 0, gate green; the old "a mutable
+> binding refuses" test is updated as a law change. Top bucket re-sampled by
+> body: 12 map (a map expression is not integer arithmetic), 10 predicate,
+> and the bracket-in-value chains whose `[` still sends them to the statement
+> path.
+>
 > **Status (flat loop closes).** The flat single-append loop projected a
 > `loop` and a `state` but no `endloop`, so its frame leaked into the next
 > clause. It now closes. Measured: exact 2482 -> 2492, synth refusals 233 ->
