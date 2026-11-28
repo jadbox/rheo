@@ -162,6 +162,15 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (declared expression renderer).** A span may be a declared
+> expression with one meaning and several spellings: `span_range` (`0..3` /
+> `[0, 1, 2]`), `span_null` (`None` / `null`), `span_some` (`Some(v)` / `v`),
+> `span_deref` (`*x` / `x`), `span_empty_text` (`String::new()` / `""`). Both
+> sentence tables now draw those spans from the renderer; the tables remain
+> separate for the parts that are genuinely language-specific (text building,
+> signatures). Marks, Connect Four, and the TypeScript marks crate all build;
+> gate 1287/0; node test green.
+>
 > **Status (TypeScript board game).** `build a 3x3 tic-tac-toe in typescript
 > into <dir>` writes `src/game.ts` + `src/game.test.ts` and runs `node --test`:
 > 5 derived (place, winner, hasWinner, turn, render), the quantifier as

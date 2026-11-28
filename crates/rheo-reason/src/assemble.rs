@@ -218,31 +218,35 @@ pub fn assemble_marks_ts(request: &str) -> Result<GeneratedProgram, String> {
         .collect::<Vec<_>>()
         .join(", ");
     let mut game = format!("export const LINES: number[][] = [{body}];\n\n");
-    let cases = [
+    let cases: [(String, &str); 5] = [
         (
-            "`place` when `cell >= 9 || board[cell] != ' '`, then `return false`; then `board[cell] = mark`; returns `true`.",
+            "`place` when `cell >= 9 || board[cell] != ' '`, then `return false`; then `board[cell] = mark`; returns `true`.".to_string(),
             "export function place(board: string[], cell: number, mark: string): boolean",
         ),
         (
-            "`winner` for each `line` in `LINES` [when `board[line[0]] != ' ' && board[line[0]] == board[line[1]] && board[line[0]] == board[line[2]]`, then `return board[line[0]]`]; returns `null`.",
+            format!(
+                "`winner` for each `line` in `LINES` [when `board[line[0]] != ' ' && board[line[0]] == board[line[1]] && board[line[0]] == board[line[2]]`, then `return {some}`]; returns `{null}`.",
+                some = span_some(Lang::Ts, "board[line[0]]"),
+                null = span_null(Lang::Ts),
+            ),
             "export function winner(board: string[]): string | null",
         ),
         (
-            "`has_winner` returns whether any `line` in `LINES` satisfies `board[line[0]] != ' ' && board[line[0]] == board[line[1]] && board[line[0]] == board[line[2]]`.",
+            "`has_winner` returns whether any `line` in `LINES` satisfies `board[line[0]] != ' ' && board[line[0]] == board[line[1]] && board[line[0]] == board[line[2]]`.".to_string(),
             "export function hasWinner(board: string[]): boolean",
         ),
         (
-            "`turn` when `mark == 'X'`, then `return 'O'`; returns `'X'`.",
+            "`turn` when `mark == 'X'`, then `return 'O'`; returns `'X'`.".to_string(),
             "export function turn(mark: string): string",
         ),
         (
-            "`render` binds `mut out` to `[]`; for each `row` in `[0, 1, 2]` [for each `col` in `[0, 1, 2]` [appends `board[row * 3 + col]` to `out`; when `col < 2`, then appends `' '` to `out`]; appends `'\\n'` to `out`]; returns `out.join(\"\")`.",
+            "`render` binds `mut out` to `[]`; for each `row` in `[0, 1, 2]` [for each `col` in `[0, 1, 2]` [appends `board[row * 3 + col]` to `out`; when `col < 2`, then appends `' '` to `out`]; appends `'\\n'` to `out`]; returns `out.join(\"\")`.".to_string(),
             "export function render(board: string[]): string",
         ),
     ];
     let mut derived = Vec::new();
     for (prose, header) in cases {
-        let spec = crate::spec::project_prose("assembled", prose)?;
+        let spec = crate::spec::project_prose("assembled", &prose)?;
         let made = crate::code_ts::synthesize_spec(&spec, header)?;
         derived.push(made.name);
         game.push_str(&made.source);
@@ -261,6 +265,60 @@ pub fn assemble_marks_ts(request: &str) -> Result<GeneratedProgram, String> {
         derived,
         templated: vec!["marks_ts_test".to_string()],
     })
+}
+
+/// The target language of a span. The laws are shared; a *declared expression*
+/// has one meaning and several spellings.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Lang {
+    Rust,
+    Ts,
+}
+
+/// A range of integers: `0..3` in Rust, `[0, 1, 2]` in TypeScript.
+pub fn span_range(lang: Lang, from: usize, to: usize) -> String {
+    match lang {
+        Lang::Rust => format!("{from}..{to}"),
+        Lang::Ts => format!(
+            "[{}]",
+            (from..to)
+                .map(|n| n.to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    }
+}
+
+/// Null: `None` or `null`.
+pub fn span_null(lang: Lang) -> &'static str {
+    match lang {
+        Lang::Rust => "None",
+        Lang::Ts => "null",
+    }
+}
+
+/// A nullable value: `Some(v)` or `v`.
+pub fn span_some(lang: Lang, value: &str) -> String {
+    match lang {
+        Lang::Rust => format!("Some({value})"),
+        Lang::Ts => value.to_string(),
+    }
+}
+
+/// A read through a reference: `*name` or `name`.
+pub fn span_deref(lang: Lang, name: &str) -> String {
+    match lang {
+        Lang::Rust => format!("*{name}"),
+        Lang::Ts => name.to_string(),
+    }
+}
+
+/// The empty text a builder starts from: `String::new()` or `""`.
+pub fn span_empty_text(lang: Lang) -> &'static str {
+    match lang {
+        Lang::Rust => "String::new()",
+        Lang::Ts => "\"\"",
+    }
 }
 
 /// A board game's shape, not its name: columns, rows, run length, and whether
@@ -311,8 +369,10 @@ pub fn assemble_board_game(board: &Board<'_>, request: &str) -> Result<Generated
         terms.push(format!("board[line[0]] == board[line[{at}]]"));
     }
     let sentence = format!(
-        "`winner` for each `line` in `LINES` [when `{condition}`, then `return Some(board[line[0]])`]; returns `None`.",
+        "`winner` for each `line` in `LINES` [when `{condition}`, then `return {some}`]; returns `{null}`.",
         condition = terms.join(" && "),
+        some = span_some(Lang::Rust, "board[line[0]]"),
+        null = span_null(Lang::Rust),
     );
     source.push_str(&derived_function(
         &sentence,
@@ -329,7 +389,8 @@ pub fn assemble_board_game(board: &Board<'_>, request: &str) -> Result<Generated
         &mut derived,
     )?);
     let draw = format!(
-        "`is_draw` when `has_winner(board)`, then `return false`; for each `cell` in `board` [when `*cell == ' '`, then `return false`]; returns `true`.",
+        "`is_draw` when `has_winner(board)`, then `return false`; for each `cell` in `board` [when `{deref} == ' '`, then `return false`]; returns `true`.",
+        deref = span_deref(Lang::Rust, "cell"),
     );
     source.push_str(&derived_function(
         &draw,
@@ -342,8 +403,10 @@ pub fn assemble_board_game(board: &Board<'_>, request: &str) -> Result<Generated
         &mut derived,
     )?);
     let render = format!(
-        "`render` binds `mut out` to `String::new()`; for each `row` in `0..{rows}` [for each `col` in `0..{columns}` [appends `board[row * {columns} + col]` to `out`; when `col < {last}`, then appends `' '` to `out`]; appends `'\\n'` to `out`]; returns `out`.",
-        rows = board.rows,
+        "`render` binds `mut out` to `{empty}`; for each `row` in `{row_range}` [for each `col` in `{col_range}` [appends `board[row * {columns} + col]` to `out`; when `col < {last}`, then appends `' '` to `out`]; appends `'\\n'` to `out`]; returns `out`.",
+        empty = span_empty_text(Lang::Rust),
+        row_range = span_range(Lang::Rust, 0, board.rows),
+        col_range = span_range(Lang::Rust, 0, board.columns),
         columns = board.columns,
         last = board.columns - 1,
     );
