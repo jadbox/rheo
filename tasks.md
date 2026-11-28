@@ -162,6 +162,12 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (placement family).** `build a 3x3 tic-tac-toe … into <dir>` writes a
+> crate with 3 derived functions (`place`, `turn`, `has_winner`) and 3
+> templates; its own test passes and a played line prints `X wins`. The
+> winner is the quantifier law, not a template. This replaces the named
+> `motion` refusal for marks games.
+>
 > **Status (quantifier).** `any`/`all <pattern> in <iter> where <condition>` is
 > one IR node: Rust `.iter().any/.all`, TS `.some/.every`, Python declared and
 > refused. The tic-tac-toe winner predicate is one quantification over `LINES`

@@ -159,7 +159,9 @@ pub(crate) fn maybe_build(prompt: &str) -> Result<Option<ExitCode>, String> {
     // The sentence selects the family. A ranked frequency is its own
     // mechanism; a sentence with no grid may still be a line-stream CLI;
     // anything else refuses.
-    let program = if rheo_reason::assemble::is_counting(request) {
+    let program = if rheo_reason::assemble::is_marks(request) {
+        rheo_reason::assemble::assemble_marks(request)?
+    } else if rheo_reason::assemble::is_counting(request) {
         rheo_reason::assemble::assemble_counts(request)?
     } else {
         match rheo_reason::program_plan::plan_program(request) {

@@ -331,6 +331,27 @@ pub const TEMPLATES: &[Template] = &[
         source: include_str!("../templates/lines_test.rs"),
     },
     Template {
+        name: "marks_render",
+        effect: EffectKind::Write,
+        params: &[],
+        fields: &[],
+        source: include_str!("../templates/marks_render.rs"),
+    },
+    Template {
+        name: "marks_main",
+        effect: EffectKind::Read,
+        params: &[],
+        fields: &[],
+        source: include_str!("../templates/marks_main.rs"),
+    },
+    Template {
+        name: "marks_test",
+        effect: EffectKind::Write,
+        params: &[],
+        fields: &[],
+        source: include_str!("../templates/marks_test.rs"),
+    },
+    Template {
         name: "counts_main",
         effect: EffectKind::Read,
         params: &["limit"],
