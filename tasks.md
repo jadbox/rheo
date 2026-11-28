@@ -80,10 +80,12 @@ and remain in the commit gate.
        the reader directly for a document-level consistency question — no
        discovery subprocess, no stale-binary trap, no second document load. A
        fixture pair asserts the same verdict and citation for the same text as
-       `.txt` and `.md`, and that no "using discovery" banner appears. Remaining
-       reader-owned shapes (copula, polar, comparison, definition) still use the
-       subprocess; they yield on `Unknown` and never run under
-       `--as-of`/`--through-*`.
+       `.txt` and `.md`, and that no "using discovery" banner appears.
+       **All reader-owned shapes are in-process:** consistency, copula, polar,
+       comparison, and definition; the support profile is applied and a
+       non-consistency shape **yields on Unknown** so the profile plan owns it;
+       a matched profile skips the branch; `--json` keeps discovery. The
+       `.txt`/`.md` pair covers all four shapes with identical verdicts.
 5. [ ] **Evaluator setup.** The 62 non-literal arguments (locals built by test
        setup); a bounded `given`/fixture schema, measured with 0 wrong.
 6. [ ] **Cross-sentence anaphora.** A pronoun binding with provenance; today

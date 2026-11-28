@@ -1204,10 +1204,42 @@ fn strip_whole_document_cue(text: &str) -> String {
     out
 }
 
+/// A reader-owned question shape; the CLI answers these in-process.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReaderShape {
+    Consistency,
+    Copula,
+    Polar,
+    Comparison,
+    Definition,
+}
+
 /// Whether the question is a document-level consistency question. The CLI uses
 /// this to answer in-process instead of spawning the discovery reader.
 pub fn is_consistency_question(question: &str) -> bool {
     consistency_question(&question.to_lowercase()).is_some()
+}
+
+/// The reader-owned shape of a question, if any.
+pub fn reader_shape(question: &str) -> Option<ReaderShape> {
+    let lower = question.trim().to_lowercase();
+    if consistency_question(&lower).is_some() {
+        return Some(ReaderShape::Consistency);
+    }
+    if copula_terms(&lower).is_some() {
+        return Some(ReaderShape::Copula);
+    }
+    if does_question(&lower).is_some() {
+        return Some(ReaderShape::Polar);
+    }
+    if comparison_terms(&lower).is_some() {
+        return Some(ReaderShape::Comparison);
+    }
+    let text = lower.trim_end_matches(['?', '.', '!']).trim();
+    if text.starts_with("what is ") || text.starts_with("what are ") {
+        return Some(ReaderShape::Definition);
+    }
+    None
 }
 
 /// A document-level consistency question. The shapes are explicit; this is not

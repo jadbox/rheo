@@ -1468,7 +1468,7 @@ fn ask_one(options: &Options) -> Result<u8, String> {
     if profile.is_none()
         && !options.json
         && options.as_of.is_none()
-        && rheo_read::query::is_consistency_question(options.question())
+        && let Some(shape) = rheo_read::query::reader_shape(options.question())
     {
         let Some((wordnet_dir, _)) = find_lexicons() else {
             return Err("no WordNet found; set RHEO_LEXICONS".to_string());
@@ -1481,7 +1481,7 @@ fn ask_one(options: &Options) -> Result<u8, String> {
         // profile path joins pages for its title.
         let index = rheo_read::index::build(&text, None);
         let graph = rheo_read::graph::build(&text, &index, &wordnet);
-        let reply = rheo_read::query::reply_with_text(
+        let mut reply = rheo_read::query::reply_with_text(
             options.question(),
             &index,
             &graph,
@@ -1489,17 +1489,18 @@ fn ask_one(options: &Options) -> Result<u8, String> {
             None,
             Some(&text),
         )?;
-        println!("{reply}");
-        return Ok(
-            if matches!(
-                reply.outcome(),
-                rheo_read::query::Outcome::Unknown | rheo_read::query::Outcome::Refused
-            ) {
-                1
-            } else {
-                0
-            },
+        reply.support_profile = Some(rheo_reason::support::SupportProfile::english());
+        reply.retry_support();
+        let answered = !matches!(
+            reply.outcome(),
+            rheo_read::query::Outcome::Unknown | rheo_read::query::Outcome::Refused
         );
+        // A consistency refusal is the reader's answer; every other shape
+        // yields on Unknown so the profile plan can own it.
+        if answered || shape == rheo_read::query::ReaderShape::Consistency {
+            println!("{reply}");
+            return Ok(if answered { 0 } else { 1 });
+        }
     }
     // Structure scopes are a discovery feature; a profile that matched still
     // routes here when a chapter, section, page range, or comparison is asked

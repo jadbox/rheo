@@ -994,9 +994,11 @@ or test failure is a wrong. The service answers an update request with the
 does not write. The client step is built: `rheo update <file> "<prompt>"` backs
 up the file, splices, runs `cargo test`, and restores the backup on failure; a
 change requires the derived test to pass and the named old test to fail. The
-CLI likewise answers a **document-level consistency** question **in-process**
-from the reader, not through the discovery subprocess; the same text gives the
-same verdict and citation as `.txt` or `.md`.
+CLI answers every **reader-owned shape** — consistency, copula, polar verb,
+comparison, and definition — **in-process** from the reader, not through the
+discovery subprocess; the same text gives the same verdict and citation as
+`.txt` or `.md`. The support profile is applied; a non-consistency refusal
+**yields** to the profile plan; `--json` keeps the discovery shape.
 
 A **filter** (`keeps the xs when x > 0`) is
 `iter().copied().filter(|x| *x > 0).collect()`, and a **map**

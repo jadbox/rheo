@@ -4631,3 +4631,21 @@ document-level consistency question now calls the reader **in-process**:
 
 `rheo-cli/tests/one_path.rs` pins the fixture pair. Copula, polar, comparison,
 and definition still take the subprocess; that is the next slice.
+
+### One answer path: all reader-owned shapes in-process
+
+The CLI now answers consistency, copula, polar, comparison, and definition
+in-process. The support profile is applied; a non-consistency answer that is
+Unknown yields to the profile plan; a matched profile skips the branch; `--json`
+keeps discovery.
+
+`rheo-cli/tests/one_path.rs`: the `.txt`/`.md` pair gives identical verdicts for
+
+```
+is the table the query path?              -> yes
+can a borrowed binding move?              -> no
+what is the table?                        -> a passage
+how is the table different from the cache? -> contrast
+```
+
+and no "using discovery" banner appears.
