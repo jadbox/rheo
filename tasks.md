@@ -162,6 +162,13 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (one comparison).** `rebuild` compared bodies with plain
+> whitespace collapse while the round trip and `optimize` used the
+> punctuation-aware `normalize_code`; `delta` therefore reported not identical
+> over `span, )` versus `span,)`. `rebuild` now uses the one comparison:
+> `delta` is identical, and check on spec.rs reads 56 exact / 21 not exact / 48
+> refused with the current binary. Round-trip exact 2432, wrong 0, gate green.
+>
 > **Status (match expression with block arms).** A match whose arm values
 > include a block is a value, not a dispatch: the reader quotes the whole
 > match (one attributed span), and the projection carries it as a quoted

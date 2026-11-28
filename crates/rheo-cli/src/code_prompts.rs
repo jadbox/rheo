@@ -631,6 +631,8 @@ fn body_of(slice: &str) -> Option<&str> {
     Some(&slice[open + 1..close])
 }
 
+/// The engine's comparison: whitespace beside punctuation is not a
+/// difference. The round trip and `optimize` already compare this way.
 fn flat(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
+    rheo_reason::code_source::normalize_code(text)
 }
