@@ -162,6 +162,14 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (tail bucket, sampled).** The 4 `a tail must be the last clause`
+> bodies all carry a `return` effect in the middle of a longer kind list:
+> `bind, bind, return, bind, …, retif, bind, return`. The reader joined a
+> binding to a tail with "and returns" while more statements followed, so the
+> projection sees a return that is not last. The fix belongs in the reader's
+> composition law (do not use "and returns" when the body continues), not in
+> the projection; not attempted this turn.
+>
 > **Status (quoted value cues).** `quoted_return` declined a match because a
 > string inside it contains " when "; the cue check now runs after unfencing
 > and ignores literals. `answer` rebuilds identically; exact 2524 -> 2528,
