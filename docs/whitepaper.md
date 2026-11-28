@@ -1071,7 +1071,7 @@ two slots under one arithmetic operator, or a slice reduction (`sum`,
 `product`, `max`, `min`, `count`). The function name is a label; no name
 pattern decides the mechanism. A body outside those shapes refuses with the
 explainer's reason. The measurement is the workspace's own functions, with
-every backticked part required to occur in the body: **1,507 exact, 3,353
+every backticked part required to occur in the body: **1,506 exact, 3,354
 refused, 0 wrong**. A single-expression body is quoted, but a proposition does
 not cross as a value: a top-level `;`, a control keyword, `||`/`&&`, or a
 comparison refuses. The broad form of this law (any expression, including a

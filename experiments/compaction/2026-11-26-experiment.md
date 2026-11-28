@@ -5739,7 +5739,7 @@ scan is not fixed, so this is an observation of the current tree, not a claim
 that the destructuring law alone produced the fifth body. `derived > 4` now
 holds with `wrong=0`.
 
-### The single-expression body: 1,109 -> 1,507 exact, wrong 0
+### The single-expression body: 1,109 -> 1,506 exact, wrong 0
 
 The `not a single conditional` class (758) was not loops. Reading the bodies
 showed atoms and verbatim expressions: `true`, `"report"`, `None`, `plan`,
@@ -5755,7 +5755,7 @@ Three measured variants, only the last kept:
 | single expression, propositions refuse | 1,507 | 0 | **kept**, +398 |
 
 ```
-code-prose: exact=1,109 -> 1,507, refused=3,749 -> 3,353, wrong=0
+code-prose: exact=1,109 -> 1,506, refused=3,749 -> 3,354, wrong=0
 round-trip: exact=13 idempotent=8 derived=5 wrong=0
 ```
 
