@@ -4312,7 +4312,10 @@ pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, Str
     // A backtick *outside a string* is a sentence that leaked past the
     // projection; inside a string it is data (`format!("`{}`", x)`).
     if leaked_sentence(&made.source) || leaked_sentence(&made.body) {
-        return Err("the body is a sentence, not code".to_string());
+        return Err(format!(
+            "the body is a sentence, not code: {}",
+            made.body.chars().take(90).collect::<String>()
+        ));
     }
     Ok(made)
 }

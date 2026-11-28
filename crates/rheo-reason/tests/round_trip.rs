@@ -522,6 +522,11 @@ fn workspace_bodies_round_trip_without_a_wrong() {
                 {
                     eprintln!("predicate-sample: {explanation}");
                 }
+                if reason.contains("body is a sentence")
+                    && std::env::var_os("RHEO_SAMPLE_SENTENCE").is_some()
+                {
+                    eprintln!("sentence-sample: {reason} :: {explanation}");
+                }
                 let kind = spec
                     .effects
                     .first()

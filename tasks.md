@@ -162,6 +162,14 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (sentence bucket).** The 62 `bind: the body is a sentence` refusals
+> are not bindings: they are value chains whose arm values contain `[`, which
+> the sequence guard treated as a bracketed block, so the chain was claimed as
+> statements (`if json` is `Json::Null {`). Removing that bracket test raises
+> Rust exact 2472 -> 2483 but makes the TS ternary body non-exact again (3 ->
+> 2), so the gate fails. Reverted; the diagnostic now carries the offending
+> body in the refusal string, and `RHEO_SAMPLE_SENTENCE=1` prints it.
+>
 > **Status (exhaustive match).** The 85 predicate-refusal bodies were not bare
 > comparisons: they were *exhaustive* value chains (`returns V when S is P; …`)
 > with no `otherwise`, and the chain law required one, so the claim law claimed
