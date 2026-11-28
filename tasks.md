@@ -217,7 +217,22 @@ and remain in the commit gate.
        quantity, not a stated one. (a) is a closed-paradigm syntax fix with a
        false-positive risk; (b) is cross-sentence anaphora; (c) is the value
        evaluator. None is admitted on the current evidence.
-9. [ ] **Geometric constraints (0141, parked).** Domain adapter only; trigger
+9. [ ] **One expression algebra (`SpannedTerm`) — the generalizing move.**
+       `Lit | Var | App { op, args }`; a closed op table (arithmetic,
+       comparison, boolean, string/sequence), fixed arity, depth ≤ 4, and a
+       span per node. `project_prose` and `code_prose` produce terms; `synth`
+       and a Go emitter consume terms; `compare` compares terms. No closures,
+       free calls, paths, `?`, or blocks. This is the only change that
+       compounds across all four surfaces: prose→code compositions become
+       terms, code→prose refusals fall, the round trip derives bodies, and
+       code consistency compares terms.
+       **Falsifier (held-out, authored after the op table):** 20 requests or
+       bodies with unseen compositions (filter+map+reduce, min/max, string
+       pipelines). Pass = `wrong = 0` **and** (`derived > 4` **or** code→prose
+       exact > 985 **or** a three-stage composition synthesizes). Fail = any
+       wrong, or the adapter needs a closure/free call/block to clear the bar;
+       revert and record the loser.
+10. [ ] **Geometric constraints (0141, parked).** Domain adapter only; trigger
        is a real 3D/kinematic corpus or a measured symbolic failure.
 
 ## Request corpus (future test cases)
