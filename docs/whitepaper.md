@@ -1149,6 +1149,20 @@ by the request's effects (a line stream), not by the word `cli` alone; a
 sentence with neither grid nor stream refuses. Measured: `cargo test` in the
 generated crate passes and the binary prints `2` for the sample.
 
+**A statement is a clause at any depth, and a tail ends its block.** The
+composer delegates every top-level statement to the same clause classifier the
+blocks use, so the two paths cannot disagree. `x op= v` desugars for any pure
+place — a name, a field, a deref, an index — because the place is read twice
+and a call in it is not pure; a call is refused. `if let` is a guarded clause
+with a pattern condition (the TypeScript emitter refuses it by name). A call
+whose argument is a closure is one expression, braces and all. A control block
+is a statement only when a `;` follows it; otherwise it is the function's
+value. A `returns` clause must be the last of its block, and the projection
+refuses one that is not — a mid-sequence tail would silently drop the code
+after it. Measured: explanations 1143 → 518, exact 1510 → 1583, wrong 0;
+snake 15/16 → 16/16 with `main` identical after synthesis, tetris 15/18 →
+17/18.
+
 **A lone tail may be a struct literal; a char literal is quoted.** A body of
 one unterminated statement is the function's value when it is one expression —
 a struct literal (`Game { … }`) as much as a method chain — and an assignment

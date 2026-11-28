@@ -285,6 +285,9 @@ fn out_of_scope(stderr: &str) -> bool {
         "cannot find crate",
         "only allowed in associated functions",
         "expected identifier",
+        // A trait method needs its trait in scope; the import is the module's,
+        // not the body's.
+        "must implement",
     ]
     .iter()
     .any(|needle| stderr.contains(needle))
@@ -308,7 +311,9 @@ fn compiles(name: &str, source: &str, index: usize) -> Option<bool> {
     let _ = std::fs::create_dir_all(dir.join("src"));
     let _ = std::fs::write(
         dir.join("Cargo.toml"),
-        "[package]\nname = \"case\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        // The probe speaks the workspace's edition: a let chain is legal
+        // here only in 2024.
+        "[package]\nname = \"case\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
     );
     let _ = std::fs::write(dir.join("src/lib.rs"), source);
     let output = std::process::Command::new(env!("CARGO"))

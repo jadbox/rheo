@@ -135,6 +135,15 @@ later item to dodge a failing earlier one.
 > compute), and `rheo update` round-trips both the chain and the mutation in
 > each, with `node --test` and `unittest` green and numbered backups.
 >
+> **Status (clause delegation).** The composer delegates each top-level
+> statement to `clause_of`, so the sequence path and the block path share one
+> classifier. Compound assignment desugars for any pure place; `if let` is a
+> guarded clause; a closure-call is an expression statement; a control block
+> is a statement only with a `;`, else a value; a non-final `returns` is
+> refused. Explanations 1143 → 518, exact 1510 → 1583, wrong 0; snake 16/16
+> (main identical after synthesis), tetris 17/18. The probe crate is edition
+> 2024, matching the workspace (a let chain is legal only there).
+>
 > **Status (lone tail).** A one-statement body is a value when it is one
 > expression, including a struct literal; an assignment or bare block is not.
 > Char literals are quoted in the splitter, so `'{'` no longer shifts nesting.

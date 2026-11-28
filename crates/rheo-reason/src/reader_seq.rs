@@ -60,51 +60,27 @@ pub fn explain_sequence(name: &str, body: &str) -> Option<String> {
         {
             return None;
         }
-        if let Some(clause) = bind_clause(statement) {
-            clauses.push(clause);
-            continue;
-        }
-        if let Some(clause) = assignment_clause(statement) {
-            clauses.push(clause);
-            continue;
-        }
-        if let Some(tail) = statement.strip_prefix("return ") {
+        // A trailing `return v;` is the tail; a mid-body one is unreachable
+        // code, not a clause.
+        if let Some(value) = statement.strip_prefix("return ") {
             if at + 1 != statements.len() {
                 return None;
             }
             clauses.push(format!(
                 "returns {}",
-                fence(&flat(tail.trim_end_matches(';')))
+                fence(&flat(value.trim_end_matches(';')))
             ));
             returned = true;
             continue;
         }
-        if let Some(clause) = if_else_clause(statement) {
-            clauses.push(clause);
+        if statement.trim() == "return" {
+            if at + 1 != statements.len() {
+                return None;
+            }
+            // A trailing unit return adds no clause.
             continue;
         }
-        if let Some(clause) = guarded_clause(statement) {
-            clauses.push(clause);
-            continue;
-        }
-        if let Some(clause) = loop_clause(statement) {
-            clauses.push(clause);
-            continue;
-        }
-        if let Some(clause) = eternal_loop_clause(statement) {
-            clauses.push(clause);
-            continue;
-        }
-        if let Some(clause) = match_clause(statement) {
-            clauses.push(clause);
-            continue;
-        }
-        // An expression statement is restated; a control statement whose body
-        // is a block is not this law's shape.
-        if statement.contains(['{', '}']) || statement.starts_with("return ") {
-            return None;
-        }
-        clauses.push(format!("then {}", fence(statement.trim_end_matches(';'))));
+        clauses.push(clause_of(statement)?);
     }
     if clauses.len() < 2 {
         return None;
@@ -197,7 +173,8 @@ fn assignment_clause(statement: &str) -> Option<String> {
     for op in ["+=", "-=", "*=", "/=", "%=", "^=", "&=", "|="] {
         if let Some((target, value)) = statement.split_once(&format!(" {op} ")) {
             let target = target.trim();
-            if target.is_empty() || !identifier(target) {
+            // A pure place is read twice; a call in it would run twice.
+            if target.is_empty() || !crate::block::place(target) || target.contains('(') {
                 return None;
             }
             let value = value.trim();
@@ -247,21 +224,12 @@ fn is_control(statement: &str) -> bool {
         .any(|cue| statement.starts_with(cue))
 }
 
-fn identifier(text: &str) -> bool {
-    !text.is_empty()
-        && text
-            .chars()
-            .next()
-            .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_')
-        && text
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
-}
-
 /// `if <cond> { <one mutation or return> }` — a guard scoping one statement.
 fn guarded_clause(statement: &str) -> Option<String> {
     let rest = statement.strip_prefix("if ")?;
-    if rest.starts_with("let ") || rest.contains(" else ") {
+    // `if let` is a guarded clause like any other; only an `else` is a
+    // different shape (the branch law's).
+    if rest.contains(" else ") {
         return None;
     }
     let open = block_open(rest)?;
@@ -603,6 +571,10 @@ fn clause_of(statement: &str) -> Option<String> {
     if let Some(clause) = bind_clause(statement) {
         return Some(clause);
     }
+    // A binding this law cannot state is not a restated statement.
+    if statement.starts_with("let ") {
+        return None;
+    }
     if let Some(clause) = assignment_clause(statement) {
         return Some(clause);
     }
@@ -633,7 +605,8 @@ fn clause_of(statement: &str) -> Option<String> {
     if statement.trim() == "return" || statement.trim() == "return;" {
         return Some("returns nothing".to_string());
     }
-    if statement.contains(['{', '}']) {
+    // A call whose argument is a closure is one expression, braces and all.
+    if statement.contains(['{', '}']) && !crate::code_source::is_expression(&flat(statement)) {
         return None;
     }
     if let Some((target, value)) = mutation_appended(statement) {
@@ -731,9 +704,12 @@ fn statements(body: &str) -> Vec<(String, bool)> {
                     let control = ["if ", "for ", "while ", "match ", "loop "]
                         .iter()
                         .any(|cue| segment.starts_with(cue));
-                    let continues = body[at + 1..].trim_start().starts_with("else");
+                    let after = body[at + 1..].trim_start();
+                    let continues = after.starts_with("else");
                     if control && !continues {
-                        out.push((segment.to_string(), true));
+                        // A control block ends at its brace; only a `;` makes
+                        // it a statement rather than the function's value.
+                        out.push((segment.to_string(), after.starts_with(';')));
                         start = at + 1;
                     }
                 }
@@ -781,7 +757,7 @@ mod tests {
         let body = "if value < 0 { return None; }\n    out.push(value);\n    out";
         assert_eq!(
             explain_sequence("f", body).expect("guarded"),
-            "`f` when `value < 0`, then `return None`; then `out.push(value)`; returns `out`."
+            "`f` when `value < 0`, then `return None`; appends `value` to `out`; returns `out`."
         );
     }
 
@@ -802,6 +778,40 @@ mod tests {
             explain_sequence("f", body).expect("if/else"),
             "`f` when `value > limit` [appends `limit` to `out`; appends `0` to `out`]; otherwise [appends `value` to `out`]; returns `out`."
         );
+    }
+
+    #[test]
+    fn debug_main_statements() {
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let text = std::fs::read_to_string(root.join("tmpagent/game-snake/src/main.rs")).unwrap();
+        let at = text.find("\nfn main()").unwrap();
+        let open = at + text[at..].find('{').unwrap();
+        let mut depth = 0;
+        let mut close = open;
+        for (i, ch) in text[open..].char_indices() {
+            match ch {
+                '{' => depth += 1,
+                '}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        close = open + i;
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        println!(
+            "full: {:?}",
+            explain_sequence("main", &text[open + 1..close]).map(|t| t.len())
+        );
+        for (statement, terminated) in statements(&text[open + 1..close]) {
+            let head: String = statement.chars().take(60).collect();
+            println!(
+                "--- {terminated} {head:?} => {:?}",
+                clause_of(&statement).map(|c| c.chars().take(40).collect::<String>())
+            );
+        }
     }
 
     #[test]

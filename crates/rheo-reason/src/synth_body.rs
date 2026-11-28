@@ -511,6 +511,11 @@ fn build_sequence(
         None => made,
     };
     for effect in effects {
+        // Nothing may follow the tail of a block: that would be unreachable
+        // code restated as a program.
+        if tail.is_some() && !effect.kind.starts_with("end") {
+            return Err("a tail must be the last clause".to_string());
+        }
         match effect.kind {
             "bind" => {
                 let made = Stmt::Let {

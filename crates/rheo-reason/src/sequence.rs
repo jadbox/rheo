@@ -34,6 +34,10 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
     let mut at = 0;
     while at < clauses.len() {
         let clause = clauses[at].trim().trim_end_matches('.');
+        // A tail must be the last clause of its block.
+        if clause.starts_with("returns ") && at + 1 < clauses.len() {
+            return None;
+        }
         if let Some(rest) = clause.strip_prefix("dispatch ")
             && let Some((scrutinee, inner)) = bracket(rest)
         {
