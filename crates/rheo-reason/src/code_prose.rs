@@ -11,13 +11,75 @@ pub fn explain_function(source: &str) -> Result<String, String> {
     // A line comment is not code: it is skipped before parsing and never
     // quoted. The newline is kept so statements stay separated.
     let body = strip_comments(body);
-    // A raw string (`r#"…"#`) is a lexical form the statement splitter does
-    // not scan yet; a mis-split would restate half a literal.
-    if body.contains("r#\"") || body.contains("br#\"") {
-        return Err("a raw string is not the reader's shape yet".to_string());
-    }
+    // A raw string is one literal: mask it before any scan and restore it in
+    // the sentence. Otherwise a semicolon or a comment inside it splits it.
+    let (body, raw) = mask_raw_strings(&body)?;
     // A nested item is restated by the clause law, never interpreted.
-    explain_body(&name, &body)
+    let text = explain_body(&name, &body)?;
+    Ok(restore_raw(&text, &raw))
+}
+
+/// Replace every raw string with a name-like token, so the statement splitter
+/// never sees a semicolon or a comment inside it.
+fn mask_raw_strings(body: &str) -> Result<(String, Vec<String>), String> {
+    let bytes = body.as_bytes();
+    // Only a raw string in code is a literal; the same text inside a normal
+    // string or a comment is text.
+    let code = crate::code_source::code_mask(body);
+    let mut out = String::with_capacity(body.len());
+    let mut literals: Vec<String> = Vec::new();
+    let mut at = 0usize;
+    while at < bytes.len() {
+        let start = if !code.get(at).copied().unwrap_or(false) {
+            None
+        } else if bytes[at] == b'r' {
+            Some(at)
+        } else if matches!(bytes[at], b'b' | b'c') && bytes.get(at + 1) == Some(&b'r') {
+            Some(at + 1)
+        } else {
+            None
+        };
+        if let Some(start) = start {
+            let mut hashes = 0usize;
+            let mut cursor = start + 1;
+            while bytes.get(cursor) == Some(&b'#') {
+                hashes += 1;
+                cursor += 1;
+            }
+            if bytes.get(cursor) == Some(&b'"') {
+                let mut close = String::new();
+                close.push(char::from(34));
+                close.push_str(&"#".repeat(hashes));
+                if let Some(found) = body[cursor + 1..].find(&close) {
+                    let end = cursor + 1 + found + close.len();
+                    let literal = &body[at..end];
+                    if literal.contains('\u{60}') {
+                        return Err("a raw string with a backtick is not the reader's shape yet"
+                            .to_string());
+                    }
+                    out.push_str(&format!("rheo_raw_{}", literals.len()));
+                    literals.push(literal.to_string());
+                    at = end;
+                    continue;
+                }
+            }
+        }
+        let ch = body[at..]
+            .chars()
+            .next()
+            .ok_or("a raw string is not closed")?;
+        out.push(ch);
+        at += ch.len_utf8();
+    }
+    Ok((out, literals))
+}
+
+fn restore_raw(text: &str, literals: &[String]) -> String {
+    let mut out = text.to_string();
+    for (index, literal) in literals.iter().enumerate() {
+        out = out.replace(&format!("rheo_raw_{index}"), literal);
+    }
+    out
 }
 
 /// Remove `// …` outside strings and char literals, keeping newlines.

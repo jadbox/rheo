@@ -162,6 +162,13 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (raw strings).** The largest reader refusal in `rheo-reason/src`
+> was raw strings (31 functions): a semicolon or a comment inside one split
+> the body. A raw string in code is now masked to one token before any scan
+> and restored in the sentence; the same text inside a normal string is text,
+> and a literal containing a backtick still refuses. Measured: map 1286 ->
+> 1318 mapped, 139 -> 109 refused; round trip exact 2260 -> 2265, wrong 0.
+>
 > **Status (map and pattern bindings).** `map <path>` prints one line per
 > function, `file:name<TAB><sentence>` — the logical sentence is the prompt
 > `write` consumes, so a map is greppable and a line is replayable. Measured:
