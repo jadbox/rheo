@@ -135,6 +135,22 @@ later item to dodge a failing earlier one.
 > compute), and `rheo update` round-trips both the chain and the mutation in
 > each, with `node --test` and `unittest` green and numbered backups.
 >
+> **Status (dogfood).** Three games generated from one prompt each and then
+> read and optimized by the engine: snake 11/16 explained, 3 derived functions
+> canonical; tetris 9/18, `score_for` canonical. A non-game crate
+> (`tmpagent/rust-tools`) optimizes 3 rewrites (loop→sum, fold+tail, dispatch)
+> with its tests green. TypeScript: 3/3 stubs explained; the per-function
+> `update` gate needs a green suite, so `optimize` is the batch path (one node
+> run for the whole file).
+>
+> **Status (TS refactor).** `rheo update <file.ts> "refactor function <name>"`
+> explains → projects → `synthesize_spec` with the file's header; node tests
+> gate it, backups are numbered, failures revert, and an untested function
+> refuses. Real VS Code `syntaxHighlighter.ts` is **6/6 explained** (the spread
+> tail is quoted); refactor fixtures: for-of sum → `values.reduce(...)`, loop
+> continuation, guard chain. Two scanner bugs fixed: a return-annotation brace
+> and a class after the function both mis-bounded the slice.
+>
 > **Status (loop continuation).** A loop followed by bindings and a quoted tail
 > projects to `loop_sum`/`loop_product` + binds + return; `Body::LoopThen`
 > carries it; `code_ts::synthesize_spec` re-emits the loop and the continuation

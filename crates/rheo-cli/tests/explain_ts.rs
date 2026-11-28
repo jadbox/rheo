@@ -82,12 +82,10 @@ fn typescript_functions_explain_with_the_shared_sentences() {
         assert!(stdout.contains(expected), "{question}: {stdout:?} {stderr}");
         assert_eq!(code, Some(0), "{question}: {stdout:?} {stderr}");
     }
+    // A code-shaped value is read even when no law names it: the span is
+    // quoted, so the explanation has provenance without inventing a law.
     let (stdout, _, code) = ask(&path, "explain opaque");
-    assert!(stdout.contains("refused:"), "{stdout}");
-    assert!(
-        stdout.contains("outside the declared mechanisms"),
-        "{stdout}"
-    );
-    assert_eq!(code, Some(1), "{stdout}");
+    assert!(stdout.contains("returns `text.split"), "{stdout}");
+    assert_eq!(code, Some(0), "{stdout}");
     let _ = fs::remove_dir_all(path.parent().unwrap());
 }

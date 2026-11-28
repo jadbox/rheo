@@ -50,6 +50,26 @@ pub(crate) fn update_command(args: &[String]) -> Result<ExitCode, String> {
         || file.ends_with(".js")
         || file.ends_with(".mjs");
     if typescript {
+        // `refactor function <name>`: the explanation *is* the spec, so no
+        // mechanism is named; the function is re-emitted from its own file.
+        let original = prompt.trim();
+        let cue = "refactor function ";
+        if original.to_lowercase().starts_with(cue) {
+            let name = original[cue.len()..]
+                .split_whitespace()
+                .next()
+                .unwrap_or("");
+            if name.is_empty() {
+                return Err("a refactor needs a function name".to_string());
+            }
+            let applied = rheo_host::update::refactor_ts(&root, &file, name)?;
+            println!(
+                "refactored `{}`; backup {}",
+                applied.name,
+                applied.backup.display()
+            );
+            return Ok(ExitCode::SUCCESS);
+        }
         if change.is_some() {
             return Err("`--change` is not declared for TypeScript".to_string());
         }

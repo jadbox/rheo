@@ -23,7 +23,11 @@ pub(crate) fn optimize_path(path: &str) -> Result<ExitCode, String> {
     if file.is_dir() {
         return Err("optimize takes a file; audit a directory first".to_string());
     }
-    let report = rheo_host::update::optimize_file(file)?;
+    let report = if file.extension().and_then(|ext| ext.to_str()) == Some("ts") {
+        rheo_host::update::optimize_ts(file)?
+    } else {
+        rheo_host::update::optimize_file(file)?
+    };
     println!(
         "{}: {} rewritten, {} unchanged, {} no test, {} refused",
         file.display(),

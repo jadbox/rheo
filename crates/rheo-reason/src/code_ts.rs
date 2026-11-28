@@ -46,15 +46,39 @@ pub fn function_names(source: &str) -> Vec<String> {
 
 /// The body between the outer braces of `function name(…) { … }`.
 fn function_body<'a>(source: &'a str, name: &str) -> Result<&'a str, String> {
-    let needle = format!("function {name}");
-    let at = source
-        .find(&needle)
-        .ok_or_else(|| format!("no function `{name}` in the file"))?;
-    let after = &source[at + needle.len()..];
-    let after = after.trim_start();
-    let open = after.find('{').ok_or("no body")?;
-    let close = matching(after, open, '{', '}').ok_or("unbalanced body")?;
-    Ok(after[open + 1..close].trim())
+    // The whole file may hold many functions; the slice bounds this one, so a
+    // return annotation's braces and the next function's body cannot confuse
+    // the body scan.
+    let (start, end) =
+        function_range(source, name).ok_or_else(|| format!("no function `{name}` in the file"))?;
+    let slice = &source[start..end];
+    let open = body_open(slice).ok_or("no body")?;
+    let close = matching(slice, open, '{', '}').ok_or("unbalanced body")?;
+    Ok(slice[open + 1..close].trim())
+}
+
+/// The body's opening brace, after the parameter list. A return annotation
+/// may itself contain braces (`): { total: number }`), so the first `{` in the
+/// declaration is not the body. The body brace ends its line in the ordinary
+/// style; when the body is written on one line, the first brace after the
+/// parameters is the body.
+fn body_open(text: &str) -> Option<usize> {
+    let params = text.find('(')?;
+    let close = matching(text, params, '(', ')')?;
+    let mut first = None;
+    let mut from = close;
+    while let Some(at) = text[from..].find('{').map(|offset| from + offset) {
+        first.get_or_insert(at);
+        let line_end = text[at..]
+            .find('\n')
+            .map(|offset| at + offset)
+            .unwrap_or(text.len());
+        if text[at + 1..line_end].trim().is_empty() {
+            return Some(at);
+        }
+        from = at + 1;
+    }
+    first
 }
 
 fn explain_body(name: &str, body: &str) -> Result<String, String> {
@@ -132,7 +156,20 @@ fn explain_bound(name: &str, bindings: &[(String, String)], rest: &str) -> Resul
                 ));
             }
             TsStatement::Tail(expr) => {
-                let text = expression(name, expr)?;
+                // A tail that denotes a value the laws do not name (a spread,
+                // an object literal) is still read: it is quoted, and its
+                // provenance stays the code span. Projection decides whether
+                // that value can be synthesized.
+                let text = match expression(name, expr) {
+                    Ok(text) => text,
+                    Err(reason) => {
+                        if crate::code_source::is_expression(expr) {
+                            format!("{} returns {}", fence(name), fence(expr))
+                        } else {
+                            return Err(reason);
+                        }
+                    }
+                };
                 clauses.push(strip_lead(name, &text)?.trim_end_matches('.').to_string());
                 break;
             }
@@ -695,6 +732,16 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
     {
         return Ok(crate::prose::arithmetic_sentence(name, left, op, right));
     }
+    // A value the laws do not name (a parameter, a literal, a spread) is still
+    // read: it is quoted, so the provenance is the code span. Whether it can
+    // be synthesized is the projection's decision.
+    if crate::code_source::is_expression(&expr) {
+        return Ok(format!(
+            "{} returns {}.",
+            crate::prose::fence(name),
+            crate::prose::fence(&expr)
+        ));
+    }
     Err("a TypeScript expression is outside the declared mechanisms".to_string())
 }
 
@@ -1090,6 +1137,28 @@ fn ts_statements(body: &crate::synth_body::Body) -> Option<String> {
             out.push_str(&format!("  return {otherwise};\n"));
             Some(out)
         }
+        Body::LoopThen {
+            seed,
+            init,
+            pattern,
+            iter,
+            sum,
+            value,
+            steps,
+            tail,
+        } => {
+            let op = if *sum { "+=" } else { "*=" };
+            let mut out = String::new();
+            out.push_str(&format!("  let {seed} = {init};\n"));
+            out.push_str(&format!(
+                "  for (const {pattern} of {iter}) {{\n    {seed} {op} {value};\n  }}\n"
+            ));
+            for (decl, value) in steps {
+                out.push_str(&format!("  const {decl} = {value};\n"));
+            }
+            out.push_str(&format!("  return {tail};\n"));
+            Some(out)
+        }
         Body::Restate { steps, tail } => {
             let mut out = String::new();
             for (name, value) in steps {
@@ -1130,43 +1199,45 @@ fn ts_statements(body: &crate::synth_body::Body) -> Option<String> {
 /// Emit a TypeScript function from a spec and its declared header. The header
 /// is reused verbatim, so a refactor keeps the signature it found.
 pub fn synthesize_spec(spec: &crate::spec::Spec, header: &str) -> Result<GeneratedTs, String> {
-    let body = crate::synth_body::from_spec(spec)?;
-    match &body {
-        crate::synth_body::Body::LoopThen {
-            seed,
-            init,
-            pattern,
-            iter,
-            sum,
-            value,
-            steps,
-            tail,
-        } => {
-            let name = header
-                .split("function ")
-                .nth(1)
-                .and_then(|rest| rest.split('(').next())
-                .map(str::trim)
-                .unwrap_or("computed")
-                .to_string();
-            let op = if *sum { "+=" } else { "*=" };
-            let mut source = format!("{header} {{\n");
-            source.push_str(&format!("  let {seed} = {init};\n"));
-            source.push_str(&format!(
-                "  for (const {pattern} of {iter}) {{\n    {seed} {op} {value};\n  }}\n"
-            ));
-            for (decl, value) in steps {
-                source.push_str(&format!("  const {decl} = {value};\n"));
-            }
-            source.push_str(&format!("  return {tail};\n}}\n"));
-            Ok(GeneratedTs {
-                source: source.clone(),
-                name,
-                body: source,
-            })
-        }
-        _ => Err("synthesize_spec emits a loop continuation only".to_string()),
+    let name = header
+        .split("function ")
+        .nth(1)
+        .and_then(|rest| rest.split('(').next())
+        .map(str::trim)
+        .unwrap_or("computed")
+        .to_string();
+    // The accumulation law emits TypeScript's own reduction spelling.
+    if let Some(fold) = spec.effects.iter().find(|effect| effect.kind == "fold") {
+        let iter = &fold.relation;
+        let expression = match fold.object.as_str() {
+            "sum" => format!("{iter}.reduce((a, b) => a + b, 0)"),
+            "product" => format!("{iter}.reduce((a, b) => a * b, 1)"),
+            other => return Err(format!("no TypeScript fold for `{other}`")),
+        };
+        return Ok(GeneratedTs {
+            source: format!("{header} {{\n  return {expression};\n}}\n"),
+            name,
+            body: expression,
+        });
     }
+    let body = crate::synth_body::from_spec(spec)?;
+    // The same two projections as a request: a statement body or an
+    // expression body. The header is the file's own, so a refactor keeps its
+    // signature, annotations, and name.
+    if let Some(statements) = ts_statements(&body) {
+        let source = format!("{header} {{\n{statements}}}\n");
+        return Ok(GeneratedTs {
+            source: source.clone(),
+            name,
+            body: statements.trim_end().to_string(),
+        });
+    }
+    let expression = ts_expression(&body)?;
+    Ok(GeneratedTs {
+        source: format!("{header} {{\n  return {expression};\n}}\n"),
+        name,
+        body: expression,
+    })
 }
 
 fn ts_type(ty: crate::synth_body::Type) -> &'static str {
@@ -1229,9 +1300,20 @@ pub fn function_range(source: &str, name: &str) -> Option<(usize, usize)> {
     } else {
         at
     };
-    let open = source[at..].find('{')? + at;
+    let open = body_open(&source[at..])? + at;
     let close = matching(source, open, '{', '}')?;
     Some((start, close + 1))
+}
+
+/// The declaration of a function slice: everything before its body brace.
+pub fn function_header(slice: &str) -> Option<String> {
+    let open = body_open(slice)?;
+    Some(
+        slice[..open]
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" "),
+    )
 }
 
 #[cfg(test)]

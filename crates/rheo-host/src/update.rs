@@ -118,7 +118,9 @@ fn backup_path(path: &Path) -> PathBuf {
 /// failure. The oracle is the user's own tests.
 pub fn apply_update_ts(root: &Path, file: &str, prompt: &str) -> Result<Applied, String> {
     let path = root.join(file);
-    if !path.starts_with(root) {
+    // A relative path may not escape the workspace; an absolute one is the
+    // user's explicit target.
+    if !Path::new(file).is_absolute() && !path.starts_with(root) {
         return Err("the file is outside the workspace".to_string());
     }
     let source =
@@ -144,6 +146,52 @@ pub fn apply_update_ts(root: &Path, file: &str, prompt: &str) -> Result<Applied,
     match run_node_test(&package) {
         Ok(()) => Ok(Applied {
             name: generated.name,
+            backup,
+            superseded: Vec::new(),
+        }),
+        Err(reason) => {
+            let _ = std::fs::copy(&backup, &path);
+            Err(reason)
+        }
+    }
+}
+
+/// Refactor a TypeScript function from its own explanation: the file's
+/// sentence is projected to a spec and re-emitted with the file's header. The
+/// package's tests are the oracle; a failure restores the numbered backup.
+pub fn refactor_ts(root: &Path, file: &str, name: &str) -> Result<Applied, String> {
+    let path = root.join(file);
+    if !Path::new(file).is_absolute() && !path.starts_with(root) {
+        return Err("the file is outside the workspace".to_string());
+    }
+    let source =
+        std::fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let (start, end) = rheo_reason::code_ts::function_range(&source, name)
+        .ok_or_else(|| format!("no function `{name}` in the file"))?;
+    let slice = &source[start..end];
+    let header = rheo_reason::code_ts::function_header(slice).ok_or("the function has no body")?;
+    let prose = rheo_reason::code_ts::explain_function(slice, name)?;
+    let spec = rheo_reason::spec::project_prose("update", &prose)?;
+    let generated = rheo_reason::code_ts::synthesize_spec(&spec, &header)?;
+    let package = package_root(&path)?;
+    // A refactor is a rewrite with an oracle only if a test names the
+    // function; without one, the test run is vacuous.
+    if !ts_covering_test(&package, name) {
+        return Err(format!(
+            "no test names `{name}`; the refactor has no oracle"
+        ));
+    }
+    let mut insert = generated.source.clone();
+    if insert.ends_with('\n') && source[end..].starts_with('\n') {
+        insert.pop();
+    }
+    let spliced = format!("{}{}{}", &source[..start], insert, &source[end..]);
+    let backup = backup_path(&path);
+    std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
+    std::fs::write(&path, &spliced).map_err(|error| format!("{}: {error}", path.display()))?;
+    match run_node_test(&package) {
+        Ok(()) => Ok(Applied {
+            name: name.to_string(),
             backup,
             superseded: Vec::new(),
         }),
@@ -466,6 +514,90 @@ pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
     std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
     std::fs::write(file, &spliced).map_err(|error| format!("{}: {error}", file.display()))?;
     match run_test(&crate_dir, None) {
+        Ok(()) => {
+            report.rewritten = candidates
+                .iter()
+                .map(|(_, _, name, _)| name.clone())
+                .collect();
+            report.backup = Some(backup);
+            Ok(report)
+        }
+        Err(reason) => {
+            let _ = std::fs::copy(&backup, file);
+            Err(format!("batch reverted: {reason}"))
+        }
+    }
+}
+
+/// One pass over a TypeScript file: explain each function, re-emit it from its
+/// sentence with its own header, splice every rewrite, and run the package's
+/// tests once. A failure restores the whole file.
+pub fn optimize_ts(file: &Path) -> Result<OptimizeReport, String> {
+    let source =
+        std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
+    let package = package_root(file)?;
+    let mut report = OptimizeReport {
+        rewritten: Vec::new(),
+        unchanged: Vec::new(),
+        no_test: Vec::new(),
+        refused: Vec::new(),
+        backup: None,
+    };
+    let mut candidates: Vec<(usize, usize, String, String)> = Vec::new();
+    for name in rheo_reason::code_ts::function_names(&source) {
+        let Some((start, end)) = rheo_reason::code_ts::function_range(&source, &name) else {
+            continue;
+        };
+        let slice = &source[start..end];
+        let Some(header) = rheo_reason::code_ts::function_header(slice) else {
+            continue;
+        };
+        let prose = match rheo_reason::code_ts::explain_function(slice, &name) {
+            Ok(prose) => prose,
+            Err(reason) => {
+                report.refused.push((name, reason));
+                continue;
+            }
+        };
+        let spec = match rheo_reason::spec::project_prose("optimize", &prose) {
+            Ok(spec) => spec,
+            Err(reason) => {
+                report.refused.push((name, reason));
+                continue;
+            }
+        };
+        let generated = match rheo_reason::code_ts::synthesize_spec(&spec, &header) {
+            Ok(generated) => generated,
+            Err(reason) => {
+                report.refused.push((name, reason));
+                continue;
+            }
+        };
+        if normalize_body(slice) == normalize_body(&generated.source) {
+            report.unchanged.push(name);
+            continue;
+        }
+        if !ts_covering_test(&package, &name) {
+            report.no_test.push(name);
+            continue;
+        }
+        candidates.push((start, end, name, generated.source));
+    }
+    if candidates.is_empty() {
+        return Ok(report);
+    }
+    let mut spliced = source.clone();
+    for (start, end, _, text) in candidates.iter().rev() {
+        let mut insert = text.clone();
+        if insert.ends_with('\n') && source[*end..].starts_with('\n') {
+            insert.pop();
+        }
+        spliced.replace_range(*start..*end, &insert);
+    }
+    let backup = backup_path(file);
+    std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
+    std::fs::write(file, &spliced).map_err(|error| format!("{}: {error}", file.display()))?;
+    match run_node_test(&package) {
         Ok(()) => {
             report.rewritten = candidates
                 .iter()

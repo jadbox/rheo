@@ -1121,6 +1121,30 @@ a spec is claimed by exactly one law; the invariant is a test, not an ordering
 convention. A body row that refuses returns its own refusal; no later law sees
 the spec.
 
+**A function's body brace is not its first brace.** A TypeScript return
+annotation may be an object type (`): { total: number; count: number }`), and a
+class may follow the function; the body is the brace that ends its declaration
+line (or, for a one-line body, the first brace after the parameter list), and
+the slice ends at its matching `}`. This is the scanner the reader, the range,
+and the refactor path share; taking the first `{` or the file's last `}` reads
+the wrong function.
+
+**A whole file refactors in one test run.** `rheo ask "optimize <file.ts>"`
+explains every function, re-emits each from its sentence with its own header,
+splices all the rewrites, and runs `node --test` once; a failure restores the
+whole file. The per-function `update` gate is the whole suite, so a file whose
+siblings are still stubs cannot be filled one function at a time — the batch
+pass is the workflow that works.
+
+**A refactor is the explanation, emitted.** `rheo update <file.ts> "refactor
+function <name>"` explains the function from the file, projects the sentence,
+and re-emits it with the file's own header (`code_ts::synthesize_spec`), so the
+signature and annotations survive. The package's `node --test` is the oracle, a
+numbered backup is kept, and a failure restores the file; a function no test
+names refuses. Measured: a for-of accumulator refactors to
+`values.reduce((a, b) => a + b, 0)`, a loop continuation re-emits its loop, and
+a guard chain re-emits its arms, with the suite green.
+
 **Every binding before the tail is one law.** A sentence may bind several
 names before its return (``binds `lower` to …; binds `cue` to … and returns
 …``); the projection records each binding, and a value never spans another
