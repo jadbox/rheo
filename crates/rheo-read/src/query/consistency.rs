@@ -3665,4 +3665,58 @@ mod tests {
         .expect("missing");
         assert_eq!(missing.outcome(), crate::query::Outcome::Unknown);
     }
+
+    #[test]
+    fn a_reported_object_binds_and_a_prepositional_name_does_not() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../training/lexicons/wordnet-3.1/dict");
+        if !dir.is_dir() {
+            eprintln!("skip: WordNet not found");
+            return;
+        }
+        let wordnet =
+            WordNet::load_cached(&dir, Some(&crate::wordnet::shared_cache_dir())).expect("wordnet");
+        // A fronted participle leaves the clause subject `the film Paranoia`;
+        // the reporting clause binds the name in object position, not the
+        // source `Rotten Tomatoes`.
+        let text = "=== page 1 ===\nAveraged over 100 critics , the film Paranoia rated under 3.75/10 .\nRotten Tomatoes , a review aggregator , reports that 6 % of 100 critics have given Paranoia a positive review , with an average rating of 3.8/10 .\n";
+        let view = measurement_view(text, &wordnet);
+        assert!(
+            view.keys
+                .iter()
+                .any(|key| key.entity == "paranoia" && key.property == "average rating/10"),
+            "{:?}",
+            view.keys
+                .iter()
+                .map(|key| (&key.entity, &key.property))
+                .collect::<Vec<_>>()
+        );
+        let scope = Scope {
+            start: 1,
+            end: 1,
+            label: "whole document".to_string(),
+        };
+        let reply = check(
+            "is this document logical?",
+            Some(text),
+            &scope,
+            &wordnet,
+            None,
+            ConsistencyKind::Logical,
+        )
+        .expect("check")
+        .to_string();
+        assert!(reply.contains("quantity_range"), "{reply}");
+        // A name after a preposition is an adjunct, not the measured entity.
+        let adjunct = "=== page 1 ===\nThe agency reports that 5 people died in Paris .\n";
+        let view = measurement_view(adjunct, &wordnet);
+        assert!(
+            view.keys.iter().all(|key| key.entity != "paris"),
+            "{:?}",
+            view.keys
+                .iter()
+                .map(|key| (&key.entity, &key.property))
+                .collect::<Vec<_>>()
+        );
+    }
 }
