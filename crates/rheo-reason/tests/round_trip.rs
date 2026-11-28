@@ -441,12 +441,15 @@ fn workspace_bodies_round_trip_without_a_wrong() {
                 if original.value != synthesized.value {
                     same = false;
                     println!(
-                        "wrong\t{}\t{} x={}: original {} vs {}",
+                        "wrong\t{}\t{} x={}: original {} vs {} expl={:?} body={:?} made={:?}",
                         file.display(),
                         made.name,
                         sample.display(),
                         original.value.display(),
-                        synthesized.value.display()
+                        synthesized.value.display(),
+                        explanation,
+                        body,
+                        made.body
                     );
                     break;
                 }
