@@ -5176,3 +5176,24 @@ against code that already passes `cargo test`.
 The 70 refusals are honest: calls to other functions, non-literal arguments,
 structs, and bodies the evaluator cannot run. A function with no literal test
 refuses with `no literal-argument test`.
+
+### Rank ordinals are measurements: 108 -> 110, 0 false positives
+
+`42nd` and `43rd` were skipped as dates, so a rank contradiction had no key.
+An ordinal in a **rank frame** — `placed`/`ranked` before it, or `most` after
+it — is now a `rank` measurement:
+
+```
+claim:    The YouTube channel Chuchu TV is placed 42nd ...
+evidence: ChuChu TV is the 43rd most subscribed YouTube channel ...
+key:      (chuchu tv, rank)  42 vs 43  -> contradiction
+```
+
+```
+vitaminc: found=108 -> 110, false_positives=0
+miss-class: numeric-no-topic 19 -> 18, numeric-shared-key 4 -> 3
+```
+
+A bare ordinal (`the 25th`) and an ordinal with a unit (`18th century`) stay
+outside the frame. The two gains are on the external VitamINC corpus, not an
+authored one.

@@ -1044,6 +1044,24 @@ fn read_bound_measurements(
                 || word.ends_with("rd")
                 || word.ends_with("th")
             {
+                // An ordinal in a rank frame is a measurement (`placed 42nd`,
+                // `the 43rd most subscribed`), not a date to skip.
+                if let Some(property) = rank_frame(&words, index)
+                    && let Some(entity) = clause_subject.clone()
+                {
+                    let digits: String =
+                        word.chars().take_while(|ch| ch.is_ascii_digit()).collect();
+                    if let Ok(value) = rheo_math::exact::parse(&digits) {
+                        out.push(BoundMeasurement {
+                            entity,
+                            property,
+                            value,
+                            bound: bound_before(&words, index),
+                            date,
+                            sentence: sentence.trim().to_string(),
+                        });
+                    }
+                }
                 continue;
             }
             let raw_digits: String = word
@@ -1285,6 +1303,19 @@ fn content_word(word: &str) -> bool {
 /// `15,000 employees` has head `employees`. The scan takes the last noun
 /// before a verb, a stopword, or four tokens. A unit (`9 seconds`) keeps its
 /// established `unit tail` form.
+/// The rank frame: `placed`/`ranked` before the ordinal, or `most` after it.
+/// A closed cue, so `18th century` and `the 25th` stay dates.
+fn rank_frame(words: &[String], index: usize) -> Option<String> {
+    let previous = index
+        .checked_sub(1)
+        .and_then(|at| words.get(at))
+        .map(String::as_str);
+    if matches!(previous, Some("placed" | "ranked" | "rank" | "ranks")) {
+        return Some("rank".to_string());
+    }
+    (words.get(index + 1).map(String::as_str) == Some("most")).then(|| "rank".to_string())
+}
+
 fn property_after(words: &[String], cursor: usize, wordnet: &WordNet) -> Option<String> {
     let unit_like = |word: &str| {
         matches!(

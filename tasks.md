@@ -22,7 +22,7 @@ and remain in the commit gate.
 
 | Surface | Current | Note |
 | --- | --- | --- |
-| Prose consistency | 108/200 REFUTES (0.540), 0 false positives | head noun 101->102, fronted participle + reporting frame + rating 102->108 |
+| Prose consistency | 110/200 REFUTES (0.550), 0 false positives | rank frame ordinals 108->110 |
 | Evaluator (workspace asserts) | 16/106 exact, 0 mismatch, 90 refused | 62 setup-dependent arguments (calls, structs, enums, tuples); boundary measured |
 | Go spec transfer | 8/41 exact, 0 wrong | refusals are descriptive claims |
 | Code → prose | 1,002 exact, 0 wrong, 3,803 refused | one explainer; term-backed predicate; function-item scan |

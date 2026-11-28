@@ -778,8 +778,10 @@ function words and numbers are not titles.
 
 A measurement also carries an **`average rating of X/10`** property (the
 denominator stays in the key), and a possessive topic takes its possessor
-(`The Night Before 's average rating` → `night before`). The property after a
-quantity is the **head** of its noun phrase, not its first word: the last
+(`The Night Before 's average rating` → `night before`). An ordinal in a **rank frame** (`placed 42nd`, `the 43rd most subscribed`) is a
+measurement of `rank`, not a date to skip; a bare ordinal (`the 25th`) or an
+ordinal with a unit (`18th century`) stays outside the frame. The property
+after a quantity is the **head** of its noun phrase, not its first word: the last
 plural within four content tokens (`UEFA Champions League seasons` →
 `season`), ending at a verb or a stopword. A singular noun after a quantity is
 not a property unless it is a declared unit, so a score line (`1-1 draw`)
