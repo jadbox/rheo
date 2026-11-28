@@ -5811,3 +5811,38 @@ round-trip: exact=13 idempotent=8 derived=5 wrong=0
 
 `single_value` is the acceptance test: balanced brackets, not starting with
 `{`. A block value still refuses.
+
+### Block bodies compose: 1,632 -> 1,737 exact, wrong 0
+
+A branch or a tail is itself a body. The measured classes `a nested block or
+binding is not the shape` (716) and `a control or binding statement is not the
+sequence shape` (690) are mostly blocks with bindings or statements inside.
+
+The law: when a block body is not a flat statement list, explain it with the
+same laws and splice its clause:
+
+```
+if text.chars().count() <= 100 { text.to_string() }
+else { let mut out = ...; out.push('x'); out }
+-> when `text.chars().count() <= 100`, then `text.to_string()`;
+   otherwise binds `out` to `text.chars().take(99).collect()`;
+   then `out.push('x')`; returns `out`.
+```
+
+Three refinements, each measured:
+
+| variant | exact | wrong | verdict |
+| --- | --- | --- | --- |
+| block bodies compose | 1,783 | **4** | four explanations embedded a literal backtick and re-split the sentence — rejected |
+| + backtick guard (refuse a body containing one) | 1,732 | 0 | sound; cost 51 rows |
+| + empty-tail and nested control branches | 1,907 | 0 | ambiguous (`when x, when y, …; otherwise b; otherwise c`) |
+| + nested control branch refuses | 1,737 | 0 | **kept**, cost 170 rows for an unambiguous sentence |
+
+```
+code-prose: exact=1,632 -> 1,737, refused=3,232 -> 3,132, wrong=0
+round-trip: exact=13 idempotent=8 derived=5 wrong=0
+```
+
+The remaining top class is `a control or binding statement is not the sequence
+shape` (750): a control block in the *middle* of a statement sequence, which
+the leading-block and block-tail laws do not reach.

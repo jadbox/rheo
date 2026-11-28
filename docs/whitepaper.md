@@ -994,28 +994,29 @@ quoted-source mutation honors backslash escapes, so a data function's string
 literal travels as part of the quoted source. A request outside the mechanism
 law refuses; a duplicate top-level name refuses.
 
-**Code → prose (seed).** `code_prose::explain_function` reads a body that is a
-single `if <cond> { <then> } else { <else> }`, an **early return**
+**Code → prose (seed).** `code_prose::explain_function` reads a body by syntax: a single
+`if <cond> { <then> } else { <else> }`, an **early return**
 (`if <cond> { return <A>; } <B>`), a **guard chain** (two or more early returns
 followed by a tail), a **match** over literal patterns with one-expression
-arms, simple **`let` bindings** followed by any of those or a tail expression,
-including a **tuple destructuring** whose pattern is quoted verbatim
-(`binds `(low, high)` to `bounds(xs)``),
-a **single expression** with no control (`true`, `"edit"`, `None`, a path, a
-struct literal, a call chain), quoted verbatim (`returns `X``); a binding whose
-value is a control expression **composes** with the rest (`let x = if c { a }
-else { b }; tail` is ``binds `x` to `a` when `c`; otherwise `b`; and <tail>``),
-using the value's own law rather than quoting it; a struct literal or a closure
-is one value, quoted verbatim; a block (`{ … }`) is not a value; or a
-**statement sequence** (`a(); b(); tail`, each statement quoted
-verbatim), or an **accumulating `for` loop** (`for <p> in <xs> { <acc> += <e>; }
-<acc>`), including one **guarded** accumulating statement
-(`if <c> { <acc> += <e>; }`) or a **multi-statement** body (each statement
-quoted verbatim), and states it in words:
-``<name>` returns `<then>` when `<cond>`; otherwise `<else>`.`` The condition,
-pattern, and outcomes are read verbatim by balanced-brace scans; a guard, a
-block arm, a nested block, or trailing steps refuses. On the workspace's own
-functions (which did not author the projection): **805 exact, 0 wrong**, 4,119
+arms, **`let` bindings** followed by any of those or a tail expression,
+including a **tuple destructuring** whose pattern is quoted verbatim, a
+**single expression** with no control (`true`, `"edit"`, `None`, a path, a
+struct literal, a call chain), a **statement sequence** (`a(); b(); tail`,
+each statement quoted verbatim), or an **accumulating `for` loop**
+(`for <p> in <xs> { <acc> += <e>; } <acc>`), including one **guarded**
+accumulating statement or a **multi-statement** body. A binding whose value is
+a control expression **composes** with the rest (`let x = if c { a } else { b };
+tail` is ``binds `x` to `a` when `c`; otherwise `b`; and <tail>``); a struct
+literal or closure is one value, quoted verbatim; a block (`{ … }`) is not a
+value. A **block body is itself a body**: a branch or a tail may contain
+bindings and statements, explained by the same laws. The condition, pattern,
+and outcomes are read verbatim by balanced-brace scans. A **nested control
+branch** (an inner `if`/`match` inside a branch) refuses because two
+`when`/`otherwise` clauses without a delimiter are ambiguous; a body
+containing a **backtick** refuses because the sentence delimits code with
+backticks; a guard, a block arm, or trailing steps refuses.
+On the workspace's own
+functions (which did not author the projection): **1,737 exact, 0 wrong**, 3,132
 other bodies refused by shape. The corpus is the workspace itself, so the count
 moves as the workspace grows; it is a scan, not a fixed set. The seed is narrow by design; a wrong
 explanation would be worse than a refusal.
@@ -1075,7 +1076,7 @@ two slots under one arithmetic operator, or a slice reduction (`sum`,
 `product`, `max`, `min`, `count`). The function name is a label; no name
 pattern decides the mechanism. A body outside those shapes refuses with the
 explainer's reason. The measurement is the workspace's own functions, with
-every backticked part required to occur in the body: **1,632 exact, 3,232
+every backticked part required to occur in the body: **1,737 exact, 3,132
 refused, 0 wrong**. A single-expression body is quoted, but a proposition does
 not cross as a value: a top-level `;`, a control keyword, `||`/`&&`, or a
 comparison refuses. The broad form of this law (any expression, including a

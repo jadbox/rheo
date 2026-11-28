@@ -8,11 +8,23 @@
 /// Explain a function whose body is a single `if`/`else`.
 pub fn explain_function(source: &str) -> Result<String, String> {
     let (name, body) = function_body(source)?;
-    let (bindings, rest) = leading_bindings(body)?;
-    if !bindings.is_empty() {
-        return explain_bound(&name, &bindings, rest);
+    // The sentence delimits code with backticks; a body that contains one
+    // cannot be quoted unambiguously, so it refuses instead of emitting a
+    // span that re-splits.
+    if body.contains('`') {
+        return Err("a body with a backtick cannot be quoted".to_string());
     }
-    explain_after_bindings(&name, body)
+    explain_body(&name, body)
+}
+
+/// A body (not a whole function): leading bindings, then the rest.
+fn explain_body(name: &str, body: &str) -> Result<String, String> {
+    let (bindings, rest) = leading_bindings(body)?;
+    if bindings.is_empty() {
+        explain_after_bindings(name, rest)
+    } else {
+        explain_bound(name, &bindings, rest)
+    }
 }
 
 fn explain_after_bindings(name: &str, body: &str) -> Result<String, String> {
@@ -773,11 +785,12 @@ fn if_else(body: &str) -> Result<(String, String, String), String> {
 /// verbatim statements; a nested block, binding, or `else if` refuses.
 fn block_then_tail(name: &str, prefix: &str, body: &str) -> Result<Option<String>, String> {
     let body = body.trim();
-    let (head, tail) = if let Some(rest) = body.strip_prefix("if ") {
+    let (head, tail, composed) = if let Some(rest) = body.strip_prefix("if ") {
         let open = rest.find('{').ok_or("no conditional block")?;
         let condition = flat(&rest[..open]);
         let close = matching(rest, open)?;
-        let then = steps(&rest[open + 1..close])?;
+        let then_composed = steps(&rest[open + 1..close]).is_err();
+        let then = block_clause(name, &rest[open + 1..close])?;
         let after = rest[close + 1..].trim_start();
         if let Some(after) = after.strip_prefix("else") {
             let after = after.trim_start();
@@ -786,19 +799,18 @@ fn block_then_tail(name: &str, prefix: &str, body: &str) -> Result<Option<String
                 return Err("else-if is not the shape".to_string());
             }
             let close = matching(after, open)?;
-            let otherwise = steps(&after[open + 1..close])?;
+            let otherwise_composed = steps(&after[open + 1..close]).is_err();
+            let otherwise = block_otherwise(name, &after[open + 1..close])?;
             (
-                format!(
-                    "when `{condition}`, {}; {}",
-                    then_chain(&then),
-                    otherwise_chain(&otherwise)
-                ),
+                format!("when `{condition}`, {then}; {otherwise}"),
                 after[close + 1..].trim().to_string(),
+                then_composed || otherwise_composed,
             )
         } else {
             (
-                format!("when `{condition}`, {}", then_chain(&then)),
+                format!("when `{condition}`, {then}"),
                 after.trim().to_string(),
+                then_composed,
             )
         }
     } else if let Some(rest) = body.strip_prefix("for ") {
@@ -808,16 +820,25 @@ fn block_then_tail(name: &str, prefix: &str, body: &str) -> Result<Option<String
         let open = iter_and.find('{').ok_or("no loop body")?;
         let iter = flat(&iter_and[..open]);
         let close = matching(iter_and, open)?;
-        let then = steps(&iter_and[open + 1..close])?;
+        let then_composed = steps(&iter_and[open + 1..close]).is_err();
+        let then = block_clause(name, &iter_and[open + 1..close])?;
         (
-            format!("for each `{pattern}` in `{iter}`, {}", then_chain(&then)),
+            format!("for each `{pattern}` in `{iter}`, {then}"),
             iter_and[close + 1..].trim().to_string(),
+            then_composed,
         )
     } else {
         return Ok(None);
     };
     if tail.is_empty() {
-        return Ok(None);
+        // The block is the whole body. Only a branch that needed composition
+        // (bindings/statements) is a complete description; a bare `if { … }`
+        // with no else is not, and keeps refusing.
+        return if composed {
+            Ok(Some(format!("`{name}` {head}.")))
+        } else {
+            Ok(None)
+        };
     }
     explain_with_tail(name, prefix, head, &tail).map(Some)
 }
@@ -845,12 +866,37 @@ fn steps(text: &str) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
+/// A block body as a clause: flat statements are `then …`; anything else is
+/// itself a body, explained by the same laws.
+fn block_clause(name: &str, text: &str) -> Result<String, String> {
+    if let Ok(steps) = steps(text) {
+        return Ok(then_chain(&steps));
+    }
+    let text = explain_body(name, text)?;
+    let clause = strip_lead(name, &text)?.trim_end_matches('.').to_string();
+    // A branch that is itself a conditional would nest "when"/"otherwise"
+    // without a delimiter; refuse rather than emit an ambiguous sentence.
+    if clause.contains(" when ") || clause.contains(" otherwise ") {
+        return Err("a nested control branch is not the shape".to_string());
+    }
+    Ok(clause)
+}
+
 fn then_chain(steps: &[String]) -> String {
     steps
         .iter()
         .map(|step| format!("then `{step}`"))
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+/// An `else` body as a clause: flat statements are `otherwise …`; a body is
+/// explained by the same laws and prefixed with `otherwise`.
+fn block_otherwise(name: &str, text: &str) -> Result<String, String> {
+    if let Ok(steps) = steps(text) {
+        return Ok(otherwise_chain(&steps));
+    }
+    Ok(format!("otherwise {}", block_clause(name, text)?))
 }
 
 fn otherwise_chain(steps: &[String]) -> String {
@@ -868,18 +914,18 @@ fn flat(text: &str) -> String {
 /// The guarded or iterated steps, then the trailing statements; the last
 /// statement is the returned expression.
 fn explain_with_tail(name: &str, prefix: &str, head: String, tail: &str) -> Result<String, String> {
-    let steps = steps(tail)?;
-    let (last, init) = steps.split_last().expect("a non-empty tail");
+    // The tail is itself a body: statements, bindings, or a second block.
+    let tail_text = explain_body(name, tail)?;
+    let tail_clause = strip_lead(name, &tail_text)?
+        .trim_end_matches('.')
+        .to_string();
     let mut clauses = Vec::new();
     let binding = prefix.trim().trim_end_matches(';').trim();
     if !binding.is_empty() {
         clauses.push(binding.to_string());
     }
     clauses.push(head);
-    for step in init {
-        clauses.push(format!("then `{step}`"));
-    }
-    clauses.push(format!("returns `{last}`"));
+    clauses.push(tail_clause);
     Ok(format!("`{name}` {}.", clauses.join("; ")))
 }
 
@@ -948,6 +994,30 @@ mod tests {
         assert!(text.contains("then `sum += x`"), "{text}");
         assert!(text.contains("then `count += 1`"), "{text}");
         assert!(text.contains("returns `sum + count`"), "{text}");
+    }
+
+    #[test]
+    fn a_block_body_composes_with_bindings() {
+        let text = explain_function(
+            "fn truncate(text: &str) -> String { if text.chars().count() <= 100 { text.to_string() } else { let mut out: String = text.chars().take(99).collect(); out.push('x'); out } }",
+        )
+        .expect("block body");
+        assert!(
+            text.contains("when `text.chars().count() <= 100`, then `text.to_string()`"),
+            "{text}"
+        );
+        assert!(text.contains("otherwise binds `out` to"), "{text}");
+        assert!(text.contains("returns `out`"), "{text}");
+    }
+
+    #[test]
+    fn a_block_tail_is_itself_a_body() {
+        let text = explain_function(
+            "fn side(lines: &[String], out: &mut String) { for line in lines { out.push(line); } if lines.len() > 3 { out.push(\"more\"); } else { out.push(\"less\"); } }",
+        )
+        .expect("block tail");
+        assert!(text.contains("for each `line` in `lines`"), "{text}");
+        assert!(text.contains("when `lines.len() > 3`"), "{text}");
     }
 
     #[test]
