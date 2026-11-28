@@ -279,9 +279,24 @@ fn bracketed(text: &str) -> Option<&str> {
 }
 
 fn bracket(text: &str) -> Option<(&str, &str)> {
-    let (head, inner) = text.split_once('[')?;
-    let inner = inner.strip_suffix(']')?.trim();
-    (!inner.is_empty()).then_some((head.trim(), inner))
+    // The block delimiter is the first `[` *outside* a fenced span: an iter
+    // may be `iters[0]`, whose bracket is part of the code, not the body.
+    let mut fenced = false;
+    let mut at = None;
+    for (index, ch) in text.char_indices() {
+        match ch {
+            '`' => fenced = !fenced,
+            '[' if !fenced => {
+                at = Some(index);
+                break;
+            }
+            _ => {}
+        }
+    }
+    let at = at?;
+    let head = text[..at].trim();
+    let inner = text[at + 1..].strip_suffix(']')?.trim();
+    (!inner.is_empty()).then_some((head, inner))
 }
 
 /// Split on `;` at the top level, outside fences and brackets. A value may

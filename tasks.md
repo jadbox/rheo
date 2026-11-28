@@ -162,6 +162,12 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (block delimiter).** The block `[` is the first one *outside* a
+> fenced span: `for each `p` in `iters[0]` [ … ]` was cut inside the iter.
+> Exact 1938 → 1961, spec refusals 671 → 613, wrong 0; gate 1282/0. Reading a
+> pure restatement (`binds …; returns …`) through the sequence gate was tried
+> twice and cost idempotence both times; it needs its own quote law.
+>
 > **Status (comparison and sequence guards).** A prose comparison has no code
 > span: an operator inside backticks is not a comparison (`Vec<Json>`,
 > `map(|x| …)`), which removed the bogus guard-only specs. A long clause run
