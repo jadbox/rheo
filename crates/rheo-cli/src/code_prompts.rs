@@ -422,24 +422,10 @@ fn rebuild(file: &Path, name: &str) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// The `fn <name>(…) { … }` slice, braces matched.
+/// The slice of `fn <name>(…) { … }`: the engine owns the brace rule, so a
+/// brace in a string or a char literal is not a block delimiter.
 fn function_slice<'a>(source: &'a str, name: &str) -> Option<&'a str> {
-    let at = source.find(&format!("fn {name}("))?;
-    let open = at + source[at..].find('{')?;
-    let mut depth = 0i32;
-    for (offset, ch) in source[open..].char_indices() {
-        match ch {
-            '{' => depth += 1,
-            '}' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(&source[at..=open + offset]);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
+    rheo_reason::code_source::function_slice(source, name)
 }
 
 /// The declaration: `fn` through the `{`.

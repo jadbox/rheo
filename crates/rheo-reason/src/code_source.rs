@@ -83,9 +83,17 @@ fn cfg_test_ranges(code: &str) -> Vec<(usize, usize)> {
 pub fn function_slice<'a>(source: &'a str, name: &str) -> Option<&'a str> {
     let needle = format!("fn {name}(");
     let at = source.find(&needle)?;
-    let open = at + source[at..].find('{')?;
+    let mask = code_mask(source);
+    let open = at
+        + source[at..]
+            .char_indices()
+            .find(|(offset, ch)| *ch == '{' && mask[at + offset])
+            .map(|(offset, _)| offset)?;
     let mut depth = 0usize;
     for (offset, ch) in source[open..].char_indices() {
+        if !mask[open + offset] {
+            continue;
+        }
         match ch {
             '{' => depth += 1,
             '}' => {
@@ -262,4 +270,80 @@ mod expression_tests {
             assert!(!is_expression(prose), "{prose}");
         }
     }
+}
+
+/// True where a byte is code: false inside a string, a char literal, or a
+/// comment. A brace inside `"{}"` or `'{'` is data, not a block delimiter.
+pub fn code_mask(text: &str) -> Vec<bool> {
+    let bytes = text.as_bytes();
+    let mut mask = vec![true; bytes.len()];
+    let mut at = 0usize;
+    while at < bytes.len() {
+        let next = bytes.get(at + 1).copied();
+        if bytes[at] == b'/' && next == Some(b'/') {
+            while at < bytes.len() && bytes[at] != b'\n' {
+                mask[at] = false;
+                at += 1;
+            }
+        } else if bytes[at] == b'/' && next == Some(b'*') {
+            mask[at] = false;
+            at += 1;
+            while at < bytes.len() {
+                mask[at] = false;
+                if bytes[at] == b'*' && bytes.get(at + 1) == Some(&b'/') {
+                    at += 1;
+                    mask[at] = false;
+                    break;
+                }
+                at += 1;
+            }
+        } else if bytes[at] == b'"' {
+            mask[at] = false;
+            at += 1;
+            while at < bytes.len() {
+                mask[at] = false;
+                if bytes[at] == b'\\' {
+                    at += 1;
+                    if at < bytes.len() {
+                        mask[at] = false;
+                    }
+                } else if bytes[at] == b'"' {
+                    at += 1;
+                    break;
+                }
+                at += 1;
+            }
+        } else if bytes[at] == b'\'' && closes_char(text, at) {
+            mask[at] = false;
+            at += 1;
+            while at < bytes.len() {
+                mask[at] = false;
+                if bytes[at] == b'\\' {
+                    at += 1;
+                    if at < bytes.len() {
+                        mask[at] = false;
+                    }
+                } else if bytes[at] == b'\'' {
+                    at += 1;
+                    break;
+                }
+                at += 1;
+            }
+        } else {
+            at += 1;
+        }
+    }
+    mask
+}
+
+/// Whether the `'` at `at` opens a char literal rather than a lifetime.
+fn closes_char(text: &str, at: usize) -> bool {
+    let rest = &text[at + 1..];
+    let Some(first) = rest.chars().next() else {
+        return false;
+    };
+    if first == '\\' {
+        return rest.find('\'').is_some_and(|end| end <= 8);
+    }
+    rest[first.len_utf8()..].starts_with('\'')
 }

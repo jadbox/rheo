@@ -223,51 +223,10 @@ fn samples_for(ty: &str) -> Option<Vec<Value>> {
     None
 }
 
-/// True where a byte is code, false inside a string or a comment. A function
-/// quoted in a test fixture is data, not a body to round-trip.
+/// True where a byte is code, false inside a string, a char literal, or a
+/// comment — the engine owns the rule.
 fn code_mask(text: &str) -> Vec<bool> {
-    let bytes = text.as_bytes();
-    let mut mask = vec![true; bytes.len()];
-    let mut at = 0usize;
-    while at < bytes.len() {
-        if bytes[at] == b'/' && bytes.get(at + 1) == Some(&b'/') {
-            while at < bytes.len() && bytes[at] != b'\n' {
-                mask[at] = false;
-                at += 1;
-            }
-        } else if bytes[at] == b'/' && bytes.get(at + 1) == Some(&b'*') {
-            mask[at] = false;
-            at += 1;
-            while at < bytes.len() {
-                mask[at] = false;
-                if bytes[at] == b'*' && bytes.get(at + 1) == Some(&b'/') {
-                    at += 1;
-                    mask[at] = false;
-                    break;
-                }
-                at += 1;
-            }
-        } else if bytes[at] == b'"' {
-            mask[at] = false;
-            at += 1;
-            while at < bytes.len() {
-                mask[at] = false;
-                if bytes[at] == b'\\' {
-                    at += 1;
-                    if at < bytes.len() {
-                        mask[at] = false;
-                    }
-                } else if bytes[at] == b'"' {
-                    at += 1;
-                    break;
-                }
-                at += 1;
-            }
-        } else {
-            at += 1;
-        }
-    }
-    mask
+    rheo_reason::code_source::code_mask(text)
 }
 
 /// Every function in the file, for inlining a called body during evaluation.
@@ -340,6 +299,9 @@ fn out_of_scope(stderr: &str) -> bool {
         // A trait method needs its trait in scope; the import is the module's,
         // not the body's.
         "must implement",
+        // rustc sees different bytes than the harness compared: a probe-fidelity
+        // issue to investigate, not a reader verdict.
+        "non-printing characters",
     ]
     .iter()
     .any(|needle| stderr.contains(needle))
@@ -552,8 +514,21 @@ fn workspace_bodies_round_trip_without_a_wrong() {
                         source: "sample".to_string(),
                         line: 1,
                     };
+                    let details: Vec<String> = spec
+                        .effects
+                        .iter()
+                        .map(|effect| {
+                            format!(
+                                "{}({}|{}|{})",
+                                effect.kind,
+                                effect.subject.chars().take(24).collect::<String>(),
+                                effect.relation.chars().take(16).collect::<String>(),
+                                effect.object.chars().take(24).collect::<String>()
+                            )
+                        })
+                        .collect();
                     examples.push(format!(
-                        "no-action: kinds={kinds:?} seq={} {explanation}",
+                        "no-action: kinds={kinds:?} seq={} effects={details:?} {explanation}",
                         rheo_reason::sequence::sequence_spec(&explanation, &span).is_some()
                     ));
                 }

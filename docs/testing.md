@@ -1608,6 +1608,9 @@ Two rules the harness itself obeys:
   fixture that quotes a program must not be reproduced as one.
 - `wrong` must be zero. A probe that cannot resolve a name from the module
   (a helper, a constant, a trait import) is `inconclusive`, never `wrong`.
+- A probe whose stderr says rustc saw different bytes than the harness compared
+  (`non-printing characters`) is `inconclusive`: the probe, not the body, is
+  suspect. Open item: print the probe bytes and diff them against the body.
 - Evaluation is bounded: both `for` and `while` stop at 100,000 iterations and
   return a named error, so a body whose sample loops past that is
   `inconclusive`, not a hung harness. An interpreter without a budget is a

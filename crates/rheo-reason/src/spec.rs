@@ -3582,7 +3582,9 @@ fn condition(clause: &str) -> Option<(String, String, String)> {
     if clause.contains("<=") || clause.contains(">=") {
         return None;
     }
-    for (operator, relation) in [("<", "lt"), (">", "gt"), ("==", "eq")] {
+    // The symbolic form is written with spaces (`x < 0`); a bare `<` is a
+    // generic (`Vec<Json>`) or a shift, not a comparison.
+    for (operator, relation) in [(" < ", "lt"), (" > ", "gt"), (" == ", "eq")] {
         if let Some(at) = clause.find(operator) {
             let subject = noun_before(&clause[..at])?;
             let object = noun_after(&clause[at + operator.len()..])?;

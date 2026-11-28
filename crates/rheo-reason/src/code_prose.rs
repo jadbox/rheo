@@ -1396,8 +1396,13 @@ fn outcome(text: &str) -> Result<String, String> {
 
 /// The index of the `}` matching the `{` at `open`.
 fn matching(text: &str, open: usize) -> Result<usize, String> {
+    // A brace inside a string or a char literal (`"{}"`, `'{'`) is data.
+    let mask = crate::code_source::code_mask(text);
     let mut depth = 0usize;
     for (offset, ch) in text[open..].char_indices() {
+        if !mask[open + offset] {
+            continue;
+        }
         match ch {
             '{' => depth += 1,
             '}' => {

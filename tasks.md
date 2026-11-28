@@ -162,6 +162,14 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (brace rule).** One mask (`code_source::code_mask`) decides what is
+> code: strings, char literals, and comments are data. `function_slice`, the
+> reader's brace matcher, and the harness all use it, and the CLI's `rebuild`
+> delegates to the engine's slice. Dogfood: `review reader_seq.rs` 32/40 →
+> 39/40 explained, `rebuild …:explain_sequence` now reaches projection.
+> Exact 1672 → 1877, wrong 0; gate 1281/0. A bogus comparison (`Vec<Json>`
+> read as `Vec < Json`) was also fixed: the symbolic form needs spaces.
+>
 > **Status (loop pattern).** A loop pattern is quoted, not required to be a
 > name: `for &byte in bytes` and `for (a, b) in pairs` validate and
 > synthesize. Exact 1564 → 1660, synth refusals 727 → 579, wrong 0.
