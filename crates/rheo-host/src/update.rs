@@ -622,7 +622,18 @@ pub fn write_rust(file: &Path, name: &str, sentence: Option<&str>) -> Result<Wri
     let slice = rheo_reason::code_source::function_slice(&source, name)
         .ok_or_else(|| format!("`{name}` is not a function in {}", file.display()))?;
     let open = slice.find('{').ok_or("the function has no body")?;
-    let signature = slice[..open].trim();
+    // `function_slice` starts at `fn`; the declaration may carry `pub`, so the
+    // signature begins at the start of its line.
+    let at = source
+        .find(slice)
+        .ok_or("the function slice is not in the file")?;
+    let line_start = source[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
+    let signature = format!("{}{}", &source[line_start..at], &slice[..open]);
+    let signature = signature.trim();
+    let indent: String = source[line_start..at]
+        .chars()
+        .take_while(|ch| matches!(ch, ' ' | '\t'))
+        .collect();
     // No sentence given: the function's own explanation is the sentence. This
     // is the dogfood path — re-emit a body from what the reader said it does.
     let owned;
@@ -636,9 +647,6 @@ pub fn write_rust(file: &Path, name: &str, sentence: Option<&str>) -> Result<Wri
     let spec = rheo_reason::spec::project_prose("write", sentence)?;
     let made = rheo_reason::spec::synth_with(&spec, Some(signature))
         .map_err(|reason| format!("{name}: {reason}"))?;
-    let start = source
-        .find(slice)
-        .ok_or("the function slice is not in the file")?;
     // The synthesized source carries its own test module; the file already has
     // its tests, so only the function is spliced.
     let function = made
@@ -647,8 +655,19 @@ pub fn write_rust(file: &Path, name: &str, sentence: Option<&str>) -> Result<Wri
         .next()
         .unwrap_or(&made.source)
         .trim_end();
+    let indented = function
+        .lines()
+        .map(|line| {
+            if line.is_empty() {
+                String::new()
+            } else {
+                format!("{indent}{line}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
     let mut spliced = source.clone();
-    spliced.replace_range(start..start + slice.len(), function);
+    spliced.replace_range(line_start..at + slice.len(), &indented);
     let backup = backup_path(file);
     std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
     std::fs::write(file, &spliced).map_err(|error| format!("{}: {error}", file.display()))?;

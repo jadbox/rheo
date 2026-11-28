@@ -318,17 +318,18 @@ fn a_quoted_literal_keeps_its_case() {
 }
 
 #[test]
-fn a_non_literal_dispatch_refuses_by_name() {
-    for prose in [
-        "`k` returns `0` when `x` is `Self::A`; otherwise `9`.",
+fn a_pattern_arm_synthesizes_and_a_non_pattern_refuses() {
+    let spec = project_prose("p", "`k` returns `0` when `x` is `Self::A`; otherwise `9`.")
+        .expect("a unit variant is a pattern arm");
+    let made = synth_with(&spec, Some("fn k(x: &Self) -> i64")).expect("synth");
+    assert!(made.body.contains("Self::A => 0"), "{}", made.body);
+    // A key that is not a pattern and not a literal refuses by name.
+    let error = project_prose(
+        "p",
         "`k` returns `0` when `x` is `other(x)`; otherwise `9`.",
-    ] {
-        let error = project_prose("p", prose).expect_err("must refuse");
-        assert!(
-            error.contains("ground-literal keys and values"),
-            "{prose}: {error}"
-        );
-    }
+    )
+    .expect_err("must refuse");
+    assert!(error.contains("ground-literal keys and values"), "{error}");
     // The single value return is not a dispatch and still parses.
     let spec = project_prose("p", "`sign` returns `-1` when `x < 0`; otherwise `1`.")
         .expect("single conditional");

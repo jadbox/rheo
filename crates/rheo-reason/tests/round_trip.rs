@@ -492,6 +492,12 @@ fn workspace_bodies_round_trip_without_a_wrong() {
                     .unwrap_or_default()
                     .trim()
                     .to_string();
+                if std::env::var("RHEO_SAMPLE_SPEC_REASONS").is_ok() {
+                    eprintln!(
+                        "spec-sample: {reason} :: {}",
+                        &explanation[..explanation.len().min(160)]
+                    );
+                }
                 *spec_reasons.entry(reason).or_default() += 1;
                 if spec_refusals.len() < 10 {
                     spec_refusals.push(explanation.clone());

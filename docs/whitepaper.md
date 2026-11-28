@@ -1051,6 +1051,18 @@ each x to x * 2`) is two effects and one pass:
 `filter(...).map(...).collect()`. The map-only branch requires that no filter
 is present, so a composed spec can never be silently reduced to its map half.
 
+**An expression chain carries its form.** A chain whose outcomes are code
+spans rather than literals is read by surface: `returns V when C; …;
+otherwise D` is a predicate chain and emits the **if/else value** (`if C { V }
+else { D }`); `returns V when S is P; …; otherwise D` names a pattern and emits
+the **match** (`match S { P => V, _ => D }`). `S is P` is a match because `P`
+is a shape (`Self::A`, `Some(x)`, a tuple, a literal alternative), not a
+comparison; `C` is a predicate because it is one. The spans are written
+verbatim and the compiler checks the binding and the type — the engine
+contributes the form and the attribution, not an interpretation. A closure in
+a predicate refuses: that sentence belongs to the closed-predicate law, and
+quoting the closure would replace a law with a copy.
+
 **A program plan is selected by effect signature.** `program_plan::plan_program`
 turns a feature sentence into components — board, motion, spawn, growth,
 collision, input, score, render, loop — each with an obligation and a

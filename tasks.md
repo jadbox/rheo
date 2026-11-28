@@ -162,6 +162,15 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (expression chains).** A chain whose outcomes are code spans is
+> projected by surface: a predicate chain emits the if/else value, a pattern
+> chain (`S is P`) emits the match. This converts the `match` methods of the
+> JSON value type and `mime_type` from refusals to identical rebuilds, and
+> raises exact bodies 2172 -> 2192 with wrong 0. Spec refusals 279 -> 231.
+> `write` now splices the declaration line (visibility kept) and re-indents to
+> it: `as_str` and `mime_type` were re-emitted byte-identically and their
+> crate tests passed. A closure in a predicate still refuses by law.
+>
 > **Status (guards widen).** A guard arm's condition and outcome are one
 > expression, not brace-free text (`guards_body` uses `is_expression`), and the
 > Rust emitter carries a quoted chain for non-literal outcomes: `if c { return

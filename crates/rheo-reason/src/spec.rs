@@ -558,6 +558,59 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     // A dispatch-shaped sentence whose keys or values are not ground literals
     // (`Self::A`, a call) refuses by name. It must not fall through to the
     // predicate frame, which would read `when` as the subject.
+    // `returns A when S is Pat; otherwise B`, where `Pat` is a code span that
+    // binds names, is a one-arm `match` expression, not a dispatch: a pattern
+    // is a shape, not a ground key. The arm law emits the match verbatim.
+    if let Some(chain) = expression_chain(text) {
+        let (arm, default) = if chain.pattern {
+            ("match_value", "match_default")
+        } else {
+            ("if_value", "if_default")
+        };
+        let mut effects: Vec<Effect> = chain
+            .arms
+            .into_iter()
+            .map(|(key, value)| Effect {
+                kind: arm,
+                subject: key,
+                relation: chain.slot.clone(),
+                object: value,
+                span: span.clone(),
+            })
+            .collect();
+        effects.push(Effect {
+            kind: default,
+            subject: String::new(),
+            relation: "otherwise".to_string(),
+            object: chain.default,
+            span,
+        });
+        return Ok(Spec {
+            claim: text.trim().to_string(),
+            effects,
+        });
+    }
+    if let Some((condition, then, otherwise)) = when_returns_chain(text) {
+        return Ok(Spec {
+            claim: text.trim().to_string(),
+            effects: vec![
+                Effect {
+                    kind: "if_value",
+                    subject: condition,
+                    relation: String::new(),
+                    object: then,
+                    span: span.clone(),
+                },
+                Effect {
+                    kind: "if_default",
+                    subject: String::new(),
+                    relation: "otherwise".to_string(),
+                    object: otherwise,
+                    span,
+                },
+            ],
+        });
+    }
     if dispatch_shaped(text) {
         return Err("a dispatch needs ground-literal keys and values".to_string());
     }
@@ -1189,6 +1242,123 @@ fn imperative_mechanism(clause: &str) -> String {
 }
 
 /// `` `name` returns `A` when `<condition>` otherwise `B` ``.
+/// An expression chain: `returns V when C; …; otherwise D`, where every arm
+/// is one code expression. Two forms, told apart by the surface: `S is P` is
+/// a pattern arm (a `match`), otherwise `C` is a predicate (an if/else value).
+struct ExpressionChain {
+    pattern: bool,
+    slot: String,
+    arms: Vec<(String, String)>,
+    default: String,
+}
+
+fn expression_chain(text: &str) -> Option<ExpressionChain> {
+    let at = text.find(" returns ")?;
+    let rest = text[at + " returns ".len()..]
+        .trim()
+        .trim_end_matches('.')
+        .trim();
+    let clauses: Vec<&str> = rest.split("; ").collect();
+    let (last, arms_text) = clauses.split_last()?;
+    let default = last.trim().strip_prefix("otherwise ")?.trim();
+    let default = default.trim_matches('`').trim();
+    if !crate::code_source::is_expression(default) {
+        return None;
+    }
+    let mut pattern: Option<bool> = None;
+    let mut slot = String::new();
+    let mut arms = Vec::new();
+    for clause in arms_text {
+        let clause = clause
+            .trim()
+            .strip_prefix("returns ")
+            .unwrap_or(clause)
+            .trim();
+        let (value, rest) = clause.split_once(" when ")?;
+        let value = value.trim().trim_matches('`').trim();
+        if !crate::code_source::is_expression(value) {
+            return None;
+        }
+        let rest = rest.trim();
+        if let Some((subject, key)) = rest.split_once(" is ") {
+            if pattern == Some(false) {
+                return None;
+            }
+            pattern = Some(true);
+            let subject = subject.trim().trim_matches('`').trim();
+            let key = key.trim().trim_matches('`').trim();
+            if !pattern_shaped(subject, key) {
+                return None;
+            }
+            if slot.is_empty() {
+                slot = subject.to_string();
+            } else if slot != subject {
+                return None;
+            }
+            arms.push((key.to_string(), value.to_string()));
+        } else {
+            if pattern == Some(true) {
+                return None;
+            }
+            pattern = Some(false);
+            let condition = rest.trim_matches('`').trim();
+            // A closure in a condition is not a predicate the engine knows;
+            // quoting it would be a copy with no law. Refuse it.
+            if condition.contains('|') || !crate::code_source::is_expression(condition) {
+                return None;
+            }
+            arms.push((condition.to_string(), value.to_string()));
+        }
+    }
+    Some(ExpressionChain {
+        pattern: pattern?,
+        slot,
+        arms,
+        default: default.to_string(),
+    })
+}
+
+/// `when C, returns A; otherwise B`: the same predicate chain with the
+/// condition first, as code→prose writes an if/else value.
+fn when_returns_chain(text: &str) -> Option<(String, String, String)> {
+    let at = text.find(" when ")?;
+    let rest = &text[at + " when ".len()..];
+    let (condition, rest) = rest.split_once(", returns ")?;
+    let (then, otherwise) = rest.split_once("; otherwise ")?;
+    let otherwise = otherwise
+        .trim()
+        .strip_prefix("returns ")
+        .unwrap_or(otherwise);
+    let clean = |value: &str| {
+        value
+            .trim()
+            .trim_end_matches(['.', ';'])
+            .trim()
+            .trim_matches('`')
+            .trim()
+            .to_string()
+    };
+    let (condition, then, otherwise) = (clean(condition), clean(then), clean(otherwise));
+    if [&condition, &then, &otherwise]
+        .iter()
+        .all(|part| crate::code_source::is_expression(part))
+    {
+        Some((condition, then, otherwise))
+    } else {
+        None
+    }
+}
+
+/// A pattern is code: `_`, a tuple, a path with a payload, or a literal. The
+/// slot is a path, never prose.
+fn pattern_shaped(slot: &str, key: &str) -> bool {
+    let slot_ok = crate::code_source::is_expression(slot);
+    let key_ok = key == "_"
+        || key.starts_with(['(', '"', '\'', '['])
+        || key.chars().next().is_some_and(|ch| ch.is_ascii_uppercase());
+    slot_ok && key_ok
+}
+
 fn return_conditional(lowered: &str) -> Option<(String, String, String, String)> {
     // An imperative request has no leading name: `return 1 when x > 0, …`.
     let (name, rest) = if let Some(rest) = lowered.trim_start().strip_prefix("returns ") {
@@ -4190,6 +4360,99 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
     // chain are extensionally equal on the whole primitive domain because the
     // keys are distinct ground literals and the default covers the rest. The
     // compiler checks the types; the funnel checks every key and a miss.
+    // A predicate chain whose outcomes are quoted spans is an if/else value.
+    if spec.effects.iter().any(|effect| effect.kind == "if_value") {
+        let signature =
+            signature.ok_or("a predicate chain needs the declared signature of the function")?;
+        let name = signature
+            .split("fn ")
+            .nth(1)
+            .and_then(|rest| rest.split('(').next())
+            .map(|name| name.trim().to_string())
+            .ok_or("the signature has no function name")?;
+        let default = spec
+            .effects
+            .iter()
+            .find(|effect| effect.kind == "if_default")
+            .ok_or("a predicate chain needs an `otherwise`")?;
+        let mut body = String::new();
+        for (at, effect) in spec
+            .effects
+            .iter()
+            .filter(|effect| effect.kind == "if_value")
+            .enumerate()
+        {
+            let branch = if at == 0 { "if" } else { " else if" };
+            body.push_str(&format!(
+                "{branch} {} {{\n    {}\n}}",
+                effect.subject, effect.object
+            ));
+        }
+        body.push_str(&format!(" else {{\n    {}\n}}", default.object));
+        let source = function_source(signature, &body);
+        return Ok(Generated {
+            source,
+            name,
+            body,
+            params: Vec::new(),
+            sample: Vec::new(),
+            expected: false,
+        });
+    }
+    // A one-arm `match` expression: the pattern and both outcomes are quoted
+    // spans, so the emitter writes them verbatim and the compiler checks the
+    // binding and the type.
+    if spec
+        .effects
+        .iter()
+        .any(|effect| effect.kind == "match_value")
+    {
+        let signature =
+            signature.ok_or("a pattern arm needs the declared signature of the function")?;
+        let name = signature
+            .split("fn ")
+            .nth(1)
+            .and_then(|rest| rest.split('(').next())
+            .map(|name| name.trim().to_string())
+            .ok_or("the signature has no function name")?;
+        let mut slots: Vec<&str> = Vec::new();
+        for effect in spec
+            .effects
+            .iter()
+            .filter(|effect| effect.kind == "match_value")
+        {
+            if let Some(existing) = slots.first()
+                && *existing != effect.relation.as_str()
+            {
+                return Err("a pattern arm has one scrutinee".to_string());
+            }
+            slots.push(&effect.relation);
+        }
+        let slot = *slots.first().ok_or("a pattern arm needs a scrutinee")?;
+        let default = spec
+            .effects
+            .iter()
+            .find(|effect| effect.kind == "match_default")
+            .ok_or("a pattern arm needs an `otherwise`")?;
+        let mut body = format!("match {slot} {{\n");
+        for effect in spec
+            .effects
+            .iter()
+            .filter(|effect| effect.kind == "match_value")
+        {
+            body.push_str(&format!("    {} => {},\n", effect.subject, effect.object));
+        }
+        body.push_str(&format!("    _ => {},\n}}", default.object));
+        let source = function_source(signature, &body);
+        return Ok(Generated {
+            source,
+            name,
+            body,
+            params: Vec::new(),
+            sample: Vec::new(),
+            expected: false,
+        });
+    }
     if spec.effects.iter().any(|effect| effect.kind == "case") {
         let signature =
             signature.ok_or("a dispatch needs the declared signature of the function")?;
@@ -5864,6 +6127,30 @@ mod tests {
         let made =
             synth_with(&spec, Some("fn wrap(value: f64, limit: f64) -> f64")).expect("f64 chain");
         assert!(made.body.contains("return limit - 1;"), "{}", made.body);
+    }
+
+    #[test]
+    fn a_pattern_arm_round_trips() {
+        let source = "fn as_str(&self) -> Option<&str> {\n    match self {\n        Self::String(value) => Some(value),\n        _ => None,\n    }\n}\n";
+        let explanation = crate::code_prose::explain_function(source).expect("explain");
+        let spec = project_prose("body", &explanation).expect("project");
+        let made = synth_with(&spec, Some("fn as_str(&self) -> Option<&str>")).expect("synth");
+        assert_eq!(
+            made.body,
+            "match self {\n    Self::String(value) => Some(value),\n    _ => None,\n}"
+        );
+    }
+
+    #[test]
+    fn an_if_else_value_round_trips() {
+        let source = "fn float(value: f64) -> Self {\n    if value.is_finite() {\n        Self::Number(format!(\"{value:.6}\"))\n    } else {\n        Self::Null\n    }\n}\n";
+        let explanation = crate::code_prose::explain_function(source).expect("explain");
+        let spec = project_prose("body", &explanation).expect("project");
+        let made = synth_with(&spec, Some("fn float(value: f64) -> Self")).expect("synth");
+        assert_eq!(
+            made.body,
+            "if value.is_finite() {\n    Self::Number(format!(\"{value:.6}\"))\n} else {\n    Self::Null\n}"
+        );
     }
 
     #[test]
