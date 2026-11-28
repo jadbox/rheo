@@ -24,7 +24,7 @@ and remain in the commit gate.
 | --- | --- | --- |
 | Prose consistency | 131/200 REFUTES (0.655), 0 false positives | name layer 125->129, coordinated clauses 129->131 |
 | Evaluator (workspace asserts) | 18/116 exact, 0 mismatch, 98 refused | string fragment: `for`, list literals, tuples and tuple patterns, ranges, `find`, `trim_*`; call-built locals remain refused |
-| Go spec transfer | 8/41 exact, 0 wrong | refusals are descriptive claims |
+| Go spec transfer | 8/41 exact, 0 wrong | **no in-repo harness**: the figure is from an earlier run, not reproducible by `cargo test`; treat it as historical |
 | Code → prose | 1,002 exact, 0 wrong, 3,803 refused | one explainer; term-backed predicate; function-item scan |
 | Held-out book (`undivided`) | 11/11 exact, 0 wrong | authored rows |
 | Struct/`Option` fixtures | 5/5 exact, 0 wrong | declared fixture corpus |

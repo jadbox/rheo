@@ -5898,3 +5898,22 @@ round-trip: exact=13 idempotent=8 derived=5 wrong=0
 
 +116: +36 from comments (with one wrong fixed by the code-to-code check), +80
 from the top-level proposition rule.
+
+### External re-measure after the code-prose law: 131/200, 0 false
+
+```
+vitaminc: found=131 false_positives=0 precision=1.0 recall=0.655
+misses: 26 non-numeric, 33 numeric-no-shared-key, 6 numeric-no-topic,
+        4 numeric-shared-key
+```
+
+The 69 misses are the recorded semantic families: approximate bounds
+(`14,000 employees` vs `about 15,000 people`), rating scales without an
+attested denominator, event roles (`born`/`died` on one date), ordinal
+properties (`90th appearance` vs `91st season`), and world knowledge
+(exonyms, aliases, membership entailment). No syntactic law is safe here; the
+next gain needs a declared knowledge layer, not another window.
+
+**Measurement-integrity note.** The `Go spec transfer 8/41` row has no
+in-repo harness; `cargo test` cannot reproduce it. It is now marked historical
+in `tasks.md`. A metric without a test is not a measurement.
