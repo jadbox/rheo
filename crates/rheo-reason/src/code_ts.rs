@@ -1289,7 +1289,7 @@ fn ts_sequence(stmts: &[crate::block::Stmt], indent: usize) -> Result<String, St
                 value: Expr::Text(text),
             } => {
                 let decl = decl.trim_start_matches("mut ").trim();
-                out.push_str(&format!("{pad}const {decl} = {text};\n"));
+                out.push_str(&format!("{pad}let {decl} = {text};\n"));
             }
             Stmt::Let { .. } => return Err("a sequence binding is a quoted value".to_string()),
             Stmt::Store { value } => out.push_str(&format!("{pad}{value};\n")),

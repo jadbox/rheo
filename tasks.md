@@ -162,6 +162,12 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (one render sentence).** `writes v to t` accumulates text in the
+> target's own way (Rust `push`, TS/Py `+=`); with `span_empty_text` and
+> `span_range` the render sentence is one sentence for Rust and TypeScript.
+> Marks, Connect Four, and TypeScript marks all build; node test green; gate
+> green; the two board tables now differ only in signatures.
+>
 > **Status (declared expression renderer).** A span may be a declared
 > expression with one meaning and several spellings: `span_range` (`0..3` /
 > `[0, 1, 2]`), `span_null` (`None` / `null`), `span_some` (`Some(v)` / `v`),

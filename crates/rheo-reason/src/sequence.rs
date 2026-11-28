@@ -158,7 +158,7 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
             // The guard scopes whatever clause follows: a statement, a
             // binding, a rebinding, or an append.
             effects.push(effect("guard", &condition, "holds", "true", span));
-            if ["binds ", "sets ", "appends "]
+            if ["binds ", "sets ", "appends ", "writes "]
                 .iter()
                 .any(|cue| then.starts_with(cue))
             {

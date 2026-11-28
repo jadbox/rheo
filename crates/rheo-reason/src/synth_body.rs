@@ -530,6 +530,7 @@ fn build_sequence(
                     "drop_last" => StateRelation::DropLast,
                     "drop_first" => StateRelation::DropFirst,
                     "set" => StateRelation::Set,
+                    "append_text" => StateRelation::AppendText,
                     other => return Err(format!("no state relation `{other}`")),
                 },
                 value: Some(Expr::Text(effect.object.clone())),

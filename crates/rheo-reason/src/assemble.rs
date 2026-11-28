@@ -240,7 +240,7 @@ pub fn assemble_marks_ts(request: &str) -> Result<GeneratedProgram, String> {
             "export function turn(mark: string): string",
         ),
         (
-            "`render` binds `mut out` to `[]`; for each `row` in `[0, 1, 2]` [for each `col` in `[0, 1, 2]` [appends `board[row * 3 + col]` to `out`; when `col < 2`, then appends `' '` to `out`]; appends `'\\n'` to `out`]; returns `out.join(\"\")`.".to_string(),
+            render_sentence(3, 3, Lang::Ts),
             "export function render(board: string[]): string",
         ),
     ];
@@ -326,6 +326,18 @@ pub fn span_empty_text(lang: Lang) -> &'static str {
     }
 }
 
+/// One render sentence for every language: text is accumulated with `writes`,
+/// so only the empty value and the range spelling differ.
+pub fn render_sentence(columns: usize, rows: usize, lang: Lang) -> String {
+    format!(
+        "`render` binds `mut out` to `{empty}`; for each `row` in `{rows}` [for each `col` in `{cols}` [writes `board[row * {columns} + col]` to `out`; when `col < {last}`, then writes `' '` to `out`]; writes `'\\n'` to `out`]; returns `out`.",
+        empty = span_empty_text(lang),
+        rows = span_range(lang, 0, rows),
+        cols = span_range(lang, 0, columns),
+        last = columns - 1,
+    )
+}
+
 /// A board game's shape, not its name: columns, rows, run length, and whether
 /// gravity applies. Tic-tac-toe and Connect Four are two values of this.
 pub struct Board<'a> {
@@ -407,14 +419,7 @@ pub fn assemble_board_game(board: &Board<'_>, request: &str) -> Result<Generated
         "fn turn(mark: char) -> char",
         &mut derived,
     )?);
-    let render = format!(
-        "`render` binds `mut out` to `{empty}`; for each `row` in `{row_range}` [for each `col` in `{col_range}` [appends `board[row * {columns} + col]` to `out`; when `col < {last}`, then appends `' '` to `out`]; appends `'\\n'` to `out`]; returns `out`.",
-        empty = span_empty_text(Lang::Rust),
-        row_range = span_range(Lang::Rust, 0, board.rows),
-        col_range = span_range(Lang::Rust, 0, board.columns),
-        columns = board.columns,
-        last = board.columns - 1,
-    );
+    let render = render_sentence(board.columns, board.rows, Lang::Rust);
     source.push_str(&derived_function(
         &render,
         &format!("fn render(board: &[char; {cells}]) -> String"),
