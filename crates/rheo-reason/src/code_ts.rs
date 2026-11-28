@@ -259,31 +259,138 @@ fn loop_tail(name: &str, prefix: &str, body: &str) -> Result<String, String> {
     let rest = rest.trim_start();
     let open = rest.find('{').ok_or("no loop body")?;
     let close = matching(rest, open, '{', '}').ok_or("unbalanced loop body")?;
-    let statement = rest[open + 1..close].trim().trim_end_matches(';').trim();
-    // A loop body that is more than one statement (a nested guard, several
-    // pushes) is not this law: reading its first fragment would invent an
-    // explanation the code does not support.
-    if statement.contains(';') || statement.contains(['{', '}']) {
-        return Err("a multi-statement loop body is not the shape".to_string());
-    }
-    let (verb, target, value) = loop_statement(statement)?;
+    let block = rest[open + 1..close].trim();
     let tail = rest[close + 1..].trim();
+    // One accumulator statement keeps the plain loop sentence; anything
+    // structured (a nested guard, a local binding, several pushes) is the
+    // delimited body form.
+    let statement = block.trim().trim_end_matches(';').trim();
+    if !block.contains(['{', '}'])
+        && let Ok((verb, target, value)) = loop_statement(statement)
+    {
+        let ret = tail
+            .strip_prefix("return ")
+            .ok_or("a loop needs a returned accumulator")?
+            .trim()
+            .trim_end_matches(';')
+            .trim();
+        return Ok(crate::prose::loop_sentence(crate::prose::Loop {
+            name,
+            prefix,
+            pattern: &pattern,
+            iter: &iter,
+            verb,
+            target: &target,
+            value: &value,
+            tail: &flat(ret),
+        }));
+    }
+    loop_block(name, prefix, &pattern, &iter, block, tail)
+}
+
+/// A loop body that is a block: `[` clause; clause `]` delimits it, so the
+/// prose stays injective. Each clause is a push, optionally guarded, or a
+/// local binding.
+fn loop_block(
+    name: &str,
+    prefix: &str,
+    pattern: &str,
+    iter: &str,
+    block: &str,
+    tail: &str,
+) -> Result<String, String> {
     let ret = tail
         .strip_prefix("return ")
-        .ok_or("a loop needs a returned accumulator")?
+        .ok_or("a loop needs a returned tail")?
         .trim()
         .trim_end_matches(';')
         .trim();
-    Ok(crate::prose::loop_sentence(crate::prose::Loop {
-        name,
-        prefix,
-        pattern: &pattern,
-        iter: &iter,
-        verb,
-        target: &target,
-        value: &value,
-        tail: &flat(ret),
-    }))
+    let mut clauses = Vec::new();
+    let mut rest = block.trim();
+    while !rest.is_empty() {
+        rest = rest.trim_start();
+        if let Some(after) = rest.strip_prefix("if ") {
+            let (condition, after) = parens(after.trim_start())?;
+            let after = after.trim_start();
+            let close = matching(after, 0, '{', '}').ok_or("an unbalanced guard")?;
+            let inner = after[1..close].trim();
+            let (target, value) = push_of(inner)?;
+            clauses.push(format!(
+                "appends {} to {} when {}",
+                crate::prose::fence(&value),
+                crate::prose::fence(&target),
+                crate::prose::fence(&flat(&condition))
+            ));
+            rest = after[close + 1..].trim_start();
+        } else if let Some(after) = rest
+            .strip_prefix("const ")
+            .or_else(|| rest.strip_prefix("let "))
+        {
+            let semi = top_level(after, ';').ok_or("a binding has no `;`")?;
+            let (decl, value) = after[..semi]
+                .split_once(" = ")
+                .ok_or("a binding has no `=`")?;
+            let name = decl.split(':').next().unwrap_or(decl).trim();
+            clauses.push(format!(
+                "binds {} to {}",
+                crate::prose::fence(name),
+                crate::prose::fence(&flat(value.trim()))
+            ));
+            rest = &after[semi + 1..];
+        } else {
+            let semi = top_level(rest, ';').ok_or("a loop statement has no `;`")?;
+            let (target, value) = push_of(rest[..semi].trim())?;
+            clauses.push(format!(
+                "appends {} to {}",
+                crate::prose::fence(&value),
+                crate::prose::fence(&target)
+            ));
+            rest = &rest[semi + 1..];
+        }
+        if let Some(after) = rest.trim_start().strip_prefix(';') {
+            rest = after;
+        }
+    }
+    if clauses.is_empty() {
+        return Err("an empty loop body".to_string());
+    }
+    let lead = if prefix.is_empty() {
+        crate::prose::fence(name)
+    } else {
+        format!("{} {prefix}", crate::prose::fence(name))
+    };
+    Ok(format!(
+        "{lead}; for each {} in {} [{}]; returns {}.",
+        crate::prose::fence(pattern),
+        crate::prose::fence(iter),
+        clauses.join("; "),
+        crate::prose::fence(&flat(ret))
+    ))
+}
+
+/// `target.push(value);` → `(target, value)`.
+fn push_of(statement: &str) -> Result<(String, String), String> {
+    let statement = statement.trim().trim_end_matches(';').trim();
+    let open = statement
+        .find(".push(")
+        .ok_or("a guarded branch is not a push")?;
+    let target = statement[..open].trim();
+    let after = &statement[open + ".push(".len()..];
+    // The opening parenthesis was consumed by `.push(`; scan with depth one.
+    let close = matching(&format!("({after}"), 0, '(', ')')
+        .ok_or("unbalanced push")?
+        .saturating_sub(1);
+    if !after[close + 1..].trim().is_empty() {
+        return Err("a push has trailing code".to_string());
+    }
+    if target.is_empty()
+        || !target
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    {
+        return Err("a push needs a collection name".to_string());
+    }
+    Ok((target.to_string(), flat(after[..close].trim())))
 }
 
 /// `let i = 0; i < xs.length; i++` → `("i", "0..xs.length")`; `<=` keeps its
@@ -834,6 +941,9 @@ fn matching(text: &str, open: usize, open_ch: char, close_ch: char) -> Option<us
             }
             _ if ch == open_ch => depth += 1,
             _ if ch == close_ch => {
+                if depth == 0 {
+                    return None;
+                }
                 depth -= 1;
                 if depth == 0 {
                     return Some(index);
@@ -1054,10 +1164,13 @@ mod tests {
     }
 
     #[test]
-    fn a_multi_statement_loop_body_refuses() {
+    fn a_block_loop_body_is_delimited() {
         let source = "function rules(): string {\n  const out: string[] = [];\n  for (let i = 1; i <= 3; i++) {\n    if (i & 1) { out.push('odd'); }\n    out.push('row');\n  }\n  return out.join('\\n');\n}\n";
-        let reason = explain_function(source, "rules").expect_err("nested body");
-        assert!(reason.contains("multi-statement"), "{reason}");
+        let text = explain_function(source, "rules").expect("block body");
+        assert_eq!(
+            text,
+            "`rules` binds `out` to `[]`; for each `i` in `1..=3` [appends `'odd'` to `out` when `i & 1`; appends `'row'` to `out`]; returns `out.join('\\n')`."
+        );
     }
 
     #[test]

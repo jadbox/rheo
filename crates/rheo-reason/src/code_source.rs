@@ -183,7 +183,7 @@ pub fn plain(a: i64, b: i64) -> i64 { a + b }
 /// The check is lexical; a compiler or an oracle is the real judge.
 pub fn is_expression(text: &str) -> bool {
     let text = text.trim();
-    if text.is_empty() || text.contains(';') || text.contains('{') {
+    if text.is_empty() {
         return false;
     }
     // A bare name or literal is a value with no syntax of its own.
@@ -206,20 +206,23 @@ pub fn is_expression(text: &str) -> bool {
             continue;
         }
         match ch {
-            '"' | '\'' => {
+            '"' | '\'' | '`' => {
                 quote = Some(ch);
                 evidence = true;
             }
-            '(' | '[' => {
+            '(' | '[' | '{' => {
                 depth += 1;
                 evidence = true;
             }
-            ')' | ']' => {
+            ')' | ']' | '}' => {
                 depth -= 1;
                 if depth < 0 {
                     return false;
                 }
             }
+            // A statement separator outside any delimiter is not a value;
+            // inside a template or an object literal it is data.
+            ';' if depth == 0 => return false,
             '.' | '!' | ':' | '&' | '*' | '+' | '-' | '/' | '%' | '<' | '>' | '=' | '|' => {
                 evidence = true;
             }
@@ -242,6 +245,9 @@ mod expression_tests {
             "(indexed, self.members.len())",
             "matches!(classify(&lower, &tokenize(&lower)), Shape::YesNo)",
             "\"[\"what is \", \"who is \"]\".trim()",
+            "{ length: newLastLength, className: last.className }",
+            "`.tok-fg-${index} { color: ${color}; }`",
+            "`text-decoration: ${decorations.join(' ')};`",
         ] {
             assert!(is_expression(code), "{code}");
         }
@@ -250,8 +256,8 @@ mod expression_tests {
             "a binding and tail",
             "",
             "x; y",
-            "a { b }",
             "unbalanced (",
+            "unbalanced }",
         ] {
             assert!(!is_expression(prose), "{prose}");
         }

@@ -122,6 +122,11 @@ pub fn from_spec(spec: &Spec) -> Result<Body, String> {
 
 /// The shape parsing, before the block structure and its validation.
 pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
+    // A loop body block is read (its sentence projects to effects) and has no
+    // emitter yet: the refusal is the mechanism's own, not a guess.
+    if spec.effects.iter().any(|effect| effect.kind == "loop") {
+        return Err("a loop body block is read; no emitter is declared".to_string());
+    }
     if spec.effects.iter().any(|effect| effect.kind == "bind") {
         return restate_body(spec);
     }

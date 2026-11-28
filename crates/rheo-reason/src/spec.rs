@@ -86,6 +86,15 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         source: label.to_string(),
         line: 1,
     };
+    // A loop body block, the delimited form:
+    // `` `f` binds `acc` to `0`; for each `i` in `1..=15` [appends `x` to
+    // `out` when `i & 1`]; returns `out.join('')`. ``
+    if let Some(effects) = loop_block_spec(&lowered, &span) {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects,
+        });
+    }
     // A guard chain: `returns `a` when `c`; returns `b` when `d`; otherwise
     // `e`. Checked before the single-return law so an arm is never mistaken
     // for the whole body.
@@ -255,28 +264,30 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     }
     // A binding and a return, the form code→prose emits for a let tail:
     // `` `file_stem` binds `name` to `file_name(file)` and returns …. ``
-    if let Some((name, var, expr, value)) = bind_return(text) {
+    if let Some((name, steps, value)) = bind_return(text) {
+        let mut effects: Vec<Effect> = steps
+            .into_iter()
+            .map(|(var, expr)| Effect {
+                kind: "bind",
+                // The declaration label is data: `mut chars` and
+                // `words: Vec<&str>` must survive, so the projection can
+                // refuse a binding it cannot reproduce.
+                subject: var,
+                relation: expr,
+                object: "let".to_string(),
+                span: span.clone(),
+            })
+            .collect();
+        effects.push(Effect {
+            kind: "return",
+            subject: ident(&name),
+            relation: value,
+            object: "then".to_string(),
+            span,
+        });
         return Ok(Spec {
             claim: lowered.trim().to_string(),
-            effects: vec![
-                Effect {
-                    kind: "bind",
-                    // The declaration label is data: `mut chars` and
-                    // `words: Vec<&str>` must survive, so the projection can
-                    // refuse a binding it cannot reproduce.
-                    subject: var.clone(),
-                    relation: expr,
-                    object: "let".to_string(),
-                    span: span.clone(),
-                },
-                Effect {
-                    kind: "return",
-                    subject: ident(&name),
-                    relation: value,
-                    object: "then".to_string(),
-                    span,
-                },
-            ],
+            effects,
         });
     }
     // An accumulating fold, the form code→prose emits for a loop:
@@ -550,6 +561,114 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
 /// backticked span untouched. A quoted expression is data, not prose:
 /// `prompt.to_lowercase()` must survive as written, or no code→prose→code
 /// round trip is possible.
+/// A loop with a delimited body block: the seed binding, the range, the body
+/// clauses (bindings and guarded appends), and the tail.
+fn loop_block_spec(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
+    let mut rest = lowered.trim();
+    if let Some(after) = rest.strip_prefix('`') {
+        let close = after.find('`')?;
+        rest = after[close + 1..].trim_start();
+    }
+    let rest = rest.strip_prefix("binds ")?;
+    let (seed, rest) = rest.split_once(" for each ")?;
+    let (acc, init) = seed.split_once(" to ")?;
+    let (pattern, rest) = rest.split_once(" in ")?;
+    let (iter, rest) = rest.split_once('[')?;
+    // A body value may contain its own brackets (`[]`); the delimiter is the
+    // last `]` before the tail, not the first one.
+    let returns = rest.find(" returns ")?;
+    let close = rest[..returns].rfind(']')?;
+    let body = &rest[..close];
+    let tail = &rest[returns + " returns ".len()..];
+    let acc = fenced(acc)?;
+    let init = fenced(init)?;
+    let pattern = fenced(pattern)?;
+    let iter = fenced(iter)?;
+    let tail = fenced(tail.trim())?;
+    let mut effects = vec![
+        Effect {
+            kind: "bind",
+            subject: acc,
+            relation: init,
+            object: "let".to_string(),
+            span: span.clone(),
+        },
+        Effect {
+            kind: "loop",
+            subject: pattern,
+            relation: iter,
+            object: "body".to_string(),
+            span: span.clone(),
+        },
+    ];
+    for clause in clause_split(body) {
+        let clause = clause.trim();
+        if let Some(binding) = clause.strip_prefix("binds ") {
+            let (decl, value) = binding.split_once(" to ")?;
+            effects.push(Effect {
+                kind: "bind",
+                subject: fenced(decl)?,
+                relation: fenced(value)?,
+                object: "let".to_string(),
+                span: span.clone(),
+            });
+            continue;
+        }
+        let append = clause.strip_prefix("appends ")?;
+        let (value, rest) = append.split_once(" to ")?;
+        let (target, guard) = match rest.split_once(" when ") {
+            Some((target, guard)) => (target, Some(fenced(guard)?)),
+            None => (rest, None),
+        };
+        if let Some(guard) = guard {
+            effects.push(Effect {
+                kind: "guard",
+                subject: guard,
+                relation: "holds".to_string(),
+                object: "true".to_string(),
+                span: span.clone(),
+            });
+        }
+        effects.push(Effect {
+            kind: "state",
+            subject: fenced(target)?,
+            relation: "append".to_string(),
+            object: fenced(value)?,
+            span: span.clone(),
+        });
+    }
+    effects.push(Effect {
+        kind: "return",
+        subject: String::new(),
+        relation: tail,
+        object: "then".to_string(),
+        span: span.clone(),
+    });
+    Some(effects)
+}
+
+/// The body clauses: `binds …` and `appends …`, split at their own starts.
+fn clause_split(body: &str) -> Vec<String> {
+    let mut marked = body.trim().to_string();
+    for cue in [" binds ", " appends "] {
+        marked = marked.replace(cue, &format!("\u{1}{cue}"));
+    }
+    marked
+        .split('\u{1}')
+        .map(str::trim)
+        .filter(|clause| !clause.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// A fenced span, trimmed of the fence and sentence punctuation.
+fn fenced(text: &str) -> Option<String> {
+    let text = text.trim();
+    let inner = text.strip_prefix('`')?.strip_suffix('`')?;
+    let inner = inner.trim_end_matches(['.', ',', ';']).trim();
+    (!inner.is_empty()).then(|| inner.to_string())
+}
+
 /// A guard chain, projected arm by arm.
 fn guard_arm_effects(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
     let text = lowered.trim();
@@ -1549,7 +1668,10 @@ fn fold_spec(text: &str) -> Option<(String, String, String, String, String, Stri
 
 /// `` `name` binds `x` to `<expr>` and returns `<expr>` ``. The expressions are
 /// kept verbatim: the spec carries a call, it does not invent one.
-fn bind_return(text: &str) -> Option<(String, String, String, String)> {
+/// A binding sentence: the owner, each `(declaration, value)`, and the tail.
+type Bindings = (String, Vec<(String, String)>, String);
+
+fn bind_return(text: &str) -> Option<Bindings> {
     // An imperative request has no leading subject: `binds x to v and
     // returns w` is the same law with an unnamed owner.
     let owned;
@@ -1568,27 +1690,32 @@ fn bind_return(text: &str) -> Option<(String, String, String, String)> {
         text.trim()
             .trim_end_matches('.')
             .trim()
-            .trim_matches(['`', '"', '\''])
+            .trim_matches(['`', '"', '\'', ',', ';'])
             .trim()
             .to_string()
     };
     let name = clean(&text[..at]);
     let rest = &text[at + " binds ".len()..];
-    let rest_lower = &lower[at + " binds ".len()..];
-    let to_at = rest_lower.find(" to ")?;
-    if !rest.is_char_boundary(to_at) {
-        return None;
+    // Every binding before the tail, not just the first: a value never spans
+    // another ` binds ` clause.
+    let (defs, tail) = rest.rsplit_once(" and returns ")?;
+    let mut steps = Vec::new();
+    for part in defs.split(" binds ") {
+        let (var, expr) = part.split_once(" to ")?;
+        let var = clean(var);
+        let expr = clean(expr);
+        // A control value (`if c { a } else { b }`) has its own sentence; a
+        // plain binding must not swallow it.
+        if var.is_empty()
+            || expr.is_empty()
+            || expr.contains(" when ")
+            || expr.contains(" otherwise ")
+        {
+            return None;
+        }
+        steps.push((var, expr));
     }
-    let var = clean(&rest[..to_at]);
-    let after = &rest[to_at + " to ".len()..];
-    let after_lower = &rest_lower[to_at + " to ".len()..];
-    let and_at = after_lower.find(" and returns ")?;
-    if !after.is_char_boundary(and_at) {
-        return None;
-    }
-    let expr = clean(&after[..and_at]);
-    let value = clean(&after[and_at + " and returns ".len()..]);
-    Some((name, var, expr, value))
+    Some((name, steps, clean(tail)))
 }
 
 /// The declared header of a function: `pub fn name(params) -> ret`.
@@ -3518,8 +3645,11 @@ const BODY_KINDS: &[&str] = &[
     "reduce",
     "filter",
     "map",
+    "loop",
 ];
-const BODY_REQUIRED: &[&str] = &["bind", "state", "arm", "compute", "reduce", "filter", "map"];
+const BODY_REQUIRED: &[&str] = &[
+    "bind", "state", "arm", "compute", "reduce", "filter", "map", "loop",
+];
 
 fn body_shaped(spec: &Spec) -> bool {
     spec.effects
@@ -4632,6 +4762,22 @@ mod tests {
     }
 
     #[test]
+    fn a_loop_block_projects_and_refuses_synthesis() {
+        let prose = "`rules` binds `out` to `[]`; for each `i` in `1..=3` [appends `'odd'` to `out` when `i & 1`; appends `'row'` to `out`]; returns `out.join('')`.";
+        let spec = project_prose("t", prose).expect("loop block");
+        let kinds: Vec<&str> = spec.effects.iter().map(|effect| effect.kind).collect();
+        assert_eq!(
+            kinds,
+            vec!["bind", "loop", "guard", "state", "state", "return"]
+        );
+        assert_eq!(spec.effects[1].subject, "i");
+        assert_eq!(spec.effects[1].relation, "1..=3");
+        // The reader holds the block; the emitter is a named gap.
+        let reason = synth_with(&spec, Some("fn rules() -> String")).expect_err("no emitter");
+        assert!(reason.contains("loop body block"), "{reason}");
+    }
+
+    #[test]
     fn a_fold_tail_projects_and_synthesizes() {
         let prose = "`scaled` binds `sum` to `0`; for each `i` in `0..values.length`, adds `values[i]` to `sum`; returns `sum * 2`.";
         let spec = project_prose("t", prose).expect("fold tail");
@@ -4742,6 +4888,24 @@ mod tests {
             };
             assert!(!body_shaped(&spec), "`{lone}`");
         }
+    }
+
+    #[test]
+    fn every_binding_before_the_tail_projects() {
+        let prose = "`f` binds `a` to `x + 1`; binds `b` to `a * 2` and returns `b`.";
+        let spec = project_prose("t", prose).expect("bindings");
+        let kinds: Vec<&str> = spec.effects.iter().map(|effect| effect.kind).collect();
+        assert_eq!(kinds, vec!["bind", "bind", "return"]);
+        let made = synth_with(&spec, Some("fn f(x: i64) -> i64")).expect("synth");
+        assert!(made.source.contains("let a = x + 1;"), "{}", made.source);
+        assert!(made.source.contains("let b = a * 2;"), "{}", made.source);
+        // A control value has its own sentence: a plain binding must not
+        // swallow it and emit statements.
+        let control = crate::code_prose::explain_function(
+            "fn f(c: bool) -> i64 { let m = if c { 1 } else { 2 }; m }",
+        )
+        .expect("control binding");
+        assert!(project_prose("t", &control).is_err(), "{control}");
     }
 
     #[test]

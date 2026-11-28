@@ -135,6 +135,13 @@ later item to dodge a failing earlier one.
 > compute), and `rheo update` round-trips both the chain and the mutation in
 > each, with `node --test` and `unittest` green and numbered backups.
 >
+> **Status (loop block).** A multi-statement loop body reads as a bracketed
+> block; the projection yields `loop` + scoped statements, `Block` holds
+> `Stmt::Loop`/`Stmt::When`, and synthesis refuses by name. Real VS Code module:
+> 4/6 (`fontStyleRules` now explained; `makeSnapshot`/`adjustTokens` remain).
+> Multi-binding sentences project every binding; control values refuse. Round
+> trip exact 83, wrong 0.
+>
 > **Status (loop+tail).** A fold whose return is a term over the accumulator
 > (`sum * 2`) synthesizes as `let sum = …sum::<i64>();` plus the term; the
 > single-return law declines loop/binding sentences, so a fold tail is not read

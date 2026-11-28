@@ -1121,6 +1121,13 @@ a spec is claimed by exactly one law; the invariant is a test, not an ordering
 convention. A body row that refuses returns its own refusal; no later law sees
 the spec.
 
+**Every binding before the tail is one law.** A sentence may bind several
+names before its return (``binds `lower` to …; binds `cue` to … and returns
+…``); the projection records each binding, and a value never spans another
+` binds ` clause. A control value (``binds `m` to `a` when `c`; otherwise `b``)
+keeps its own sentence and refuses the plain-binding law. Measured: workspace
+round trip exact 83 (up from 63), wrong 0.
+
 **Composition is a law, and it must carry its declarations.** A body of the
 form `let x = v; …; tail` is one `Restate` body: the binding values are the
 explanation's quoted spans, and the law composes them with the tail. The

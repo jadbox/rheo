@@ -272,13 +272,25 @@ fn file_functions(text: &str) -> BTreeMap<String, FnDef> {
 /// A standalone body cannot name its sibling items; those errors are the
 /// harness's scope, not the law's. A missing *value* is the body's own names.
 fn out_of_scope(stderr: &str) -> bool {
-    [
+    if [
         "cannot find type",
         "cannot find function",
         "unresolved import",
     ]
     .iter()
     .any(|needle| stderr.contains(needle))
+    {
+        return true;
+    }
+    // A module constant (`PROPERTY_CUES`) is not the body's own value; an
+    // all-caps name is the convention that separates it from a local.
+    stderr.match_indices("cannot find value `").any(|(at, _)| {
+        let name: String = stderr[at + "cannot find value `".len()..]
+            .chars()
+            .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
+            .collect();
+        !name.is_empty() && name.chars().all(|ch| !ch.is_ascii_lowercase())
+    })
 }
 
 fn compiles(name: &str, source: &str, index: usize) -> Option<bool> {

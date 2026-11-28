@@ -32,6 +32,15 @@ pub enum Stmt {
         value: Option<Expr>,
         guard: Option<Cond>,
     },
+    /// A loop over a range or collection whose body is a block of
+    /// statements (guarded pushes, local bindings).
+    Loop {
+        pattern: String,
+        iter: String,
+        body: Vec<Stmt>,
+    },
+    /// An effectful conditional: a guarded statement block, no value.
+    When { cond: String, then: Vec<Stmt> },
 }
 
 /// A terminal, value-producing form.
@@ -76,9 +85,81 @@ impl Block {
     /// `synth_body` already owns; this module supplies the structure and the
     /// refusal boundary.
     pub fn from_spec(spec: &Spec) -> Result<Block, String> {
-        let block = Block::from_body(&crate::synth_body::body_from_spec(spec)?);
+        let block = if spec.effects.iter().any(|effect| effect.kind == "loop") {
+            Block::from_loop(spec)?
+        } else {
+            Block::from_body(&crate::synth_body::body_from_spec(spec)?)
+        };
         block.validate()?;
         Ok(block)
+    }
+
+    /// A loop with a block body: the seed binding, the loop, its guarded
+    /// statements, and the returned tail.
+    fn from_loop(spec: &Spec) -> Result<Block, String> {
+        let mut stmts = Vec::new();
+        let mut body = Vec::new();
+        let mut tail = None;
+        let mut pending_guard: Option<String> = None;
+        for effect in &spec.effects {
+            match effect.kind {
+                "loop" => {}
+                "bind" => {
+                    let stmt = Stmt::Let {
+                        decl: effect.subject.clone(),
+                        value: Expr::Text(effect.relation.clone()),
+                    };
+                    if body.is_empty() && stmts.is_empty() {
+                        stmts.push(stmt);
+                    } else {
+                        body.push(stmt);
+                    }
+                }
+                "guard" => pending_guard = Some(effect.subject.clone()),
+                "state" => {
+                    let mutate = Stmt::Mutate {
+                        collection: effect.subject.clone(),
+                        op: match effect.relation.as_str() {
+                            "append" => StateRelation::Append,
+                            "insert_front" => StateRelation::InsertFront,
+                            "drop_last" => StateRelation::DropLast,
+                            "drop_first" => StateRelation::DropFirst,
+                            other => {
+                                return Err(format!("an unsupported loop mutation `{other}`"));
+                            }
+                        },
+                        value: (!effect.object.is_empty())
+                            .then(|| Expr::Text(effect.object.clone())),
+                        guard: None,
+                    };
+                    match pending_guard.take() {
+                        Some(cond) => body.push(Stmt::When {
+                            cond,
+                            then: vec![mutate],
+                        }),
+                        None => body.push(mutate),
+                    }
+                }
+                "return" => tail = Some(effect.relation.clone()),
+                other => return Err(format!("a loop block carries no `{other}`")),
+            }
+        }
+        let loop_effect = spec
+            .effects
+            .iter()
+            .find(|effect| effect.kind == "loop")
+            .ok_or("a loop block needs its range")?;
+        stmts.push(Stmt::Loop {
+            pattern: loop_effect.subject.clone(),
+            iter: loop_effect.relation.clone(),
+            body,
+        });
+        Ok(Block {
+            stmts,
+            tail: Some(Tail::Value(Expr::Text(
+                tail.ok_or("a loop block needs a returned tail")?,
+            ))),
+        })
     }
 
     /// The structural lowering of the emitter-facing body.
@@ -147,6 +228,13 @@ impl Block {
 
     /// The exact inverse of [`Block::from_body`] for the shapes it carries.
     pub fn to_body(&self) -> Result<Body, String> {
+        if self
+            .stmts
+            .iter()
+            .any(|stmt| matches!(stmt, Stmt::Loop { .. } | Stmt::When { .. }))
+        {
+            return Err("a loop body block is read; no emitter is declared".to_string());
+        }
         if self.tail.is_none() {
             let steps = self
                 .stmts
@@ -230,6 +318,34 @@ impl Block {
                         return Err(format!("`{text}` is not an expression"));
                     }
                 }
+                Stmt::Loop {
+                    pattern,
+                    iter,
+                    body,
+                } => {
+                    if !identifier(pattern) || iter.trim().is_empty() || body.is_empty() {
+                        return Err("a loop needs a name, a range, and a body".to_string());
+                    }
+                    for stmt in body {
+                        Block {
+                            stmts: vec![stmt.clone()],
+                            tail: None,
+                        }
+                        .validate()?;
+                    }
+                }
+                Stmt::When { cond, then } => {
+                    if cond.trim().is_empty() || then.is_empty() {
+                        return Err("a guarded block needs a condition and a statement".to_string());
+                    }
+                    for stmt in then {
+                        Block {
+                            stmts: vec![stmt.clone()],
+                            tail: None,
+                        }
+                        .validate()?;
+                    }
+                }
                 Stmt::Mutate {
                     collection,
                     op,
@@ -243,7 +359,7 @@ impl Block {
                         (
                             StateRelation::InsertFront | StateRelation::Append,
                             Some(Expr::Text(text)),
-                        ) if !identifier(text) => {
+                        ) if !crate::code_source::is_expression(text) => {
                             return Err(format!("`{text}` is not one inserted value"));
                         }
                         (StateRelation::InsertFront | StateRelation::Append, Some(_)) => {}
@@ -331,6 +447,9 @@ fn step_of_stmt(stmt: &Stmt) -> Result<StateStep, String> {
             }),
         }),
         Stmt::Let { .. } => Err("a state body carries mutations only".to_string()),
+        Stmt::Loop { .. } | Stmt::When { .. } => {
+            Err("a loop body block has no state-step inverse".to_string())
+        }
     }
 }
 
@@ -371,6 +490,34 @@ mod tests {
             block.validate().expect("valid");
             assert_eq!(block.to_body().expect("inverse"), old, "{prose}");
         }
+    }
+
+    #[test]
+    fn a_loop_block_lowers_from_its_effects() {
+        let spec = project_prose(
+            "t",
+            "`rules` binds `out` to `[]`; for each `i` in `1..=3` [appends `'odd'` to `out` when `i & 1`; appends `'row'` to `out`]; returns `out.join('')`.",
+        )
+        .expect("loop spec");
+        let block = Block::from_spec(&spec).expect("loop block");
+        block.validate().expect("valid");
+        assert!(matches!(block.stmts[0], Stmt::Let { .. }));
+        match &block.stmts[1] {
+            Stmt::Loop {
+                pattern,
+                iter,
+                body,
+            } => {
+                assert_eq!(pattern, "i");
+                assert_eq!(iter, "1..=3");
+                assert!(matches!(body[0], Stmt::When { .. }));
+                assert!(matches!(body[1], Stmt::Mutate { .. }));
+            }
+            other => panic!("{other:?}"),
+        }
+        // The reader holds it; the emitter is the declared gap.
+        let reason = block.to_body().expect_err("no emitter");
+        assert!(reason.contains("no emitter"), "{reason}");
     }
 
     #[test]
