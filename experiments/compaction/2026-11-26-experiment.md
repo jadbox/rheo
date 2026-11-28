@@ -5535,3 +5535,20 @@ test-contracts: satisfies=7 -> 8, violates=0, refused=72 -> 71
 The +1 is a real workspace function; violations stay 0. The truth-assert path
 alone moved nothing (the asserts call helpers); the closed function set is what
 made it evaluable.
+
+### The FPS pair: unit binds, clause subject does not
+
+`PlayStation 3 and Xbox 360 versions … run at less than 45 fps` vs `… while
+PlayStation 3 and Xbox 360 version … run at 60 fps`: adding `fps`/`mph`/`kph`
+to the closed unit table makes both numbers measurable, but the keys still do
+not meet.
+
+The evidence sentence has **two clauses** (PS4/XboxOne at 60 fps, PS3/Xbox360
+at 60 fps); `clause_subject` is computed once per sentence and picks one
+platform set, so the claim's PS3/Xbox360 fps and the evidence's PS3/Xbox360 fps
+land on different entities. A unit tail also leaks the next clause's subject
+(`fps playstation`).
+
+Measured: **129/200, 0 false** (no gain), reverted. This is the per-clause
+subject problem again; the earlier clause-splitting attempt cost 27 rows
+(102 -> 75), so it needs a role layer, not a unit or a window.
