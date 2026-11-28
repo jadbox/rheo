@@ -246,7 +246,27 @@ pub fn undo_file(file: &Path) -> Result<PathBuf, String> {
         newest = candidate;
     }
     std::fs::copy(&newest, file).map_err(|error| format!("{}: {error}", file.display()))?;
+    // A backup is consumed by an undo, so a second undo steps further back.
+    let _ = std::fs::remove_file(&newest);
     Ok(newest)
+}
+
+/// `edit <path>:<fn> with "<old>" -> "<new>"`: replace one clause of the
+/// reader's own sentence and re-emit through the same test-gated write.
+pub fn edit_rust(file: &Path, name: &str, old: &str, new: &str) -> Result<WriteReport, String> {
+    let source =
+        std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
+    let slice = rheo_reason::code_source::function_slice(&source, name)
+        .ok_or_else(|| format!("`{name}` is not a function in {}", file.display()))?;
+    let sentence = rheo_reason::code_prose::explain_function(slice)?;
+    let occurrences = sentence.matches(old).count();
+    if occurrences != 1 {
+        return Err(format!(
+            "the clause `{old}` occurs {occurrences} times in: {sentence}"
+        ));
+    }
+    let edited = sentence.replacen(old, new, 1);
+    write_rust(file, name, Some(&edited))
 }
 
 /// `lib.rheo-backup`, then `lib.rheo-backup.1`, `.2`, … so an earlier undo

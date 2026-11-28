@@ -506,6 +506,28 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
             }
             return Ok(Some(ExitCode::SUCCESS));
         }
+        if lower.starts_with("edit ") {
+            let rest = &trimmed["edit ".len()..];
+            let (target, clauses) = rest
+                .split_once(" with ")
+                .ok_or("an edit needs `edit <path>:<fn> with '<old>' -> '<new>'`")?;
+            let (old, new) = clauses
+                .split_once(" -> ")
+                .ok_or("an edit needs `with '<old>' -> '<new>'`")?;
+            let old = old.trim().trim_matches(['\'', '"']).trim();
+            let new = new.trim().trim_matches(['\'', '"']).trim();
+            let (path, name) = target
+                .rsplit_once(':')
+                .ok_or("an edit needs `edit <path>:<fn> with '<old>' -> '<new>'`")?;
+            let report = rheo_host::update::edit_rust(
+                std::path::Path::new(path.trim()),
+                name.trim(),
+                old,
+                new,
+            )?;
+            println!("edited {}; backup {}", report.name, report.backup.display());
+            return Ok(Some(ExitCode::SUCCESS));
+        }
         if lower.starts_with("check ") || lower.starts_with("check --diff ") {
             let (diff, path) = match trimmed.strip_prefix("check --diff ") {
                 Some(path) => (true, path.trim()),

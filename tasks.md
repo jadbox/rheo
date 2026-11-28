@@ -162,6 +162,15 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (clause edit).** `edit <path>:<fn> with "<old>" -> "<new>"` reads
+> the function's sentence, replaces one clause (which must occur exactly once),
+> and re-emits through the test-gated write: backup, crate tests, revert on
+> failure. Dogfooded on `tmpagent/rust-tools:kind_name` (directory -> dir,
+> tests green; otherwise -> misc, test failed and the write reverted) and on
+> `crates/rheo-reason/src/reader_seq.rs:is_control`; `undo` restores and now
+> consumes its backup, so a second undo steps further back. Round-trip exact
+> 2472 -> 2473, wrong 0, gate green.
+
 > **Status (bracket chain, completed and rejected).** The full fix was applied:
 > the chain guard ignores `[` in values and the TS `if_value` path renders one
 > arm as a ternary. Rust exact rose 2472 -> 2483, but `unstyledTokens` and
