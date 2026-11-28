@@ -146,6 +146,13 @@ fn without_name(text: &str) -> Option<&str> {
 /// grammar, so a block is clauses all the way down.
 fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Option<()> {
     let clause = clause.trim();
+    if let Some(rest) = clause.strip_prefix("declares ")
+        && let Some((name, ty)) = rest.split_once(" to be ")
+    {
+        // A type annotation is its own clause; the binding keeps its sentence.
+        effects.push(effect("type_hint", &fenced(name)?, &fenced(ty)?, "", span));
+        return Some(());
+    }
     if let Some(binding) = clause.strip_prefix("binds ") {
         let (decl, rest) = binding.split_once(" to ")?;
         // The reader joins the last binding to the tail with `and returns`.

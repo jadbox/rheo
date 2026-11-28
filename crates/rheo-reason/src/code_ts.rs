@@ -125,12 +125,23 @@ fn explain_after(name: &str, body: &str) -> Result<String, String> {
     Err("a TypeScript body is outside the declared shapes".to_string())
 }
 
-fn explain_bound(name: &str, bindings: &[(String, String)], rest: &str) -> Result<String, String> {
-    let prefix = bindings
-        .iter()
-        .map(|(binding, value)| format!("binds {} to {}", fence(binding), fence(value)))
-        .collect::<Vec<_>>()
-        .join("; ");
+fn explain_bound(
+    name: &str,
+    bindings: &[(String, String, Option<String>)],
+    rest: &str,
+) -> Result<String, String> {
+    let mut clauses = Vec::new();
+    for (binding, value, annotation) in bindings {
+        if let Some(annotation) = annotation {
+            clauses.push(format!(
+                "declares {} to be {}",
+                fence(binding),
+                fence(annotation)
+            ));
+        }
+        clauses.push(format!("binds {} to {}", fence(binding), fence(value)));
+    }
+    let prefix = clauses.join("; ");
     if rest.starts_with("for ") {
         return loop_tail(name, &prefix, rest);
     }
@@ -259,7 +270,7 @@ fn strip_lead<'a>(name: &str, text: &'a str) -> Result<&'a str, String> {
 }
 
 /// `let name[: Type] = value;` at the body's start.
-fn leading_binding(after: &str) -> Result<((String, String), &str), String> {
+fn leading_binding(after: &str) -> Result<((String, String, Option<String>), &str), String> {
     let eq = after
         .find(" = ")
         .ok_or_else(|| "a binding has no `=`".to_string())?;
@@ -275,7 +286,11 @@ fn leading_binding(after: &str) -> Result<((String, String), &str), String> {
     let tail = &after[eq + 3..];
     let semi = top_level(tail, ';').ok_or_else(|| "a binding has no `;`".to_string())?;
     let value = flat(tail[..semi].trim());
-    Ok(((name.to_string(), value), &tail[semi + 1..]))
+    let annotation = head
+        .split_once(':')
+        .map(|(_, ty)| ty.trim().to_string())
+        .filter(|ty| !ty.is_empty());
+    Ok(((name.to_string(), value, annotation), &tail[semi + 1..]))
 }
 
 /// `for (const x of xs) { acc += v; } return acc;`
@@ -416,6 +431,13 @@ fn loop_block(
                 .split_once(" = ")
                 .ok_or("a binding has no `=`")?;
             let name = decl.split(':').next().unwrap_or(decl).trim();
+            if let Some((_, ty)) = decl.split_once(':') {
+                clauses.push(format!(
+                    "declares {} to be {}",
+                    crate::prose::fence(name),
+                    crate::prose::fence(ty.trim())
+                ));
+            }
             clauses.push(format!(
                 "binds {} to {}",
                 crate::prose::fence(name),
@@ -1784,7 +1806,7 @@ mod tests {
         let text = explain_function(source, "rules").expect("block body");
         assert_eq!(
             text,
-            "`rules` binds `out` to `[]`; for each `i` in `1..=3` [appends `'odd'` to `out` when `i & 1`; appends `'row'` to `out`]; returns `out.join('\\n')`."
+            "`rules` declares `out` to be `string[]`; binds `out` to `[]`; for each `i` in `1..=3` [appends `'odd'` to `out` when `i & 1`; appends `'row'` to `out`]; returns `out.join('\\n')`."
         );
     }
 

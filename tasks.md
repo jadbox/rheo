@@ -162,6 +162,12 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (typed bind).** An annotation is its own clause: `declares `x` to be
+> `T`; binds `x` to `v``, lowered onto the binding before any emitter writes it.
+> `fontStyleRules` is exact (TS file 2/6), `a_block_loop_body_is_delimited` and
+> `real_template_shapes_explain` were updated as an intentional law change and
+> stay green. Rust exact 2433 -> 2434, wrong 0, gate green.
+>
 > **Status (TypeScript annotations, rejected).** Carrying a declaration whole
 > (`rules: string[]`) through the reader made `fontStyleRules` exact (TS file
 > 1 -> 2 exact) but changed two declared sentences (`a_block_loop_body_is_

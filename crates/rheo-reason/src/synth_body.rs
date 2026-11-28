@@ -162,7 +162,43 @@ pub fn from_spec(spec: &Spec) -> Result<Body, String> {
 }
 
 /// The shape parsing, before the block structure and its validation.
+/// Apply a type hint to the binding it names: binds x to v becomes
+/// binds x: T to v, so every emitter writes the annotation it was given.
+fn annotate_binds(spec: &Spec) -> Spec {
+    let mut spec = spec.clone();
+    let mut pending: Option<(String, String)> = None;
+    let mut keep = Vec::new();
+    for effect in spec.effects.drain(..) {
+        if effect.kind == "type_hint" {
+            pending = Some((effect.subject.clone(), effect.relation.clone()));
+            continue;
+        }
+        if effect.kind == "bind"
+            && pending
+                .as_ref()
+                .is_some_and(|(name, _)| *name == effect.subject)
+        {
+            let (name, ty) = pending.take().expect("a pending hint");
+            let mut effect = effect;
+            effect.subject = format!("{name}: {ty}");
+            keep.push(effect);
+            continue;
+        }
+        pending = None;
+        keep.push(effect);
+    }
+    spec.effects = keep;
+    spec
+}
+
 pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
+    let annotated;
+    let spec = if spec.effects.iter().any(|effect| effect.kind == "type_hint") {
+        annotated = annotate_binds(spec);
+        &annotated
+    } else {
+        spec
+    };
     if let Some(effect) = spec
         .effects
         .iter()
