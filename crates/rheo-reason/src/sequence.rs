@@ -12,62 +12,97 @@ use crate::spec::{Effect, Span};
 /// Project a sequence sentence, or `None` when any clause is outside the
 /// grammar (the caller then tries the narrower value laws).
 pub fn sequence_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
-    let mut rest = text.trim();
-    if let Some(after) = rest.strip_prefix('`') {
-        let close = after.find('`')?;
-        rest = after[close + 1..].trim_start();
-    }
-    let clauses = split_clauses(rest);
+    let clauses = split_clauses(without_name(text)?);
     if clauses.len() < 2 {
         return None;
     }
     let mut effects = Vec::new();
     for clause in clauses {
-        let clause = clause.trim().trim_end_matches('.');
-        if let Some(binding) = clause.strip_prefix("binds ") {
-            let (decl, rest) = binding.split_once(" to ")?;
-            // The reader joins the last binding to the tail with `and returns`.
-            if let Some((value, tail)) = rest.split_once(" and returns ") {
-                effects.push(effect("bind", &fenced(decl)?, &fenced(value)?, "let", span));
-                effects.push(effect("return", "", "then", &fenced(tail)?, span));
-            } else {
-                effects.push(effect("bind", &fenced(decl)?, &fenced(rest)?, "let", span));
-            }
-            continue;
+        clause_effects(clause.trim().trim_end_matches('.'), span, &mut effects)?;
+    }
+    (!effects.is_empty()).then_some(effects)
+}
+
+fn without_name(text: &str) -> Option<&str> {
+    let text = text.trim();
+    let Some(after) = text.strip_prefix('`') else {
+        return Some(text);
+    };
+    let close = after.find('`')?;
+    Some(after[close + 1..].trim_start())
+}
+
+/// One clause → its effects. A bracketed loop body recurses through the same
+/// grammar, so a block is clauses all the way down.
+fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Option<()> {
+    let clause = clause.trim();
+    if let Some(binding) = clause.strip_prefix("binds ") {
+        let (decl, rest) = binding.split_once(" to ")?;
+        // The reader joins the last binding to the tail with `and returns`.
+        if let Some((value, tail)) = rest.split_once(" and returns ") {
+            effects.push(effect("bind", &fenced(decl)?, &fenced(value)?, "let", span));
+            effects.push(effect("return", "", "then", &fenced(tail)?, span));
+        } else {
+            effects.push(effect("bind", &fenced(decl)?, &fenced(rest)?, "let", span));
         }
-        if let Some(statement) = clause.strip_prefix("then ") {
-            effects.push(effect("stmt", "", "then", &fenced(statement)?, span));
-            continue;
-        }
-        if let Some(guarded) = clause.strip_prefix("when ") {
-            let (condition, then) = guarded.split_once(", then ")?;
-            let condition = fenced(condition)?;
-            let then = fenced(then)?;
-            // A guarded return is an early return, not a restated statement.
-            if let Some(value) = then.strip_prefix("return ") {
-                effects.push(effect("retif", &condition, "then", value.trim(), span));
-            } else {
-                effects.push(effect("guard", &condition, "holds", "true", span));
-                effects.push(effect("stmt", "", "then", &then, span));
-            }
-            continue;
-        }
-        if let Some(returned) = clause.strip_prefix("returns ") {
-            effects.push(effect("return", "", "then", &fenced(returned)?, span));
-            continue;
-        }
-        if let Some(loop_text) = clause.strip_prefix("for each ") {
-            let (pattern, rest) = loop_text.split_once(" in ")?;
-            let (iter, body) = rest.split_once(", ")?;
+        return Some(());
+    }
+    if let Some(statement) = clause.strip_prefix("then ") {
+        effects.push(effect("stmt", "", "then", &fenced(statement)?, span));
+        return Some(());
+    }
+    if let Some(guarded) = clause.strip_prefix("when ") {
+        let (condition, then) = guarded.split_once(", then ")?;
+        let condition = fenced(condition)?;
+        let then = fenced(then)?;
+        // A guarded return is an early return; a guarded append is a scoped
+        // mutation; anything else is a restated statement.
+        if let Some(value) = then.strip_prefix("return ") {
+            effects.push(effect("retif", &condition, "then", value.trim(), span));
+        } else if let Some(appended) = then.strip_prefix("appends ") {
+            let (value, target) = appended.split_once(" to ")?;
+            effects.push(effect("guard", &condition, "holds", "true", span));
             effects.push(effect(
-                "loop",
-                &fenced(pattern)?,
-                &fenced(iter)?,
-                "body",
+                "state",
+                &fenced(target)?,
+                "append",
+                &fenced(value)?,
                 span,
             ));
-            // Only an append is this law's loop body; an accumulator
-            // (`adds x to sum`) belongs to the fold law.
+        } else {
+            effects.push(effect("guard", &condition, "holds", "true", span));
+            effects.push(effect("stmt", "", "then", &then, span));
+        }
+        return Some(());
+    }
+    if let Some(returned) = clause.strip_prefix("returns ") {
+        effects.push(effect("return", "", "then", &fenced(returned)?, span));
+        return Some(());
+    }
+    if let Some(loop_text) = clause.strip_prefix("for each ") {
+        let (pattern, rest) = loop_text.split_once(" in ")?;
+        let (iter, body, blocked) = match rest.split_once('[') {
+            Some((iter, inner)) => (iter, inner.strip_suffix(']')?.trim(), true),
+            None => {
+                let (iter, body) = rest.split_once(", ")?;
+                (iter, body.trim(), false)
+            }
+        };
+        effects.push(effect(
+            "loop",
+            &fenced(pattern)?,
+            &fenced(iter)?,
+            "body",
+            span,
+        ));
+        if blocked {
+            for clause in split_clauses(body) {
+                clause_effects(clause.trim(), span, effects)?;
+            }
+            effects.push(effect("endloop", "", "", "", span));
+        } else {
+            // The flat form is one append; an accumulator (`adds x to sum`)
+            // belongs to the fold law.
             let appended = body.strip_prefix("appends ")?;
             let (value, target) = appended.split_once(" to ")?;
             effects.push(effect(
@@ -77,26 +112,71 @@ pub fn sequence_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
                 &fenced(value)?,
                 span,
             ));
-            continue;
         }
-        if let Some(appended) = clause.strip_prefix("appends ") {
-            let (value, target) = appended.split_once(" to ")?;
-            effects.push(effect(
-                "state",
-                &fenced(target)?,
-                "append",
-                &fenced(value)?,
-                span,
-            ));
-            continue;
+        return Some(());
+    }
+    if let Some(appended) = clause.strip_prefix("appends ") {
+        // The writer may put the guard after the append: `appends v to t
+        // when c`. One clause, two effects.
+        let (append, guard) = match appended.split_once(" when ") {
+            Some((append, guard)) => (append, Some(fenced(guard)?)),
+            None => (appended, None),
+        };
+        let (value, target) = append.split_once(" to ")?;
+        if let Some(guard) = guard {
+            effects.push(effect("guard", &guard, "holds", "true", span));
         }
-        if clause.starts_with("drops the last ") {
-            return None;
-        }
-        // A clause outside the closed grammar: this law declines.
+        effects.push(effect(
+            "state",
+            &fenced(target)?,
+            "append",
+            &fenced(value)?,
+            span,
+        ));
+        return Some(());
+    }
+    if clause.starts_with("drops the last ") {
         return None;
     }
-    (!effects.is_empty()).then_some(effects)
+    // A clause outside the closed grammar: this law declines.
+    None
+}
+
+/// Split on `;` at the top level, outside fences and brackets. A value may
+/// contain `;` inside its backticks; a loop body is one bracketed clause.
+fn split_clauses(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut current = String::new();
+    let mut fenced = false;
+    let mut depth = 0i32;
+    let mut chars = text.char_indices().peekable();
+    while let Some((_, ch)) = chars.next() {
+        if ch == '`' {
+            fenced = !fenced;
+            current.push(ch);
+            continue;
+        }
+        if !fenced {
+            match ch {
+                '[' => depth += 1,
+                ']' => depth -= 1,
+                ';' if depth == 0 => {
+                    out.push(current.trim().to_string());
+                    current.clear();
+                    if chars.peek().is_some_and(|(_, next)| *next == ' ') {
+                        chars.next();
+                    }
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        current.push(ch);
+    }
+    if !current.trim().is_empty() {
+        out.push(current.trim().to_string());
+    }
+    out
 }
 
 fn effect(kind: &'static str, subject: &str, relation: &str, object: &str, span: &Span) -> Effect {
@@ -111,34 +191,6 @@ fn effect(kind: &'static str, subject: &str, relation: &str, object: &str, span:
 
 /// Split on `; ` outside a fenced span. A value may contain `;` inside its
 /// backticks (a template literal, a char literal); the fence protects it.
-fn split_clauses(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut current = String::new();
-    let mut fenced = false;
-    let mut chars = text.char_indices().peekable();
-    while let Some((_, ch)) = chars.next() {
-        if ch == '`' {
-            fenced = !fenced;
-            current.push(ch);
-            continue;
-        }
-        if !fenced && ch == ';' {
-            out.push(current.trim().to_string());
-            current.clear();
-            // Skip the single separating space.
-            if chars.peek().is_some_and(|(_, next)| *next == ' ') {
-                chars.next();
-            }
-            continue;
-        }
-        current.push(ch);
-    }
-    if !current.trim().is_empty() {
-        out.push(current.trim().to_string());
-    }
-    out
-}
-
 /// A fenced span, trimmed of its fence and sentence punctuation.
 fn fenced(text: &str) -> Option<String> {
     let text = text.trim();
@@ -194,6 +246,22 @@ mod tests {
         .expect("loop");
         let kinds: Vec<&str> = effects.iter().map(|effect| effect.kind).collect();
         assert_eq!(kinds, vec!["loop", "state", "return"]);
+    }
+
+    #[test]
+    fn a_bracketed_loop_body_is_a_block() {
+        let effects = sequence_spec(
+            "`rules` binds `out` to `[]`; for each `i` in `1..=3` [appends `'odd'` to `out` when `i & 1`; appends `'row'` to `out`]; returns `out.join('')`.",
+            &span(),
+        )
+        .expect("block loop");
+        let kinds: Vec<&str> = effects.iter().map(|effect| effect.kind).collect();
+        assert_eq!(
+            kinds,
+            vec![
+                "bind", "loop", "guard", "state", "state", "endloop", "return"
+            ]
+        );
     }
 
     #[test]

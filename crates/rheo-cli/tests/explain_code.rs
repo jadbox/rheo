@@ -67,8 +67,10 @@ fn a_function_is_explained_from_its_body() {
             "{question}: {stderr}"
         );
     }
+    // A loop with a guarded early return is a bracketed block clause now.
     let (stdout, _, code) = ask(&path, "what does fn opaque do?");
-    assert!(stdout.contains("refused:"), "{stdout}");
-    assert_eq!(code, Some(1), "{stdout}");
+    assert!(stdout.contains("for each `part`"), "{stdout}");
+    assert!(stdout.contains("then `return 0`"), "{stdout}");
+    assert_eq!(code, Some(0), "{stdout}");
     let _ = fs::remove_dir_all(path.parent().unwrap());
 }

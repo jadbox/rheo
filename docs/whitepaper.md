@@ -1149,6 +1149,14 @@ by the request's effects (a line stream), not by the word `cli` alone; a
 sentence with neither grid nor stream refuses. Measured: `cargo test` in the
 generated crate passes and the binary prints `2` for the sample.
 
+**A loop body is clauses inside brackets.** ``for each `p` in `iter` [ … ]``
+is the block form of a loop: the projection recurses through the same clause
+grammar and closes it with `endloop`, so a flat effect list still knows the
+loop's extent; the composer writes it whenever the body is more than one
+statement or a statement that is not a plain append. A guarded clause may put
+its guard after the append (`appends v to t when c`), one clause with two
+effects. Measured: explanations 1611 → 1571, exact 1292 → 1301, wrong 0.
+
 **The reader composes a sequence, and the specific laws keep their
 sentences.** A body the shape laws refuse falls to
 `reader_seq::explain_sequence`: one clause per top-level statement —

@@ -120,25 +120,65 @@ fn guarded_clause(statement: &str) -> Option<String> {
     None
 }
 
-/// `for <pattern> in <iter> { <append> }` — one clause, no block.
+/// `for <pattern> in <iter> { … }` — a flat append, or a bracketed block when
+/// the body is more than one statement.
 fn loop_clause(statement: &str) -> Option<String> {
     let rest = statement.strip_prefix("for ")?;
     let open = rest.find('{')?;
     let header = rest[..open].trim();
     let block = rest[open..].trim();
     let inner = block.strip_prefix('{')?.strip_suffix('}')?.trim();
-    let inner = inner.trim_end_matches(';').trim();
-    if inner.contains(['{', '}']) || inner.contains(';') {
+    let (pattern, iter) = header.split_once(" in ")?;
+    let inner = statements(inner);
+    // One append keeps the flat sentence; any other body is a bracketed
+    // block of clauses (a single accumulator included).
+    if let [(statement, _)] = inner.as_slice()
+        && let Some((target, value)) = mutation(statement)
+    {
+        return Some(format!(
+            "for each {} in {}, {}",
+            fence(pattern.trim()),
+            fence(&flat(iter)),
+            append_clause(target, value)
+        ));
+    }
+    if inner.is_empty() {
         return None;
     }
-    let (pattern, iter) = header.split_once(" in ")?;
-    let (target, value) = mutation(inner)?;
+    let mut clauses = Vec::new();
+    for (statement, _) in &inner {
+        clauses.push(clause_of(statement)?);
+    }
     Some(format!(
-        "for each {} in {}, {}",
+        "for each {} in {} [{}]",
         fence(pattern.trim()),
         fence(&flat(iter)),
-        append_clause(target, value)
+        clauses.join("; ")
     ))
+}
+
+/// One statement as a clause inside a block: a binding, a guarded statement,
+/// an append, or a restated statement. A return inside a block is not this
+/// law's shape.
+fn clause_of(statement: &str) -> Option<String> {
+    if let Some(clause) = bind_clause(statement) {
+        return Some(clause);
+    }
+    if let Some(clause) = guarded_clause(statement) {
+        return Some(clause);
+    }
+    if statement.starts_with("return ") || statement.contains(['{', '}']) {
+        return None;
+    }
+    if let Some((target, value)) = mutation_appended(statement) {
+        return Some(append_clause(target, value));
+    }
+    Some(format!("then {}", fence(statement.trim_end_matches(';'))))
+}
+
+/// `target.push(value)` as an append, without requiring the flat loop form.
+fn mutation_appended(statement: &str) -> Option<(String, String)> {
+    mutation(statement)
 }
 
 /// `target.push(value)` or `target.insert(0, value)`.
