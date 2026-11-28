@@ -162,6 +162,13 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (write verb).** `rheo ask "write <path>:<fn> from '<sentence>'"`
+> synthesizes the function from the sentence with its own declared signature,
+> splices only the function (the generated test module is dropped), runs the
+> crate's tests, and reverts from a numbered backup on failure. Demo: `double`
+> rewritten to `2 * x` in a scratch crate, its test green. The verb inherits
+> the projection's closed grammar: a sentence outside it refuses by name.
+>
 > **Status (one render sentence).** `writes v to t` accumulates text in the
 > target's own way (Rust `push`, TS/Py `+=`); with `span_empty_text` and
 > `span_range` the render sentence is one sentence for Rust and TypeScript.

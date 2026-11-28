@@ -315,6 +315,23 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
     for arg in args {
         let trimmed = arg.trim();
         let lower = trimmed.to_lowercase();
+        if lower.starts_with("write ") {
+            let rest = &trimmed["write ".len()..];
+            let (target, sentence) = rest
+                .split_once(" from ")
+                .ok_or("a write needs `write <path>:<fn> from <sentence>`")?;
+            let (path, name) = target
+                .rsplit_once(':')
+                .ok_or("a write needs `write <path>:<fn> from <sentence>`")?;
+            let sentence = sentence.trim().trim_matches(['"', '\'']).trim();
+            let report = rheo_host::update::write_rust(
+                std::path::Path::new(path.trim()),
+                name.trim(),
+                sentence,
+            )?;
+            println!("wrote {}; backup {}", report.name, report.backup.display());
+            return Ok(Some(ExitCode::SUCCESS));
+        }
         if lower.starts_with("rebuild ") {
             let spec = trimmed["rebuild ".len()..].trim();
             let (path, name) = spec

@@ -607,6 +607,75 @@ pub fn fill_ts(file: &Path, clauses: &[(String, String)]) -> Result<FillReport, 
     }
 }
 
+/// A Rust write: the report names the function and the backup.
+pub struct WriteReport {
+    pub name: String,
+    pub backup: PathBuf,
+}
+
+/// `write <path>:<fn> from "<sentence>"`: synthesize the function from the
+/// sentence with its own declared signature, splice it into the file, and run
+/// the crate's tests. A failure restores the file from the backup.
+pub fn write_rust(file: &Path, name: &str, sentence: &str) -> Result<WriteReport, String> {
+    let source =
+        std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
+    let slice = rheo_reason::code_source::function_slice(&source, name)
+        .ok_or_else(|| format!("`{name}` is not a function in {}", file.display()))?;
+    let open = slice.find('{').ok_or("the function has no body")?;
+    let signature = slice[..open].trim();
+    let spec = rheo_reason::spec::project_prose("write", sentence)?;
+    let made = rheo_reason::spec::synth_with(&spec, Some(signature))
+        .map_err(|reason| format!("{name}: {reason}"))?;
+    let start = source
+        .find(slice)
+        .ok_or("the function slice is not in the file")?;
+    // The synthesized source carries its own test module; the file already has
+    // its tests, so only the function is spliced.
+    let function = made
+        .source
+        .split("#[cfg(test)]")
+        .next()
+        .unwrap_or(&made.source)
+        .trim_end();
+    let mut spliced = source.clone();
+    spliced.replace_range(start..start + slice.len(), function);
+    let backup = backup_path(file);
+    std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
+    std::fs::write(file, &spliced).map_err(|error| format!("{}: {error}", file.display()))?;
+    match run_cargo_test(file) {
+        Ok(()) => Ok(WriteReport {
+            name: name.to_string(),
+            backup,
+        }),
+        Err(reason) => {
+            let _ = std::fs::copy(&backup, file);
+            Err(format!("write reverted: {reason}"))
+        }
+    }
+}
+
+/// The crate directory of a Rust file, and its tests.
+fn run_cargo_test(file: &Path) -> Result<(), String> {
+    let mut dir = file.parent().ok_or("the file has no directory")?;
+    loop {
+        if dir.join("Cargo.toml").is_file() {
+            break;
+        }
+        dir = dir.parent().ok_or("no Cargo.toml above the file")?;
+    }
+    let output = std::process::Command::new("cargo")
+        .arg("test")
+        .arg("--quiet")
+        .current_dir(dir)
+        .output()
+        .map_err(|error| format!("cargo test: {error}"))?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&output.stderr).to_string())
+    }
+}
+
 /// One pass over a TypeScript file: explain each function, re-emit it from its
 /// sentence with its own header, splice every rewrite, and run the package's
 /// tests once. A failure restores the whole file.
