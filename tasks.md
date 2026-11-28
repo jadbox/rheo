@@ -162,6 +162,17 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (bool guard).** A bare slot is not a string predicate: `when on`
+> is a boolean condition, and the closed string-predicate law was claiming it
+> and then refusing a `bool` parameter. Gated to a call/negation/composition.
+> Exact 2509 -> 2510, synth 199 -> 197, wrong 0, gate green.
+>
+> **Status (edit flow).** A four-edit, multi-function workflow on a fresh
+> project (kind "dir"->"folder", kind "other"->"unknown", label
+> "many"->"several", flag "no"->"off") passed the crate's tests after each
+> edit and restored with four undos; the fourth refused at first, which
+> exposed the bool-guard law above.
+>
 > **Status (map element fact, no movement).** Deriving `copied` from the
 > declared signature (a numeric element) and accepting any `Vec<…>` return
 > left exact at 2509 and synth at 199: the 12 still refuse, so their failure is

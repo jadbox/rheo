@@ -1669,6 +1669,15 @@ fn string_return(text: &str) -> Option<(String, String, String, String)> {
 /// and parentheses. The surface text is carried as data; only the closed
 /// vocabulary is validated, so a closure or a free call refuses.
 fn string_predicate(cond: &str) -> Option<(String, String)> {
+    // A bare slot is not a predicate: `when on` is a boolean, not a closed
+    // string test. Only a call, a negation, or a logical composition is one.
+    if !(cond.contains('(')
+        || cond.contains("&&")
+        || cond.contains("||")
+        || cond.trim_start().starts_with('!'))
+    {
+        return None;
+    }
     // The surface is parsed into the one closed term; the `Spec` carries the
     // Rust projection of that term, not the observed text. Another language is
     // an emitter over the same term (`term::SpannedTerm::emit_go`).
