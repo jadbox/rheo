@@ -18,6 +18,7 @@ pub mod canonical;
 pub mod code_eval;
 pub mod code_prose;
 pub mod code_source;
+pub mod code_ts;
 pub mod compaction;
 pub mod complex;
 pub mod context;

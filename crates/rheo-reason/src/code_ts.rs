@@ -1,0 +1,567 @@
+//! TypeScript code → prose for the same declared shapes as `code_prose`.
+//!
+//! The sentences are shared; only the syntax is TypeScript. A body outside
+//! the shapes refuses with a name. This is an adapter, not a second law: the
+//! reduction, filter, map, early return, and accumulator loop mean the same
+//! thing in `sumOf` and `sum_of`.
+
+use crate::code_prose::strip_comments;
+
+/// Explain the free function `name` in `source` (a `.ts`/`.js` file).
+pub fn explain_function(source: &str, name: &str) -> Result<String, String> {
+    let body = function_body(source, name)?;
+    let body = strip_block_comments(&strip_comments(body));
+    if body.contains('`') {
+        return Err("a body with a backtick cannot be quoted".to_string());
+    }
+    explain_body(name, &body)
+}
+
+/// The body between the outer braces of `function name(…) { … }`.
+fn function_body<'a>(source: &'a str, name: &str) -> Result<&'a str, String> {
+    let needle = format!("function {name}");
+    let at = source
+        .find(&needle)
+        .ok_or_else(|| format!("no function `{name}` in the file"))?;
+    let after = &source[at + needle.len()..];
+    let after = after.trim_start();
+    let open = after.find('{').ok_or("no body")?;
+    let close = matching(after, open, '{', '}').ok_or("unbalanced body")?;
+    Ok(after[open + 1..close].trim())
+}
+
+fn explain_body(name: &str, body: &str) -> Result<String, String> {
+    let mut rest = body.trim();
+    let mut bindings = Vec::new();
+    while let Some(after) = rest
+        .strip_prefix("let ")
+        .or_else(|| rest.strip_prefix("const "))
+    {
+        let (binding, tail) = leading_binding(after)?;
+        bindings.push(binding);
+        rest = tail.trim_start();
+    }
+    if !bindings.is_empty() {
+        return explain_bound(name, &bindings, rest);
+    }
+    explain_after(name, rest)
+}
+
+fn explain_after(name: &str, body: &str) -> Result<String, String> {
+    if body.starts_with("if ") {
+        return guard(name, body);
+    }
+    if body.starts_with("for ") {
+        return loop_tail(name, "", body);
+    }
+    if let Some(expr) = body.strip_prefix("return ") {
+        return expression(name, expr.trim().trim_end_matches(';').trim());
+    }
+    Err("a TypeScript body is outside the declared shapes".to_string())
+}
+
+fn explain_bound(name: &str, bindings: &[(String, String)], rest: &str) -> Result<String, String> {
+    let prefix = bindings
+        .iter()
+        .map(|(binding, value)| format!("binds `{binding}` to `{value}`"))
+        .collect::<Vec<_>>()
+        .join("; ");
+    if rest.starts_with("for ") {
+        return loop_tail(name, &prefix, rest);
+    }
+    if let Some(expr) = rest.strip_prefix("return ") {
+        return Ok(format!(
+            "`{name}` {prefix}; returns `{}`.",
+            flat(expr.trim().trim_end_matches(';'))
+        ));
+    }
+    Err("a TypeScript binding body is outside the declared shapes".to_string())
+}
+
+/// `let name[: Type] = value;` at the body's start.
+fn leading_binding(after: &str) -> Result<((String, String), &str), String> {
+    let eq = after
+        .find(" = ")
+        .ok_or_else(|| "a binding has no `=`".to_string())?;
+    let head = after[..eq].trim();
+    let name = head.split(':').next().unwrap_or(head).trim();
+    if name.is_empty()
+        || !name
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    {
+        return Err("a destructuring binding is not the shape".to_string());
+    }
+    let tail = &after[eq + 3..];
+    let semi = top_level(tail, ';').ok_or_else(|| "a binding has no `;`".to_string())?;
+    let value = flat(tail[..semi].trim());
+    Ok(((name.to_string(), value), &tail[semi + 1..]))
+}
+
+/// `for (const x of xs) { acc += v; } return acc;`
+fn loop_tail(name: &str, prefix: &str, body: &str) -> Result<String, String> {
+    let after = body
+        .strip_prefix("for ")
+        .ok_or("not a for loop")?
+        .trim_start();
+    let (header, rest) = parens(after)?;
+    let (pattern, iter) = header.split_once(" of ").ok_or("a for loop needs ` of `")?;
+    let pattern = pattern
+        .trim()
+        .strip_prefix("const ")
+        .or_else(|| pattern.trim().strip_prefix("let "))
+        .unwrap_or(pattern.trim())
+        .trim();
+    let iter = flat(iter.trim());
+    let rest = rest.trim_start();
+    let open = rest.find('{').ok_or("no loop body")?;
+    let close = matching(rest, open, '{', '}').ok_or("unbalanced loop body")?;
+    let statement = rest[open + 1..close].trim().trim_end_matches(';').trim();
+    let (verb, target, value) = loop_statement(statement)?;
+    let tail = rest[close + 1..].trim();
+    let ret = tail
+        .strip_prefix("return ")
+        .ok_or("a loop needs a returned accumulator")?
+        .trim()
+        .trim_end_matches(';')
+        .trim();
+    let lead = if prefix.is_empty() {
+        format!("`{name}`")
+    } else {
+        format!("`{name}` {prefix}")
+    };
+    let clause = match verb {
+        "multiplies" => format!("multiplies `{target}` by `{value}`"),
+        "subtracts" => format!("subtracts `{value}` from `{target}`"),
+        _ => format!("{verb} `{value}` to `{target}`"),
+    };
+    Ok(format!(
+        "{lead}; for each `{pattern}` in `{iter}`, {clause}; returns `{}`.",
+        flat(ret)
+    ))
+}
+
+fn loop_statement(statement: &str) -> Result<(&'static str, String, String), String> {
+    for (op, verb) in [
+        (" += ", "adds"),
+        (" *= ", "multiplies"),
+        (" -= ", "subtracts"),
+    ] {
+        if let Some((target, value)) = statement.split_once(op) {
+            return Ok((verb, target.trim().to_string(), flat(value.trim())));
+        }
+    }
+    if let Some((target, value)) = statement
+        .strip_suffix(')')
+        .and_then(|body| body.split_once(".push("))
+    {
+        return Ok(("appends", target.trim().to_string(), flat(value.trim())));
+    }
+    if let Some((target, value)) = statement.split_once(" = ") {
+        return Ok(("sets", target.trim().to_string(), flat(value.trim())));
+    }
+    Err("a loop statement is not an accumulator update".to_string())
+}
+
+/// `if (cond) { return a; } return b;`
+fn guard(name: &str, body: &str) -> Result<String, String> {
+    let after = body
+        .strip_prefix("if ")
+        .ok_or("not a conditional")?
+        .trim_start();
+    let (condition, rest) = parens(after)?;
+    let rest = rest.trim_start();
+    let (returned, tail) = if rest.starts_with('{') {
+        let close = matching(rest, 0, '{', '}').ok_or("unbalanced then block")?;
+        (
+            rest[1..close].trim().to_string(),
+            rest[close + 1..].trim().to_string(),
+        )
+    } else {
+        let semi = top_level(rest, ';').ok_or("a branch has no `;`")?;
+        (
+            rest[..semi].trim().to_string(),
+            rest[semi + 1..].trim().to_string(),
+        )
+    };
+    let returned = returned
+        .strip_prefix("return ")
+        .ok_or("a branch does not return")?
+        .trim()
+        .trim_end_matches(';')
+        .trim();
+    let otherwise = tail
+        .strip_prefix("return ")
+        .ok_or("a conditional needs a returned tail")?
+        .trim()
+        .trim_end_matches(';')
+        .trim();
+    Ok(format!(
+        "`{name}` returns `{}` when `{}`; otherwise `{}`.",
+        flat(returned),
+        flat(&condition),
+        flat(otherwise)
+    ))
+}
+
+/// A returned expression: reduction, filter, map, composition, or arithmetic.
+fn expression(name: &str, expr: &str) -> Result<String, String> {
+    let expr = flat(expr);
+    if let Some((base, op, init)) = reduction(&expr) {
+        let noun = match op.as_str() {
+            "+" if init == "0" => "sum",
+            "*" if init == "1" => "product",
+            _ => return Err("a reduction is not a declared mechanism".to_string()),
+        };
+        return Ok(format!("`{name}` returns the {noun} of `{base}`."));
+    }
+    if let Some(transform) = transforms(&expr) {
+        let base = flat(&transform.base);
+        return Ok(match transform.map {
+            Some((param, value)) => format!(
+                "`{name}` keeps the `{base}` when `{}` and maps each `{param}` to `{value}`.",
+                transform.predicate
+            ),
+            None => format!(
+                "`{name}` keeps the `{base}` when `{}`.",
+                transform.predicate
+            ),
+        });
+    }
+    if let Some((base, param, value)) = map_only(&expr) {
+        return Ok(format!(
+            "`{name}` maps each `{param}` in `{}` to `{value}`.",
+            flat(&base)
+        ));
+    }
+    if let Some(base) = expr.strip_suffix(".length").filter(|base| simple(base)) {
+        return Ok(format!("`{name}` returns the count of `{base}`."));
+    }
+    if let [left, op, right] = expr.split(' ').collect::<Vec<_>>().as_slice()
+        && matches!(*op, "+" | "-" | "*" | "/")
+        && simple(left)
+        && simple(right)
+        && left != right
+    {
+        return Ok(format!("`{name}` returns `{left} {op} {right}`."));
+    }
+    Err("a TypeScript expression is outside the declared mechanisms".to_string())
+}
+
+/// `base.reduce((a, b) => a + b, 0)`
+fn reduction(expr: &str) -> Option<(String, String, String)> {
+    let at = expr.find(".reduce(")?;
+    let base = expr[..at].trim();
+    if !simple(base) {
+        return None;
+    }
+    let inside = group_at(expr, at + ".reduce".len())?;
+    let (closure, init) = split_top_comma(&inside)?;
+    let init = init.trim();
+    let closure = closure.trim();
+    let body = closure
+        .strip_prefix("(")
+        .and_then(|c| c.split_once(") => "))?;
+    let (params, body) = body;
+    let mut parts = params.split(',').map(str::trim);
+    let left = parts.next()?;
+    let right = parts.next()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    let (a, rest) = body.split_once(' ')?;
+    let (op, b) = rest.split_once(' ')?;
+    if a != left || b != right || !matches!(op, "+" | "*") {
+        return None;
+    }
+    Some((base.to_string(), op.to_string(), init.to_string()))
+}
+
+/// A filter, with an optional map, over one collection.
+struct Transform {
+    base: String,
+    predicate: String,
+    map: Option<(String, String)>,
+}
+
+/// `base.filter((x) => pred)` with an optional `.map((x) => value)`.
+fn transforms(expr: &str) -> Option<Transform> {
+    let at = expr.find(".filter(")?;
+    let base = expr[..at].trim();
+    if !simple(base) {
+        return None;
+    }
+    let inside = group_at(expr, at + ".filter".len())?;
+    let (params, pred) = closure(&inside)?;
+    let after = expr[at + ".filter".len() + inside.len() + 2..].trim_start();
+    let map = if let Some(after) = after.strip_prefix(".map(") {
+        let close = close_after(after)?;
+        let (map_params, value) = closure(&after[..close])?;
+        let tail = after[close + 1..].trim();
+        if !tail.is_empty() {
+            return None;
+        }
+        if map_params != params {
+            return None;
+        }
+        Some((map_params, value))
+    } else if after.is_empty() {
+        None
+    } else {
+        return None;
+    };
+    Some(Transform {
+        base: base.to_string(),
+        predicate: pred,
+        map,
+    })
+}
+
+fn map_only(expr: &str) -> Option<(String, String, String)> {
+    let at = expr.find(".map(")?;
+    let base = expr[..at].trim();
+    if !simple(base) {
+        return None;
+    }
+    let inside = group_at(expr, at + ".map".len())?;
+    let (param, value) = closure(&inside)?;
+    let after = expr[at + ".map".len() + inside.len() + 2..].trim();
+    after.is_empty().then(|| (base.to_string(), param, value))
+}
+
+/// `(x) => expr` or `x => expr`, with `*x` normalised to `x`.
+fn closure(text: &str) -> Option<(String, String)> {
+    let text = text.trim();
+    let (param, body) = if let Some(rest) = text.strip_prefix('(') {
+        let close = close_after(rest)?;
+        let params = rest[..close].trim();
+        if params.contains(',') {
+            return None;
+        }
+        let after = rest[close + 1..].trim_start();
+        (params, after.strip_prefix("=>")?.trim())
+    } else {
+        let (param, body) = text.split_once("=>")?;
+        (param.trim(), body.trim())
+    };
+    let param = param.trim_matches(|ch| ch == '(' || ch == ')').trim();
+    if !simple(param) {
+        return None;
+    }
+    let body = body
+        .strip_prefix(&format!("*{param}"))
+        .map(|rest| format!("{param}{rest}"))
+        .unwrap_or_else(|| body.to_string());
+    Some((param.to_string(), flat(&body)))
+}
+
+fn simple(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        && !text.chars().next().is_some_and(|ch| ch.is_ascii_digit())
+}
+
+fn flat(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The parenthesised header of `for (…)`/`if (…)`, and the text after it.
+fn parens(text: &str) -> Result<(String, &str), String> {
+    let text = text.trim_start();
+    let text = text.strip_prefix('(').ok_or("expected `(`")?;
+    let close = close_after(text).ok_or("unbalanced parentheses")?;
+    Ok((text[..close].to_string(), &text[close + 1..]))
+}
+
+/// The inside of the group that opens at `open`.
+fn group_at(text: &str, open: usize) -> Option<String> {
+    let close = matching(text, open, '(', ')')?;
+    Some(text[open + 1..close].to_string())
+}
+
+/// The index of the `)` closing a group whose `(` was already consumed.
+fn close_after(text: &str) -> Option<usize> {
+    let wrapped = format!("({text}");
+    Some(matching(&wrapped, 0, '(', ')')? - 1)
+}
+
+fn split_top_comma(text: &str) -> Option<(&str, &str)> {
+    let mut depth = 0usize;
+    for (index, ch) in text.char_indices() {
+        match ch {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => return Some((&text[..index], &text[index + 1..])),
+            _ => {}
+        }
+    }
+    None
+}
+
+fn top_level(text: &str, wanted: char) -> Option<usize> {
+    let mut depth = 0usize;
+    let mut quote = None;
+    for (index, ch) in text.char_indices() {
+        if let Some(open) = quote {
+            if ch == open {
+                quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '"' | '\'' => quote = Some(ch),
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth = depth.saturating_sub(1),
+            found if found == wanted && depth == 0 => return Some(index),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The index of the `close` matching the `open` at `open`, skipping strings
+/// and comments.
+fn matching(text: &str, open: usize, open_ch: char, close_ch: char) -> Option<usize> {
+    let mut depth = 0usize;
+    let mut index = open;
+    let bytes = text.as_bytes();
+    while index < bytes.len() {
+        let ch = bytes[index] as char;
+        match ch {
+            '"' | '\'' | '`' => {
+                index += 1;
+                while index < bytes.len() {
+                    if bytes[index] == b'\\' {
+                        index += 2;
+                        continue;
+                    }
+                    if bytes[index] as char == ch {
+                        break;
+                    }
+                    index += 1;
+                }
+            }
+            '/' if bytes.get(index + 1) == Some(&b'/') => {
+                while index < bytes.len() && bytes[index] != b'\n' {
+                    index += 1;
+                }
+            }
+            _ if ch == open_ch => depth += 1,
+            _ if ch == close_ch => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(index);
+                }
+            }
+            _ => {}
+        }
+        index += 1;
+    }
+    None
+}
+
+/// Remove `/* … */` outside strings.
+fn strip_block_comments(body: &str) -> String {
+    let mut out = String::with_capacity(body.len());
+    let mut chars = body.chars().peekable();
+    let mut string = None;
+    while let Some(ch) = chars.next() {
+        if let Some(open) = string {
+            out.push(ch);
+            if ch == open {
+                string = None;
+            }
+            continue;
+        }
+        if matches!(ch, '"' | '\'' | '`') {
+            string = Some(ch);
+            out.push(ch);
+            continue;
+        }
+        if ch == '/' && chars.peek() == Some(&'*') {
+            chars.next();
+            while let Some(ch) = chars.next() {
+                if ch == '*' && chars.peek() == Some(&'/') {
+                    chars.next();
+                    break;
+                }
+            }
+            continue;
+        }
+        out.push(ch);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SAMPLE: &str = r#"
+export function sumOf(values: number[]): number {
+  let total = 0;
+  for (const value of values) {
+    total += value;
+  }
+  return total;
+}
+
+export function productOf(values: number[]): number {
+  let total = 1;
+  for (const value of values) {
+    total *= value;
+  }
+  return total;
+}
+
+export function doubled(values: number[]): number[] {
+  return values.map((value) => value * 2);
+}
+
+export function positives(values: number[]): number[] {
+  return values.filter((value) => value > 0);
+}
+
+export function sign(x: number): number {
+  if (x < 0) {
+    return -1;
+  }
+  return 1;
+}
+"#;
+
+    #[test]
+    fn a_typescript_loop_explains_as_the_same_law() {
+        let text = explain_function(SAMPLE, "sumOf").expect("loop");
+        assert_eq!(
+            text,
+            "`sumOf` binds `total` to `0`; for each `value` in `values`, adds `value` to `total`; returns `total`."
+        );
+    }
+
+    #[test]
+    fn a_typescript_product_loop_and_map_explain() {
+        assert_eq!(
+            explain_function(SAMPLE, "productOf").expect("product"),
+            "`productOf` binds `total` to `1`; for each `value` in `values`, multiplies `total` by `value`; returns `total`."
+        );
+        assert_eq!(
+            explain_function(SAMPLE, "doubled").expect("map"),
+            "`doubled` maps each `value` in `values` to `value * 2`."
+        );
+    }
+
+    #[test]
+    fn a_typescript_filter_and_guard_explain() {
+        assert_eq!(
+            explain_function(SAMPLE, "positives").expect("filter"),
+            "`positives` keeps the `values` when `value > 0`."
+        );
+        assert_eq!(
+            explain_function(SAMPLE, "sign").expect("guard"),
+            "`sign` returns `-1` when `x < 0`; otherwise `1`."
+        );
+    }
+}

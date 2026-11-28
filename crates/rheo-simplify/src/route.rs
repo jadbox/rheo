@@ -82,6 +82,9 @@ fn rest_flag_value<'a>(rest: &'a [String], flag: &str) -> Option<&'a str> {
 fn explain_target(prompt: &str) -> Option<String> {
     let lower = prompt.trim().to_lowercase();
     let lower = lower.trim_end_matches('?').trim();
+    // The question is lowercased to find the cue, but an identifier is
+    // case-sensitive: `sumOf` is not `sumof`.
+    let source = prompt.trim().trim_end_matches('?').trim();
     let valid = |name: &str| {
         !name.is_empty()
             && name
@@ -91,17 +94,21 @@ fn explain_target(prompt: &str) -> Option<String> {
     };
     for prefix in ["what does fn ", "what does function ", "what does "] {
         if let Some(rest) = lower.strip_prefix(prefix)
-            && let Some(name) = rest.strip_suffix(" do")
-            && valid(name)
+            && rest.ends_with(" do")
+            && source.len() >= prefix.len() + 3
         {
-            return Some(name.to_string());
+            let name = source[prefix.len()..source.len() - 3].trim();
+            if valid(name) {
+                return Some(name.to_string());
+            }
         }
     }
     for prefix in ["explain fn ", "explain function ", "explain "] {
-        if let Some(name) = lower.strip_prefix(prefix)
-            && valid(name)
-        {
-            return Some(name.to_string());
+        if lower.strip_prefix(prefix).is_some_and(valid) && source.len() >= prefix.len() {
+            let name = source[prefix.len()..].trim();
+            if valid(name) {
+                return Some(name.to_string());
+            }
         }
     }
     None
@@ -111,9 +118,17 @@ fn explain_target(prompt: &str) -> Option<String> {
 /// shapes is an engine refusal, not a routing refusal.
 fn explain_function(file: &Path, name: &str, json: bool) -> Result<ExitCode, String> {
     let source = fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
-    let answer = rheo_reason::code_source::function_slice(&source, name)
-        .ok_or_else(|| format!("no function `{name}` in the file"))
-        .and_then(rheo_reason::code_prose::explain_function);
+    let typescript = file
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| matches!(ext, "ts" | "tsx" | "js" | "mjs" | "cjs"));
+    let answer = if typescript {
+        rheo_reason::code_ts::explain_function(&source, name)
+    } else {
+        rheo_reason::code_source::function_slice(&source, name)
+            .ok_or_else(|| format!("no function `{name}` in the file"))
+            .and_then(rheo_reason::code_prose::explain_function)
+    };
     match answer {
         Ok(prose) => {
             if json {

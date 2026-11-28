@@ -6115,3 +6115,37 @@ Still open, recorded: a `filter+map` prompt without a reduction refuses with
 "a filter threshold must be a literal" (the composition split is wrong), and a
 refactor of an **untested** function passes `cargo test` vacuously — the
 oracle is empty.
+
+### TypeScript code→prose: the same law, a second syntax
+
+`tmpagent/ts` is a hypothetical user module (`math.ts` + `math.test.ts`), run by
+Node's type stripping: 3/3 tests pass. The engine refused it (`no function`),
+because the reader looked for Rust `fn`.
+
+`code_ts::explain_function` now reads the same declared shapes in TypeScript:
+
+```
+sumOf       loop accumulator  -> binds `total` to `0`; for each `value` in `values`, adds `value` to `total`; returns `total`.
+productOf   `*=` accumulator  -> ... multiplies `total` by `value`; ...
+positives   .filter           -> keeps the `values` when `value > 0`.
+doubled     .map              -> maps each `value` in `values` to `value * 2`.
+sign        early return      -> returns `-1` when `x < 0`; otherwise `1`.
+countLines  .split().length-1 -> refused: outside the declared mechanisms.
+```
+
+Two shared fixes came out of it, not TypeScript special cases:
+
+1. **Identifier case is data.** The CLI lowercased the target, so `sumOf`
+   became `sumof`; it now keeps the question's case while matching the cue.
+2. **`*=` is an accumulator update.** The loop law learned `multiplies`
+   (`multiplies `total` by `value``), and `-=`/`subtracts`; Rust and TS share
+   the clause.
+3. **`filter`/`map` are named semantically** in the Rust explainer too
+   (`values.iter().copied().filter(|x| *x > 0).collect()` ->
+   ``keeps the `values` when `x > 0` ``), instead of a quoted chain. This is
+   the same sentence TypeScript produces; the workspace scan moved
+   2,099 -> 2,107 exact with `wrong=0`.
+
+The adapter is a second *syntax*, not a second law: the loop, guard, filter,
+map, and reduction sentences are identical. A TypeScript synthesizer (prose ->
+TS) is the next half; it belongs in the emitter, not in another parser.

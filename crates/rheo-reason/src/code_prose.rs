@@ -350,8 +350,9 @@ fn loop_then_tail(name: &str, prefix: &str, rest: &str) -> Result<String, String
             return Err("a multi-statement branch is not the shape".to_string());
         }
         let (verb, target, value) = loop_statement(statement)?;
+        let clause = loop_clause(verb, &target, &value);
         return Ok(format!(
-            "`{name}` {prefix}; for each `{pattern}` in `{iter}`, when `{condition}`, {verb} `{value}` to `{target}`; returns `{tail}`."
+            "`{name}` {prefix}; for each `{pattern}` in `{iter}`, when `{condition}`, {clause}; returns `{tail}`."
         ));
     }
     // A multi-statement body: each statement is quoted verbatim; a control
@@ -395,14 +396,39 @@ fn loop_then_tail(name: &str, prefix: &str, rest: &str) -> Result<String, String
     } else {
         format!("`{name}` {prefix};")
     };
+    let clause = loop_clause(verb, &target, &value);
     Ok(format!(
-        "{lead} for each `{pattern}` in `{iter}`, {verb} `{value}` to `{target}`; returns `{tail}`."
+        "{lead} for each `{pattern}` in `{iter}`, {clause}; returns `{tail}`."
     ))
+}
+
+/// The clause for an accumulator update. Addition and appending read
+/// `value to target`; multiplication and subtraction read their own way.
+fn loop_clause(verb: &str, target: &str, value: &str) -> String {
+    match verb {
+        "multiplies" => format!("multiplies `{target}` by `{value}`"),
+        "subtracts" => format!("subtracts `{value}` from `{target}`"),
+        _ => format!("{verb} `{value}` to `{target}`"),
+    }
 }
 
 fn loop_statement(statement: &str) -> Result<(&'static str, String, String), String> {
     if let Some((target, value)) = statement.split_once(" += ") {
         return Ok(("adds", target.trim().to_string(), value.trim().to_string()));
+    }
+    if let Some((target, value)) = statement.split_once(" *= ") {
+        return Ok((
+            "multiplies",
+            target.trim().to_string(),
+            value.trim().to_string(),
+        ));
+    }
+    if let Some((target, value)) = statement.split_once(" -= ") {
+        return Ok((
+            "subtracts",
+            target.trim().to_string(),
+            value.trim().to_string(),
+        ));
     }
     if let Some((target, value)) = statement
         .strip_suffix(')')
@@ -748,12 +774,132 @@ fn expression(name: &str, body: &str) -> Option<String> {
             return Some(format!("`{name}` returns the {op} of `{iter}`."));
         }
     }
+    // A filter or a map over a slice: the same sentence the TypeScript
+    // adapter produces, whatever the collection syntax.
+    if let Some(text) = slice_transform(name, flat) {
+        return Some(text);
+    }
     // A method chain, only after the specific reductions: `xs.iter().copied()
     // .sum()` is "the sum of xs", not a chain.
     if chain_expression(flat) {
         return Some(format!("`{name}` returns `{flat}`."));
     }
     None
+}
+
+/// `values.iter().copied().filter(|x| *x > 0).collect::<Vec<i64>>()` ->
+/// "keeps the `values` when `x > 0`". A closure dereference (`*x`) is the
+/// reference artifact, not part of the predicate.
+fn slice_transform(name: &str, flat: &str) -> Option<String> {
+    let filter_at = flat.find(".filter(");
+    if let Some(at) = filter_at {
+        let base = simple_base(&flat[..at])?;
+        let open = at + ".filter".len();
+        let close = paren_close(flat, open)?;
+        let (param, predicate) = closure_text(&flat[open + 1..close])?;
+        let mut after = flat[close + 1..].trim();
+        let mut map = None;
+        if after.starts_with(".map(") {
+            let mopen = close + 1 + ".map".len();
+            let mclose = paren_close(flat, mopen)?;
+            let (map_param, value) = closure_text(&flat[mopen + 1..mclose])?;
+            if map_param != param {
+                return None;
+            }
+            map = Some((map_param, value));
+            after = flat[mclose + 1..].trim();
+        }
+        if !collect_tail(after) {
+            return None;
+        }
+        return Some(match map {
+            Some((param, value)) => format!(
+                "`{name}` keeps the `{base}` when `{predicate}` and maps each `{param}` to `{value}`."
+            ),
+            None => format!("`{name}` keeps the `{base}` when `{predicate}`."),
+        });
+    }
+    let at = flat.find(".map(")?;
+    let base = simple_base(&flat[..at])?;
+    let open = at + ".map".len();
+    let close = paren_close(flat, open)?;
+    let (param, value) = closure_text(&flat[open + 1..close])?;
+    let after = flat[close + 1..].trim();
+    if !collect_tail(after) {
+        return None;
+    }
+    Some(format!(
+        "`{name}` maps each `{param}` in `{base}` to `{value}`."
+    ))
+}
+
+/// The receiver of a transform, without an `iter().copied()` adapter.
+fn simple_base(text: &str) -> Option<&str> {
+    let base = text.trim();
+    let base = base
+        .strip_suffix(".iter().copied()")
+        .or_else(|| base.strip_suffix(".iter()"))
+        .unwrap_or(base);
+    (!base.is_empty()
+        && base
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_'))
+    .then_some(base)
+}
+
+/// The index of the `)` matching the `(` at `open`.
+fn paren_close(text: &str, open: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    let mut index = open;
+    let bytes = text.as_bytes();
+    while index < bytes.len() {
+        match bytes[index] {
+            b'"' | b'\'' => {
+                let quote = bytes[index];
+                index += 1;
+                while index < bytes.len() {
+                    if bytes[index] == b'\\' {
+                        index += 2;
+                        continue;
+                    }
+                    if bytes[index] == quote {
+                        break;
+                    }
+                    index += 1;
+                }
+            }
+            b'(' => depth += 1,
+            b')' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return Some(index);
+                }
+            }
+            _ => {}
+        }
+        index += 1;
+    }
+    None
+}
+
+/// `|x| *x > 0` -> (`x`, `x > 0`).
+fn closure_text(text: &str) -> Option<(String, String)> {
+    let text = text.trim().strip_prefix('|')?;
+    let end = text.find('|')?;
+    let param = text[..end].trim();
+    if param.is_empty() || param.contains(',') {
+        return None;
+    }
+    let body = text[end + 1..].trim();
+    let body = body
+        .strip_prefix(&format!("*{param}"))
+        .map(|rest| format!("{param}{rest}"))
+        .unwrap_or_else(|| body.to_string());
+    Some((param.to_string(), flat(&body)))
+}
+
+fn collect_tail(after: &str) -> bool {
+    after.is_empty() || after.starts_with(".collect(") || after.starts_with(".collect::<")
 }
 
 /// A comparison or boolean operator at the top level: a proposition. An
@@ -1141,6 +1287,28 @@ mod tests {
             explain_function("fn t() { let x = 1; assert_eq!(x, 1); }").expect("unit test body");
         assert!(!text.contains("returns"), "{text}");
         assert!(text.contains("then `assert_eq!(x, 1)`"), "{text}");
+    }
+
+    #[test]
+    fn a_filter_and_a_map_explain_semantically() {
+        let text = explain_function(
+            "fn positives(values: &[i64]) -> Vec<i64> { values.iter().copied().filter(|x| *x > 0).collect::<Vec<i64>>() }",
+        )
+        .expect("filter");
+        assert_eq!(text, "`positives` keeps the `values` when `x > 0`.");
+        let text = explain_function(
+            "fn doubled(values: &[i64]) -> Vec<i64> { values.iter().copied().map(|x| x * 2).collect::<Vec<i64>>() }",
+        )
+        .expect("map");
+        assert_eq!(text, "`doubled` maps each `x` in `values` to `x * 2`.");
+        let text = explain_function(
+            "fn doubled_positives(values: &[i64]) -> Vec<i64> { values.iter().copied().filter(|x| *x > 0).map(|x| x * 2).collect::<Vec<i64>>() }",
+        )
+        .expect("composition");
+        assert_eq!(
+            text,
+            "`doubled_positives` keeps the `values` when `x > 0` and maps each `x` to `x * 2`."
+        );
     }
 
     #[test]
