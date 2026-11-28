@@ -1183,7 +1183,9 @@ and a call in it is not pure; a call is refused. `if let` is a guarded clause
 with a pattern condition (the TypeScript emitter refuses it by name). A call
 whose argument is a closure is one expression, braces and all. A control block
 is a statement only when a `;` follows it; otherwise it is the function's
-value. A `returns` clause must be the last of its block, and the projection
+value. A binding splits at the first standalone `=` at the top level, so a
+rustfmt line break after `=` is still one binding, and `==`, `=>`, `!=`, `<=`,
+`>=` are not assignments. A `returns` clause must be the last of its block, and the projection
 refuses one that is not — a mid-sequence tail would silently drop the code
 after it. Measured: explanations 1143 → 518, exact 1510 → 1583, wrong 0;
 snake 15/16 → 16/16 with `main` identical after synthesis, tetris 15/18 →

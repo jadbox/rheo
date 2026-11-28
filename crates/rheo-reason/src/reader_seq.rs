@@ -144,7 +144,7 @@ fn bind_clause(statement: &str) -> Option<String> {
     // `const`/`static` are items, not bindings; a control value has its own
     // law and is not restated here.
     let rest = statement.strip_prefix("let ")?;
-    let (decl, value) = rest.split_once(" = ")?;
+    let (decl, value) = split_equals(rest)?;
     let value = value.trim();
     if value.starts_with('{')
         || ["if ", "match ", "for ", "while "]
@@ -189,7 +189,7 @@ fn assignment_clause(statement: &str) -> Option<String> {
             ));
         }
     }
-    let (target, value) = statement.split_once(" = ")?;
+    let (target, value) = split_equals(statement)?;
     let target = target.trim();
     let value = value.trim();
     if target.is_empty() || value.is_empty() || value.contains(" = ") {
@@ -216,6 +216,45 @@ fn closes_char(body: &str, at: usize) -> bool {
         Some(first.len_utf8())
     };
     width.is_some_and(|width| rest[width..].starts_with('\''))
+}
+
+/// Split at the first standalone `=` at the top level: a rustfmt line break
+/// after `=` is still the same operator, and `==`, `=>`, `!=`, `<=`, `>=` are
+/// not assignments.
+fn split_equals(text: &str) -> Option<(&str, &str)> {
+    let mut depth = 0i32;
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    let bytes = text.as_bytes();
+    for (at, ch) in text.char_indices() {
+        if let Some(open) = quote {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == open {
+                quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '"' | '\'' => quote = Some(ch),
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            '=' if depth == 0 => {
+                let before = text[..at].chars().next_back();
+                let after = bytes.get(at + 1).copied();
+                let compound = matches!(before, Some('=' | '!' | '<' | '>'));
+                let arrow = after == Some(b'>');
+                let equal = after == Some(b'=');
+                if !compound && !arrow && !equal {
+                    return Some((text[..at].trim_end(), text[at + 1..].trim_start()));
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 fn is_control(statement: &str) -> bool {
@@ -812,6 +851,21 @@ mod tests {
                 clause_of(&statement).map(|c| c.chars().take(40).collect::<String>())
             );
         }
+    }
+
+    #[test]
+    fn a_line_break_after_equals_still_binds() {
+        // rustfmt breaks a long initializer after `=`; it is still one binding.
+        let body = "let text =
+        read(document)?;
+    text";
+        assert_eq!(
+            explain_sequence("f", body).expect("binding"),
+            "`f` binds `text` to `read(document)?`; returns `text`."
+        );
+        // A comparison is not an assignment.
+        assert!(assignment_clause("a == b").is_none());
+        assert!(assignment_clause("a != b").is_none());
     }
 
     #[test]

@@ -162,6 +162,10 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (binding split).** A binding and a rebinding split at the first
+> standalone `=`, so a broken line after `=` is one binding. Destructuring
+> refusals 83 → 46, explanations 519 → 446, exact 1596, wrong 0.
+>
 > **Status (clause delegation).** The composer delegates each top-level
 > statement to `clause_of`, so the sequence path and the block path share one
 > classifier. Compound assignment desugars for any pure place; `if let` is a
