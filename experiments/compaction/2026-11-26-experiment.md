@@ -5096,3 +5096,20 @@ round-trip: exact=11 idempotent=7 derived=4 compiled=6 wrong=0
 The funnel exercises the predicate's own literals plus derived strings
 (`s`, `ss`, `xs`, `sss`, `xss`), so a mutant that drops the negation disagrees
 on `ss` and agrees elsewhere; a closure is refused by the same parser.
+
+### The predicate is a term, not surface text
+
+`string_predicate` now parses into `StrPred` (Atom/Not/And/Or over the closed
+string methods) and stores the **Rust projection** in the `Spec`. The observed
+surface is no longer carried.
+
+```
+surface: subject.ends_with('s') && !subject.ends_with("ss")
+rust:    subject.ends_with('s') && !subject.ends_with("ss")
+go:      strings.HasSuffix(subject, "s") && !strings.HasSuffix(subject, "ss")
+```
+
+The Go emission is the language-neutrality witness: one term, two emitters.
+Precedence canonicalises redundant parentheses (`a || (b && c)` -> `a || b &&
+c`), so the emitted Rust is the meaning, not the keystrokes. `wrong=0`,
+`derived=4`; a closure or a free call still refuses at the parser.

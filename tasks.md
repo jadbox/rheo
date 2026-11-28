@@ -35,6 +35,10 @@ and remain in the commit gate.
 
 ## Priority (mission order)
 
+- [x] **String-predicate term (`StrPred`, Rust + Go emitters):** the surface
+      parses into a closed term; the `Spec` carries the Rust projection; the Go
+      emitter proves the term is syntax-free. Redundant parentheses are
+      canonicalised; `wrong=0`, `derived=4`.
 - [x] **Closed string predicate (derived 4, 0 wrong):** a returned string under
       `ends_with`/`starts_with`/`contains`/`is_empty` on the own `&str`
       parameter, with literals and `!`/`&&`/`||`; `copula` lowers to an

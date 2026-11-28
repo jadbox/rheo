@@ -1067,7 +1067,13 @@ false verdicts. With the gate, **2 of 1,035** are mechanism-shaped, both
 authored fixtures. Ordinary doc prose is not a contract; the checker refuses it
 by name.
 
-A **closed string predicate** is the first expression term: a returned string
+A **closed string predicate** is the first expression term, parsed into
+`StrPred` (`Atom`/`Not`/`And`/`Or` over `ends_with`/`starts_with`/`contains`/
+`is_empty` with a string or char literal) with a Rust and a **Go** emitter from
+the same term. The `Spec` carries the Rust projection, so a new language is an
+emitter, not a second parser; the term's provenance is the enclosing `Effect`
+span. Redundant surface parentheses are canonicalised away by precedence. The
+law is: a returned string
 under `ends_with`/`starts_with`/`contains` (string or char literal) or
 `is_empty` on the function's **own** `&str` parameter, combined with `!`, `&&`,
 `||`, and parentheses. The surface condition is carried as data; only the

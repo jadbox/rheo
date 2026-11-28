@@ -40,6 +40,7 @@ pub mod schema;
 pub mod signature;
 pub mod simplify;
 pub mod spec;
+pub mod str_term;
 pub mod support;
 pub mod syntax;
 pub mod table;

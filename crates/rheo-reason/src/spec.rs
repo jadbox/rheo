@@ -826,71 +826,12 @@ fn string_return(text: &str) -> Option<(String, String, String, String)> {
 /// and parentheses. The surface text is carried as data; only the closed
 /// vocabulary is validated, so a closure or a free call refuses.
 fn string_predicate(cond: &str) -> Option<(String, String)> {
-    let text = cond.trim();
-    if text.is_empty() {
-        return None;
-    }
-    let mut rest = text;
-    let mut slot: Option<String> = None;
-    let mut calls = 0usize;
-    while !rest.is_empty() {
-        // Consume whitespace before anything else, or a leading space would
-        // loop forever without progress.
-        rest = rest.trim_start();
-        if rest.is_empty() {
-            break;
-        }
-        let mut cue = false;
-        for prefix in ["&&", "||", "!", "(", ")"] {
-            if let Some(after) = rest.strip_prefix(prefix) {
-                rest = after;
-                cue = true;
-                break;
-            }
-        }
-        if cue {
-            continue;
-        }
-        let ident_len = rest
-            .chars()
-            .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
-            .count();
-        if ident_len == 0 {
-            return None;
-        }
-        let ident = &rest[..ident_len];
-        let after = rest[ident_len..].strip_prefix('.')?;
-        let method_len = after
-            .chars()
-            .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
-            .count();
-        let method = &after[..method_len];
-        if !matches!(
-            method,
-            "ends_with" | "starts_with" | "contains" | "is_empty"
-        ) {
-            return None;
-        }
-        let after = after[method_len..].trim_start().strip_prefix('(')?;
-        let close = after.find(')')?;
-        let arg = after[..close].trim();
-        if method == "is_empty" {
-            if !arg.is_empty() {
-                return None;
-            }
-        } else if !matches!(literal_kind(arg), Some("str" | "char")) {
-            return None;
-        }
-        match &slot {
-            Some(existing) if existing != ident => return None,
-            None => slot = Some(ident.to_string()),
-            _ => {}
-        }
-        calls += 1;
-        rest = &after[close + 1..];
-    }
-    let slot = slot?;
-    (calls > 0).then(|| (slot, text.to_string()))
+    // The surface is parsed into a closed term; the `Spec` carries the Rust
+    // projection of that term, not the observed text. Another language is an
+    // emitter over the same term (`str_term::StrPred::emit_go`).
+    let pred = crate::str_term::StrPred::parse(cond)?;
+    let slot = pred.slot()?.to_string();
+    Some((slot, pred.emit_rust()))
 }
 
 /// A total ground-literal dispatch: one scrutinee, distinct keys, one default.
