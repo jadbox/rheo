@@ -102,6 +102,26 @@ fn explain_bound(name: &str, bindings: &[(String, String)], rest: &str) -> Resul
     ))
 }
 
+/// A binding value that is one expression: balanced brackets, not a block.
+fn single_value(value: &str) -> bool {
+    let value = value.trim_start();
+    if value.starts_with('{') {
+        return false;
+    }
+    let mut depth = 0i32;
+    for ch in value.chars() {
+        match ch {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            _ => {}
+        }
+        if depth < 0 {
+            return false;
+        }
+    }
+    depth == 0
+}
+
 /// A binding value that is one control expression: `if`/`match`/`for`/`while`
 /// with balanced braces.
 fn control_value(value: &str) -> bool {
@@ -370,8 +390,9 @@ fn leading_bindings(mut rest: &str) -> Result<Bindings<'_>, String> {
         let semi = semi.ok_or("a binding has no `;`")?;
         let value = tail[..semi].trim();
         // A control expression is one value even though it has braces and
-        // inner `;`; its own law explains it, so the binding composes.
-        if !control_value(value) && (value.contains(';') || value.contains(['{', '}'])) {
+        // inner `;`; its own law explains it, so the binding composes. A
+        // struct literal or a closure is one value too; a block is not.
+        if value.contains(';') || (value.contains(['{', '}']) && !single_value(value)) {
             return Err("a binding body is not one expression".to_string());
         }
         bindings.push((
@@ -927,6 +948,24 @@ mod tests {
         assert!(text.contains("then `sum += x`"), "{text}");
         assert!(text.contains("then `count += 1`"), "{text}");
         assert!(text.contains("returns `sum + count`"), "{text}");
+    }
+
+    #[test]
+    fn a_struct_literal_binding_is_quoted() {
+        let text = explain_function(
+            "fn plan(title: &str) -> Step { let step = Step { title: title.to_string(), files: Vec::new() }; step }",
+        )
+        .expect("struct binding");
+        assert!(
+            text.contains("binds `step` to `Step { title: title.to_string(), files: Vec::new() }`"),
+            "{text}"
+        );
+        assert!(text.contains("returns `step`"), "{text}");
+        // A block is not a value.
+        assert!(
+            explain_function("fn f() -> i64 { let x = { 1 }; x }").is_err(),
+            "a block must refuse"
+        );
     }
 
     #[test]

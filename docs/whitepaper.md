@@ -1005,7 +1005,8 @@ a **single expression** with no control (`true`, `"edit"`, `None`, a path, a
 struct literal, a call chain), quoted verbatim (`returns `X``); a binding whose
 value is a control expression **composes** with the rest (`let x = if c { a }
 else { b }; tail` is ``binds `x` to `a` when `c`; otherwise `b`; and <tail>``),
-using the value's own law rather than quoting it; or a
+using the value's own law rather than quoting it; a struct literal or a closure
+is one value, quoted verbatim; a block (`{ … }`) is not a value; or a
 **statement sequence** (`a(); b(); tail`, each statement quoted
 verbatim), or an **accumulating `for` loop** (`for <p> in <xs> { <acc> += <e>; }
 <acc>`), including one **guarded** accumulating statement
@@ -1074,7 +1075,7 @@ two slots under one arithmetic operator, or a slice reduction (`sum`,
 `product`, `max`, `min`, `count`). The function name is a label; no name
 pattern decides the mechanism. A body outside those shapes refuses with the
 explainer's reason. The measurement is the workspace's own functions, with
-every backticked part required to occur in the body: **1,525 exact, 3,338
+every backticked part required to occur in the body: **1,632 exact, 3,232
 refused, 0 wrong**. A single-expression body is quoted, but a proposition does
 not cross as a value: a top-level `;`, a control keyword, `||`/`&&`, or a
 comparison refuses. The broad form of this law (any expression, including a

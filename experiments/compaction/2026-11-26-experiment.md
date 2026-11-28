@@ -5792,3 +5792,22 @@ round-trip: exact=13 idempotent=8 derived=5 wrong=0
 +19 exact from 71 reclassified: the rest of the composition still refuses
 because the tail (often an assertion or an unsupported operator form) is
 outside the explainer.
+
+### One-expression bindings: 1,525 -> 1,632 exact, wrong 0
+
+The same law, widened from a control value to any one expression: a struct
+literal and a closure are a value; a block is not. The control case composes
+with its own law, the rest are quoted:
+
+```
+let step = Step { title: title.to_string(), files: Vec::new() };
+-> `plan` binds `step` to `Step { title: title.to_string(), files: Vec::new() }`; and returns `step`.
+```
+
+```
+code-prose: exact=1,525 -> 1,632, refused=3,338 -> 3,232, wrong=0
+round-trip: exact=13 idempotent=8 derived=5 wrong=0
+```
+
+`single_value` is the acceptance test: balanced brackets, not starting with
+`{`. A block value still refuses.
