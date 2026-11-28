@@ -162,6 +162,13 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (TypeScript annotations, rejected).** Carrying a declaration whole
+> (`rules: string[]`) through the reader made `fontStyleRules` exact (TS file
+> 1 -> 2 exact) but changed two declared sentences (`a_block_loop_body_is_
+> delimited`, `real_template_shapes_explain`) and cost one Rust exact
+> (2433 -> 2432). Reverted; the annotation needs its own sentence law, not a
+> silent change to the binding text.
+>
 > **Status (TypeScript const).** A TypeScript binding is `const` unless the
 > body rebinds it (`Set`); a method that grows the collection still allows
 > const. `fontStyleRules` now matches the source's keyword at every binding and
