@@ -5480,3 +5480,19 @@ small numbers near a rating cue (counts, ranks) become scores.
 Both the global and the document-scoped variants are rejected. The claim
 `rating of less than 5.6` has no attested scale; inferring one from another
 sentence is a guess the corpus punishes. Reverted.
+
+### Comparative deltas and hyphenated names: the T-Series row
+
+`under 7 million more subscribers than PewDieDie` vs `more than 7 million more
+subscribers than PewDiePie`: the total (`105 million subscribers`) and the
+delta both mapped to `subscriber`, so the per-key ambiguity guard dropped them.
+
+A comparative law (a delta is `<noun> more`, not the total) fixes the key
+classification but not the row: the claim's entity is `t series youtube` and
+the evidence's is `youtube`. `T-Series` is split by the tokenizer (`t`,
+`series`), and the type noun (`youtube`) is kept in the claim's subject.
+
+Measured: **125/200, 0 false** (no change), reverted. The next law is a
+proper-name join (`T-Series` is one hyphenated name) plus a type-head
+projection (`<Name> YouTube channel` -> `<Name>`), which is a tokenizer/name
+change, not another measurement rule.
