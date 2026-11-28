@@ -1076,6 +1076,14 @@ every name in the conditions and outcomes to be a declared parameter. A clause
 cue after a returned expression therefore makes the single-return law decline,
 which is the soundness fix this law earned.
 
+**A maze family is walls, pellets, and an adversary.** The third family binds
+a blocking motion (`maze_step`), a collectible field (`scatter_pellets`), a
+contact removal (`pellet_collect`), an autonomous mover (`chase_step`), and its
+own render and loop. The level is a declared maze template; the ghosts are a
+greedy step toward the player. The plan selects it because an `adversary`
+component is present. A maze game is an instance of those effects, not a branch
+on its name.
+
 **A second family is a component set, not a code path.** The falling-block
 family adds `gravity`, `piece spawn`, and `line clear`; the assembler selects it
 because the plan carries a `clear` component, and refuses any family whose

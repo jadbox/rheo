@@ -102,3 +102,27 @@ fn a_tetris_is_built_from_one_description() {
     }
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn a_pacman_is_built_from_one_description() {
+    let (stdout, dir, ok) = build("a 28x31 pacman maze with pellets, ghosts, score, arrow keys");
+    assert!(ok, "{stdout}");
+    assert!(stdout.contains("1 derived, 9 templated"), "{stdout}");
+    assert!(stdout.contains("test result: ok"), "{stdout}");
+    assert!(stdout.contains("demo: 3 frames"), "{stdout}");
+    let dir = std::path::PathBuf::from(dir);
+    let source = fs::read_to_string(dir.join("src/main.rs")).expect("main.rs");
+    for part in [
+        "fn maze(width: i32, height: i32) -> Vec<u8>",
+        "fn walkable(game: &Game, x: i32, y: i32) -> bool",
+        "fn scatter(game: &mut Game)",
+        "fn chase(game: &mut Game)",
+        "fn collect(game: &mut Game)",
+        "fn score_for(cleared: i64) -> i64",
+        "fn render(game: &Game)",
+        "fn main()",
+    ] {
+        assert!(source.contains(part), "missing `{part}`");
+    }
+    let _ = fs::remove_dir_all(dir);
+}

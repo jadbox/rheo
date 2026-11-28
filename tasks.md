@@ -124,10 +124,12 @@ later item to dodge a failing earlier one.
 - **Acceptance:** a wrong template or a wrong derived body fails and names the
   component; `wrong = 0`.
 
-> **Status.** Two families build from one prompt each: the grid-body snake
+> **Status.** Three families build from one description each: the grid-body snake
 > (3 laws + 7 templates, 6 tests, demo) and the falling-block Tetris (1 law + 9
-> templates, 5 tests, demo, arrow keys decoded). The family is selected by the
-> component set (`clear`), never by the game's name.
+> templates, 5 tests, demo, arrow keys decoded), and the maze chase — Pac-Man
+> (1 law + 9 templates, 6 tests, demo, pellets and ghosts on a declared maze).
+> The family is selected by the component set (`clear`, `adversary`), never by
+> the game's name. Measured: one prompt per program, 0 hand-written lines.
 
 ### 6. Measure prompts per program — the new headline
 

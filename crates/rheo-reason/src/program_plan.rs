@@ -113,13 +113,16 @@ pub fn plan_program(request: &str) -> Result<ProgramPlan, String> {
         || lower.contains("gravity")
         || lower.contains("falls")
         || lower.contains("drops");
+    // An adversary means a maze: walls block, and the render and loop carry
+    // the adversary. Still structural cues, not a game's name.
+    let adversary = lower.contains("ghost") || lower.contains("enem") || lower.contains("adversar");
     let mut components = vec![ProgramComponent {
         kind: ComponentKind::Board,
         obligation: format!("`0 <= x < {width}` and `0 <= y < {height}`"),
         realization: Realization::Derived("literal board size"),
         params: Vec::new(),
     }];
-    components.push(motion(&lower));
+    components.push(motion(&lower, falling, adversary));
     if lower.contains("food") {
         components.push(ProgramComponent {
             kind: ComponentKind::Spawn,
@@ -149,7 +152,7 @@ pub fn plan_program(request: &str) -> Result<ProgramPlan, String> {
             params: template_params("center_spawn"),
         });
     }
-    if lower.contains("grow") || lower.contains("eats") {
+    if lower.contains("grow") || lower.contains("tail") || lower.contains("length") {
         components.push(ProgramComponent {
             kind: ComponentKind::Growth,
             obligation: "the body gains one cell and the tail is kept".to_string(),
@@ -157,7 +160,14 @@ pub fn plan_program(request: &str) -> Result<ProgramPlan, String> {
             params: Vec::new(),
         });
     }
-    if lower.contains("paddle") || lower.contains("collide") {
+    if lower.contains("pellet") || lower.contains("collect") {
+        components.push(ProgramComponent {
+            kind: ComponentKind::Collision,
+            obligation: "a contact removes the collectible and scores it".to_string(),
+            realization: template_or_missing("pellet_collect"),
+            params: template_params("pellet_collect"),
+        });
+    } else if lower.contains("paddle") || lower.contains("collide") {
         components.push(ProgramComponent {
             kind: ComponentKind::Collision,
             obligation: "a contact changes the velocity or the score".to_string(),
@@ -177,7 +187,7 @@ pub fn plan_program(request: &str) -> Result<ProgramPlan, String> {
             params: template_params("line_clear"),
         });
     }
-    if lower.contains("ghost") || lower.contains("enem") || lower.contains("adversar") {
+    if adversary {
         components.push(ProgramComponent {
             kind: ComponentKind::Adversary,
             obligation: "an adversary moves one cell per turn".to_string(),
@@ -203,25 +213,31 @@ pub fn plan_program(request: &str) -> Result<ProgramPlan, String> {
             params: Vec::new(),
         });
     }
+    let render_template = if adversary {
+        "maze_render"
+    } else if falling {
+        "falling_render"
+    } else {
+        "terminal_render"
+    };
+    let loop_template = if adversary {
+        "maze_loop"
+    } else if falling {
+        "falling_loop"
+    } else {
+        "tick_loop"
+    };
     components.push(ProgramComponent {
         kind: ComponentKind::Render,
         obligation: "every board cell and the hud are written once per turn".to_string(),
-        realization: template_or_missing(if falling {
-            "falling_render"
-        } else {
-            "terminal_render"
-        }),
-        params: template_params(if falling {
-            "falling_render"
-        } else {
-            "terminal_render"
-        }),
+        realization: template_or_missing(render_template),
+        params: template_params(render_template),
     });
     components.push(ProgramComponent {
         kind: ComponentKind::Loop,
         obligation: "one turn per tick, with input drained before the step".to_string(),
-        realization: template_or_missing(if falling { "falling_loop" } else { "tick_loop" }),
-        params: template_params(if falling { "falling_loop" } else { "tick_loop" }),
+        realization: template_or_missing(loop_template),
+        params: template_params(loop_template),
     });
     Ok(ProgramPlan {
         name,
@@ -271,35 +287,43 @@ impl ProgramPlan {
     }
 }
 
-fn motion(lower: &str) -> ProgramComponent {
-    if lower.contains("wrap") {
-        ProgramComponent {
-            kind: ComponentKind::Motion,
-            obligation: "the head stays on the board after a move".to_string(),
-            realization: Realization::Derived("conditional chain"),
-            params: Vec::new(),
-        }
-    } else if lower.contains("falling") || lower.contains("gravity") || lower.contains("falls") {
-        ProgramComponent {
-            kind: ComponentKind::Motion,
-            obligation: "the piece falls one row per tick until it is blocked".to_string(),
-            realization: template_or_missing("gravity_step"),
-            params: template_params("gravity_step"),
-        }
+fn motion(lower: &str, falling: bool, adversary: bool) -> ProgramComponent {
+    let (obligation, realization, params): (&str, Realization, Vec<&'static str>) = if adversary {
+        (
+            "the player moves one cell unless a wall blocks",
+            template_or_missing("maze_step"),
+            template_params("maze_step"),
+        )
+    } else if falling {
+        (
+            "the piece falls one row per tick until it is blocked",
+            template_or_missing("gravity_step"),
+            template_params("gravity_step"),
+        )
+    } else if lower.contains("wrap") {
+        (
+            "the head stays on the board after a move",
+            Realization::Derived("conditional chain"),
+            Vec::new(),
+        )
     } else if lower.contains("bounc") || lower.contains("reflect") {
-        ProgramComponent {
-            kind: ComponentKind::Motion,
-            obligation: "the velocity reflects at an edge".to_string(),
-            realization: Realization::Missing("reflect a velocity at an edge".to_string()),
-            params: Vec::new(),
-        }
+        (
+            "the velocity reflects at an edge",
+            Realization::Missing("reflect a velocity at an edge".to_string()),
+            Vec::new(),
+        )
     } else {
-        ProgramComponent {
-            kind: ComponentKind::Motion,
-            obligation: "the head moves by one cell per turn".to_string(),
-            realization: Realization::Missing("a declared motion law".to_string()),
-            params: Vec::new(),
-        }
+        (
+            "the head moves by one cell per turn",
+            Realization::Missing("a declared motion law".to_string()),
+            Vec::new(),
+        )
+    };
+    ProgramComponent {
+        kind: ComponentKind::Motion,
+        obligation: obligation.to_string(),
+        realization,
+        params,
     }
 }
 
