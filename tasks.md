@@ -25,11 +25,11 @@ and remain in the commit gate.
 | Prose consistency | 108/200 REFUTES (0.540), 0 false positives | head noun 101->102, fronted participle + reporting frame + rating 102->108 |
 | Evaluator (workspace asserts) | 16/106 exact, 0 mismatch, 90 refused | 62 setup-dependent arguments (calls, structs, enums, tuples); boundary measured |
 | Go spec transfer | 8/41 exact, 0 wrong | refusals are descriptive claims |
-| Code → prose | 805 exact, 0 wrong, 4,119 refused | syntactic faithfulness |
+| Code → prose | 1,002 exact, 0 wrong, 3,803 refused | one explainer; term-backed predicate; function-item scan |
 | Held-out book (`undivided`) | 11/11 exact, 0 wrong | authored rows |
 | Struct/`Option` fixtures | 5/5 exact, 0 wrong | declared fixture corpus |
 | Round trip (production) | exact 11 (idempotent 7, derived 4), compiled 6, wrong 0 | `match` ↔ early-return chain, arm-derived witness grid |
-| Code→prose via `ask` | 985 exact, 3,777 refused, 0 wrong (workspace scan) | function-item scanner; call expressions via `eval` |
+| Code→prose via `ask` | same scan; `explain <fn>` answers from the body | call expressions via `eval` |
 | Static server | `<h1>Hello Cats On The Page</h1>` | declared template |
 | Counter server | generated `cargo test` 2/2 | declared stateful template |
 
