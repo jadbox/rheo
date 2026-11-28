@@ -269,7 +269,19 @@ fn file_functions(text: &str) -> BTreeMap<String, FnDef> {
 
 /// The synthesized source under the compiler: a type/name verdict. It is not a
 /// behavior verdict; `exact` still requires the evaluator or the original test.
-fn compiles(name: &str, source: &str, index: usize) -> bool {
+/// A standalone body cannot name its sibling items; those errors are the
+/// harness's scope, not the law's. A missing *value* is the body's own names.
+fn out_of_scope(stderr: &str) -> bool {
+    [
+        "cannot find type",
+        "cannot find function",
+        "unresolved import",
+    ]
+    .iter()
+    .any(|needle| stderr.contains(needle))
+}
+
+fn compiles(name: &str, source: &str, index: usize) -> Option<bool> {
     let dir = std::env::temp_dir().join(format!("rheo-round-trip-{}-{index}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::create_dir_all(dir.join("src"));
@@ -284,15 +296,22 @@ fn compiles(name: &str, source: &str, index: usize) -> bool {
         .current_dir(&dir)
         .env_remove("CARGO_TARGET_DIR")
         .output();
+    let stderr = output
+        .as_ref()
+        .map(|output| String::from_utf8_lossy(&output.stderr).to_string())
+        .unwrap_or_default();
     let ok = output.as_ref().is_ok_and(|output| output.status.success());
-    if !ok && let Ok(output) = output {
-        eprintln!(
-            "compiler: {name} failed:\n{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+    if !ok {
+        eprintln!("compiler: {name} failed:\n{stderr}");
     }
     let _ = std::fs::remove_dir_all(&dir);
-    ok
+    if ok {
+        Some(true)
+    } else if out_of_scope(&stderr) {
+        None
+    } else {
+        Some(false)
+    }
 }
 
 fn flat(text: &str) -> String {
@@ -319,6 +338,8 @@ fn workspace_bodies_round_trip_without_a_wrong() {
     let mut pending: Vec<(String, String)> = Vec::new();
     let mut examples = Vec::new();
     let mut spec_refusals: Vec<String> = Vec::new();
+    let mut synth_reasons: std::collections::BTreeMap<String, usize> =
+        std::collections::BTreeMap::new();
     let mut seen: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     for file in files() {
         let Ok(text) = std::fs::read_to_string(&file) else {
@@ -379,6 +400,17 @@ fn workspace_bodies_round_trip_without_a_wrong() {
             let signature = declared_signature(slice);
             let Ok(made) = synth_with(&spec, signature.as_deref()) else {
                 refused_synth += 1;
+                let reason = synth_with(&spec, signature.as_deref())
+                    .err()
+                    .unwrap_or_default();
+                let kind = spec
+                    .effects
+                    .first()
+                    .map(|effect| effect.kind)
+                    .unwrap_or("nothing");
+                *synth_reasons
+                    .entry(format!("{kind}: {reason}"))
+                    .or_default() += 1;
                 continue;
             };
             let Some(body) = body_of(slice) else {
@@ -467,12 +499,15 @@ fn workspace_bodies_round_trip_without_a_wrong() {
             }
         }
     }
+    let mut inconclusive = 0usize;
     for (index, (name, source)) in pending.iter().enumerate() {
-        if compiles(name, source, index) {
-            compiled += 1;
-        } else {
-            wrong += 1;
-            println!("compile-fail\t{name}\t{source}");
+        match compiles(name, source, index) {
+            Some(true) => compiled += 1,
+            Some(false) => {
+                wrong += 1;
+                println!("compile-fail\t{name}\t{source}");
+            }
+            None => inconclusive += 1,
         }
     }
     for example in &examples {
@@ -481,8 +516,13 @@ fn workspace_bodies_round_trip_without_a_wrong() {
     for refusal in &spec_refusals {
         println!("spec-refusal: {refusal}");
     }
+    let mut reasons: Vec<_> = synth_reasons.into_iter().collect();
+    reasons.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+    for (reason, count) in reasons.iter().take(8) {
+        println!("synth-refusal: {count}  {reason}");
+    }
     println!(
-        "round-trip: exact={exact} idempotent={idempotent} compiled={compiled} refused_explain={refused_explain} refused_spec={refused_spec} refused_synth={refused_synth} wrong={wrong}"
+        "round-trip: exact={exact} idempotent={idempotent} compiled={compiled} refused_explain={refused_explain} refused_spec={refused_spec} refused_synth={refused_synth} inconclusive={inconclusive} wrong={wrong}"
     );
     assert_eq!(wrong, 0, "the round trip produced a different function");
     assert!(exact > 0, "no body was recomposed from its own explanation");

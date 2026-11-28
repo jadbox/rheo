@@ -65,6 +65,13 @@ pub enum Body {
         arms: Vec<(String, String)>,
         otherwise: String,
     },
+    /// Bindings in order, then the returned tail. The expressions are the
+    /// explanation's quoted spans; the law composes them, it does not derive
+    /// them.
+    Restate {
+        steps: Vec<(String, String)>,
+        tail: String,
+    },
 }
 
 /// One element mutation, with the guard that scopes it.
@@ -108,6 +115,9 @@ pub struct Signature {
 
 /// The one mechanism selection: a `Spec` to a body, or a named refusal.
 pub fn from_spec(spec: &Spec) -> Result<Body, String> {
+    if spec.effects.iter().any(|effect| effect.kind == "bind") {
+        return restate_body(spec);
+    }
     if spec.effects.iter().any(|effect| effect.kind == "arm") {
         return guards_body(spec);
     }
@@ -216,6 +226,45 @@ pub fn from_spec(spec: &Spec) -> Result<Body, String> {
 }
 
 /// The declared parameter and return types of a body.
+/// A binding body: `bind` effects in order, then one `return`. Every value
+/// must be code-shaped; the law composes the spans, it does not invent them.
+fn restate_body(spec: &Spec) -> Result<Body, String> {
+    let mut steps = Vec::new();
+    let mut tail = None;
+    for effect in &spec.effects {
+        match effect.kind {
+            "bind" => {
+                let name = effect.subject.trim();
+                let value = effect.relation.trim();
+                if !identifier(name) {
+                    return Err(format!("`{name}` is not a binding name"));
+                }
+                if !crate::code_source::is_expression(value) {
+                    return Err(format!("`{value}` is not an expression"));
+                }
+                steps.push((name.to_string(), value.to_string()));
+            }
+            "return" => {
+                let value = effect.relation.trim();
+                if !crate::code_source::is_expression(value) {
+                    return Err(format!("`{value}` is not an expression"));
+                }
+                tail = Some(value.to_string());
+            }
+            other => {
+                return Err(format!(
+                    "a binding body carries binds and a return, not `{other}`"
+                ));
+            }
+        }
+    }
+    let tail = tail.ok_or("a binding body needs a returned tail")?;
+    if steps.is_empty() {
+        return Err("a binding body needs one binding".to_string());
+    }
+    Ok(Body::Restate { steps, tail })
+}
+
 /// A guard chain: `arm` effects in order, then one `otherwise`. An arm after
 /// the otherwise, or a missing otherwise, refuses.
 fn guards_body(spec: &Spec) -> Result<Body, String> {
@@ -353,6 +402,11 @@ pub fn signature(name: &str, body: &Body) -> Signature {
                 ret: Type::Int,
             }
         }
+        Body::Restate { .. } => Signature {
+            name: name.to_string(),
+            params: Vec::new(),
+            ret: Type::Int,
+        },
         // The cases name the parameters; the outcomes give the shape, not the
         // types, so the adapter types every parameter as its integer type.
         Body::Guards { arms, otherwise } => {

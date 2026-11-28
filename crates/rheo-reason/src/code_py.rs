@@ -397,6 +397,9 @@ pub fn synthesize(request: &str) -> Result<GeneratedPy, String> {
     let (name, spec) = crate::spec::request_spec(request)?;
     let body = crate::synth_body::from_spec(&spec)?;
     let signature = crate::synth_body::signature(&name, &body);
+    if matches!(body, crate::synth_body::Body::Restate { .. }) && signature.params.is_empty() {
+        return Err("a binding body needs the declared signature of the function".to_string());
+    }
     let params = signature
         .params
         .iter()
@@ -425,6 +428,14 @@ fn py_source(
         Body::Transform(transform) => {
             let expression = py_comprehension(transform);
             Ok((py_function(name, params, &expression), expression))
+        }
+        Body::Restate { steps, tail } => {
+            let mut out = format!("def {name}({params}):\n");
+            for (binding, value) in steps {
+                out.push_str(&format!("    {binding} = {value}\n"));
+            }
+            out.push_str(&format!("    return {tail}\n"));
+            Ok((out.clone(), out))
         }
         Body::Guards { arms, otherwise } => {
             let mut out = format!("def {name}({params}):\n");
@@ -566,6 +577,15 @@ fn rename(expression: &str, from: &str, to: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_binding_body_needs_the_declared_signature() {
+        let reason = synthesize(
+            "add a function named stem that binds name to file_name(file) and returns name.upper()",
+        )
+        .expect_err("no declared signature");
+        assert!(reason.contains("declared signature"), "{reason}");
+    }
 
     const SAMPLE: &str = r#"
 def sum_of(values):

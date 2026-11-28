@@ -747,6 +747,9 @@ pub fn synthesize(request: &str) -> Result<GeneratedTs, String> {
         .collect::<Vec<_>>()
         .join(", ");
     let ret = ts_type(signature.ret);
+    if matches!(body, crate::synth_body::Body::Restate { .. }) && signature.params.is_empty() {
+        return Err("a binding body needs the declared signature of the function".to_string());
+    }
     // A statement body is not an expression: the chain and the mutation
     // sequence are written as statements, one law each.
     if let Some(statements) = ts_statements(&body) {
@@ -777,6 +780,14 @@ fn ts_statements(body: &crate::synth_body::Body) -> Option<String> {
                 ));
             }
             out.push_str(&format!("  return {otherwise};\n"));
+            Some(out)
+        }
+        Body::Restate { steps, tail } => {
+            let mut out = String::new();
+            for (name, value) in steps {
+                out.push_str(&format!("  const {name} = {value};\n"));
+            }
+            out.push_str(&format!("  return {tail};\n"));
             Some(out)
         }
         Body::State(steps) => {
@@ -822,7 +833,7 @@ fn ts_expression(body: &crate::synth_body::Body) -> Result<String, String> {
     match body {
         Body::Compute { left, op, right } => Ok(format!("{left} {op} {right}")),
         Body::Transform(transform) => Ok(ts_chain(transform)),
-        Body::State(_) | Body::Guards { .. } => Err(
+        Body::State(_) | Body::Guards { .. } | Body::Restate { .. } => Err(
             "a statement body (state or guard chain) needs a statement emitter; \
              the TypeScript adapter emits expressions only"
                 .to_string(),
@@ -876,6 +887,15 @@ pub fn function_range(source: &str, name: &str) -> Option<(usize, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_binding_body_needs_the_declared_signature() {
+        let reason = synthesize(
+            "add a function named stem that binds name to file_name(file) and returns name.upper()",
+        )
+        .expect_err("no declared signature");
+        assert!(reason.contains("declared signature"), "{reason}");
+    }
 
     const SAMPLE: &str = r#"
 export function sumOf(values: number[]): number {

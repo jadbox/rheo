@@ -131,6 +131,13 @@ later item to dodge a failing earlier one.
 > The family is selected by the component set (`clear`, `adversary`), never by
 > the game's name. Measured: one prompt per program, 0 hand-written lines.
 
+> **Status (IR).** The body IR gained composition: a binding body (`let x = v;
+> tail`) restates its quoted values with the declaration intact, and the
+> workspace round trip is exact 61 / idempotent 55 / wrong 0 (was 15/8/0). A
+> mutable or typed declaration is quoted whole, so a lost `mut` refuses rather
+> than compiling. TypeScript and Python refuse a binding body that has no
+> declared signature, by name.
+
 ### 6. Measure prompts per program — the new headline
 
 - Three held-out programs from scratch in clean `tmpagent/` directories:

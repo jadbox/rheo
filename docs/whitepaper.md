@@ -1062,6 +1062,18 @@ it is declared, so an unimplemented render or tick is `missing`, not a promise.
 The plan is the honest measure of a program: how many parts the laws discharge
 and which named vocabulary items remain.
 
+**Composition is a law, and it must carry its declarations.** A body of the
+form `let x = v; …; tail` is one `Restate` body: the binding values are the
+explanation's quoted spans, and the law composes them with the tail. The
+declaration is data: `let mut chars` and `let words: Vec<&str>` are quoted
+whole, so the projection either reproduces the declaration or refuses it — a
+lost `mut` or type is a compiler error, not a note. A value that is not
+code-shaped (`the value of the flag`) refuses by name. A spec the shared IR
+owns speaks through it: when the body mechanism refuses, that refusal is
+returned, not papered over by the next law. Measured on the workspace round
+trip: exact 61 (was 15), idempotent 55, wrong 0, one inconclusive (a body that
+names a sibling type).
+
 **The statement bodies are emitted by every adapter.** A guard chain and a
 state mutation are statements, not expressions: Rust writes if/else-if and
 `insert`/`push`/`pop`/`remove`, TypeScript writes `if`/`return`, `unshift`,

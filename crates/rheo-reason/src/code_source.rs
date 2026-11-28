@@ -177,3 +177,83 @@ pub fn plain(a: i64, b: i64) -> i64 { a + b }
         assert_eq!(documented_contract(SOURCE, "plain"), None);
     }
 }
+
+/// A code-shaped expression, not prose: balanced delimiters (string and char
+/// literals skipped), no statement punctuation, and at least one code token.
+/// The check is lexical; a compiler or an oracle is the real judge.
+pub fn is_expression(text: &str) -> bool {
+    let text = text.trim();
+    if text.is_empty() || text.contains(';') || text.contains('{') {
+        return false;
+    }
+    // A bare name or literal is a value with no syntax of its own.
+    let single = text
+        .chars()
+        .all(|ch| ch.is_ascii_alphanumeric() || ch == '_');
+    let mut depth = 0i32;
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    let mut evidence = false;
+    for ch in text.chars() {
+        if let Some(open) = quote {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == open {
+                quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '"' | '\'' => {
+                quote = Some(ch);
+                evidence = true;
+            }
+            '(' | '[' => {
+                depth += 1;
+                evidence = true;
+            }
+            ')' | ']' => {
+                depth -= 1;
+                if depth < 0 {
+                    return false;
+                }
+            }
+            '.' | '!' | ':' | '&' | '*' | '+' | '-' | '/' | '%' | '<' | '>' | '=' | '|' => {
+                evidence = true;
+            }
+            _ => {}
+        }
+    }
+    depth == 0 && quote.is_none() && (single || evidence)
+}
+
+#[cfg(test)]
+mod expression_tests {
+    use super::is_expression;
+
+    #[test]
+    fn code_is_an_expression_and_prose_is_not() {
+        for code in [
+            "lower",
+            "a + b",
+            "question.trim().to_lowercase()",
+            "(indexed, self.members.len())",
+            "matches!(classify(&lower, &tokenize(&lower)), Shape::YesNo)",
+            "\"[\"what is \", \"who is \"]\".trim()",
+        ] {
+            assert!(is_expression(code), "{code}");
+        }
+        for prose in [
+            "the value of the flag",
+            "a binding and tail",
+            "",
+            "x; y",
+            "a { b }",
+            "unbalanced (",
+        ] {
+            assert!(!is_expression(prose), "{prose}");
+        }
+    }
+}

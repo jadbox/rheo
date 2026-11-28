@@ -318,7 +318,10 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             effects: vec![
                 Effect {
                     kind: "bind",
-                    subject: ident(&var),
+                    // The declaration label is data: `mut chars` and
+                    // `words: Vec<&str>` must survive, so the projection can
+                    // refuse a binding it cannot reproduce.
+                    subject: var.clone(),
                     relation: expr,
                     object: "let".to_string(),
                     span: span.clone(),
@@ -1403,7 +1406,15 @@ fn fold_spec(text: &str) -> Option<(String, String, String, String)> {
     if !rest.is_char_boundary(to) {
         return None;
     }
+    // A declaration label (`mut sum`, `sum: i64`) names the same slot.
     let acc = clean(&rest[..to]);
+    let acc = acc
+        .trim_start_matches("mut ")
+        .split(':')
+        .next()
+        .unwrap_or(&acc)
+        .trim()
+        .to_string();
     let init = clean(&rest[to + " to ".len()..]);
     let loop_part = parts[1];
     let loop_lower = loop_part.to_lowercase();
@@ -1440,6 +1451,15 @@ fn fold_spec(text: &str) -> Option<(String, String, String, String)> {
 /// `` `name` binds `x` to `<expr>` and returns `<expr>` ``. The expressions are
 /// kept verbatim: the spec carries a call, it does not invent one.
 fn bind_return(text: &str) -> Option<(String, String, String, String)> {
+    // An imperative request has no leading subject: `binds x to v and
+    // returns w` is the same law with an unnamed owner.
+    let owned;
+    let text = if text.trim_start().starts_with("binds ") {
+        owned = format!("`f` {}", text.trim_start());
+        owned.as_str()
+    } else {
+        text
+    };
     let lower = text.to_lowercase();
     let at = lower.find(" binds ")?;
     if !text.is_char_boundary(at) {
@@ -1675,6 +1695,29 @@ fn synth_rust_body(
 ) -> Result<Generated, String> {
     use crate::synth_body::{Body, Reduction};
     match body {
+        Body::Restate { steps, tail } => {
+            let signature =
+                signature.ok_or("a binding body needs the declared signature of the function")?;
+            let name = signature
+                .split("fn ")
+                .nth(1)
+                .and_then(|rest| rest.split('(').next())
+                .map(|name| name.trim().to_string())
+                .ok_or("the signature has no function name")?;
+            let mut body = String::new();
+            for (binding, value) in steps {
+                body.push_str(&format!("let {binding} = {value};\n"));
+            }
+            body.push_str(tail);
+            Ok(Generated {
+                source: function_source(signature, &body),
+                name,
+                body,
+                params: Vec::new(),
+                sample: Vec::new(),
+                expected: false,
+            })
+        }
         Body::Guards { arms, otherwise } => {
             let signature =
                 signature.ok_or("a guard chain needs the declared signature of the function")?;
@@ -3369,15 +3412,38 @@ pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, Str
     }
     // The four slice/compute mechanisms are selected once, by the shared
     // `synth_body`; this module is the Rust emitter for that body.
-    if let Ok(body) = crate::synth_body::from_spec(spec) {
-        // A chain has no generic emitter signature: the cases are the source's
-        // own parameters, so the signature is inferred from the claim and the
-        // outcomes when the caller declares none.
-        if matches!(body, crate::synth_body::Body::Guards { .. }) && signature.is_none() {
-            let declared = infer_chain_signature(spec)?;
-            return synth_rust_body(&body, Some(&declared));
+    // A body the shared IR owns must speak through it: a refusal from
+    // `from_spec` is the mechanism's own named refusal, not a cue for the
+    // next law to guess.
+    match crate::synth_body::from_spec(spec) {
+        Ok(body) => {
+            // A chain has no generic emitter signature: the cases are the
+            // source's own parameters, so the signature is inferred from the
+            // claim and the outcomes when the caller declares none.
+            if matches!(body, crate::synth_body::Body::Guards { .. }) && signature.is_none() {
+                let declared = infer_chain_signature(spec)?;
+                return synth_rust_body(&body, Some(&declared));
+            }
+            return synth_rust_body(&body, signature);
         }
-        return synth_rust_body(&body, signature);
+        // A body-shaped spec is owned by the shared IR even when it refuses;
+        // a spec with a value law among its effects (a fold with an seed
+        // binding) is not.
+        Err(reason)
+            if spec
+                .effects
+                .iter()
+                .any(|effect| matches!(effect.kind, "bind" | "state" | "arm"))
+                && spec.effects.iter().all(|effect| {
+                    matches!(
+                        effect.kind,
+                        "bind" | "return" | "state" | "guard" | "arm" | "otherwise"
+                    )
+                }) =>
+        {
+            return Err(reason);
+        }
+        Err(_) => {}
     }
     // A total literal dispatch: an early-return chain. The `match` and the
     // chain are extensionally equal on the whole primitive domain because the
@@ -3514,15 +3580,6 @@ pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, Str
         });
     }
 
-    // A binding and tail is a restatement: it copies the expressions and
-    // proves nothing. The compiler gate showed it can even be wrong (a lost
-    // `mut`), so it is refused rather than counted as a derivation.
-    if spec.effects.iter().any(|effect| effect.kind == "bind") {
-        return Err(
-            "a binding and tail is a restatement, not a derivation; name a reduction, filter, or map"
-                .to_string(),
-        );
-    }
     // A string predicate: an early return over the declared `&str` parameter.
     if let Some(guard) = spec
         .effects
@@ -4433,12 +4490,28 @@ mod tests {
     }
 
     #[test]
-    fn a_binding_and_return_is_a_restatement_and_refuses() {
+    fn a_binding_and_return_is_a_restatement() {
         let prose = "`file_stem` binds `name` to `file_name(file)` and returns `name.to_string()`.";
         let spec = project_prose("roundtrip", prose).expect("spec");
-        let error = synth_with(&spec, Some("pub fn file_stem(file: &str) -> String"))
-            .expect_err("a restatement refuses");
-        assert!(error.contains("restatement"), "{error}");
+        let made = synth_with(&spec, Some("pub fn file_stem(file: &str) -> String")).expect("bind");
+        assert!(
+            made.source.contains("let name = file_name(file);"),
+            "{}",
+            made.source
+        );
+        assert!(made.source.contains("name.to_string()"), "{}", made.source);
+        // A declaration the sentence cannot reproduce verbatim refuses: `mut`
+        // and a type annotation are data, not decoration.
+        let prose = "`f` binds `mut chars` to `text.chars()` and returns `chars.next()`.";
+        let spec = project_prose("roundtrip", prose).expect("spec");
+        let error = synth_with(&spec, Some("pub fn f(text: &str) -> Option<char>"))
+            .expect_err("a mutable binding refuses");
+        assert!(error.contains("not a binding name"), "{error}");
+        // Prose is not code: the value must be code-shaped.
+        let prose = "`f` binds `x` to the value of the flag and returns `x`.";
+        let spec = project_prose("roundtrip", prose).expect("spec");
+        let error = synth_with(&spec, Some("pub fn f(flag: bool) -> bool")).expect_err("prose");
+        assert!(error.contains("not an expression"), "{error}");
     }
 
     #[test]

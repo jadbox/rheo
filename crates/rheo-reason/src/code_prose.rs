@@ -540,10 +540,18 @@ fn leading_bindings(mut rest: &str) -> Result<Bindings<'_>, String> {
         let Some(after_let) = trimmed.strip_prefix("let ") else {
             break;
         };
-        let after_let = after_let.strip_prefix("mut ").unwrap_or(after_let);
+        // The declaration is quoted whole: `let mut chars = …` binds
+        // `mut chars`, and its sentence says so. The plain name is for the
+        // pattern checks; the label is what a reader (and a projection) sees.
         let eq = after_let.find(" = ").ok_or("a binding has no `=`")?;
         let head = after_let[..eq].trim();
-        let name = head.split(':').next().unwrap_or(head).trim();
+        let name = head
+            .trim_start_matches("mut ")
+            .split(':')
+            .next()
+            .unwrap_or(head)
+            .trim();
+        let label = head;
         // A simple name, or a tuple pattern quoted verbatim `(a, b, _)`.
         let simple = !name.is_empty()
             && name
@@ -580,7 +588,7 @@ fn leading_bindings(mut rest: &str) -> Result<Bindings<'_>, String> {
             return Err("a binding body is not one expression".to_string());
         }
         bindings.push((
-            name.to_string(),
+            label.to_string(),
             value.split_whitespace().collect::<Vec<_>>().join(" "),
         ));
         rest = &tail[semi + 1..];
@@ -1465,7 +1473,10 @@ mod tests {
             text.contains("when `text.chars().count() <= 100`, then `text.to_string()`"),
             "{text}"
         );
-        assert!(text.contains("otherwise binds `out` to"), "{text}");
+        assert!(
+            text.contains("otherwise binds `mut out: String` to"),
+            "{text}"
+        );
         assert!(text.contains("returns `out`"), "{text}");
     }
 
