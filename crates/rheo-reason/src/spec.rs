@@ -2035,10 +2035,18 @@ fn quoted_return(text: &str) -> Option<String> {
         .and_then(|after| after.find('`').map(|close| after[close + 1..].trim_start()))
         .unwrap_or(text);
     let value = rest.strip_prefix("returns ")?;
-    if value.contains(" when ") || value.contains(" otherwise ") || value.contains(" for each ") {
+    let value = unfence(value);
+    // A cue inside a string literal is data: a match whose arms say when is
+    // still one value.
+    let mask = crate::code_source::code_mask(&value);
+    let cue = |needle: &str| {
+        value
+            .match_indices(needle)
+            .any(|(at, _)| mask.get(at).copied().unwrap_or(false))
+    };
+    if cue(" when ") || cue(" otherwise ") || cue(" for each ") {
         return None;
     }
-    let value = unfence(value);
     // A flattened line continuation (`\` before whitespace) is not valid
     // code; quoting it would emit a body the compiler rejects.
     if value.contains("\\ ") || value.ends_with('\\') {

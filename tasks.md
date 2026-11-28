@@ -162,6 +162,11 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (quoted value cues).** `quoted_return` declined a match because a
+> string inside it contains " when "; the cue check now runs after unfencing
+> and ignores literals. `answer` rebuilds identically; exact 2524 -> 2528,
+> synth 174, spec 61, wrong 0, gate green.
+>
 > **Status (string conditional).** The trace showed the branch values arrive
 > unquoted, so the law now treats a bare word as a string when the declared
 > return is `&'static str`/`&str` and re-quotes it in the body. The real feature
