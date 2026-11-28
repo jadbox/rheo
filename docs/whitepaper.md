@@ -1079,6 +1079,20 @@ Composition never hides a coupling: the adversary contact was split out of
 `pellet_collect` because it read `ghosts`, so a maze without ghosts no longer
 breaks a collectible template.
 
+**The body has a validated block shape.** `block::Block` is the structure every
+synthesis passes through: `stmts` (bindings and element mutations, a mutation
+optionally guarded) and an optional `tail` (`Value(expr)` or `Branch` whose
+every arm is a block with a tail). `Block::validate` refuses an empty block, a
+branch arm without a value, an insert without a value, and a drop with one;
+`to_body` is the exact inverse of the emitter-facing view, so the emitters are
+unchanged while the structure is checked on every path. Two precedence defects
+fell out of routing through it: a binding body with an arithmetic tail
+projected to the tail alone (the bind frame now precedes the single-return
+law), and the filter/map sentences the explainer emits could not be projected
+because the parsers required an owner-less, unquoted clause (they now strip the
+`` `subject` `` prefix and the code fences). A test now asserts that every
+sentence the explainer emits projects back to its own mechanism.
+
 **Mechanism rows are disjoint, not ordered.** A body is a spec that carries a
 body-required kind (`bind`, `state`, `arm`, `compute`, `reduce`, `filter`,
 `map`) and nothing outside the body kinds. The value laws (`fold`, the literal

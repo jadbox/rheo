@@ -14,6 +14,7 @@
 
 pub mod aliases;
 pub mod assemble;
+pub mod block;
 pub mod candidates;
 pub mod canonical;
 pub mod code_eval;

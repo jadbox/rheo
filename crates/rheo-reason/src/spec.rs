@@ -253,6 +253,32 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             }],
         });
     }
+    // A binding and a return, the form code→prose emits for a let tail:
+    // `` `file_stem` binds `name` to `file_name(file)` and returns …. ``
+    if let Some((name, var, expr, value)) = bind_return(text) {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects: vec![
+                Effect {
+                    kind: "bind",
+                    // The declaration label is data: `mut chars` and
+                    // `words: Vec<&str>` must survive, so the projection can
+                    // refuse a binding it cannot reproduce.
+                    subject: var.clone(),
+                    relation: expr,
+                    object: "let".to_string(),
+                    span: span.clone(),
+                },
+                Effect {
+                    kind: "return",
+                    subject: ident(&name),
+                    relation: value,
+                    object: "then".to_string(),
+                    span,
+                },
+            ],
+        });
+    }
     // A binary arithmetic return: `returns a + b`.
     if let Some((left, op, right)) = binary_return(&lowered) {
         return Ok(Spec {
@@ -304,32 +330,6 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     kind: "return",
                     subject: ident(&name),
                     relation: ident(&acc),
-                    object: "then".to_string(),
-                    span,
-                },
-            ],
-        });
-    }
-    // A binding and a return, the form code→prose emits for a let tail:
-    // `` `file_stem` binds `name` to `file_name(file)` and returns …. ``
-    if let Some((name, var, expr, value)) = bind_return(text) {
-        return Ok(Spec {
-            claim: lowered.trim().to_string(),
-            effects: vec![
-                Effect {
-                    kind: "bind",
-                    // The declaration label is data: `mut chars` and
-                    // `words: Vec<&str>` must survive, so the projection can
-                    // refuse a binding it cannot reproduce.
-                    subject: var.clone(),
-                    relation: expr,
-                    object: "let".to_string(),
-                    span: span.clone(),
-                },
-                Effect {
-                    kind: "return",
-                    subject: ident(&name),
-                    relation: value,
                     object: "then".to_string(),
                     span,
                 },
@@ -899,7 +899,8 @@ fn filter_map(lowered: &str) -> Option<(String, String, String, String, String)>
 /// `maps each x in xs to x * 2`.
 /// `keeps the xs when x > 0 and maps each x to x * 2 and returns the sum of
 /// them`: filter, map, reduce in one pass over the same set.
-fn filter_map_reduce(lowered: &str) -> Option<(String, String, String, String, String, String)> {
+fn filter_map_reduce(text: &str) -> Option<(String, String, String, String, String, String)> {
+    let lowered = strip_owner(text);
     let (left, right) = lowered.split_once(" and returns ")?;
     let (filter_text, map_text) = left.split_once(" and maps each ")?;
     let (iter, relation, threshold) = filter_clause(filter_text)?;
@@ -941,7 +942,8 @@ fn filter_map_reduce(lowered: &str) -> Option<(String, String, String, String, S
 
 /// `maps each x in xs to x * 2 and returns the sum of them`: a map and a
 /// reduction of the mapped set, in one pass.
-fn map_reduce(lowered: &str) -> Option<(String, String, String, String)> {
+fn map_reduce(text: &str) -> Option<(String, String, String, String)> {
+    let lowered = strip_owner(text);
     let (left, right) = lowered.split_once(" and returns ")?;
     let (iter, var, expr) = map_clause(left)?;
     let right = right.trim().strip_prefix("the ").unwrap_or(right.trim());
@@ -961,6 +963,7 @@ fn map_reduce(lowered: &str) -> Option<(String, String, String, String)> {
 }
 
 fn map_clause(lowered: &str) -> Option<(String, String, String)> {
+    let lowered = strip_owner(lowered);
     let rest = lowered.strip_prefix("maps each ")?;
     let (var, rest) = rest.split_once(" in ")?;
     let (iter, after) = rest.split_once(" to ")?;
@@ -975,14 +978,15 @@ fn map_clause(lowered: &str) -> Option<(String, String, String)> {
     if var.is_empty() || iter.is_empty() || expr.is_empty() {
         return None;
     }
-    Some((iter.to_string(), var.to_string(), expr.to_string()))
+    Some((unfence(iter), unfence(var), unfence(expr)))
 }
 
 /// `keeps the xs when x > 0` / `keeps the xs when x < 10`.
 /// `keeps the xs when x > 0 and returns the sum of them`: a filter and a
 /// reduction of the filtered set. The anaphor is only `them`/`it`/`the values`/
 /// `the results`; another noun is a different set and refuses.
-fn filter_reduce(lowered: &str) -> Option<(String, String, String, String)> {
+fn filter_reduce(text: &str) -> Option<(String, String, String, String)> {
+    let lowered = strip_owner(text);
     let (left, right) = lowered.split_once(" and returns ")?;
     let (iter, relation, threshold) = filter_clause(left)?;
     let right = right.trim().strip_prefix("the ").unwrap_or(right.trim());
@@ -1001,7 +1005,38 @@ fn filter_reduce(lowered: &str) -> Option<(String, String, String, String)> {
     Some((iter, relation, threshold, op.to_string()))
 }
 
+/// A code→prose sentence starts with its subject in backticks
+/// (`` `positives` keeps … ``); a request starts at the verb.
+fn unfence(text: &str) -> String {
+    text.trim()
+        .trim_end_matches(['.', ',', ';'])
+        .trim()
+        .trim_matches('`')
+        .trim()
+        .to_string()
+}
+
+fn strip_owner(text: &str) -> &str {
+    let text = text.trim();
+    let Some(after) = text.strip_prefix('`') else {
+        return text;
+    };
+    let Some(close) = after.find('`') else {
+        return text;
+    };
+    let name = &after[..close];
+    if name
+        .chars()
+        .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    {
+        after[close + 1..].trim_start()
+    } else {
+        text
+    }
+}
+
 fn filter_clause(lowered: &str) -> Option<(String, String, String)> {
+    let lowered = strip_owner(lowered);
     let rest = lowered
         .strip_prefix("keeps ")
         .or_else(|| lowered.strip_prefix("keep "))?;
@@ -1012,11 +1047,11 @@ fn filter_clause(lowered: &str) -> Option<(String, String, String)> {
         .split(" to ")
         .next()
         .unwrap_or(condition_text);
-    let (subject, relation, object) = condition(condition_text)?;
+    let (subject, relation, object) = condition(&unfence(condition_text))?;
     if subject.trim().is_empty() || !matches!(relation.as_str(), "lt" | "gt") {
         return None;
     }
-    Some((iter.trim().to_string(), relation, object))
+    Some((unfence(iter.trim()), relation, unfence(&object)))
 }
 
 /// `returns the product of xs` / `sum` / `largest` / `smallest` / `count`.
@@ -4500,6 +4535,43 @@ mod tests {
         let spec = project_prose("x", prose).expect("spec");
         let made = synth_with(&spec, Some("fn total(xs: &[i64]) -> i64")).expect("synth");
         assert!(made.body.contains(".copied().sum()"), "{}", made.body);
+    }
+
+    #[test]
+    fn every_emitted_mechanism_sentence_projects() {
+        let cases = [
+            ("fn f(a: i64, b: i64) -> i64 { a + b }", "compute"),
+            (
+                "fn f(xs: &[i64]) -> i64 { xs.iter().copied().sum() }",
+                "reduce",
+            ),
+            (
+                "fn f(xs: &[i64]) -> Vec<i64> { xs.iter().copied().filter(|x| *x > 0).collect() }",
+                "filter",
+            ),
+            (
+                "fn f(xs: &[i64]) -> Vec<i64> { xs.iter().copied().map(|x| x * 2).collect() }",
+                "map",
+            ),
+            (
+                "fn f(value: i32, limit: i32) -> i32 { if value < 0 { limit - 1 } else if value >= limit { 0 } else { value } }",
+                "arm",
+            ),
+            (
+                "fn f(snake: &mut Vec<(i32, i32)>, head: (i32, i32), grow: bool) { snake.insert(0, head); if !grow { snake.pop(); } }",
+                "state",
+            ),
+            (
+                "fn f(text: &str) -> String { let x = text.to_string(); x }",
+                "bind",
+            ),
+        ];
+        for (source, kind) in cases {
+            let prose = crate::code_prose::explain_function(source).expect("explain");
+            let spec =
+                project_prose("t", &prose).unwrap_or_else(|error| panic!("{prose}: {error}"));
+            assert_eq!(spec.effects[0].kind, kind, "{prose}: {:?}", spec.effects);
+        }
     }
 
     #[test]

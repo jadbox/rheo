@@ -114,7 +114,14 @@ pub struct Signature {
 }
 
 /// The one mechanism selection: a `Spec` to a body, or a named refusal.
+/// The body a spec denotes: the block IR is the structure, the older `Body`
+/// view is what the emitters consume, and `to_body` is its exact inverse.
 pub fn from_spec(spec: &Spec) -> Result<Body, String> {
+    crate::block::Block::from_spec(spec)?.to_body()
+}
+
+/// The shape parsing, before the block structure and its validation.
+pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
     if spec.effects.iter().any(|effect| effect.kind == "bind") {
         return restate_body(spec);
     }

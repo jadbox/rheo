@@ -135,6 +135,13 @@ later item to dodge a failing earlier one.
 > compute), and `rheo update` round-trips both the chain and the mutation in
 > each, with `node --test` and `unittest` green and numbered backups.
 
+> **Status (IR, phase 1b).** `block::Block` (stmts + optional tail, validated)
+> is on the synthesis path; `to_body` is its exact inverse, so the emitters are
+> unchanged. Round trip: exact 63, idempotent 56, wrong 0. Two defects fixed by
+> the route: a binding body with an arithmetic tail lost the binding; fenced
+> filter/map sentences could not be projected. Every emitted sentence now has a
+> projection test.
+>
 > **Status (IR, phase 1a).** The body row is disjoint from every value law
 > (tested across all kind pairs), and a body refusal is final. Round trip:
 > exact 62, idempotent 55, wrong 0.
