@@ -329,3 +329,42 @@ fn a_non_literal_dispatch_refuses_by_name() {
         "{spec:?}"
     );
 }
+
+#[test]
+fn a_closed_string_predicate_lowers_and_a_negated_guard_is_caught() {
+    use rheo_reason::code_eval::{Value, evaluate};
+    use rheo_reason::code_prose::explain_function;
+    let source = "fn copula(subject: &str) -> &'static str { if subject.ends_with('s') && !subject.ends_with(\"ss\") { return \"are\"; } \"is\" }";
+    let explanation = explain_function(source).expect("explain");
+    assert_eq!(
+        explanation,
+        "`copula` returns `\"are\"` when `subject.ends_with('s') && !subject.ends_with(\"ss\")`; otherwise `\"is\"`."
+    );
+    let spec = project_prose("p", &explanation).expect("project");
+    let made = synth_with(&spec, Some("fn copula(subject: &str) -> &'static str")).expect("synth");
+    assert_eq!(
+        made.body,
+        "if subject.ends_with('s') && !subject.ends_with(\"ss\") { return \"are\"; } \"is\""
+    );
+    // A mutant that drops the negation must disagree on `ss` and agree elsewhere.
+    let mut mutant = spec.clone();
+    for effect in &mut mutant.effects {
+        if effect.relation == "str_cond" {
+            effect.object = "subject.ends_with('s')".to_string();
+        }
+    }
+    let broken =
+        synth_with(&mutant, Some("fn copula(subject: &str) -> &'static str")).expect("mutant");
+    let consts = BTreeMap::new();
+    let value = |body: &str, text: &str| {
+        evaluate(body, &[("subject", Value::Str(text.to_string()))], &consts)
+            .expect("eval")
+            .value
+            .display()
+    };
+    assert_eq!(value(&made.body, "tests"), value(&broken.body, "tests"));
+    assert_ne!(value(&made.body, "ss"), value(&broken.body, "ss"));
+    // A closure is outside the closed predicate and refuses.
+    let closure = "`k` returns `\"a\"` when `subject.ends_with(|c| c == 's')`; otherwise `\"b\"`.";
+    assert!(project_prose("p", closure).is_err());
+}

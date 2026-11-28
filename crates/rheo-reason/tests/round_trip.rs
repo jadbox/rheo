@@ -83,6 +83,29 @@ fn sample_value(literal: &str) -> Option<Value> {
     }
 }
 
+/// The string and char literals in a closed predicate.
+fn string_literals(text: &str) -> Vec<String> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = Vec::new();
+    let mut index = 0;
+    while index < chars.len() {
+        let quote = chars[index];
+        if quote == '"' || quote == '\'' {
+            let mut end = index + 1;
+            while end < chars.len() && chars[end] != quote {
+                end += 1;
+            }
+            if end < chars.len() {
+                out.push(chars[index + 1..end].iter().collect());
+                index = end + 1;
+                continue;
+            }
+        }
+        index += 1;
+    }
+    out
+}
+
 /// A value outside every key, so the default arm is exercised.
 fn miss_sample(ty: &str, keys: &[Value]) -> Option<Value> {
     if matches!(ty, "&str" | "String") {
@@ -170,6 +193,10 @@ fn samples_for(ty: &str) -> Option<Vec<Value>> {
             Value::Str("abc".to_string()),
             Value::Str("  x ".to_string()),
             Value::Str("hello world".to_string()),
+            Value::Str("tests".to_string()),
+            Value::Str("class".to_string()),
+            Value::Str("cat".to_string()),
+            Value::Str("ss".to_string()),
         ]);
     }
     if ty == "bool" {
@@ -385,6 +412,19 @@ fn workspace_bodies_round_trip_without_a_wrong() {
             }
             if let Some(miss) = miss_sample(&ty, &keys) {
                 samples.push(miss);
+            }
+            // A string predicate is exercised on its own literals: the literal,
+            // a string ending with it, and a prefix before it.
+            for guard in spec
+                .effects
+                .iter()
+                .filter(|effect| effect.relation == "str_cond")
+            {
+                for literal in string_literals(&guard.object) {
+                    samples.push(Value::Str(literal.clone()));
+                    samples.push(Value::Str(format!("{literal}s")));
+                    samples.push(Value::Str(format!("x{literal}")));
+                }
             }
             let consts = BTreeMap::new();
             let mut checked = true;

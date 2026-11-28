@@ -1067,6 +1067,15 @@ false verdicts. With the gate, **2 of 1,035** are mechanism-shaped, both
 authored fixtures. Ordinary doc prose is not a contract; the checker refuses it
 by name.
 
+A **closed string predicate** is the first expression term: a returned string
+under `ends_with`/`starts_with`/`contains` (string or char literal) or
+`is_empty` on the function's **own** `&str` parameter, combined with `!`, `&&`,
+`||`, and parentheses. The surface condition is carried as data; only the
+closed vocabulary is accepted, so a closure or a free call refuses. The
+synthesis is an early-return chain, the compiler checks the types, and the
+funnel evaluates the predicate's own literals plus derived strings, so a
+mutant that drops a negation cannot agree vacuously.
+
 A **total literal dispatch** is one implicate form with two explicate Rust
 forms: `match x { k1 => v1, …, _ => d }` and the early-return chain
 `if x == k1 { return v1; } … d`. `project_prose` reads the observed sentence

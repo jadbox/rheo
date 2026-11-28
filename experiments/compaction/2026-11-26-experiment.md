@@ -5070,3 +5070,29 @@ extension from mechanism docs to ordinary prose is therefore closed by
 measurement: it would need a contract lexicon, not a permissive parse. The next
 capability is a closed expression term (`SpannedTerm`), where the fence is
 syntax, not English.
+
+### Closed string predicate: derived 3 -> 4
+
+The first expression term is the string predicate:
+
+```
+body:  if subject.ends_with('s') && !subject.ends_with("ss") { return "are"; }
+       "is"
+prose: `copula` returns `"are"` when `subject.ends_with('s') && !subject.ends_with("ss")`;
+       otherwise `"is"`.
+synth: if subject.ends_with('s') && !subject.ends_with("ss") { return "are"; } "is"
+```
+
+The condition is carried as data but validated against a closed vocabulary:
+`ends_with`/`starts_with`/`contains` (string or char literal) and `is_empty` on
+the function's own `&str` parameter, with `!`, `&&`, `||`, parentheses. A
+closure (`|c| c == 's'`) and a free call refuse.
+
+```
+round-trip: exact=11 idempotent=7 derived=4 compiled=6 wrong=0
+  derived: kind_name, kind_rank, copula, claim_term
+```
+
+The funnel exercises the predicate's own literals plus derived strings
+(`s`, `ss`, `xs`, `sss`, `xss`), so a mutant that drops the negation disagrees
+on `ss` and agrees elsewhere; a closure is refused by the same parser.

@@ -28,13 +28,18 @@ and remain in the commit gate.
 | Code → prose | 805 exact, 0 wrong, 4,119 refused | syntactic faithfulness |
 | Held-out book (`undivided`) | 11/11 exact, 0 wrong | authored rows |
 | Struct/`Option` fixtures | 5/5 exact, 0 wrong | declared fixture corpus |
-| Round trip (production) | exact 10 (idempotent 7, derived 3), compiled 5, wrong 0 | `match` ↔ early-return chain, arm-derived witness grid |
+| Round trip (production) | exact 11 (idempotent 7, derived 4), compiled 6, wrong 0 | `match` ↔ early-return chain, arm-derived witness grid |
 | Code→prose via `ask` | 985 exact, 3,777 refused, 0 wrong (workspace scan) | function-item scanner; call expressions via `eval` |
 | Static server | `<h1>Hello Cats On The Page</h1>` | declared template |
 | Counter server | generated `cargo test` 2/2 | declared stateful template |
 
 ## Priority (mission order)
 
+- [x] **Closed string predicate (derived 4, 0 wrong):** a returned string under
+      `ends_with`/`starts_with`/`contains`/`is_empty` on the own `&str`
+      parameter, with literals and `!`/`&&`/`||`; `copula` lowers to an
+      early-return chain. The witness grid hits the predicate literals; a
+      negation-dropping mutant must fail; a closure refuses.
 - [x] **Total literal dispatch (derived 3, 0 wrong):** `match` over ground
       literals and an early-return `if ==` chain are one implicate form. Three
       real functions lower (`kind_rank`, `kind_name`, `claim_term`); the funnel

@@ -14,7 +14,9 @@ license = "MIT OR Apache-2.0"
 # The scale gates are measured in the test profile; keep it optimized enough to
 # be meaningful without a release build.
 [profile.test]
-opt-level = 2
+# O1 compiles markedly faster than O2 across 136 test binaries; the tests are
+# I/O and assertion bound, not numeric kernels.
+opt-level = 1
 # Full debug info made the 136 test binaries 8.5 GB and dominated cold build
 # time. Line tables keep `file:line` backtraces at a fraction of the cost;
 # the tests are run, not debugged.

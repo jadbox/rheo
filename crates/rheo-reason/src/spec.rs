@@ -296,37 +296,44 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             effects,
         });
     }
-    // A value return, the form code→prose emits:
-    // `` `sign` returns `-1` when `x < 0` otherwise `1`. ``
-    if let Some((name, then, condition_text, otherwise)) = return_conditional(&lowered)
-        && let Some((subject, relation, object)) = condition(&condition_text)
-    {
+    // A returned string under a closed predicate, read from the raw text so
+    // the quoted values keep their quotes:
+    // `` `copula` returns `"are"` when `subject.ends_with('s')`; otherwise
+    // `"is"`. ``
+    if let Some((slot, then, predicate, otherwise)) = string_return(text) {
         return Ok(Spec {
-            claim: lowered.trim().to_string(),
+            claim: text.trim().to_string(),
             effects: vec![
                 Effect {
                     kind: "guard",
-                    subject: ident(&subject),
-                    relation,
-                    object: literal_or_ident(&object),
+                    subject: slot,
+                    relation: "str_cond".to_string(),
+                    object: predicate,
                     span: span.clone(),
                 },
                 Effect {
                     kind: "return",
-                    subject: ident(&name),
+                    subject: ident(name_of(text)),
                     relation: then,
                     object: "then".to_string(),
                     span: span.clone(),
                 },
                 Effect {
                     kind: "return",
-                    subject: ident(&name),
+                    subject: ident(name_of(text)),
                     relation: otherwise,
                     object: "otherwise".to_string(),
                     span,
                 },
             ],
         });
+    }
+    // A value return, the form code→prose emits:
+    // `` `sign` returns `-1` when `x < 0` otherwise `1`. ``
+    if let Some((name, then, condition_text, otherwise)) = return_conditional(&lowered)
+        && let Some(spec) = value_return_spec(&name, then, &condition_text, otherwise, &span)
+    {
+        return Ok(spec);
     }
     // A call return: `returns `f(a)`.` is one evaluated expression.
     if let Some((callee, args)) = call_return(&lowered) {
@@ -729,6 +736,161 @@ fn call_return(lowered: &str) -> Option<(String, String)> {
         return None;
     }
     Some((callee.to_string(), rest[open + 1..close].trim().to_string()))
+}
+
+/// The leading name of an observed sentence: `` `copula` returns … ``.
+fn name_of(text: &str) -> &str {
+    let head = text.split(" returns ").next().unwrap_or("").trim();
+    head.trim_matches('`').trim()
+}
+
+/// A two-value return: an integer/boolean guard (`x < 0`) or a closed string
+/// predicate (`subject.ends_with('s')`). `None` when the condition is outside
+/// both vocabularies.
+fn value_return_spec(
+    name: &str,
+    then: String,
+    condition_text: &str,
+    otherwise: String,
+    span: &Span,
+) -> Option<Spec> {
+    let guard = |subject: String, relation: String, object: String| Effect {
+        kind: "guard",
+        subject,
+        relation,
+        object,
+        span: span.clone(),
+    };
+    let returns = |subject: String| {
+        vec![
+            Effect {
+                kind: "return",
+                subject: subject.clone(),
+                relation: then.clone(),
+                object: "then".to_string(),
+                span: span.clone(),
+            },
+            Effect {
+                kind: "return",
+                subject,
+                relation: otherwise.clone(),
+                object: "otherwise".to_string(),
+                span: span.clone(),
+            },
+        ]
+    };
+    if let Some((subject, relation, object)) = condition(condition_text) {
+        let mut effects = vec![guard(ident(&subject), relation, literal_or_ident(&object))];
+        effects.extend(returns(ident(name)));
+        return Some(Spec {
+            claim: String::new(),
+            effects,
+        });
+    }
+    let (slot, predicate) = string_predicate(condition_text)?;
+    let mut effects = vec![guard(slot, "str_cond".to_string(), predicate)];
+    effects.extend(returns(ident(name)));
+    Some(Spec {
+        claim: String::new(),
+        effects,
+    })
+}
+
+/// A returned quoted string under a closed predicate, from the raw text.
+fn string_return(text: &str) -> Option<(String, String, String, String)> {
+    let at = text.find(" returns ")?;
+    let rest = &text[at + " returns ".len()..];
+    let (then, rest) = rest.split_once(" when ")?;
+    let (cond, otherwise) = rest.split_once("; otherwise ")?;
+    let clean = |value: &str| {
+        value
+            .trim()
+            .trim_end_matches(['.', ';'])
+            .trim()
+            .trim_matches('`')
+            .trim()
+            .to_string()
+    };
+    let then = clean(then);
+    let otherwise = clean(otherwise);
+    if literal_kind(&then) != Some("str") || literal_kind(&otherwise) != Some("str") {
+        return None;
+    }
+    let condition = cond.trim().trim_matches('`').trim();
+    let (slot, predicate) = string_predicate(condition)?;
+    Some((slot, then, predicate, otherwise))
+}
+
+/// A closed string predicate on one slot: `ends_with`/`starts_with`/`contains`
+/// with a string or char literal, or `is_empty`, combined with `!`, `&&`, `||`,
+/// and parentheses. The surface text is carried as data; only the closed
+/// vocabulary is validated, so a closure or a free call refuses.
+fn string_predicate(cond: &str) -> Option<(String, String)> {
+    let text = cond.trim();
+    if text.is_empty() {
+        return None;
+    }
+    let mut rest = text;
+    let mut slot: Option<String> = None;
+    let mut calls = 0usize;
+    while !rest.is_empty() {
+        // Consume whitespace before anything else, or a leading space would
+        // loop forever without progress.
+        rest = rest.trim_start();
+        if rest.is_empty() {
+            break;
+        }
+        let mut cue = false;
+        for prefix in ["&&", "||", "!", "(", ")"] {
+            if let Some(after) = rest.strip_prefix(prefix) {
+                rest = after;
+                cue = true;
+                break;
+            }
+        }
+        if cue {
+            continue;
+        }
+        let ident_len = rest
+            .chars()
+            .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
+            .count();
+        if ident_len == 0 {
+            return None;
+        }
+        let ident = &rest[..ident_len];
+        let after = rest[ident_len..].strip_prefix('.')?;
+        let method_len = after
+            .chars()
+            .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
+            .count();
+        let method = &after[..method_len];
+        if !matches!(
+            method,
+            "ends_with" | "starts_with" | "contains" | "is_empty"
+        ) {
+            return None;
+        }
+        let after = after[method_len..].trim_start().strip_prefix('(')?;
+        let close = after.find(')')?;
+        let arg = after[..close].trim();
+        if method == "is_empty" {
+            if !arg.is_empty() {
+                return None;
+            }
+        } else if !matches!(literal_kind(arg), Some("str" | "char")) {
+            return None;
+        }
+        match &slot {
+            Some(existing) if existing != ident => return None,
+            None => slot = Some(ident.to_string()),
+            _ => {}
+        }
+        calls += 1;
+        rest = &after[close + 1..];
+    }
+    let slot = slot?;
+    (calls > 0).then(|| (slot, text.to_string()))
 }
 
 /// A total ground-literal dispatch: one scrutinee, distinct keys, one default.
@@ -1510,6 +1672,12 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
             .find(|effect| effect.kind == "return" && effect.object == "otherwise")
             .ok_or("a return needs an otherwise")?;
         if let Some(guard) = spec.effects.iter().find(|effect| effect.kind == "guard") {
+            if guard.relation == "str_cond" {
+                return Ok(format!(
+                    "returns `{}` when `{}`; otherwise `{}`.",
+                    then_effect.relation, guard.object, otherwise.relation
+                ));
+            }
             let operator = match guard.relation.as_str() {
                 "lt" => "<",
                 "gt" => ">",
@@ -2664,6 +2832,58 @@ pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, Str
             "a binding and tail is a restatement, not a derivation; name a reduction, filter, or map"
                 .to_string(),
         );
+    }
+    // A string predicate: an early return over the declared `&str` parameter.
+    if let Some(guard) = spec
+        .effects
+        .iter()
+        .find(|effect| effect.relation == "str_cond")
+    {
+        let signature =
+            signature.ok_or("a string-predicate return needs the declared signature")?;
+        let (name, param, ty, ret) = signature_one_param(signature)
+            .ok_or("a string-predicate return needs one declared parameter and a return")?;
+        if ty != "&str" {
+            return Err(format!(
+                "a string predicate needs a `&str` parameter, not `{ty}`"
+            ));
+        }
+        if ret != "&'static str" && ret != "&str" {
+            return Err(format!(
+                "a string predicate returns `{ret}`, not a string literal"
+            ));
+        }
+        if guard.subject != param {
+            return Err("the predicate must be on the declared parameter".to_string());
+        }
+        let then = spec
+            .effects
+            .iter()
+            .find(|effect| effect.kind == "return" && effect.object == "then")
+            .ok_or("a string predicate needs a then value")?;
+        let otherwise = spec
+            .effects
+            .iter()
+            .find(|effect| effect.kind == "return" && effect.object == "otherwise")
+            .ok_or("a string predicate needs an otherwise value")?;
+        if literal_kind(&then.relation) != Some("str")
+            || literal_kind(&otherwise.relation) != Some("str")
+        {
+            return Err("a string predicate returns string literals only".to_string());
+        }
+        let body = format!(
+            "if {} {{ return {}; }} {}",
+            guard.object, then.relation, otherwise.relation
+        );
+        let source = format!("{signature} {{\n    {body}\n}}\n");
+        return Ok(Generated {
+            source,
+            name,
+            body,
+            params: vec![param],
+            sample: Vec::new(),
+            expected: false,
+        });
     }
     // A value return: `returns A when <guard> otherwise B`.
     let returns: Vec<&Effect> = spec
