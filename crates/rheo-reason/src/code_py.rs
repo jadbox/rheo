@@ -130,13 +130,154 @@ fn explain_body(name: &str, body: &str) -> Result<String, String> {
     if rest.starts_with("for ") {
         return loop_tail(name, &prefix, rest);
     }
+    // The shared statement laws first: a state body or a guard chain would
+    // otherwise be read as a single conditional.
+    if let Some(text) = state_body(name, rest) {
+        return Ok(text);
+    }
     if rest.starts_with("if ") {
+        if let Some(text) = guard_chain(name, rest) {
+            return Ok(text);
+        }
         return guard(name, rest);
     }
     if let Some(expr) = rest.strip_prefix("return ") {
         return expression(name, expr.trim());
     }
     Err("a Python body is outside the declared shapes".to_string())
+}
+
+/// Top-level statements: a line, with the indented block a `:` header owns.
+fn statements(body: &str) -> Vec<(String, Vec<String>)> {
+    let lines: Vec<&str> = body.lines().collect();
+    let mut out = Vec::new();
+    let mut at = 0usize;
+    while at < lines.len() {
+        let line = lines[at];
+        if line.trim().is_empty() {
+            at += 1;
+            continue;
+        }
+        if line.trim_end().ends_with(':') {
+            let mut block = Vec::new();
+            let mut next = at + 1;
+            while next < lines.len()
+                && (lines[next].trim().is_empty()
+                    || lines[next].starts_with(' ')
+                    || lines[next].starts_with('\t'))
+            {
+                if !lines[next].trim().is_empty() {
+                    block.push(lines[next].trim().to_string());
+                }
+                next += 1;
+            }
+            out.push((line.trim().to_string(), block));
+            at = next;
+        } else {
+            out.push((line.trim().to_string(), Vec::new()));
+            at += 1;
+        }
+    }
+    out
+}
+
+/// One element mutation in Python spelling.
+fn mutation(statement: &str) -> Option<(&'static str, String, String)> {
+    let (target, call) = statement.trim().split_once('.')?;
+    let (method, args) = call.split_once('(')?;
+    let args = args.trim().strip_suffix(')')?.trim();
+    let target = target.trim();
+    if !target
+        .chars()
+        .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    {
+        return None;
+    }
+    match (method.trim(), args) {
+        ("insert", args) => {
+            let (at, value) = args.split_once(',')?;
+            (at.trim() == "0").then_some(())?;
+            Some(("insert_front", target.to_string(), value.trim().to_string()))
+        }
+        ("append", value) => Some(("append", target.to_string(), value.to_string())),
+        ("pop", "") => Some(("drop_last", target.to_string(), String::new())),
+        ("pop", "0") => Some(("drop_first", target.to_string(), String::new())),
+        _ => None,
+    }
+}
+
+/// Element mutations, optionally guarded, in sequence.
+fn state_body(name: &str, body: &str) -> Option<String> {
+    let mut clauses = Vec::new();
+    for (header, block) in statements(body) {
+        if let Some(condition) = header.strip_prefix("if ") {
+            let condition = condition.trim_end_matches(':').trim();
+            let [statement] = block.as_slice() else {
+                return None;
+            };
+            let (relation, target, value) = mutation(statement)?;
+            let condition = match condition.strip_prefix("not ") {
+                Some(inner) => format!("{} is false", crate::prose::fence(inner.trim())),
+                None => crate::prose::fence(condition),
+            };
+            clauses.push(format!(
+                "{} when {}",
+                crate::prose::state_clause(relation, &target, &value),
+                condition
+            ));
+        } else {
+            let (relation, target, value) = mutation(&header)?;
+            clauses.push(crate::prose::state_clause(relation, &target, &value));
+        }
+    }
+    (!clauses.is_empty()).then(|| format!("`{name}` {}.", clauses.join("; ")))
+}
+
+/// Sequential guarded returns and a final return: the chain law.
+fn guard_chain(name: &str, body: &str) -> Option<String> {
+    let statements = statements(body);
+    let mut arms = Vec::new();
+    for (header, block) in &statements {
+        let Some(condition) = header.strip_prefix("if ") else {
+            break;
+        };
+        let [returned] = block.as_slice() else {
+            return None;
+        };
+        let returned = returned.strip_prefix("return ")?.trim();
+        arms.push((
+            condition.trim_end_matches(':').trim().to_string(),
+            returned.to_string(),
+        ));
+    }
+    let (last, block) = statements.last()?;
+    if !block.is_empty() {
+        return None;
+    }
+    let otherwise = last.strip_prefix("return ")?.trim();
+    if arms.len() != statements.len() - 1 || arms.is_empty() {
+        return None;
+    }
+    if arms.len() == 1 {
+        return Some(crate::prose::guard_sentence(
+            name, &arms[0].0, &arms[0].1, otherwise,
+        ));
+    }
+    let clauses = arms
+        .iter()
+        .map(|(condition, outcome)| {
+            format!(
+                "returns {} when {}",
+                crate::prose::fence(outcome),
+                crate::prose::fence(condition)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("; ");
+    Some(format!(
+        "`{name}` {clauses}; otherwise {}.",
+        crate::prose::fence(otherwise)
+    ))
 }
 
 /// `for value in values:` / `    total += value` / `return total`.
@@ -577,6 +718,20 @@ fn rename(expression: &str, from: &str, to: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_guard_chain_and_a_state_body_explain() {
+        let source = "def wrap(value, limit):\n    if value < 0:\n        return limit - 1\n    if value >= limit:\n        return 0\n    return value\n";
+        assert_eq!(
+            explain_function(source, "wrap").expect("chain"),
+            "`wrap` returns `limit - 1` when `value < 0`; returns `0` when `value >= limit`; otherwise `value`."
+        );
+        let source = "def advance(body, head, grow):\n    body.insert(0, head)\n    if not grow:\n        body.pop()\n";
+        assert_eq!(
+            explain_function(source, "advance").expect("state"),
+            "`advance` inserts `head` at the front of `body`; drops the last `body` element when `grow` is false."
+        );
+    }
 
     #[test]
     fn a_binding_body_needs_the_declared_signature() {

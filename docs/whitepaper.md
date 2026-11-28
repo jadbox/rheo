@@ -1066,9 +1066,11 @@ and which named vocabulary items remain.
 guard chain (`if (c) { return a; } … return e;`) and the element mutation
 (`body.unshift(head)`, `push`, `pop`, `shift`, guarded by `if (!grow)`) and
 emits the same sentences as Rust; the plan's laws are language-neutral, the
-adapter only supplies syntax. Measured on a real module: 3/3 explained, and
-both `rheo update` round trips — the state body and the chain — rewrite the
-function to its canonical form with the `node --test` suite still green.
+adapter only supplies syntax. Python's `insert`/`append`/`pop`/`pop(0)` and its
+`if not c:` guard are the same two laws. Measured on real modules: TypeScript
+and Python each 3/3 explained, and both `rheo update` round trips — the state
+body and the chain — rewrite the function to its canonical form with
+`node --test` and `unittest` still green.
 
 **Composition is a law, and it must carry its declarations.** A body of the
 form `let x = v; …; tail` is one `Restate` body: the binding values are the
