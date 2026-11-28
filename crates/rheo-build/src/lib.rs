@@ -49,6 +49,7 @@ pub enum Goal {
     /// A render counter: every GET increments and the page shows the count.
     RustRenderCounterServer {
         page: String,
+        multiplier: u32,
     },
     Text,
 }
@@ -221,7 +222,7 @@ pub enum Rust {
     StringLiteral(String),
     Server { page: String },
     CounterServer { page: String, label: String },
-    RenderCounter { page: String },
+    RenderCounter { page: String, multiplier: u32 },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -674,7 +675,9 @@ pub fn solve(goal: Goal) -> Result<Artifact, String> {
         Goal::RustCounterServer { page, label } => {
             Ok(Artifact::Rust(Rust::CounterServer { page, label }))
         }
-        Goal::RustRenderCounterServer { page } => Ok(Artifact::Rust(Rust::RenderCounter { page })),
+        Goal::RustRenderCounterServer { page, multiplier } => {
+            Ok(Artifact::Rust(Rust::RenderCounter { page, multiplier }))
+        }
         Goal::RustFunction { name, body } => {
             if !valid_ident(&name) {
                 return Err(format!("`{name}` is not a valid Rust function name"));
@@ -788,8 +791,12 @@ fn render_server(page: &str) -> String {
         .replace("__TITLE__", &profile::escape(&title))
 }
 
-fn render_render_counter(page: &str) -> String {
-    RENDER_COUNTER_TEMPLATE.replace("__PAGE__", &escape_rust(&profile::escape(page)))
+fn render_render_counter(page: &str, multiplier: u32) -> String {
+    RENDER_COUNTER_TEMPLATE
+        .replace("__PAGE__", &escape_rust(&profile::escape(page)))
+        .replace("__MULT__", &multiplier.to_string())
+        .replace("__FIRST__", &(multiplier as u64).to_string())
+        .replace("__SECOND__", &(2 * multiplier as u64).to_string())
 }
 
 const RENDER_COUNTER_TEMPLATE: &str = r#"use std::io::{Read, Write};
@@ -797,11 +804,13 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 const PAGE: &str = "__PAGE__";
+const MULTIPLIER: usize = __MULT__;
 static VIEWS: AtomicUsize = AtomicUsize::new(0);
 
 fn page(views: usize) -> String {
+    let shown = views * MULTIPLIER;
     format!(
-        "<html>\n<body>\n<p>{}</p>\n<p>Page rendered {views} times.</p>\n</body>\n</html>",
+        "<html>\n<body>\n<p>{}</p>\n<p>Page rendered {shown} times.</p>\n</body>\n</html>",
         PAGE
     )
 }
@@ -840,8 +849,8 @@ mod tests {
 
     #[test]
     fn the_page_shows_the_count() {
-        assert!(page(1).contains("Page rendered 1 times"));
-        assert!(page(7).contains("Page rendered 7 times"));
+        assert!(page(1).contains("Page rendered __FIRST__ times"));
+        assert!(page(2).contains("Page rendered __SECOND__ times"));
     }
 
     #[test]
@@ -864,8 +873,8 @@ mod tests {
             client.read_to_string(&mut reply).expect("reply");
             reply
         };
-        assert!(get().contains("Page rendered 1 times"));
-        assert!(get().contains("Page rendered 2 times"));
+        assert!(get().contains("Page rendered __FIRST__ times"));
+        assert!(get().contains("Page rendered __SECOND__ times"));
         server.join().expect("join");
     }
 }
@@ -1052,7 +1061,7 @@ fn render_rust(rust: &Rust) -> Result<String, String> {
         Rust::StringLiteral(text) => Ok(format!("\"{}\"", escape_rust(text))),
         Rust::Server { page } => Ok(render_server(page)),
         Rust::CounterServer { page, label } => Ok(render_counter_server(page, label)),
-        Rust::RenderCounter { page } => Ok(render_render_counter(page)),
+        Rust::RenderCounter { page, multiplier } => Ok(render_render_counter(page, *multiplier)),
         Rust::Function { name, body } => {
             let body = render_rust(body)?;
             Ok(format!(
@@ -1195,7 +1204,7 @@ fn parse_rust_server(body: &str) -> Result<Goal, String> {
         return Ok(goal);
     }
     // A render counter increments on every GET and shows the count.
-    if let Some(goal) = parse_render_counter(body) {
+    if let Some(goal) = parse_render_counter(body)? {
         return Ok(goal);
     }
     // The declared template serves one static page. State, a form, or a route
@@ -1270,18 +1279,21 @@ fn parse_counter_server(body: &str) -> Option<Goal> {
 }
 
 /// A page that shows how many times it has been rendered.
-fn parse_render_counter(body: &str) -> Option<Goal> {
+fn parse_render_counter(body: &str) -> Result<Option<Goal>, String> {
     let lower = body.to_ascii_lowercase();
     let counts = lower.contains("number of times")
         || lower.contains("times the page is rendered")
         || lower.contains("number of views");
     if !(counts && lower.contains("rendered")) {
-        return None;
+        return Ok(None);
     }
-    let rest = ["that returns ", "returning ", "that serves "]
+    let Some(rest) = ["that returns ", "returning ", "that serves "]
         .iter()
-        .find_map(|cue| body.strip_prefix(cue))?
-        .trim();
+        .find_map(|cue| body.strip_prefix(cue))
+    else {
+        return Ok(None);
+    };
+    let rest = rest.trim();
     let rest = rest.strip_prefix("a ").unwrap_or(rest);
     let page = rest
         .split(" on the page with ")
@@ -1292,11 +1304,41 @@ fn parse_render_counter(body: &str) -> Option<Goal> {
         .trim_matches('"')
         .trim();
     if page.is_empty() {
-        return None;
+        return Ok(None);
     }
-    Some(Goal::RustRenderCounterServer {
+    // A declared multiplier is part of the count; any other arithmetic is not.
+    let mut multiplier = 1u32;
+    if let Some(at) = lower.find("multiplied by ") {
+        let after = &lower[at + "multiplied by ".len()..];
+        let word = after
+            .split(|ch: char| !ch.is_alphanumeric())
+            .next()
+            .unwrap_or("");
+        multiplier = match word {
+            "one" => 1,
+            "two" => 2,
+            "three" => 3,
+            "four" => 4,
+            "five" => 5,
+            "six" => 6,
+            "seven" => 7,
+            "eight" => 8,
+            "nine" => 9,
+            "ten" => 10,
+            _ => word
+                .parse::<u32>()
+                .map_err(|_| "a render counter needs a literal multiplier".to_string())?,
+        };
+    }
+    for cue in ["plus ", "minus ", "divided by "] {
+        if lower.contains(cue) {
+            return Err(format!("`{cue}` is outside the render counter"));
+        }
+    }
+    Ok(Some(Goal::RustRenderCounterServer {
         page: page.to_string(),
-    })
+        multiplier,
+    }))
 }
 
 /// A word that needs state, a route, or a submit handler.
@@ -1753,7 +1795,10 @@ mod tests {
             .expect("parse")
             .expect("request");
         match &request.goal {
-            crate::Goal::RustRenderCounterServer { page } => assert_eq!(page, "hello cats"),
+            crate::Goal::RustRenderCounterServer { page, multiplier } => {
+                assert_eq!(page, "hello cats");
+                assert_eq!(*multiplier, 1);
+            }
             other => panic!("{other:?}"),
         }
         let build = crate::solve_request(request, &crate::SourceData::default()).expect("solve");
@@ -1761,6 +1806,26 @@ mod tests {
         assert!(source.contains("AtomicUsize"), "{source}");
         assert!(source.contains("Page rendered"), "{source}");
         assert!(!source.contains("<form"), "{source}");
+    }
+
+    #[test]
+    fn a_multiplied_render_counter_counts_by_the_multiplier() {
+        let prompt = "Code a rust web server that returns a hello cats on the page with a number that is the number of times the page is rendered multiplied by two.";
+        let request = crate::parse_request(prompt)
+            .expect("parse")
+            .expect("request");
+        match &request.goal {
+            crate::Goal::RustRenderCounterServer { page, multiplier } => {
+                assert_eq!(page, "hello cats");
+                assert_eq!(*multiplier, 2);
+            }
+            other => panic!("{other:?}"),
+        }
+        let build = crate::solve_request(request, &crate::SourceData::default()).expect("solve");
+        let source = crate::render(&build.artifact).expect("render");
+        assert!(source.contains("const MULTIPLIER: usize = 2;"), "{source}");
+        assert!(source.contains("Page rendered 2 times"), "{source}");
+        assert!(source.contains("Page rendered 4 times"), "{source}");
     }
 
     #[test]

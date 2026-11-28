@@ -14,7 +14,9 @@ rule is its flux, a proof is the shadow. Refuse when the shadow has no edge.
 
 Every accepted move runs `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` and
 `cargo clippy --workspace --all-targets`, and commits a green baseline. A gate
-that cannot fail is not a gate.
+that cannot fail is not a gate. **Fast iteration:** `scripts/gate-fast.sh` runs
+the engine and the non-LSP CLI tests; the LSP/rust-analyzer suites take minutes
+and remain in the commit gate.
 
 ## Measured baseline (do not regress)
 
@@ -116,6 +118,11 @@ template is not intelligence; a wrong artifact is worse than a refusal.
       `Page rendered N times`; no form. Generated project `cargo test` 2/2
       (two GETs see 1 then 2). Was previously answered by the static template,
       which was wrong.
+- [x] `… the number of times the page is rendered multiplied by two.`
+      The render counter carries a declared `MULTIPLIER`; the page shows
+      `2, 4` across two GETs; generated `cargo test` 2/2. An undeclared
+      arithmetic modifier (`plus`, `minus`, `divided by`) refuses. The first
+      answer ignored the multiplier, which was wrong.
 - [ ] `update function total in src/lib.rs to return the sum of xs` — the
       update verb and the original test as oracle; service/LSP wiring pending.
 - [ ] `can this file be improved logically and how?` — one named intent or one

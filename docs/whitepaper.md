@@ -912,8 +912,9 @@ template and refuses by name. A dynamic cue (`dynamic`, `counter`, `increment`,
 is a named refusal, not a static page whose title repeats the request. The one
 declared **stateful** template is a counter page with a `[[label]]` placeholder:
 GET renders the page with the atomic count, POST increments it and redirects.
-Sessions, databases, and multiple routes refuse; it is a template, not
-synthesis. A trailing `page` is the type marker only when
+A render counter increments on every GET and carries a declared `MULTIPLIER`
+(`multiplied by two`); another arithmetic modifier refuses. Sessions,
+databases, and multiple routes refuse; it is a template, not synthesis. A trailing `page` is the type marker only when
 the phrase before it can head one: `hello cats on the` ends in a determiner, so
 `page` closes the content (`hello cats on the page`), not the target. The
 service answers a recognized construction with the rendered artifact, not a

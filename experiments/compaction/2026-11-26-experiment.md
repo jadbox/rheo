@@ -4561,3 +4561,11 @@ after:  found=101 false_positives=0   recall 0.505
 Consistency suites (gold, claims, natural) stay green. Residual: 51
 numeric-no-shared-key, 26 no-measurement, 26 non-numeric, 23 entity-mismatch,
 18 numeric-no-topic.
+
+### The render counter respects a declared multiplier
+
+`… page is rendered multiplied by two` was answered by the plain render counter
+(1, 2), ignoring the multiplier. The counter now carries `MULTIPLIER`, and the
+page shows `2, 4`; generated `cargo test` 2/2. `plus`/`minus`/`divided by`
+refuse. Fast iteration gate added (`scripts/gate-fast.sh`); the commit gate
+stays full.
