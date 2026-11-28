@@ -368,3 +368,20 @@ fn a_closed_string_predicate_lowers_and_a_negated_guard_is_caught() {
     let closure = "`k` returns `\"a\"` when `subject.ends_with(|c| c == 's')`; otherwise `\"b\"`.";
     assert!(project_prose("p", closure).is_err());
 }
+
+#[test]
+fn a_commutative_term_synthesizes_a_different_but_equal_body() {
+    use rheo_reason::code_eval::{Value, evaluate};
+    let spec = project_prose("p", "`k` returns `b * a`.").expect("compute");
+    let made = synth_with(&spec, Some("fn k(a: i64, b: i64) -> i64")).expect("synth");
+    assert_eq!(made.body, "a * b", "canonical spelling");
+    let consts = BTreeMap::new();
+    for value in [-3i64, 0, 1, 7] {
+        let args = [("a", Value::Int(value)), ("b", Value::Int(-value))];
+        let original = evaluate("b * a", &args, &consts).expect("original").value;
+        let synthesized = evaluate(&made.body, &args, &consts)
+            .expect("synthesized")
+            .value;
+        assert_eq!(original, synthesized, "a = {value}");
+    }
+}

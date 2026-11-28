@@ -104,6 +104,17 @@ pub struct SpannedTerm {
 
 const MAX_DEPTH: usize = 4;
 
+/// A stable order for commutative operands: literals, then names, then
+/// applications, each by its rendered text.
+fn rank(node: &SpannedTerm) -> (u8, String) {
+    let class = match &node.term {
+        Term::Lit(_) => 0,
+        Term::Var(_) => 1,
+        Term::App { .. } => 2,
+    };
+    (class, node.emit(Some((u8::MAX, false)), false))
+}
+
 impl SpannedTerm {
     /// Parse the closed grammar. Whitespace is insignificant.
     pub fn parse(text: &str) -> Option<SpannedTerm> {
@@ -122,14 +133,71 @@ impl SpannedTerm {
     }
 
     /// The Rust projection. Parentheses appear only where precedence needs
-    /// them, so a well-formed surface term round-trips byte for byte.
+    /// them, so a well-formed surface term round-trips byte for byte. The
+    /// commutative operators are canonicalised (literals first, then names,
+    /// then applications; identities folded), so `x * 2` and `2 * x` are the
+    /// same term and a synthesis is a *different* spelling of the same body.
     pub fn emit_rust(&self) -> String {
-        self.emit(self.term.op(), false)
+        let canonical = self.canonical();
+        canonical.emit(None, false)
+    }
+
+    /// A canonical spelling of the term: operands of `+` and `*` are ordered
+    /// and the additive/multiplicative identities are folded.
+    pub fn canonical(&self) -> SpannedTerm {
+        let canon = |node: &SpannedTerm| node.canonical();
+        match &self.term {
+            Term::App { op, args } if matches!(op, Op::Add | Op::Mul) => {
+                let mut left = canon(&args[0]);
+                let mut right = canon(&args[1]);
+                if matches!(left.term, Term::Lit(Lit::Int(0))) && *op == Op::Add {
+                    return right;
+                }
+                if matches!(right.term, Term::Lit(Lit::Int(0))) && *op == Op::Add {
+                    return left;
+                }
+                if matches!(left.term, Term::Lit(Lit::Int(1))) && *op == Op::Mul {
+                    return right;
+                }
+                if matches!(right.term, Term::Lit(Lit::Int(1))) && *op == Op::Mul {
+                    return left;
+                }
+                if let (Term::Lit(Lit::Int(0)), _) = (&left.term, ())
+                    && *op == Op::Mul
+                {
+                    return left;
+                }
+                if let (_, Term::Lit(Lit::Int(0))) = (&left.term, &right.term)
+                    && *op == Op::Mul
+                {
+                    return right;
+                }
+                if rank(&right) < rank(&left) {
+                    std::mem::swap(&mut left, &mut right);
+                }
+                SpannedTerm {
+                    term: Term::App {
+                        op: *op,
+                        args: vec![left, right],
+                    },
+                    span: self.span,
+                }
+            }
+            Term::App { op, args } => SpannedTerm {
+                term: Term::App {
+                    op: *op,
+                    args: args.iter().map(canon).collect(),
+                },
+                span: self.span,
+            },
+            Term::Lit(_) | Term::Var(_) => self.clone(),
+        }
     }
 
     /// The Go projection of the same term.
     pub fn emit_go(&self) -> String {
-        self.emit(self.term.op(), true)
+        let canonical = self.canonical();
+        canonical.emit(None, true)
     }
 
     fn emit(&self, parent: Option<(u8, bool)>, go: bool) -> String {
@@ -201,13 +269,6 @@ impl SpannedTerm {
 }
 
 impl Term {
-    fn op(&self) -> Option<(u8, bool)> {
-        match self {
-            Term::App { op, .. } => Some((op.precedence(), false)),
-            _ => None,
-        }
-    }
-
     fn slot(&self) -> Option<&str> {
         match self {
             Term::Var(name) => Some(name),
@@ -519,12 +580,15 @@ mod tests {
     #[test]
     fn arithmetic_and_comparison_are_one_grammar() {
         let term = SpannedTerm::parse("a + b * 2 > c").expect("parse");
-        assert_eq!(term.emit_rust(), "a + b * 2 > c");
-        assert_eq!(term.emit_go(), "a + b * 2 > c");
+        // Commutative operands are canonicalised: `b * 2` -> `2 * b`.
+        assert_eq!(term.emit_rust(), "a + 2 * b > c");
+        assert_eq!(term.emit_go(), "a + 2 * b > c");
         // Precedence adds parentheses only where they are needed.
         let term = SpannedTerm::parse("(a + b) * 2").expect("parse");
-        assert_eq!(term.emit_rust(), "(a + b) * 2");
-        assert_eq!(term.emit_go(), "(a + b) * 2");
+        // A literal moves to the left of a commutative operator, and the
+        // parenthesised sum keeps its parentheses under the product.
+        assert_eq!(term.emit_rust(), "2 * (a + b)");
+        assert_eq!(term.emit_go(), "2 * (a + b)");
     }
 
     #[test]

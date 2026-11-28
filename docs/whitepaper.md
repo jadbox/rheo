@@ -1074,7 +1074,10 @@ table (arithmetic, comparison, boolean, and the string methods
 bounded, and every node carries a byte span; the enclosing `Effect` keeps the
 source/line span. A term has Rust and **Go** projections, so a new language is
 an emitter, not a parser. Redundant surface parentheses are canonicalised by
-precedence. The string predicate is the first mechanism carried as a term. The
+precedence; the commutative operators order their operands (literals, then
+names, then applications) and fold the `0`/`1` identities, so `b * a` and
+`a * b` are one term and a synthesis may differ textually while remaining
+equal on every sample. The string predicate is the first mechanism carried as a term. The
 law is: a returned string
 under `ends_with`/`starts_with`/`contains` (string or char literal) or
 `is_empty` on the function's **own** `&str` parameter, combined with `!`, `&&`,

@@ -2556,7 +2556,12 @@ pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, Str
                 )
             }
         };
-        let body = format!("{left} {op} {right}");
+        // The body is the canonical spelling of the closed term: `x * 2` and
+        // `2 * x` are one term, so a synthesis may differ textually while
+        // remaining equal on every sample.
+        let term = crate::term::SpannedTerm::parse(&format!("{left} {op} {right}"))
+            .ok_or("a compute body must be a closed term")?;
+        let body = term.emit_rust();
         let mut source = format!("{signature_text} {{\n    {body}\n}}\n");
         if let Some(test) = derived_binary_test(&name, &left, &right, &body) {
             source.push_str(&test);

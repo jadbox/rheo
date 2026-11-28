@@ -225,9 +225,11 @@ and remain in the commit gate.
        passes on the three-stage composition.** `Term` is `Lit | Var |
        App { op, args }` over a closed table (arithmetic, comparison, boolean,
        string methods), fixed arity, depth ≤ 4, byte span per node, Rust and
-       Go emitters. The remaining mechanisms (`compute`, `map`, `filter`,
-       `guard`, `return`) still carry string payloads; migrating them is the
-       next slice.
+       Go emitters. `compute` emits its body from the term, so a commutative
+       body canonicalises (`b * a` -> `a * b`) and is equal on samples;
+       `map`, `filter`, `guard`, `return` still carry strings. The funnel's
+       `derived` stays 4 because no workspace body is a commutative pair; the
+       property is pinned by a unit test.
        `Lit | Var | App { op, args }`; a closed op table (arithmetic,
        comparison, boolean, string/sequence), fixed arity, depth ≤ 4, and a
        span per node. `project_prose` and `code_prose` produce terms; `synth`

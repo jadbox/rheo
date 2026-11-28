@@ -5137,3 +5137,21 @@ Honest scope: the algebra is used by the string predicate; `compute`, `map`,
 `filter`, `guard`, and `return` still carry strings. The falsifier passes on the
 composition, not on a completed migration. The next slice is to move those
 payloads onto `Term` and delete the ad-hoc validators.
+
+### The compute body is a term, and commutativity is canonical
+
+`synth_with`'s compute branch now parses `left op right` into `Term` and emits
+its canonical spelling. The canonical order is literals, then names, then
+applications; `0`/`1` identities fold.
+
+```
+request: `k` returns `b * a`
+synth:   a * b
+equal on samples: yes
+```
+
+The funnel's `derived` stays 4: no workspace body in the corpus is a
+commutative pair, so there is nothing to differ. The property is pinned by
+`a_commutative_term_synthesizes_a_different_but_equal_body`; the falsifier was
+met by the three-stage composition. `map`, `filter`, `guard`, and `return`
+still carry strings; moving them onto `Term` is the next slice.
