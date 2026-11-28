@@ -5242,3 +5242,16 @@ miss-class: entity-mismatch 19 -> 15
 The four rows are the reviewer-rating class (37/39 reviews, 68/64 %): claim and
 evidence now share `(film, review)` and `(film, percent)`. External corpus, not
 an authored one.
+
+### The currency property of a scaled phrase: key fixed, corpus worse
+
+`The Night Before earned over $ 3.7 million` vs `The film made … $ 3.6 million on
+its first day`: the evidence's second amount bound the property `film`, not
+`day`, because the currency window stopped four tokens after the number
+(`million, on, its, first`).
+
+A narrow law — a scale word followed by a preposition takes the phrase's head —
+does fix the key (`day` on both sides), but the corpus fell **114 -> 113** with
+0 false positives: the change costs one shared-key row elsewhere. Reverted and
+recorded. The pair needs the *first* amount's property left alone as well, or a
+subject-role law, not a wider window.
