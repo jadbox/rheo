@@ -135,6 +135,12 @@ later item to dodge a failing earlier one.
 > compute), and `rheo update` round-trips both the chain and the mutation in
 > each, with `node --test` and `unittest` green and numbered backups.
 >
+> **Status (reader composer).** `reader_seq::explain_sequence` composes
+> bindings, restated statements, guarded returns/appends, single-statement
+> loops, and the tail; it runs after the specific laws and declines a nested
+> block, a nested item, a control value, or a block value. Explanations 1920 →
+> 1611; round trip exact 1282, wrong 0. Gate 1254/0.
+>
 > **Status (fences).** A run of backticks is one delimiter; spans containing a
 > backtick are double-fenced and project; the emitter's gate is "unquoted
 > backtick". Round trip exact 1235 → 1251, wrong 0. Explain refusals: 1920,

@@ -44,40 +44,6 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// The fenced spans of a sentence: a run of `n` backticks opens and the same
-/// run closes, so a span that itself contains a backtick is one span.
-fn spans(text: &str) -> Vec<&str> {
-    let bytes = text.as_bytes();
-    let mut out = Vec::new();
-    let mut at = 0usize;
-    while at < bytes.len() {
-        if bytes[at] != b'`' {
-            at += 1;
-            continue;
-        }
-        let run = bytes[at..].iter().take_while(|byte| **byte == b'`').count();
-        if run == 1 {
-            if let Some(close) = text[at + 1..].find('`') {
-                out.push(text[at + 1..at + 1 + close].trim());
-                at = at + 1 + close + 1;
-                continue;
-            }
-            at += 1;
-            continue;
-        }
-        // A double fence is spaced: `` content ``.
-        let rest = text[at + 2..].trim_start();
-        let offset = text.len() - rest.len();
-        if let Some(close) = rest.find(" ``") {
-            out.push(rest[..close].trim());
-            at = offset + close + 3;
-        } else {
-            at += 2;
-        }
-    }
-    out
-}
-
 fn matching(text: &str, open: usize) -> Option<usize> {
     let mut depth = 0usize;
     for (offset, ch) in text[open..].char_indices() {

@@ -1149,6 +1149,16 @@ by the request's effects (a line stream), not by the word `cli` alone; a
 sentence with neither grid nor stream refuses. Measured: `cargo test` in the
 generated crate passes and the binary prints `2` for the sample.
 
+**The reader composes a sequence, and the specific laws keep their
+sentences.** A body the shape laws refuse falls to
+`reader_seq::explain_sequence`: one clause per top-level statement —
+``binds `x` to `v`; then `s`; when `c`, then `return v`; for each `p` in `i`,
+appends `v` to `t`; returns `y` ``. The composer runs *after* the specific laws,
+so an existing sentence is never displaced; it declines a shape outside its
+clause set (a nested block, a `const`/`static` item, a control-valued binding,
+a block value), and the older refusal stands. Measured: explanations 1920 →
+1611, round trip exact 1282, wrong 0.
+
 **A fence is a run of backticks.** A quoted span that itself contains a
 backtick (`format!("`{}`", x)`) is written `` ``…`` ``; the reader treats a run
 of backticks as one delimiter, so normalization cannot open and close on the

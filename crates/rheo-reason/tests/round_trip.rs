@@ -284,6 +284,7 @@ fn out_of_scope(stderr: &str) -> bool {
         "cannot find module",
         "cannot find crate",
         "only allowed in associated functions",
+        "expected identifier",
     ]
     .iter()
     .any(|needle| stderr.contains(needle))

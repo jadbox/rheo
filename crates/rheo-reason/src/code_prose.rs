@@ -11,6 +11,16 @@ pub fn explain_function(source: &str) -> Result<String, String> {
     // A line comment is not code: it is skipped before parsing and never
     // quoted. The newline is kept so statements stay separated.
     let body = strip_comments(body);
+    // A nested `const` or `static` item is not a statement: the sequence law
+    // would drop or restate it wrongly. A local `use` is restated verbatim.
+    if body.lines().any(|line| {
+        let line = line.trim_start();
+        ["const ", "static "]
+            .iter()
+            .any(|cue| line.starts_with(cue))
+    }) {
+        return Err("a nested item is not a statement".to_string());
+    }
     explain_body(&name, &body)
 }
 
@@ -53,11 +63,23 @@ pub fn strip_comments(body: &str) -> String {
 
 /// A body (not a whole function): leading bindings, then the rest.
 fn explain_body(name: &str, body: &str) -> Result<String, String> {
-    let (bindings, rest) = leading_bindings(body)?;
-    if bindings.is_empty() {
-        explain_after_bindings(name, rest)
-    } else {
-        explain_bound(name, &bindings, rest)
+    // The specific laws first: their sentences are contracts. A body they
+    // refuse falls to the sequence composer, which writes one clause per
+    // top-level statement.
+    let parsed = || -> Result<String, String> {
+        let (bindings, rest) = leading_bindings(body)?;
+        if bindings.is_empty() {
+            explain_after_bindings(name, rest)
+        } else {
+            explain_bound(name, &bindings, rest)
+        }
+    };
+    match parsed() {
+        Ok(text) => Ok(text),
+        Err(reason) => match crate::reader_seq::explain_sequence(name, body) {
+            Some(text) => Ok(text),
+            None => Err(reason),
+        },
     }
 }
 

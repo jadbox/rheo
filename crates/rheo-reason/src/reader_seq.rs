@@ -1,0 +1,298 @@
+//! The reader's sequence composer: a statement body → one clause per
+//! statement.
+//!
+//! The projection ([`crate::sequence`]) accepts `binds …; then …; when …;
+//! for each …; returns …`. This module is its mirror: it splits a body at its
+//! top-level statements, classifies each, and writes the clause. A statement
+//! outside the closed clause set makes the whole body decline, so the older
+//! shape laws still see it.
+//!
+//! Deliberately not here yet: a branch whose body is itself a block, `match`,
+//! and `while`. Those need the recursive block grammar; until then they refuse
+//! by name at the caller.
+
+/// Compose the sentence for a multi-statement body, or `None` when a
+/// statement is outside the clause set.
+pub fn explain_sequence(name: &str, body: &str) -> Option<String> {
+    let statements = statements(body);
+    if statements.len() < 2 {
+        return None;
+    }
+    let mut clauses = Vec::new();
+    let mut returned = false;
+    for (at, (statement, terminated)) in statements.iter().enumerate() {
+        if returned {
+            // A statement after the tail is unreachable code, not a clause.
+            return None;
+        }
+        // The last unterminated statement is the function's tail.
+        if at + 1 == statements.len() && !terminated && !statement.starts_with("if ") {
+            clauses.push(format!("returns {}", fence(&flat(statement))));
+            returned = true;
+            continue;
+        }
+        if let Some(clause) = bind_clause(statement) {
+            clauses.push(clause);
+            continue;
+        }
+        if let Some(tail) = statement.strip_prefix("return ") {
+            if at + 1 != statements.len() {
+                return None;
+            }
+            clauses.push(format!(
+                "returns {}",
+                fence(&flat(tail.trim_end_matches(';')))
+            ));
+            returned = true;
+            continue;
+        }
+        if let Some(clause) = guarded_clause(statement) {
+            clauses.push(clause);
+            continue;
+        }
+        if let Some(clause) = loop_clause(statement) {
+            clauses.push(clause);
+            continue;
+        }
+        // An expression statement is restated; a control statement whose body
+        // is a block is not this law's shape.
+        if statement.contains(['{', '}']) || statement.starts_with("return ") {
+            return None;
+        }
+        clauses.push(format!("then {}", fence(statement.trim_end_matches(';'))));
+    }
+    if clauses.len() < 2 {
+        return None;
+    }
+    Some(format!("`{name}` {}.", clauses.join("; ")))
+}
+
+/// `let <decl> = <value>;` — the declaration is quoted whole, as the writer
+/// does elsewhere.
+fn bind_clause(statement: &str) -> Option<String> {
+    // `const`/`static` are items, not bindings; a control value has its own
+    // law and is not restated here.
+    let rest = statement.strip_prefix("let ")?;
+    let (decl, value) = rest.split_once(" = ")?;
+    let value = value.trim();
+    if value.starts_with('{')
+        || ["if ", "match ", "for ", "while "]
+            .iter()
+            .any(|cue| value.starts_with(cue))
+    {
+        return None;
+    }
+    Some(format!(
+        "binds {} to {}",
+        fence(decl.trim()),
+        fence(&flat(value))
+    ))
+}
+
+/// `if <cond> { <one mutation or return> }` — a guard scoping one statement.
+fn guarded_clause(statement: &str) -> Option<String> {
+    let rest = statement.strip_prefix("if ")?;
+    if rest.starts_with("let ") || rest.contains(" else ") {
+        return None;
+    }
+    let open = rest.find('{')?;
+    let condition = rest[..open].trim();
+    let block = rest[open..].trim();
+    let inner = block.strip_prefix('{')?.strip_suffix('}')?.trim();
+    let inner = inner.trim_end_matches(';').trim();
+    if inner.contains(['{', '}']) || inner.contains(';') {
+        return None;
+    }
+    if let Some(tail) = inner.strip_prefix("return ") {
+        return Some(format!(
+            "when {}, then `return {}`",
+            fence(condition),
+            flat(tail)
+        ));
+    }
+    if let Some((target, value)) = mutation(inner) {
+        return Some(format!(
+            "when {}, then {}",
+            fence(condition),
+            append_clause(target, value)
+        ));
+    }
+    None
+}
+
+/// `for <pattern> in <iter> { <append> }` — one clause, no block.
+fn loop_clause(statement: &str) -> Option<String> {
+    let rest = statement.strip_prefix("for ")?;
+    let open = rest.find('{')?;
+    let header = rest[..open].trim();
+    let block = rest[open..].trim();
+    let inner = block.strip_prefix('{')?.strip_suffix('}')?.trim();
+    let inner = inner.trim_end_matches(';').trim();
+    if inner.contains(['{', '}']) || inner.contains(';') {
+        return None;
+    }
+    let (pattern, iter) = header.split_once(" in ")?;
+    let (target, value) = mutation(inner)?;
+    Some(format!(
+        "for each {} in {}, {}",
+        fence(pattern.trim()),
+        fence(&flat(iter)),
+        append_clause(target, value)
+    ))
+}
+
+/// `target.push(value)` or `target.insert(0, value)`.
+fn mutation(statement: &str) -> Option<(String, String)> {
+    let statement = statement.trim().trim_end_matches(';').trim();
+    let open = statement.find(".push(")?;
+    let target = statement[..open].trim();
+    let after = &statement[open + ".push(".len()..];
+    // The argument may itself contain calls: match the closing paren.
+    let mut depth = 1i32;
+    let mut quote: Option<char> = None;
+    let mut close = None;
+    for (at, ch) in after.char_indices() {
+        if let Some(open) = quote {
+            if ch == open {
+                quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '"' | '\'' => quote = Some(ch),
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    close = Some(at);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let close = close?;
+    if !after[close + 1..].trim().is_empty() {
+        return None;
+    }
+    if target.is_empty()
+        || !target
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    {
+        return None;
+    }
+    Some((target.to_string(), flat(&after[..close])))
+}
+
+fn append_clause(target: String, value: String) -> String {
+    format!("appends {} to {}", fence(&value), fence(&target))
+}
+
+/// The body's top-level statements: split at `;` outside brackets, strings,
+/// and char literals; a control block is one statement.
+fn statements(body: &str) -> Vec<(String, bool)> {
+    let body = body.trim();
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    let mut depth = 0i32;
+    let mut string: Option<char> = None;
+    let mut escaped = false;
+    for (at, ch) in body.char_indices() {
+        if let Some(open) = string {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == open {
+                string = None;
+            }
+            continue;
+        }
+        match ch {
+            '"' => string = Some('"'),
+            '{' | '(' | '[' => depth += 1,
+            '}' | ')' | ']' => {
+                depth -= 1;
+                // A control statement ends at its closing brace (there need
+                // not be a `;`); `else` continues it, and a binding's value
+                // (`let x = if c { … } else { … };`) does not end there.
+                if depth == 0 && ch == '}' {
+                    let segment = body[start..=at].trim();
+                    let control = ["if ", "for ", "while ", "match ", "loop "]
+                        .iter()
+                        .any(|cue| segment.starts_with(cue));
+                    let continues = body[at + 1..].trim_start().starts_with("else");
+                    if control && !continues {
+                        out.push((segment.to_string(), true));
+                        start = at + 1;
+                    }
+                }
+            }
+            ';' if depth == 0 => {
+                let statement = body[start..at].trim();
+                if !statement.is_empty() {
+                    out.push((statement.to_string(), true));
+                }
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    let last = body[start..].trim();
+    if !last.is_empty() {
+        out.push((last.to_string(), false));
+    }
+    out
+}
+
+fn flat(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn fence(text: &str) -> String {
+    crate::prose::fence(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bindings_and_statements_compose() {
+        let body = "let mut lines = vec![self.title.clone()];\n    lines.extend(self.lines.iter().take(20).cloned());\n    lines";
+        assert_eq!(
+            explain_sequence("preview", body).expect("sequence"),
+            "`preview` binds `mut lines` to `vec![self.title.clone()]`; then `lines.extend(self.lines.iter().take(20).cloned())`; returns `lines`."
+        );
+    }
+
+    #[test]
+    fn a_guarded_return_and_a_guarded_push_compose() {
+        let body = "if value < 0 { return None; }\n    out.push(value);\n    out";
+        assert_eq!(
+            explain_sequence("f", body).expect("guarded"),
+            "`f` when `value < 0`, then `return None`; then `out.push(value)`; returns `out`."
+        );
+    }
+
+    #[test]
+    fn a_loop_body_is_one_clause() {
+        let body = "for step in &self.steps { lines.push(step.title.clone()); }\n    lines";
+        assert_eq!(
+            explain_sequence("preview", body).expect("loop"),
+            "`preview` for each `step` in `&self.steps`, appends `step.title.clone()` to `lines`; returns `lines`."
+        );
+    }
+
+    #[test]
+    fn a_nested_block_declines() {
+        let body = "if flag { out.push(1); }\n    if other { return None; }\n    out";
+        // The second guarded push is an append, not a return; it composes.
+        assert!(explain_sequence("f", body).is_some());
+        let nested = "if flag { if other { return None; } }\n    out";
+        assert!(explain_sequence("f", nested).is_none());
+        let else_branch = "if flag { out.push(1); } else { out.push(2); }\n    out";
+        assert!(explain_sequence("f", else_branch).is_none());
+    }
+}
