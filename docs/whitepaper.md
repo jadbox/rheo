@@ -1150,6 +1150,13 @@ line continuation (`\` before whitespace, which is not valid code), and the
 TypeScript adapter emits `return <span>;` while Rust emits it as the tail.
 Measured: workspace round trip exact 83 → 404, wrong 0.
 
+**A non-game module is the same law.** A metrics module —
+`percent` (`Math.round((part / whole) * 100)`), `clamp` (a guard chain),
+`isBlank` (`text.trim().length === 0`), `average` (a reduction) — was generated
+from four sentences in one `fill` prompt, with the file's own headers and its
+`node --test` suite green (4/4). Nothing in the path knows it is not a game:
+the quoted-value and chain laws carry it.
+
 **A file can be filled from sentences.** `rheo ask "fill <path> with <name>:
 <sentence> | <name>: <sentence> | …"` builds each named function: an existing
 one keeps its declared header, a missing one is built from the request and

@@ -1221,6 +1221,13 @@ pub fn synthesize_spec(spec: &crate::spec::Spec, header: &str) -> Result<Generat
         });
     }
     let body = crate::synth_body::from_spec(spec)?;
+    if let crate::synth_body::Body::Quote { value } = &body {
+        return Ok(GeneratedTs {
+            source: format!("{header} {{\n  return {value};\n}}\n"),
+            name,
+            body: value.clone(),
+        });
+    }
     // The same two projections as a request: a statement body or an
     // expression body. The header is the file's own, so a refactor keeps its
     // signature, annotations, and name.

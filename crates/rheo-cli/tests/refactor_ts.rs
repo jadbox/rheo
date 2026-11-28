@@ -191,3 +191,32 @@ fn a_fill_without_an_oracle_writes_nothing() {
     assert_eq!(fs::read_to_string(&file).unwrap(), original);
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+#[ignore = "runs node"]
+fn a_fill_emits_quoted_values_with_their_headers() {
+    let dir = package("fill-quoted");
+    let file = dir.join("src/metrics.ts");
+    fs::write(
+        &file,
+        "export function percent(part: number, whole: number): number {\n  return 0;\n}\n\nexport function clamp(value: number, low: number, high: number): number {\n  return value;\n}\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("src/metrics.test.ts"),
+        "import test from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { clamp, percent } from \"./metrics.ts\";\n\ntest(\"percent\", () => {\n  assert.equal(percent(1, 4), 25);\n});\n\ntest(\"clamp\", () => {\n  assert.equal(clamp(-1, 0, 10), 0);\n  assert.equal(clamp(11, 0, 10), 10);\n  assert.equal(clamp(5, 0, 10), 5);\n});\n",
+    )
+    .unwrap();
+    let (ok, output) = fill(
+        &file,
+        "percent: returns Math.round((part / whole) * 100) | clamp: returns low when value < low; returns high when value > high; otherwise value",
+    );
+    assert!(ok, "{output}");
+    let after = fs::read_to_string(&file).unwrap();
+    assert!(
+        after.contains("return Math.round((part / whole) * 100);"),
+        "{after}"
+    );
+    assert!(after.contains("if (value < low) {"), "{after}");
+    let _ = fs::remove_dir_all(dir);
+}

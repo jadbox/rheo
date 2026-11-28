@@ -135,6 +135,10 @@ later item to dodge a failing earlier one.
 > compute), and `rheo update` round-trips both the chain and the mutation in
 > each, with `node --test` and `unittest` green and numbered backups.
 >
+> **Status (non-game TS).** `tmpagent/ts-metrics` generated from four sentences
+> in one `fill`: percent (quoted), clamp (chain), isBlank (quoted), average
+> (reduction) — `node --test` 4/4. Node-gated test added.
+>
 > **Status (signatures).** The parser accepts `where` clauses, `impl Trait`,
 > lifetimes, tuples, and pattern parameters; declarations are restated; a
 > backtick in a Rust body refuses at the emitter. Round trip exact 574 → 814,
