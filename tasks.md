@@ -162,6 +162,13 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (string conditional, diagnosed).** `RHEO_PROJECT_TRACE=1` on the
+> feature edit prints the sentence, the effect kinds, and each effect. The
+> sentence projects as `guard, return, return` with values `zero` and `many` —
+> **unquoted** — so the guard+returns law never sees a string literal and
+> refuses. The law must accept a bare word when the declared return is a
+> string and re-quote it in the emitted body.
+>
 > **Status (string conditional, open).** A real feature edit (`label` with
 > `n > 10`) refuses: `a returned value must be an integer or a boolean` — the
 > value-return law does not admit string literals ("Strings need a raw-text

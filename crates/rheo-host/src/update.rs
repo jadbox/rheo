@@ -266,6 +266,19 @@ pub fn edit_rust(file: &Path, name: &str, old: &str, new: &str) -> Result<WriteR
         ));
     }
     let edited = sentence.replacen(old, new, 1);
+    if std::env::var_os("RHEO_PROJECT_TRACE").is_some() {
+        eprintln!("trace sentence: {edited}");
+        if let Ok(spec) = rheo_reason::spec::project_prose("write", &edited) {
+            let kinds: Vec<&str> = spec.effects.iter().map(|effect| effect.kind).collect();
+            eprintln!("trace kinds: {kinds:?}");
+            for effect in &spec.effects {
+                eprintln!(
+                    "  {} | {} | {} | {}",
+                    effect.kind, effect.subject, effect.relation, effect.object
+                );
+            }
+        }
+    }
     write_rust(file, name, Some(&edited))
 }
 
