@@ -162,6 +162,13 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (pattern return).** The return-guard law declared a pattern
+> condition (`returns V when S is P`) an early return, so value chains whose
+> values contain `[` were claimed by the statement path and emitted
+> `if json` is `Json::Null {`. It now declines a fenced pattern condition and
+> the chain law owns the shape. Exact 2510 -> 2524, synth 175, wrong 0, gate
+> green; the TS ternary path is unaffected.
+>
 > **Status (bool guard).** A bare slot is not a string predicate: `when on`
 > is a boolean condition, and the closed string-predicate law was claiming it
 > and then refusing a `bool` parameter. Gated to a call/negation/composition.

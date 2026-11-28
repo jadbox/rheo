@@ -199,6 +199,14 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
         .strip_prefix("returns ")
         .and_then(|rest| rest.rsplit_once(" when "))
     {
+        // A pattern condition (`S is `P``) is the value chain's, not an early
+        // return: the chain law owns the shape and its default.
+        if let Some((slot, pattern)) = condition.split_once(" is ")
+            && fenced(slot).is_some()
+            && fenced(pattern).is_some()
+        {
+            return None;
+        }
         effects.push(effect(
             "retif",
             &fenced(condition)?,
