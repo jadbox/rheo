@@ -162,6 +162,15 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (TypeScript renderer).** The expression chain has a TypeScript
+> rendering: a predicate chain emits the early-return chain, a pattern chain
+> and a literal dispatch emit `switch`; a Rust pattern refuses by name. The
+> reader now explains a `switch` of one-expression cases as the same pattern
+> chain. Dogfooded in `tmpagent/`: `clamp` re-filled byte-identically with
+> `node --test` green; `ts-grades` generated from prose (test-first) and
+> re-filled byte-identically. Rust unchanged: exact 2193, wrong 0; gate
+> 1291/0.
+>
 > **Status (expression chains).** A chain whose outcomes are code spans is
 > projected by surface: a predicate chain emits the if/else value, a pattern
 > chain (`S is P`) emits the match. This converts the `match` methods of the

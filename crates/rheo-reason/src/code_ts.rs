@@ -110,6 +110,12 @@ fn explain_after(name: &str, body: &str) -> Result<String, String> {
         }
         return guard(name, body);
     }
+    if body.starts_with("switch ") {
+        if let Some(text) = switch_body(name, body) {
+            return Ok(text);
+        }
+        return Err("a switch is not a chain of one-expression cases".to_string());
+    }
     if body.starts_with("for ") {
         return loop_tail(name, "", body);
     }
@@ -629,6 +635,64 @@ fn guard_chain(name: &str, body: &str) -> Option<String> {
         "`{name}` {clauses}; otherwise {}.",
         fence(&flat(otherwise))
     ))
+}
+
+/// A `switch` whose every case is one returned expression. The sentence is the
+/// pattern chain, so the projection can emit a match (`switch` again in TS).
+fn switch_body(name: &str, body: &str) -> Option<String> {
+    let after = body.strip_prefix("switch ")?.trim_start();
+    let (slot, rest) = parens(after).ok()?;
+    let rest = rest.trim_start();
+    if !rest.starts_with('{') {
+        return None;
+    }
+    let close = matching(rest, 0, '{', '}')?;
+    let mut arms: Vec<(String, String)> = Vec::new();
+    let mut default: Option<String> = None;
+    let mut cursor = rest[1..close].trim();
+    while !cursor.is_empty() {
+        if let Some(after) = cursor.strip_prefix("case ") {
+            let colon = after.find(':')?;
+            let key = flat(after[..colon].trim());
+            let (value, next) = arm_return(&after[colon + 1..])?;
+            arms.push((key, value));
+            cursor = next;
+        } else if let Some(after) = cursor.strip_prefix("default:") {
+            let (value, next) = arm_return(after)?;
+            default = Some(value);
+            cursor = next;
+        } else {
+            return None;
+        }
+    }
+    if arms.is_empty() {
+        return None;
+    }
+    let clauses = arms
+        .iter()
+        .map(|(key, value)| {
+            format!(
+                "returns {} when {} is {}",
+                fence(value),
+                fence(&slot),
+                fence(key)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("; ");
+    Some(format!(
+        "`{name}` {clauses}; otherwise {}.",
+        fence(&default?)
+    ))
+}
+
+/// The one `return <value>;` of a case, and the rest of the block.
+fn arm_return(text: &str) -> Option<(String, &str)> {
+    let text = text.trim_start();
+    let after = text.strip_prefix("return ")?;
+    let end = after.find(';')?;
+    let value = flat(after[..end].trim());
+    Some((value, after[end + 1..].trim_start()))
 }
 
 fn guard(name: &str, body: &str) -> Result<String, String> {
@@ -1229,6 +1293,135 @@ pub fn synthesize_spec(spec: &crate::spec::Spec, header: &str) -> Result<Generat
             body: expression,
         });
     }
+    // A literal dispatch is a `switch` in TypeScript, an early-return chain in
+    // Rust: one spec, two renderings.
+    if spec.effects.iter().any(|effect| effect.kind == "case") {
+        let default = spec
+            .effects
+            .iter()
+            .find(|effect| effect.kind == "default")
+            .ok_or("a dispatch needs a default")?;
+        let slot = spec
+            .effects
+            .iter()
+            .find(|effect| effect.kind == "case")
+            .map(|effect| effect.relation.clone())
+            .ok_or("a dispatch needs a scrutinee")?;
+        let mut body = format!(
+            "  switch ({slot}) {{
+"
+        );
+        for case in spec.effects.iter().filter(|effect| effect.kind == "case") {
+            body.push_str(&format!(
+                "    case {}:
+      return {};
+",
+                case.subject, case.object
+            ));
+        }
+        body.push_str(&format!(
+            "    default:
+      return {};
+  }}
+",
+            default.object
+        ));
+        return Ok(GeneratedTs {
+            source: format!(
+                "{header} {{
+{body}}}
+"
+            ),
+            name,
+            body: body.trim_end().to_string(),
+        });
+    }
+    // A predicate chain is TypeScript's early-return chain, not a value
+    // expression: the same effects, the language's own shape.
+    if let Some(default) = spec
+        .effects
+        .iter()
+        .find(|effect| effect.kind == "if_default")
+    {
+        let mut body = String::new();
+        for effect in spec
+            .effects
+            .iter()
+            .filter(|effect| effect.kind == "if_value")
+        {
+            body.push_str(&format!(
+                "  if ({}) {{
+    return {};
+  }}
+",
+                effect.subject, effect.object
+            ));
+        }
+        body.push_str(&format!(
+            "  return {};
+",
+            default.object
+        ));
+        return Ok(GeneratedTs {
+            source: format!(
+                "{header} {{
+{body}}}
+"
+            ),
+            name,
+            body: body.trim_end().to_string(),
+        });
+    }
+    // A pattern chain is a `switch`: a case label must be a JavaScript value;
+    // a Rust pattern refuses by name.
+    if let Some(default) = spec
+        .effects
+        .iter()
+        .find(|effect| effect.kind == "match_default")
+    {
+        let slot = spec
+            .effects
+            .iter()
+            .find(|effect| effect.kind == "match_value")
+            .map(|effect| effect.relation.clone())
+            .ok_or("a pattern chain needs a scrutinee")?;
+        let mut body = format!(
+            "  switch ({slot}) {{
+"
+        );
+        for effect in spec
+            .effects
+            .iter()
+            .filter(|effect| effect.kind == "match_value")
+        {
+            let pattern = effect.subject.trim();
+            if !ts_case(pattern) {
+                return Err(format!("TypeScript has no pattern `{pattern}`"));
+            }
+            body.push_str(&format!(
+                "    case {pattern}:
+      return {};
+",
+                effect.object
+            ));
+        }
+        body.push_str(&format!(
+            "    default:
+      return {};
+  }}
+",
+            default.object
+        ));
+        return Ok(GeneratedTs {
+            source: format!(
+                "{header} {{
+{body}}}
+"
+            ),
+            name,
+            body: body.trim_end().to_string(),
+        });
+    }
     let body = crate::synth_body::from_spec(spec)?;
     if let crate::synth_body::Body::Quote { value } = &body {
         return Ok(GeneratedTs {
@@ -1585,6 +1778,46 @@ mod tests {
             explain_function(source, "advance").expect("state"),
             "`advance` inserts `head` at the front of `body`; drops the last `body` element when `grow` is false."
         );
+    }
+
+    #[test]
+    fn an_early_return_chain_round_trips() {
+        let source = "export function wrap(value: number, limit: number): number {\n  if (value < 0) {\n    return limit - 1;\n  }\n  if (value >= limit) {\n    return 0;\n  }\n  return value;\n}\n";
+        let explanation = explain_function(source, "wrap").expect("explain");
+        let spec = crate::spec::project_prose("t", &explanation).expect("project");
+        let made = synthesize_spec(
+            &spec,
+            "export function wrap(value: number, limit: number): number",
+        )
+        .expect("emit");
+        assert_eq!(made.source, source);
+    }
+
+    #[test]
+    fn a_switch_round_trips_and_a_pattern_refuses() {
+        let source = r#"export function tag(kind: string): string {
+  switch (kind) {
+    case "a":
+      return "first";
+    default:
+      return "other";
+  }
+}
+"#;
+        let explanation = explain_function(source, "tag").expect("explain");
+        let spec = crate::spec::project_prose("t", &explanation).expect("project");
+        let made =
+            synthesize_spec(&spec, "export function tag(kind: string): string").expect("emit");
+        assert_eq!(made.source, source);
+        // A Rust pattern is not a JavaScript value and refuses by name.
+        let spec = crate::spec::project_prose(
+            "t",
+            "`tag` returns `1` when `x` is `Self::A`; otherwise `2`.",
+        )
+        .expect("pattern arm");
+        let reason = synthesize_spec(&spec, "export function tag(x: unknown): number")
+            .expect_err("no pattern");
+        assert!(reason.contains("no pattern"), "{reason}");
     }
 
     #[test]

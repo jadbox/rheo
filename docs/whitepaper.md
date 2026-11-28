@@ -1043,7 +1043,12 @@ split/length expression) refuses. Rust and TypeScript give the same sentence
 for the same shape (`positives` in both: ``keeps the `values` when ...``).
 
 An **else-if chain** (`if a { x } else if b { y } else { z }`) is one
-conditional law: "returns `x` when `a`; returns `y` when `b`; otherwise `z`."
+conditional law: "returns `x` when `a`; returns `y` when `b`; otherwise `z`." A
+`switch` over one-expression cases is the same law in TypeScript, read as
+the **pattern chain** (`returns V when S is K`); the literal dispatch renders
+as an early-return chain in Rust and as a `switch` in TypeScript, and a Rust
+pattern (`Self::A`) refuses in TypeScript because it is not a JavaScript
+value. One spec, one sentence, each language's own shape.
 A **literal operand** (`eaten * 10`, `x + 1`) is one arithmetic slot: the
 compute law takes a parameter and an optional integer literal, and the same
 term explains and synthesizes. A **filter then a map** with no reduction (`keeps the xs when x > 0 and maps
