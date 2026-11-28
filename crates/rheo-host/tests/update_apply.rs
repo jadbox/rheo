@@ -112,6 +112,17 @@ fn optimize_rewrites_covered_loops_in_one_pass() {
 }
 
 #[test]
+fn optimize_reads_a_state_mutation_as_canonical() {
+    let lib = "pub fn push_one(xs: &mut Vec<i32>, x: i32) {\n    xs.push(x);\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn pushes() {\n        let mut xs = Vec::new();\n        push_one(&mut xs, 3);\n        assert_eq!(xs, vec![3]);\n    }\n}\n";
+    let (root, file) = case("optimize-state", lib);
+    let report = optimize_file(&file).expect("optimize");
+    assert!(report.rewritten.is_empty(), "{report:?}");
+    assert_eq!(report.unchanged, vec!["push_one".to_string()], "{report:?}");
+    assert!(report.refused.is_empty(), "{report:?}");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn optimize_skips_an_untested_loop() {
     let (root, file) = case("optimize-untested", total_sum());
     let report = optimize_file(&file).expect("optimize");

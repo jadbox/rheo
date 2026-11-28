@@ -1069,9 +1069,12 @@ element`, `drops the first xs element` (TypeScript's `unshift`/`shift` and
 Python's `append`/`pop(0)` are the same four). A plain `if c { xs.pop(); }`
 with no else is a **guarded effect**, not a missing else. `project_prose` maps
 the sentence to `state` effects, preceded by a `guard` effect when the mutation
-is scoped, so a stateful procedure has a machine-readable contract. The emitter
-for a state body is a named gap: a state spec refuses synthesis until one
-exists.
+is scoped, so a stateful procedure has a machine-readable contract. The Rust
+emitter writes the four calls (`insert(0, v)`, `push(v)`, `pop()`, `remove(0)`)
+and wraps a guarded one in `if`; the declared signature is reused verbatim and
+must return nothing. TypeScript and Python refuse a state body by name until
+their emitters exist. Measured: the snake's `advance` explains and re-emits
+exactly its own body, so `optimize` reports it canonical.
 
 **The same `Spec` emits TypeScript.** `code_ts::synthesize` parses the request
 with `project_request`/`project_prose` — the Rust mechanism law — and emits the

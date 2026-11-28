@@ -1572,6 +1572,59 @@ fn synth_rust_body(
 ) -> Result<Generated, String> {
     use crate::synth_body::{Body, Reduction};
     match body {
+        Body::State(steps) => {
+            let signature =
+                signature.ok_or("a state body needs the declared signature of the function")?;
+            if signature
+                .rsplit_once("->")
+                .is_some_and(|(_, ret)| ret.trim() != "()")
+            {
+                return Err("a state body returns nothing".to_string());
+            }
+            let name = signature
+                .split("fn ")
+                .nth(1)
+                .and_then(|rest| rest.split('(').next())
+                .map(|name| name.trim().to_string())
+                .ok_or("the signature has no function name")?;
+            let mut lines = Vec::new();
+            for step in steps {
+                let call = match step.relation {
+                    crate::synth_body::StateRelation::InsertFront => {
+                        format!("{}.insert(0, {});", step.collection, step.value)
+                    }
+                    crate::synth_body::StateRelation::Append => {
+                        format!("{}.push({});", step.collection, step.value)
+                    }
+                    crate::synth_body::StateRelation::DropLast => {
+                        format!("{}.pop();", step.collection)
+                    }
+                    crate::synth_body::StateRelation::DropFirst => {
+                        format!("{}.remove(0);", step.collection)
+                    }
+                };
+                match &step.guard {
+                    Some(guard) => {
+                        let condition = if guard.negated {
+                            format!("!{}", guard.subject)
+                        } else {
+                            guard.subject.clone()
+                        };
+                        lines.push(format!("if {condition} {{\n        {call}\n    }}"));
+                    }
+                    None => lines.push(call),
+                }
+            }
+            let body = lines.join("\n");
+            Ok(Generated {
+                source: format!("{signature} {{\n    {body}\n}}\n"),
+                name,
+                body,
+                params: Vec::new(),
+                sample: Vec::new(),
+                expected: false,
+            })
+        }
         Body::Compute { left, op, right } => {
             let sides = [left.clone(), right.clone()];
             let identifiers: Vec<String> = sides
@@ -4191,11 +4244,58 @@ mod tests {
             ),
             ("snake", "drop_last")
         );
-        // The round trip is refused by name until a state emitter exists.
-        let reason = crate::synth_body::from_spec(&spec)
-            .expect_err("no state emitter")
-            .to_string();
-        assert!(reason.contains("mechanism"), "{reason}");
+        // The same effects select the state body: the round trip is exact.
+        let body = crate::synth_body::from_spec(&spec).expect("state body");
+        assert_eq!(
+            body,
+            crate::synth_body::Body::State(vec![
+                crate::synth_body::StateStep {
+                    collection: "snake".to_string(),
+                    relation: crate::synth_body::StateRelation::InsertFront,
+                    value: "head".to_string(),
+                    guard: None,
+                },
+                crate::synth_body::StateStep {
+                    collection: "snake".to_string(),
+                    relation: crate::synth_body::StateRelation::DropLast,
+                    value: String::new(),
+                    guard: Some(crate::synth_body::StateGuard {
+                        subject: "grow".to_string(),
+                        negated: true,
+                    }),
+                },
+            ])
+        );
+    }
+
+    #[test]
+    fn a_state_mutation_round_trips() {
+        let source = "fn advance(snake: &mut Vec<(i32, i32)>, head: (i32, i32), grow: bool) {\n    snake.insert(0, head);\n    if !grow {\n        snake.pop();\n    }\n}\n";
+        let explanation = crate::code_prose::explain_function(source).expect("explain");
+        let spec = project_prose("body", &explanation).expect("project");
+        let made = synth_with(
+            &spec,
+            Some("fn advance(snake: &mut Vec<(i32, i32)>, head: (i32, i32), grow: bool)"),
+        )
+        .expect("synth");
+        let squeeze = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert_eq!(
+            squeeze(&made.body),
+            squeeze("snake.insert(0, head); if !grow { snake.pop(); }")
+        );
+        assert_eq!(made.name, "advance");
+        assert!(
+            made.source
+                .contains("if !grow {\n        snake.pop();\n    }")
+        );
+        // A value-returning signature cannot host a state body.
+        assert!(
+            synth_with(
+                &spec,
+                Some("fn advance(snake: &mut Vec<(i32, i32)>) -> i64")
+            )
+            .is_err()
+        );
     }
 
     #[test]

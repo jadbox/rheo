@@ -761,6 +761,7 @@ fn ts_type(ty: crate::synth_body::Type) -> &'static str {
     match ty {
         crate::synth_body::Type::Int => "number",
         crate::synth_body::Type::IntSlice => "number[]",
+        crate::synth_body::Type::Unit => "void",
     }
 }
 
@@ -769,6 +770,10 @@ fn ts_expression(body: &crate::synth_body::Body) -> Result<String, String> {
     match body {
         Body::Compute { left, op, right } => Ok(format!("{left} {op} {right}")),
         Body::Transform(transform) => Ok(ts_chain(transform)),
+        Body::State(_) => Err(
+            "a state body needs the Rust emitter; the TypeScript adapter does not emit it"
+                .to_string(),
+        ),
         Body::Reduce {
             reduction,
             transform,

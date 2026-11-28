@@ -426,6 +426,9 @@ fn py_source(
             let expression = py_comprehension(transform);
             Ok((py_function(name, params, &expression), expression))
         }
+        Body::State(_) => Err(
+            "a state body needs the Rust emitter; the Python adapter does not emit it".to_string(),
+        ),
         Body::Reduce {
             reduction,
             transform,

@@ -74,13 +74,14 @@ fn explain_after_bindings(name: &str, body: &str) -> Result<String, String> {
     if let Some(chain) = guard_chain(name, body) {
         return chain;
     }
+    // A call statement is not a value: `xs.push(x)` is a mutation.
+    if let Some(text) = state_law(name, body) {
+        return Ok(text);
+    }
     if let Some(text) = expression(name, body) {
         return Ok(text);
     }
     if let Some(text) = bare_expression(name, body) {
-        return Ok(text);
-    }
-    if let Some(text) = guarded_state(name, body) {
         return Ok(text);
     }
     if let Some(text) = sequence(name, "", body)? {
@@ -303,6 +304,18 @@ fn state_mutation(statement: &str) -> Option<(String, &'static str, String)> {
         }
         _ => None,
     }
+}
+
+/// A state body: a bare mutation or one guarded mutation.
+fn state_law(name: &str, body: &str) -> Option<String> {
+    let body = body.trim();
+    if let Some((collection, relation, value)) = state_mutation(body) {
+        return Some(format!(
+            "`{name}` {}.",
+            crate::prose::state_clause(relation, &collection, &value)
+        ));
+    }
+    guarded_state(name, body)
 }
 
 /// A guarded mutation: `if !grow { xs.pop(); }` is one conditional effect.

@@ -103,7 +103,7 @@ pub fn plan_program(request: &str) -> Result<ProgramPlan, String> {
         components.push(ProgramComponent {
             kind: ComponentKind::Growth,
             obligation: "the body gains one cell and the tail is kept".to_string(),
-            realization: Realization::Derived("state mutation (read)"),
+            realization: Realization::Derived("state mutation"),
         });
     }
     if lower.contains("paddle") || lower.contains("collide") {

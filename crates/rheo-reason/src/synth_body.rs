@@ -58,12 +58,39 @@ pub enum Body {
         op: String,
         right: String,
     },
+    /// A sequence of element mutations on a mutable collection.
+    State(Vec<StateStep>),
+}
+
+/// One element mutation, with the guard that scopes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StateStep {
+    pub collection: String,
+    pub relation: StateRelation,
+    pub value: String,
+    pub guard: Option<StateGuard>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StateGuard {
+    pub subject: String,
+    pub negated: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StateRelation {
+    InsertFront,
+    Append,
+    DropLast,
+    DropFirst,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Type {
     Int,
     IntSlice,
+    /// A body that returns nothing (`()`).
+    Unit,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,6 +102,9 @@ pub struct Signature {
 
 /// The one mechanism selection: a `Spec` to a body, or a named refusal.
 pub fn from_spec(spec: &Spec) -> Result<Body, String> {
+    if spec.effects.iter().any(|effect| effect.kind == "state") {
+        return state_body(spec);
+    }
     if let Some(compute) = spec.effects.iter().find(|effect| effect.kind == "compute") {
         if spec.effects.len() != 1 {
             return Err("a compute request carries one expression".to_string());
@@ -177,6 +207,74 @@ pub fn from_spec(spec: &Spec) -> Result<Body, String> {
 }
 
 /// The declared parameter and return types of a body.
+/// A state body: `state` effects in sentence order, each with the `guard` that
+/// precedes it. A guard with no following mutation refuses.
+fn state_body(spec: &Spec) -> Result<Body, String> {
+    let mut steps = Vec::new();
+    let mut guard: Option<StateGuard> = None;
+    for effect in &spec.effects {
+        match effect.kind {
+            "guard" => {
+                if !identifier(&effect.subject) {
+                    return Err("a state guard needs a plain condition".to_string());
+                }
+                let negated = match effect.relation.as_str() {
+                    "negated" => true,
+                    "holds" => false,
+                    other => return Err(format!("an unsupported guard relation `{other}`")),
+                };
+                guard = Some(StateGuard {
+                    subject: effect.subject.clone(),
+                    negated,
+                });
+            }
+            "state" => {
+                let relation = match effect.relation.as_str() {
+                    "insert_front" => StateRelation::InsertFront,
+                    "append" => StateRelation::Append,
+                    "drop_last" => StateRelation::DropLast,
+                    "drop_first" => StateRelation::DropFirst,
+                    other => return Err(format!("an unsupported state relation `{other}`")),
+                };
+                if !identifier(&effect.subject) {
+                    return Err("the collection is not a parameter name".to_string());
+                }
+                let value = effect.object.trim().to_string();
+                match relation {
+                    StateRelation::InsertFront | StateRelation::Append => {
+                        if !identifier(&value) {
+                            return Err("an insert needs one value".to_string());
+                        }
+                    }
+                    StateRelation::DropLast | StateRelation::DropFirst => {
+                        if !value.is_empty() {
+                            return Err("a drop takes no value".to_string());
+                        }
+                    }
+                }
+                steps.push(StateStep {
+                    collection: effect.subject.clone(),
+                    relation,
+                    value,
+                    guard: guard.take(),
+                });
+            }
+            other => {
+                return Err(format!(
+                    "a state body carries state and guard effects, not `{other}`"
+                ));
+            }
+        }
+    }
+    if guard.is_some() {
+        return Err("a guard must scope a state mutation".to_string());
+    }
+    if steps.is_empty() {
+        return Err("a state body needs one mutation".to_string());
+    }
+    Ok(Body::State(steps))
+}
+
 pub fn signature(name: &str, body: &Body) -> Signature {
     match body {
         Body::Reduce { collection, .. } => Signature {
@@ -202,6 +300,14 @@ pub fn signature(name: &str, body: &Body) -> Signature {
                 ret: Type::Int,
             }
         }
+        Body::State(steps) => Signature {
+            name: name.to_string(),
+            params: steps
+                .iter()
+                .map(|step| (step.collection.clone(), Type::IntSlice))
+                .collect(),
+            ret: Type::Unit,
+        },
     }
 }
 
