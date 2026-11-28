@@ -6356,3 +6356,24 @@ each function, say explained / refused(reason) / synthesizable, so the tool
 tells a user what it can actually do in *their* repository instead of
 refusing one name at a time. That is a UX layer over the existing APIs and the
 honest way to make a narrow engine useful.
+
+### `rheo audit`: the inventory a narrow engine owes its user
+
+```
+rheo audit tmpagent/real-ts/syntaxHighlighter.ts
+  6 functions, 3 explained, 3 refused
+rheo audit tmpagent/real-rust/src/lib.rs   (itoa)
+  10 functions, 4 explained, 6 refused
+rheo audit tmpagent/py/math.py
+  6 functions, 5 explained, 1 refused
+rheo audit tmpagent/ts/src/math.ts
+  7 functions, 6 explained, 1 refused
+rheo audit tmpagent/rust/src/lib.rs
+  11 functions, 11 explained, 0 refused
+```
+
+One entry per function, with the refusal's reason, from the same
+`code_reader::audit` over the language enumerators. This is the honest UX for
+a small fragment: the user sees what the tool can read in *their* file before
+asking it to act. A CLI test pins the format (`2 functions, 1 explained, 1
+refused`).

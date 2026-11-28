@@ -5,6 +5,38 @@
 //! intervene). Four hand copies of this logic had drifted apart; this is the
 //! one.
 
+/// Every literal `fn <name>` item, once, in source order. A `fn` inside a
+/// string or comment is not an item.
+pub fn function_names(source: &str) -> Vec<String> {
+    let code = crate::test_contract::code_only(source);
+    let mut out = Vec::new();
+    let mut from = 0usize;
+    while let Some(at) = code[from..].find("fn ") {
+        let at = from + at;
+        from = at + 3;
+        let line_start = code[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
+        let prefix = code[line_start..at].trim();
+        let item = prefix.is_empty()
+            || prefix.split_whitespace().all(|word| {
+                matches!(
+                    word,
+                    "pub" | "pub(crate)" | "async" | "const" | "unsafe" | "extern" | "default"
+                )
+            });
+        if !item {
+            continue;
+        }
+        let name: String = source[at + 3..]
+            .chars()
+            .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
+            .collect();
+        if !name.is_empty() && !out.contains(&name) {
+            out.push(name);
+        }
+    }
+    out
+}
+
 /// The `fn <name>(…) { … }` slice, braces balanced.
 pub fn function_slice<'a>(source: &'a str, name: &str) -> Option<&'a str> {
     let needle = format!("fn {name}(");

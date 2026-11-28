@@ -12,6 +12,7 @@
 
 mod agent;
 mod ask;
+mod audit;
 mod cmd_help;
 mod fix;
 mod ledger_io;
@@ -61,6 +62,7 @@ fn run() -> Result<ExitCode, String> {
     match raw.first().map(String::as_str) {
         Some("help") => return help_command(&raw[1..]),
         Some("ask") => return ask::ask_command(&raw[1..]),
+        Some("audit") => return audit::audit_command(&raw[1..]),
         Some("add") => return library::add_command(&raw[1..]),
         Some("rm") => return library::rm_command(&raw[1..]),
         Some("ls") => return library::ls_command(&raw[1..]),
@@ -77,10 +79,9 @@ fn run() -> Result<ExitCode, String> {
             return Ok(ExitCode::SUCCESS);
         }
         Some(
-            "numbers" | "audit" | "branch" | "retract" | "rheom" | "check" | "check-reader"
-            | "check-answer" | "check-scope" | "check-ledger" | "branch-report" | "plan" | "fold"
-            | "simplify" | "join" | "pdf" | "prose-rename" | "modality-check" | "policy-check"
-            | "plugins",
+            "numbers" | "branch" | "retract" | "rheom" | "check" | "check-reader" | "check-answer"
+            | "check-scope" | "check-ledger" | "branch-report" | "plan" | "fold" | "simplify"
+            | "join" | "pdf" | "prose-rename" | "modality-check" | "policy-check" | "plugins",
         ) => {
             let name = raw.first().map(String::as_str).unwrap_or("command");
             return Err(format!(

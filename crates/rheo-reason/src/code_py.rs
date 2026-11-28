@@ -11,6 +11,26 @@ pub fn explain_function(source: &str, name: &str) -> Result<String, String> {
     explain_body(name, &body)
 }
 
+/// Every `def <name>(` item, once, in source order (methods included).
+pub fn function_names(source: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in source.lines() {
+        let line = line.trim_start();
+        let Some(rest) = line.strip_prefix("def ") else {
+            continue;
+        };
+        let name: String = rest
+            .chars()
+            .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
+            .collect();
+        let opens = rest[name.len()..].trim_start().starts_with('(');
+        if !name.is_empty() && opens && !out.contains(&name) {
+            out.push(name);
+        }
+    }
+    out
+}
+
 /// The dedented body of `def name(…):` and its indented block.
 fn function_body(source: &str, name: &str) -> Result<String, String> {
     let needle = format!("def {name}(");

@@ -23,6 +23,29 @@ pub fn language_of(path: &Path) -> Language {
     }
 }
 
+/// One function and whether the explainer accepts it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FunctionAudit {
+    pub name: String,
+    pub outcome: Result<(), String>,
+}
+
+/// Every function in `source`, with the explainer's verdict and its reason.
+pub fn audit(language: Language, source: &str) -> Vec<FunctionAudit> {
+    let names = match language {
+        Language::Rust => crate::code_source::function_names(source),
+        Language::TypeScript => crate::code_ts::function_names(source),
+        Language::Python => crate::code_py::function_names(source),
+    };
+    names
+        .into_iter()
+        .map(|name| FunctionAudit {
+            outcome: explain(language, source, &name).map(|_| ()),
+            name,
+        })
+        .collect()
+}
+
 /// Explain the function `name` in `source` with the language's adapter.
 pub fn explain(language: Language, source: &str, name: &str) -> Result<String, String> {
     match language {

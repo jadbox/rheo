@@ -14,6 +14,36 @@ pub fn explain_function(source: &str, name: &str) -> Result<String, String> {
     explain_body(name, &body)
 }
 
+/// Every `function <name>` item, once, in source order.
+pub fn function_names(source: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut from = 0usize;
+    while let Some(at) = source[from..].find("function ") {
+        let at = from + at;
+        from = at + "function ".len();
+        let line_start = source[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
+        let prefix = source[line_start..at].trim();
+        if !prefix.is_empty()
+            && !prefix.split_whitespace().all(|word| {
+                matches!(
+                    word,
+                    "export" | "default" | "async" | "declare" | "public" | "private"
+                )
+            })
+        {
+            continue;
+        }
+        let name: String = source[from..]
+            .chars()
+            .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
+            .collect();
+        if !name.is_empty() && !out.contains(&name) {
+            out.push(name);
+        }
+    }
+    out
+}
+
 /// The body between the outer braces of `function name(…) { … }`.
 fn function_body<'a>(source: &'a str, name: &str) -> Result<&'a str, String> {
     let needle = format!("function {name}");
