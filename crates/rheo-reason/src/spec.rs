@@ -341,6 +341,12 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             }],
         });
     }
+    // A dispatch-shaped sentence whose keys or values are not ground literals
+    // (`Self::A`, a call) refuses by name. It must not fall through to the
+    // predicate frame, which would read `when` as the subject.
+    if dispatch_shaped(text) {
+        return Err("a dispatch needs ground-literal keys and values".to_string());
+    }
     let mut effects = Vec::new();
 
     // A condition clause: `when|if <subject> <relation> <object>`.
@@ -784,6 +790,31 @@ fn dispatch(text: &str) -> Option<Dispatch> {
         arms,
         default,
     })
+}
+
+/// The surface shape of a dispatch: a named function, at least two clauses,
+/// each `… when …`, and a final `otherwise …`. Whether the parts are ground
+/// literals is the parser's job; this only decides where a refusal belongs.
+fn dispatch_shaped(text: &str) -> bool {
+    let Some(at) = text.find(" returns ") else {
+        return false;
+    };
+    let name = text[..at].trim().trim_matches('`').trim();
+    if name.is_empty()
+        || !name
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    {
+        return false;
+    }
+    let clauses: Vec<&str> = text[at + " returns ".len()..].split("; ").collect();
+    clauses.len() >= 2
+        && clauses
+            .last()
+            .is_some_and(|last| last.trim().starts_with("otherwise "))
+        && clauses[..clauses.len() - 1]
+            .iter()
+            .all(|clause| clause.contains(" when "))
 }
 
 /// The primitive kind of a ground literal.

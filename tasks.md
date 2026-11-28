@@ -39,7 +39,10 @@ and remain in the commit gate.
       literals and an early-return `if ==` chain are one implicate form. Three
       real functions lower (`kind_rank`, `kind_name`, `claim_term`); the funnel
       exercises every key plus a miss, and a dropped-arm mutant must fail.
-      Quoted literals keep their case.
+      Quoted literals keep their case. Non-literal dispatch explanations refuse
+      by name (`refused_spec` 186 → 213, `refused_synth` 488 → 461; `exact`
+      stays 11, `wrong` 0), instead of becoming a bogus `predicate`
+      (`subject = "when"`).
 - [x] **Composition (filter/map → reduce), 19/19, 0 wrong:** a filter or a map
       and a reduction compose in one pass from one sentence
       (`keeps the xs when x > 0 and returns the sum of them` →

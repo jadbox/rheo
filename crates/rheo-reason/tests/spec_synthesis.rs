@@ -308,3 +308,24 @@ fn a_quoted_literal_keeps_its_case() {
     assert!(made.body.contains("\"HTML5\""), "{}", made.body);
     assert!(made.body.contains("\"Markup\""), "{}", made.body);
 }
+
+#[test]
+fn a_non_literal_dispatch_refuses_by_name() {
+    for prose in [
+        "`k` returns `0` when `x` is `Self::A`; otherwise `9`.",
+        "`k` returns `0` when `x` is `other(x)`; otherwise `9`.",
+    ] {
+        let error = project_prose("p", prose).expect_err("must refuse");
+        assert!(
+            error.contains("ground-literal keys and values"),
+            "{prose}: {error}"
+        );
+    }
+    // The single value return is not a dispatch and still parses.
+    let spec = project_prose("p", "`sign` returns `-1` when `x < 0`; otherwise `1`.")
+        .expect("single conditional");
+    assert!(
+        spec.effects.iter().any(|effect| effect.kind == "guard"),
+        "{spec:?}"
+    );
+}

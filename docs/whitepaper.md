@@ -1058,7 +1058,9 @@ rest, so the two forms are extensionally equal on the whole parameter domain.
 The compiler checks the types. The funnel exercises **every key the spec names
 plus one miss**, so a synthesis that drops an arm cannot agree vacuously, and a
 mutant with one arm removed must disagree on that key. A quoted literal keeps
-its case (`"HTML5"` is not `"html5"`).
+its case (`"HTML5"` is not `"html5"`). A dispatch-shaped sentence whose keys or
+values are **not** ground literals (`Self::A`, a call) refuses by name; it does
+not fall through to the predicate frame, which would read `when` as a subject.
 
 The production round trip counts two closed outcomes: **idempotent** (the
 synthesizer, which never sees the original body, reproduces it from the spec)

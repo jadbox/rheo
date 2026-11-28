@@ -4982,3 +4982,25 @@ Two soundness guards came with it:
 
 The sample grid also covers every primitive integer type now (`u8`..`usize`),
 which is why `kind_rank` (`-> u8`) can reach `derived` instead of `compiled`.
+
+### Non-literal dispatch: honest refusal, not a bogus predicate
+
+A `match` explanation whose keys or values are not ground literals
+(`Self::Null`, `other(x)`) used to fall through to the predicate frame, which
+read the word `when` as the subject and produced a `predicate` effect. The
+synthesis then refused with `a predicate is a claim, not a program` — the wrong
+reason, at the wrong stage.
+
+`project_prose` now recognises the dispatch **shape** (a named function, at
+least two `… when …` clauses, a final `otherwise`) and refuses it by name when
+`dispatch` cannot admit the parts:
+
+```
+refused_spec:  186 -> 213
+refused_synth: 488 -> 461
+exact:          11 -> 11
+wrong:           0 -> 0
+```
+
+The single value return is not a dispatch shape and still parses. A unit test
+pins both the refusal message and the single-conditional case.
