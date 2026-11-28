@@ -162,6 +162,14 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (TypeScript guarded return, rejected).** `adjustTokens` needed the
+> prefix guard (`when `delta === 0`, returns `tokens``) and a const/let choice.
+> Both were implemented: the file rose 1 -> 2 exact, but Rust exact fell 2432 ->
+> 2423 because the new `when …, returns …` branch re-claims sentences the
+> postfix law owned. Reverted; the diagnostic `RHEO_CHECK_DETAIL=1` stays to
+> show the current/emitted body pair. Baseline: exact 2432, wrong 0, TS file
+> 1 exact/3 not/2 refused.
+>
 > **Status (one comparison).** `rebuild` compared bodies with plain
 > whitespace collapse while the round trip and `optimize` used the
 > punctuation-aware `normalize_code`; `delta` therefore reported not identical

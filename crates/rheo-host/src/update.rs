@@ -213,6 +213,15 @@ fn check_ts(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRepor
                 if normalize_body(&made.source) == normalize_body(slice) {
                     report.exact.push(name);
                 } else {
+                    if std::env::var_os("RHEO_CHECK_DETAIL").is_some() {
+                        eprintln!(
+                            "{name}
+ current: {}
+ emitted: {}",
+                            normalize_body(slice),
+                            normalize_body(&made.source)
+                        );
+                    }
                     report.not_exact.push(name);
                 }
             }
