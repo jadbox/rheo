@@ -616,13 +616,23 @@ pub struct WriteReport {
 /// `write <path>:<fn> from "<sentence>"`: synthesize the function from the
 /// sentence with its own declared signature, splice it into the file, and run
 /// the crate's tests. A failure restores the file from the backup.
-pub fn write_rust(file: &Path, name: &str, sentence: &str) -> Result<WriteReport, String> {
+pub fn write_rust(file: &Path, name: &str, sentence: Option<&str>) -> Result<WriteReport, String> {
     let source =
         std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let slice = rheo_reason::code_source::function_slice(&source, name)
         .ok_or_else(|| format!("`{name}` is not a function in {}", file.display()))?;
     let open = slice.find('{').ok_or("the function has no body")?;
     let signature = slice[..open].trim();
+    // No sentence given: the function's own explanation is the sentence. This
+    // is the dogfood path — re-emit a body from what the reader said it does.
+    let owned;
+    let sentence = match sentence {
+        Some(sentence) => sentence,
+        None => {
+            owned = rheo_reason::code_prose::explain_function(slice)?;
+            &owned
+        }
+    };
     let spec = rheo_reason::spec::project_prose("write", sentence)?;
     let made = rheo_reason::spec::synth_with(&spec, Some(signature))
         .map_err(|reason| format!("{name}: {reason}"))?;
