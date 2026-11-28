@@ -162,6 +162,14 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (guards widen).** A guard arm's condition and outcome are one
+> expression, not brace-free text (`guards_body` uses `is_expression`), and the
+> Rust emitter carries a quoted chain for non-literal outcomes: `if c { return
+> A; } B` with the spans verbatim. TS already did this. The 43 value-chain
+> refusals were converted and measured twice: spec 279 → 236 but exact 2172 →
+> 2149/2159, because the emitted chain is not the original shape. Conversion
+> reverted; the widening stays. Gate green; exact 2172, wrong 0.
+>
 > **Status (projection histogram).** The round trip now prints the top
 > projection reasons, and the long-declined guard names the first clause it
 > could not parse. Measured: 195 clause-grammar refusals (now itemised),

@@ -380,7 +380,9 @@ fn guards_body(spec: &Spec) -> Result<Body, String> {
                 if condition.is_empty() || outcome.is_empty() {
                     return Err("a guard arm needs a condition and an outcome".to_string());
                 }
-                if condition.contains(['{', '}', ';']) || outcome.contains(['{', '}', ';']) {
+                if !crate::code_source::is_expression(condition)
+                    || !crate::code_source::is_expression(outcome)
+                {
                     return Err("a guard arm carries an expression, not statements".to_string());
                 }
                 arms.push((condition.to_string(), outcome.to_string()));

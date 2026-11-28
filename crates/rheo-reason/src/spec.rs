@@ -2236,6 +2236,36 @@ fn synth_rust_body(
                 .map(|(_, outcome)| outcome.trim())
                 .chain(std::iter::once(otherwise.trim()))
                 .all(|outcome| matches!(outcome, "true" | "false"));
+            // A chain whose outcomes are quoted spans is a span projection: the
+            // declared return type is the signature's, and the compiler checks
+            // it. Only a literal chain goes through the integer/bool law below.
+            let literal_chain = arms
+                .iter()
+                .map(|(_, outcome)| outcome.trim())
+                .chain(std::iter::once(otherwise.trim()))
+                .all(|outcome| {
+                    outcome.parse::<i64>().is_ok() || matches!(outcome, "true" | "false")
+                });
+            if !literal_chain {
+                let mut body = String::new();
+                for (condition, outcome) in arms {
+                    body.push_str(&format!(
+                        "if {condition} {{
+        return {outcome};
+    }}
+    "
+                    ));
+                }
+                body.push_str(otherwise.trim());
+                return Ok(Generated {
+                    source: function_source(signature, &body),
+                    name,
+                    body,
+                    params: Vec::new(),
+                    sample: Vec::new(),
+                    expected: false,
+                });
+            }
             if !integer_type(&ret) && !(ret == "bool" && boolean_chain) {
                 return Err(format!(
                     "a guard chain returns `{ret}`, not an integer type or `bool`"
