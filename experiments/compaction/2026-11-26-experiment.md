@@ -6250,3 +6250,28 @@ update       sum_of loop -> sum(values); kept -> [x * 2 for x in values if x > 0
 Rust's synthesizer still owns dispatch/string-predicate shapes and derived
 tests; migrating its four slice/compute branches onto `synth_body` is the next
 unit of work.
+
+### Rust on the shared body; real code is not the fixture
+
+`synth_rust_body` is now the Rust emitter for `synth_body::from_spec`; the
+four slice/compute mechanisms select once for all three languages. Spec tests
+20/20, compiler oracle 3/3, Rust update/undo 5/5, TS and Python oracles intact.
+The older per-shape branches in `synth_with` are unreachable for these
+mechanisms and are pending deletion.
+
+Larger, non-authored samples:
+
+```
+real-rust  itoa-1.0.19 (registry, 11 tests pass)
+           explain: 8 exact / 8 refused / 0 wrong
+real-ts    VSCode syntaxHighlighter.ts (216 lines)
+           explain: 0/6, every refusal named
+             5 x "a body with a backtick cannot be quoted"
+             1 x "a TypeScript expression is outside the declared mechanisms"
+```
+
+The real-TS result is the useful one: production TypeScript uses template
+literals, and the sentence delimiter is a backtick, so the sound refusal
+covers almost everything. Explaining real TS needs a second delimiter (a
+double-backtick fence), which is a change to the sentence format, not to the
+law. Recorded, not papered over.

@@ -1454,6 +1454,171 @@ fn matching_brace(text: &str, open: usize) -> Option<usize> {
 }
 
 /// `(name, first parameter, return type)` from a declared header.
+/// The Rust emitter for a shared synthesis body.
+fn synth_rust_body(
+    body: &crate::synth_body::Body,
+    signature: Option<&str>,
+) -> Result<Generated, String> {
+    use crate::synth_body::{Body, Reduction};
+    match body {
+        Body::Compute { left, op, right } => {
+            let (signature_text, name, left, right) = match signature {
+                Some(signature) => {
+                    let (name, params, ret) = signature_two_params(signature)
+                        .ok_or("the signature needs a name, two parameters, and a return")?;
+                    if ret != "i64" {
+                        return Err(format!("the signature returns `{ret}`, not `i64`"));
+                    }
+                    (
+                        signature.to_string(),
+                        name,
+                        params[0].clone(),
+                        params[1].clone(),
+                    )
+                }
+                None => (
+                    format!("pub fn computed({left}: i64, {right}: i64) -> i64"),
+                    "computed".to_string(),
+                    left.clone(),
+                    right.clone(),
+                ),
+            };
+            let term = crate::term::SpannedTerm::parse(&format!("{left} {op} {right}"))
+                .ok_or("a compute body must be a closed term")?;
+            let body = term.emit_rust();
+            let mut source = format!("{signature_text} {{\n    {body}\n}}\n");
+            if let Some(test) = derived_binary_test(&name, &left, &right, &body) {
+                source.push_str(&test);
+            }
+            Ok(Generated {
+                source,
+                name,
+                body,
+                params: vec![left, right],
+                sample: Vec::new(),
+                expected: false,
+            })
+        }
+        Body::Transform(transform) => {
+            let (signature_text, name, iter) = match signature {
+                Some(signature) => {
+                    let (name, param, ret) = signature_parts(signature)
+                        .ok_or("the signature has no function name, parameter, and return")?;
+                    if ret != "Vec<i64>" {
+                        return Err(format!("the signature returns `{ret}`, not `Vec<i64>`"));
+                    }
+                    (signature.to_string(), name, param)
+                }
+                None => {
+                    let default = match (transform.filter.is_some(), transform.map.is_some()) {
+                        (true, true) => "filtered_mapped",
+                        (true, false) => "filtered",
+                        _ => "mapped",
+                    };
+                    (
+                        format!(
+                            "pub fn {default}({}: &[i64]) -> Vec<i64>",
+                            transform.collection
+                        ),
+                        default.to_string(),
+                        transform.collection.clone(),
+                    )
+                }
+            };
+            let body = format!("{}.collect::<Vec<i64>>()", rust_chain(transform, true)?);
+            let mut source = format!("{signature_text} {{\n    {body}\n}}\n");
+            if let Some(test) = derived_test(&name, &iter, &body, &[&[-1, 2, 3], &[1, 2, 3]]) {
+                source.push_str(&test);
+            }
+            Ok(Generated {
+                source,
+                name,
+                body,
+                params: vec![iter],
+                sample: Vec::new(),
+                expected: false,
+            })
+        }
+        Body::Reduce {
+            collection,
+            reduction,
+            transform,
+        } => {
+            let expected = match reduction {
+                Reduction::Count => "usize",
+                _ => "i64",
+            };
+            let (signature_text, name, iter) = match signature {
+                Some(signature) => {
+                    let (name, param, ret) = signature_parts(signature)
+                        .ok_or("the signature has no function name, parameter, and return")?;
+                    if ret != expected {
+                        return Err(format!("the signature returns `{ret}`, not `{expected}`"));
+                    }
+                    (signature.to_string(), name, param)
+                }
+                None => (
+                    format!("pub fn reduce({collection}: &[i64]) -> {expected}"),
+                    "reduce".to_string(),
+                    collection.clone(),
+                ),
+            };
+            let tail = match reduction {
+                Reduction::Sum => ".sum()",
+                Reduction::Product => ".product()",
+                Reduction::Max => ".max().unwrap_or(0)",
+                Reduction::Min => ".min().unwrap_or(0)",
+                Reduction::Count => ".count()",
+            };
+            let copied = !matches!(reduction, Reduction::Count)
+                || transform.filter.is_some()
+                || transform.map.is_some();
+            let body = format!("{}{tail}", rust_chain(transform, copied)?);
+            let mut source = format!("{signature_text} {{\n    {body}\n}}\n");
+            if let Some(test) = derived_test(&name, &iter, &body, &[&[1, 2, 3], &[2, 3, 4]]) {
+                source.push_str(&test);
+            }
+            Ok(Generated {
+                source,
+                name,
+                body,
+                params: vec![iter],
+                sample: Vec::new(),
+                expected: false,
+            })
+        }
+    }
+}
+
+/// `xs.iter()[.copied()][.filter(...)][.map(...)]`.
+fn rust_chain(transform: &crate::synth_body::Transform, copied: bool) -> Result<String, String> {
+    let mut out = format!("{}.iter()", transform.collection);
+    if copied {
+        out.push_str(".copied()");
+    }
+    if let Some(filter) = &transform.filter {
+        let threshold = filter
+            .threshold()
+            .parse::<i64>()
+            .map_err(|_| "a filter threshold must be a literal".to_string())?;
+        out.push_str(&format!(
+            ".filter(|x| *x {} {threshold})",
+            filter.operator()
+        ));
+    }
+    if let Some((param, value)) = &transform.map {
+        if value.is_empty()
+            || !value
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || " +-*/()".contains(ch))
+        {
+            return Err("a map expression must be integer arithmetic".to_string());
+        }
+        out.push_str(&format!(".map(|{param}| {value})"));
+    }
+    Ok(out)
+}
+
 fn signature_parts(signature: &str) -> Option<(String, String, String)> {
     let name = signature
         .split("fn ")
@@ -2524,6 +2689,11 @@ pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, Str
     // A descriptive predicate is a claim, not a program.
     if spec.effects.iter().all(|effect| effect.kind == "predicate") {
         return Err("a predicate is a claim, not a program".to_string());
+    }
+    // The four slice/compute mechanisms are selected once, by the shared
+    // `synth_body`; this module is the Rust emitter for that body.
+    if let Ok(body) = crate::synth_body::from_spec(spec) {
+        return synth_rust_body(&body, signature);
     }
     // A total literal dispatch: an early-return chain. The `match` and the
     // chain are extensionally equal on the whole primitive domain because the

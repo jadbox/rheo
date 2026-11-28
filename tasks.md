@@ -35,6 +35,9 @@ and remain in the commit gate.
 | Update oracle gate | untested refactor refuses; covered refactor runs the tests | Rust scans `#[cfg(test)]` + `tests/`; TypeScript `*.test.ts`/`*.spec.ts`; Python `test_*.py`/`*_test.py` |
 | Code→prose (Python) | 5/6 sample functions, 1 named refusal, 0 wrong | adapter `code_py`: loop, comprehension (filter/map/filter+map), guard, sum; same sentences |
 | Prose→code (Python) | 7/7 `unittest` oracle, 0 wrong; update splice/revert proven | `synth_body` shared body; `sum`, product loop, comprehensions, `a + b`; `rheo update <file.py>` runs `python3 -m unittest` |
+| Code→prose (real Rust) | 8 exact / 8 refused / 0 wrong (`itoa` 1.0.19) | registry crate, 11 tests; `examples/ext_scan.rs` |
+| Code→prose (real TS) | 0/6, all named refusals (`syntaxHighlighter.ts`) | five backtick bodies, one outside the mechanisms; needs a double-backtick fence |
+| Rust synthesis on `synth_body` | spec suite 20/20; compiler oracle 3/3; update/undo intact | one mechanism selector for Rust, TypeScript, Python |
 | Code→prose (external) | 375 exact / 282 refused / 0 wrong (4 crates, library only) | first external measure (`examples/ext_scan.rs`); coverage, not derivation; `#[cfg(test)]` ranges skipped heuristically |
 | Static server | `<h1>Hello Cats On The Page</h1>` | declared template |
 | Counter server | generated `cargo test` 2/2 | declared stateful template |
