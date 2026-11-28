@@ -5846,3 +5846,32 @@ round-trip: exact=13 idempotent=8 derived=5 wrong=0
 The remaining top class is `a control or binding statement is not the sequence
 shape` (750): a control block in the *middle* of a statement sequence, which
 the leading-block and block-tail laws do not reach.
+
+### A control block mid-sequence: 1,737 -> 1,982 exact, wrong 0
+
+`sequence` refused any statement containing braces or a control keyword (750
+rows). A statement is now one of: a flat call (quoted `then …`), a binding
+(`binds x to …`), or a control block (explained by its own law and spliced).
+
+Three measured steps:
+
+| change | exact | wrong |
+| --- | --- | --- |
+| mid-sequence control/binding statements | 1,818 | 0 |
+| a binding statement without its `;` (the split consumed it) | 2,074 | 0 |
+| a tail that is a block is explained as a block, not quoted as a value | 1,982 | 0 |
+
+The third **lowered** the count by 92 and is the honest result: quoting
+`returns `if c { … } tail`` was a false claim about the returned value.
+The sequence now ends with the block's own clause and its return, or refuses.
+
+```
+code-prose: exact=1,737 -> 1,982, refused=3,132 -> 2,890, wrong=0
+round-trip: exact=13 idempotent=8 derived=5 wrong=0
+```
+
+A trailing `;` already means "no returned value" (the empty tail is skipped),
+so `fn t() { let x = 1; assert_eq!(x, 1); }` is `binds x to 1; then
+assert_eq!(x, 1)`, not a return. The top remaining class is `not a single
+conditional` (782): a body that is a bare conditional or loop with no
+recognized tail.

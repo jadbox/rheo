@@ -1002,7 +1002,10 @@ arms, **`let` bindings** followed by any of those or a tail expression,
 including a **tuple destructuring** whose pattern is quoted verbatim, a
 **single expression** with no control (`true`, `"edit"`, `None`, a path, a
 struct literal, a call chain), a **statement sequence** (`a(); b(); tail`,
-each statement quoted verbatim), or an **accumulating `for` loop**
+each statement quoted verbatim; a statement that is a binding or a control
+block is explained by its own law and spliced, and a tail that is a block is
+explained as a block, never quoted as a returned value), or an **accumulating
+`for` loop**
 (`for <p> in <xs> { <acc> += <e>; } <acc>`), including one **guarded**
 accumulating statement or a **multi-statement** body. A binding whose value is
 a control expression **composes** with the rest (`let x = if c { a } else { b };
@@ -1076,7 +1079,7 @@ two slots under one arithmetic operator, or a slice reduction (`sum`,
 `product`, `max`, `min`, `count`). The function name is a label; no name
 pattern decides the mechanism. A body outside those shapes refuses with the
 explainer's reason. The measurement is the workspace's own functions, with
-every backticked part required to occur in the body: **1,737 exact, 3,132
+every backticked part required to occur in the body: **1,982 exact, 2,890
 refused, 0 wrong**. A single-expression body is quoted, but a proposition does
 not cross as a value: a top-level `;`, a control keyword, `||`/`&&`, or a
 comparison refuses. The broad form of this law (any expression, including a

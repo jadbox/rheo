@@ -197,24 +197,55 @@ fn sequence(name: &str, prefix: &str, body: &str) -> Result<Option<String>, Stri
         if statement.is_empty() {
             continue;
         }
-        if statement.contains(['{', '}'])
-            || ["if ", "for ", "while ", "match ", "let "]
-                .iter()
-                .any(|cue| statement.starts_with(cue))
-        {
-            return Err("a control or binding statement is not the sequence shape".to_string());
-        }
-        clauses.push(format!("then `{statement}`"));
+        clauses.push(statement_clause(name, statement)?);
     }
     let tail = tail.trim();
     if !tail.is_empty() {
-        let value = tail.strip_prefix("return ").unwrap_or(tail).trim();
-        clauses.push(format!("returns `{value}`"));
+        // The tail may itself be a block followed by an expression.
+        if tail.contains(['{', '}'])
+            || ["if ", "for ", "while ", "match "]
+                .iter()
+                .any(|cue| tail.starts_with(cue))
+        {
+            let text = explain_body(name, tail)?;
+            clauses.push(strip_lead(name, &text)?.trim_end_matches('.').to_string());
+        } else {
+            let value = tail.strip_prefix("return ").unwrap_or(tail).trim();
+            clauses.push(format!("returns `{value}`"));
+        }
     }
     if clauses.is_empty() {
         return Ok(None);
     }
     Ok(Some(format!("`{name}` {}.", clauses.join("; "))))
+}
+
+/// A non-tail statement of a sequence: a flat call is quoted; a binding or a
+/// control block is explained by its own law and spliced as a clause.
+fn statement_clause(name: &str, statement: &str) -> Result<String, String> {
+    if !statement.contains(['{', '}'])
+        && !["if ", "for ", "while ", "match ", "let "]
+            .iter()
+            .any(|cue| statement.starts_with(cue))
+    {
+        return Ok(format!("then `{statement}`"));
+    }
+    // A lone binding (`let x = value`, the `;` consumed by the split) is one
+    // clause, not a body.
+    let with_semi = format!("{statement};");
+    if let Ok((bindings, rest)) = leading_bindings(&with_semi)
+        && rest.trim().is_empty()
+        && bindings.len() == 1
+    {
+        let (binding, value) = &bindings[0];
+        return Ok(format!("binds `{binding}` to `{value}`"));
+    }
+    let text = explain_body(name, statement)?;
+    let clause = strip_lead(name, &text)?.trim_end_matches('.').to_string();
+    if clause.is_empty() {
+        return Err("an empty statement clause".to_string());
+    }
+    Ok(clause)
 }
 
 /// Split at a top-level character, respecting brackets and strings.
@@ -994,6 +1025,29 @@ mod tests {
         assert!(text.contains("then `sum += x`"), "{text}");
         assert!(text.contains("then `count += 1`"), "{text}");
         assert!(text.contains("returns `sum + count`"), "{text}");
+    }
+
+    #[test]
+    fn a_control_block_in_the_middle_composes() {
+        let text =
+            explain_function("fn run(x: i64) -> i64 { check(x); if x > 0 { log(x); } finish(x) }")
+                .expect("mid control");
+        assert!(text.contains("then `check(x)`"), "{text}");
+        assert!(text.contains("when `x > 0`, then `log(x)`"), "{text}");
+        assert!(text.contains("returns `finish(x)`"), "{text}");
+    }
+
+    #[test]
+    fn a_binding_in_the_middle_composes() {
+        let text = explain_function("fn run(x: i64) -> i64 { check(x); let y = x + 1; y }")
+            .expect("mid binding");
+        assert!(text.contains("binds `y` to `x + 1`"), "{text}");
+        assert!(text.contains("returns `y`"), "{text}");
+        // A trailing `;` means the last statement is not a returned value.
+        let text =
+            explain_function("fn t() { let x = 1; assert_eq!(x, 1); }").expect("unit test body");
+        assert!(!text.contains("returns"), "{text}");
+        assert!(text.contains("then `assert_eq!(x, 1)`"), "{text}");
     }
 
     #[test]
