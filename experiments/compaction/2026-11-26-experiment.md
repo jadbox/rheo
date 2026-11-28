@@ -5469,3 +5469,14 @@ round-trip: exact=12 idempotent=8 compiled=7 wrong=0
 
 The +72 is the genuine chain coverage; the 12 boolean explanations are back to
 honest refusals.
+
+### The document-scoped rating scale: 125 -> 121, rejected again
+
+Reading a bare score on the scale the document states (`/10`) was expected to
+be safer than a global [0, 10] rule. It is not: **125 -> 121**, 0 false. The
+losses are in rating-heavy documents that *do* state `/10`, where incidental
+small numbers near a rating cue (counts, ranks) become scores.
+
+Both the global and the document-scoped variants are rejected. The claim
+`rating of less than 5.6` has no attested scale; inferring one from another
+sentence is a guess the corpus punishes. Reverted.
