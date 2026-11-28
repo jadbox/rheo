@@ -35,6 +35,9 @@ and remain in the commit gate.
 
 ## Priority (mission order)
 
+- [x] **Three-stage composition (21/21, 0 wrong):** `keeps … and maps … and
+      returns the …` synthesizes one pass (`filter(...).map(...).sum()`); the
+      held-out corpus is 21/21 with the compiler oracle. Falsifier arm met.
 - [x] **String-predicate term (`StrPred`, Rust + Go emitters):** the surface
       parses into a closed term; the `Spec` carries the Rust projection; the Go
       emitter proves the term is syntax-free. Redundant parentheses are
@@ -217,7 +220,14 @@ and remain in the commit gate.
        quantity, not a stated one. (a) is a closed-paradigm syntax fix with a
        false-positive risk; (b) is cross-sentence anaphora; (c) is the value
        evaluator. None is admitted on the current evidence.
-9. [ ] **One expression algebra (`SpannedTerm`) — the generalizing move.**
+9. [~] **One expression algebra (`SpannedTerm`) — the generalizing move.**
+       **The term exists and is used by the string predicate; the falsifier
+       passes on the three-stage composition.** `Term` is `Lit | Var |
+       App { op, args }` over a closed table (arithmetic, comparison, boolean,
+       string methods), fixed arity, depth ≤ 4, byte span per node, Rust and
+       Go emitters. The remaining mechanisms (`compute`, `map`, `filter`,
+       `guard`, `return`) still carry string payloads; migrating them is the
+       next slice.
        `Lit | Var | App { op, args }`; a closed op table (arithmetic,
        comparison, boolean, string/sequence), fixed arity, depth ≤ 4, and a
        span per node. `project_prose` and `code_prose` produce terms; `synth`

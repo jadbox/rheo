@@ -5113,3 +5113,27 @@ The Go emission is the language-neutrality witness: one term, two emitters.
 Precedence canonicalises redundant parentheses (`a || (b && c)` -> `a || b &&
 c`), so the emitted Rust is the meaning, not the keystrokes. `wrong=0`,
 `derived=4`; a closure or a free call still refuses at the parser.
+
+### The expression algebra, first slice: 21/21 and a three-stage composition
+
+`Term` (`Lit | Var | App { op, args }`) now exists with a closed operator table,
+fixed arity, depth <= 4, a byte span per node, and Rust + Go emitters. The
+string predicate is parsed into it and the `Spec` carries the Rust projection.
+
+The falsifier's third arm is met by a new three-stage composition:
+
+```
+request: keeps the xs when x > 0 and maps each x to x * 2 and returns the sum of them
+source:  xs.iter().copied().filter(|x| *x > 0).map(|x| x * 2).sum()
+prose-corpus: requests=21 exact=21 refused=0 wrong=0
+```
+
+```
+round-trip: exact=11 idempotent=7 derived=4 wrong=0
+code-prose: exact=1002 refused=3803 wrong=0   (grew because the workspace grew)
+```
+
+Honest scope: the algebra is used by the string predicate; `compute`, `map`,
+`filter`, `guard`, and `return` still carry strings. The falsifier passes on the
+composition, not on a completed migration. The next slice is to move those
+payloads onto `Term` and delete the ad-hoc validators.

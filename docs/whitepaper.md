@@ -1067,12 +1067,14 @@ false verdicts. With the gate, **2 of 1,035** are mechanism-shaped, both
 authored fixtures. Ordinary doc prose is not a contract; the checker refuses it
 by name.
 
-A **closed string predicate** is the first expression term, parsed into
-`StrPred` (`Atom`/`Not`/`And`/`Or` over `ends_with`/`starts_with`/`contains`/
-`is_empty` with a string or char literal) with a Rust and a **Go** emitter from
-the same term. The `Spec` carries the Rust projection, so a new language is an
-emitter, not a second parser; the term's provenance is the enclosing `Effect`
-span. Redundant surface parentheses are canonicalised away by precedence. The
+**One expression algebra.** An expression is a `Term`: `Lit` (integer,
+boolean, string, char), `Var`, or `App { op, args }` over a closed operator
+table (arithmetic, comparison, boolean, and the string methods
+`ends_with`/`starts_with`/`contains`/`is_empty`). Arity is fixed, depth is
+bounded, and every node carries a byte span; the enclosing `Effect` keeps the
+source/line span. A term has Rust and **Go** projections, so a new language is
+an emitter, not a parser. Redundant surface parentheses are canonicalised by
+precedence. The string predicate is the first mechanism carried as a term. The
 law is: a returned string
 under `ends_with`/`starts_with`/`contains` (string or char literal) or
 `is_empty` on the function's **own** `&str` parameter, combined with `!`, `&&`,
@@ -1105,9 +1107,12 @@ Current: 7 idempotent, 3 derived, 0 wrong. The three derived bodies are
 early-return chains. The fold derivation is proven in the authored synthesis
 tests.
 
-A **filter then a reduction** (`keeps the xs when x > 0 and returns the sum of
-them`) and a **map then a reduction** (`maps each x in xs to x * 2 and returns
-the sum of them`) compose two effects in order: one pass,
+A **filter, a map, and a reduction** (`keeps the xs when x > 0 and maps each x
+to x * 2 and returns the sum of them`) compose three effects in one pass:
+`iter().copied().filter(|x| *x > 0).map(|x| x * 2).sum()`. A **filter then a
+reduction** (`keeps the xs when x > 0 and returns the sum of them`) and a
+**map then a reduction** (`maps each x in xs to x * 2 and returns the sum of
+them`) compose two effects in order: one pass,
 `iter().copied().filter(|x| *x > 0).sum()` or
 `iter().copied().map(|x| x * 2).sum()`, with the anaphor `them` bound to the
 set the first effect produces. The composition is declared, not inferred:

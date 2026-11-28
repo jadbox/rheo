@@ -146,6 +146,36 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             }],
         });
     }
+    // Three stages: `keeps the xs when x > 0 and maps each x to x * 2 and
+    // returns the sum of them`. The anaphor `them` is the intermediate set.
+    if let Some((iter, relation, threshold, var, expr, op)) = filter_map_reduce(&lowered) {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects: vec![
+                Effect {
+                    kind: "filter",
+                    subject: ident(&iter),
+                    relation,
+                    object: literal_or_ident(&threshold),
+                    span: span.clone(),
+                },
+                Effect {
+                    kind: "map",
+                    subject: ident(&iter),
+                    relation: ident(&var),
+                    object: expr,
+                    span: span.clone(),
+                },
+                Effect {
+                    kind: "reduce",
+                    subject: ident(&iter),
+                    relation: op,
+                    object: "value".to_string(),
+                    span,
+                },
+            ],
+        });
+    }
     // A filter then a reduction: `keeps the xs when x > 0 and returns the
     // sum of them`. The anaphor `them` is the filtered set; the two effects
     // compose in order.
@@ -605,6 +635,48 @@ fn return_conditional(lowered: &str) -> Option<(String, String, String, String)>
 }
 
 /// `maps each x in xs to x * 2`.
+/// `keeps the xs when x > 0 and maps each x to x * 2 and returns the sum of
+/// them`: filter, map, reduce in one pass over the same set.
+fn filter_map_reduce(lowered: &str) -> Option<(String, String, String, String, String, String)> {
+    let (left, right) = lowered.split_once(" and returns ")?;
+    let (filter_text, map_text) = left.split_once(" and maps each ")?;
+    let (iter, relation, threshold) = filter_clause(filter_text)?;
+    // The set is the filtered `iter`, so the map names only its variable:
+    // `maps each x to x * 2`.
+    let (var, expr) = map_text.split_once(" to ")?;
+    let var = var.trim().trim_matches('`').trim();
+    let expr = expr
+        .rsplit_once(" to ")
+        .map(|(expr, _)| expr)
+        .unwrap_or(expr)
+        .trim()
+        .trim_matches('`')
+        .trim();
+    if var.is_empty()
+        || expr.is_empty()
+        || !var
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    {
+        return None;
+    }
+    let (var, expr) = (var.to_string(), expr.to_string());
+    let right = right.trim().strip_prefix("the ").unwrap_or(right.trim());
+    let op = ["sum", "product", "largest", "smallest", "count"]
+        .into_iter()
+        .find(|op| right.starts_with(&format!("{op} of ")))?;
+    let object = right.split(" of ").nth(1)?.split(" to ").next()?.trim();
+    if !matches!(object, "them" | "it" | "the values" | "the results") {
+        return None;
+    }
+    let op = match op {
+        "largest" => "max",
+        "smallest" => "min",
+        other => other,
+    };
+    Some((iter, relation, threshold, var, expr, op.to_string()))
+}
+
 /// `maps each x in xs to x * 2 and returns the sum of them`: a map and a
 /// reduction of the mapped set, in one pass.
 fn map_reduce(lowered: &str) -> Option<(String, String, String, String)> {
@@ -826,12 +898,12 @@ fn string_return(text: &str) -> Option<(String, String, String, String)> {
 /// and parentheses. The surface text is carried as data; only the closed
 /// vocabulary is validated, so a closure or a free call refuses.
 fn string_predicate(cond: &str) -> Option<(String, String)> {
-    // The surface is parsed into a closed term; the `Spec` carries the Rust
-    // projection of that term, not the observed text. Another language is an
-    // emitter over the same term (`str_term::StrPred::emit_go`).
-    let pred = crate::str_term::StrPred::parse(cond)?;
-    let slot = pred.slot()?.to_string();
-    Some((slot, pred.emit_rust()))
+    // The surface is parsed into the one closed term; the `Spec` carries the
+    // Rust projection of that term, not the observed text. Another language is
+    // an emitter over the same term (`term::SpannedTerm::emit_go`).
+    let term = crate::term::SpannedTerm::parse(cond)?;
+    let slot = term.slot()?.to_string();
+    Some((slot, term.emit_rust()))
 }
 
 /// A total ground-literal dispatch: one scrutinee, distinct keys, one default.
@@ -1551,6 +1623,30 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
         return Ok(format!(
             "maps each {} in {} to {}.",
             map.relation, map.subject, map.object
+        ));
+    }
+    // A filter, a map, and a reduction.
+    if let (Some(filter), Some(map), Some(reduce)) = (
+        spec.effects.iter().find(|effect| effect.kind == "filter"),
+        spec.effects.iter().find(|effect| effect.kind == "map"),
+        spec.effects.iter().find(|effect| effect.kind == "reduce"),
+    ) {
+        let operator = match filter.relation.as_str() {
+            "lt" => "<",
+            "gt" => ">",
+            other => return Err(format!("no prose cue for filter `{other}`")),
+        };
+        let name = match reduce.relation.as_str() {
+            "sum" => "sum",
+            "product" => "product",
+            "max" => "largest",
+            "min" => "smallest",
+            "count" => "count",
+            other => return Err(format!("no prose cue for reduction `{other}`")),
+        };
+        return Ok(format!(
+            "keeps the {} when x {} {} and maps each {} to {} and returns the {} of them.",
+            filter.subject, operator, filter.object, map.relation, map.object, name
         ));
     }
     // A filter then a reduction: `keeps the xs when x > 0 and returns the sum
@@ -2571,6 +2667,74 @@ pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, Str
         });
     }
 
+    // A filter, a map, and a reduction: one pass, no intermediate vector.
+    if let (Some(filter), Some(map), Some(reduce)) = (
+        spec.effects.iter().find(|effect| effect.kind == "filter"),
+        spec.effects.iter().find(|effect| effect.kind == "map"),
+        spec.effects.iter().find(|effect| effect.kind == "reduce"),
+    ) {
+        let iter = ident(&filter.subject);
+        let operator = match filter.relation.as_str() {
+            "lt" => "<",
+            "gt" => ">",
+            other => return Err(format!("unsupported filter relation `{other}`")),
+        };
+        let threshold = filter
+            .object
+            .parse::<i64>()
+            .map_err(|_| "a filter threshold must be a literal".to_string())?;
+        let var = ident(&map.relation);
+        let expr = map.object.trim();
+        if expr.is_empty()
+            || !expr
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || " +-*/()".contains(ch))
+        {
+            return Err("a map expression must be integer arithmetic".to_string());
+        }
+        let (chain, ret) = match reduce.relation.as_str() {
+            "sum" => ("sum()", "i64"),
+            "product" => ("product()", "i64"),
+            "max" => ("max().unwrap_or(0)", "i64"),
+            "min" => ("min().unwrap_or(0)", "i64"),
+            "count" => ("count()", "usize"),
+            other => return Err(format!("no reduction for `{other}`")),
+        };
+        let (signature_text, name) = match signature {
+            Some(signature) => {
+                let (name, param, declared) = signature_parts(signature)
+                    .ok_or("the signature has no function name, parameter, and return")?;
+                if !matches!(param.as_str(), "xs" | "values")
+                    || !signature.contains("&[i64]") && !signature.contains("Vec<i64>")
+                {
+                    return Err("a composed reduction needs an integer slice".to_string());
+                }
+                if declared != ret {
+                    return Err(format!("the signature returns `{declared}`, not `{ret}`"));
+                }
+                (signature.to_string(), name)
+            }
+            None => (
+                format!("pub fn composed({iter}: &[i64]) -> {ret}"),
+                "composed".to_string(),
+            ),
+        };
+        let body = format!(
+            "{iter}.iter().copied().filter(|x| *x {operator} {threshold}).map(|{var}| {expr}).{chain}"
+        );
+        let mut source = format!("{signature_text} {{\n    {body}\n}}\n");
+        if let Some(test) = derived_test(&name, &iter, &body, &[&[-1, 2, 3], &[1, 2, 3]]) {
+            source.push_str(&test);
+        }
+        return Ok(Generated {
+            source,
+            name,
+            body,
+            params: vec![iter],
+            sample: Vec::new(),
+            expected: false,
+        });
+    }
     // A filter then a reduction: one pass, no intermediate vector.
     if let (Some(filter), Some(reduce)) = (
         spec.effects.iter().find(|effect| effect.kind == "filter"),
