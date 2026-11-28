@@ -5726,3 +5726,15 @@ test-contracts: satisfies=9 -> 9, violations=0
 No rise: the rows at that boundary also need struct values (`Exact`, `Unit`),
 module calls, or filesystem fixtures. `extract` fails much earlier in
 `sentences`; `doc_relpath` needs `Path::new`. Reverted.
+
+### Round trip re-measured: exact 13, derived 5
+
+```
+round-trip: exact=13 idempotent=8 compiled=6 wrong=0
+derived: kind_name, total, kind_rank, copula, claim_term
+```
+
+The last recorded figure was exact 12 (8 idempotent, 4 derived); the workspace
+scan is not fixed, so this is an observation of the current tree, not a claim
+that the destructuring law alone produced the fifth body. `derived > 4` now
+holds with `wrong=0`.

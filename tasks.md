@@ -28,7 +28,7 @@ and remain in the commit gate.
 | Code → prose | 1,002 exact, 0 wrong, 3,803 refused | one explainer; term-backed predicate; function-item scan |
 | Held-out book (`undivided`) | 11/11 exact, 0 wrong | authored rows |
 | Struct/`Option` fixtures | 5/5 exact, 0 wrong | declared fixture corpus |
-| Round trip (production) | exact 11 (idempotent 7, derived 4), compiled 6, wrong 0 | `match` ↔ early-return chain, arm-derived witness grid |
+| Round trip (production) | exact 13 (idempotent 8, derived 5), compiled 6, wrong 0 | `match` ↔ early-return chain, arm-derived witness grid; derived list: `kind_name`, `total`, `kind_rank`, `copula`, `claim_term` |
 | Code→prose via `ask` | 1,109 exact, 3,749 refused, 0 wrong | method-chain coverage; tuple destructuring quoted verbatim (+25) |
 | Static server | `<h1>Hello Cats On The Page</h1>` | declared template |
 | Counter server | generated `cargo test` 2/2 | declared stateful template |

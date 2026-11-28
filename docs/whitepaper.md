@@ -1160,9 +1160,10 @@ The production round trip counts two closed outcomes: **idempotent** (the
 synthesizer, which never sees the original body, reproduces it from the spec)
 and **derived** (a different body that evaluates the same on the witness grid).
 An equal body is not a copy: the synthesizer has no access to the source.
-Current: 7 idempotent, 3 derived, 0 wrong. The three derived bodies are
-`kind_rank`, `kind_name`, and `claim_term`, lowered from `match` to
-early-return chains. The fold derivation is proven in the authored synthesis
+Current: 8 idempotent, 5 derived, 0 wrong. The derived bodies are
+`kind_name`, `total`, `kind_rank`, `copula`, and `claim_term`, lowered from
+`match`/early-return shapes; the count is a workspace scan and moves as the
+workspace grows. The fold derivation is proven in the authored synthesis
 tests.
 
 A **filter, a map, and a reduction** (`keeps the xs when x > 0 and maps each x
