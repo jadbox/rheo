@@ -778,7 +778,11 @@ function words and numbers are not titles.
 
 A measurement also carries an **`average rating of X/10`** property (the
 denominator stays in the key), and a possessive topic takes its possessor
-(`The Night Before 's average rating` → `night before`). The document topic is chosen by priority: a **unique subject name**, then a
+(`The Night Before 's average rating` → `night before`). A **type head** is not a name: in `<Name> <brand> <category>` (`T-Series
+YouTube channel`) the brand and category are the type, and the name is
+`T-Series`; a hyphenated proper name is one name. The topic uses the projected
+name, so `T-Series YouTube channel` and `the YouTube channel` are the same
+work. The document topic is chosen by priority: a **unique subject name**, then a
 sentence-initial title, then a **unique proper name in object position that is
 not a source or a person introduction** (`reviewed The Night Before` is the
 work; `On Rotten Tomatoes` is a source), then a unique definite description. A **release statement** with a date (`will be released on 25 November 2015`) is

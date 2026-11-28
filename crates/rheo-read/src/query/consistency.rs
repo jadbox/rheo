@@ -793,12 +793,51 @@ fn quantity_conflicts(
 /// when it is a multiword name or follows a common-noun description
 /// (`the film Paranoia` -> `paranoia`, `the YouTube channel ChuChu TV` ->
 /// `chuchu tv`). A type-free rule: it reads case, not subject matter.
+/// Platform brands and the category nouns they type. `T-Series YouTube channel`
+/// names the channel `T-Series`; `YouTube channel` alone names no work.
+const PLATFORM_BRANDS: [&str; 10] = [
+    "youtube",
+    "facebook",
+    "twitter",
+    "instagram",
+    "tiktok",
+    "spotify",
+    "netflix",
+    "amazon",
+    "google",
+    "apple",
+];
+const CATEGORY_NOUNS: [&str; 12] = [
+    "channel",
+    "film",
+    "album",
+    "song",
+    "game",
+    "book",
+    "company",
+    "network",
+    "website",
+    "magazine",
+    "newspaper",
+    "show",
+];
+
 fn entity_name(sentence: &str, start: usize, end: usize) -> Option<String> {
     let raw = crate::reader::split_words(sentence);
     if end > raw.len() || start >= end {
         return None;
     }
-    let words = &raw[start..end];
+    let mut words: &[String] = &raw[start..end];
+    // `<Name> <brand> <category>`: the brand and category are the type, not the
+    // name. A name after the category (`The YouTube channel Chuchu TV`) is not
+    // affected because the category is not at the end.
+    if words.len() >= 2 {
+        let last = words[words.len() - 1].to_lowercase();
+        let previous = words[words.len() - 2].to_lowercase();
+        if CATEGORY_NOUNS.contains(&last.as_str()) && PLATFORM_BRANDS.contains(&previous.as_str()) {
+            words = &words[..words.len() - 2];
+        }
+    }
     let capitalized = |index: usize| {
         words[index]
             .chars()
@@ -827,7 +866,15 @@ fn entity_name(sentence: &str, start: usize, end: usize) -> Option<String> {
         index = run_end;
     }
     let (index, run_end) = best?;
-    Some(normalize(&words[index..run_end].join(" ")))
+    // `T-Series` is one hyphenated name; the source says so.
+    let joined = words[index..run_end].join(" ");
+    let hyphen = words[index..run_end].join("-");
+    let name = if sentence.to_lowercase().contains(&hyphen.to_lowercase()) {
+        hyphen
+    } else {
+        joined
+    };
+    Some(normalize(&name))
 }
 
 /// The subject a measurement belongs to. A finite auxiliary (`has sold`,
@@ -3419,7 +3466,7 @@ fn document_topic(
                 }
             }
             if named {
-                names.insert(subject);
+                names.insert(entity_name(&sentence, start, end).unwrap_or(subject));
             } else if descriptive_subject(&sentence, verbs, wordnet).is_some() {
                 descriptions.insert(subject);
             }

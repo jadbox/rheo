@@ -5496,3 +5496,25 @@ Measured: **125/200, 0 false** (no change), reverted. The next law is a
 proper-name join (`T-Series` is one hyphenated name) plus a type-head
 projection (`<Name> YouTube channel` -> `<Name>`), which is a tokenizer/name
 change, not another measurement rule.
+
+### The name layer: 125 -> 129
+
+`T-Series YouTube channel` vs `the YouTube channel`: `T-Series` was split
+(`t`, `series`), the type brand `YouTube` was kept, and the topic fell back to
+the single letter `t`.
+
+Three laws, one layer:
+
+1. `<Name> <brand> <category>` — a declared platform-brand set (YouTube,
+   Facebook, …, ten) and a category-noun set (channel, film, album, …, twelve):
+   the brand and category are the type, not the name.
+2. A hyphenated proper name is one name (`T-Series`, from the source spelling).
+3. The document topic uses the projected name, so `T-Series YouTube channel`
+   and `the YouTube channel` are the same work.
+
+```
+vitaminc: found=125 -> 129, false_positives=0
+```
+
+Four rows; the name layer is the first change in this stretch to move the
+corpus by more than one.
