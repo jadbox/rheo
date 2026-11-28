@@ -778,7 +778,10 @@ function words and numbers are not titles.
 
 A measurement also carries an **`average rating of X/10`** property (the
 denominator stays in the key), and a possessive topic takes its possessor
-(`The Night Before 's average rating` → `night before`). A **release statement** with a date (`will be released on 25 November 2015`) is
+(`The Night Before 's average rating` → `night before`). The document topic is chosen by priority: a **unique subject name**, then a
+sentence-initial title, then a **unique proper name in object position that is
+not a source or a person introduction** (`reviewed The Night Before` is the
+work; `On Rotten Tomatoes` is a source), then a unique definite description. A **release statement** with a date (`will be released on 25 November 2015`) is
 a dated measurement of `release` on the document's topic; two different dates
 for the same work contradict. A **temporal fronted phrase** (`In its opening weekend , …`, `By August 2015 ,
 …`) ends at its comma: the main verb search starts after it, so a verb lemma

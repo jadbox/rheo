@@ -5370,3 +5370,23 @@ vitaminc: found=120 -> 122, false_positives=0
 The validity date is cleared (the value *is* the date), so the comparison does
 not require overlapping dates. The risk — a film released in several countries
 on different dates — did not appear on the 200 SUPPORTS rows.
+
+### A work named in object position is the topic: 122 -> 125
+
+`Under 78 people reviewed The Night Before` vs `based on 78 reviews`: the
+topic was the description `film`, so the claim's `(night before, review)` and
+the evidence's `(film, review)` never met. The work is named only as the
+object of `reviewed`.
+
+The topic priority is now: unique subject name, then a sentence-initial title,
+then a **unique proper name in object position** (excluding sources such as
+`On Rotten Tomatoes` and person introductions `stars/directed/…`), then a
+unique description.
+
+```
+vitaminc: found=122 -> 125, false_positives=0
+```
+
+The source exclusion is what makes it safe: the rating site is a name too, but
+it is not the work. The risk — a lone person name as the only object — did not
+appear on the 200 SUPPORTS rows.

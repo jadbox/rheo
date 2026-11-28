@@ -3425,12 +3425,88 @@ fn document_topic(
             }
         }
     }
-    match (names.len(), descriptions.len()) {
-        (1, _) => names.into_iter().next(),
-        (0, _) if titles.len() == 1 => titles.into_iter().next(),
-        (0, 1) => descriptions.into_iter().next(),
-        _ => None,
+    if names.len() == 1 {
+        return names.into_iter().next();
     }
+    if titles.len() == 1 {
+        return titles.into_iter().next();
+    }
+    // A work named only in object position (`reviewed The Night Before`) is
+    // still the topic; a source (`On Rotten Tomatoes`) is not.
+    let objects = object_names(document, scope);
+    if objects.len() == 1 {
+        return objects.into_iter().next();
+    }
+    if descriptions.len() == 1 {
+        return descriptions.into_iter().next();
+    }
+    None
+}
+
+/// Proper-name runs outside source or person-introducing positions. `the`/`a`
+/// are stripped before the check so `The Night Before` is a name.
+fn object_names(document: &str, scope: &Scope) -> BTreeSet<String> {
+    const EXCLUDE: [&str; 18] = [
+        "by",
+        "from",
+        "on",
+        "in",
+        "at",
+        "via",
+        "according",
+        "to",
+        "stars",
+        "starring",
+        "directed",
+        "written",
+        "produced",
+        "featuring",
+        "under",
+        "over",
+        "less",
+        "more",
+    ];
+    let mut out = BTreeSet::new();
+    for page in crate::reader::pages(document) {
+        if page.number < scope.start || page.number > scope.end {
+            continue;
+        }
+        for sentence in crate::reader::sentences(&page.text) {
+            let raw = crate::reader::split_words(&sentence);
+            let mut index = 0;
+            while index < raw.len() {
+                let capitalized = raw[index].chars().next().is_some_and(char::is_uppercase);
+                if !capitalized {
+                    index += 1;
+                    continue;
+                }
+                let start = index;
+                while index < raw.len() && raw[index].chars().next().is_some_and(char::is_uppercase)
+                {
+                    index += 1;
+                }
+                let mut run = &raw[start..index];
+                if run.len() > 1 && matches!(run[0].to_lowercase().as_str(), "the" | "a" | "an") {
+                    run = &run[1..];
+                }
+                let first = run[0].to_lowercase();
+                let previous = start
+                    .checked_sub(1)
+                    .and_then(|at| raw.get(at))
+                    .map(|word| word.to_lowercase())
+                    .unwrap_or_default();
+                if !EXCLUDE.contains(&previous.as_str())
+                    && !crate::reader::stopword(&first)
+                    && !month_name(&first)
+                    && number_word(&first).is_none()
+                    && !is_quantifier(&first)
+                {
+                    out.insert(normalize(&run.join(" ")));
+                }
+            }
+        }
+    }
+    out
 }
 
 /// How a definite description in one sentence binds to the document's topic.
