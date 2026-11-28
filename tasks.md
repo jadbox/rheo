@@ -162,6 +162,12 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (restatement quote).** A pure restatement (`binds …; returns …`) has
+> its own projection branch: the declarations are quoted verbatim and the tail
+> is read with the same convention the sequence uses. The earlier attempts
+> failed because `restate_body` read the *word* `then` as the tail. Exact
+> 1961 → 2094, spec refusals 613 → 385, wrong 0; gate 1282/0.
+>
 > **Status (block delimiter).** The block `[` is the first one *outside* a
 > fenced span: `for each `p` in `iters[0]` [ … ]` was cut inside the iter.
 > Exact 1938 → 1961, spec refusals 671 → 613, wrong 0; gate 1282/0. Reading a

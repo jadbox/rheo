@@ -130,6 +130,20 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             effects,
         });
     }
+    // A restatement is a quote, not a sequence: bindings and the tail. Its IR
+    // body emits exactly the declarations it carries.
+    if let Some(effects) = crate::sequence::sequence_spec(text, &span)
+        && effects
+            .iter()
+            .all(|effect| matches!(effect.kind, "bind" | "return"))
+        && effects.iter().any(|effect| effect.kind == "bind")
+        && effects.iter().any(|effect| effect.kind == "return")
+    {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects,
+        });
+    }
     // A sentence that opens with a statement cue is a clause sequence. If the
     // clause grammar declined it, a value law must not reinterpret it: that is
     // how a 100-clause body once synthesized to `true`.
@@ -5354,13 +5368,18 @@ mod tests {
         let made = synth_with(&spec, Some("fn f(x: i64) -> i64")).expect("synth");
         assert!(made.source.contains("let a = x + 1;"), "{}", made.source);
         assert!(made.source.contains("let b = a * 2;"), "{}", made.source);
-        // A control value has its own sentence: a plain binding must not
-        // swallow it and emit statements.
+        // A control value is quoted whole: the body keeps `let m = if …`.
         let control = crate::code_prose::explain_function(
             "fn f(c: bool) -> i64 { let m = if c { 1 } else { 2 }; m }",
         )
         .expect("control binding");
-        assert!(project_prose("t", &control).is_err(), "{control}");
+        let spec = project_prose("t", &control).expect("quoted control value");
+        let made = synth_with(&spec, Some("fn f(c: bool) -> i64")).expect("synth");
+        assert!(
+            made.source.contains("let m = if c { 1 } else { 2 };"),
+            "{}",
+            made.source
+        );
     }
 
     #[test]

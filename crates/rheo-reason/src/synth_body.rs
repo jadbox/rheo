@@ -307,7 +307,13 @@ fn restate_body(spec: &Spec) -> Result<Body, String> {
                 steps.push((name.to_string(), value.to_string()));
             }
             "return" => {
-                let value = effect.relation.trim();
+                // Two producers, one shape: some write the value in `object`
+                // and `then` in `relation`, others the reverse.
+                let value = if effect.object == "then" {
+                    effect.relation.trim()
+                } else {
+                    effect.object.trim()
+                };
                 if !crate::code_source::is_expression(value) {
                     return Err(format!("`{value}` is not an expression"));
                 }

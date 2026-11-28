@@ -1597,8 +1597,10 @@ mod tests {
             "fn pick(flag: bool) -> i64 { let value = if flag { 1 } else { 2 }; value }",
         )
         .expect("if binding");
+        // A control value is quoted whole: the binding states its own value,
+        // and the projection may quote it without interpreting the branches.
         assert!(
-            text.contains("binds `value` to `1` when `flag`; otherwise `2`"),
+            text.contains("binds `value` to `if flag { 1 } else { 2 }`"),
             "{text}"
         );
     }

@@ -546,6 +546,18 @@ fn workspace_bodies_round_trip_without_a_wrong() {
                 exact += 1;
                 continue;
             }
+            if std::env::var_os("RHEO_SAMPLE_NOT_EXACT").is_some() {
+                thread_local! {
+                    static SEEN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+                }
+                if SEEN.with(|seen| seen.get()) < 3 {
+                    SEEN.with(|seen| seen.set(seen.get() + 1));
+                    println!(
+                        "not-exact: expl={explanation}\n  body={body}\n  made={}",
+                        made.body
+                    );
+                }
+            }
             let Some((param, ty)) = one_param(slice) else {
                 pending.push((made.name.clone(), made.source.clone()));
                 continue;
