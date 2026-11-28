@@ -11,9 +11,16 @@
 //! branch or loop at either depth use the same grammar. Deliberately not here
 //! yet: `match`, `while`, and an unbounded `loop`.
 
+thread_local! {
+    static CLAUSE_MEMO: std::cell::RefCell<std::collections::HashMap<String, Option<String>>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
 /// Compose the sentence for a multi-statement body, or `None` when a
 /// statement is outside the clause set.
 pub fn explain_sequence(name: &str, body: &str) -> Option<String> {
+    // One memo per body: the same block is reached by more than one law.
+    CLAUSE_MEMO.with(|memo| memo.borrow_mut().clear());
     let statements = statements(body);
     if statements.len() < 2 {
         if let [(statement, terminated)] = statements.as_slice() {
@@ -152,6 +159,11 @@ fn bind_clause(statement: &str) -> Option<String> {
     if value.starts_with('{') {
         return None;
     }
+    // A multi-line string is a lexical edge the span writer does not yet
+    // round-trip: refuse rather than emit a broken continuation.
+    if flat(value).contains('\n') {
+        return None;
+    }
     Some(format!(
         "binds {} to {}",
         fence(decl.trim()),
@@ -191,10 +203,11 @@ fn assignment_clause(statement: &str) -> Option<String> {
     let (target, value) = split_equals(statement)?;
     let target = target.trim();
     let value = value.trim();
+    // A target is a place: an identifier, a deref, a field, or an index.
     if target.is_empty() || value.is_empty() || value.contains(" = ") {
         return None;
     }
-    if target.contains(['=', '!', '<', '>', '{', '}']) {
+    if !crate::block::place(target) || target.contains('(') {
         return None;
     }
     Some(format!("sets {} to {}", fence(target), fence(&flat(value))))
@@ -606,6 +619,18 @@ fn eternal_loop_clause(statement: &str) -> Option<String> {
 /// an append, or a restated statement. A return inside a block is not this
 /// law's shape.
 fn clause_of(statement: &str) -> Option<String> {
+    // The branch laws parse a block, and a failed branch falls to the next
+    // law: without a memo a nested if is parsed once per path down the tree.
+    let key = statement.trim().to_string();
+    if let Some(hit) = CLAUSE_MEMO.with(|memo| memo.borrow().get(&key).cloned()) {
+        return hit;
+    }
+    let made = clause_of_uncached(statement);
+    CLAUSE_MEMO.with(|memo| memo.borrow_mut().insert(key, made.clone()));
+    made
+}
+
+fn clause_of_uncached(statement: &str) -> Option<String> {
     if let Some(clause) = bind_clause(statement) {
         return Some(clause);
     }
@@ -643,8 +668,15 @@ fn clause_of(statement: &str) -> Option<String> {
     if statement.trim() == "return" || statement.trim() == "return;" {
         return Some("returns nothing".to_string());
     }
-    // A call whose argument is a closure is one expression, braces and all.
-    if statement.contains(['{', '}']) && !crate::code_source::is_expression(&flat(statement)) {
+    // A nested item (const, static) is restated whole: it is a statement of
+    // the body, not a binding and not a value.
+    let item = ["const ", "static "]
+        .iter()
+        .any(|cue| statement.starts_with(cue));
+    if !item
+        && statement.contains(['{', '}'])
+        && !crate::code_source::is_expression(&flat(statement))
+    {
         return None;
     }
     if let Some((target, value)) = mutation_appended(statement) {
@@ -770,7 +802,7 @@ fn statements(body: &str) -> Vec<(String, bool)> {
 }
 
 fn flat(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
+    crate::prose::flatten(text)
 }
 
 fn fence(text: &str) -> String {

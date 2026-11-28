@@ -1187,7 +1187,10 @@ value. A binding splits at the first standalone `=` at the top level, so a
 rustfmt line break after `=` is still one binding, and `==`, `=>`, `!=`, `<=`,
 `>=` are not assignments. A control expression is a value: `let x = match …;`
 quotes the match whole, so its arms are not clauses of the outer sequence and
-the binding is restated faithfully. A `returns` clause must be the last of its block, and the projection
+the binding is restated faithfully. A nested `const` or `static` item is
+restated whole too — it is a statement of the body, never a binding and never
+a value. A span flattens whitespace only outside a string: inside one it is
+data, and a line continuation keeps its newline. A `returns` clause must be the last of its block, and the projection
 refuses one that is not — a mid-sequence tail would silently drop the code
 after it. Measured: explanations 1143 → 518, exact 1510 → 1583, wrong 0;
 snake 15/16 → 16/16 with `main` identical after synthesis, tetris 15/18 →

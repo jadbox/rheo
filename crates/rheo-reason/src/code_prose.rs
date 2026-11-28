@@ -11,16 +11,12 @@ pub fn explain_function(source: &str) -> Result<String, String> {
     // A line comment is not code: it is skipped before parsing and never
     // quoted. The newline is kept so statements stay separated.
     let body = strip_comments(body);
-    // A nested `const` or `static` item is not a statement: the sequence law
-    // would drop or restate it wrongly. A local `use` is restated verbatim.
-    if body.lines().any(|line| {
-        let line = line.trim_start();
-        ["const ", "static "]
-            .iter()
-            .any(|cue| line.starts_with(cue))
-    }) {
-        return Err("a nested item is not a statement".to_string());
+    // A raw string (`r#"…"#`) is a lexical form the statement splitter does
+    // not scan yet; a mis-split would restate half a literal.
+    if body.contains("r#\"") || body.contains("br#\"") {
+        return Err("a raw string is not the reader's shape yet".to_string());
     }
+    // A nested item is restated by the clause law, never interpreted.
     explain_body(&name, &body)
 }
 
@@ -125,7 +121,7 @@ fn explain_after_bindings(name: &str, body: &str) -> Result<String, String> {
     {
         return Ok(format!(
             "`{name}` returns `{}`.",
-            expr.split_whitespace().collect::<Vec<_>>().join(" ")
+            crate::prose::flatten(expr)
         ));
     }
     if let Some(chain) = if_chain(name, body) {
@@ -204,7 +200,7 @@ fn explain_bound(name: &str, bindings: &[(String, String)], rest: &str) -> Resul
     }
     Ok(format!(
         "`{name}` {prefix} and returns `{}`.",
-        tail.split_whitespace().collect::<Vec<_>>().join(" ")
+        crate::prose::flatten(tail)
     ))
 }
 
@@ -656,10 +652,7 @@ fn leading_bindings(mut rest: &str) -> Result<Bindings<'_>, String> {
         if value.contains(';') || (value.contains(['{', '}']) && !single_value(value)) {
             return Err("a binding body is not one expression".to_string());
         }
-        bindings.push((
-            label.to_string(),
-            value.split_whitespace().collect::<Vec<_>>().join(" "),
-        ));
+        bindings.push((label.to_string(), crate::prose::flatten(value)));
         rest = &tail[semi + 1..];
     }
     Ok((bindings, rest.trim_start()))
@@ -691,7 +684,7 @@ fn guard_chain(name: &str, body: &str) -> Option<Result<String, String>> {
                 .split_whitespace()
                 .collect::<Vec<_>>()
                 .join(" "),
-            returned.split_whitespace().collect::<Vec<_>>().join(" "),
+            crate::prose::flatten(returned),
         ));
         rest = rest[close + 1..].trim_start();
     }
@@ -711,10 +704,7 @@ fn guard_chain(name: &str, body: &str) -> Option<Result<String, String>> {
             )
         })
         .collect();
-    clauses.push(format!(
-        "otherwise `{}`",
-        rest.split_whitespace().collect::<Vec<_>>().join(" ")
-    ));
+    clauses.push(format!("otherwise `{}`", crate::prose::flatten(rest)));
     Some(Ok(format!("`{name}` {}.", clauses.join("; "))))
 }
 
@@ -897,7 +887,7 @@ fn render_call(call: &(String, String)) -> String {
 /// A body that is one expression: a two-slot arithmetic term or a slice
 /// reduction. The name is a label; the body's syntax is the claim.
 fn expression(name: &str, body: &str) -> Option<String> {
-    let flat = body.split_whitespace().collect::<Vec<_>>().join(" ");
+    let flat = crate::prose::flatten(body);
     let flat = flat.trim().trim_end_matches(';').trim();
     let identifier = |text: &str| {
         !text.is_empty()
@@ -1108,7 +1098,7 @@ fn top_level_proposition(flat: &str) -> bool {
 /// top-level `;`, a boolean operator, or a comparison refuses, so a
 /// proposition is not restated as a value.
 fn bare_expression(name: &str, body: &str) -> Option<String> {
-    let flat = body.split_whitespace().collect::<Vec<_>>().join(" ");
+    let flat = crate::prose::flatten(body);
     let flat = flat.trim().trim_end_matches(';').trim();
     if flat.is_empty()
         || flat.contains(';')
@@ -1224,8 +1214,8 @@ fn if_else(body: &str) -> Result<(String, String, String), String> {
         }
         return Ok((
             condition,
-            returned.split_whitespace().collect::<Vec<_>>().join(" "),
-            otherwise.split_whitespace().collect::<Vec<_>>().join(" "),
+            crate::prose::flatten(returned),
+            crate::prose::flatten(otherwise),
         ));
     }
     let then = outcome(&rest[open + 1..close])?;
@@ -1370,7 +1360,7 @@ fn otherwise_chain(steps: &[String]) -> String {
 }
 
 fn flat(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
+    crate::prose::flatten(text)
 }
 
 /// The guarded or iterated steps, then the trailing statements; the last
@@ -1401,7 +1391,7 @@ fn outcome(text: &str) -> Result<String, String> {
     if text.contains(';') || text.is_empty() {
         return Err("not one outcome expression".to_string());
     }
-    Ok(text.split_whitespace().collect::<Vec<_>>().join(" "))
+    Ok(crate::prose::flatten(text))
 }
 
 /// The index of the `}` matching the `{` at `open`.

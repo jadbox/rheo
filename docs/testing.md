@@ -1580,6 +1580,31 @@ inches with 14-inch legs. Bind a cited answer to a catalog `consumes` or
 `produces` fact, solve `rheo-agent make`, and keep both the page span and the LP
 certificate.
 
+## The code round trip: fast loop, strict gate
+
+`crates/rheo-reason/tests/round_trip.rs` is the fidelity harness. It reads every
+function in `crates/`, explains it, projects the sentence, synthesizes, and
+compares; a subset is compiled and evaluated.
+
+```bash
+# fast loop: every count except the compile probes, seconds not minutes
+RHEO_SKIP_PROBES=1 cargo test -p rheo-reason --test round_trip -- --nocapture
+
+# gate: the same with the probes, in parallel
+RHEO_PROBE_WORKERS=8 cargo test -p rheo-reason --test round_trip -- --nocapture
+```
+
+Two rules the harness itself obeys:
+
+- A `fn` inside a string or a comment is data, not a body (`code_mask`). A
+  fixture that quotes a program must not be reproduced as one.
+- `wrong` must be zero. A probe that cannot resolve a name from the module
+  (a helper, a constant, a trait import) is `inconclusive`, never `wrong`.
+- Evaluation is bounded: both `for` and `while` stop at 100,000 iterations and
+  return a named error, so a body whose sample loops past that is
+  `inconclusive`, not a hung harness. An interpreter without a budget is a
+  robustness hole, not a speed problem.
+
 ## What not to test yet
 
 Full natural-language understanding; defaults and "usually"; aggregates;

@@ -223,13 +223,64 @@ fn samples_for(ty: &str) -> Option<Vec<Value>> {
     None
 }
 
+/// True where a byte is code, false inside a string or a comment. A function
+/// quoted in a test fixture is data, not a body to round-trip.
+fn code_mask(text: &str) -> Vec<bool> {
+    let bytes = text.as_bytes();
+    let mut mask = vec![true; bytes.len()];
+    let mut at = 0usize;
+    while at < bytes.len() {
+        if bytes[at] == b'/' && bytes.get(at + 1) == Some(&b'/') {
+            while at < bytes.len() && bytes[at] != b'\n' {
+                mask[at] = false;
+                at += 1;
+            }
+        } else if bytes[at] == b'/' && bytes.get(at + 1) == Some(&b'*') {
+            mask[at] = false;
+            at += 1;
+            while at < bytes.len() {
+                mask[at] = false;
+                if bytes[at] == b'*' && bytes.get(at + 1) == Some(&b'/') {
+                    at += 1;
+                    mask[at] = false;
+                    break;
+                }
+                at += 1;
+            }
+        } else if bytes[at] == b'"' {
+            mask[at] = false;
+            at += 1;
+            while at < bytes.len() {
+                mask[at] = false;
+                if bytes[at] == b'\\' {
+                    at += 1;
+                    if at < bytes.len() {
+                        mask[at] = false;
+                    }
+                } else if bytes[at] == b'"' {
+                    at += 1;
+                    break;
+                }
+                at += 1;
+            }
+        } else {
+            at += 1;
+        }
+    }
+    mask
+}
+
 /// Every function in the file, for inlining a called body during evaluation.
 fn file_functions(text: &str) -> BTreeMap<String, FnDef> {
     let mut out = BTreeMap::new();
+    let mask = code_mask(text);
     let mut from = 0usize;
     while let Some(at) = text[from..].find("fn ") {
         let at = from + at;
         from = at + 3;
+        if !mask.get(at).copied().unwrap_or(false) {
+            continue;
+        }
         let Some(brace) = text[at..].find('{') else {
             continue;
         };
@@ -275,6 +326,7 @@ fn out_of_scope(stderr: &str) -> bool {
     if [
         "cannot find type",
         "cannot find function",
+        "cannot find value",
         "unresolved import",
         "undeclared type",
         "undeclared crate",
@@ -306,6 +358,11 @@ fn out_of_scope(stderr: &str) -> bool {
 }
 
 fn compiles(name: &str, source: &str, index: usize) -> Option<bool> {
+    // Fast iteration: skip the compile probes, keep every count that does not
+    // need a compiler. The gate runs without this.
+    if std::env::var_os("RHEO_SKIP_PROBES").is_some() {
+        return None;
+    }
     let dir = std::env::temp_dir().join(format!("rheo-round-trip-{}-{index}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::create_dir_all(dir.join("src"));
@@ -319,6 +376,8 @@ fn compiles(name: &str, source: &str, index: usize) -> Option<bool> {
     let output = std::process::Command::new(env!("CARGO"))
         .arg("check")
         .arg("--quiet")
+        // A probe crate has no dependencies; the registry index is not needed.
+        .arg("--offline")
         .current_dir(&dir)
         .env_remove("CARGO_TARGET_DIR")
         .output();
@@ -369,14 +428,34 @@ fn workspace_bodies_round_trip_without_a_wrong() {
     let mut explain_reasons: std::collections::BTreeMap<String, usize> =
         std::collections::BTreeMap::new();
     let mut seen: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    // Phase timing: RHEO_TIME_PHASES=1 prints where the run spends its time.
+    let time_phases = std::env::var_os("RHEO_TIME_PHASES").is_some();
+    let started = std::time::Instant::now();
+    let mut seen_files = 0usize;
+    let mut last = std::time::Instant::now();
+    let mut previous = std::path::PathBuf::new();
     for file in files() {
+        let gap = last.elapsed();
+        if time_phases && gap > std::time::Duration::from_millis(200) {
+            eprintln!("slow {} {:?}", previous.display(), gap);
+        }
+        previous = file.clone();
+        last = std::time::Instant::now();
+        seen_files += 1;
+        if time_phases && seen_files % 10 == 0 {
+            eprintln!("file {seen_files} {:?} at {:?}", file, started.elapsed());
+        }
         let Ok(text) = std::fs::read_to_string(&file) else {
             continue;
         };
         let functions = file_functions(&text);
+        let mask = code_mask(&text);
         let mut from = 0usize;
         while let Some(at) = text[from..].find("fn ") {
             let at = from + at;
+            if !mask.get(at).copied().unwrap_or(false) {
+                continue;
+            }
             from = at + 3;
             if !function_item(&text, at) {
                 continue;
@@ -493,7 +572,11 @@ fn workspace_bodies_round_trip_without_a_wrong() {
             let consts = BTreeMap::new();
             let mut checked = true;
             let mut same = true;
-            for sample in &samples {
+            if std::env::var_os("RHEO_FAST").is_some() {
+                // Fast loop: the reader and the projector, not the interpreter.
+                checked = false;
+            }
+            for sample in if checked { &samples[..] } else { &[] } {
                 let args = [(param.as_str(), sample.clone())];
                 let (Ok(original), Ok(synthesized)) = (
                     evaluate_with(body, &args, &consts, &functions),
@@ -532,8 +615,49 @@ fn workspace_bodies_round_trip_without_a_wrong() {
         }
     }
     let mut inconclusive = 0usize;
-    for (index, (name, source)) in pending.iter().enumerate() {
-        match compiles(name, source, index) {
+    // Every probe is an independent crate: compile them side by side, or the
+    // harness costs minutes of cargo startups on each iteration.
+    let workers = std::env::var("RHEO_PROBE_WORKERS")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+        .unwrap_or_else(|| {
+            std::thread::available_parallelism()
+                .map(|n| n.get())
+                .unwrap_or(4)
+        })
+        .min(pending.len().max(1));
+    // chunks(0) panics: an empty list still needs a legal chunk size.
+    let chunk = pending.len().div_ceil(workers).max(1);
+    let checked: Vec<(usize, Option<bool>)> = std::thread::scope(|scope| {
+        let handles: Vec<_> = pending
+            .chunks(chunk)
+            .enumerate()
+            .map(|(worker, slice)| {
+                scope.spawn(move || {
+                    slice
+                        .iter()
+                        .enumerate()
+                        .map(|(offset, (name, source))| {
+                            let index = worker * chunk + offset;
+                            (index, compiles(name, source, index))
+                        })
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|handle| handle.join().expect("probe worker"))
+            .collect()
+    });
+    if time_phases {
+        eprintln!("loop done at {:?}", started.elapsed());
+    }
+    let mut checked = checked;
+    checked.sort_by_key(|(index, _)| *index);
+    for (index, outcome) in checked {
+        let (name, source) = &pending[index];
+        match outcome {
             Some(true) => compiled += 1,
             Some(false) => {
                 wrong += 1;
@@ -541,6 +665,9 @@ fn workspace_bodies_round_trip_without_a_wrong() {
             }
             None => inconclusive += 1,
         }
+    }
+    if time_phases {
+        eprintln!("probes done at {:?}", started.elapsed());
     }
     for example in &examples {
         println!("example: {example}");
@@ -563,4 +690,20 @@ fn workspace_bodies_round_trip_without_a_wrong() {
     );
     assert_eq!(wrong, 0, "the round trip produced a different function");
     assert!(exact > 0, "no body was recomposed from its own explanation");
+}
+
+#[test]
+fn a_function_quoted_in_a_string_is_not_a_body() {
+    let text = "fn real() {}\nconst T: &str = \"fn fake() { return; }\";\nfn after() {}\n";
+    let mask = code_mask(text);
+    let real = text.find("fn real").unwrap();
+    let fake = text.find("fn fake").unwrap();
+    let after = text.find("fn after").unwrap();
+    assert!(mask[real] && mask[after], "code is code");
+    assert!(!mask[fake], "a quoted function is data");
+    // A comment is data too, including a block comment.
+    let commented = "fn a() {}\n// fn b() {}\n/* fn c() {} */\n";
+    let mask = code_mask(commented);
+    assert!(!mask[commented.find("fn b").unwrap()]);
+    assert!(!mask[commented.find("fn c").unwrap()]);
 }

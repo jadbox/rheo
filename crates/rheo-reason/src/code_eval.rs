@@ -1161,7 +1161,14 @@ impl Evaluator<'_> {
                         Value::Str(text) => text.chars().map(Value::Char).collect(),
                         _ => return Err("for needs a list or a string".to_string()),
                     };
+                    // A `for` over a large range is bounded like `while`: an
+                    // interpreter without a budget can hang on its own input.
+                    let mut budget = 0usize;
                     for value in values {
+                        budget += 1;
+                        if budget > 100_000 {
+                            return Err("loop budget exceeded".to_string());
+                        }
                         self.env.insert(name.clone(), value);
                         self.eval_stmts(body)?;
                         match self.flow.take() {

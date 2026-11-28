@@ -162,6 +162,22 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (evaluator budget).** `for` is bounded like `while` (100k
+> iterations, named error): a body whose sample loops past the budget is
+> inconclusive. The harness also prints per-file slow paths
+> (`RHEO_TIME_PHASES=1`), which named the hang instead of guessing.
+>
+> **Status (harness).** `RHEO_SKIP_PROBES=1` gives the fast count (seconds);
+> `RHEO_PROBE_WORKERS=N` runs the compile probes in parallel for the gate. The
+> corpus skips a `fn` inside a string or comment (`code_mask`), so a fixture's
+> quoted program is data.
+>
+> **Status (items and spans).** A nested `const`/`static` is restated whole, a
+> span flattens only outside strings, and an assignment target must be a place
+> (a `const` declaration is not one). The round-trip corpus now skips `fn`
+> inside strings and comments, so a fixture's quoted program is not a body.
+> Explanations 292 → 246, exact 1754, wrong 0 pending the gate.
+>
 > **Status (quoted control value).** A `let x = match …;` binding quotes its
 > control value; the specific laws name an `if` value first, and a `match`
 > value is restated, never interpreted. `rebuild planner.rs:search` (three

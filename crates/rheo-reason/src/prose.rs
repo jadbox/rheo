@@ -163,3 +163,41 @@ pub(crate) fn arithmetic_sentence(name: &str, left: &str, op: &str, right: &str)
         fence(&format!("{left} {op} {right}"))
     )
 }
+
+/// One line of a span. Whitespace outside a string collapses; inside a
+/// string it is data, and a line continuation needs its newline.
+pub(crate) fn flatten(text: &str) -> String {
+    let mut out = String::new();
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    let mut space = false;
+    for ch in text.chars() {
+        if let Some(open) = quote {
+            out.push(ch);
+            if escaped {
+                escaped = false;
+            } else if ch == BACKSLASH {
+                escaped = true;
+            } else if ch == open {
+                quote = None;
+            }
+            continue;
+        }
+        if ch.is_whitespace() {
+            space = true;
+            continue;
+        }
+        if space && !out.is_empty() {
+            out.push(' ');
+        }
+        space = false;
+        if ch == '"' || ch == APOSTROPHE {
+            quote = Some(ch);
+        }
+        out.push(ch);
+    }
+    out
+}
+
+const BACKSLASH: char = '\\';
+const APOSTROPHE: char = '\'';
