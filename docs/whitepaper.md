@@ -1081,10 +1081,11 @@ pending).
 **Real code is not the fixture.** On `tmpagent/real-rust` (the `itoa` crate
 from the registry, 11 tests passing) the explainer is **8 exact / 8 refused,
 0 wrong**; `explain` on VS Code's own `syntaxHighlighter.ts` refuses all six
-functions by name — five because a template literal puts a backtick in the
-body, one because the expression is outside the mechanisms. The backtick is
-the sentence delimiter, so the refusal is sound; explaining real TypeScript
-needs a second delimiter (a double-backtick fence), not a looser law.
+functions by name. A **double-backtick fence** now quotes a span that
+contains a backtick (a template literal), so the sentence no longer splits;
+the remaining refusals are shape reasons — an index `for (let i = 0; …)`, a
+binding body, or an expression outside the mechanisms. The surface, not the
+delimiter, is the real-TS limit.
 
 On the workspace's own
 functions (which did not author the projection): **2,111 exact, 0 wrong**, 2,829

@@ -11,9 +11,6 @@ use crate::code_prose::strip_comments;
 pub fn explain_function(source: &str, name: &str) -> Result<String, String> {
     let body = function_body(source, name)?;
     let body = strip_block_comments(&strip_comments(body));
-    if body.contains('`') {
-        return Err("a body with a backtick cannot be quoted".to_string());
-    }
     explain_body(name, &body)
 }
 
@@ -701,6 +698,14 @@ export function sign(x: number): number {
             kept.source
         );
         assert!(kept.source.contains(": number[]"), "{}", kept.source);
+    }
+
+    #[test]
+    fn a_template_literal_body_uses_a_double_fence() {
+        let source = "export function label(x: number): string {\n  if (x < 0) {\n    return `neg ${x}`;\n  }\n  return `pos ${x}`;\n}\n";
+        let text = explain_function(source, "label").expect("template guard");
+        assert!(text.contains("`` `neg ${x}` ``"), "{text}");
+        assert!(text.contains("`` `pos ${x}` ``"), "{text}");
     }
 
     #[test]

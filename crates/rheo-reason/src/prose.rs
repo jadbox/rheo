@@ -16,6 +16,20 @@ pub(crate) struct Loop<'a> {
     pub tail: &'a str,
 }
 
+/// A code span. A span that contains a backtick uses a double-backtick fence,
+/// so a template literal is quoted without splitting the sentence.
+pub(crate) fn fence(text: &str) -> String {
+    if text.contains('`') {
+        if text.starts_with('`') || text.ends_with('`') {
+            format!("`` {text} ``")
+        } else {
+            format!("``{text}``")
+        }
+    } else {
+        format!("`{text}`")
+    }
+}
+
 /// `X binds a to 0; for each x in xs, adds x to a; returns a.`
 pub(crate) fn loop_sentence(parts: Loop<'_>) -> String {
     let Loop {
@@ -29,38 +43,65 @@ pub(crate) fn loop_sentence(parts: Loop<'_>) -> String {
         tail,
     } = parts;
     let lead = if prefix.is_empty() {
-        format!("`{name}`")
+        fence(name)
     } else {
-        format!("`{name}` {prefix}")
+        format!("{} {prefix}", fence(name))
     };
     let clause = loop_clause(verb, target, value);
-    format!("{lead}; for each `{pattern}` in `{iter}`, {clause}; returns `{tail}`.")
+    format!(
+        "{lead}; for each {} in {}, {clause}; returns {}.",
+        fence(pattern),
+        fence(iter),
+        fence(tail)
+    )
 }
 
 /// The clause for an accumulator update. Addition and appending read
 /// `value to target`; multiplication and subtraction read their own way.
 pub(crate) fn loop_clause(verb: &str, target: &str, value: &str) -> String {
+    let (target, value) = (fence(target), fence(value));
     match verb {
-        "multiplies" => format!("multiplies `{target}` by `{value}`"),
-        "subtracts" => format!("subtracts `{value}` from `{target}`"),
-        _ => format!("{verb} `{value}` to `{target}`"),
+        "multiplies" => format!("multiplies {target} by {value}"),
+        "subtracts" => format!("subtracts {value} from {target}"),
+        _ => format!("{verb} {value} to {target}"),
     }
 }
 
 pub(crate) fn guard_sentence(name: &str, condition: &str, then: &str, otherwise: &str) -> String {
-    format!("`{name}` returns `{then}` when `{condition}`; otherwise `{otherwise}`.")
+    format!(
+        "{} returns {} when {}; otherwise {}.",
+        fence(name),
+        fence(then),
+        fence(condition),
+        fence(otherwise)
+    )
 }
 
 pub(crate) fn reduce_sentence(name: &str, noun: &str, collection: &str) -> String {
-    format!("`{name}` returns the {noun} of `{collection}`.")
+    format!(
+        "{} returns the {noun} of {}.",
+        fence(name),
+        fence(collection)
+    )
 }
 
 pub(crate) fn filter_sentence(name: &str, collection: &str, predicate: &str) -> String {
-    format!("`{name}` keeps the `{collection}` when `{predicate}`.")
+    format!(
+        "{} keeps the {} when {}.",
+        fence(name),
+        fence(collection),
+        fence(predicate)
+    )
 }
 
 pub(crate) fn map_sentence(name: &str, collection: &str, param: &str, value: &str) -> String {
-    format!("`{name}` maps each `{param}` in `{collection}` to `{value}`.")
+    format!(
+        "{} maps each {} in {} to {}.",
+        fence(name),
+        fence(param),
+        fence(collection),
+        fence(value)
+    )
 }
 
 pub(crate) fn composition_sentence(
@@ -71,10 +112,19 @@ pub(crate) fn composition_sentence(
     value: &str,
 ) -> String {
     format!(
-        "`{name}` keeps the `{collection}` when `{predicate}` and maps each `{param}` to `{value}`."
+        "{} keeps the {} when {} and maps each {} to {}.",
+        fence(name),
+        fence(collection),
+        fence(predicate),
+        fence(param),
+        fence(value)
     )
 }
 
 pub(crate) fn arithmetic_sentence(name: &str, left: &str, op: &str, right: &str) -> String {
-    format!("`{name}` returns `{left} {op} {right}`.")
+    format!(
+        "{} returns {}.",
+        fence(name),
+        fence(&format!("{left} {op} {right}"))
+    )
 }

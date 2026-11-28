@@ -6275,3 +6275,25 @@ literals, and the sentence delimiter is a backtick, so the sound refusal
 covers almost everything. Explaining real TS needs a second delimiter (a
 double-backtick fence), which is a change to the sentence format, not to the
 law. Recorded, not papered over.
+
+### The double-backtick fence; the real-TS limit is the shape surface
+
+A span containing a backtick (a template literal) now uses a double-backtick
+fence (` `` `neg ${x}` `` `), so the sentence does not split. The TS body guard
+is removed; the refusal reasons on `syntaxHighlighter.ts` change from
+"a body with a backtick cannot be quoted" (5/6) to:
+
+```
+fontStyleRules  a for loop needs ` of `          (index for, not for-of)
+colorRules      expression outside the mechanisms
+classNameFor    a binding body is outside the shapes
+makeSnapshot    a loop needs a returned accumulator
+unstyledTokens  expression outside the mechanisms
+adjustTokens    a binding body is outside the shapes
+```
+
+Still 0/6, but now the boundary is the shape surface — index loops and binding
+bodies — not the output format. That is the honest next target for real TS.
+
+Also removed: 426 lines of per-shape synth branches now unreachable behind
+`synth_body::from_spec`; spec tests 20/20, oracles unchanged.
