@@ -5917,3 +5917,50 @@ next gain needs a declared knowledge layer, not another window.
 **Measurement-integrity note.** The `Go spec transfer 8/41` row has no
 in-repo harness; `cargo test` cannot reproduce it. It is now marked historical
 in `tasks.md`. A metric without a test is not a measurement.
+
+### The alias/knowledge layer: two measured zeros, reverted
+
+The recorded semantic rows were probed against a declared normalization, not
+string similarity.
+
+**1. Plural measure noun** (`minute`/`minutes`, `copy`/`copies`,
+`version`/`versions`) in `canonical_property`, with a closed keep-list for
+words that only look plural (`news`, `series`, `status`, …).
+
+```
+vitaminc: found=131 -> 131, false_positives=0
+```
+
+**2. One measure under several adverbs** (`globally`/`worldwide`/`overall` ->
+`total`), aimed at `The Night Before … $33M globally` vs `… worldwide total
+of $33.2M`.
+
+```
+vitaminc: found=131 -> 131, false_positives=0
+```
+
+Both reverted. The reason is structural, not a missed table entry:
+
+- the **non-numeric** misses are spatial/membership claims
+  (`Astravyets near Vilnius` vs `near Wilno`, `plays guitar in Razorback` vs a
+  founder list) or unsupported inferences. The engine's contradiction law is a
+  numeric-measure law; alias equality makes such a pair *consistent*, which is
+  not a refutation, so `found` cannot rise.
+- the **numeric** misses are compatible bounds (`over 6M` vs `over 7.5M`), an
+  unstated scale (`5.6` vs `5.7/10`), or a different measure under a shared
+  word (`North America gross` vs `outside North America`), and single-token
+  entity typos (`Ramus`/`Rasmus`) that only string similarity could bridge —
+  which the project forbids.
+
+A knowledge layer that would raise `found` is not an alias table; it is a
+declared measure ontology (which quantities are the same quantity) plus
+unsupported-claim semantics, which the current answer path does not have.
+
+### The round trip: no sixth body to find
+
+The production funnel derives five bodies (`kind_name`, `total`, `kind_rank`,
+`copula`, `claim_term`). The workspace's other fold/guard bodies are either
+test fixtures inside string literals, filesystem/`zip` loops
+(`directory_size`, `Table::verify`), or let-else/`?` shapes outside the
+explainer. Adding a function to make the metric rise would be corpus-fitting,
+which the project forbids. `derived=5, wrong=0` stands as the honest corpus.
