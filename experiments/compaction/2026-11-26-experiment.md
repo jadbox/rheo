@@ -5752,7 +5752,7 @@ Three measured variants, only the last kept:
 | leading `for` + tail, no bindings | 1,109 | 0 | +0 rows; also changed a working block+tail test, removed |
 | any single expression, incl. `\|\|`/`&&` | 1,778 | **1** | round trip made `true` from a disjunction — rejected |
 | atoms only (`true`, `"x"`, `None`, ident, path) | 1,170 | 0 | +61, sound but narrow |
-| single expression, propositions refuse | 1,507 | 0 | **kept**, +398 |
+| single expression, propositions refuse | 1,506 | 0 | **kept**, +397 |
 
 ```
 code-prose: exact=1,109 -> 1,506, refused=3,749 -> 3,354, wrong=0
