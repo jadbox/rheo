@@ -162,6 +162,13 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (exhaustive match).** The 85 predicate-refusal bodies were not bare
+> comparisons: they were *exhaustive* value chains (`returns V when S is P; …`)
+> with no `otherwise`, and the chain law required one, so the claim law claimed
+> them. The default is now optional: an exhaustive match emits its arms only.
+> Measured: exact 2397 -> 2472, synth refusals 322 -> 247, wrong 0, gate green;
+> `label` rebuilds identically; the TS file stays 3 exact (unchanged).
+>
 > **Status (synth bucket, predicate).** The largest synth bucket (85) was
 > `predicate: a predicate is a claim, not a program`: a code body's sentence was
 > projected as a claim. Gating the predicate law to prose labels removed it from

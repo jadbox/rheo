@@ -1414,11 +1414,15 @@ pub fn synthesize_spec(spec: &crate::spec::Spec, header: &str) -> Result<Generat
     }
     // A pattern chain is a `switch`: a case label must be a JavaScript value;
     // a Rust pattern refuses by name.
-    if let Some(default) = spec
+    if spec
         .effects
         .iter()
-        .find(|effect| effect.kind == "match_default")
+        .any(|effect| effect.kind == "match_value")
     {
+        let default = spec
+            .effects
+            .iter()
+            .find(|effect| effect.kind == "match_default");
         let slot = spec
             .effects
             .iter()
@@ -1445,13 +1449,15 @@ pub fn synthesize_spec(spec: &crate::spec::Spec, header: &str) -> Result<Generat
                 effect.object
             ));
         }
-        body.push_str(&format!(
-            "    default:
+        if let Some(default) = default {
+            body.push_str(&format!(
+                "    default:
       return {};
-  }}
 ",
-            default.object
-        ));
+                default.object
+            ));
+        }
+        body.push_str("  }\n");
         return Ok(GeneratedTs {
             source: format!(
                 "{header} {{

@@ -578,13 +578,15 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                 span: span.clone(),
             })
             .collect();
-        effects.push(Effect {
-            kind: default,
-            subject: String::new(),
-            relation: "otherwise".to_string(),
-            object: chain.default,
-            span,
-        });
+        if let Some(value) = chain.default {
+            effects.push(Effect {
+                kind: default,
+                subject: String::new(),
+                relation: "otherwise".to_string(),
+                object: value,
+                span,
+            });
+        }
         return Ok(Spec {
             claim: text.trim().to_string(),
             effects,
@@ -1249,7 +1251,7 @@ struct ExpressionChain {
     pattern: bool,
     slot: String,
     arms: Vec<(String, String)>,
-    default: String,
+    default: Option<String>,
 }
 
 fn expression_chain(text: &str) -> Option<ExpressionChain> {
@@ -1260,11 +1262,17 @@ fn expression_chain(text: &str) -> Option<ExpressionChain> {
         .trim();
     let clauses: Vec<&str> = rest.split("; ").collect();
     let (last, arms_text) = clauses.split_last()?;
-    let default = last.trim().strip_prefix("otherwise ")?.trim();
-    let default = default.trim_matches('`').trim();
-    if !crate::code_source::is_expression(default) {
-        return None;
-    }
+    // An exhaustive match has no otherwise: the last clause is an arm.
+    let (default, arms_text) = match last.trim().strip_prefix("otherwise ") {
+        Some(default) => {
+            let default = default.trim_matches('`').trim();
+            if !crate::code_source::is_expression(default) {
+                return None;
+            }
+            (Some(default.to_string()), arms_text.to_vec())
+        }
+        None => (None, clauses.clone()),
+    };
     let mut pattern: Option<bool> = None;
     let mut slot = String::new();
     let mut arms = Vec::new();
@@ -1314,7 +1322,7 @@ fn expression_chain(text: &str) -> Option<ExpressionChain> {
         pattern: pattern?,
         slot,
         arms,
-        default: default.to_string(),
+        default,
     })
 }
 
@@ -4432,8 +4440,7 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
         let default = spec
             .effects
             .iter()
-            .find(|effect| effect.kind == "match_default")
-            .ok_or("a pattern arm needs an `otherwise`")?;
+            .find(|effect| effect.kind == "match_default");
         let mut body = format!("match {slot} {{\n");
         for effect in spec
             .effects
@@ -4442,7 +4449,10 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
         {
             body.push_str(&format!("    {} => {},\n", effect.subject, effect.object));
         }
-        body.push_str(&format!("    _ => {},\n}}", default.object));
+        if let Some(default) = default {
+            body.push_str(&format!("    _ => {},\n", default.object));
+        }
+        body.push('}');
         let source = function_source(signature, &body);
         return Ok(Generated {
             source,

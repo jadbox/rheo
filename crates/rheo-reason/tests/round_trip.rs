@@ -517,6 +517,11 @@ fn workspace_bodies_round_trip_without_a_wrong() {
                 let reason = synth_with(&spec, signature.as_deref())
                     .err()
                     .unwrap_or_default();
+                if reason.contains("a predicate is a claim")
+                    && std::env::var_os("RHEO_SAMPLE_PREDICATE").is_some()
+                {
+                    eprintln!("predicate-sample: {explanation}");
+                }
                 let kind = spec
                     .effects
                     .first()
