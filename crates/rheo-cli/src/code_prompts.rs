@@ -1,5 +1,6 @@
 //! Code prompts in the one question surface: `plan <feature>`,
-//! `audit|review|code review <path>`, and `optimize <path>`.
+//! `audit|review|code review <path>`, `optimize <path>`,
+//! `rebuild <path>:<fn>` (the round-trip report), and `build … into <dir>`.
 //!
 //! The law lives in `rheo-reason`; the file mutation in `rheo-host`; this
 //! module only routes a prompt and prints the report.

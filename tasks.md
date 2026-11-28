@@ -135,6 +135,12 @@ later item to dodge a failing earlier one.
 > compute), and `rheo update` round-trips both the chain and the mutation in
 > each, with `node --test` and `unittest` green and numbered backups.
 >
+> **Status (rebuild).** `rheo ask "rebuild <path>:<fn>"` explains the
+> function, projects the sentence, synthesizes it, and reports `identical`,
+> `not identical` (first divergence), or `refused: <reason>`. It never writes;
+> a rewrite stays with `refactor`/`optimize`. Snake `main` and `wrap` report
+> identical; tetris `step` refuses by name.
+>
 > **Status (counting family).** `build … "ten most common words" … into <dir>`
 > now writes a `wordcount` crate: a map from token to count, ordered by count
 > then word, cut at the sentence's limit, with a test that ranks a sample.
