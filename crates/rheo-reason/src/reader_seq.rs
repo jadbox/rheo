@@ -16,6 +16,12 @@
 pub fn explain_sequence(name: &str, body: &str) -> Option<String> {
     let statements = statements(body);
     if statements.len() < 2 {
+        // A body that is one eternal loop has no tail: the loop is the body.
+        if let [(statement, _)] = statements.as_slice()
+            && let Some(clause) = eternal_loop_clause(statement)
+        {
+            return Some(format!("`{name}` {clause}."));
+        }
         // One expression is still a tail: `map(|x| { … }).collect()` has
         // braces and `;` only inside its call, never at the top level.
         let expr = one_expression(body)?;
@@ -70,6 +76,10 @@ pub fn explain_sequence(name: &str, body: &str) -> Option<String> {
             continue;
         }
         if let Some(clause) = loop_clause(statement) {
+            clauses.push(clause);
+            continue;
+        }
+        if let Some(clause) = eternal_loop_clause(statement) {
             clauses.push(clause);
             continue;
         }
@@ -223,6 +233,9 @@ fn guarded_clause(statement: &str) -> Option<String> {
     if inner.contains(['{', '}']) || inner.contains(';') {
         return None;
     }
+    if inner == "return" || inner == "return;" {
+        return Some(format!("when {}, then `return nothing`", fence(condition)));
+    }
     if let Some(tail) = inner.strip_prefix("return ") {
         return Some(format!(
             "when {}, then `return {}`",
@@ -238,6 +251,9 @@ fn guarded_clause(statement: &str) -> Option<String> {
         ));
     }
     if let Some(clause) = assignment_clause(inner) {
+        return Some(format!("when {}, then {}", fence(condition), clause));
+    }
+    if let Some(clause) = bind_clause(inner) {
         return Some(format!("when {}, then {}", fence(condition), clause));
     }
     None
@@ -398,6 +414,17 @@ fn loop_clause(statement: &str) -> Option<String> {
     ))
 }
 
+/// `loop { … }` — an eternal loop, `loop [ … ]`.
+fn eternal_loop_clause(statement: &str) -> Option<String> {
+    let rest = statement.strip_prefix("loop ")?;
+    let (body, tail) = block_after(rest)?;
+    if !tail.trim().is_empty() {
+        return None;
+    }
+    let clauses = clauses_of(body)?;
+    Some(format!("loop [{}]", clauses.join("; ")))
+}
+
 /// One statement as a clause inside a block: a binding, a guarded statement,
 /// an append, or a restated statement. A return inside a block is not this
 /// law's shape.
@@ -419,7 +446,20 @@ fn clause_of(statement: &str) -> Option<String> {
     if let Some(clause) = loop_clause(statement) {
         return Some(clause);
     }
-    if statement.starts_with("return ") || statement.contains(['{', '}']) {
+    if let Some(clause) = eternal_loop_clause(statement) {
+        return Some(clause);
+    }
+    // A return inside a block is a statement, not the block's value.
+    if let Some(value) = statement.strip_prefix("return ") {
+        return Some(format!(
+            "returns {}",
+            fence(&flat(value.trim_end_matches(';')))
+        ));
+    }
+    if statement.trim() == "return" || statement.trim() == "return;" {
+        return Some("returns nothing".to_string());
+    }
+    if statement.contains(['{', '}']) {
         return None;
     }
     if let Some((target, value)) = mutation_appended(statement) {
@@ -584,6 +624,36 @@ mod tests {
         assert_eq!(
             explain_sequence("f", body).expect("if/else"),
             "`f` when `value > limit` [appends `limit` to `out`; appends `0` to `out`]; otherwise [appends `value` to `out`]; returns `out`."
+        );
+    }
+
+    #[test]
+    fn a_guarded_binding_is_scoped() {
+        let body = "if active { let _ = setup(); }\n    Self { active }";
+        assert_eq!(
+            explain_sequence("new", body).expect("guarded binding"),
+            "`new` when `active`, then binds `_` to `setup()`; returns `Self { active }`."
+        );
+    }
+
+    #[test]
+    fn an_eternal_loop_is_the_body() {
+        let body = "loop {\n        step();\n        if done() { return 1; }\n    }";
+        assert_eq!(
+            explain_sequence("f", body).expect("eternal loop"),
+            "`f` loop [then `step()`; when `done()`, then `return 1`]."
+        );
+        // A loop with a tail after it is a statement, not the body.
+        let body = "loop { step(); }\n    done()";
+        assert_eq!(
+            explain_sequence("f", body).expect("loop then tail"),
+            "`f` loop [then `step()`]; returns `done()`."
+        );
+        // A bare return inside a block is a statement, and so is `return;`.
+        let body = "loop { if done() { return; } step(); }";
+        assert_eq!(
+            explain_sequence("f", body).expect("unit return"),
+            "`f` loop [when `done()`, then `return nothing`; then `step()`]."
         );
     }
 

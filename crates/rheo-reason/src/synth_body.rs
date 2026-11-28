@@ -168,9 +168,12 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
             .iter()
             .any(|effect| wanted.contains(&effect.kind))
     };
+    // A sequence is anything the restatement, guard, and state laws do not
+    // own: a block child, a mutation beside a binding or a return, or a guard
+    // that scopes a binding.
     if kinds(&["stmt", "loop", "retif", "when"])
-        || (kinds(&["bind"]) && kinds(&["state"]))
-        || (kinds(&["return"]) && kinds(&["state"]))
+        || (kinds(&["bind", "return"]) && kinds(&["state"]))
+        || (kinds(&["bind"]) && kinds(&["guard"]))
     {
         return sequence_body(spec);
     }
@@ -480,10 +483,22 @@ fn build_sequence(
             }
         };
         match effect.kind {
-            "bind" => branch(&mut stmts, &mut when).push(Stmt::Let {
-                decl: effect.subject.clone(),
-                value: Expr::Text(effect.relation.clone()),
-            }),
+            "bind" => {
+                let made = Stmt::Let {
+                    decl: effect.subject.clone(),
+                    value: Expr::Text(effect.relation.clone()),
+                };
+                // A guard on a binding scopes it: `if c { let x = v; }`.
+                let made = match guard.take() {
+                    Some(cond) => Stmt::When {
+                        cond: cond.text,
+                        then: vec![made],
+                        otherwise: Vec::new(),
+                    },
+                    None => made,
+                };
+                branch(&mut stmts, &mut when).push(made);
+            }
             "guard" => {
                 guard = Some(Cond {
                     text: effect.subject.clone(),
@@ -551,6 +566,13 @@ fn build_sequence(
                         cond: cond.text,
                         value,
                     }),
+                    // Inside a block a return is a statement; only the
+                    // top-level clause sequence has a tail.
+                    None if scoped || when.is_some() => {
+                        branch(&mut stmts, &mut when).push(Stmt::Return { value })
+                    }
+                    // `return;` at the end is no tail at all.
+                    None if value.trim().is_empty() => {}
                     None => tail = Some(value),
                 }
             }

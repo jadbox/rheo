@@ -1149,6 +1149,16 @@ by the request's effects (a line stream), not by the word `cli` alone; a
 sentence with neither grid nor stream refuses. Measured: `cargo test` in the
 generated crate passes and the binary prints `2` for the sample.
 
+**A block carries a return, and a loop may have no header.** A `returns `v``
+clause inside a loop or branch is a return statement, not the block's value:
+only the top-level clause sequence has a tail, which the projection decides by
+scope. `returns nothing` is the unit return, and a guard scopes whatever clause
+follows it — a statement, a binding, a rebinding, or an append. ``loop [ … ]``
+is the eternal loop: no pattern, no iterator, and each emitter writes its own
+spelling (`loop {`, `for (;;) {`, `while True:`). A body that is one eternal
+loop has no tail. Measured: explanations 1349 → 1316, exact 1407 → 1423,
+wrong 0; snake 13/16 → 15/16.
+
 **Assignment is a rebinding, and a sentence is preferred only if it
 projects.** ``sets `x` to `v`` is the state relation `set`: `x = v` in Rust,
 TypeScript, and Python, and a field or index chain is a place (`game.score`,

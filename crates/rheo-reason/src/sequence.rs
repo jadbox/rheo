@@ -13,7 +13,14 @@ use crate::spec::{Effect, Span};
 /// grammar (the caller then tries the narrower value laws).
 pub fn sequence_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
     let clauses = split_clauses(without_name(text)?);
-    if clauses.len() < 2 {
+    // A lone block is a body: one eternal loop or one branch block.
+    if clauses.len() == 1 {
+        let only = clauses[0].trim();
+        if !(only.starts_with("loop [") || (only.starts_with("when ") && only.contains('['))) {
+            return None;
+        }
+    }
+    if clauses.is_empty() {
         return None;
     }
     let mut effects = Vec::new();
@@ -84,36 +91,42 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
         let then = fenced(then)?;
         // A guarded return is an early return; a guarded append is a scoped
         // mutation; anything else is a restated statement.
-        if let Some(value) = then.strip_prefix("return ") {
+        if then.trim() == "return nothing" {
+            effects.push(effect("retif", &condition, "then", "", span));
+        } else if let Some(value) = then.strip_prefix("return ") {
             effects.push(effect("retif", &condition, "then", value.trim(), span));
-        } else if let Some(appended) = then.strip_prefix("appends ") {
-            let (value, target) = appended.split_once(" to ")?;
-            effects.push(effect("guard", &condition, "holds", "true", span));
-            effects.push(effect(
-                "state",
-                &fenced(target)?,
-                "append",
-                &fenced(value)?,
-                span,
-            ));
-        } else if let Some(assigned) = then.strip_prefix("sets ") {
-            let (target, value) = assigned.split_once(" to ")?;
-            effects.push(effect("guard", &condition, "holds", "true", span));
-            effects.push(effect(
-                "state",
-                &fenced(target)?,
-                "set",
-                &fenced(value)?,
-                span,
-            ));
         } else {
+            // The guard scopes whatever clause follows: a statement, a
+            // binding, a rebinding, or an append.
             effects.push(effect("guard", &condition, "holds", "true", span));
-            effects.push(effect("stmt", "", "then", &then, span));
+            if ["binds ", "sets ", "appends "]
+                .iter()
+                .any(|cue| then.starts_with(cue))
+            {
+                clause_effects(&then, span, effects)?;
+            } else {
+                effects.push(effect("stmt", "", "then", &then, span));
+            }
         }
         return Some(());
     }
     if let Some(returned) = clause.strip_prefix("returns ") {
-        effects.push(effect("return", "", "then", &fenced(returned)?, span));
+        // `returns nothing` is the unit return; any other span is a value.
+        if returned.trim() == "nothing" {
+            effects.push(effect("return", "", "", "", span));
+        } else {
+            effects.push(effect("return", "", "then", &fenced(returned)?, span));
+        }
+        return Some(());
+    }
+    // An eternal loop: no pattern, no iterator, one bracketed body.
+    if let Some(inner) = clause.strip_prefix("loop [") {
+        let inner = inner.strip_suffix(']')?;
+        effects.push(effect("loop", "", "", "body", span));
+        for clause in split_clauses(inner) {
+            clause_effects(clause.trim(), span, effects)?;
+        }
+        effects.push(effect("endloop", "", "", "", span));
         return Some(());
     }
     if let Some(loop_text) = clause.strip_prefix("for each ") {
@@ -302,6 +315,25 @@ mod tests {
         .expect("loop");
         let kinds: Vec<&str> = effects.iter().map(|effect| effect.kind).collect();
         assert_eq!(kinds, vec!["loop", "state", "return"]);
+    }
+
+    #[test]
+    fn an_eternal_loop_and_a_bare_return_project() {
+        let effects = sequence_spec(
+            "`f` loop [then `step()`; when `done()`, then `return 1`]; returns nothing.",
+            &span(),
+        )
+        .expect("eternal loop");
+        let kinds: Vec<&str> = effects.iter().map(|effect| effect.kind).collect();
+        assert_eq!(kinds, vec!["loop", "stmt", "retif", "endloop", "return"]);
+        assert!(effects[0].subject.is_empty());
+        // `returns nothing` is the unit return, not a value named nothing.
+        let effects = sequence_spec("`f` loop [then `step()`; returns nothing]", &span())
+            .expect("unit return");
+        assert_eq!(
+            effects.iter().map(|effect| effect.kind).collect::<Vec<_>>(),
+            vec!["loop", "stmt", "return", "endloop"]
+        );
     }
 
     #[test]

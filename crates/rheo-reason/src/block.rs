@@ -50,6 +50,8 @@ pub enum Stmt {
     Store { value: String },
     /// An early return: `if c { return v; }`.
     ReturnIf { cond: String, value: String },
+    /// A bare return inside a block: `return v;`. An empty value is `return;`.
+    Return { value: String },
     /// A numeric fold over a collection into a seed.
     Fold {
         seed: String,
@@ -359,7 +361,11 @@ impl Block {
                     iter,
                     body,
                 } => {
-                    if !identifier(pattern) || iter.trim().is_empty() || body.is_empty() {
+                    // An empty header is the eternal loop (`loop { … }`).
+                    let eternal = pattern.trim().is_empty() && iter.trim().is_empty();
+                    if (!eternal && (!identifier(pattern) || iter.trim().is_empty()))
+                        || body.is_empty()
+                    {
                         return Err("a loop needs a name, a range, and a body".to_string());
                     }
                     for stmt in body {
@@ -376,8 +382,16 @@ impl Block {
                     }
                 }
                 Stmt::ReturnIf { cond, value } => {
-                    if cond.trim().is_empty() || !crate::code_source::is_expression(value) {
+                    // An empty value is a unit early return: `return;`.
+                    if cond.trim().is_empty()
+                        || (!value.trim().is_empty() && !crate::code_source::is_expression(value))
+                    {
                         return Err("an early return needs a condition and a value".to_string());
+                    }
+                }
+                Stmt::Return { value } => {
+                    if !value.trim().is_empty() && !crate::code_source::is_expression(value) {
+                        return Err(format!("`{value}` is not one returned value"));
                     }
                 }
                 Stmt::Fold {
@@ -531,7 +545,8 @@ fn step_of_stmt(stmt: &Stmt) -> Result<StateStep, String> {
         | Stmt::When { .. }
         | Stmt::Fold { .. }
         | Stmt::Store { .. }
-        | Stmt::ReturnIf { .. } => Err("a statement block has no state-step inverse".to_string()),
+        | Stmt::ReturnIf { .. }
+        | Stmt::Return { .. } => Err("a statement block has no state-step inverse".to_string()),
     }
 }
 

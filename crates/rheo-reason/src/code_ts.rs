@@ -1278,9 +1278,23 @@ fn ts_sequence(stmts: &[crate::block::Stmt], indent: usize) -> Result<String, St
             }
             Stmt::Let { .. } => return Err("a sequence binding is a quoted value".to_string()),
             Stmt::Store { value } => out.push_str(&format!("{pad}{value};\n")),
-            Stmt::ReturnIf { cond, value } => out.push_str(&format!(
-                "{pad}if ({cond}) {{\n{inner}return {value};\n{pad}}}\n"
-            )),
+            Stmt::Return { value } => {
+                if value.trim().is_empty() {
+                    out.push_str(&format!("{pad}return;\n"));
+                } else {
+                    out.push_str(&format!("{pad}return {value};\n"));
+                }
+            }
+            Stmt::ReturnIf { cond, value } => {
+                let returned = if value.trim().is_empty() {
+                    "return;".to_string()
+                } else {
+                    format!("return {value};")
+                };
+                out.push_str(&format!(
+                    "{pad}if ({cond}) {{\n{inner}{returned}\n{pad}}}\n"
+                ));
+            }
             Stmt::Mutate {
                 collection,
                 op,
@@ -1340,7 +1354,11 @@ fn ts_sequence(stmts: &[crate::block::Stmt], indent: usize) -> Result<String, St
                 iter,
                 body,
             } => {
-                out.push_str(&format!("{pad}for (const {pattern} of {iter}) {{\n"));
+                if pattern.trim().is_empty() && iter.trim().is_empty() {
+                    out.push_str(&format!("{pad}for (;;) {{\n"));
+                } else {
+                    out.push_str(&format!("{pad}for (const {pattern} of {iter}) {{\n"));
+                }
                 out.push_str(&ts_sequence(body, indent + 1)?);
                 out.push_str(&format!("{pad}}}\n"));
             }

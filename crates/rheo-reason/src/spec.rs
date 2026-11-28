@@ -94,7 +94,9 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             .iter()
             .any(|effect| matches!(effect.kind, "stmt" | "loop" | "retif" | "when"))
             || (effects.iter().any(|effect| effect.kind == "bind")
-                && effects.iter().any(|effect| effect.kind == "state")))
+                && effects
+                    .iter()
+                    .any(|effect| matches!(effect.kind, "state" | "guard"))))
     {
         return Ok(Spec {
             claim: lowered.trim().to_string(),
@@ -2435,9 +2437,21 @@ fn rust_sequence(stmts: &[crate::block::Stmt], indent: usize) -> Result<String, 
             } => out.push_str(&format!("{pad}let {decl} = {text};\n")),
             Stmt::Let { .. } => return Err("a sequence binding is a quoted value".to_string()),
             Stmt::Store { value } => out.push_str(&format!("{pad}{value};\n")),
-            Stmt::ReturnIf { cond, value } => out.push_str(&format!(
-                "{pad}if {cond} {{\n{inner}return {value};\n{pad}}}\n"
-            )),
+            Stmt::Return { value } => {
+                if value.trim().is_empty() {
+                    out.push_str(&format!("{pad}return;\n"));
+                } else {
+                    out.push_str(&format!("{pad}return {value};\n"));
+                }
+            }
+            Stmt::ReturnIf { cond, value } => {
+                let returned = if value.trim().is_empty() {
+                    "return;".to_string()
+                } else {
+                    format!("return {value};")
+                };
+                out.push_str(&format!("{pad}if {cond} {{\n{inner}{returned}\n{pad}}}\n"));
+            }
             Stmt::Mutate {
                 collection,
                 op,
@@ -2485,7 +2499,12 @@ fn rust_sequence(stmts: &[crate::block::Stmt], indent: usize) -> Result<String, 
                 iter,
                 body,
             } => {
-                out.push_str(&format!("{pad}for {pattern} in {iter} {{\n"));
+                // No header is the eternal loop.
+                if pattern.trim().is_empty() && iter.trim().is_empty() {
+                    out.push_str(&format!("{pad}loop {{\n"));
+                } else {
+                    out.push_str(&format!("{pad}for {pattern} in {iter} {{\n"));
+                }
                 out.push_str(&rust_sequence(body, indent + 1)?);
                 out.push_str(&format!("{pad}}}\n"));
             }
@@ -5023,6 +5042,31 @@ mod tests {
         let reason = synth_with(&spec, Some("fn f(tokens: &[Token]) -> Snapshot"))
             .expect_err("Rust refuses");
         assert!(reason.contains("loop continuation"), "{reason}");
+    }
+
+    #[test]
+    fn a_guarded_binding_synthesizes() {
+        let prose = "`new` when `active`, then binds `_` to `setup()`; returns `Self { active }`.";
+        let spec = project_prose("t", prose).expect("guarded binding");
+        let made = synth_with(&spec, Some("fn new(active: bool) -> Self")).expect("guarded");
+        assert!(made.source.contains("if active {"), "{}", made.source);
+        assert!(made.source.contains("let _ = setup();"), "{}", made.source);
+    }
+
+    #[test]
+    fn an_eternal_loop_synthesizes() {
+        let prose =
+            "`spin` loop [sets `i` to `i + 1`; when `done()`, then `return 1`]; returns nothing.";
+        let spec = project_prose("t", prose).expect("eternal loop");
+        let made = synth_with(&spec, Some("fn spin(mut i: i64) -> i64")).expect("eternal loop");
+        assert!(made.source.contains("loop {"), "{}", made.source);
+        assert!(made.source.contains("i = i + 1;"), "{}", made.source);
+        assert!(made.source.contains("return 1;"), "{}", made.source);
+        // The unit return is a statement, not a value.
+        let prose = "`spin` loop [then `step()`; returns nothing]";
+        let spec = project_prose("t", prose).expect("unit return");
+        let made = synth_with(&spec, Some("fn spin()")).expect("unit return");
+        assert!(made.source.contains("return;"), "{}", made.source);
     }
 
     #[test]

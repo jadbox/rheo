@@ -135,6 +135,12 @@ later item to dodge a failing earlier one.
 > compute), and `rheo update` round-trips both the chain and the mutation in
 > each, with `node --test` and `unittest` green and numbered backups.
 >
+> **Status (returns and the eternal loop).** `Stmt::Return` carries an early
+> return inside a block; `returns nothing` is the unit return; a guard scopes
+> any clause, a binding included. `loop [ … ]` is the eternal loop with empty
+> header, emitted as `loop {` / `for (;;) {` / `while True:`. Explanations
+> 1349 → 1316, exact 1407 → 1423, wrong 0; snake 13/16 → 15/16.
+>
 > **Status (assignment).** `sets `x` to `v`` projects as the `set` state
 > relation (Rust, TS, Python); a field or index chain is a place, a call is
 > not; `x op= v` desugars for a plain name; a single-accumulator loop still
