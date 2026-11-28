@@ -5964,3 +5964,51 @@ test fixtures inside string literals, filesystem/`zip` loops
 (`directory_size`, `Table::verify`), or let-else/`?` shapes outside the
 explainer. Adding a function to make the metric rise would be corpus-fitting,
 which the project forbids. `derived=5, wrong=0` stands as the honest corpus.
+
+### The measure ontology: probed, unsound as named, reverted
+
+**Rating rows (`5.6` vs `5.7/10`).** The evidence sentence produces **no rating
+key at all**:
+
+```
+TOPIC Some("rotten")
+KEY entity="rotten tomatoes" property="percent"
+KEY entity="stonehearst assylum" property="critic"
+```
+
+`the average rating was 5.7/10` tokenizes to `… "5.7" "10"` (the slash is
+dropped), and the rating property is computed, but its **entity** is unbound
+(the clause has no subject and the topic is the review source, not the film).
+Even with the entity fixed, the claim's `rating of less than 5.6` carries no
+denominator; comparing it to `/10` assumes a scale the sentence does not
+state. That is the previously recorded rating-scale inference, and it is
+unsound: `3.8` on `/5` would compare as `3.8` against `5.7/10` and refute a
+true statement.
+
+**`outside North America` vs `North America`.** The parser keys both as
+`america`:
+
+```
+TOPIC None
+KEY entity="night before" property="america"      (both quantities)
+KEY entity="night before" property="territories"  ($1.2, other territories)
+KEY entity="night before" property="total"        ($33.2, worldwide total)
+KEY entity="night before" property="globally"     ($33, less than)
+```
+
+A property identity `america` → `international` would merge the inside and
+outside grosses (1 vs 32) — a false contradiction. The preposition
+(`outside`/`other`) must be captured in the property first; the parser does
+not capture it. A property table without that is unsound.
+
+Both reverted; `found=131, false_positives=0` stands. The measure ontology is
+real work: a location adjunct that keeps its preposition, and a rating scale
+only when both sides attest it.
+
+### Round-trip `percentile`: no sixth body
+
+`measure.rs percentile` starts with `let Some(...) = … else { return 0; }`;
+the explainer refuses at the let-else, and even if the guard were explained,
+the tail (`let index = …; samples[index]…`) is a binding restatement, which
+the synthesizer refuses by design. `column_of` has the same shape. No
+non-test body in the workspace derives with `wrong=0`; `derived=5` stands.
