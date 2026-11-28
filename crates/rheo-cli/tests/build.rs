@@ -78,3 +78,27 @@ fn a_description_without_a_grid_refuses() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("grid"), "{stderr}");
 }
+
+#[test]
+fn a_tetris_is_built_from_one_description() {
+    let (stdout, dir, ok) =
+        build("a 10x20 tetris with falling blocks, line clears, score, arrow keys");
+    assert!(ok, "{stdout}");
+    assert!(stdout.contains("1 derived, 9 templated"), "{stdout}");
+    assert!(stdout.contains("test result: ok"), "{stdout}");
+    assert!(stdout.contains("demo: 3 frames"), "{stdout}");
+    let dir = std::path::PathBuf::from(dir);
+    let source = fs::read_to_string(dir.join("src/main.rs")).expect("main.rs");
+    for part in [
+        "fn spawn(game: &mut Game)",
+        "fn step(game: &mut Game)",
+        "fn lock(game: &mut Game)",
+        "fn clear_lines(game: &mut Game) -> i64",
+        "fn score_for(cleared: i64) -> i64",
+        "fn render(game: &Game)",
+        "fn main()",
+    ] {
+        assert!(source.contains(part), "missing `{part}`");
+    }
+    let _ = fs::remove_dir_all(dir);
+}

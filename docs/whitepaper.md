@@ -1076,6 +1076,13 @@ every name in the conditions and outcomes to be a declared parameter. A clause
 cue after a returned expression therefore makes the single-return law decline,
 which is the soundness fix this law earned.
 
+**A second family is a component set, not a code path.** The falling-block
+family adds `gravity`, `piece spawn`, and `line clear`; the assembler selects it
+because the plan carries a `clear` component, and refuses any family whose
+components are not realized. The render, loop, and state of a family are
+templates with the family's roles, so a new game is new rows and new templates,
+never a branch in the laws.
+
 **Assembly is composition, not generation.** `assemble::assemble` turns a plan
 into a program: the value parts come from the laws (`project_prose` +
 `synth_with`), the effect parts from declared templates bound by role, and the

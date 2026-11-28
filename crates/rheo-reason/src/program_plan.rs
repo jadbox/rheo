@@ -41,6 +41,10 @@ pub enum ComponentKind {
     Spawn,
     Growth,
     Collision,
+    /// Full rows removed and the rows above shifted down.
+    Clear,
+    /// An adversary that moves on its own.
+    Adversary,
     Input,
     Score,
     Render,
@@ -55,6 +59,8 @@ impl ComponentKind {
             ComponentKind::Spawn => "spawn",
             ComponentKind::Growth => "growth",
             ComponentKind::Collision => "collision",
+            ComponentKind::Clear => "clear",
+            ComponentKind::Adversary => "adversary",
             ComponentKind::Input => "input",
             ComponentKind::Score => "score",
             ComponentKind::Render => "render",
@@ -101,6 +107,12 @@ pub fn plan_program(request: &str) -> Result<ProgramPlan, String> {
     let (width, height) = grid(&lower).ok_or("a plan needs a grid: `<width>x<height>`")?;
     let name = name(&lower);
     let keys = controls(&lower);
+    // The motion decides the family, not the game's name: a falling piece
+    // needs a gravity step and a piece-aware render and loop.
+    let falling = lower.contains("falling")
+        || lower.contains("gravity")
+        || lower.contains("falls")
+        || lower.contains("drops");
     let mut components = vec![ProgramComponent {
         kind: ComponentKind::Board,
         obligation: format!("`0 <= x < {width}` and `0 <= y < {height}`"),
@@ -114,6 +126,20 @@ pub fn plan_program(request: &str) -> Result<ProgramPlan, String> {
             obligation: "the spawn is on the board and not on an occupied cell".to_string(),
             realization: template_or_missing("prng_not_on_entity"),
             params: template_params("prng_not_on_entity"),
+        });
+    } else if lower.contains("piece") || lower.contains("block") || lower.contains("tetromino") {
+        components.push(ProgramComponent {
+            kind: ComponentKind::Spawn,
+            obligation: "a new piece starts at the top in a free column".to_string(),
+            realization: template_or_missing("piece_spawn"),
+            params: template_params("piece_spawn"),
+        });
+    } else if lower.contains("pellet") || lower.contains("dot") || lower.contains("coin") {
+        components.push(ProgramComponent {
+            kind: ComponentKind::Spawn,
+            obligation: "collectibles fill the free cells of the board".to_string(),
+            realization: template_or_missing("scatter_pellets"),
+            params: template_params("scatter_pellets"),
         });
     } else if lower.contains("ball") {
         components.push(ProgramComponent {
@@ -139,6 +165,26 @@ pub fn plan_program(request: &str) -> Result<ProgramPlan, String> {
             params: Vec::new(),
         });
     }
+    if lower.contains("line clear")
+        || lower.contains("clears lines")
+        || lower.contains("clear lines")
+        || lower.contains("clear full")
+    {
+        components.push(ProgramComponent {
+            kind: ComponentKind::Clear,
+            obligation: "a full row is removed and the rows above shift down".to_string(),
+            realization: template_or_missing("line_clear"),
+            params: template_params("line_clear"),
+        });
+    }
+    if lower.contains("ghost") || lower.contains("enem") || lower.contains("adversar") {
+        components.push(ProgramComponent {
+            kind: ComponentKind::Adversary,
+            obligation: "an adversary moves one cell per turn".to_string(),
+            realization: template_or_missing("chase_step"),
+            params: template_params("chase_step"),
+        });
+    }
     if let Some(controls) = keys {
         components.push(ProgramComponent {
             kind: ComponentKind::Input,
@@ -160,21 +206,37 @@ pub fn plan_program(request: &str) -> Result<ProgramPlan, String> {
     components.push(ProgramComponent {
         kind: ComponentKind::Render,
         obligation: "every board cell and the hud are written once per turn".to_string(),
-        realization: template_or_missing("terminal_render"),
-        params: template_params("terminal_render"),
+        realization: template_or_missing(if falling {
+            "falling_render"
+        } else {
+            "terminal_render"
+        }),
+        params: template_params(if falling {
+            "falling_render"
+        } else {
+            "terminal_render"
+        }),
     });
     components.push(ProgramComponent {
         kind: ComponentKind::Loop,
         obligation: "one turn per tick, with input drained before the step".to_string(),
-        realization: template_or_missing("tick_loop"),
-        params: template_params("tick_loop"),
+        realization: template_or_missing(if falling { "falling_loop" } else { "tick_loop" }),
+        params: template_params(if falling { "falling_loop" } else { "tick_loop" }),
     });
     Ok(ProgramPlan {
         name,
         width,
         height,
         controls: keys,
-        score_step: 10,
+        score_step: if lower.contains("line clear")
+            || lower.contains("clears lines")
+            || lower.contains("clear lines")
+            || lower.contains("clear full")
+        {
+            100
+        } else {
+            10
+        },
         components,
     })
 }
@@ -217,6 +279,13 @@ fn motion(lower: &str) -> ProgramComponent {
             realization: Realization::Derived("conditional chain"),
             params: Vec::new(),
         }
+    } else if lower.contains("falling") || lower.contains("gravity") || lower.contains("falls") {
+        ProgramComponent {
+            kind: ComponentKind::Motion,
+            obligation: "the piece falls one row per tick until it is blocked".to_string(),
+            realization: template_or_missing("gravity_step"),
+            params: template_params("gravity_step"),
+        }
     } else if lower.contains("bounc") || lower.contains("reflect") {
         ProgramComponent {
             kind: ComponentKind::Motion,
@@ -235,7 +304,7 @@ fn motion(lower: &str) -> ProgramComponent {
 }
 
 fn controls(lower: &str) -> Option<&'static str> {
-    ["wasd", "arrows", "hjkl", "ijkl"]
+    ["wasd", "arrows", "arrow", "hjkl", "ijkl"]
         .into_iter()
         .find(|keys| lower.contains(keys))
 }
