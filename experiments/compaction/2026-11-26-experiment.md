@@ -5518,3 +5518,20 @@ vitaminc: found=125 -> 129, false_positives=0
 
 Four rows; the name layer is the first change in this stretch to move the
 corpus by more than one.
+
+### Test contracts beyond assert_eq: 7 -> 8, 0 violations
+
+Two extensions, measured together:
+
+1. a positive `assert!(f(<literal>))` is a value observation (`true`), not only
+   `assert_eq!`;
+2. the function may call a helper **in the same file**; the checker evaluates
+   the file's functions as a closed set instead of an empty map.
+
+```
+test-contracts: satisfies=7 -> 8, violates=0, refused=72 -> 71
+```
+
+The +1 is a real workspace function; violations stay 0. The truth-assert path
+alone moved nothing (the asserts call helpers); the closed function set is what
+made it evaluable.

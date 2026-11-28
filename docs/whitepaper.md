@@ -1085,10 +1085,12 @@ for the named function, every `assert_eq!(f(<literal args>), <literal>)` in the
 same file is a value observation; the body is evaluated on those arguments and
 compared with the assertion. All evaluable asserts hold -> yes; one disagrees
 -> no with the test's own call, the body's value, and the expectation; none
-evaluable -> refused with a count. The test's assertion is the witness, so a
-violation is structural, not guessed. Measured on the workspace: **7 functions
-satisfied, 0 violations, 70 refused** (calls to other functions, non-literal
-arguments, structs). The contract gate is the **leading predicate**: only `returns`,
+evaluable -> refused with a count. A positive `assert!(f(<literal>))` is the
+same observation (`true`), and the function may call a helper in the same file
+(the file's functions are evaluated as a closed set). The test's assertion is
+the witness, so a violation is structural, not guessed. Measured on the
+workspace: **8 functions satisfied, 0 violations, 71 refused** (calls outside
+the file, non-literal arguments, structs). The contract gate is the **leading predicate**: only `returns`,
 `keeps`, `maps`, `opens`, `closes`, `starts`, `stops`, `reports`, `turns`,
 `binds`, `evicts`, or `runs` begins a contract. This matters because
 `project_prose` is permissive with prose: of 1,035 documented workspace

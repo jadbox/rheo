@@ -13,7 +13,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::code_eval::{Value, evaluate_with};
+use crate::code_eval::{FnDef, Value, evaluate_with};
 
 /// The judgment of a body against its tests.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,6 +41,7 @@ pub fn check(source: &str, name: &str) -> TestVerdict {
     };
     let body = slice[open + 1..slice.len() - 1].trim();
     let consts = module_consts(source);
+    let functions = function_defs(source);
     let mut checked = 0usize;
     let mut skipped = 0usize;
     let mut found = 0usize;
@@ -72,7 +73,6 @@ pub fn check(source: &str, name: &str) -> TestVerdict {
             continue;
         }
         let args: Vec<(&str, Value)> = params.iter().map(String::as_str).zip(values).collect();
-        let functions = BTreeMap::new();
         let Ok(outcome) = evaluate_with(body, &args, &consts, &functions) else {
             skipped += 1;
             continue;
@@ -87,6 +87,44 @@ pub fn check(source: &str, name: &str) -> TestVerdict {
             };
         }
     }
+    for line in source.lines() {
+        let Some((call, _)) = assert_truth(line.trim()) else {
+            continue;
+        };
+        let Some(args_text) = call_arguments(call, name) else {
+            continue;
+        };
+        found += 1;
+        let mut values = Vec::new();
+        let mut ok = true;
+        for arg in split_top(args_text) {
+            match literal(arg) {
+                Some(value) => values.push(value),
+                None => {
+                    ok = false;
+                    break;
+                }
+            }
+        }
+        if !ok || values.len() != params.len() {
+            skipped += 1;
+            continue;
+        }
+        let args: Vec<(&str, Value)> = params.iter().map(String::as_str).zip(values).collect();
+        let Ok(outcome) = evaluate_with(body, &args, &consts, &functions) else {
+            skipped += 1;
+            continue;
+        };
+        if outcome.value == Value::Bool(true) {
+            checked += 1;
+        } else {
+            return TestVerdict::Violates {
+                call: call.to_string(),
+                got: outcome.value.display(),
+                want: "true".to_string(),
+            };
+        }
+    }
     if found == 0 {
         return TestVerdict::Refused(format!("`{name}` has no literal-argument test"));
     }
@@ -96,6 +134,87 @@ pub fn check(source: &str, name: &str) -> TestVerdict {
         ));
     }
     TestVerdict::Satisfies { checked, skipped }
+}
+
+/// `assert!(f(<literal args>))`: a positive boolean observation. A message
+/// clause after a top-level comma is allowed.
+fn assert_truth(line: &str) -> Option<(&str, &str)> {
+    let at = line.find("assert!(")?;
+    let rest = &line[at + "assert!(".len()..];
+    let mut depth = 0usize;
+    let mut split = None;
+    for (index, ch) in rest.char_indices() {
+        match ch {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => {
+                split = Some(index);
+                break;
+            }
+            _ => {}
+        }
+    }
+    let (call, _) = match split {
+        Some(comma) => (&rest[..comma], &rest[comma + 1..]),
+        None => (rest, ""),
+    };
+    let call = call.trim().trim_end_matches(");").trim();
+    if call.contains("==") || call.contains("!=") || call.contains('<') || call.contains('>') {
+        return None;
+    }
+    Some((call, call))
+}
+
+/// Every `fn name(params) { body }` in the file, so an assertion may call a
+/// helper in the same file.
+fn function_defs(source: &str) -> BTreeMap<String, FnDef> {
+    let mut out = BTreeMap::new();
+    let mut from = 0usize;
+    while let Some(at) = source[from..].find("fn ") {
+        let at = from + at;
+        from = at + 3;
+        let line_start = source[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
+        let prefix = source[line_start..at].trim();
+        if !prefix.is_empty()
+            && !prefix.split_whitespace().all(|word| {
+                matches!(
+                    word,
+                    "pub" | "pub(crate)" | "async" | "const" | "unsafe" | "extern" | "default"
+                )
+            })
+        {
+            continue;
+        }
+        let Some(slice) = crate::code_source::function_slice(source, {
+            let rest = &source[at + 3..];
+            match rest.find('(') {
+                Some(end) => rest[..end].trim(),
+                None => continue,
+            }
+        }) else {
+            continue;
+        };
+        let name = source[at + 3..]
+            .split('(')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if name.is_empty() {
+            continue;
+        }
+        let params = crate::code_source::parameter_names(slice);
+        if let Some(open) = slice.find('{') {
+            out.insert(
+                name,
+                FnDef {
+                    params,
+                    body: slice[open + 1..slice.len() - 1].trim().to_string(),
+                },
+            );
+        }
+    }
+    out
 }
 
 /// `assert_eq!(left, right)` at the top level, split at the first top comma.

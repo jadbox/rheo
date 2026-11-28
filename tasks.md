@@ -162,8 +162,9 @@ and remain in the commit gate.
        1,035** are mechanism-shaped, both authored fixtures. The checker refuses
        **Test-derived fallback:** when the doc is not a mechanism, the
        function's own literal-argument `assert_eq!` pairs are the contract; the
-       body is evaluated and compared with the assertion. Workspace: **7
-       satisfied, 0 violations, 70 refused** (library code; `tests/` excluded).
+       body is evaluated and compared with the assertion; a positive
+       `assert!(f(<literal>))` counts, and same-file helpers are evaluated.
+       Workspace: **8 satisfied, 0 violations, 71 refused**.
        The test's assertion is the witness, so a violation is structural. The
        dogfood found and fixed a checker defect (string escapes were not
        unescaped: 2 false violations, then 0).
