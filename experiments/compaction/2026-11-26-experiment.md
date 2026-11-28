@@ -5593,3 +5593,19 @@ knowledge layer (a gazetteer/alias lexicon) or a semantic model the project
 forbids in the answer path. The syntactic external work is exhausted at 131;
 this is recorded as a boundary, not papered over with an alias table fitted to
 the corpus.
+
+### Option literals: the scanners parse them, the rows do not move
+
+`code_eval::Value` already models `Some`/`None`, and the evaluator constructs
+them. The two scanners' `literal` parsers did not, so a `Some(3)` expectation
+was "non-literal". Parsing it changed the classification but not the result:
+
+```
+value_contract_scan: pairs 106 -> 116, exact 16 -> 16, mismatch 0
+test-contracts:      satisfies 8 -> 8, violations 0
+```
+
+The ten reclassified pairs refuse at the **argument** side: locals built by
+calls, structs, enums, borrows. The 62 (now 66) setup-dependent arguments are
+not Option expectations, so extending `Value` to tuples/enums would be a large
+parser change with no measured demand. Reverted and recorded.
