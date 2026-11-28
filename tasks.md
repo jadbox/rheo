@@ -28,8 +28,8 @@ and remain in the commit gate.
 | Code → prose | 805 exact, 0 wrong, 4,119 refused | syntactic faithfulness |
 | Held-out book (`undivided`) | 11/11 exact, 0 wrong | authored rows |
 | Struct/`Option` fixtures | 5/5 exact, 0 wrong | declared fixture corpus |
-| Round trip (production) | exact 11 (idempotent 8, derived 3), compiled 4, wrong 0 | `match` ↔ early-return chain, arm-derived witness grid |
-| Code→prose via `ask` | 1,105 exact, 4,028 refused, 0 wrong (workspace scan) | call expressions via `eval` |
+| Round trip (production) | exact 10 (idempotent 7, derived 3), compiled 5, wrong 0 | `match` ↔ early-return chain, arm-derived witness grid |
+| Code→prose via `ask` | 985 exact, 3,777 refused, 0 wrong (workspace scan) | function-item scanner; call expressions via `eval` |
 | Static server | `<h1>Hello Cats On The Page</h1>` | declared template |
 | Counter server | generated `cargo test` 2/2 | declared stateful template |
 
@@ -139,8 +139,14 @@ and remain in the commit gate.
        by the topic binding (`>670M` vs `<670M` is found). Reverted: no
        measured answer change. A pronoun binding still needs a provenance
        law; the remaining rows are role/time, not reference.
-7. [ ] **Code consistency.** `is this function illogical?` = contract vs body
-       over the spec/effect IR; a real contradiction found, 0 false positives.
+7. [~] **Code consistency: first slice.** `rheo ask <file> "is fn X
+       illogical?"` judges a `///` contract against the body over the shared
+       effect IR (name erased; sum fold normalises to sum reduction).
+       Authored 5/5: satisfies, violates, contract outside the mechanisms,
+       missing function, unnamed function; a `for` loop satisfies `returns the
+       sum of xs`. Real doc comments are descriptive, not mechanism sentences,
+       so a workspace function refuses by name (`the contract is outside the
+       declared mechanisms`). Coverage is authored-only; 0 false verdicts.
 8. [ ] **External prose plateau.** **97/200 (0.485), 0 false positives**
        (was 95). A token-subsequence alias (same head, ≥2 tokens:
        `Sky Mexico` / `Sky Sports Mexico`) unified two rows. **Property-head

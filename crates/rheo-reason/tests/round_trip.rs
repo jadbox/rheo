@@ -15,6 +15,21 @@ use rheo_reason::code_eval::{FnDef, Value, evaluate_with};
 use rheo_reason::code_prose::explain_function;
 use rheo_reason::spec::{declared_signature, project_prose, synth_with};
 
+/// A `fn ` occurrence that starts a function item: the line prefix is empty
+/// or a declared modifier. A `fn ` inside prose, a string, or an expression is
+/// not a function and must not be explained.
+fn function_item(text: &str, at: usize) -> bool {
+    let line_start = text[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
+    let prefix = text[line_start..at].trim();
+    prefix.is_empty()
+        || prefix.split_whitespace().all(|word| {
+            matches!(
+                word,
+                "pub" | "pub(crate)" | "async" | "const" | "unsafe" | "extern" | "default"
+            )
+        })
+}
+
 fn files() -> Vec<PathBuf> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut out = Vec::new();
@@ -287,6 +302,9 @@ fn workspace_bodies_round_trip_without_a_wrong() {
         while let Some(at) = text[from..].find("fn ") {
             let at = from + at;
             from = at + 3;
+            if !function_item(&text, at) {
+                continue;
+            }
             let Some(brace) = text[at..].find('{') else {
                 continue;
             };

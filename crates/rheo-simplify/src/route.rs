@@ -161,6 +161,135 @@ fn function_slice<'a>(source: &'a str, name: &str) -> Option<&'a str> {
     None
 }
 
+/// `is fn X illogical?`, `is this function illogical?`. `Some(None)` names no
+/// function, so the caller can ask for one. `is this file illogical?` is not
+/// this question and falls through to the file audit.
+fn illogical_target(prompt: &str) -> Option<Option<String>> {
+    let lower = prompt.trim().to_lowercase();
+    let lower = lower.trim_end_matches('?').trim();
+    let rest = lower.strip_prefix("is ")?;
+    let subject = rest.strip_suffix(" illogical")?.trim();
+    if matches!(subject, "this function" | "the function" | "it" | "this") {
+        return Some(None);
+    }
+    let name = subject
+        .strip_prefix("fn ")
+        .or_else(|| subject.strip_prefix("function "))
+        .unwrap_or(subject)
+        .trim();
+    let valid = !name.is_empty()
+        && name
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        && !name.chars().next().is_some_and(|ch| ch.is_ascii_digit());
+    valid.then(|| Some(name.to_string()))
+}
+
+/// The `///` block immediately above a function (attributes may intervene).
+fn documented_contract(source: &str, name: &str) -> Option<String> {
+    let at = source.find(&format!("fn {name}("))?;
+    // Start at the function's own line: `pub ` on that line is not a comment.
+    let line_start = source[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
+    let mut doc = Vec::new();
+    for line in source[..line_start].lines().rev() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("#[") {
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_prefix("///") {
+            doc.push(rest.trim());
+            continue;
+        }
+        break;
+    }
+    doc.reverse();
+    let doc = doc.join(" ").trim().to_string();
+    (!doc.is_empty()).then_some(doc)
+}
+
+/// The mechanism a spec states, with the function's own label erased so a
+/// contract and a body can be compared.
+fn anonymous(mut spec: rheo_reason::spec::Spec) -> rheo_reason::spec::Spec {
+    spec.effects.retain(|effect| effect.kind != "name");
+    // A sum fold and a sum reduction are one mechanism in two spellings: the
+    // loop's accumulator binding and tail are its scaffolding, not its law.
+    if let Some(fold) = spec
+        .effects
+        .iter()
+        .find(|effect| effect.kind == "fold")
+        .cloned()
+    {
+        spec.effects = vec![rheo_reason::spec::Effect {
+            kind: "reduce",
+            subject: fold.relation,
+            relation: fold.object,
+            object: "value".to_string(),
+            span: fold.span,
+        }];
+        return spec;
+    }
+    for effect in &mut spec.effects {
+        if effect.kind == "return" {
+            effect.subject = "value".to_string();
+        }
+    }
+    spec
+}
+
+fn check_contract(file: &Path, name: Option<&str>, json: bool) -> Result<ExitCode, String> {
+    let Some(name) = name else {
+        println!("refused: name the function (`is fn <name> illogical?`)");
+        return Ok(ExitCode::from(1));
+    };
+    let source = fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let Some(slice) = function_slice(&source, name) else {
+        println!("refused: no function `{name}` in the file");
+        return Ok(ExitCode::from(1));
+    };
+    let Some(doc) = documented_contract(&source, name) else {
+        println!("refused: `{name}` has no documented contract (a `///` block)");
+        return Ok(ExitCode::from(1));
+    };
+    let contract = match rheo_reason::spec::project_prose("contract", &doc) {
+        Ok(spec) => anonymous(spec),
+        Err(reason) => {
+            println!("refused: the contract is outside the declared mechanisms: {reason}");
+            return Ok(ExitCode::from(1));
+        }
+    };
+    let body = match rheo_reason::code_prose::explain_function(slice)
+        .and_then(|explanation| rheo_reason::spec::project_prose("body", &explanation))
+    {
+        Ok(spec) => anonymous(spec),
+        Err(reason) => {
+            println!("refused: the body is outside the declared mechanisms: {reason}");
+            return Ok(ExitCode::from(1));
+        }
+    };
+    let (status, message, code) = match rheo_reason::spec::compare(&contract, &body) {
+        rheo_reason::spec::Verdict::Satisfies => (
+            "satisfies",
+            format!("yes: the body of `{name}` satisfies its documented contract."),
+            0,
+        ),
+        rheo_reason::spec::Verdict::Violates(field) => (
+            "violates",
+            format!("no: the body of `{name}` violates the contract at {field}."),
+            0,
+        ),
+        rheo_reason::spec::Verdict::Refuses(reason) => ("refused", format!("refused: {reason}"), 1),
+    };
+    if json {
+        println!(
+            "{}",
+            serde_json::json!({"status": status, "function": name, "message": message})
+        );
+    } else {
+        println!("{message}");
+    }
+    Ok(ExitCode::from(code))
+}
+
 fn finish_code_report(
     report: &plugin_lsp::CodeCompactReport,
     kind_label: &str,
@@ -380,6 +509,11 @@ pub fn execute(
                 .or_else(|| req.prompts.iter().find_map(|prompt| explain_target(prompt)))
             {
                 return Ok(Some(explain_function(file, &name, req.json)?));
+            }
+            // `is fn X illogical?` judges the documented contract against the
+            // body, both projected onto the shared effect IR.
+            if let Some(name) = illogical_target(req.prompt) {
+                return Ok(Some(check_contract(file, name.as_deref(), req.json)?));
             }
             if !matches!(req.intent, AskIntent::Compact | AskIntent::AuditLogic) {
                 return Ok(Some(refuse_code_query(

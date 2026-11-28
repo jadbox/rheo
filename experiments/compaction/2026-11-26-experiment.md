@@ -5004,3 +5004,42 @@ wrong:           0 -> 0
 
 The single value return is not a dispatch shape and still parses. A unit test
 pins both the refusal message and the single-conditional case.
+
+### Code consistency, first slice: contract vs body
+
+`rheo ask <file.rs> "is fn X illogical?"` now judges the `///` contract against
+the body over the shared effect IR. The name is erased (a label, not a
+mechanism) and a sum fold normalises to a sum reduction, so the loop and the
+prose are one mechanism.
+
+```
+classify  /// returns 1 when x > 10; otherwise 0   -> yes
+wrong     /// returns 2 when x > 10; otherwise 0   -> no: return value 2 vs 1
+plain     /// adds two numbers                     -> refused: contract outside
+missing                                            -> refused: no function
+unnamed   "is this function illogical?"            -> refused: name the function
+total     /// returns the sum of xs (body: loop)    -> yes (fold == reduce)
+```
+
+Real dogfood: `intent_of` refuses because its body is a nested block;
+`compound` refuses because it has no `///` block. The verdicts are authored
+(5/5, 0 false); workspace docs are descriptive, not mechanism sentences. That
+is the next gap: a contract lexicon for ordinary doc prose, or a named refusal
+forever.
+
+### The scanner was explaining comments: corrected counts
+
+Both workspace scans searched for the text `fn ` anywhere, including inside
+comments and strings. A comment containing `is fn X illogical?` was sliced as a
+"function" and explained. The scans now accept a `fn ` only when it starts a
+function item (empty or modifier-only line prefix).
+
+Corrected, honest counts:
+
+```
+code-prose:  exact=985 refused=3777 wrong=0   (was 1107 / 4043)
+round-trip:  exact=10 idempotent=7 derived=3 compiled=5 wrong=0  (was 11/8/4)
+```
+
+The three derived bodies are unchanged; the difference was 129 prose/string
+slices that should never have counted.

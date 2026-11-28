@@ -1033,7 +1033,7 @@ two slots under one arithmetic operator, or a slice reduction (`sum`,
 `product`, `max`, `min`, `count`). The function name is a label; no name
 pattern decides the mechanism. A body outside those shapes refuses with the
 explainer's reason. The measurement is the workspace's own functions, with
-every backticked part required to occur in the body: **844 exact, 4,282
+every backticked part required to occur in the body: **985 exact, 3,777
 refused, 0 wrong**. The boundary is stated: arbitrary algorithms, nested
 closures, and trait-method dispatch refuse rather than guess. **A quoted expression is data.** `project_prose` lowercases the sentence and
 drops its punctuation, but a **backticked span keeps its punctuation**:
@@ -1047,6 +1047,17 @@ one `eval` effect and re-synthesizes the same call. A synthesized call must
 **stand alone** — a method on the function's own parameter with literal
 arguments — or it refuses, because an isolated crate cannot resolve a free or
 module-relative callee (`self::number`, a closure over an outer name).
+
+**Code consistency.** `rheo ask <file.rs> "is fn X illogical?"` judges the
+function's documented contract against its body, both projected onto the same
+effect IR: the `///` block through `project_prose`, the body through the one
+explainer and then `project_prose`. The function's own name is erased before
+comparison (a label, not a mechanism), and a **sum fold** (`for … { sum += x }`
+with `returns sum`) normalises to a **sum reduction**, so the loop and
+`returns the sum of xs` are one mechanism in two spellings. `compare` returns
+`Satisfies`, `Violates(field)`, or a named refusal. A descriptive doc, a
+missing doc, or a body outside the declared shapes refuses by name and never
+guesses.
 
 A **total literal dispatch** is one implicate form with two explicate Rust
 forms: `match x { k1 => v1, …, _ => d }` and the early-return chain
@@ -1066,7 +1077,7 @@ The production round trip counts two closed outcomes: **idempotent** (the
 synthesizer, which never sees the original body, reproduces it from the spec)
 and **derived** (a different body that evaluates the same on the witness grid).
 An equal body is not a copy: the synthesizer has no access to the source.
-Current: 8 idempotent, 3 derived, 0 wrong. The three derived bodies are
+Current: 7 idempotent, 3 derived, 0 wrong. The three derived bodies are
 `kind_rank`, `kind_name`, and `claim_term`, lowered from `match` to
 early-return chains. The fold derivation is proven in the authored synthesis
 tests.
