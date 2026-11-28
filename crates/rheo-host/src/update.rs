@@ -362,6 +362,125 @@ fn run_python_test(dir: &Path) -> Result<(), String> {
     ))
 }
 
+/// The result of a file-scope optimization pass.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OptimizeReport {
+    pub rewritten: Vec<String>,
+    pub unchanged: Vec<String>,
+    pub no_test: Vec<String>,
+    pub refused: Vec<(String, String)>,
+    pub backup: Option<PathBuf>,
+}
+
+/// One prompt, one pass: explain every library function, synthesize its
+/// canonical body, and apply the rewrites whose test covers them. The whole
+/// file is backed up once and `cargo test` runs once; a failure restores it.
+pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
+    let source =
+        std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
+    let crate_dir = crate_root(file)?;
+    let mut report = OptimizeReport {
+        rewritten: Vec::new(),
+        unchanged: Vec::new(),
+        no_test: Vec::new(),
+        refused: Vec::new(),
+        backup: None,
+    };
+    let mut candidates: Vec<(usize, usize, String, String)> = Vec::new();
+    for name in rheo_reason::code_source::library_function_names(&source) {
+        let Some(slice) = rheo_reason::code_source::function_slice(&source, &name) else {
+            continue;
+        };
+        let Some(at) = source.find(&format!("fn {name}(")) else {
+            continue;
+        };
+        let Some(rel_open) = slice.find('{') else {
+            continue;
+        };
+        let open = at + rel_open;
+        let Some(close) = matching_body(&source, open) else {
+            continue;
+        };
+        let explanation = match rheo_reason::code_prose::explain_function(slice) {
+            Ok(explanation) => explanation,
+            Err(reason) => {
+                report.refused.push((name, reason));
+                continue;
+            }
+        };
+        let spec = match rheo_reason::spec::project_prose("body", &explanation) {
+            Ok(spec) => spec,
+            Err(reason) => {
+                report.refused.push((name, reason));
+                continue;
+            }
+        };
+        let header = &slice[..rel_open];
+        let generated = match rheo_reason::spec::synth_with(&spec, Some(header.trim())) {
+            Ok(generated) => generated,
+            Err(reason) => {
+                report.refused.push((name, reason));
+                continue;
+            }
+        };
+        let current = normalize_body(&source[open + 1..close]);
+        if current == normalize_body(&generated.body) {
+            report.unchanged.push(name);
+            continue;
+        }
+        if !covering_test(&crate_dir, &name) {
+            report.no_test.push(name);
+            continue;
+        }
+        candidates.push((open + 1, close, name, generated.body));
+    }
+    if candidates.is_empty() {
+        return Ok(report);
+    }
+    let mut spliced = source.clone();
+    for (start, end, _, body) in candidates.iter().rev() {
+        spliced.replace_range(*start..*end, &format!("\n    {body}\n"));
+    }
+    let backup = backup_path(file);
+    std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
+    std::fs::write(file, &spliced).map_err(|error| format!("{}: {error}", file.display()))?;
+    match run_test(&crate_dir, None) {
+        Ok(()) => {
+            report.rewritten = candidates
+                .iter()
+                .map(|(_, _, name, _)| name.clone())
+                .collect();
+            report.backup = Some(backup);
+            Ok(report)
+        }
+        Err(reason) => {
+            let _ = std::fs::copy(&backup, file);
+            Err(format!("batch reverted: {reason}"))
+        }
+    }
+}
+
+fn matching_body(source: &str, open: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (offset, ch) in source[open..].char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return Some(open + offset);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn normalize_body(body: &str) -> String {
+    body.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 fn package_root(file: &Path) -> Result<PathBuf, String> {
     let mut dir = file.parent();
     while let Some(current) = dir {

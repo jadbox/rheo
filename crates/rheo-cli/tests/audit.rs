@@ -4,6 +4,37 @@ use std::fs;
 use std::process::Command;
 
 #[test]
+fn optimize_applies_a_covered_loop_in_one_prompt() {
+    let dir = std::env::temp_dir().join(format!("rheo-opt-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).unwrap();
+    fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"case\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    )
+    .unwrap();
+    let lib = dir.join("src/lib.rs");
+    fs::write(
+        &lib,
+        "pub fn total(values: &[i64]) -> i64 {\n    let mut sum = 0;\n    for value in values {\n        sum += value;\n    }\n    sum\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn sums() { assert_eq!(total(&[2, 3, 4]), 9); }\n}\n",
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .arg("ask")
+        .arg(format!("optimize {}", lib.display()))
+        .output()
+        .expect("run");
+    assert!(output.status.success(), "{output:?}");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("1 rewritten"), "{stdout}");
+    assert!(stdout.contains("total"), "{stdout}");
+    let after = fs::read_to_string(&lib).unwrap();
+    assert!(after.contains("values.iter().copied().sum()"), "{after}");
+    assert!(dir.join("src/lib.rheo-backup").is_file());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn audit_of_a_directory_summarises_each_file_and_the_total() {
     let dir = std::env::temp_dir().join(format!("rheo-audit-dir-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);

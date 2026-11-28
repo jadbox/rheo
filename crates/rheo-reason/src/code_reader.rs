@@ -27,7 +27,8 @@ pub fn language_of(path: &Path) -> Language {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FunctionAudit {
     pub name: String,
-    pub outcome: Result<(), String>,
+    /// The explanation on success, the named refusal otherwise.
+    pub outcome: Result<String, String>,
 }
 
 /// Every function in `source`, with the explainer's verdict and its reason.
@@ -40,7 +41,7 @@ pub fn audit(language: Language, source: &str) -> Vec<FunctionAudit> {
     names
         .into_iter()
         .map(|name| FunctionAudit {
-            outcome: explain(language, source, &name).map(|_| ()),
+            outcome: explain(language, source, &name),
             name,
         })
         .collect()

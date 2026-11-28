@@ -37,6 +37,48 @@ pub fn function_names(source: &str) -> Vec<String> {
     out
 }
 
+/// The literal functions outside `#[cfg(test)]` modules.
+pub fn library_function_names(source: &str) -> Vec<String> {
+    let code = crate::test_contract::code_only(source);
+    let tests = cfg_test_ranges(&code);
+    function_names(source)
+        .into_iter()
+        .filter(|name| {
+            let at = source.find(&format!("fn {name}(")).unwrap_or(0);
+            !tests.iter().any(|(start, end)| at >= *start && at <= *end)
+        })
+        .collect()
+}
+
+fn cfg_test_ranges(code: &str) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut from = 0usize;
+    while let Some(at) = code[from..].find("#[cfg(test)]") {
+        let at = from + at;
+        from = at + "#[cfg(test)]".len();
+        let Some(open) = code[at..].find('{') else {
+            continue;
+        };
+        let open = at + open;
+        let mut depth = 0usize;
+        for (offset, ch) in code[open..].char_indices() {
+            match ch {
+                '{' => depth += 1,
+                '}' => {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 {
+                        out.push((at, open + offset));
+                        from = open + offset + 1;
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    out
+}
+
 /// The `fn <name>(…) { … }` slice, braces balanced.
 pub fn function_slice<'a>(source: &'a str, name: &str) -> Option<&'a str> {
     let needle = format!("fn {name}(");

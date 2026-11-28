@@ -14,6 +14,39 @@ pub(crate) fn audit_path(path: &str) -> Result<ExitCode, String> {
     audit_file(&path)
 }
 
+/// `rheo ask "optimize <path>"`: one pass over the file's canonical bodies.
+pub(crate) fn optimize_path(path: &str) -> Result<ExitCode, String> {
+    let file = Path::new(path);
+    if file.is_dir() {
+        return Err("optimize takes a file; audit a directory first".to_string());
+    }
+    let report = rheo_host::update::optimize_file(file)?;
+    println!(
+        "{}: {} rewritten, {} unchanged, {} no test, {} refused",
+        file.display(),
+        report.rewritten.len(),
+        report.unchanged.len(),
+        report.no_test.len(),
+        report.refused.len()
+    );
+    for name in &report.rewritten {
+        println!("  {name:<24} rewritten");
+    }
+    for name in &report.unchanged {
+        println!("  {name:<24} already canonical");
+    }
+    for name in &report.no_test {
+        println!("  {name:<24} skipped: no test names it");
+    }
+    for (name, reason) in &report.refused {
+        println!("  {name:<24} refused: {reason}");
+    }
+    if let Some(backup) = &report.backup {
+        println!("backup {}", backup.display());
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 fn audit_file(path: &Path) -> Result<ExitCode, String> {
     let source =
         fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
@@ -31,8 +64,8 @@ fn audit_file(path: &Path) -> Result<ExitCode, String> {
     );
     for function in &report {
         match &function.outcome {
-            Ok(()) => println!("  {:<32} explained", function.name),
-            Err(reason) => println!("  {:<32} refused: {reason}", function.name),
+            Ok(prose) => println!("  {:<24} explained: {prose}", function.name),
+            Err(reason) => println!("  {:<24} refused: {reason}", function.name),
         }
     }
     Ok(ExitCode::SUCCESS)

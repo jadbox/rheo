@@ -1,6 +1,6 @@
 //! The guarded update: splice, run the test, revert on failure.
 
-use rheo_host::update::{Mode, apply_update};
+use rheo_host::update::{Mode, apply_update, optimize_file};
 use std::fs;
 use std::path::PathBuf;
 
@@ -91,6 +91,34 @@ fn a_second_update_keeps_the_first_backup() {
     let after = fs::read_to_string(&file).unwrap();
     assert!(after.contains("values.iter().copied().sum()"), "{after}");
     assert!(!after.contains("\n\n\n"), "the splice adds no blank line");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn optimize_rewrites_covered_loops_in_one_pass() {
+    let opaque =
+        "\npub fn opaque(x: i64) -> i64 { if x > 0 { if x > 1 { 1 } else { 0 } } else { 0 } }\n";
+    let (root, file) = case("optimize", &format!("{}{opaque}", total_sum_tested()));
+    let report = optimize_file(&file).expect("optimize");
+    assert_eq!(report.rewritten, vec!["total".to_string()]);
+    assert!(
+        report.refused.iter().any(|(name, _)| name == "opaque"),
+        "{report:?}"
+    );
+    let after = fs::read_to_string(&file).unwrap();
+    assert!(after.contains("values.iter().copied().sum()"), "{after}");
+    assert!(report.backup.is_some());
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn optimize_skips_an_untested_loop() {
+    let (root, file) = case("optimize-untested", total_sum());
+    let report = optimize_file(&file).expect("optimize");
+    assert!(report.rewritten.is_empty(), "{report:?}");
+    assert_eq!(report.no_test, vec!["total".to_string()]);
+    let after = fs::read_to_string(&file).unwrap();
+    assert!(after.contains("let mut sum = 0"), "{after}");
     let _ = fs::remove_dir_all(&root);
 }
 

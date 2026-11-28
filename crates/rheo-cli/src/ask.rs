@@ -1066,12 +1066,19 @@ pub(crate) fn pre_resolve(args: &[String]) -> Result<Option<ExitCode>, String> {
     Ok(Some(ExitCode::from(output.exit)))
 }
 
-/// `audit <path>`, `code review <path>`, or `review <path>`: the function
-/// inventory, in the one question surface.
-fn maybe_audit(args: &[String]) -> Result<Option<ExitCode>, String> {
+/// File-scope prompts in the one question surface:
+/// `audit|review|code review <path>` (the inventory) and
+/// `optimize <path>` (the canonical rewrite pass).
+fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, String> {
     for arg in args {
         let trimmed = arg.trim();
         let lower = trimmed.to_lowercase();
+        if lower.starts_with("optimize ") {
+            let path = trimmed["optimize ".len()..].trim();
+            if !path.is_empty() {
+                return Ok(Some(crate::audit::optimize_path(path)?));
+            }
+        }
         // `audit` is a strong cue and reports a missing path; `review` is
         // also ordinary prose ("review the claims"), so it routes only to a
         // path that exists.
@@ -1099,7 +1106,7 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
         print_help();
         return Ok(ExitCode::SUCCESS);
     }
-    if let Some(code) = maybe_audit(args)? {
+    if let Some(code) = maybe_file_prompt(args)? {
         return Ok(code);
     }
     if let Some(code) = crate::numeric_questions(args)? {
