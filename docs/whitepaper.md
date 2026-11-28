@@ -1042,7 +1042,11 @@ laws refuses by name. Measured on `tmpagent/ts`: 5 of 6 functions explain
 split/length expression) refuses. Rust and TypeScript give the same sentence
 for the same shape (`positives` in both: ``keeps the `values` when ...``).
 
-A **filter then a map** with no reduction (`keeps the xs when x > 0 and maps
+An **else-if chain** (`if a { x } else if b { y } else { z }`) is one
+conditional law: "returns `x` when `a`; returns `y` when `b`; otherwise `z`."
+A **literal operand** (`eaten * 10`, `x + 1`) is one arithmetic slot: the
+compute law takes a parameter and an optional integer literal, and the same
+term explains and synthesizes. A **filter then a map** with no reduction (`keeps the xs when x > 0 and maps
 each x to x * 2`) is two effects and one pass:
 `filter(...).map(...).collect()`. The map-only branch requires that no filter
 is present, so a composed spec can never be silently reduced to its map half.

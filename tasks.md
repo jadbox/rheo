@@ -39,6 +39,7 @@ and remain in the commit gate.
 | Code→prose (real TS) | 3/6 explained, 3 named refusals, 0 wrong (`syntaxHighlighter.ts`) | ternary = conditional law; binding + guarded pushes; map+join render; double-backtick fence. Remaining: index `for` + nested control, object return, array spread |
 | Rust synthesis on `synth_body` | spec suite 20/20; compiler oracle 3/3; update/undo intact | one mechanism selector for Rust, TypeScript, Python |
 | Real-code synthesis | 0, named refusals (`itoa` macros; VSCode TS no package/test) | the authored oracles prove mechanisms, not repository coverage |
+| Rheo-built game | `tmpagent/rust-snake`: 9/14 explained; `score_for` synthesized to `10 * eaten`, tests 4/4 | else-if chains and literal arithmetic earned by the build; stateful/IO bodies refuse |
 | Audit inventory | `rheo ask "audit <file|dir>"`: real TS 3/6, itoa 4/10, Python 5/6; `rheo-read/src` 381/858 | every function with the explainer's verdict and reason; directory = per-file summary + total; test functions counted (library-only view pending) |
 | Code→prose (external) | 375 exact / 282 refused / 0 wrong (4 crates, library only) | first external measure (`examples/ext_scan.rs`); coverage, not derivation; `#[cfg(test)]` ranges skipped heuristically |
 | Static server | `<h1>Hello Cats On The Page</h1>` | declared template |

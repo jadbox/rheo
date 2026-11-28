@@ -80,9 +80,16 @@ pub fn from_spec(spec: &Spec) -> Result<Body, String> {
             return Err("a compute request carries one expression".to_string());
         }
         let (left, op, right) = (&compute.subject, &compute.relation, &compute.object);
-        if !identifier(left) || !identifier(right) || !matches!(op.as_str(), "+" | "-" | "*" | "/")
+        let literal = |text: &str| !text.is_empty() && text.chars().all(|ch| ch.is_ascii_digit());
+        if (!identifier(left) && !literal(left))
+            || (!identifier(right) && !literal(right))
+            || (!identifier(left) && !identifier(right))
+            || !matches!(op.as_str(), "+" | "-" | "*" | "/")
         {
-            return Err("a compute request needs two parameters and one operator".to_string());
+            return Err(
+                "a compute request needs a parameter, an optional literal, and one operator"
+                    .to_string(),
+            );
         }
         return Ok(Body::Compute {
             left: left.clone(),
@@ -182,11 +189,19 @@ pub fn signature(name: &str, body: &Body) -> Signature {
             params: vec![(transform.collection.clone(), Type::IntSlice)],
             ret: Type::IntSlice,
         },
-        Body::Compute { left, right, .. } => Signature {
-            name: name.to_string(),
-            params: vec![(left.clone(), Type::Int), (right.clone(), Type::Int)],
-            ret: Type::Int,
-        },
+        Body::Compute { left, right, .. } => {
+            let mut params = Vec::new();
+            for side in [left, right] {
+                if identifier(side) {
+                    params.push((side.clone(), Type::Int));
+                }
+            }
+            Signature {
+                name: name.to_string(),
+                params,
+                ret: Type::Int,
+            }
+        }
     }
 }
 

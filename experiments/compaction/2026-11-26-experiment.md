@@ -6406,3 +6406,32 @@ rheo ask "code review <path>"
 prose ("review the claims"), so it routes only when the path exists. The old
 subcommand prints a redirect. The inventory itself is unchanged and
 language-neutral; the CLI test now drives it through `ask`.
+
+### Building snake with Rheo: the game as a falsifier
+
+`tmpagent/rust-snake` (std-only ASCII snake, 4 tests, headless demo mode) was
+built by hand and then read by the engine. The build log is in the game folder.
+
+```
+audit before   14 functions, 7 explained
+  delta        explained (literal dispatch with `b'w' | b'k'` arms)
+  wrap         refused: else-if is not the shape
+  score_for    refused: not a single conditional
+audit after    14 functions, 9 explained
+  wrap         returns `limit - 1` when `value < 0`; returns `0` when
+               `value >= limit`; otherwise `value`
+  score_for    returns `10 * eaten`
+```
+
+Two general laws came out of the game, not from a fixture:
+
+1. **else-if chains** (`if a { x } else if b { y } else { z }`) — the same
+   conditional sentence as a single guard, for Rust/TypeScript/Python readers;
+2. **a literal operand** in arithmetic — `eaten * 10` now parses, synthesizes
+   (`10 * eaten`, the canonical term), and explains; the derived unary test
+   comes from evaluating the body at 3.
+
+`rheo update … "score_for … eaten * 10"` rewrote the game function and the
+game's own test passed (4/4). Still refused: `advance` (side effects, no
+return), `food_at` (PRNG loop), `render` (terminal output) — correct refusals,
+not gaps to paper over.

@@ -83,6 +83,9 @@ fn explain_after_bindings(name: &str, body: &str) -> Result<String, String> {
     if let Some(text) = sequence(name, "", body)? {
         return Ok(text);
     }
+    if let Some(chain) = if_chain(name, body) {
+        return chain;
+    }
     match if_else(body) {
         Ok((condition, then, otherwise)) => Ok(crate::prose::guard_sentence(
             name, &condition, &then, &otherwise,
@@ -732,18 +735,20 @@ fn render_call(call: &(String, String)) -> String {
 fn expression(name: &str, body: &str) -> Option<String> {
     let flat = body.split_whitespace().collect::<Vec<_>>().join(" ");
     let flat = flat.trim().trim_end_matches(';').trim();
-    let slot = |text: &str| {
+    let identifier = |text: &str| {
         !text.is_empty()
             && text
                 .chars()
                 .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
             && !text.chars().next().is_some_and(|ch| ch.is_ascii_digit())
     };
+    let literal = |text: &str| !text.is_empty() && text.chars().all(|ch| ch.is_ascii_digit());
     let parts: Vec<&str> = flat.split(' ').collect();
     if let [left, op, right] = parts.as_slice()
         && matches!(*op, "+" | "-" | "*" | "/")
-        && slot(left)
-        && slot(right)
+        && (identifier(left) || literal(left))
+        && (identifier(right) || literal(right))
+        && (identifier(left) || identifier(right))
         && left != right
     {
         return Some(crate::prose::arithmetic_sentence(name, left, op, right));
@@ -760,7 +765,7 @@ fn expression(name: &str, body: &str) -> Option<String> {
         (".iter().copied().min().unwrap_or(0)", "min"),
     ] {
         if let Some(iter) = flat.strip_suffix(suffix)
-            && slot(iter)
+            && identifier(iter)
         {
             return Some(crate::prose::reduce_sentence(name, op, iter));
         }
@@ -975,6 +980,53 @@ fn bare_expression(name: &str, body: &str) -> Option<String> {
         return None;
     }
     Some(format!("`{name}` returns `{flat}`."))
+}
+
+/// A chain of one-expression conditionals:
+/// `if a { x } else if b { y } else { z }` -> "returns x when a; returns y
+/// when b; otherwise z." A simple `if/else` is left to `if_else`.
+fn if_chain(name: &str, body: &str) -> Option<Result<String, String>> {
+    let body = body.trim();
+    let mut rest = body.strip_prefix("if ")?;
+    let mut arms = Vec::new();
+    let mut else_if = false;
+    loop {
+        let open = rest.find('{')?;
+        let condition = flat(&rest[..open]);
+        let close = matching(rest, open).ok()?;
+        let value = match outcome(&rest[open + 1..close]) {
+            Ok(value) => value,
+            Err(_) => return None,
+        };
+        arms.push((condition, value));
+        rest = rest[close + 1..].trim_start();
+        if let Some(next) = rest.strip_prefix("else if ") {
+            else_if = true;
+            rest = next;
+            continue;
+        }
+        // No final `else`: this is a guard or a plain `if`, not a chain.
+        // Decline so `if_else`/`block_then_tail` still see the body.
+        let next = rest.strip_prefix("else ")?;
+        let open = next.find('{')?;
+        let close = matching(next, open).ok()?;
+        let otherwise = match outcome(&next[open + 1..close]) {
+            Ok(value) => value,
+            Err(_) => return None,
+        };
+        if !next[close + 1..].trim().is_empty() {
+            return Some(Err("trailing steps after the conditional".to_string()));
+        }
+        if !else_if {
+            return None;
+        }
+        let mut text = format!("`{name}` ");
+        for (condition, value) in &arms {
+            text.push_str(&format!("returns `{value}` when `{condition}`; "));
+        }
+        text.push_str(&format!("otherwise `{otherwise}`."));
+        return Some(Ok(text));
+    }
 }
 
 fn if_else(body: &str) -> Result<(String, String, String), String> {
@@ -1276,6 +1328,18 @@ mod tests {
             explain_function("fn t() { let x = 1; assert_eq!(x, 1); }").expect("unit test body");
         assert!(!text.contains("returns"), "{text}");
         assert!(text.contains("then `assert_eq!(x, 1)`"), "{text}");
+    }
+
+    #[test]
+    fn an_else_if_chain_explains() {
+        let text = explain_function(
+            "fn wrap(value: i32, limit: i32) -> i32 { if value < 0 { limit - 1 } else if value >= limit { 0 } else { value } }",
+        )
+        .expect("chain");
+        assert_eq!(
+            text,
+            "`wrap` returns `limit - 1` when `value < 0`; returns `0` when `value >= limit`; otherwise `value`."
+        );
     }
 
     #[test]

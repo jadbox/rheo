@@ -241,9 +241,9 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             claim: lowered.trim().to_string(),
             effects: vec![Effect {
                 kind: "compute",
-                subject: ident(&left),
+                subject: operand(&left),
                 relation: op.to_string(),
-                object: ident(&right),
+                object: operand(&right),
                 span,
             }],
         });
@@ -1105,17 +1105,25 @@ fn binary_return(text: &str) -> Option<(String, String, String)> {
     };
     let slot = |text: &str| {
         let text = text.trim_matches(['`', '"', '\'', ',', '.']);
-        (!text.is_empty()
+        let identifier = !text.is_empty()
             && text
                 .chars()
                 .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
-            && !text.chars().next().is_some_and(|ch| ch.is_ascii_digit()))
-        .then(|| text.to_string())
+            && !text.chars().next().is_some_and(|ch| ch.is_ascii_digit());
+        let literal = !text.is_empty() && text.chars().all(|ch| ch.is_ascii_digit());
+        (identifier || literal).then(|| text.to_string())
     };
     let left = slot(left)?;
     let right = slot(right)?;
     // Two slots, not one repeated: `x + x` is a doubling, not a binary law.
-    (left != right).then(|| (left, op.to_string(), right))
+    // At least one slot is a parameter; `2 * 3` is a constant.
+    let parameter = |text: &str| {
+        text.chars()
+            .next()
+            .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_')
+    };
+    (left != right && (parameter(&left) || parameter(&right)))
+        .then(|| (left, op.to_string(), right))
 }
 
 fn reduction(text: &str) -> Option<(String, String, String)> {
@@ -1462,39 +1470,84 @@ fn synth_rust_body(
     use crate::synth_body::{Body, Reduction};
     match body {
         Body::Compute { left, op, right } => {
-            let (signature_text, name, left, right) = match signature {
+            let sides = [left.clone(), right.clone()];
+            let identifiers: Vec<String> = sides
+                .iter()
+                .filter(|side| is_identifier(side))
+                .cloned()
+                .collect();
+            let (signature_text, name, declared) = match signature {
                 Some(signature) => {
-                    let (name, params, ret) = signature_two_params(signature)
-                        .ok_or("the signature needs a name, two parameters, and a return")?;
+                    let (name, declared, ret) = match identifiers.len() {
+                        1 => {
+                            let (name, param, ret) = signature_parts(signature).ok_or(
+                                "the signature has no function name, parameter, and return",
+                            )?;
+                            (name, vec![param], ret)
+                        }
+                        2 => {
+                            let (name, params, ret) = signature_two_params(signature).ok_or(
+                                "the signature needs a name, two parameters, and a return",
+                            )?;
+                            (name, params, ret)
+                        }
+                        _ => {
+                            return Err(
+                                "a compute needs one or two declared parameters".to_string()
+                            );
+                        }
+                    };
                     if ret != "i64" {
                         return Err(format!("the signature returns `{ret}`, not `i64`"));
                     }
-                    (
-                        signature.to_string(),
-                        name,
-                        params[0].clone(),
-                        params[1].clone(),
-                    )
+                    (signature.to_string(), name, declared)
                 }
-                None => (
-                    format!("pub fn computed({left}: i64, {right}: i64) -> i64"),
-                    "computed".to_string(),
-                    left.clone(),
-                    right.clone(),
-                ),
+                None => {
+                    let signature_text = match identifiers.as_slice() {
+                        [param] => format!("pub fn computed({param}: i64) -> i64"),
+                        [first, second] => {
+                            format!("pub fn computed({first}: i64, {second}: i64) -> i64")
+                        }
+                        _ => {
+                            return Err(
+                                "a compute needs one or two declared parameters".to_string()
+                            );
+                        }
+                    };
+                    (signature_text, "computed".to_string(), identifiers.clone())
+                }
             };
-            let term = crate::term::SpannedTerm::parse(&format!("{left} {op} {right}"))
-                .ok_or("a compute body must be a closed term")?;
+            // The declared signature binds the prose slots positionally:
+            // `a + b` with `(x, y)` is `x + y`.
+            let mapped = |side: &str| -> String {
+                identifiers
+                    .iter()
+                    .position(|identifier| identifier == side)
+                    .and_then(|at| declared.get(at))
+                    .cloned()
+                    .unwrap_or_else(|| side.to_string())
+            };
+            let term = crate::term::SpannedTerm::parse(&format!(
+                "{} {op} {}",
+                mapped(left),
+                mapped(right)
+            ))
+            .ok_or("a compute body must be a closed term")?;
             let body = term.emit_rust();
             let mut source = format!("{signature_text} {{\n    {body}\n}}\n");
-            if let Some(test) = derived_binary_test(&name, &left, &right, &body) {
+            let test = match declared.as_slice() {
+                [param] => derived_unary_test(&name, param, &body),
+                [first, second] => derived_binary_test(&name, first, second, &body),
+                _ => None,
+            };
+            if let Some(test) = test {
                 source.push_str(&test);
             }
             Ok(Generated {
                 source,
                 name,
                 body,
-                params: vec![left, right],
+                params: declared,
                 sample: Vec::new(),
                 expected: false,
             })
@@ -1617,6 +1670,29 @@ fn rust_chain(transform: &crate::synth_body::Transform, copied: bool) -> Result<
         out.push_str(&format!(".map(|{param}| {value})"));
     }
     Ok(out)
+}
+
+fn is_identifier(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .chars()
+            .next()
+            .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_')
+        && text
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+}
+
+/// A derived test for one integer parameter: evaluate the body at 3.
+fn derived_unary_test(name: &str, param: &str, body: &str) -> Option<String> {
+    let outcome =
+        crate::code_eval::evaluate(body, &[(param, Value::Int(3))], &BTreeMap::new()).ok()?;
+    let Value::Int(expected) = outcome.value else {
+        return None;
+    };
+    Some(format!(
+        "\n#[cfg(test)]\nmod tests {{\n    use super::*;\n    #[test]\n    fn synthesized() {{\n        assert_eq!({name}(3), {expected});\n    }}\n}}\n"
+    ))
 }
 
 fn signature_parts(signature: &str) -> Option<(String, String, String)> {
@@ -3356,6 +3432,16 @@ fn slot_name(text: &str) -> bool {
             .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '_')
 }
 
+/// A parameter name or an integer literal, unchanged.
+fn operand(text: &str) -> String {
+    let text = text.trim();
+    if !text.is_empty() && text.chars().all(|ch| ch.is_ascii_digit()) {
+        text.to_string()
+    } else {
+        ident(text)
+    }
+}
+
 fn ident(text: &str) -> String {
     let mut out: String = text
         .chars()
@@ -3966,6 +4052,19 @@ mod tests {
             prose("the valve is open", "the valve is closed"),
             Verdict::Violates(_)
         ));
+    }
+
+    #[test]
+    fn a_literal_operand_synthesizes() {
+        let (name, spec) = project_request(
+            "request",
+            "add a function named score_for that returns eaten * 10",
+        )
+        .expect("compute");
+        assert_eq!(name, "score_for");
+        let made = synth_with(&spec, Some("fn score_for(eaten: i64) -> i64")).expect("synth");
+        assert!(made.source.contains("10 * eaten"), "{}", made.source);
+        assert!(made.source.contains("score_for(3), 30"), "{}", made.source);
     }
 
     #[test]

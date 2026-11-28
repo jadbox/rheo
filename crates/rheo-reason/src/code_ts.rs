@@ -380,10 +380,12 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
     if let Some(base) = expr.strip_suffix(".length").filter(|base| simple(base)) {
         return Ok(crate::prose::reduce_sentence(name, "count", base));
     }
+    let literal = |text: &str| !text.is_empty() && text.chars().all(|ch| ch.is_ascii_digit());
     if let [left, op, right] = expr.split(' ').collect::<Vec<_>>().as_slice()
         && matches!(*op, "+" | "-" | "*" | "/")
-        && simple(left)
-        && simple(right)
+        && (simple(left) || literal(left))
+        && (simple(right) || literal(right))
+        && (simple(left) || simple(right))
         && left != right
     {
         return Ok(crate::prose::arithmetic_sentence(name, left, op, right));
