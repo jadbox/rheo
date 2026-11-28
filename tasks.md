@@ -162,6 +162,15 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (fences and clause splitting).** A span that itself contains a
+> backtick is double-fenced by the reader, but the clause splitter toggled on
+> every single backtick and cut inside the span; it now tracks the fence run
+> length, and `fenced` trims the padding. Measured: round-trip exact 2265 ->
+> 2319, spec refusals 234 -> 61, wrong 0; check spec.rs 49 -> 50 exact, 58 ->
+> 54 refused. A guard-with-pattern law (`when let P = E`) was added, measured
+> as a net loss (exact -10, refusals moved from projection to synthesis) and
+> reverted; one such clause still refuses.
+>
 > **Status (raw strings).** The largest reader refusal in `rheo-reason/src`
 > was raw strings (31 functions): a semicolon or a comment inside one split
 > the body. A raw string in code is now masked to one token before any scan

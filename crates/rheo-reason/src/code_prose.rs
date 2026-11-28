@@ -1316,13 +1316,16 @@ fn block_then_tail(name: &str, prefix: &str, body: &str) -> Result<Option<String
             let otherwise_composed = steps(&after[open + 1..close]).is_err();
             let otherwise = block_otherwise(name, &after[open + 1..close])?;
             (
-                format!("when `{condition}`, {then}; {otherwise}"),
+                format!(
+                    "when {}, {then}; {otherwise}",
+                    crate::prose::fence(&condition)
+                ),
                 after[close + 1..].trim().to_string(),
                 then_composed || otherwise_composed,
             )
         } else {
             (
-                format!("when `{condition}`, {then}"),
+                format!("when {}, {then}", crate::prose::fence(&condition)),
                 after.trim().to_string(),
                 then_composed,
             )

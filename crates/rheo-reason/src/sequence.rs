@@ -336,16 +336,29 @@ fn bracket(text: &str) -> Option<(&str, &str)> {
 fn split_clauses(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut current = String::new();
-    let mut fenced = false;
+    // A fence is a run of backticks; a double fence closes only on a double
+    // run, so a span that itself contains a backtick is not split.
+    let mut fence = 0usize;
     let mut depth = 0i32;
     let mut chars = text.char_indices().peekable();
     while let Some((_, ch)) = chars.next() {
         if ch == '`' {
-            fenced = !fenced;
-            current.push(ch);
+            let mut run = 1usize;
+            while chars.peek().is_some_and(|(_, next)| *next == '`') {
+                chars.next();
+                run += 1;
+            }
+            if fence == 0 {
+                fence = run;
+            } else if fence == run {
+                fence = 0;
+            }
+            for _ in 0..run {
+                current.push(ch);
+            }
             continue;
         }
-        if !fenced {
+        if fence == 0 {
             match ch {
                 '[' => depth += 1,
                 ']' => depth -= 1,
@@ -383,7 +396,7 @@ fn effect(kind: &'static str, subject: &str, relation: &str, object: &str, span:
 /// A fenced span, trimmed of its fence and sentence punctuation.
 fn fenced(text: &str) -> Option<String> {
     let text = text.trim();
-    let inner = text.trim_matches('`');
+    let inner = text.trim_matches('`').trim();
     let inner = inner.trim_end_matches(['.', ',', ';']).trim();
     (!inner.is_empty()).then(|| inner.to_string())
 }
