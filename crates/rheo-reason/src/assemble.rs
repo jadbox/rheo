@@ -172,6 +172,11 @@ pub fn assemble_marks(request: &str) -> Result<GeneratedProgram, String> {
         "fn has_winner(board: &[char]) -> bool",
         &mut derived,
     )?);
+    source.push_str(&derived_function(
+        "`winner` for each `line` in `LINES` [when `board[line[0]] != ' ' && board[line[0]] == board[line[1]] && board[line[0]] == board[line[2]]`, then `return Some(board[line[0]])`]; returns `None`.",
+        "fn winner(board: &[char; 9]) -> Option<char>",
+        &mut derived,
+    )?);
     for name in ["marks_render", "marks_main", "marks_test"] {
         source.push_str(&bind(name, &BTreeMap::new())?);
         source.push('\n');

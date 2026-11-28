@@ -76,13 +76,14 @@ fn a_word_frequency_cli_is_built_from_one_sentence() {
 fn a_tic_tac_toe_is_built_from_one_sentence() {
     let (stdout, dir, ok) = build("a 3x3 tic-tac-toe with X and O and win detection");
     assert!(ok, "{stdout}");
-    assert!(stdout.contains("3 derived, 3 templated"), "{stdout}");
+    assert!(stdout.contains("4 derived, 3 templated"), "{stdout}");
     assert!(stdout.contains("test result: ok"), "{stdout}");
     let source = fs::read_to_string(std::path::Path::new(&dir).join("src/main.rs")).expect("main");
     for part in [
         "fn place(board: &mut [char; 9]",
         "fn turn(mark: char) -> char",
         "LINES.iter().any(|line|",
+        "fn winner(board: &[char; 9]) -> Option<char>",
         "fn render(board: &[char; 9])",
         "fn main()",
     ] {

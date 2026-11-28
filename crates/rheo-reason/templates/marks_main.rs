@@ -8,8 +8,8 @@ fn main() {
         if !place(&mut board, cell, mark) {
             continue;
         }
-        if has_winner(&board) {
-            println!("{mark} wins");
+        if let Some(won) = winner(&board) {
+            println!("{won} wins");
             println!("{}", render(&board));
             return;
         }

@@ -162,6 +162,11 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (marks winner).** The game reports the winning mark: `winner` is a
+> loop with a guarded return (the clause law), derived beside `has_winner`
+> (the quantifier). 4 derived, 3 templated; the generated test asserts both and
+> a played line prints `X wins`. Gate 1284/0.
+>
 > **Status (placement family).** `build a 3x3 tic-tac-toe … into <dir>` writes a
 > crate with 3 derived functions (`place`, `turn`, `has_winner`) and 3
 > templates; its own test passes and a played line prints `X wins`. The
