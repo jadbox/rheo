@@ -18,7 +18,10 @@ pub fn total(xs: &[i64]) -> i64 {
 }
 
 pub fn opaque(name: &str) -> usize {
-    name.split('-').count()
+    for part in name.split('-') {
+        if part.is_empty() { return 0; }
+    }
+    1
 }
 "#;
 

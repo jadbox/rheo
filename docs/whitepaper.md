@@ -1001,7 +1001,9 @@ followed by a tail), a **match** over literal patterns with one-expression
 arms, simple **`let` bindings** followed by any of those or a tail expression,
 including a **tuple destructuring** whose pattern is quoted verbatim
 (`binds `(low, high)` to `bounds(xs)``),
-or a **statement sequence** (`a(); b(); tail`, each statement quoted
+a **single expression** with no control (`true`, `"edit"`, `None`, a path, a
+struct literal, a call chain), quoted verbatim (`returns `X``), or a
+**statement sequence** (`a(); b(); tail`, each statement quoted
 verbatim), or an **accumulating `for` loop** (`for <p> in <xs> { <acc> += <e>; }
 <acc>`), including one **guarded** accumulating statement
 (`if <c> { <acc> += <e>; }`) or a **multi-statement** body (each statement
@@ -1069,8 +1071,12 @@ two slots under one arithmetic operator, or a slice reduction (`sum`,
 `product`, `max`, `min`, `count`). The function name is a label; no name
 pattern decides the mechanism. A body outside those shapes refuses with the
 explainer's reason. The measurement is the workspace's own functions, with
-every backticked part required to occur in the body: **1,109 exact, 3,749
-refused, 0 wrong**. The boundary is stated: arbitrary algorithms, nested
+every backticked part required to occur in the body: **1,507 exact, 3,353
+refused, 0 wrong**. A single-expression body is quoted, but a proposition does
+not cross as a value: a top-level `;`, a control keyword, `||`/`&&`, or a
+comparison refuses. The broad form of this law (any expression, including a
+disjunction) was measured at +669 exact and **one wrong** round-trip body, so
+the proposition boundary is not optional. The boundary is stated: arbitrary algorithms, nested
 closures, and trait-method dispatch refuse rather than guess. **A quoted expression is data.** `project_prose` lowercases the sentence and
 drops its punctuation, but a **backticked span keeps its punctuation**:
 `prompt.to_lowercase()` survives as written, while the prose around it is

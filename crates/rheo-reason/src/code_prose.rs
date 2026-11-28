@@ -25,6 +25,9 @@ fn explain_after_bindings(name: &str, body: &str) -> Result<String, String> {
     if let Some(text) = expression(name, body) {
         return Ok(text);
     }
+    if let Some(text) = bare_expression(name, body) {
+        return Ok(text);
+    }
     if let Some(text) = sequence(name, "", body)? {
         return Ok(text);
     }
@@ -592,6 +595,56 @@ fn expression(name: &str, body: &str) -> Option<String> {
     None
 }
 
+/// A body that is one expression: an atom (`true`, `"edit"`, `None`,
+/// `Intent::Query`), a struct literal, or any verbatim expression the specific
+/// laws did not name. It is quoted, never interpreted. A control keyword, a
+/// top-level `;`, a boolean operator, or a comparison refuses, so a
+/// proposition is not restated as a value.
+fn bare_expression(name: &str, body: &str) -> Option<String> {
+    let flat = body.split_whitespace().collect::<Vec<_>>().join(" ");
+    let flat = flat.trim().trim_end_matches(';').trim();
+    if flat.is_empty()
+        || flat.contains(';')
+        || [
+            "if ", "match ", "for ", "while ", "loop ", "let ", "return ", "{",
+        ]
+        .iter()
+        .any(|cue| flat.starts_with(cue))
+        || ["||", "&&", "==", "!=", "<=", ">=", " < ", " > "]
+            .iter()
+            .any(|op| flat.contains(op))
+    {
+        return None;
+    }
+    let mut depth = 0i32;
+    for ch in flat.chars() {
+        match ch {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            _ => {}
+        }
+        if depth < 0 {
+            return None;
+        }
+        if depth > 2 {
+            return None;
+        }
+    }
+    if depth != 0 {
+        return None;
+    }
+    let token = flat.split_whitespace().count();
+    let quoted = flat.len() >= 2
+        && ((flat.starts_with('"') && flat.ends_with('"'))
+            || (flat.starts_with('\'') && flat.ends_with('\'')))
+        && !flat[1..flat.len() - 1].contains(['"', '\'']);
+    if !quoted && token > 1 && !flat.ends_with(')') && !flat.ends_with(']') && !flat.ends_with('}')
+    {
+        return None;
+    }
+    Some(format!("`{name}` returns `{flat}`."))
+}
+
 fn if_else(body: &str) -> Result<(String, String, String), String> {
     let rest = body.strip_prefix("if ").ok_or("not a single conditional")?;
     let open = rest.find('{').ok_or("no then block")?;
@@ -817,6 +870,22 @@ mod tests {
         assert!(text.contains("then `sum += x`"), "{text}");
         assert!(text.contains("then `count += 1`"), "{text}");
         assert!(text.contains("returns `sum + count`"), "{text}");
+    }
+
+    #[test]
+    fn a_single_expression_body_is_quoted() {
+        let text = explain_function("fn kind(&self) -> &str { \"report\" }").expect("atom");
+        assert_eq!(text, "`kind` returns `\"report\"`.");
+        let text = explain_function(
+            "fn make(step: Step) -> EditStep { EditStep { title: step.title, files: vec![step] } }",
+        )
+        .expect("struct literal");
+        assert!(text.contains("EditStep {"), "{text}");
+        // A proposition is not a value.
+        assert!(
+            explain_function("fn f(a: bool, b: bool) -> bool { a || b }").is_err(),
+            "a disjunction must refuse"
+        );
     }
 
     #[test]

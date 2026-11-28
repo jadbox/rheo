@@ -5738,3 +5738,29 @@ The last recorded figure was exact 12 (8 idempotent, 4 derived); the workspace
 scan is not fixed, so this is an observation of the current tree, not a claim
 that the destructuring law alone produced the fifth body. `derived > 4` now
 holds with `wrong=0`.
+
+### The single-expression body: 1,109 -> 1,507 exact, wrong 0
+
+The `not a single conditional` class (758) was not loops. Reading the bodies
+showed atoms and verbatim expressions: `true`, `"report"`, `None`, `plan`,
+`vec![...]`, `Json::Null`.
+
+Three measured variants, only the last kept:
+
+| variant | exact | wrong | verdict |
+| --- | --- | --- | --- |
+| leading `for` + tail, no bindings | 1,109 | 0 | +0 rows; also changed a working block+tail test, removed |
+| any single expression, incl. `\|\|`/`&&` | 1,778 | **1** | round trip made `true` from a disjunction — rejected |
+| atoms only (`true`, `"x"`, `None`, ident, path) | 1,170 | 0 | +61, sound but narrow |
+| single expression, propositions refuse | 1,507 | 0 | **kept**, +398 |
+
+```
+code-prose: exact=1,109 -> 1,507, refused=3,749 -> 3,353, wrong=0
+round-trip: exact=13 idempotent=8 derived=5 wrong=0
+```
+
+The kept law quotes the body verbatim; a top-level `;`, a control keyword,
+`||`/`&&`, a comparison, or unbalanced brackets refuses. The boundary is the
+lesson of the rejected variant: a proposition restated as a value let the
+round trip synthesize a constant that disagreed with the original on the
+witness grid.
