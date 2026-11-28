@@ -279,6 +279,42 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             ],
         });
     }
+    // An accumulating fold, the form code→prose emits for a loop:
+    // `` `total` binds `sum` to `0`; for each `x` in `xs`, adds `x` to `sum`;
+    // returns `sum`. ``
+    if let Some((name, acc, iter, var, op, tail)) = fold_spec(text) {
+        let mut effects = vec![
+            Effect {
+                kind: "bind",
+                subject: ident(&acc),
+                relation: if op == "product" { "1" } else { "0" }.to_string(),
+                object: "let".to_string(),
+                span: span.clone(),
+            },
+            Effect {
+                kind: "fold",
+                subject: ident(&var),
+                relation: ident(&iter),
+                object: op,
+                span: span.clone(),
+            },
+        ];
+        // A tail over the accumulator is the loop's continuation, not its
+        // identity; only a tail that names something else is recorded.
+        if tail != acc {
+            effects.push(Effect {
+                kind: "return",
+                subject: ident(&name),
+                relation: tail,
+                object: "then".to_string(),
+                span,
+            });
+        }
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects,
+        });
+    }
     // A binary arithmetic return: `returns a + b`.
     if let Some((left, op, right)) = binary_return(&lowered) {
         return Ok(Spec {
@@ -303,37 +339,6 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                 object: "value".to_string(),
                 span,
             }],
-        });
-    }
-    // An accumulating fold, the form code→prose emits for a loop:
-    // `` `total` binds `sum` to `0`; for each `x` in `xs`, adds `x` to `sum`;
-    // returns `sum`. ``
-    if let Some((name, acc, iter, var, op)) = fold_spec(text) {
-        return Ok(Spec {
-            claim: lowered.trim().to_string(),
-            effects: vec![
-                Effect {
-                    kind: "bind",
-                    subject: ident(&acc),
-                    relation: if op == "product" { "1" } else { "0" }.to_string(),
-                    object: "let".to_string(),
-                    span: span.clone(),
-                },
-                Effect {
-                    kind: "fold",
-                    subject: ident(&var),
-                    relation: ident(&iter),
-                    object: op,
-                    span: span.clone(),
-                },
-                Effect {
-                    kind: "return",
-                    subject: ident(&name),
-                    relation: ident(&acc),
-                    object: "then".to_string(),
-                    span,
-                },
-            ],
         });
     }
     // A total literal dispatch, the form code→prose emits for a `match`:
@@ -1327,9 +1332,13 @@ fn binary_return(text: &str) -> Option<(String, String, String)> {
         text.find(&format!(" {cue}"))? + 1
     };
     let rest = text.get(at + cue.len()..)?.trim();
-    // A clause cue after the expression means a chain, not one return; the
-    // chain has its own law and must not be read as its first arm.
-    if rest.contains(" when ") || rest.contains(" otherwise ") {
+    // A clause cue means this is not one return: a chain, a binding, or a
+    // loop's tail owns the sentence.
+    if rest.contains(" when ")
+        || rest.contains(" otherwise ")
+        || text.contains("for each ")
+        || text.contains(" binds ")
+    {
         return None;
     }
     let tokens: Vec<&str> = rest.split_whitespace().collect();
@@ -1413,6 +1422,17 @@ fn reduction(text: &str) -> Option<(String, String, String)> {
 
 /// The accumulating-loop form: `binds sum to 0; for each x in xs, adds x to
 /// sum; returns sum`. Only the plain sum is admitted.
+/// A tail that is a closed term over the accumulator alone, or a constant.
+fn tail_term(tail: &str, acc: &str) -> bool {
+    match crate::term::SpannedTerm::parse(tail) {
+        Some(term) => match term.slot() {
+            Some(slot) => slot == acc,
+            None => term.atoms().is_empty(),
+        },
+        None => false,
+    }
+}
+
 /// `0..xs.length` with `xs[i]` is the collection `xs`; `0..=n` is not a whole
 /// collection and refuses.
 fn index_range(iter: &str, var: &str, value: &str) -> Option<String> {
@@ -1429,7 +1449,7 @@ fn index_range(iter: &str, var: &str, value: &str) -> Option<String> {
     (value.trim() == format!("{collection}[{var}]")).then(|| collection.to_string())
 }
 
-fn fold_spec(text: &str) -> Option<(String, String, String, String, String)> {
+fn fold_spec(text: &str) -> Option<(String, String, String, String, String, String)> {
     let clean = |text: &str| {
         text.trim()
             .trim_end_matches('.')
@@ -1516,10 +1536,15 @@ fn fold_spec(text: &str) -> Option<(String, String, String, String, String)> {
         None => (iter, false),
     };
     let identity = if op == "product" { "1" } else { "0" };
-    if init != identity || (!indexed && value != var) || target != acc || tail != acc {
+    if init != identity || (!indexed && value != var) || target != acc {
         return None;
     }
-    Some((name, acc, iter, var, op.to_string()))
+    // The tail is the accumulator itself, or a closed term over it
+    // (`sum * 2`): a loop that computes a value and then transforms it.
+    if tail != acc && !tail_term(&tail, &acc) {
+        return None;
+    }
+    Some((name, acc, iter, var, op.to_string(), tail))
 }
 
 /// `` `name` binds `x` to `<expr>` and returns `<expr>` ``. The expressions are
@@ -3655,12 +3680,38 @@ pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, Str
             .filter(|name| !name.is_empty())
             .ok_or("the signature has no function name")?
             .to_string();
-        let body = match fold.object.as_str() {
-            "sum" => format!("{iter}.iter().copied().sum()"),
-            "product" => format!("{iter}.iter().copied().product()"),
+        let method = match fold.object.as_str() {
+            "sum" => "sum",
+            "product" => "product",
             other => return Err(format!("no fold emitter for `{other}`")),
         };
-        let source = format!("{signature} {{\n    {body}\n}}\n");
+        let reduction = format!("{iter}.iter().copied().{method}()");
+        // The loop's value is bound, then the tail (a term over it) is the
+        // body: one more composition, not a new mechanism.
+        let tail = spec
+            .effects
+            .iter()
+            .find(|effect| effect.kind == "return")
+            .map(|effect| effect.relation.clone());
+        let (body, source) = match tail {
+            Some(tail) if tail != iter => {
+                let acc = spec
+                    .effects
+                    .iter()
+                    .find(|effect| effect.kind == "bind")
+                    .map(|effect| ident(&effect.subject))
+                    .ok_or("a fold tail needs its accumulator binding")?;
+                let term = crate::term::SpannedTerm::parse(&tail)
+                    .ok_or("a fold tail must be a closed term")?
+                    .emit_rust();
+                // The binding needs the element type: `2 * sum` alone leaves
+                // the integer width open (E0283).
+                let body = format!("let {acc} = {iter}.iter().copied().{method}::<i64>();\n{term}");
+                let source = function_source(signature, &body);
+                (body, source)
+            }
+            _ => (reduction.clone(), function_source(signature, &reduction)),
+        };
         return Ok(Generated {
             source,
             name,
@@ -4578,6 +4629,23 @@ mod tests {
         let spec = project_prose("x", prose).expect("spec");
         let made = synth_with(&spec, Some("fn total(xs: &[i64]) -> i64")).expect("synth");
         assert!(made.body.contains(".copied().sum()"), "{}", made.body);
+    }
+
+    #[test]
+    fn a_fold_tail_projects_and_synthesizes() {
+        let prose = "`scaled` binds `sum` to `0`; for each `i` in `0..values.length`, adds `values[i]` to `sum`; returns `sum * 2`.";
+        let spec = project_prose("t", prose).expect("fold tail");
+        let made = synth_with(&spec, Some("fn scaled(values: &[i64]) -> i64")).expect("synth");
+        assert!(
+            made.body
+                .contains("let sum = values.iter().copied().sum::<i64>();"),
+            "{}",
+            made.body
+        );
+        assert!(made.body.contains("2 * sum"), "{}", made.body);
+        // A tail that names something else is not this loop's continuation.
+        let other = "`scaled` binds `sum` to `0`; for each `i` in `0..values.length`, adds `values[i]` to `sum`; returns `other * 2`.";
+        assert!(project_prose("t", other).is_err());
     }
 
     #[test]

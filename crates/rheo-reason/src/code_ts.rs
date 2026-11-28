@@ -1045,6 +1045,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_loop_tail_keeps_the_accumulator() {
+        let source = "export function scaled(values: number[]): number {\n  let sum = 0;\n  for (let i = 0; i < values.length; i++) {\n    sum += values[i];\n  }\n  return sum * 2;\n}\n";
+        assert_eq!(
+            explain_function(source, "scaled").expect("loop tail"),
+            "`scaled` binds `sum` to `0`; for each `i` in `0..values.length`, adds `values[i]` to `sum`; returns `sum * 2`."
+        );
+    }
+
+    #[test]
     fn a_multi_statement_loop_body_refuses() {
         let source = "function rules(): string {\n  const out: string[] = [];\n  for (let i = 1; i <= 3; i++) {\n    if (i & 1) { out.push('odd'); }\n    out.push('row');\n  }\n  return out.join('\\n');\n}\n";
         let reason = explain_function(source, "rules").expect_err("nested body");

@@ -135,6 +135,12 @@ later item to dodge a failing earlier one.
 > compute), and `rheo update` round-trips both the chain and the mutation in
 > each, with `node --test` and `unittest` green and numbered backups.
 >
+> **Status (loop+tail).** A fold whose return is a term over the accumulator
+> (`sum * 2`) synthesizes as `let sum = …sum::<i64>();` plus the term; the
+> single-return law declines loop/binding sentences, so a fold tail is not read
+> as `2 * values`. Verified by compiling the generated body and running its
+> test. Round trip: exact 63, wrong 0.
+>
 > **Status (TS, index for).** `for (let i = 0; i < xs.length; i++)` explains as
 > the index range; the fold projection normalizes `0..xs.length` + `xs[i]` to
 > the collection, so `total`/`product` synthesize to `.sum()`/`.product()`

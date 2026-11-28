@@ -1062,6 +1062,16 @@ it is declared, so an unimplemented render or tick is `missing`, not a promise.
 The plan is the honest measure of a program: how many parts the laws discharge
 and which named vocabulary items remain.
 
+**A loop can continue.** When a fold's return is a closed term over the
+accumulator (`sum * 2`) rather than the accumulator itself, the tail is the
+loop's continuation: the spec carries a `return` effect and the emitter binds
+the reduction (`let sum = values.iter().copied().sum::<i64>();`) then returns
+the term. The annotation is not decoration: without it `2 * sum` leaves the
+integer width open and the compiler refuses (E0283). A tail that names anything
+other than the accumulator refuses, and the single-return law declines any
+sentence with a binding or loop clause, so a fold tail can never be read as a
+bare `a * b`.
+
 **An index loop is a range.** `for (let i = 0; i < xs.length; i++)` is the
 same accumulator law as `for (const x of xs)`: the reader emits
 ``for each `i` in `0..xs.length` `` with the indexed value, and the fold
