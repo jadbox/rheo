@@ -1129,6 +1129,15 @@ the slice ends at its matching `}`. This is the scanner the reader, the range,
 and the refactor path share; taking the first `{` or the file's last `}` reads
 the wrong function.
 
+**A declared signature is any `fn` declaration, not only the typed subset.**
+The header parser keeps the function's name and accepts generics, lifetimes,
+tuples, slices, `Option`/`Result`, and multi-line parameter lists; each emitter
+then checks only the types its law needs (an integer return, an integer slice,
+unit). A declaration statement (`use`, `static`, `type`, …) is restated, never
+read as a value, so a sequence of statements cannot be mistaken for an
+expression. Measured: the workspace round trip is exact on 574 bodies (from
+404), wrong 0.
+
 **A value the laws do not name is quoted, not guessed.** A body that is one
 code-shaped expression (`x < 0 || …`, an object literal, a spread, a call the
 value laws do not model) explains as ``returns `<span>` ``. The span keeps its

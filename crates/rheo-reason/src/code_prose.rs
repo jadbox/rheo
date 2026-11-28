@@ -93,9 +93,12 @@ fn explain_after_bindings(name: &str, body: &str) -> Result<String, String> {
     let expr = body.trim().trim_end_matches(';').trim();
     if !expr.contains(';')
         && crate::code_source::is_expression(expr)
-        && !["if ", "for ", "while ", "match ", "let ", "return "]
-            .iter()
-            .any(|cue| expr.starts_with(cue))
+        && ![
+            "if ", "for ", "while ", "match ", "let ", "return ", "use ", "static ", "type ",
+            "struct ", "enum ", "impl ", "mod ", "const ", "pub ", "unsafe ",
+        ]
+        .iter()
+        .any(|cue| expr.starts_with(cue))
     {
         return Ok(format!(
             "`{name}` returns `{}`.",
@@ -359,6 +362,17 @@ fn plain(text: &str) -> bool {
 }
 
 fn statement_clause(name: &str, statement: &str) -> Result<String, String> {
+    // A declaration is restated, not explained: `use`, `static`, `type`, and
+    // friends are not values and have no body law.
+    if [
+        "use ", "static ", "type ", "struct ", "enum ", "impl ", "mod ", "const ", "pub ",
+        "unsafe ",
+    ]
+    .iter()
+    .any(|cue| statement.starts_with(cue))
+    {
+        return Ok(format!("then `{statement}`"));
+    }
     if let Some((collection, relation, value)) = state_mutation(statement) {
         return Ok(crate::prose::state_clause(relation, &collection, &value));
     }

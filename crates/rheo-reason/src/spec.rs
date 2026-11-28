@@ -1825,11 +1825,24 @@ fn bind_return(text: &str) -> Option<Bindings> {
         let var = clean(var);
         let expr = clean(expr);
         // A control value (`if c { a } else { b }`) has its own sentence; a
-        // plain binding must not swallow it.
-        if var.is_empty()
-            || expr.is_empty()
-            || expr.contains(" when ")
-            || expr.contains(" otherwise ")
+        // plain binding must not swallow it. The declaration must be a name
+        // (optionally `mut`, optionally typed): a `then use …` clause is not.
+        let label = var
+            .trim_start_matches("mut ")
+            .split(':')
+            .next()
+            .unwrap_or(&var)
+            .trim()
+            .to_string();
+        let plausible = !label.is_empty()
+            && label
+                .chars()
+                .next()
+                .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_')
+            && label
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_');
+        if !plausible || expr.is_empty() || expr.contains(" when ") || expr.contains(" otherwise ")
         {
             return None;
         }
@@ -1841,22 +1854,29 @@ fn bind_return(text: &str) -> Option<Bindings> {
 /// The declared header of a function: `pub fn name(params) -> ret`.
 pub fn declared_signature(slice: &str) -> Option<String> {
     let open = slice.find('{')?;
-    let header = slice[..open].trim();
+    let header = slice[..open]
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
     let starts = header.starts_with("pub fn ") || header.starts_with("fn ");
-    // The bounded type set admits `Vec<i64>` and `Option<i64>`; any other
-    // generic, a lifetime, or a `where` clause refuses.
-    let stripped = header.replace("Vec<i64>", "").replace("Option<i64>", "");
-    let bounded = !stripped.contains('<') && !header.contains("where");
+    // A `where` clause or a `;` before the body is not this slice's own
+    // declaration. Everything else is the declared signature: each emitter
+    // checks the types it needs (`i64`, `&[i64]`, an integer return, unit),
+    // and a restated value needs only the name.
+    let declared = !header.contains("where") && !header.contains(';');
     // A parameter is a lowercase snake_case name (or a `self` receiver). An
     // uppercase name is a variant pattern (`None`), which is refutable in
     // argument position and cannot compile.
-    let params = header.split_once('(')?.1.split_once(')')?.0;
-    let named = params.split(',').all(|param| {
-        let param = param.trim();
-        if param.is_empty() {
+    let params = header.split_once('(')?.1.rsplit_once(')')?.0;
+    let mut depth = 0i32;
+    let mut named = true;
+    let mut start = 0usize;
+    let check = |part: &str| {
+        let part = part.trim();
+        if part.is_empty() {
             return true;
         }
-        let Some((name, _)) = param.split_once(':') else {
+        let Some((name, _)) = part.split_once(':') else {
             return false;
         };
         let name = name
@@ -1872,8 +1892,20 @@ pub fn declared_signature(slice: &str) -> Option<String> {
                 && name
                     .chars()
                     .all(|ch| ch.is_ascii_alphanumeric() || ch == '_'))
-    });
-    (starts && bounded && named).then(|| header.to_string())
+    };
+    for (at, ch) in params.char_indices() {
+        match ch {
+            '(' | '<' | '[' => depth += 1,
+            ')' | '>' | ']' => depth -= 1,
+            ',' if depth == 0 => {
+                named &= check(&params[start..at]);
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    named &= check(&params[start..]);
+    (starts && declared && named).then_some(header)
 }
 
 /// A request -> checked function and its prose explanation. The requested name

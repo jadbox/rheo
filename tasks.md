@@ -135,6 +135,11 @@ later item to dodge a failing earlier one.
 > compute), and `rheo update` round-trips both the chain and the mutation in
 > each, with `node --test` and `unittest` green and numbered backups.
 >
+> **Status (signatures).** The declared-signature parser accepts generics,
+> lifetimes, tuples, `Option`/`Result`, and multi-line headers; emitters still
+> gate their own types. Declaration statements (`use`, `static`, …) are
+> restated, not read as values. Round trip exact 404 → 574, wrong 0.
+>
 > **Status (quoted values).** A body that is one code-shaped expression is
 > quoted (``returns `<span>` ``), last among the projection frames; Rust emits
 > it as the tail with the declared signature, TypeScript as `return …;`. Round
