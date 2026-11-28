@@ -4569,3 +4569,21 @@ numeric-no-shared-key, 26 no-measurement, 26 non-numeric, 23 entity-mismatch,
 page shows `2, 4`; generated `cargo test` 2/2. `plus`/`minus`/`divided by`
 refuse. Fast iteration gate added (`scripts/gate-fast.sh`); the commit gate
 stays full.
+
+### `contradict itself` was lost when the rule was generalized
+
+`does this document contradict itself?` fell to the self-reference guard because
+the document-level rule checked `contradiction`, not `contradict`. The rule now
+accepts both; the Blended pair (128 vs <127 critics) is found as a
+`quantity_range` conflict. The discovery subprocess needed a workspace build
+(`cargo build --workspace`), not just `-p rheo-cli` — the recurring stale-binary
+trap.
+
+### `contradict itself` was lost when the rule was generalized
+
+`does this document contradict itself?` fell to the self-reference guard because
+the document-level rule checked `contradiction`, not `contradict`. The rule now
+accepts both; the Blended pair (128 vs <127 critics) is found as a
+`quantity_range` conflict. The discovery subprocess needed a workspace build
+(`cargo build --workspace`), not just `-p rheo-cli` — the recurring stale-binary
+trap.

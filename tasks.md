@@ -176,6 +176,9 @@ The contract/body ladder is unchanged and detailed in the archive:
       `construction: dynamic needs state or a route; … one static page`.
 - [x] Fence by LSP language — a `Code { language: "go" }` artifact → ` ```go `.
 - [x] File/function consistency — `does this file have contradictions?`.
+- [x] `contradict itself` restored — `does this document contradict itself?`
+      finds the Blended `quantity_range` conflict (128 vs <127 critics); the
+      rule accepts `contradict`, not only `contradiction`.
 - [x] Polar/copula/pronoun folds — `does undo require a clean repository?` →
       no; `is the table the query path?` → yes; `does the reasoner branch on
       entity names?` → no.

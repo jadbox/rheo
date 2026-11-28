@@ -1230,7 +1230,7 @@ fn consistency_question(lower: &str) -> Option<ConsistencyKind> {
     }
     // `does this file have contradictions?` is the same question as
     // `does this document contain a contradiction?`.
-    if document_level && text.contains("contradiction") {
+    if document_level && (text.contains("contradiction") || text.contains("contradict")) {
         return Some(ConsistencyKind::List);
     }
     if text.contains("logical inconsistencies")
@@ -4727,6 +4727,14 @@ mod tests {
         assert!(
             rendered.contains("the table is the query path"),
             "{rendered}"
+        );
+    }
+
+    #[test]
+    fn a_document_contradict_itself_question_is_recognized() {
+        assert_eq!(
+            consistency_question("does this document contradict itself?"),
+            Some(ConsistencyKind::List)
         );
     }
 
