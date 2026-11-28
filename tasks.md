@@ -162,6 +162,13 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (bracket chain, completed and rejected).** The full fix was applied:
+> the chain guard ignores `[` in values and the TS `if_value` path renders one
+> arm as a ternary. Rust exact rose 2472 -> 2483, but `unstyledTokens` and
+> `adjustTokens` regressed from exact to refused (TS 3 -> 2) because the chain
+> now routes them through `guard`, not `if_value`. Net loss on the TS file and
+> a red host test; reverted (2472, TS 3, wrong 0, gate green).
+>
 > **Status (sentence bucket).** The 62 `bind: the body is a sentence` refusals
 > are not bindings: they are value chains whose arm values contain `[`, which
 > the sequence guard treated as a bracketed block, so the chain was claimed as
