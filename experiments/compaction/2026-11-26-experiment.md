@@ -5295,3 +5295,17 @@ vitaminc: found=116 -> 118, false_positives=0
 
 The durations still ground the frame (a sentence must say `difference` and a
 number of seconds); the pair's own values decide.
+
+### The theatre pair and the copula subject: no gain, reverted
+
+`The film had projections in less than 2,800 theatres` vs `In its opening
+weekend , the film is projected to gross … from 2,960 theaters`: the claim's
+entity is `film`, the evidence's is `opening` (the fronted phrase), so the
+keys never meet.
+
+Two general-looking fixes were measured and both left the corpus at **118/200,
+0 false**: a British/American property table (`theatre`/`theater`) and a copula
+fallback in `clause_subject` (`the film is projected`). The entity is still
+`opening`, which means the fronted-phrase handling wins before the copula path.
+Reverted. The earlier all-preposition fronting experiment cost 27 rows
+(102 → 75); this corner needs a subject-role law, not another fronting toggle.
