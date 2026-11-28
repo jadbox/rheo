@@ -162,6 +162,14 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (guarded append, rejected).** The projection loss behind
+> `classNameFor` is real: the reader writes a guard without the word `then`
+> (`when C, appends v to xs`) and a trailing `otherwise v`. Both were taught:
+> the guard split alone cost 18 exact (2434 -> 2416), adding the `otherwise`
+> tail cost 66 (-> 2368), moving refusals from projection to synthesis. Both
+> reverted. The reader sentence is fine; the existing projection of those
+> clauses is already exact under another path, and re-claiming them is the loss.
+>
 > **Status (typed bind).** An annotation is its own clause: `declares `x` to be
 > `T`; binds `x` to `v``, lowered onto the binding before any emitter writes it.
 > `fontStyleRules` is exact (TS file 2/6), `a_block_loop_body_is_delimited` and
