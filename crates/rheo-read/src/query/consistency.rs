@@ -726,6 +726,19 @@ fn canonical_property(property: &str) -> String {
     }
 }
 
+/// The scope a measurement declares: `measured on tmpagent/ts` ->
+/// `tmpagent/ts`. Only an explicit `measured on` names one; an incidental
+/// `on Metacritic` is a source, not a measurement's scope.
+fn quantity_scope(sentence: &str) -> Option<String> {
+    let lower = sentence.to_ascii_lowercase();
+    let at = lower.find("measured on ")?;
+    let tail = &sentence[at + "measured on ".len()..];
+    let end = tail.find([':', ',', '.']).unwrap_or(tail.len());
+    let phrase = tail[..end].trim();
+    (!phrase.is_empty() && phrase.split_whitespace().count() <= 5)
+        .then(|| phrase.to_ascii_lowercase())
+}
+
 fn quantity_conflicts(
     measurements: &[BoundMeasurement],
     aliases: &BTreeMap<String, String>,
@@ -753,8 +766,12 @@ fn quantity_conflicts(
     let mut out = Vec::new();
     for (index, left) in measurements.iter().enumerate() {
         for right in measurements.iter().skip(index + 1) {
+            // Two measurements compare only when they measure the same thing:
+            // the same subject (exactly, after aliasing), the same scope
+            // (`on tmpagent/ts` is not `on the workspace`), the same property.
             if left.sentence == right.sentence
-                || !same_entity(&left.entity, &right.entity)
+                || left.entity != right.entity
+                || quantity_scope(&left.sentence) != quantity_scope(&right.sentence)
                 || left.property != right.property
                 || !dates_overlap(left.date, right.date)
             {
@@ -4073,6 +4090,54 @@ mod tests {
         .expect("check")
         .to_string();
         assert!(reply.contains("quantity_range"), "{reply}");
+    }
+
+    #[test]
+    fn different_measurement_scopes_are_not_a_contradiction() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../training/lexicons/wordnet-3.1/dict");
+        if !dir.is_dir() {
+            return;
+        }
+        let wordnet =
+            WordNet::load_cached(&dir, Some(&crate::wordnet::shared_cache_dir())).expect("wordnet");
+        let scope = Scope {
+            start: 1,
+            end: 1,
+            label: "whole document".to_string(),
+        };
+        // Two counts with different declared scopes measure different things.
+        let text = "=== page 1 ===
+Measured on tmpagent/ts: 5 of 6 functions explain.
+Measured on the workspace: 8 functions satisfied.
+";
+        let reply = check(
+            "is this document logical?",
+            Some(text),
+            &scope,
+            &wordnet,
+            None,
+            ConsistencyKind::Logical,
+        )
+        .expect("check")
+        .to_string();
+        assert!(!reply.contains("quantity_range"), "{reply}");
+        // Two descriptions of different mechanisms are not one quantity.
+        let text = "=== page 1 ===
+A filter then a map is two effects.
+A filter, a map, and a reduction compose three effects.
+";
+        let reply = check(
+            "is this document logical?",
+            Some(text),
+            &scope,
+            &wordnet,
+            None,
+            ConsistencyKind::Logical,
+        )
+        .expect("check")
+        .to_string();
+        assert!(!reply.contains("quantity_range"), "{reply}");
     }
 
     #[test]
