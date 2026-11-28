@@ -162,6 +162,12 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (chain ownership, rejected).** Making the chain guard own a
+> first clause that carries the function name routes every single-arm chain to
+> the arm law: Rust exact 2473 -> 2379 (−94), TS unchanged. Reverted. The
+> sequence path is the better owner for those bodies, which is why the earlier
+> +11 bracket fix could not be completed without a TS regression.
+>
 > **Status (clause edit).** `edit <path>:<fn> with "<old>" -> "<new>"` reads
 > the function's sentence, replaces one clause (which must occur exactly once),
 > and re-emits through the test-gated write: backup, crate tests, revert on
