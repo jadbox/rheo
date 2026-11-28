@@ -60,19 +60,121 @@ fn explain_after(name: &str, body: &str) -> Result<String, String> {
 fn explain_bound(name: &str, bindings: &[(String, String)], rest: &str) -> Result<String, String> {
     let prefix = bindings
         .iter()
-        .map(|(binding, value)| format!("binds `{binding}` to `{value}`"))
+        .map(|(binding, value)| format!("binds {} to {}", fence(binding), fence(value)))
         .collect::<Vec<_>>()
         .join("; ");
     if rest.starts_with("for ") {
         return loop_tail(name, &prefix, rest);
     }
-    if let Some(expr) = rest.strip_prefix("return ") {
-        return Ok(format!(
-            "`{name}` {prefix}; returns `{}`.",
-            flat(expr.trim().trim_end_matches(';'))
+    // A statement sequence: guarded pushes, inner bindings, a returned tail.
+    let mut clauses = vec![if prefix.is_empty() {
+        fence(name)
+    } else {
+        format!("{} {prefix}", fence(name))
+    }];
+    let mut cursor = rest.trim_start();
+    loop {
+        let (statement, next) = next_statement(cursor)?;
+        match statement {
+            TsStatement::Binding(binding, value) => {
+                clauses.push(format!("binds {} to {}", fence(&binding), fence(&value)));
+            }
+            TsStatement::GuardedAppend(condition, target, value) => {
+                clauses.push(format!(
+                    "when {}, {}",
+                    fence(&condition),
+                    crate::prose::loop_clause("appends", target, value)
+                ));
+            }
+            TsStatement::GuardedReturn(condition, value) => {
+                clauses.push(format!(
+                    "when {}, returns {}",
+                    fence(&condition),
+                    fence(value)
+                ));
+            }
+            TsStatement::Tail(expr) => {
+                let text = expression(name, expr)?;
+                clauses.push(strip_lead(name, &text)?.trim_end_matches('.').to_string());
+                break;
+            }
+        }
+        cursor = next.trim_start();
+        if cursor.is_empty() {
+            return Err("a sequence has no returned tail".to_string());
+        }
+    }
+    Ok(format!("{}.", clauses.join("; ")))
+}
+
+enum TsStatement<'a> {
+    Binding(String, String),
+    GuardedAppend(String, &'a str, &'a str),
+    GuardedReturn(String, &'a str),
+    Tail(&'a str),
+}
+
+/// One statement of a TypeScript sequence: a guarded push, a guarded return,
+/// an inner binding, or the returned tail.
+fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
+    let text = text.trim_start();
+    if let Some(after) = text.strip_prefix("if ") {
+        let (condition, rest) = parens(after)?;
+        let rest = rest.trim_start();
+        let open = rest.find('{').ok_or("no branch")?;
+        let close = matching(rest, open, '{', '}').ok_or("unbalanced branch")?;
+        let block = rest[open + 1..close].trim();
+        let mut next = rest[close + 1..].trim_start();
+        if let Some(after) = next.strip_prefix(';') {
+            next = after.trim_start();
+        }
+        if let Some(expr) = block.strip_prefix("return ") {
+            return Ok((
+                TsStatement::GuardedReturn(condition, expr.trim().trim_end_matches(';').trim()),
+                next,
+            ));
+        }
+        if let Some((target, value)) = block
+            .strip_suffix(");")
+            .and_then(|body| body.split_once(".push("))
+        {
+            return Ok((
+                TsStatement::GuardedAppend(condition, target.trim(), value.trim()),
+                next,
+            ));
+        }
+        return Err("a guarded branch is not a push or a return".to_string());
+    }
+    if let Some(after) = text
+        .strip_prefix("let ")
+        .or_else(|| text.strip_prefix("const "))
+    {
+        let eq = after.find(" = ").ok_or("a binding has no `=`")?;
+        let head = after[..eq].trim();
+        let name = head.split(':').next().unwrap_or(head).trim();
+        let tail = &after[eq + 3..];
+        let semi = top_level(tail, ';').ok_or("a binding has no `;`")?;
+        return Ok((
+            TsStatement::Binding(name.to_string(), flat(tail[..semi].trim())),
+            &tail[semi + 1..],
         ));
     }
-    Err("a TypeScript binding body is outside the declared shapes".to_string())
+    if let Some(expr) = text.strip_prefix("return ") {
+        return Ok((
+            TsStatement::Tail(expr.trim().trim_end_matches(';').trim()),
+            "",
+        ));
+    }
+    Err("a TypeScript statement is outside the declared shapes".to_string())
+}
+
+fn fence(text: &str) -> String {
+    crate::prose::fence(text)
+}
+
+fn strip_lead<'a>(name: &str, text: &'a str) -> Result<&'a str, String> {
+    text.strip_prefix(&format!("{} ", fence(name)))
+        .ok_or_else(|| "an explanation did not lead with the name".to_string())
 }
 
 /// `let name[: Type] = value;` at the body's start.
@@ -197,8 +299,19 @@ fn guard(name: &str, body: &str) -> Result<String, String> {
     ))
 }
 
-/// A returned expression: reduction, filter, map, composition, or arithmetic.
+/// A returned expression: a conditional, reduction, filter, map, composition,
+/// or arithmetic.
 fn expression(name: &str, expr: &str) -> Result<String, String> {
+    // A conditional expression is the conditional law: `c ? a : b` says
+    // "returns a when c; otherwise b", exactly as the statement form does.
+    if let Some((condition, then, otherwise)) = ternary(expr) {
+        return Ok(crate::prose::guard_sentence(
+            name,
+            &flat(condition),
+            &flat(then),
+            &flat(otherwise),
+        ));
+    }
     let expr = flat(expr);
     if let Some((base, op, init)) = reduction(&expr) {
         let noun = match op.as_str() {
@@ -221,6 +334,11 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
             None => crate::prose::filter_sentence(name, &base, &transform.predicate),
         });
     }
+    if let Some((base, params, value, separator)) = map_join(&expr) {
+        return Ok(crate::prose::render_sentence(
+            name, &params, &base, &value, &separator,
+        ));
+    }
     if let Some((base, param, value)) = map_only(&expr) {
         return Ok(crate::prose::map_sentence(
             name,
@@ -241,6 +359,53 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
         return Ok(crate::prose::arithmetic_sentence(name, left, op, right));
     }
     Err("a TypeScript expression is outside the declared mechanisms".to_string())
+}
+
+/// The first top-level `? :`, ignoring optional chaining (`?.`) and types
+/// (`?:`), and any `?` inside brackets or strings.
+fn ternary(expr: &str) -> Option<(&str, &str, &str)> {
+    let bytes = expr.as_bytes();
+    let mut depth = 0i32;
+    let mut string = false;
+    let mut question = None;
+    let mut index = 0usize;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if string {
+            if byte == b'\\' {
+                index += 2;
+                continue;
+            }
+            if matches!(byte, b'"' | b'\'' | b'`') {
+                string = false;
+            }
+            index += 1;
+            continue;
+        }
+        match byte {
+            b'"' | b'\'' | b'`' => string = true,
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth -= 1,
+            b'?' if depth == 0 => {
+                if matches!(bytes.get(index + 1), Some(b'.') | Some(b':')) {
+                    index += 1;
+                    continue;
+                }
+                question = question.or(Some(index));
+            }
+            b':' if depth == 0 && question.is_some() => {
+                let at = question?;
+                return Some((
+                    expr[..at].trim(),
+                    expr[at + 1..index].trim(),
+                    expr[index + 1..].trim(),
+                ));
+            }
+            _ => {}
+        }
+        index += 1;
+    }
+    None
 }
 
 /// `base.reduce((a, b) => a + b, 0)`
@@ -310,6 +475,42 @@ fn transforms(expr: &str) -> Option<Transform> {
         predicate: pred,
         map,
     })
+}
+
+/// `base.map((a, b) => value).join(separator)`: a rendered collection.
+fn map_join(expr: &str) -> Option<(String, Vec<String>, String, String)> {
+    let at = expr.find(".map(")?;
+    let base = expr[..at].trim();
+    if !simple(base) {
+        return None;
+    }
+    let open = at + ".map".len();
+    let close = matching(expr, open, '(', ')')?;
+    let (params, value) = closure_multi(&expr[open + 1..close])?;
+    let after = expr[close + 1..].trim();
+    let separator = after.strip_prefix(".join(")?.strip_suffix(')')?.trim();
+    Some((base.to_string(), params, value, separator.to_string()))
+}
+
+/// `(a, b) => expr`, `(a) => expr`, or `a => expr`.
+fn closure_multi(text: &str) -> Option<(Vec<String>, String)> {
+    let text = text.trim();
+    let (params, body) = if let Some(rest) = text.strip_prefix('(') {
+        let close = close_after(rest)?;
+        let params: Vec<String> = rest[..close]
+            .split(',')
+            .map(|param| param.trim().to_string())
+            .collect();
+        let after = rest[close + 1..].trim_start();
+        (params, after.strip_prefix("=>")?.trim())
+    } else {
+        let (param, body) = text.split_once("=>")?;
+        (vec![param.trim().to_string()], body.trim())
+    };
+    if params.is_empty() || !params.iter().all(|param| simple(param)) {
+        return None;
+    }
+    Some((params, flat(body)))
 }
 
 fn map_only(expr: &str) -> Option<(String, String, String)> {
@@ -698,6 +899,41 @@ export function sign(x: number): number {
             kept.source
         );
         assert!(kept.source.contains(": number[]"), "{}", kept.source);
+    }
+
+    #[test]
+    fn real_template_shapes_explain() {
+        const REAL: &str = r#"
+export function classNameFor(foreground: number, fontStyle: number): string | undefined {
+    const parts: string[] = [];
+    if (foreground > 0) { parts.push(`mdhl-fg-${foreground}`); }
+    if (fontStyle > 0) { parts.push(`mdhl-fs-${fontStyle}`); }
+    return parts.length ? parts.join('.') : undefined;
+}
+
+export function colorRules(colorMap: readonly string[]): string {
+    return colorMap.map((color, index) => `.tok-mdhl-fg-${index} { color: ${color}; }`).join('
+');
+}
+
+export function unstyledTokens(length: number): number[] {
+    return length > 0 ? [{ length, className: undefined }] : [];
+}
+"#;
+        let text = explain_function(REAL, "classNameFor").expect("sequence");
+        assert!(text.contains("binds `parts` to `[]`"), "{text}");
+        assert!(
+            text.contains("appends `` `mdhl-fg-${foreground}` `` to `parts`"),
+            "{text}"
+        );
+        assert!(text.contains("otherwise `undefined`"), "{text}");
+        let text = explain_function(REAL, "colorRules").expect("render");
+        assert!(
+            text.contains("renders each `color` and `index` in `colorMap`"),
+            "{text}"
+        );
+        let text = explain_function(REAL, "unstyledTokens").expect("ternary");
+        assert!(text.contains("when `length > 0`; otherwise `[]`"), "{text}");
     }
 
     #[test]

@@ -6297,3 +6297,30 @@ bodies — not the output format. That is the honest next target for real TS.
 
 Also removed: 426 lines of per-shape synth branches now unreachable behind
 `synth_body::from_spec`; spec tests 20/20, oracles unchanged.
+
+### Real TypeScript: 0/6 -> 3/6 with three general laws
+
+On VS Code's `syntaxHighlighter.ts` (216 lines, not authored):
+
+```
+colorRules     renders each `color` and `index` in `colorMap` as
+               `` `.tok-mdhl-fg-${index} { color: ${color}; }` `` and joins with `'\n'`.
+classNameFor   binds `parts` to `[]`; when `foreground > 0`, appends
+               `` `mdhl-fg-${foreground}` `` to `parts`; …; returns `parts.join('.')`
+               when `parts.length`; otherwise `undefined`.
+unstyledTokens returns `[{ length, className: undefined }]` when `length > 0`;
+               otherwise `[]`.
+```
+
+Three laws, one of them shared:
+
+1. a **conditional expression** (`c ? a : b`) emits the same sentence as the
+   `if`/`else` guard — a conditional is a conditional, whatever the syntax;
+2. a **binding + guarded actions + tail** sequence composes: guarded pushes
+   become `when c, appends v to out`;
+3. a **map then a join** is a render (`renders each … as … and joins with …`).
+
+Still refused, by shape: `fontStyleRules` (index `for` with nested control),
+`makeSnapshot` (object-literal return), `adjustTokens` (array-spread
+expression). 3/6 is small, but it is real code, 0 wrong, and each new law is a
+shape rather than a fixture.

@@ -121,6 +121,28 @@ pub(crate) fn composition_sentence(
     )
 }
 
+/// `xs.map(...).join(sep)`: each item rendered and the results joined.
+pub(crate) fn render_sentence(
+    name: &str,
+    params: &[String],
+    collection: &str,
+    value: &str,
+    separator: &str,
+) -> String {
+    let params = params
+        .iter()
+        .map(|param| fence(param))
+        .collect::<Vec<_>>()
+        .join(" and ");
+    format!(
+        "{} renders each {params} in {} as {} and joins with {}.",
+        fence(name),
+        fence(collection),
+        fence(value),
+        fence(separator)
+    )
+}
+
 pub(crate) fn arithmetic_sentence(name: &str, left: &str, op: &str, right: &str) -> String {
     format!(
         "{} returns {}.",
