@@ -23,7 +23,7 @@ and remain in the commit gate.
 | Surface | Current | Note |
 | --- | --- | --- |
 | Prose consistency | 101/200 REFUTES (0.505), 0 false positives | alias 95->97, clause->topic 97->101 |
-| Evaluator (workspace asserts) | 16/106 exact, 0 mismatch, 90 refused | 62 setup-dependent arguments |
+| Evaluator (workspace asserts) | 16/106 exact, 0 mismatch, 90 refused | 62 setup-dependent arguments (calls, structs, enums, tuples); boundary measured |
 | Go spec transfer | 8/41 exact, 0 wrong | refusals are descriptive claims |
 | Code → prose | 805 exact, 0 wrong, 4,119 refused | syntactic faithfulness |
 | Held-out book (`undivided`) | 11/11 exact, 0 wrong | authored rows |
@@ -100,8 +100,17 @@ and remain in the commit gate.
        non-consistency shape **yields on Unknown** so the profile plan owns it;
        a matched profile skips the branch; `--json` keeps discovery. The
        `.txt`/`.md` pair covers all four shapes with identical verdicts.
-5. [ ] **Evaluator setup.** The 62 non-literal arguments (locals built by test
-       setup); a bounded `given`/fixture schema, measured with 0 wrong.
+5. [~] **Evaluator setup: boundary measured, not met.** A `let` environment
+       (closed bindings merged into `consts`, function-body depth only) was
+       measured: exact stayed **16/106**, non-literal 62 → 61, mismatch 0 —
+       **reverted**; the remaining arguments are values the program under test
+       produces (`&solution`, `&root`, `&build.artifact`, `flow`, `&mut
+       canonical`) and expected sides are `Option`, tuple, enum, or float
+       values, all outside the evaluator's `Int/Bool/Str/List` domain. A
+       fixture schema may not fake them. The scanner now **fails the gate on
+       any mismatch** (16/106, 0), so a wrong evaluation can no longer pass as
+       a measurement. Raising this needs a wider `Value` domain (Option,
+       tuple, enum payload), not a setup guess.
 6. [ ] **Cross-sentence anaphora.** A pronoun binding with provenance; today
        only a coordinated pronoun inherits its leading subject.
 7. [ ] **Code consistency.** `is this function illogical?` = contract vs body

@@ -4698,3 +4698,25 @@ from parameter names. That is the boundary; it is not fitted.
 
 The evaluator agrees with Rust integer division on the negative sample
 (`-7 / 2 = -3`), so the derived test and the body share one arithmetic.
+
+### Evaluator setup: closed `let` environment measured, no gain, reverted
+
+The evaluator reads literal arguments, literal borrows, and unit enum
+variants. A test's `let` bindings were merged into the environment so an
+assertion sees a closed local:
+
+```
+before: exact=16  non-literal=62  other=28  mismatch=0
+after:  exact=16  non-literal=61  other=29  mismatch=0
+```
+
+One argument became evaluable; the exact count did not move. The remaining
+arguments are produced by the program under test — `&solution` (a solved
+struct), `&root` (a temp dir), `&build.artifact`, `step` (a struct literal),
+`&mut canonical` — and the expected sides are `Option`, tuples, enum payloads,
+or floats. None is a setup guess; all are outside the `Int/Bool/Str/List`
+value domain. Reverted.
+
+Kept: the scanner now asserts `mismatch == 0`, so a wrong evaluation fails the
+gate instead of being reported. `code-eval: pairs=106 exact=16 mismatch=0
+refused=90` is now enforced.

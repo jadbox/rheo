@@ -900,7 +900,7 @@ fn value_contract_corpus_is_counted() {
                         Ok((got, want)) if got == want => eval_exact += 1,
                         Ok((got, want)) => {
                             eval_mismatch += 1;
-                            if eval_notes.len() < 12 {
+                            if eval_notes.len() < 24 {
                                 eval_notes.push(format!(
                                     "mismatch {entry} got {} want {}",
                                     got.display(),
@@ -924,7 +924,7 @@ fn value_contract_corpus_is_counted() {
                                 "other"
                             };
                             *refusal_reasons.entry(class.to_string()).or_default() += 1;
-                            if eval_notes.len() < 12 {
+                            if eval_notes.len() < 24 {
                                 eval_notes.push(format!("refused {entry}: {reason}"));
                             }
                         }
@@ -1038,5 +1038,8 @@ fn value_contract_corpus_is_counted() {
             println!("shape {shape}: {example}");
         }
     }
+    // A wrong evaluation is not a measurement: fail the gate rather than
+    // report it. Every value the scanner derives must agree with the test.
+    assert_eq!(eval_mismatch, 0, "the evaluator disagreed with a test");
     assert!(!files.is_empty(), "no Rust sources found");
 }
