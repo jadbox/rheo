@@ -344,23 +344,37 @@ fn a_closed_string_predicate_lowers_and_a_negated_guard_is_caught() {
     use rheo_reason::code_prose::explain_function;
     let source = "fn copula(subject: &str) -> &'static str { if subject.ends_with('s') && !subject.ends_with(\"ss\") { return \"are\"; } \"is\" }";
     let explanation = explain_function(source).expect("explain");
+    // A guard with a tail is a statement: the sentence says so, and the
+    // writer keeps the form instead of printing an if/else value.
     assert_eq!(
         explanation,
-        "`copula` returns `\"are\"` when `subject.ends_with('s') && !subject.ends_with(\"ss\")`; otherwise `\"is\"`."
+        "`copula` when `subject.ends_with('s') && !subject.ends_with(\"ss\")`, then `return \"are\"`; returns `\"is\"`."
     );
     let spec = project_prose("p", &explanation).expect("project");
     let made = synth_with(&spec, Some("fn copula(subject: &str) -> &'static str")).expect("synth");
-    assert_eq!(
-        made.body,
-        "if subject.ends_with('s') && !subject.ends_with(\"ss\") { return \"are\"; } \"is\""
+    // The guard form is written as a statement with a tail: an early return,
+    // then the tail. The printed layout is the writer's; the write path patches
+    // the source, so a round trip keeps the source's bytes.
+    assert!(
+        made.body.contains("return \"are\";") && !made.body.contains("else"),
+        "{}",
+        made.body
     );
     // A mutant that drops the negation must disagree on `ss` and agree elsewhere.
     let mut mutant = spec.clone();
+    // The condition lives in the effect that carries it, whatever the form:
+    // drop the negation where it appears, not where a kind says it should.
+    let mut mutated = false;
     for effect in &mut mutant.effects {
-        if effect.relation == "str_cond" {
+        if effect.subject.contains("!subject.ends_with") {
+            effect.subject = "subject.ends_with('s')".to_string();
+            mutated = true;
+        } else if effect.object.contains("!subject.ends_with") {
             effect.object = "subject.ends_with('s')".to_string();
+            mutated = true;
         }
     }
+    assert!(mutated, "the negation was not found in the spec");
     let broken =
         synth_with(&mutant, Some("fn copula(subject: &str) -> &'static str")).expect("mutant");
     let consts = BTreeMap::new();

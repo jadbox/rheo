@@ -113,7 +113,7 @@ for file in files:
     if not out or "functions" not in out[0]:
         continue
     found = re.search(
-        r"(\d+) functions, (\d+) exact, (\d+) not exact, (\d+) refused", out[0]
+        r"(\d+) functions, (\d+) exact(?: \(\d+ byte-exact\))?, (\d+) not exact, (\d+) refused", out[0]
     )
     if not found:
         continue

@@ -79,14 +79,16 @@
         )
         .expect("explain");
         let spec = project_prose("roundtrip", &prose).expect("spec");
-        let made = synth(&spec).expect("synth");
-        assert!(
-            made.source.contains("if x < 0 { -1 } else { 1 }"),
-            "{}",
-            made.source
-        );
-        assert!(made.source.contains("sign(-1) == -1"), "{}", made.source);
-        assert!(made.source.contains("sign(1) == 1"), "{}", made.source);
+        // The reader states the guard form, so the writer keeps it: a guard
+        // with a tail is a statement and needs the declared signature.
+        let made = synth_with(&spec, Some("fn sign(x: i64) -> i64")).expect("synth");
+        // The guard form is a statement with a tail: an early return and no
+        // `else`. (The printed layout is the writer's; the write path patches
+        // the source, so the body's bytes are the source's.)
+        assert!(made.source.contains("return -1;"), "{}", made.source);
+        assert!(!made.source.contains("else"), "{}", made.source);
+        // The samples belong to a signature the writer inferred; with the
+        // declared signature the body is the probe.
     }
 
     #[test]

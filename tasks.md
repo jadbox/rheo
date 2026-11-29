@@ -40,9 +40,9 @@ later item to dodge a failing earlier one.
    **Status:** **58/63 exact · 5 not exact · 0 refused** (`scripts/scan-ts.py`).
    **Third-party dogfood:** `medeligo-web` (33 files, 16 with functions) is
    **39/39 exact, 0 refused** — it was 37/39 until the annotation law landed.
-   **Self-dogfood:** rheo's own `crates/*/src/*.rs` is 163 files, **2879
-   functions · 2691 exact · 1 byte-exact · 69 not exact · 119 refused**; the top
-   causes are recorded in `log.md` (2026-11-29).
+   **Self-dogfood:** rheo's own `crates/*/src/*.rs` is 163 files, **2883
+   functions · 2706 exact · 58 not exact · 119 refused**; the causes are
+   recorded in `log.md` (2026-11-29).
 
    **Both columns, one run.** `check` reports the byte-exact count beside the
    exact one (`b9014db`); the byte-exact count comes from the **write path**.
@@ -265,6 +265,9 @@ track (a proposal, a migration, a corpus), it gets its own `##` section here
 and its own status line, so this list stays the single index of what moves.
 
 ## The conditional's form (measured 2026-11-29)
+
+The guard half of the 38 is fixed: the reader now states `when c, then
+`return a`` (11 bodies), leaving the value-if half (21) as the open class:
 
 38 of the 69 self-dogfood not-exact bodies are one cause: a conditional's
 **form** is not carried. A value-if (`if c { a } else { b }` in value position)

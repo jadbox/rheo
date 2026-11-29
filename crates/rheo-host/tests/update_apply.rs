@@ -180,8 +180,10 @@ fn check_reports_without_writing() {
     let (root, file) = case("check", lib);
     let before = fs::read_to_string(&file).unwrap();
     let report = check_file(&file).expect("check");
-    assert_eq!(report.exact, vec!["one".to_string()]);
-    assert_eq!(report.not_exact, vec!["sign".to_string()]);
+    // `sign` is a guard with a return: the reader states that form and the
+    // writer keeps it, so both bodies round-trip.
+    assert_eq!(report.exact, vec!["one".to_string(), "sign".to_string()]);
+    assert!(report.not_exact.is_empty(), "{report:?}");
     assert!(report.refused.is_empty(), "{report:?}");
     assert_eq!(fs::read_to_string(&file).unwrap(), before, "read-only");
     let _ = fs::remove_dir_all(&root);
@@ -192,8 +194,8 @@ fn check_scopes_to_changed_lines() {
     let lib = "pub fn one() -> i64 { 1 }\n\npub fn sign(x: i64) -> i64 {\n    if x < 0 { return -1; } 1\n}\n";
     let (root, file) = case("check-diff", lib);
     let only_second = check_file_lines(&file, Some(&[(3, 5)])).expect("check");
-    assert!(only_second.exact.is_empty(), "{only_second:?}");
-    assert_eq!(only_second.not_exact, vec!["sign".to_string()]);
+    assert_eq!(only_second.exact, vec!["sign".to_string()]);
+    assert!(only_second.not_exact.is_empty(), "{only_second:?}");
     let only_first = check_file_lines(&file, Some(&[(1, 1)])).expect("check");
     assert_eq!(only_first.exact, vec!["one".to_string()]);
     assert!(only_first.not_exact.is_empty(), "{only_first:?}");

@@ -234,15 +234,27 @@ fn explain_after_bindings(name: &str, body: &str) -> Result<String, String> {
         return chain;
     }
     match if_else(body) {
-        Ok((condition, then, after, otherwise, else_after)) => {
-            let text = crate::prose::guard_block_sentence(
-                name,
-                &condition,
-                &then,
-                after.as_deref(),
-                &otherwise,
-                else_after.as_deref(),
-            );
+        Ok((condition, then, after, otherwise, else_after, guarded)) => {
+            // A guard with a tail is a statement, not a value: the sentence
+            // says so, and the writer keeps the form the source had.
+            let text = if guarded {
+                format!(
+                    "{} when {}, then `return {}`; returns {}.",
+                    crate::prose::fence(name),
+                    crate::prose::fence(&condition),
+                    then,
+                    crate::prose::fence(&otherwise)
+                )
+            } else {
+                crate::prose::guard_block_sentence(
+                    name,
+                    &condition,
+                    &then,
+                    after.as_deref(),
+                    &otherwise,
+                    else_after.as_deref(),
+                )
+            };
             trace_sentence("if_else", &text);
             Ok(text)
         }
@@ -1463,7 +1475,9 @@ fn if_chain(name: &str, body: &str) -> Option<Result<String, String>> {
     }
 }
 
-fn if_else(body: &str) -> Result<(String, String, Option<String>, String, Option<String>), String> {
+fn if_else(
+    body: &str,
+) -> Result<(String, String, Option<String>, String, Option<String>, bool), String> {
     let rest = body.strip_prefix("if ").ok_or("not a single conditional")?;
     let open = rest.find('{').ok_or("no then block")?;
     let condition = rest[..open]
@@ -1494,6 +1508,8 @@ fn if_else(body: &str) -> Result<(String, String, Option<String>, String, Option
             None,
             crate::prose::flatten(otherwise),
             None,
+            // The source is a guard with a tail: `if c { return a } b`.
+            true,
         ));
     }
     let (then, then_leading) = outcome_parts(&rest[open + 1..close])?;
@@ -1509,7 +1525,7 @@ fn if_else(body: &str) -> Result<(String, String, Option<String>, String, Option
     }
     let after = (!then_leading.is_empty()).then(|| then_leading.join("; "));
     let else_after = (!else_leading.is_empty()).then(|| else_leading.join("; "));
-    Ok((condition, then, after, otherwise, else_after))
+    Ok((condition, then, after, otherwise, else_after, false))
 }
 
 /// A block statement followed by a tail: `if <c> { <steps> } [else { <steps> }]
@@ -1786,9 +1802,13 @@ mod tests {
     fn an_early_return_explains() {
         let text = explain_function("fn sign(x: i64) -> i64 { if x < 0 { return -1; } 1 }")
             .expect("early");
-        // The guard sentence projects and is kept; the composer's clause is a
-        // fallback for sentences that do not.
-        assert_eq!(text, "`sign` returns `-1` when `x < 0`; otherwise `1`.");
+        // A guard with a tail is a statement, and the sentence says so: the
+        // value-chain reading would lose the form and the writer would print
+        // `if x < 0 { -1 } else { 1 }`.
+        assert_eq!(
+            text,
+            "`sign` when `x < 0`, then `return -1`; returns `1`."
+        );
     }
 
     #[test]
@@ -2017,7 +2037,7 @@ mod tests {
             explain_function("fn rank(x: i64) -> i64 { let y = x + 1; if y > 10 { return 3; } 1 }")
                 .expect("binding");
         assert!(text.contains("binds y to `x + 1`"), "{text}");
-        assert!(text.contains("returns `3` when `y > 10`"), "{text}");
+        assert!(text.contains("when `y > 10`, then `return 3`"), "{text}");
     }
 
     #[test]
