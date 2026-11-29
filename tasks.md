@@ -263,6 +263,34 @@ Phase 3 — `rheo-code`. Dispatch, audit, and explain across adapters move out o
 Each phase is its own commit, and a phase that changes any corpus digit is
 reverted rather than patched.
 
+## `Body` is a second tree (corrected 2026-11-29)
+
+An earlier note here claimed a guard with a statement body could not be
+written back. That was wrong: `Block::to_body` maps a `Stmt::When` into
+`Body::Sequence { stmts }`, and both emitters already print `Stmt::When`
+(`spec_rust.rs:739`, `code_ts.rs:2859`). The `a statement block has no
+state-step inverse` message is unreachable for `When` — it is gated by the
+all-`Mutate` test.
+
+What is real is the duplication. `Body` is a second tree over the same
+statements: `Sequence` carries `Vec<Stmt>`, `Guards` carries value arms only,
+and `While`, `Loop`, `Match` have block producers with no `Body` spelling.
+The three dist bodies that refuse (`setByType`, `PromisifiedStore.resetAll`,
+`stripLiteral`) fail in the writer path or at `block.rs:344` / `:566` — not on
+a guard.
+
+**Route.** Retire `Body` as the emitters' view, staged, each commit green:
+
+1. extract `synth_body::from_spec_block(spec) -> Result<Block, String>` (no
+   caller changes, no behaviour change);
+2. re-point one emitter entry at a time (`spec_rust`, then `code_ts`, then
+   `code_py`), asserting the gold set is unchanged at each step;
+3. keep `Body` only where a language spells an *expression* — `Fold`,
+   `ValueDispatch`, `Quote`, `Compute` — and delete the statement arms.
+
+The statement writers are already `&[Stmt]`-shaped (`rust_sequence`,
+`ts_sequence_with_tail`), which is what makes this cheap.
+
 ## Open defects (named, not fixed)
 
 - `mapEvalOrigin` (vite-node) still refuses: a statement shape outside the

@@ -431,9 +431,11 @@ impl Block {
                         .iter()
                         .any(|cue| value.trim_start().starts_with(cue));
                     // A restated span carries no terminator; the emitter adds
-                    // one. So a control statement is a statement by its head,
-                    // braced or flat: an if/else chain is never a value.
+                    // one. So a statement is a statement by its head, braced or
+                    // flat: an if/else chain is never a value, and neither is
+                    // `throw`, which no language spells as an expression.
                     let control = matches!(value.trim(), "break" | "continue")
+                        || value.trim_start().starts_with("throw ")
                         || control_head(value)
                         || declaration;
                     if !control && !crate::code_source::is_expression(value) {

@@ -3515,6 +3515,21 @@ mod tests {
     }
 
     #[test]
+    fn a_thrown_error_is_a_statement() {
+        // No language spells `throw` as an expression; the restatement law
+        // must accept it as a statement head.
+        let source = r#"export function fail(error: Error): void {
+  if (error) {
+    throw error;
+  }
+}
+"#;
+        let explanation = explain_function(source, "fail").expect("explain");
+        let spec = crate::spec::project_prose("t", &explanation).expect("project");
+        let made = synthesize_spec(&spec, "export function fail(error: Error): void").expect("emit");
+        assert!(made.source.contains("throw error;"), "{}", made.source);
+    }
+    #[test]
     fn a_flat_guard_keeps_a_value_that_carries_backticks() {
         let source = r#"export function tag(x: string, c: number): string {
   if (c) x += `:${c}`;
