@@ -128,6 +128,78 @@ fn split_statements(block: &str) -> Vec<String> {
     out
 }
 
+/// One fixed-spelling clause: `tag` names the row, `template` its words.
+///
+/// The table is data, not law: every row is a spelling the adapter already
+/// emitted. Its holes are filled by `instantiate`, which refuses a hole with no
+/// text and a hole the template does not name.
+struct Production {
+    tag: &'static str,
+    template: &'static str,
+}
+
+const PRODUCTIONS: &[Production] = &[
+    Production {
+        tag: "append",
+        template: "appends {value} to {target}",
+    },
+    Production {
+        tag: "sets",
+        template: "sets {target} to {value}",
+    },
+    Production {
+        tag: "guarded_sets",
+        template: "when {condition}, then sets {target} to {value}",
+    },
+    Production {
+        // The append half stays the shared loop clause; the row spells only
+        // the guard.
+        tag: "guarded_append",
+        template: "when {condition}, then {clause}",
+    },
+    Production {
+        tag: "statement",
+        template: "then {statement}",
+    },
+];
+
+/// The clause for `tag`, with its holes filled.
+fn render(tag: &str, holes: &[(&str, String)]) -> Result<String, String> {
+    let row = PRODUCTIONS
+        .iter()
+        .find(|row| row.tag == tag)
+        .ok_or_else(|| format!("no production is tagged `{tag}`"))?;
+    instantiate(row.template, holes)
+}
+
+/// Fill each `{name}` hole in `template`. A hole with no text, an unknown
+/// hole, and a hole the template does not use each refuse by name.
+fn instantiate(template: &str, holes: &[(&str, String)]) -> Result<String, String> {
+    let mut out = String::with_capacity(template.len());
+    let mut used = vec![false; holes.len()];
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 1..];
+        let close = after
+            .find('}')
+            .ok_or_else(|| format!("an unterminated hole in `{template}`"))?;
+        let name = &after[..close];
+        let at = holes
+            .iter()
+            .position(|(hole, _)| *hole == name)
+            .ok_or_else(|| format!("a template names an unfilled hole: `{name}`"))?;
+        used[at] = true;
+        out.push_str(&holes[at].1);
+        rest = &after[close + 1..];
+    }
+    out.push_str(rest);
+    if let Some((hole, _)) = holes.iter().zip(&used).find(|(_, used)| !**used) {
+        return Err(format!("a hole is not named by the template: `{}`", hole.0));
+    }
+    Ok(out)
+}
+
 /// One statement, one clause. The whole statement grammar projects through
 /// this function: a top-level sequence and a loop body differ in their
 /// delimiters, not in their statements.
@@ -147,11 +219,16 @@ fn statement_clause(statement: &TsStatement<'_>) -> Result<Vec<String>, String> 
         TsStatement::GuardedAppend(condition, target, value) => {
             // The guarded clause has one spelling across adapters:
             // `when c, then <clause>`.
-            format!(
-                "when {}, then {}",
-                fence(condition),
-                crate::prose::loop_clause("appends", target, &value)
-            )
+            render(
+                "guarded_append",
+                &[
+                    ("condition", fence(condition)),
+                    (
+                        "clause",
+                        crate::prose::loop_clause("appends", target, &value),
+                    ),
+                ],
+            )?
         }
         TsStatement::GuardedStatement(condition, statement) => {
             format!("when {}, then `{}`", fence(condition), statement)
@@ -165,28 +242,34 @@ fn statement_clause(statement: &TsStatement<'_>) -> Result<Vec<String>, String> 
                 crate::prose::flatten(&value)
             )
         }
-        TsStatement::Append(target, value) => {
-            format!("appends {} to {}", fence(value), fence(target))
-        }
+        TsStatement::Append(target, value) => render(
+            "append",
+            &[("value", fence(value)), ("target", fence(target))],
+        )?,
         TsStatement::Sets(target, value) => {
             // The shared clause spelling: `x += v` is `x = x + v`.
-            format!("sets {} to {}", fence(target), fence(value))
+            render(
+                "sets",
+                &[("target", fence(target)), ("value", fence(value))],
+            )?
         }
-        TsStatement::GuardedSets(condition, target, value) => {
-            format!(
-                "when {}, then sets {} to {}",
-                fence(condition),
-                fence(target),
-                fence(value)
-            )
-        }
+        TsStatement::GuardedSets(condition, target, value) => render(
+            "guarded_sets",
+            &[
+                ("condition", fence(condition)),
+                ("target", fence(target)),
+                ("value", fence(value)),
+            ],
+        )?,
         TsStatement::Loop(pattern, iter, clauses) => format!(
             "for each {} in {} [{}]",
             fence(pattern),
             fence(iter),
             clauses.join("; ")
         ),
-        TsStatement::Statement(statement) => format!("then {}", fence(statement)),
+        TsStatement::Statement(statement) => {
+            render("statement", &[("statement", fence(statement))])?
+        }
         TsStatement::Branch(condition, then_arm, else_arm) => format!(
             "when {} [{}]; otherwise [{}]",
             fence(condition),
@@ -3224,6 +3307,90 @@ export function unstyledTokens(length: number): number[] {
         assert_eq!(
             explain_function(SAMPLE, "sign").expect("guard"),
             "`sign` returns `-1` when `x < 0`; otherwise `1`."
+        );
+    }
+
+    #[test]
+    fn every_production_row_renders() {
+        // One statement per row, read by the grammar, so the row and the
+        // reader agree on the shape it names.
+        let cases = [
+            ("append", "xs.push(v);", "appends `v` to `xs`"),
+            ("sets", "count = 0;", "sets `count` to `0`"),
+            (
+                "guarded_sets",
+                "if (c) { count += 1; }",
+                "when `c`, then sets `count` to `count + 1`",
+            ),
+            (
+                "guarded_append",
+                "if (c) { xs.push(v); }",
+                "when `c`, then appends `v` to `xs`",
+            ),
+            ("statement", "log(v);", "then `log(v)`"),
+        ];
+        assert_eq!(cases.len(), PRODUCTIONS.len(), "one case per row");
+        for (tag, source, expected) in cases {
+            assert!(
+                PRODUCTIONS.iter().any(|row| row.tag == tag),
+                "`{tag}` is a row"
+            );
+            let (statement, rest) = next_statement(source).expect("a statement");
+            assert!(rest.trim().is_empty(), "{source}");
+            assert_eq!(
+                statement_clause(&statement).expect("a clause"),
+                vec![expected.to_string()],
+                "{tag}"
+            );
+        }
+        // A hole with no text, and a hole the template does not use, refuse by
+        // name.
+        assert_eq!(
+            instantiate("sets {target} to {value}", &[("target", "`x`".to_string())]),
+            Err("a template names an unfilled hole: `value`".to_string())
+        );
+        assert_eq!(
+            instantiate(
+                "sets {target}",
+                &[("target", "`x`".to_string()), ("value", "`0`".to_string())]
+            ),
+            Err("a hole is not named by the template: `value`".to_string())
+        );
+    }
+
+    #[test]
+    fn a_near_miss_is_not_a_production() {
+        // An optional chain is not an append, and an else-if chain is not a
+        // two-arm branch: both stay restated statements.
+        for (source, clause) in [
+            ("a?.b.push(v);", "then `a?.b.push(v)`"),
+            ("if (c) {} else if (d) {}", "then `if (c) {}`"),
+        ] {
+            let (statement, _) = next_statement(source).expect("a statement");
+            assert!(
+                matches!(&statement, TsStatement::Statement(_)),
+                "`{source}` is not a production"
+            );
+            assert_eq!(
+                statement_clause(&statement).expect("a clause"),
+                vec![clause.to_string()],
+                "{source}"
+            );
+        }
+        assert_eq!(
+            explain_function(
+                "function pick(c: boolean, d: boolean): void {\n  if (c) {} else if (d) {}\n}\n",
+                "pick"
+            )
+            .expect("restated"),
+            "`pick` then `if (c) {}`; then `else if (d) {}`."
+        );
+        // A `for await` header is not the loop law: it names nothing and
+        // refuses, so it can never reach the loop or the append row.
+        let source = "function drain(xs: AsyncIterable<number>): void {\n  for await (const x of xs) {}\n}\n";
+        assert_eq!(
+            explain_function(source, "drain"),
+            Err("a TypeScript body is outside the declared shapes".to_string())
         );
     }
 }
