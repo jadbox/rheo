@@ -1584,3 +1584,14 @@ later item to dodge a failing earlier one.
   End-to-end: `skip_leading` written from prose, crate tests green, check 1/1
   exact. Corpus 3384 fast, wrong 0, gate green. The real-project set is now
   fully mapped except the shapes not yet attempted.
+
+- 2026-11-29 — **Translator: 34 held-out rows, 24 mapped; predicates.** Six
+  sentences from the workspace's own vocabulary (emptiness, starts/ends/
+  contains, line count, lowercase) added before any mapping: 19 mapped / 15
+  refused; none of the six mapped. One declared predicate table maps five
+  (including the older `returns whether `name` is empty` row): `is empty`,
+  `starts with`, `ends with`, `contains`, over a name and an optional name
+  argument; an expression argument refuses. Ratchet 19 -> 24. End-to-end:
+  `is_blank` and `starts` written from prose, crate tests 2/2, check 2/2.
+  Corpus 3384 fast, wrong 0, gate green. Still refused: line count (a count
+  class), lowercase (a conversion), and the old queue.
