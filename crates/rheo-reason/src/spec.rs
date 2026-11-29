@@ -2788,6 +2788,37 @@ fn rust_chain(transform: &crate::synth_body::Transform, copied: bool) -> Result<
 
 /// The Rust spelling of the shared block statements, one level per `indent`.
 /// A statement whose body is a block: no trailing `;` is required.
+/// `a = a + b` and `a += b` are one statement: the sentence does not carry
+/// the spelling, so the writer emits the compound form.
+pub(crate) fn compound_update(value: &str) -> Option<String> {
+    let value = value.trim_end_matches(';').trim();
+    let (left, right) = value.split_once(" = ")?;
+    let left = left.trim();
+    if left.is_empty() || !crate::block::place(left) {
+        return None;
+    }
+    let rest = right.trim().strip_prefix(left)?.trim_start();
+    let (op, tail) = rest.split_once(' ')?;
+    let op = match op {
+        "+" => "+=",
+        "-" => "-=",
+        "*" => "*=",
+        "/" => "/=",
+        "%" => "%=",
+        "^" => "^=",
+        "&" => "&=",
+        "|" => "|=",
+        "<<" => "<<=",
+        ">>" => ">>=",
+        _ => return None,
+    };
+    let tail = tail.trim();
+    if tail.is_empty() {
+        return None;
+    }
+    Some(format!("{left} {op} {tail}"))
+}
+
 pub(crate) fn block_statement(text: &str) -> bool {
     let text = text.trim_start();
     let head = [
@@ -2822,7 +2853,8 @@ fn rust_sequence(stmts: &[crate::block::Stmt], indent: usize) -> Result<String, 
                 // A block statement (`if`, `match`, `loop`, …) is not
                 // terminated: a `;` after the brace is a separate empty
                 // statement, and the source does not carry one.
-                if block_statement(value) {
+                let value = compound_update(value).unwrap_or_else(|| value.clone());
+                if block_statement(&value) {
                     out.push_str(&format!("{pad}{value}\n"));
                 } else {
                     out.push_str(&format!("{pad}{value};\n"));
@@ -2866,7 +2898,13 @@ fn rust_sequence(stmts: &[crate::block::Stmt], indent: usize) -> Result<String, 
                     StateRelation::Append => format!("{collection}.push({});", value(mutated)?),
                     StateRelation::DropLast => format!("{collection}.pop();"),
                     StateRelation::DropFirst => format!("{collection}.remove(0);"),
-                    StateRelation::Set => format!("{collection} = {};", value(mutated)?),
+                    StateRelation::Set => {
+                        let text = format!("{collection} = {}", value(mutated)?);
+                        // The sentence carries one form; the writer spells it
+                        // the way a person does: `x += v`.
+                        let text = compound_update(&text).unwrap_or(text);
+                        format!("{text};")
+                    }
                     StateRelation::AppendText => format!("{collection}.push({});", value(mutated)?),
                 };
                 match guard {
@@ -5692,7 +5730,8 @@ mod tests {
         let spec = project_prose("t", prose).expect("eternal loop");
         let made = synth_with(&spec, Some("fn spin(mut i: i64) -> i64")).expect("eternal loop");
         assert!(made.source.contains("loop {"), "{}", made.source);
-        assert!(made.source.contains("i = i + 1;"), "{}", made.source);
+        // The sentence carries one form; the writer spells it `i += 1`.
+        assert!(made.source.contains("i += 1;"), "{}", made.source);
         assert!(made.source.contains("return 1;"), "{}", made.source);
         // The unit return is a statement, not a value.
         let prose = "`spin` loop [then `step()`; returns nothing]";

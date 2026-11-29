@@ -1288,7 +1288,11 @@ fn ts_statements(body: &crate::synth_body::Body) -> Option<String> {
                     StateRelation::Append => format!("{}.push({});", step.collection, step.value),
                     StateRelation::DropLast => format!("{}.pop();", step.collection),
                     StateRelation::DropFirst => format!("{}.shift();", step.collection),
-                    StateRelation::Set => format!("{} = {};", step.collection, step.value),
+                    StateRelation::Set => {
+                        let text = format!("{} = {}", step.collection, step.value);
+                        let text = crate::spec::compound_update(&text).unwrap_or(text);
+                        format!("{text};")
+                    }
                     StateRelation::AppendText => format!("{} += {};", step.collection, step.value),
                 };
                 match &step.guard {
@@ -1590,7 +1594,8 @@ fn ts_sequence(stmts: &[crate::block::Stmt], indent: usize) -> Result<String, St
             Stmt::Store { value } => {
                 // The same law as the Rust emitter: a block statement is not
                 // terminated by a semicolon.
-                if crate::spec::block_statement(value) {
+                let value = crate::spec::compound_update(value).unwrap_or_else(|| value.clone());
+                if crate::spec::block_statement(&value) {
                     out.push_str(&format!("{pad}{value}\n"));
                 } else {
                     out.push_str(&format!("{pad}{value};\n"));
