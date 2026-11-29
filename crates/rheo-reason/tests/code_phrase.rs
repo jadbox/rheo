@@ -70,3 +70,20 @@ fn literal_alternatives_disjoin() {
     // A bare word is a predicate, not a literal.
     assert!(translate(Language::Rust, "returns whether `name` is empty").is_err());
 }
+
+#[test]
+fn a_declared_loop_phrase_states_the_while() {
+    let clause = translate(Language::Rust, "skips the leading spaces in `text`").unwrap();
+    assert!(
+        clause.starts_with("binds `mut index` to `0`; while `index < text.len()`"),
+        "{clause}"
+    );
+    assert!(clause.ends_with("returns `index`."), "{clause}");
+    // The synonym is the same law.
+    assert_eq!(
+        translate(Language::Rust, "skips the leading whitespace in `text`").unwrap(),
+        clause
+    );
+    // The subject must be a name, not an expression.
+    assert!(translate(Language::Rust, "skips the leading spaces in `a.b`").is_err());
+}

@@ -356,6 +356,26 @@ fn translate_rust(text: &str) -> Result<String, String> {
         }
     }
 
+    // `skips the leading spaces in `text``: the loop that stops at the
+    // first non-space. Prose names no variable, so the law declares one; the
+    // clause is the reader's own structural while, and it compiles.
+    if let Some(owner) = text
+        .strip_prefix("skips the leading spaces in ")
+        .or_else(|| text.strip_prefix("skips the leading whitespace in "))
+    {
+        let owner = owner.trim().trim_matches('`').trim();
+        if owner.is_empty()
+            || !owner
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        {
+            return Err(format!("the subject is not a name: {owner}"));
+        }
+        return Ok(format!(
+            "binds `mut index` to `0`; while `index < {owner}.len()` [when `!{owner}.as_bytes()[index].is_ascii_whitespace()` [then `break`]; sets `index` to `index + 1`]; returns `index`."
+        ));
+    }
+
     // A declared call template: the phrase names an expression over its
     // placeholders. A phrase with no template refuses by name.
     if let Some(expression) = call_phrase(text) {

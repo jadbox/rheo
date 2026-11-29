@@ -1379,8 +1379,9 @@ exact; a body that fails the package test restores the file.
 tables: terms (`even`, `odd`), properties (`length`, `name`, `first word`,
 `last word`), count classes (`words`, `digits`, `letters`, `spaces`), call
 templates (`repeats {text} {times} times` → `{text}.repeat({times})`), literal
-alternatives (`returns whether `raw` is `"yes"` or `"on"``), and phrase
-shapes. A template matches word by word; a placeholder captures one name, and
+alternatives (`returns whether `raw` is `"yes"` or `"on"``), loop phrases
+(`skips the leading spaces in `text`` → the structural `while` clause), and
+phrase shapes. A template matches word by word; a placeholder captures one name, and
 a literal word must be equal. An alternative must be a literal — a quoted
 string, a number, or a settled constant; a bare word (`empty`) is a predicate,
 not a literal. An unmapped phrase or property refuses by

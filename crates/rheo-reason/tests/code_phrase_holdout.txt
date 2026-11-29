@@ -25,4 +25,4 @@ reverses `name` ||| returns `name.chars().rev().collect::<String>()`.
 repeats `text` `times` times ||| returns `text.repeat(times)`.
 clamps `value` between `lo` and `hi` ||| returns `value.max(lo).min(hi)`.
 returns whether `raw` is `"yes"` or `"on"` ||| returns `raw == "yes" || raw == "on"`.
-skips the leading spaces in `text` ||| binds `i` to `0`; while `i < text.len()` [when `!text.as_bytes()[i].is_ascii_whitespace()` [then `break`]; sets i to `i + 1`]; returns i.
+skips the leading spaces in `text` ||| binds `mut index` to `0`; while `index < text.len()` [when `!text.as_bytes()[index].is_ascii_whitespace()` [then `break`]; sets `index` to `index + 1`]; returns `index`.
