@@ -694,3 +694,22 @@ reverted rather than patched.
   caller reads `rheo_rust::…`; the engine declares no adapter. Measured:
   workspace green, gate 36 s / 211 binaries, corpus **3436 full / 3431 fast**,
   authored 58, wrong 0 — the move changed no number.
+
+- 2026-11-29 — **The seam's next row is `dispatch`, and the recipe is exact.**
+  Read `docs/decisions/0158-front-end-seam.md`: it names six laws `synth_inner`
+  still emits inline and says they need `Body` variants before a second emitter
+  is data. Measured against the code: `Body::Dispatch` *already exists* in
+  `synth_body`, `from_spec` has a `dispatch` frame, and `BODY_REQUIRED` already
+  lists `dispatch` — but a dispatch *spec* carries `match_value`/`match_default`
+  effects, which are absent from `BODY_KINDS`, so `body_shaped` is false and the
+  inline law in `synth_inner` runs instead. Neither emitter has a
+  `Body::Dispatch` arm.
+
+  The row is therefore three edits, not a design:
+  1. add `match_value`/`match_default` to `BODY_KINDS` (spec_rust's table);
+  2. map those effects to `Body::Dispatch` in `from_spec`;
+  3. add the arm to both emitters (`match` in Rust, `switch` in TS), reusing the
+     inline builders that already produce both spellings.
+  Then the inline law is dead and one variant is a row. Not attempted this turn:
+  the emitters' arms are the part that decides text, and a half-landed arm would
+  change the corpus without a measurement.
