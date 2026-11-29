@@ -52,6 +52,27 @@ fn translate_rust(text: &str) -> Result<String, String> {
             "for each `x` in `{collection}` [when `{predicate}`, then `return Some(*x)`]; returns `{default}`."
         ));
     }
+    // `keeps only the positive values` is the filter mechanism's natural
+    // phrase: a declared sign and the collection's name.
+    if let Some(rest) = text.strip_prefix("keeps only the ") {
+        let (term, collection) = rest
+            .split_once(' ')
+            .ok_or_else(|| format!("an unmapped phrase: {text}"))?;
+        let predicate = match term.trim() {
+            "positive" => "x > 0",
+            "negative" => "x < 0",
+            other => return Err(format!("an unmapped term: {other}")),
+        };
+        let collection = collection.trim().trim_matches('`').trim();
+        if collection.is_empty()
+            || !collection
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        {
+            return Err(format!("the collection is not a name: {collection}"));
+        }
+        return Ok(format!("keeps the `{collection}` when `{predicate}`."));
+    }
     // `returns the name of `user`` is the one field access the lexicon names.
     if let Some(owner) = text.strip_prefix("returns the name of ") {
         let owner = owner.trim().trim_matches('`').trim();
