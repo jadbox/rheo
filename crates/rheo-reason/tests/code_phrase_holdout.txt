@@ -8,3 +8,6 @@ joins the names with a comma ||| maps each `name` in `names` to `name.clone()`, 
 returns the largest value in `xs` ||| returns the largest of `xs`.
 tells whether `xs` is empty ||| returns `xs.is_empty()`.
 returns the sum of the even values in `xs` ||| keeps the `xs` when `x % 2 == 0` and returns the sum of them.
+returns the index of the first negative value in `values`, or `None` when there is none ||| for each `(index, value)` in `values.iter().enumerate()` [when `*value < 0`, then `return Some(index)`]; returns `None`.
+returns the name of `user` ||| returns `user.name.clone()`.
+returns the smallest and largest values in `xs` ||| binds `mut min` to `xs[0]`; binds `mut max` to `xs[0]`; for each x in `xs` [when `*x < min`, then sets `min` to `*x`; when `*x > max`, then sets `max` to `*x`]; returns `(min, max)`.

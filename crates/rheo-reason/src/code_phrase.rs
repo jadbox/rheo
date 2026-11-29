@@ -52,6 +52,24 @@ fn translate_rust(text: &str) -> Result<String, String> {
             "for each `x` in `{collection}` [when `{predicate}`, then `return Some(*x)`]; returns `{default}`."
         ));
     }
+    // `tells whether `xs` is empty` is the one emptiness predicate.
+    if let Some(slot) = text.strip_prefix("tells whether ") {
+        let slot = slot
+            .trim()
+            .strip_suffix(" is empty")
+            .ok_or_else(|| format!("an unmapped phrase: {text}"))?
+            .trim()
+            .trim_matches('`')
+            .trim();
+        if slot.is_empty()
+            || !slot
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        {
+            return Err(format!("the subject is not a name: {slot}"));
+        }
+        return Ok(format!("returns `{slot}.is_empty()`."));
+    }
     // `counts the words in `text`` is the count mechanism's natural phrase.
     if let Some(text_name) = text.strip_prefix("counts the words in ") {
         let text_name = text_name.trim().trim_matches('`').trim();
