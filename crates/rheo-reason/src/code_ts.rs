@@ -2943,6 +2943,14 @@ fn ts_expression(body: &crate::synth_body::Body) -> Result<String, String> {
         Body::ValueDispatch { .. } => {
             Err("a value dispatch is not declared for TypeScript".to_string())
         }
+        Body::Fold { iter, method, init, .. } => {
+            let op = match method.as_str() {
+                "sum" => "+",
+                "product" => "*",
+                other => return Err(format!("no TypeScript fold for `{other}`")),
+            };
+            Ok(format!("{iter}.reduce((a, b) => a {op} b, {init})"))
+        }
         Body::Compute { left, op, right } => Ok(format!("{left} {op} {right}")),
         Body::Transform(transform) => Ok(ts_chain(transform)),
         Body::State(_)

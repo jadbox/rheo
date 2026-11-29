@@ -308,6 +308,45 @@ pub(crate) fn synth_rust_body(
                 expected: false,
             })
         }
+        Body::Fold {
+            iter,
+            method,
+            init: _,
+            acc,
+            tail,
+        } => {
+            let signature = signature.ok_or("a fold needs the declared signature")?;
+            let name = signature
+                .split("fn ")
+                .nth(1)
+                .and_then(|rest| rest.split('(').next())
+                .map(|name| name.trim().to_string())
+                .ok_or("the signature has no function name")?;
+            let (body, source) = match (acc, tail) {
+                (Some(acc), Some(tail)) => {
+                    let term = rheo_reason::term::SpannedTerm::parse(tail)
+                        .ok_or("a fold tail must be a closed term")?
+                        .emit_rust();
+                    let body =
+                        format!("let {acc} = {iter}.iter().copied().{method}::<i64>();\n{term}");
+                    let source = function_source(signature, &body);
+                    (body, source)
+                }
+                _ => {
+                    let body = format!("{iter}.iter().copied().{method}()");
+                    let source = function_source(signature, &body);
+                    (body, source)
+                }
+            };
+            Ok(Generated {
+                source,
+                name,
+                body,
+                params: Vec::new(),
+                sample: Vec::new(),
+                expected: false,
+            })
+        }
         Body::ValueDispatch {
             scrutinee,
             arms,
@@ -1228,6 +1267,7 @@ pub(crate) const BODY_KINDS: &[&str] = &[
     "arm",
     "endarm",
     "enddispatch",
+    "fold",
     "match_value",
     "match_default",
     "compute",
@@ -1246,6 +1286,7 @@ pub(crate) const BODY_KINDS: &[&str] = &[
     "retif",
 ];
 pub const BODY_REQUIRED: &[&str] = &[
+    "fold",
     "unit",
     "bind",
     "state",

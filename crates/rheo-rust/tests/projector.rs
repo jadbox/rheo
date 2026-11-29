@@ -643,7 +643,8 @@
         };
         // Each value law's kind, paired with each body-required kind, is not a
         // body: the dispatch rows are disjoint, not order-dependent.
-        for value in ["fold", "case", "default", "predicate", "action"] {
+        // `fold` is a body kind now: the reduction is the mechanism, not a value.
+        for value in ["case", "default", "predicate", "action"] {
             for body in BODY_REQUIRED {
                 let spec = Spec {
                     claim: String::new(),

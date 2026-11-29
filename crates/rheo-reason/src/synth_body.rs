@@ -93,8 +93,20 @@ pub enum Body {
     Quote {
         value: String,
     },
-    /// A dispatch over ground literal keys: one scrutinee, keyed values and a
-    /// default. One row, two spellings — a `match` and a `switch`.
+    /// A fold over a slice: the reduction, its identity, and the accumulator
+    /// tail when the sentence continues. One row, two spellings.
+    Fold {
+        iter: String,
+        /// `sum` or `product`.
+        method: String,
+        /// The identity the sentence states; TypeScript needs it, Rust does
+        /// not. Cleaned of the sentence fence at the builder.
+        init: String,
+        /// The accumulator binding, when the fold continues into a tail.
+        acc: Option<String>,
+        /// The tail term over the accumulator, cleaned of its fence.
+        tail: Option<String>,
+    },
     ValueDispatch {
         scrutinee: String,
         arms: Vec<(String, String)>,
@@ -180,7 +192,7 @@ pub fn from_spec(spec: &Spec) -> Result<Body, String> {
     if spec
         .effects
         .iter()
-        .any(|effect| matches!(effect.kind, "any" | "all" | "join"))
+        .any(|effect| matches!(effect.kind, "any" | "all" | "join" | "fold" | "match_value"))
     {
         return body_from_spec(spec);
     }
@@ -289,6 +301,9 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
     // A sequence is anything the restatement, guard, and state laws do not
     // own: a block child, a mutation beside a binding or a return, or a guard
     // that scopes a binding.
+    if kinds(&["fold"]) {
+        return fold_body(spec);
+    }
     if kinds(&["match_value"]) {
         return value_dispatch_body(spec);
     }
@@ -603,6 +618,38 @@ fn loop_then_body(spec: &Spec) -> Result<Body, String> {
 /// scope, and a `return`, lowered to the block statements the emitters share.
 /// A dispatch over ground literal keys: the scrutinee once, the arms in order,
 /// and a default for the rest.
+/// A fold: the reduction, its identity, and the accumulator tail. The values
+/// the sentence states are terms, so they lose their fence here — the cleaning
+/// the inline law did before it emitted text.
+fn fold_body(spec: &Spec) -> Result<Body, String> {
+    let clean = |text: &str| text.trim().trim_matches('`').trim().to_string();
+    let fold = spec
+        .effects
+        .iter()
+        .find(|effect| effect.kind == "fold")
+        .ok_or("a fold body needs a fold")?;
+    let iter = clean(&fold.relation);
+    let method = fold.object.clone();
+    let bind = spec.effects.iter().find(|effect| effect.kind == "bind");
+    let init = bind
+        .map(|effect| clean(&effect.relation))
+        .unwrap_or_else(|| "0".to_string());
+    let tail = spec
+        .effects
+        .iter()
+        .find(|effect| effect.kind == "return")
+        .map(|effect| clean(&effect.relation))
+        .filter(|tail| *tail != iter);
+    let acc = match &tail {
+        Some(_) => Some(
+            bind.map(|effect| clean(&effect.subject))
+                .ok_or("a fold tail needs its accumulator binding")?,
+        ),
+        None => None,
+    };
+    Ok(Body::Fold { iter, method, init, acc, tail })
+}
+
 fn value_dispatch_body(spec: &Spec) -> Result<Body, String> {
     let mut scrutinee: Option<String> = None;
     let mut arms = Vec::new();
@@ -982,6 +1029,11 @@ pub fn signature(name: &str, body: &Body) -> Signature {
     match body {
         // A dispatch has no element type: its scrutinee is a value and the
         // arms decide the return.
+        Body::Fold { iter, .. } => Signature {
+            name: name.to_string(),
+            params: vec![(iter.clone(), Type::IntSlice)],
+            ret: Type::Int,
+        },
         Body::ValueDispatch { .. } => Signature {
             name: name.to_string(),
             params: Vec::new(),

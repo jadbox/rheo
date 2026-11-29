@@ -136,6 +136,11 @@ impl Block {
             Body::ValueDispatch { .. } => {
                 return Err("a value dispatch is emitted by its language".to_string());
             }
+            // A fold is an expression its language spells; lowering it to a
+            // loop would replace the reduction before the emitter can see it.
+            Body::Fold { .. } => {
+                return Err("a fold is emitted by its language".to_string());
+            }
             Body::Quantify {
                 any,
                 pattern,

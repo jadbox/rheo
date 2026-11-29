@@ -580,6 +580,9 @@ fn py_source(
         crate::synth_body::Body::ValueDispatch { .. } => {
             return Err("a value dispatch is not declared for Python".to_string())
         }
+        crate::synth_body::Body::Fold { .. } => {
+            return Err("a fold is not declared for Python".to_string())
+        }
         Body::Render { .. } => {
             return Err("a render is not declared for Python".to_string());
         }

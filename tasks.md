@@ -803,3 +803,17 @@ inline law emits with an explicit `::<i64>`.
 
   No code change this turn; tree green at 3432 fast / 3437 full, wrong 0. The
   next attempt is the previous one minus the `from_body` lowering.
+
+- 2026-11-29 — **The fold row landed: the lowering refused, the emitter spelled.**
+  `Body::Fold { iter, method, init, acc, tail }`; `fold_body` cleans the
+  sentence's fences (`init`, `tail`, `acc`) as the inline law did; `from_body`
+  now *refuses* a fold ("emitted by its language") instead of lowering it to a
+  loop; and `from_spec` takes the direct builder for `fold`/`match_value` so the
+  Block round trip never runs first. Rust spells `iter.iter().copied().{method}()`
+  with the `::<i64>()` tail composition; TypeScript spells
+  `iter.reduce((a, b) => a + b, init)`; Python refuses by name.
+  Measured: corpus **3432 → 3433 fast / 3438 full**, wrong 0; TS scans
+  unchanged (58 / 246 / 11 refused); workspace green; gate 36 s.
+
+  Two seam laws are now rows (dispatch, fold); four remain (render is shared,
+  predicate/value-return/mutation are not).
