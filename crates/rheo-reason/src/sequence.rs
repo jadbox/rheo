@@ -42,6 +42,9 @@ pub fn sequence_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
                     || bare.ends_with("--")
             });
         if !(only.starts_with("loop [")
+            // A loop is a body with no tail: a void function ends in one.
+            || only.starts_with("for each ")
+            || only.starts_with("while ")
             || (only.starts_with("when ") && only.contains('['))
             || (only.starts_with("when ") && flat_mutation)
             || lone_statement)
