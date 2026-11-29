@@ -167,6 +167,9 @@ fn explain_bound(
                     crate::prose::loop_clause("appends", target, value)
                 ));
             }
+            TsStatement::GuardedStatement(condition, statement) => {
+                clauses.push(format!("when {}, then `{}`", fence(&condition), statement));
+            }
             TsStatement::GuardedReturn(condition, value) => {
                 // The guarded-return clause has one spelling across adapters:
                 // `when c, then `return v``. The clause law already reads it.
@@ -207,6 +210,8 @@ enum TsStatement<'a> {
     Binding(String, String),
     GuardedAppend(String, &'a str, &'a str),
     GuardedReturn(String, &'a str),
+    /// A guarded single statement: `if (c) { break; }`.
+    GuardedStatement(String, &'a str),
     Tail(&'a str),
 }
 
@@ -239,7 +244,15 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
                 next,
             ));
         }
-        return Err("a guarded branch is not a push or a return".to_string());
+        if matches!(block, "break" | "break;" | "continue" | "continue;") {
+            return Ok((
+                TsStatement::GuardedStatement(condition, block.trim_end_matches(';').trim()),
+                next,
+            ));
+        }
+        return Err(format!(
+            "a guarded branch is not a push or a return: `{block}`"
+        ));
     }
     if let Some(after) = text
         .strip_prefix("let ")
@@ -418,13 +431,23 @@ fn loop_block(
             let after = after.trim_start();
             let close = matching(after, 0, '{', '}').ok_or("an unbalanced guard")?;
             let inner = after[1..close].trim();
-            let (target, value) = push_of(inner)?;
-            clauses.push(format!(
-                "appends {} to {} when {}",
-                crate::prose::fence(&value),
-                crate::prose::fence(&target),
-                crate::prose::fence(&flat(&condition))
-            ));
+            let plain = inner.trim_end_matches(';').trim();
+            if matches!(plain, "break" | "continue") {
+                // A loop exit under a guard is a guarded statement, not an
+                // append: `when c, then `break``.
+                clauses.push(format!(
+                    "when {}, then `{plain}`",
+                    crate::prose::fence(&flat(&condition))
+                ));
+            } else {
+                let (target, value) = push_of(inner)?;
+                clauses.push(format!(
+                    "appends {} to {} when {}",
+                    crate::prose::fence(&value),
+                    crate::prose::fence(&target),
+                    crate::prose::fence(&flat(&condition))
+                ));
+            }
             rest = after[close + 1..].trim_start();
         } else if let Some(after) = rest
             .strip_prefix("const ")

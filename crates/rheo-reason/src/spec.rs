@@ -1749,6 +1749,11 @@ fn value_return_spec(
             effects,
         });
     }
+    // A string predicate needs string outcomes: `returns `None` when
+    // xs.is_empty()` is a boolean guard, not a string test.
+    if literal_kind(&then).is_none() || literal_kind(&otherwise).is_none() {
+        return None;
+    }
     let (slot, predicate) = string_predicate(condition_text)?;
     let mut effects = vec![guard(slot, "str_cond".to_string(), predicate)];
     effects.extend(returns(ident(name)));
