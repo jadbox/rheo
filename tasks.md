@@ -162,6 +162,13 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (edit report).** `WriteReport` carries `unchanged`: when the edited
+> sentence synthesizes the body already in the file, the verb names it instead
+> of writing. The clause edit was already returning "write reverted: test
+> failed" for a failing change; a truncated `tail -1` had hidden it. Gate
+> green. Exact 2528 -> 2527: the host's own edited body is in the corpus (the
+> exclusion covers the writer, not the host).
+>
 > **Status (place).** The two booleans in the clause law are replaced by a
 > `Place` enum (Sequence/Arm/LoopBody/Tail), so a return branches on context.
 > Neutral on the corpus (exact 2528, tests green, gate green); kept as

@@ -525,7 +525,11 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
             } else {
                 rheo_host::update::edit_rust(file, name.trim(), old, new)?
             };
-            println!("edited {}; backup {}", report.name, report.backup.display());
+            if report.unchanged {
+                println!("{}: already canonical", report.name);
+            } else {
+                println!("edited {}; backup {}", report.name, report.backup.display());
+            }
             return Ok(Some(ExitCode::SUCCESS));
         }
         if lower.starts_with("check ") || lower.starts_with("check --diff ") {

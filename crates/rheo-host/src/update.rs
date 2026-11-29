@@ -266,6 +266,21 @@ pub fn edit_rust(file: &Path, name: &str, old: &str, new: &str) -> Result<WriteR
         ));
     }
     let edited = sentence.replacen(old, new, 1);
+    // Name a no-op: the canonical body may already be the file's body.
+    if let Ok(spec) = rheo_reason::spec::project_prose("write", &edited)
+        && let Some(open) = slice.find('{')
+        && let Ok(made) = rheo_reason::spec::synth_with(&spec, Some(slice[..open].trim()))
+    {
+        let close = slice.rfind('}').unwrap_or(slice.len());
+        let current = rheo_reason::code_source::normalize_code(&slice[open + 1..close]);
+        if rheo_reason::code_source::normalize_code(&made.body) == current {
+            return Ok(WriteReport {
+                name: name.to_string(),
+                backup: file.to_path_buf(),
+                unchanged: true,
+            });
+        }
+    }
     if std::env::var_os("RHEO_PROJECT_TRACE").is_some() {
         eprintln!("trace sentence: {edited}");
         if let Ok(spec) = rheo_reason::spec::project_prose("write", &edited) {
@@ -313,6 +328,7 @@ pub fn edit_ts(file: &Path, name: &str, old: &str, new: &str) -> Result<WriteRep
         Ok(()) => Ok(WriteReport {
             name: name.to_string(),
             backup,
+            unchanged: false,
         }),
         Err(reason) => {
             let _ = std::fs::copy(&backup, file);
@@ -905,6 +921,8 @@ pub fn fill_ts(file: &Path, clauses: &[(String, String)]) -> Result<FillReport, 
 pub struct WriteReport {
     pub name: String,
     pub backup: PathBuf,
+    /// The re-emitted body is the body already in the file.
+    pub unchanged: bool,
 }
 
 /// `write <path>:<fn> from "<sentence>"`: synthesize the function from the
@@ -969,6 +987,7 @@ pub fn write_rust(file: &Path, name: &str, sentence: Option<&str>) -> Result<Wri
         Ok(()) => Ok(WriteReport {
             name: name.to_string(),
             backup,
+            unchanged: false,
         }),
         Err(reason) => {
             let _ = std::fs::copy(&backup, file);
