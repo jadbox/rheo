@@ -1629,16 +1629,10 @@ fn guard(name: &str, body: &str) -> Result<String, String> {
 /// A returned expression: a conditional, reduction, filter, map, composition,
 /// or arithmetic.
 fn expression(name: &str, expr: &str) -> Result<String, String> {
-    // A conditional expression is the conditional law: `c ? a : b` says
-    // "returns a when c; otherwise b", exactly as the statement form does.
-    if let Some((condition, then, otherwise)) = ternary(expr) {
-        return Ok(crate::prose::guard_sentence(
-            name,
-            &flat(condition),
-            &flat(then),
-            &flat(otherwise),
-        ));
-    }
+    // A conditional expression is a value, and it is stated as one: `c ? a : b`
+    // as a quoted span. Reading it as a guard chain loses its form, and the
+    // writer cannot tell the two apart from the sentence — so the clause that
+    // keeps the form wins. The guard sentence belongs to the statement form.
     // A multi-line value is a span, not a line: flattening it would join two
     // statements of a closure body into invalid source. Only single-line values
     // are normalized.
@@ -3588,7 +3582,8 @@ export function unstyledTokens(length: number): number[] {
             text.contains("appends `` `mdhl-fg-${foreground}` `` to `parts`"),
             "{text}"
         );
-        assert!(text.contains("otherwise `undefined`"), "{text}");
+        // The tail is a conditional expression: a value, quoted whole.
+        assert!(text.contains("returns `parts.length ?"), "{text}");
         let text = explain_function(REAL, "colorRules").expect("render");
         // The params are one tuple and the join is a second clause: "and" must
         // never read as two collections or as a per-element join.
@@ -3598,7 +3593,10 @@ export function unstyledTokens(length: number): number[] {
         );
         assert!(text.contains("then joins the results with"), "{text}");
         let text = explain_function(REAL, "unstyledTokens").expect("ternary");
-        assert!(text.contains("when `length > 0`; otherwise `[]`"), "{text}");
+        // A conditional expression is a value and is stated as one: the span
+        // keeps the form, which a guard chain would lose.
+        assert!(text.contains("`length > 0 ?"), "{text}");
+        assert!(text.contains(": []`"), "{text}");
     }
 
     #[test]

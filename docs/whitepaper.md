@@ -1132,6 +1132,13 @@ though a sentence reaches both: mixing them leaves an engine that cannot be
 split into crates without a design change, and a crate boundary discovered at
 build time is a boundary found too late.
 
+**A conditional expression is a value, stated as one.** `c ? a : b` and
+`if (c) return a; return b;` are equal statements but different forms, and a
+sentence that reads both as one guard chain cannot tell the writer which to
+spell. The expression is therefore quoted as the value it is; the guard chain
+belongs to the statement form. Form that the sentence does not carry is form
+the writer will guess, and a guess is how a quote becomes a rewrite.
+
 **A declaration is a keyword and a name.** The keyword is the declaration's and
 the name is the binding's, so they are two facts with two homes — never one
 string a consumer splits as it needs. One split feeds every parser, one join

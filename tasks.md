@@ -449,3 +449,18 @@ reverted rather than patched.
   0 refused), `optimize` rewrites both loops to `values.iter().copied().sum()`
   and `2 * sum`, gated by the crate's own `cargo test` (2 passed). Matt's
   probe confirms the emitter spells `let mut` for a mutated accumulator.
+
+- 2026-11-29 — **A conditional expression is a value.** The ~6-body ternary
+  class was a writer guess: the reader collapsed `c ? a : b` into the guard
+  chain `returns a when c; otherwise b`, so the writer could not know which
+  form to spell and chose if/return. The reader now leaves the expression as
+  the value it is and quotes it; the guard sentence belongs to the statement
+  form. Measured: authored **56 → 58 exact** (5 not exact, 0 refused), dist
+  **228 → 240 exact** (20 not exact, 14 refused). Two test expectations
+  encoded the old reading and now assert the quoted form.
+
+- 2026-11-29 — **A real published Rust crate, dogfooded.** `itoa 1.0.19` copied
+  from the registry cache into `tmpagent/itoa` (Cargo.toml + `[workspace]` so
+  it builds offline; its own 13 tests pass). Read: **6 functions, 6 exact, 0
+  refused**. Optimize: 0 rewritten, 3 unchanged, 3 refused with "its comments
+  would be lost" — the guard protecting the crate's documentation.
