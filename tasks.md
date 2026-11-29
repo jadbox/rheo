@@ -1963,3 +1963,13 @@ later item to dodge a failing earlier one.
   the TypeScript adapter; Rust and TS spell it, Python refuses by name.
   `Block::from_body` refuses it rather than invent a statement form. Corpus
   3403/3398, wrong 0; scan unchanged; gate 56 s.
+
+- 2026-11-29 — **Dispatch as a shared `Body` variant: measured, reverted.** The
+  attempt (`Body::Dispatch`, both inline case branches removed, `case` added to
+  `BODY_REQUIRED`) failed two tests and dropped the fast corpus 3398 → 3395
+  (`refused_synth` 60 → 63). Cause not isolated before the time box closed; the
+  tree is back at `10a51eb` (338 lib, 3398 fast, wrong 0). The loser is recorded
+  rather than left half-wired: a dispatch arm carries language-specific literal
+  validation (`type_kind`/`literal_kind`) that the inline branch interleaved with
+  emission, and the IR arm has to reproduce that order exactly before the branch
+  can be deleted.
