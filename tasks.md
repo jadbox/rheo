@@ -553,3 +553,16 @@ reverted rather than patched.
   3434 full with wrong 0, workspace green. `build$2` reads; its remaining
   difference is the braced guard the if_value branch always emits, which is the
   same form class as the brace-less branch.
+
+- 2026-11-29 — **The guard form is source-dependent; a canonical choice trades
+  one surface for the other.** Emitting a flat guard (`if (c) return v;`) from
+  the if_value branch moved dist 240 → **242** exact (the bar's >240) and kept
+  refusals at 12, but authored fell **58 → 55**: authored sources write the
+  braced form, dist bundles write the flat one. A canonical choice cannot serve
+  both; the form is a fact of the source and must ride in the sentence, as
+  `braced` does for statements. Reverted; baseline 58/240/12/3429, wrong 0.
+
+  The marker's path, for the next attempt: the flat `if (c) return v; return w;`
+  reader produces `returns v when c; otherwise w`; the if_value emitter needs
+  that sentence to say `flat`. A word in the clause, not a flag in the effect,
+  because the emitter sees only the sentence.
