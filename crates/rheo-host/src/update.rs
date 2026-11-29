@@ -120,8 +120,10 @@ pub fn check_file_lines(
 ) -> Result<CheckReport, String> {
     let source =
         std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
+    // The JavaScript ecosystem ships `.mjs`/`.cjs` and `.tsx`; the adapter's
+    // own language table already knows them, and the verb must agree.
     match file.extension().and_then(|ext| ext.to_str()) {
-        Some("ts" | "js") => check_ts(&source, lines),
+        Some("ts" | "tsx" | "js" | "mjs" | "cjs") => check_ts(&source, lines),
         Some("rs") => check_rust(&source, lines),
         _ => Err(format!(
             "check is declared for Rust and TypeScript; {} has no adapter",

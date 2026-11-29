@@ -1776,3 +1776,10 @@ later item to dodge a failing earlier one.
   not project. The translator refuses with the reason instead of a panicking
   division. Row added; ratchet unchanged at 30 mapped. Workspace 3395 fast,
   wrong 0, gate green.
+
+- 2026-11-29 — **Nested branches closed (0153); `check` accepts .mjs/.cjs/.tsx.**
+  Third nested attempt (`nested [ … ]`) lost 219 workspace bodies; three
+  attempts now (−223, −50, −219), so the family is out of scope until a
+  block-IR design leaves the arm sentence untouched. Real JS coverage is now
+  measurable: pathe utils 2/6 exact, vite-node utils 8/18, server 1/7, ollama
+  index.ts 1/1. Workspace 3395 fast, wrong 0, gate green.
