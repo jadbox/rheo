@@ -47,6 +47,8 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
         if path.is_dir() {
             collect(&path, out);
         } else if path.extension().is_some_and(|ext| ext == "rs")
+            // A code template is generated text with holes, not a function.
+            && !path.components().any(|part| part.as_os_str() == "templates")
             // The writer's own bodies are not evidence about the writer: an
             // edit to an emitter must not move the score that judges it.
             && !matches!(

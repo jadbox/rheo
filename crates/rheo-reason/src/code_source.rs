@@ -307,7 +307,8 @@ pub fn is_expression(text: &str) -> bool {
             // A statement separator outside any delimiter is not a value;
             // inside a template or an object literal it is data.
             ';' if depth == 0 => return false,
-            '.' | '!' | ':' | '&' | '*' | '+' | '-' | '/' | '%' | '<' | '>' | '=' | '|' => {
+            // `?` is the try operator, postfix on a value.
+            '.' | '!' | ':' | '&' | '*' | '+' | '-' | '/' | '%' | '<' | '>' | '=' | '|' | '?' => {
                 evidence = true;
             }
             _ => {}
