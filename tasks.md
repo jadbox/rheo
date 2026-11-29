@@ -375,3 +375,19 @@ reverted rather than patched.
   The lesson: this representation is shared, and a TS-form fix is a Rust risk
   until the corpus says otherwise. Next attempt starts from the Rust round
   trip, not from the TS scan.
+
+- 2026-11-29 — **The Rust round trip is pinned; the new field is a refactor,
+  not a codemod.** `tests/declaration_shape.rs` fixes the effect shape for a
+  `mut` binding: the sentence carries `binds `mut n` to`, the projection
+  re-emits `let mut n = 0`, and a plain binding carries no keyword. Three
+  tests, green, and they fail before the corpus would.
+
+  Adding the keyword as a *new* `Effect` field was attempted with two codemods
+  (insert before the closing brace; insert after the `kind:` line). Both hit
+  what a regex cannot tell apart: `Support::Rule` literals that also end in a
+  shorthand `span`, multi-line `kind:` values, and struct *patterns*. The
+  field needs 75–82 literal sites updated by hand or by a parser. Reverted; the
+  corpus is untouched (3424 exact, wrong 0). The next attempt should add the
+  field, let the compiler enumerate every site (it will), and fix them in one
+  pass — that is a full turn's work, and it is the only way to carry the
+  keyword without sharing the slot that broke Rust.
