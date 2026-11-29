@@ -1419,3 +1419,10 @@ later item to dodge a failing earlier one.
   `check` 4 functions, 4 exact, 0 not exact, 0 refused. Out-of-sample tally:
   itoa 6/6 · real-ts 5/6 · rust-tools 4/5 · oos-rust 6/8 · oos-ts 5/6 ·
   oos-suite 4/5 · oos-ts2 4/4 = 34 of 40 exact, 0 refused.
+
+- 2026-11-29 — **Translator: the filter phrase (7/13).** `keeps only the
+  positive values` maps through a declared sign (positive/negative) to `keeps
+  the `values` when `x > 0`.`, and a stub writes
+  `values.iter().copied().filter(|x| *x > 0).collect()`. Holdout 7 mapped / 6
+  refused. Corpus 3374 fast, gate green. Queue: doubles every, joins the names,
+  largest, sum-of-even, first-negative-index, min-and-max.
