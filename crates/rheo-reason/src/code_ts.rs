@@ -102,6 +102,23 @@ fn explain_body(name: &str, body: &str) -> Result<String, String> {
     explain_after(name, rest)
 }
 
+/// Split a block's statements on top-level `;`.
+fn split_statements(block: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = block.trim();
+    while let Some(semi) = top_level(rest, ';') {
+        let part = rest[..semi].trim();
+        if !part.is_empty() {
+            out.push(part.to_string());
+        }
+        rest = rest[semi + 1..].trim_start();
+    }
+    if !rest.trim().is_empty() {
+        out.push(rest.trim().to_string());
+    }
+    out
+}
+
 fn explain_after(name: &str, body: &str) -> Result<String, String> {
     // A state body and a guard chain are shared laws; check them before the
     // single-conditional shape, which would otherwise claim the first arm.
@@ -226,6 +243,13 @@ fn explain_bound(
             TsStatement::Statement(statement) => {
                 clauses.push(format!("then {}", fence(&statement)));
             }
+            TsStatement::GuardedBlock(condition, statements) => {
+                let inner: Vec<String> = statements
+                    .iter()
+                    .map(|statement| format!("then {}", fence(statement)))
+                    .collect();
+                clauses.push(format!("when {} [{}]", fence(&condition), inner.join("; ")));
+            }
             TsStatement::Tail(expr) => {
                 // A tail that denotes a value the laws do not name (a spread,
                 // an object literal) is still read: it is quoted, and its
@@ -341,6 +365,13 @@ fn while_body(name: &str, prefix: &str, body: &str) -> Result<String, String> {
                 }
                 clauses.push(format!("then {}", fence(&statement)));
             }
+            TsStatement::GuardedBlock(condition, statements) => {
+                let inner: Vec<String> = statements
+                    .iter()
+                    .map(|statement| format!("then {}", fence(statement)))
+                    .collect();
+                clauses.push(format!("when {} [{}]", fence(&condition), inner.join("; ")));
+            }
             TsStatement::Tail(_) => {
                 return Err("a loop body has no returned tail".to_string());
             }
@@ -377,6 +408,8 @@ enum TsStatement<'a> {
     Sets(String, String),
     /// A guarded assignment: `if (c) { count += 1; }`.
     GuardedSets(String, String, String),
+    /// A guarded block of statements: `if (c) { a(); b(); }`.
+    GuardedBlock(String, Vec<String>),
     /// A bare statement the adapter does not name: a call done for effect.
     Statement(String),
     Tail(&'a str),
@@ -423,6 +456,18 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
         }
         if let Some((target, value, _)) = assignment(block) {
             return Ok((TsStatement::GuardedSets(condition, target, value), next));
+        }
+        // A branch with several simple statements is a bracketed body.
+        let parts: Vec<String> = split_statements(block);
+        if parts.len() > 1
+            && parts.iter().all(|part| {
+                crate::code_source::is_expression(part)
+                    || ["let ", "const ", "var "]
+                        .iter()
+                        .any(|cue| part.starts_with(cue))
+            })
+        {
+            return Ok((TsStatement::GuardedBlock(condition, parts), next));
         }
         // Any other expression statement is a guarded statement done for
         // effect: `when c, then `foo()``.
@@ -2365,6 +2410,24 @@ mod tests {
             "{}",
             made.body
         );
+    }
+
+    #[test]
+    fn a_guarded_block_is_a_bracketed_branch() {
+        let source = "export function remove(map: Map<string, number>, key: string): number {\n  if (map.has(key)) {\n    map.delete(key);\n    map.set(\"seen\", 1);\n  }\n  return map.size;\n}\n";
+        let sentence = explain_function(source, "remove").expect("guarded block");
+        assert_eq!(
+            sentence,
+            "`remove` when `map.has(key)` [then `map.delete(key)`; then `map.set(\"seen\", 1)`]; returns `map.size`."
+        );
+        let spec = crate::spec::project_prose("t", &sentence).expect("spec");
+        let made = synthesize_spec(
+            &spec,
+            "export function remove(map: Map<string, number>, key: string): number",
+        )
+        .expect("emit");
+        assert!(made.body.contains("map.delete(key);"), "{}", made.body);
+        assert!(made.body.contains("map.set(\"seen\", 1);"), "{}", made.body);
     }
 
     #[test]

@@ -1841,3 +1841,9 @@ later item to dodge a failing earlier one.
   `a branch does not return`. TS scan exact 69 → 70, refusals 62 → 61.
   End-to-end `buildRelative` written, node 1/1, check 1/1. Rust 3396 fast,
   wrong 0, gate green.
+
+- 2026-11-29 — **TS: guarded blocks (scan 70 → 72 exact, refusals 61 → 50).**
+  `if (c) { a(); b(); } rest` is a bracketed branch
+  (`f when `c` [then `a()`; then `b()`]; …`), not `a conditional needs a
+  returned tail`. TS exact 70 → 72, refusals 61 → 50. End-to-end `remove`
+  written, node 1/1, check 1/1. Rust 3396 fast, wrong 0, gate green.
