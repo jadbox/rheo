@@ -141,7 +141,7 @@ fn statement_clause(statement: &TsStatement<'_>) -> Result<Vec<String>, String> 
             format!(
                 "when {}, then {}",
                 fence(condition),
-                crate::prose::loop_clause("appends", target, value)
+                crate::prose::loop_clause("appends", target, &value)
             )
         }
         TsStatement::GuardedStatement(condition, statement) => {
@@ -153,7 +153,7 @@ fn statement_clause(statement: &TsStatement<'_>) -> Result<Vec<String>, String> 
             format!(
                 "when {}, then `return {}`",
                 fence(condition),
-                crate::prose::flatten(value)
+                crate::prose::flatten(&value)
             )
         }
         TsStatement::Append(target, value) => {
@@ -171,13 +171,21 @@ fn statement_clause(statement: &TsStatement<'_>) -> Result<Vec<String>, String> 
                 fence(value)
             )
         }
+        TsStatement::Loop(pattern, iter, clauses) => format!(
+            "for each {} in {} [{}]",
+            fence(pattern),
+            fence(iter),
+            clauses.join("; ")
+        ),
         TsStatement::Statement(statement) => format!("then {}", fence(statement)),
-        TsStatement::GuardedBlock(condition, statements) => {
-            let inner: Vec<String> = statements
-                .iter()
-                .map(|statement| format!("then {}", fence(statement)))
-                .collect();
-            format!("when {} [{}]", fence(condition), inner.join("; "))
+        TsStatement::Branch(condition, then_arm, else_arm) => format!(
+            "when {} [{}]; otherwise [{}]",
+            fence(condition),
+            then_arm.join("; "),
+            else_arm.join("; ")
+        ),
+        TsStatement::GuardedBlock(condition, clauses) => {
+            format!("when {} [{}]", fence(condition), clauses.join("; "))
         }
         TsStatement::Tail(_) => return Err("a returned tail is not a clause".to_string()),
     };
@@ -200,9 +208,8 @@ fn explain_after(name: &str, body: &str) -> Result<String, String> {
                 // A branch that is a statement, or an early return followed by
                 // more statements, is a sequence rather than a lone
                 // conditional. The guard laws decline; the composer reads it.
-                if let Ok((first, rest)) = next_statement(body)
+                if let Ok((first, _)) = next_statement(body)
                     && !matches!(first, TsStatement::Tail(_))
-                    && !rest.trim().is_empty()
                 {
                     return explain_bound(name, &[], body);
                 }
@@ -217,7 +224,11 @@ fn explain_after(name: &str, body: &str) -> Result<String, String> {
         return Err("a switch is not a chain of one-expression cases".to_string());
     }
     if body.starts_with("for ") {
-        return loop_tail(name, "", body);
+        // The fold or accumulator law when the loop ends the body; otherwise
+        // the loop is one statement in a sequence, read below.
+        if let Ok(text) = loop_tail(name, "", body) {
+            return Ok(text);
+        }
     }
     if body.starts_with("while ") {
         return while_body(name, "", body);
@@ -232,9 +243,8 @@ fn explain_after(name: &str, body: &str) -> Result<String, String> {
     }
     // A statement sequence without bindings: a call (or assignment) followed
     // by a tail. A lone tail is the return law's, not a sequence.
-    if let Ok((first, rest)) = next_statement(body)
+    if let Ok((first, _)) = next_statement(body)
         && !matches!(first, TsStatement::Tail(_))
-        && (!rest.trim().is_empty() || matches!(first, TsStatement::Statement(_)))
     {
         return explain_bound(name, &[], body);
     }
@@ -258,8 +268,10 @@ fn explain_bound(
         clauses.push(format!("binds {} to {}", fence(binding), fence(value)));
     }
     let prefix = clauses.join("; ");
-    if rest.starts_with("for ") {
-        return loop_tail(name, &prefix, rest);
+    if rest.starts_with("for ")
+        && let Ok(text) = loop_tail(name, &prefix, rest)
+    {
+        return Ok(text);
     }
     if rest.starts_with("while ") {
         return while_body(name, &prefix, rest);
@@ -272,7 +284,13 @@ fn explain_bound(
     }];
     let mut cursor = rest.trim_start();
     loop {
-        let (statement, next) = next_statement(cursor)?;
+        let Ok((statement, next)) = next_statement(cursor) else {
+            let (restated, after) = restated_block(cursor)
+                .ok_or("a TypeScript statement is outside the declared shapes")?;
+            clauses.push(format!("then {}", fence(restated)));
+            cursor = after.trim_start();
+            continue;
+        };
         match statement {
             TsStatement::Tail(expr) => {
                 // A tail that denotes a value the laws do not name (a spread,
@@ -371,18 +389,22 @@ fn while_body(name: &str, prefix: &str, body: &str) -> Result<String, String> {
 
 enum TsStatement<'a> {
     Binding(String, String, Option<String>),
-    GuardedAppend(String, &'a str, &'a str),
-    GuardedReturn(String, &'a str),
+    GuardedAppend(String, String, String),
+    GuardedReturn(String, String),
     /// A guarded single statement: `if (c) { break; }`.
-    GuardedStatement(String, &'a str),
+    GuardedStatement(String, String),
     /// An append: `xs.push(v)`.
     Append(String, String),
     /// An assignment or compound assignment: `index += 1`.
     Sets(String, String),
     /// A guarded assignment: `if (c) { count += 1; }`.
     GuardedSets(String, String, String),
-    /// A guarded block of statements: `if (c) { a(); b(); }`.
+    /// A guarded block of clauses: `if (c) { a(); b(); }`.
     GuardedBlock(String, Vec<String>),
+    /// A branch with two arms: `if (c) { a(); } else { b(); }`.
+    Branch(String, Vec<String>, Vec<String>),
+    /// A loop as a statement: it may sit in the middle of a sequence.
+    Loop(String, String, Vec<String>),
     /// A bare statement the adapter does not name: a call done for effect.
     Statement(String),
     Tail(&'a str),
@@ -406,52 +428,122 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
         if let Some(after) = next.strip_prefix(';') {
             next = after.trim_start();
         }
-        if let Some(expr) = block.strip_prefix("return ") {
+        // `if (c) { A } else { B }` is one branch with two arms. An else-if
+        // chain is not this law and refuses by name.
+        if let Some(after_else) = next.strip_prefix("else") {
+            let after_else = after_else.trim_start();
+            // An else-if chain has no two-arm clause; it is restated whole,
+            // which keeps its span.
+            if after_else.starts_with("if ") {
+                return restate_block(text);
+            }
+            let (else_block, tail) = if after_else.starts_with('{') {
+                let close = matching(after_else, 0, '{', '}').ok_or("unbalanced else block")?;
+                (
+                    after_else[1..close].trim(),
+                    after_else[close + 1..].trim_start(),
+                )
+            } else {
+                let semi = top_level(after_else, ';').ok_or("an else branch has no `;`")?;
+                (
+                    after_else[..semi].trim(),
+                    after_else[semi + 1..].trim_start(),
+                )
+            };
+            if let Some(after) = tail.strip_prefix(';') {
+                return Ok((
+                    TsStatement::Branch(
+                        condition,
+                        block_clauses(block)?,
+                        block_clauses(else_block)?,
+                    ),
+                    after.trim_start(),
+                ));
+            }
             return Ok((
-                TsStatement::GuardedReturn(condition, expr.trim().trim_end_matches(';').trim()),
-                next,
+                TsStatement::Branch(condition, block_clauses(block)?, block_clauses(else_block)?),
+                tail,
             ));
         }
-        if let Some((target, value)) = block
-            .strip_suffix(");")
-            .and_then(|body| body.split_once(".push("))
-        {
-            return Ok((
-                TsStatement::GuardedAppend(condition, target.trim(), value.trim()),
-                next,
-            ));
+        // One statement is named when the grammar has a name for it; any other
+        // block is a bracketed run of the same clauses. Reading the whole
+        // block as one statement would silently drop the statements after the
+        // first that happened to match.
+        let parts = split_statements(block);
+        if let [only] = parts.as_slice() {
+            if only.trim_end_matches(';').trim() == "return" {
+                return Ok((
+                    TsStatement::GuardedStatement(condition, "return".to_string()),
+                    next,
+                ));
+            }
+            if let Some(expr) = only.strip_prefix("return ") {
+                return Ok((
+                    TsStatement::GuardedReturn(
+                        condition,
+                        expr.trim().trim_end_matches(';').trim().to_string(),
+                    ),
+                    next,
+                ));
+            }
+            if let Some((target, value)) = push_of(only) {
+                return Ok((TsStatement::GuardedAppend(condition, target, value), next));
+            }
+            if matches!(only.trim_end_matches(';'), "break" | "continue") {
+                return Ok((
+                    TsStatement::GuardedStatement(
+                        condition,
+                        only.trim_end_matches(';').trim().to_string(),
+                    ),
+                    next,
+                ));
+            }
+            if let Some((target, value, rest)) = assignment(only)
+                && rest.trim().is_empty()
+            {
+                return Ok((TsStatement::GuardedSets(condition, target, value), next));
+            }
+            // A call done for effect is named as a guarded statement.
+            if crate::code_source::is_expression(only.trim_end_matches(';').trim()) {
+                return Ok((
+                    TsStatement::GuardedStatement(
+                        condition,
+                        only.trim_end_matches(';').trim().to_string(),
+                    ),
+                    next,
+                ));
+            }
         }
-        if matches!(block, "break" | "break;" | "continue" | "continue;") {
-            return Ok((
-                TsStatement::GuardedStatement(condition, block.trim_end_matches(';').trim()),
-                next,
-            ));
+        let clauses = block_clauses(block)?;
+        if clauses.is_empty() {
+            return Err("an empty branch is not the shape".to_string());
         }
-        if let Some((target, value, _)) = assignment(block) {
-            return Ok((TsStatement::GuardedSets(condition, target, value), next));
+        return Ok((TsStatement::GuardedBlock(condition, clauses), next));
+    }
+    // A loop is a statement like any other: `for (…) { … } rest` continues
+    // with `rest`, so the loop is a bracketed clause, not the whole body.
+    if let Some(after) = text.strip_prefix("for ") {
+        let (header, rest) = parens(after.trim_start())?;
+        let Some((pattern, iter)) = loop_header(&header) else {
+            return restate_block(text);
+        };
+        let rest = rest.trim_start();
+        let open = rest.find('{').ok_or("a loop has no body")?;
+        let close = matching(rest, open, '{', '}').ok_or("unbalanced loop body")?;
+        let body = rest[open + 1..close].trim();
+        let mut clauses = Vec::new();
+        let mut cursor = body;
+        while !cursor.is_empty() {
+            let (statement, next) = next_statement(cursor)?;
+            if matches!(statement, TsStatement::Tail(_)) {
+                return Err("a loop body returns; the loop's tail is outside it".to_string());
+            }
+            clauses.extend(statement_clause(&statement)?);
+            cursor = next.trim_start();
         }
-        // A branch with several simple statements is a bracketed body.
-        let parts: Vec<String> = split_statements(block);
-        if parts.len() > 1
-            && parts.iter().all(|part| {
-                crate::code_source::is_expression(part)
-                    || ["let ", "const ", "var "]
-                        .iter()
-                        .any(|cue| part.starts_with(cue))
-            })
-        {
-            return Ok((TsStatement::GuardedBlock(condition, parts), next));
-        }
-        // Any other expression statement is a guarded statement done for
-        // effect: `when c, then `foo()``.
-        if crate::code_source::is_expression(block) {
-            return Ok((
-                TsStatement::GuardedStatement(condition, block.trim_end_matches(';').trim()),
-                next,
-            ));
-        }
-        return Err(format!(
-            "a guarded branch is not a push or a return: `{block}`"
+        return Ok((
+            TsStatement::Loop(pattern, iter, clauses),
+            rest[close + 1..].trim_start(),
         ));
     }
     // A declaration that is not a simple name binding is restated: a
@@ -490,6 +582,14 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
             &tail[semi + 1..],
         ));
     }
+    // A bare `return` carries no value: it is a restated statement.
+    if text.trim_end_matches(';').trim() == "return" {
+        let semi = top_level(text, ';').ok_or("a return has no `;`")?;
+        return Ok((
+            TsStatement::Statement("return".to_string()),
+            &text[semi + 1..],
+        ));
+    }
     if let Some(expr) = text.strip_prefix("return ") {
         return Ok((
             TsStatement::Tail(expr.trim().trim_end_matches(';').trim()),
@@ -504,6 +604,14 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
         && let Some((target, value)) = push_of(text[..semi].trim())
     {
         return Ok((TsStatement::Append(target, value), &text[semi + 1..]));
+    }
+    // Any other block statement is restated whole rather than refused.
+    if text
+        .trim_start()
+        .starts_with(['i', 'f', 'w', 's', 't', 'd'])
+        && let Ok(restated) = restate_block(text)
+    {
+        return Ok(restated);
     }
     // A call done for effect (`emitter.emit(…);`) is a restated statement.
     if let Some(semi) = top_level(text, ';') {
@@ -530,11 +638,94 @@ fn push_of(statement: &str) -> Option<(String, String)> {
     {
         return None;
     }
-    let close = matching(&format!("({after}"), 0, '(', ')')?.saturating_sub(1);
-    if !after[close + 1..].trim().is_empty() {
+    // The argument list closes with the statement's own last `)`. Counting
+    // from a synthetic open paren would stop at the first inner close, so a
+    // call with its own parentheses (`push(parse(row))`) would be missed.
+    let value = after.strip_suffix(')')?;
+    let mut depth = 0i32;
+    for ch in value.chars() {
+        match ch {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            _ => {}
+        }
+        if depth < 0 {
+            return None;
+        }
+    }
+    if depth != 0 {
         return None;
     }
-    Some((target.to_string(), flat(after[..close].trim())))
+    Some((target.to_string(), flat(value.trim())))
+}
+
+/// A control statement the adapter cannot name is restated whole, not
+/// refused: it keeps its span and the writer emits it verbatim.
+fn restate_block(text: &str) -> Result<(TsStatement<'_>, &str), String> {
+    let (statement, rest) =
+        restated_block(text).ok_or("a TypeScript statement is outside the shapes")?;
+    Ok((
+        TsStatement::Statement(statement.to_string()),
+        rest.trim_start(),
+    ))
+}
+
+/// A control statement the adapter has no clause for, as (statement, rest).
+/// A `try` owns its `catch` and `finally` blocks: they are one statement.
+fn restated_block(text: &str) -> Option<(&str, &str)> {
+    let text = text.trim_start();
+    let head = ["for ", "if ", "while ", "switch ", "try ", "do "]
+        .iter()
+        .any(|cue| text.starts_with(cue));
+    if !head {
+        return None;
+    }
+    let open = text.find('{')?;
+    let mut end = matching(text, open, '{', '}')? + 1;
+    while let Some(rest) = text.get(end..) {
+        let rest = rest.trim_start();
+        if !["catch", "finally"].iter().any(|cue| rest.starts_with(cue)) {
+            break;
+        }
+        let rest_at = text.len() - rest.len();
+        let next_open = rest_at + rest.find('{')?;
+        end = matching(text, next_open, '{', '}')? + 1;
+    }
+    // A multi-line statement keeps its own indentation: the sentence carries
+    // the span verbatim, and the writer emits it as it was read.
+    Some((text[..end].trim(), &text[end..]))
+}
+
+/// A block of statements as clauses. A branch arm and a loop body are the
+/// same grammar; neither has a returned tail.
+fn block_clauses(block: &str) -> Result<Vec<String>, String> {
+    let mut clauses = Vec::new();
+    let mut cursor = block.trim();
+    while !cursor.is_empty() {
+        // A statement the adapter cannot name is restated, not refused: a
+        // nested loop or a shape without a clause still keeps its span.
+        let Ok((statement, next)) = next_statement(cursor) else {
+            // The last statement of an arm may be a bare expression.
+            if crate::code_source::is_expression(cursor.trim()) {
+                clauses.push(format!("then {}", fence(cursor.trim())));
+                break;
+            }
+            let (restated, rest) =
+                restated_block(cursor).ok_or("a TypeScript statement is outside the shapes")?;
+            clauses.push(format!("then {}", fence(restated)));
+            cursor = rest.trim_start();
+            continue;
+        };
+        // A returned tail closes the block: it is the last clause, as in any
+        // other block.
+        if let TsStatement::Tail(expr) = statement {
+            clauses.push(format!("returns {}", fence(&expr)));
+            break;
+        }
+        clauses.extend(statement_clause(&statement)?);
+        cursor = next.trim_start();
+    }
+    Ok(clauses)
 }
 
 fn fence(text: &str) -> String {
@@ -605,15 +796,10 @@ fn assignment(text: &str) -> Option<(String, String, &str)> {
 }
 
 /// `for (const x of xs) { acc += v; } return acc;`
-fn loop_tail(name: &str, prefix: &str, body: &str) -> Result<String, String> {
-    let after = body
-        .strip_prefix("for ")
-        .ok_or("not a for loop")?
-        .trim_start();
-    let (header, rest) = parens(after)?;
-    // Two spellings of the same law: `for (const x of xs)` and the index
-    // form `for (let i = 0; i < xs.length; i++)`, which is the index's range.
-    let (pattern, iter) = match header.split_once(" of ") {
+/// Two spellings of the same law: `for (const x of xs)` and the index form
+/// `for (let i = 0; i < xs.length; i++)`, which is the index range.
+fn loop_header(header: &str) -> Option<(String, String)> {
+    match header.split_once(" of ") {
         Some((pattern, iter)) => {
             let pattern = pattern
                 .trim()
@@ -621,10 +807,20 @@ fn loop_tail(name: &str, prefix: &str, body: &str) -> Result<String, String> {
                 .or_else(|| pattern.trim().strip_prefix("let "))
                 .unwrap_or(pattern.trim())
                 .trim();
-            (pattern.to_string(), flat(iter.trim()))
+            Some((pattern.to_string(), flat(iter.trim())))
         }
-        None => index_header(&header).ok_or("a for loop needs ` of ` or an index header")?,
-    };
+        None => index_header(header),
+    }
+}
+
+fn loop_tail(name: &str, prefix: &str, body: &str) -> Result<String, String> {
+    let after = body
+        .strip_prefix("for ")
+        .ok_or("not a for loop")?
+        .trim_start();
+    let (header, rest) = parens(after)?;
+    let (pattern, iter) =
+        loop_header(&header).ok_or("a for loop needs ` of ` or an index header")?;
     let rest = rest.trim_start();
     let open = rest.find('{').ok_or("no loop body")?;
     let close = matching(rest, open, '{', '}').ok_or("unbalanced loop body")?;
@@ -815,11 +1011,8 @@ fn loop_statement(statement: &str) -> Result<(&'static str, String, String), Str
             return Ok((verb, target.trim().to_string(), flat(value.trim())));
         }
     }
-    if let Some((target, value)) = statement
-        .strip_suffix(')')
-        .and_then(|body| body.split_once(".push("))
-    {
-        return Ok(("appends", target.trim().to_string(), flat(value.trim())));
+    if let Some((target, value)) = push_of(statement) {
+        return Ok(("appends", target, value));
     }
     // A set is not an accumulator: it has no fold sentence, and the flat
     // loop clause would print its arguments in the append order.
@@ -2174,7 +2367,22 @@ fn ts_chain(transform: &crate::synth_body::Transform) -> String {
 
 pub fn function_range(source: &str, name: &str) -> Option<(usize, usize)> {
     let needle = format!("function {name}");
-    let at = source.find(&needle)?;
+    // `function parse` is a prefix of `function parseLine`: the name must end
+    // at a boundary, or a file with several functions mis-attributes bodies.
+    let mut at = 0;
+    loop {
+        let found = source[at..].find(&needle).map(|offset| at + offset)?;
+        let after = &source[found + needle.len()..];
+        let boundary = after
+            .chars()
+            .next()
+            .map_or(true, |ch| !(ch.is_alphanumeric() || ch == '_' || ch == '$'));
+        if boundary {
+            at = found;
+            break;
+        }
+        at = found + needle.len();
+    }
     let start = if source[..at].ends_with("export ") {
         at - "export ".len()
     } else {
@@ -2407,6 +2615,49 @@ mod tests {
         )
         .expect("emit");
         assert!(made.body.contains("} while (n > 0);"), "{}", made.body);
+    }
+
+    #[test]
+    fn a_loop_before_the_tail_is_a_clause() {
+        let source = "export function first(words: string[]): string {\n  const out: string[] = [];\n  for (const word of words) {\n    out.push(word);\n  }\n  out.push(\"end\");\n  return out.join(\",\");\n}\n";
+        let sentence = explain_function(source, "first").expect("mid-sequence loop");
+        assert!(
+            sentence.contains("for each `word` in `words` [appends `word` to `out`];"),
+            "{sentence}"
+        );
+        let spec = crate::spec::project_prose("t", &sentence).expect("spec");
+        let made =
+            synthesize_spec(&spec, "export function first(words: string[]): string").expect("emit");
+        assert!(
+            made.body.contains("for (const word of words)"),
+            "{}",
+            made.body
+        );
+    }
+
+    #[test]
+    fn a_two_arm_branch_is_a_clause_pair() {
+        let source = "export function version(): string {\n  if (typeof process === \"object\") return process.version;\n  else return \"\";\n}\n";
+        let sentence = explain_function(source, "version").expect("two arms");
+        assert!(
+            sentence.contains("]; otherwise [returns `\"\"`]"),
+            "{sentence}"
+        );
+    }
+
+    #[test]
+    fn a_multi_statement_branch_keeps_every_statement() {
+        let source = "export function toggle(line: string): boolean {\n  let quoted = false;\n  for (const ch of line) {\n    if (ch === char) {\n      quoted = !quoted;\n      continue;\n    }\n  }\n  return quoted;\n}\n";
+        let sentence = explain_function(source, "toggle").expect("branch block");
+        assert!(
+            sentence.contains("[when `ch === char` [sets `quoted` to `!quoted`; then `continue`]]"),
+            "{sentence}"
+        );
+        let spec = crate::spec::project_prose("t", &sentence).expect("spec");
+        let made =
+            synthesize_spec(&spec, "export function toggle(line: string): boolean").expect("emit");
+        assert!(made.body.contains("quoted = !quoted;"), "{}", made.body);
+        assert!(made.body.contains("continue;"), "{}", made.body);
     }
 
     #[test]

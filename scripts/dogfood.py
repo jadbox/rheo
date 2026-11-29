@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
-"""Dogfood: read a real file, blank each body, write it back from its prose,
-and run the project's own tests after every write.
+"""Dogfood: read a real file, throw each body away, write it back from the
+reader prose, and run the project own tests.
 
 This is the daily-use measure. `check` counts sentences; this counts bodies
-that a test suite accepts after the body was thrown away and regenerated from
-what the reader said about it.
+that a test suite accepts after the body was removed and regenerated from what
+the reader said about it.
 
 Usage:
   scripts/dogfood.py <source-file> [--test "node --test"] [--only name]
 
-The file is copied into a scratch directory with the whole project, so the
-original is never touched. A write that the tool reverts counts as a loss, and
-its reason is printed.
+Generation happens in a scratch copy with the source file alone and no tests,
+so the write gate cannot confuse a dependency (another function calling this
+one) with a regression in this body. The emitted body is then spliced into an
+otherwise pristine copy of the project, where the real tests decide.
 """
 import argparse
 import pathlib
@@ -25,8 +26,7 @@ root = pathlib.Path(__file__).resolve().parent.parent
 rheo = root / "target" / "debug" / "rheo"
 
 
-def body_span(text: str, name: str) -> tuple[int, int] | None:
-    """The braces of `name`'s body, as byte offsets."""
+def body_span(text: str, name: str):
     pattern = re.compile(r"\b(?:fn|function)\s+" + re.escape(name) + r"\b")
     found = pattern.search(text)
     if not found:
@@ -45,7 +45,7 @@ def body_span(text: str, name: str) -> tuple[int, int] | None:
     return None
 
 
-def sentences(source: pathlib.Path) -> dict[str, str]:
+def sentences(source: pathlib.Path) -> dict:
     out = subprocess.run(
         [str(rheo), "ask", f"map {source}"], capture_output=True, text=True
     ).stdout
@@ -58,6 +58,15 @@ def sentences(source: pathlib.Path) -> dict[str, str]:
     return found
 
 
+def project_of(source: pathlib.Path) -> pathlib.Path:
+    project = source.parent
+    while project != project.parent and not any(
+        (project / name).exists() for name in ("package.json", "Cargo.toml")
+    ):
+        project = project.parent
+    return project
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("source", type=pathlib.Path)
@@ -65,11 +74,7 @@ def main() -> int:
     parser.add_argument("--only")
     options = parser.parse_args()
     source = options.source.resolve()
-    project = source.parent
-    while project != project.parent and not any(
-        (project / name).exists() for name in ("package.json", "Cargo.toml")
-    ):
-        project = project.parent
+    project = project_of(source)
     relative = source.relative_to(project)
     original = source.read_text()
     prose = sentences(source)
@@ -81,20 +86,35 @@ def main() -> int:
         span = body_span(original, name)
         if span is None:
             continue
-        work = pathlib.Path(tempfile.mkdtemp(prefix="rheo-dogfood-"))
-        shutil.copytree(project, work / project.name, symlinks=True)
-        target = work / project.name / relative
         start, end = span
-        target.write_text(original[: start + 1] + "\n  todo\n" + original[end:])
+        scratch = pathlib.Path(tempfile.mkdtemp(prefix="rheo-dogfood-gen-"))
+        (scratch / "package.json").write_text('{"type": "module"}\n')
+        blank = scratch / relative
+        blank.parent.mkdir(parents=True, exist_ok=True)
+        blank.write_text(original[: start + 1] + "\n  todo\n" + original[end:])
         wrote = subprocess.run(
-            [
-                str(rheo),
-                "ask",
-                f'write {target}:{name} from "{prose[name]}"',
-            ],
+            [str(rheo), "ask", f'write {blank}:{name} from "{prose[name]}"'],
             capture_output=True,
             text=True,
         )
+        if wrote.returncode != 0:
+            reason = (wrote.stdout + wrote.stderr).strip().splitlines()[-1]
+            lost.append(name)
+            print(f"LOST  {name}: {reason[:110]}")
+            shutil.rmtree(scratch, ignore_errors=True)
+            continue
+        written = blank.read_text()
+        emitted = body_span(written, name)
+        shutil.rmtree(scratch, ignore_errors=True)
+        if emitted is None:
+            lost.append(name)
+            print(f"LOST  {name}: no body after the write")
+            continue
+        generated = written[emitted[0] + 1 : emitted[1]]
+        work = pathlib.Path(tempfile.mkdtemp(prefix="rheo-dogfood-test-"))
+        shutil.copytree(project, work / project.name, symlinks=True)
+        target = work / project.name / relative
+        target.write_text(original[: start + 1] + generated + original[end:])
         tests = subprocess.run(
             options.test,
             shell=True,
@@ -102,13 +122,12 @@ def main() -> int:
             capture_output=True,
             text=True,
         )
-        if wrote.returncode == 0 and tests.returncode == 0:
+        if tests.returncode == 0:
             won += 1
             print(f"ok    {name}")
         else:
-            reason = (wrote.stdout + wrote.stderr).strip().splitlines()[-1]
             lost.append(name)
-            print(f"LOST  {name}: {reason[:110]}")
+            print(f"LOST  {name}: the tests fail on the regenerated body")
         shutil.rmtree(work, ignore_errors=True)
     print(f"\n{won} of {won + len(lost)} bodies regenerated and passed the tests")
     return 0 if not lost else 1

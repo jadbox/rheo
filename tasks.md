@@ -1888,3 +1888,11 @@ later item to dodge a failing earlier one.
   glued to it (`binds x to y when c, …`) instead of becoming a sibling clause.
   TS scan 80 → 87 exact. `scripts/dogfood.py` is the harness (copy, blank,
   write, test), language-neutral across brace bodies.
+
+- 2026-11-29 — **Restatement is the fallback; scan 87 → 95 exact, refusals
+  38 → 25.** A production that fails must quote, not refuse: adding productions
+  had turned 21 readable functions into refusals while the class totals moved
+  by +2. Three dogfood bugs fixed alongside: `function_range` matched
+  `function parse` inside `function parseLine`; `push_of` truncated arguments
+  at an inner `)`; a multi-statement guarded branch silently dropped everything
+  after the first matching statement. Dogfood 13/13 across paths and csv.

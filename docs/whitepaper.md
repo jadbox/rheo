@@ -1083,6 +1083,16 @@ A statement outside the named productions is restated (``then `X```), which
 keeps its span and emits verbatim, so an unknown statement is still read rather
 than quoted whole.
 
+**A production is tried, then the span is kept.** A loop or a branch that fits
+its clause becomes that clause — ``for each `x` in `xs` [ … ]``, ``when `c`
+[ … ]; otherwise [ … ]`` — so it composes with its neighbours. A control
+statement that does not fit is restated whole, multi-line and all; only a
+statement that cannot be restated at all (not a control statement, not
+terminated, not an expression) is refused. Refusing a shape the reader could
+have quoted is a coverage loss with no soundness gain, and a per-class count
+hides it: moving bodies from "read" to "refused" leaves the total unchanged,
+so a change must be diffed per function.
+
 **A descending index loop is the range reversed.** ``for (let i = n - 1; i >= 0;
 i--)`` is ``for each `i` in `(0..n).rev()```. The header is a spelling of the
 iterator, not a new effect and not a flag through the block IR; the emitter
