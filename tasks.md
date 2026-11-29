@@ -655,3 +655,15 @@ reverted rather than patched.
   Engine helpers used by adapters were made `pub` (`place`, `compound_update`,
   `block_statement`, `split_statements`, plus the spec helpers) — the adapter
   contract, now explicit.
+
+- 2026-11-29 — **A dev-dependency cycle compiles the engine twice; the tests
+  must move, not their import.** Migrating spec.rs's `use crate::spec_rust::{…}`
+  to `use rheo_rust::{…}` failed with `expected `rheo_reason::spec::Spec`,
+  found `spec::Spec``: with rheo-reason dev-depending on rheo-rust (which
+  depends on rheo-reason), Cargo builds the engine twice — once for the lib,
+  once for the test target — and the two `Spec` types do not unify. A dev-dep
+  cycle is not a shortcut for a test move.
+
+  The real migration: the ~40 test functions that compose through the emitter
+  belong in `crates/rheo-rust/tests/`, where they link one engine build. Recorded
+  as the next step; the tree stays green (3431, wrong 0).
