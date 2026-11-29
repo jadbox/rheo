@@ -2063,3 +2063,8 @@ later item to dodge a failing earlier one.
   the largest refusal family: `appends `x` to `y`.` as a whole body was refused
   because the lone-clause guard listed `then` and `sets` only. Dist exact 175 →
   177; authored unchanged; Rust 3407 wrong 0; gate 43 s.
+
+- 2026-11-29 — **`void 0` and `$` identifiers are values.** Unary keywords defer
+  to their operand; `$` is allowed in an identifier. Dist exact 177 → 179,
+  refusals 32 → 29; authored unchanged; Rust 3407/3412 wrong 0; gate 41 s.
+  Next refusal: a brace-less `else return x` arm.

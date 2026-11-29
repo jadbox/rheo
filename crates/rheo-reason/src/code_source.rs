@@ -270,10 +270,19 @@ pub fn is_expression(text: &str) -> bool {
     if text.is_empty() {
         return false;
     }
+    // A unary keyword binds one value: `void 0` is JavaScript's `undefined`,
+    // `typeof x` and `await f()` are values too. The operand decides.
+    for prefix in ["void ", "typeof ", "await ", "delete "] {
+        if let Some(operand) = text.strip_prefix(prefix) {
+            return is_expression(operand);
+        }
+    }
     // A bare name or literal is a value with no syntax of its own.
+    // `$` is an identifier character in JavaScript and TypeScript: a bundle
+    // name like `empty$2` is a value, not a syntax error.
     let single = text
         .chars()
-        .all(|ch| ch.is_ascii_alphanumeric() || ch == '_');
+        .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '$');
     let mut depth = 0i32;
     let mut quote: Option<char> = None;
     let mut escaped = false;
