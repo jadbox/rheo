@@ -43,6 +43,15 @@ later item to dodge a failing earlier one.
    **Self-dogfood:** rheo's own `crates/*/src/*.rs` is 163 files, **2879
    functions · 2682 exact · 69 not exact · 128 refused**; the top causes are
    recorded in `log.md` (2026-11-29).
+
+   **What "exact" means — checked, not assumed.** `check` compares after
+   `normalize_body`, which strips comments, blank lines, whitespace and
+   terminators. `rebuild <path>:<fn>` compares `flat(body)`, which keeps
+   comments. The two disagree where a body carries a comment: `prose.rs::fence`
+   is `exact` under `check` and `not identical` under `rebuild`, and the
+   difference is exactly the comment. So the figures above are **exact modulo
+   comments**; the byte-exact figure is lower, and `rebuild` is the stricter
+   probe. This is the same gap the optimizer's line splice closes.
 2. **Refusals on published code.** Each family is traced to one general cause;
    a per-class count is not evidence. Acceptance: the family's bodies move to
    exact or to a restatement, and the reason names one cause.
