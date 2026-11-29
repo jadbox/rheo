@@ -35,15 +35,30 @@ def body_span(text: str, name: str):
     found = pattern.search(text)
     if not found:
         return None
+    # Skip the parameter list first: a default parameter may be an object
+    # literal (`options = {}`), and its brace is not the body.
+    params = text.find("(", found.end())
+    start = found.end()
+    # Only a paren directly after the name is its parameter list: `x => f(x)`
+    # has none, and the first `(` there belongs to the call in the body.
+    if params >= 0 and not text[found.end() : params].strip():
+        depth = 0
+        for at in range(params, len(text)):
+            if text[at] == "(":
+                depth += 1
+            elif text[at] == ")":
+                depth -= 1
+                if depth == 0:
+                    start = at + 1
+                    break
     # An arrow's body starts after `=>`; a declaration's after the parameters.
-    arrow = text.find("=>", found.end())
-    brace = text.find("{", found.end())
+    arrow = text.find("=>", start)
+    brace = text.find("{", start)
     if arrow >= 0 and (brace < 0 or arrow < brace):
-        start = text.find("{", arrow)
-        if start < 0 or text[arrow + 2 : start].strip():
-            # An expression-bodied arrow has no body block to replace.
+        # An expression-bodied arrow has no body block to replace.
+        if not text[arrow + 2 :].lstrip().startswith("{"):
             return None
-        open_brace = start
+        open_brace = text.find("{", arrow)
     else:
         open_brace = brace
     if open_brace < 0:
