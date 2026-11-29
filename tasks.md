@@ -2058,3 +2058,8 @@ later item to dodge a failing earlier one.
   loop/reduce, let/const, compound assignment, braced-flat). The braced arm is
   the fixable reader defect: the bracket check now precedes the named forms.
   Dist 164 → 175; Rust 3407 wrong 0; nanoid 4/4, tinyglobby 5/5; gate 41 s.
+
+- 2026-11-29 — **A lone append is a unit body (dist refusals 34 → 32).** Traced
+  the largest refusal family: `appends `x` to `y`.` as a whole body was refused
+  because the lone-clause guard listed `then` and `sets` only. Dist exact 175 →
+  177; authored unchanged; Rust 3407 wrong 0; gate 43 s.

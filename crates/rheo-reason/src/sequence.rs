@@ -21,8 +21,10 @@ pub fn sequence_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
         // A lone statement is a unit body: a restated span, a set, an append,
         // or a binding.
         // A lone binding or return is the value law's, not a sequence's.
+        // A lone statement is a unit body: a restated span, a set, an append.
         let lone_statement = (trimmed.starts_with("then `") && trimmed.ends_with('`'))
-            || trimmed.starts_with("sets ");
+            || trimmed.starts_with("sets ")
+            || trimmed.starts_with("appends ");
         if !(only.starts_with("loop [")
             || (only.starts_with("when ") && only.contains('['))
             || lone_statement)
