@@ -63,3 +63,15 @@ thing available at projection time is the sentence.
 Option 3, deferred, with the measurements recorded. The falsifiers
 (`numeric.rs:gcd`, the ratio sites, `sign` as the control) stay named so the
 trade can be re-measured if the corpus changes.
+
+## Re-measured 2026-11-28 (emitter side)
+
+The sentence is the same either way; the question is which form the writer
+emits for a guard chain that ends in a tail. Emitting the value form
+(`if c { a } else { b }`) for every all-`ReturnIf` sequence with a tail moved
+scoped exact 3243 -> 3224 (−19), wrong 0, gate not taken. Reverted.
+
+The corpus prefers early returns; the sentence still cannot carry the form.
+Option 3 stands. The class is now measured as shape, not trivia:
+of 40 post-fix windows, ~7 were this seam, 31 were comments (fixed by
+decision 0145) and 7 were compound updates (fixed, +79).
