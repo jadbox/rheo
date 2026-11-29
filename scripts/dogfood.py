@@ -51,18 +51,61 @@ def body_span(text: str, name: str):
                 if depth == 0:
                     start = at + 1
                     break
-    # An arrow's body starts after `=>`; a declaration's after the parameters.
+    # A declaration with a parameter list has no arrow: its body is the first
+    # `{` that ends its line. A return type may carry `{(` or `=>`.
+    had_params = start > found.end()
+    if had_params:
+        at = start
+        while True:
+            brace = text.find("{", at)
+            if brace < 0:
+                return None
+            line_end = text.find("\n", brace)
+            if line_end < 0:
+                line_end = len(text)
+            if not text[brace + 1 : line_end].strip():
+                break
+            at = brace + 1
+        depth = 0
+        for at in range(brace, len(text)):
+            if text[at] == "{":
+                depth += 1
+            elif text[at] == "}":
+                depth -= 1
+                if depth == 0:
+                    return brace, at, True
+        return None
+    # An arrow's body starts after `=>`.
     arrow = text.find("=>", start)
     brace = text.find("{", start)
     if arrow >= 0 and (brace < 0 or arrow < brace):
-        # An expression-bodied arrow has no body block to replace.
-        if not text[arrow + 2 :].lstrip().startswith("{"):
+        body = arrow + 2
+        if not text[body:].lstrip().startswith("{"):
+            # TODO: an expression body needs a splice that replaces an
+            # expression with a block. The engine emits the right body (a hand
+            # splice of the generated block passes the package suite), but the
+            # harness's own splice reports false failures, so it is not
+            # measured until that is fixed: a wrong measure is worse than a
+            # gap.
             return None
+            # An expression body has no block to blank. Return it with a
+            # marker so the caller can wrap it; the tests judge semantics,
+            # and `x => expr` and `x => { return expr; }` are the same body.
+            # The expression ends at its terminator: a `;`, or the newline
+            # in semicolon-free code, whichever comes first.
+            marks = [at for at in (text.find(";", body), text.find("\n", body)) if at >= 0]
+            end = min(marks) if marks else len(text)
+            # A curried arrow (`x => (y) => { … }`) has a block of its own:
+            # the expression span would cut it. Skip it rather than misread.
+            segment = text[body:end]
+            # A body that starts on the next line, or carries its own arrow,
+            # is not one expression this harness can blank safely.
+            if not segment.strip() or "=>" in segment:
+                return None
+            return body, end, False
         open_brace = text.find("{", arrow)
     else:
         open_brace = brace
-    if open_brace < 0:
-        return None
     if open_brace < 0:
         return None
     depth = 0
@@ -72,7 +115,7 @@ def body_span(text: str, name: str):
         elif text[at] == "}":
             depth -= 1
             if depth == 0:
-                return open_brace, at
+                return open_brace, at, True
     return None
 
 
@@ -128,7 +171,7 @@ def main() -> int:
         span = body_span(original, name)
         if span is None:
             continue
-        start, end = span
+        start, end, block = span
         # The tool finds a project by its manifest and may compile the result,
         # so the scratch is the project itself: same manifest, same modules.
         # Only the build output is left behind.
@@ -168,7 +211,7 @@ def main() -> int:
             ignore=shutil.ignore_patterns("target", "node_modules", ".git"),
         )
         target = work / project.name / relative
-        target.write_text(original[: start + 1] + generated + original[end:])
+        target.write_text(original[: start + 1] + generated + original[end:] if block else original[:start] + "{" + generated + "}" + original[end:])
         # The test phase needs the project's dependencies; link, do not copy.
         modules = project / "node_modules"
         if modules.exists():
