@@ -112,6 +112,6 @@ fn the_sentence_grammar_conforms_except_the_named_rows() {
 
     // The ratchet: the named rows are the work queue. A new failure, or a row
     // that starts passing, fails this test until the list is updated.
-    let known = ["chain_comma", "statement_branch", "branch_tail"];
+    let known = ["chain_comma"];
     assert_eq!(failing, known, "the conformance table changed");
 }

@@ -46,9 +46,15 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
         let clause = clauses[at].trim().trim_end_matches('.');
         // A bare `otherwise v` is a tail too, and only the last clause may be
         // one; the bracketed form is a branch and is handled below.
+        // A bare `otherwise` is a tail unless it closes a flat branch pair.
+        let prev_pair = at > 0 && {
+            let prev = clauses[at - 1].trim();
+            prev.starts_with("when ") && prev.contains(", then ") && !prev.contains('[')
+        };
         if clause.starts_with("otherwise ")
             && bracketed(clause.trim_start_matches("otherwise ")).is_none()
             && at + 1 < clauses.len()
+            && !prev_pair
         {
             return None;
         }
@@ -98,11 +104,45 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
             at += 1;
             continue;
         }
+        // A flat guarded clause followed by \`otherwise\` is one branch pair.
+        if let Some(guarded) = clause.strip_prefix("when ")
+            && let Some((condition, then)) = guarded.split_once(", then ")
+            && clauses
+                .get(at + 1)
+                .is_some_and(|next| next.trim_start().starts_with("otherwise "))
+        {
+            effects.push(effect(
+                "when",
+                &crate::prose::flatten(&fenced(condition)?),
+                "",
+                "",
+                span,
+            ));
+            clause_effects(&fenced(then)?, span, effects)?;
+            at += 1;
+            continue;
+        }
         if let Some(tail) = clause.strip_prefix("otherwise ")
             && let Some((_, inner)) = bracket(tail)
         {
             effects.push(effect("otherwise", "", "", "", span));
             block_effects(&split_clauses(inner), span, effects)?;
+            effects.push(effect("endwhen", "", "", "", span));
+            at += 1;
+            continue;
+        }
+        // The else of that pair: a bare statement clause belongs to it.
+        let flat_pair = at > 0 && {
+            let prev = clauses[at - 1].trim();
+            prev.starts_with("when ") && prev.contains(", then ") && !prev.contains('[')
+        };
+        if flat_pair
+            && let Some(tail) = clause.strip_prefix("otherwise ")
+            && bracket(tail).is_none()
+            && !tail.trim().is_empty()
+        {
+            effects.push(effect("otherwise", "", "", "", span));
+            clause_effects(&fenced(tail)?, span, effects)?;
             effects.push(effect("endwhen", "", "", "", span));
             at += 1;
             continue;
