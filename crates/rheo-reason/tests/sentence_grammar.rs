@@ -88,7 +88,7 @@ fn the_sentence_grammar_conforms_except_the_named_rows() {
         },
         Row {
             label: "statement_branch",
-            sentence: r#"`f` when `x < 0`, then `x = 1`; otherwise `x = 2`."#,
+            sentence: r#"`f` when `x < 0`, then `sets x to 1`; otherwise `sets x to 2`."#,
             signature: "fn f(mut x: i64)",
             fragment: "else",
             ts: false,

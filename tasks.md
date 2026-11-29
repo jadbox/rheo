@@ -1178,3 +1178,16 @@ later item to dodge a failing earlier one.
   spec 57 -> 55, wrong 0, gate green; 313 lib tests, transfer and conformance
   (7/9) green. Out-of-sample unchanged. `parse_args` still refuses on the
   statement branch: `return path = Some(arg);` — the falsifier stands.
+
+- 2026-11-28 — **Statement branch: body works, tail blocks it.** With a paired
+  guard (`when c, then <clause>; otherwise <clause>`) the branch writes:
+  `fn f(mut x: i64) { if x < 0 { x = 1; } else { x = 2; } }` from
+  `f when x < 0, then sets x to 1; otherwise sets x to 2`. Adding a trailing
+  `returns x` clause makes projection decline (`no declared mechanism cue`), and
+  `parse_args` shows the same at its tail: the emitted body reaches
+  `Ok(Config { … })` and the compiler reports E0308, so the tail after a branch
+  is the blocker, not the branch. Corpus stayed 3369 (no body of this exact
+  shape), so the handler was reverted per the gate rule. The clause form
+  matters: the then/else must be rheo clauses (`sets x to 1`), not raw code
+  (`x = 1`); the conformance row was corrected to the clause form and the doc
+  updated.
