@@ -93,14 +93,25 @@ fn the_sentence_grammar_conforms_except_the_named_rows() {
             fragment: "else",
             ts: false,
         },
+        Row {
+            label: "branch_tail",
+            sentence: r#"`f` when `x < 0`, then `sets x to 1`; otherwise `sets x to 2`; returns `x`."#,
+            signature: "fn f(mut x: i64) -> i64",
+            fragment: "if x < 0",
+            ts: false,
+        },
     ];
     let failing: Vec<&str> = rows
         .iter()
         .filter(|row| !conforms(row))
         .map(|row| row.label)
         .collect();
+    // debug
+    #[allow(dead_code)]
+    fn _unused() {}
+
     // The ratchet: the named rows are the work queue. A new failure, or a row
     // that starts passing, fails this test until the list is updated.
-    let known = ["chain_comma", "statement_branch"];
+    let known = ["chain_comma", "statement_branch", "branch_tail"];
     assert_eq!(failing, known, "the conformance table changed");
 }

@@ -1191,3 +1191,19 @@ later item to dodge a failing earlier one.
   matters: the then/else must be rheo clauses (`sets x to 1`), not raw code
   (`x = 1`); the conformance row was corrected to the clause form and the doc
   updated.
+
+- 2026-11-28 — **Branch tail: projection fixed, synthesis loses the frame.** With
+  the pair handler and the `otherwise`-is-not-a-tail guard (a bare `otherwise`
+  that follows a flat branch is an else, not a tail), the sentence
+  `f when x < 0, then sets x to 1; otherwise sets x to 2; returns x` projects
+  to `[when, state, otherwise, state, endwhen, return]` and synthesizes the
+  branch body correctly (`if x < 0 { x = 1; } else { x = 2; } x`). Corpus stayed
+  3369, so the parser change was reverted under the gate rule; the conformance
+  row `branch_tail` was added and is the named queue with `chain_comma` and
+  `statement_branch`.
+- 2026-11-28 — **parse_args diagnosis.** With the same fix the sentence projects
+  and synthesizes a body that *loses the loop wrapper, the two bindings and the
+  tail*: only the branch and the `return Err(...)` are emitted, so the compiler
+  reports E0308 at `Ok(Config { … })`. The next defect is in `from_spec` /
+  `sequence_body` for `[bind, bind, loop, when…, retif, return]`, not in the
+  branch grammar.
