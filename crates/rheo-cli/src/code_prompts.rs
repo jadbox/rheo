@@ -38,9 +38,10 @@ pub(crate) fn check_path(path: &str, diff: bool) -> Result<ExitCode, String> {
     let report = rheo_host::update::check_file_lines(file, lines.as_deref())?;
     let total = report.exact.len() + report.not_exact.len() + report.refused.len();
     println!(
-        "{}: {total} functions, {} exact, {} not exact, {} refused",
+        "{}: {total} functions, {} exact ({} byte-exact), {} not exact, {} refused",
         file.display(),
         report.exact.len(),
+        report.byte_exact,
         report.not_exact.len(),
         report.refused.len()
     );

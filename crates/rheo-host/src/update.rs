@@ -107,6 +107,10 @@ pub struct CheckReport {
     /// Bodies the adapter can see but does not read. A silent omission is not
     /// a pass: the count is part of the report.
     pub unread: Vec<(String, String)>,
+    /// Of the exact bodies, the ones whose bytes also match. `exact` is
+    /// comment-blind (see `normalize_body`), so a body that keeps its comments
+    /// is byte-exact and a body that loses them is not.
+    pub byte_exact: usize,
 }
 
 /// `check <path>`: explain, project, re-emit, compare — and write nothing.
@@ -180,6 +184,9 @@ fn check_rust(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRep
                 let current = normalize_body(body);
                 let emitted = normalize_body(&made.body);
                 if current == emitted {
+                    if body.trim_end() == made.body.trim_end() {
+                        report.byte_exact += 1;
+                    }
                     report.exact.push(name);
                 } else {
                     if std::env::var_os("RHEO_CHECK_DETAIL").is_some() {
@@ -220,6 +227,9 @@ fn check_ts(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRepor
             // a bare expression while the source keeps its `return`.
             Ok((made, _)) => {
                 if normalize_body(&made.source) == normalize_body(slice) {
+                    if made.source.trim_end() == slice.trim_end() {
+                        report.byte_exact += 1;
+                    }
                     report.exact.push(name);
                 } else {
                     if std::env::var_os("RHEO_CHECK_DETAIL").is_some() {
