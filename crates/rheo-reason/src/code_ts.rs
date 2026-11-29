@@ -10,7 +10,7 @@ use crate::code_prose::strip_comments;
 /// Explain the free function `name` in `source` (a `.ts`/`.js` file).
 pub fn explain_function(source: &str, name: &str) -> Result<String, String> {
     let body = function_body(source, name)?;
-    let body = strip_block_comments(&strip_comments(body));
+    let body = strip_block_comments(&strip_comments(&body));
     explain_body(name, &body)
 }
 
@@ -41,20 +41,139 @@ pub fn function_names(source: &str) -> Vec<String> {
             out.push(name);
         }
     }
+    // The other spelling: `const f = (…) => …`. A function is a binding, not
+    // only a declaration.
+    for keyword in ["const ", "let ", "var "] {
+        let mut from = 0;
+        while let Some(offset) = source[from..].find(keyword) {
+            let name_at = from + offset + keyword.len();
+            from = name_at;
+            let name: String = source[name_at..]
+                .chars()
+                .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_' || *ch == '$')
+                .collect();
+            if name.is_empty() || out.contains(&name) {
+                continue;
+            }
+            if !module_level(source, declaration_start(source, name_at)) {
+                continue;
+            }
+            if arrow_range(source, &name).is_some() {
+                out.push(name);
+            }
+        }
+    }
     out
 }
 
+/// A function binding of the other spelling: `const f = (a) => { … }` or
+/// `const f = a => expr`. Returns (start, end) of the whole declaration.
+fn arrow_range(source: &str, name: &str) -> Option<(usize, usize)> {
+    let mut from = 0;
+    while let Some(offset) = source[from..].find(name) {
+        let at = from + offset;
+        from = at + name.len();
+        let after = &source[at + name.len()..];
+        let boundary = after
+            .chars()
+            .next()
+            .map_or(true, |ch| !(ch.is_alphanumeric() || ch == '_' || ch == '$'));
+        if !boundary {
+            continue;
+        }
+        let before = source[..at].trim_end();
+        let declares = ["const", "let", "var"]
+            .iter()
+            .any(|keyword| before.ends_with(keyword));
+        if !declares {
+            continue;
+        }
+        let Some(eq) = after.trim_start().strip_prefix('=') else {
+            continue;
+        };
+        // The arrow must belong to this declaration: a `=>` further down the
+        // file is another statement.
+        let eq = eq.trim_start();
+        let after_params = if eq.starts_with('(') {
+            let close = matching(eq, 0, '(', ')')?;
+            &eq[close + 1..]
+        } else {
+            let end = eq
+                .find(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_' || ch == '$'))
+                .unwrap_or(eq.len());
+            &eq[end..]
+        };
+        let after_params = after_params.trim_start();
+        // A return annotation may sit between the parameters and the arrow.
+        let before_arrow = after_params.strip_prefix(':').unwrap_or(after_params);
+        let Some(arrow) = before_arrow.find("=>") else {
+            continue;
+        };
+        if before_arrow[..arrow].contains([';', '}']) {
+            continue;
+        }
+        let arrow = after_params.len() - before_arrow.len() + arrow;
+        let start = declaration_start(source, at);
+        if !module_level(source, start) {
+            continue;
+        }
+        let body_at = at + name.len() + (after.len() - eq.len()) + arrow + "=>".len();
+        let body = source[body_at..].trim_start();
+        let body_at = source.len() - body.len();
+        if body.starts_with('{') {
+            let close = matching(source, body_at, '{', '}')?;
+            return Some((start, close + 1));
+        }
+        // An expression body ends at the statement's `;`.
+        let semi = top_level(&source[body_at..], ';')?;
+        return Some((start, body_at + semi + 1));
+    }
+    None
+}
+
+/// A binding is a function only at module level: a `const` inside a body is a
+/// local, not a function the reader can name.
+fn module_level(source: &str, start: usize) -> bool {
+    let line_start = source[..start].rfind('\n').map(|at| at + 1).unwrap_or(0);
+    // Not trimmed: an indented binding is a local. Only a binding at column
+    // zero, or one behind `export `, is a function.
+    let prefix = &source[line_start..start];
+    prefix.is_empty() || prefix.trim_end() == "export"
+}
+
+/// The keyword before a binding: `export const f` starts at `export`.
+fn declaration_start(source: &str, name_at: usize) -> usize {
+    let before = &source[..name_at];
+    let keyword_at = ["const ", "let ", "var "]
+        .iter()
+        .filter_map(|keyword| before.rfind(keyword))
+        .max()
+        .unwrap_or(name_at);
+    let before = &source[..keyword_at];
+    if before.trim_end().ends_with("export") {
+        before.rfind("export").unwrap_or(keyword_at)
+    } else {
+        keyword_at
+    }
+}
+
 /// The body between the outer braces of `function name(…) { … }`.
-fn function_body<'a>(source: &'a str, name: &str) -> Result<&'a str, String> {
+fn function_body(source: &str, name: &str) -> Result<String, String> {
     // The whole file may hold many functions; the slice bounds this one, so a
     // return annotation's braces and the next function's body cannot confuse
     // the body scan.
     let (start, end) =
         function_range(source, name).ok_or_else(|| format!("no function `{name}` in the file"))?;
     let slice = &source[start..end];
-    let open = body_open(slice).ok_or("no body")?;
-    let close = matching(slice, open, '{', '}').ok_or("unbalanced body")?;
-    Ok(slice[open + 1..close].trim())
+    if let Some(open) = body_open(slice) {
+        let close = matching(slice, open, '{', '}').ok_or("unbalanced body")?;
+        return Ok(slice[open + 1..close].trim().to_string());
+    }
+    // An expression-bodied arrow (`bytes => crypto.getRandomValues(…)`) has no
+    // block; its body is the returned expression.
+    let arrow = slice.rfind("=>").ok_or("no body")?;
+    let expr = slice[arrow + 2..].trim().trim_end_matches(';').trim();
+    Ok(format!("return {expr};"))
 }
 
 /// The body's opening brace, after the parameter list. A return annotation
@@ -323,10 +442,9 @@ fn explain_bound(
     // the name is not a clause, and a semicolon there would be an empty one.
     // Once a binding follows the name, the next clause is a sibling, not a
     // continuation of the subject.
-    if prefix.is_empty()
-        && clauses.len() >= 2
-        && (clauses[1].starts_with("then ") || clauses[1].starts_with("when "))
-    {
+    // The bare name is the subject of the first clause: `f sets x to y`,
+    // `f when c […] `. A `returns` clause is a predicate of its own.
+    if prefix.is_empty() && clauses.len() >= 2 && !clauses[1].starts_with("returns ") {
         let head = format!("{} {}", clauses[0], clauses[1]);
         let rest = clauses[2..].join("; ");
         return Ok(if rest.is_empty() {
@@ -503,6 +621,19 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
             {
                 return Ok((TsStatement::GuardedSets(condition, target, value), next));
             }
+            // A statement keyword the adapter does not decompose is restated.
+            if ["throw ", "delete ", "void ", "debugger"]
+                .iter()
+                .any(|cue| only.trim_start().starts_with(cue))
+            {
+                return Ok((
+                    TsStatement::GuardedStatement(
+                        condition,
+                        only.trim_end_matches(';').trim().to_string(),
+                    ),
+                    next,
+                ));
+            }
             // A call done for effect is named as a guarded statement.
             if crate::code_source::is_expression(only.trim_end_matches(';').trim()) {
                 return Ok((
@@ -616,6 +747,17 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
     {
         return Ok(restated);
     }
+    // A statement keyword is a statement even without a terminator we can see.
+    if ["throw ", "delete ", "void ", "debugger"]
+        .iter()
+        .any(|cue| text.trim_start().starts_with(cue))
+        && let Some(semi) = top_level(text, ';')
+    {
+        return Ok((
+            TsStatement::Statement(text[..semi].trim().to_string()),
+            &text[semi + 1..],
+        ));
+    }
     // Anything terminated by a top-level `;` is a statement this adapter does
     // not name: restate it. A call for effect, an arrow-argument expression, a
     // compact ternary assignment — the span is well defined either way.
@@ -629,6 +771,46 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
         }
     }
     Err("a TypeScript statement is outside the declared shapes".to_string())
+}
+
+/// The end of one statement: a top-level `;`, or — in semicolon-free code —
+/// a newline at depth zero. Returns (end index, next index).
+fn statement_end(text: &str) -> Option<(usize, usize)> {
+    let mut depth = 0usize;
+    let mut quote = None;
+    let mut escaped = false;
+    for (index, ch) in text.char_indices() {
+        if let Some(open) = quote {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == open {
+                quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '"' | '\'' | '`' => quote = Some(ch),
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth = depth.saturating_sub(1),
+            ';' if depth == 0 => return Some((index, index + 1)),
+            '\n' if depth == 0 => {
+                let line = text[..index].trim_end();
+                // A line that ends in an operator continues on the next one.
+                let continues = line.ends_with([
+                    ',', '+', '-', '*', '/', '&', '|', '=', '?', ':', '(', '[', '{',
+                ]) || line.ends_with("=>");
+                if !continues {
+                    return Some((index, index));
+                }
+            }
+            _ => {}
+        }
+    }
+    // The last statement of a trimmed body has no terminator.
+    let text = text.trim_end();
+    (!text.is_empty()).then_some((text.len(), text.len()))
 }
 
 /// `target.push(value)` → `(target, value)` when the target is a name.
@@ -781,10 +963,12 @@ fn leading_binding(after: &str) -> Result<((String, String, Option<String>), &st
 /// `x += v;` or `x = v;` — a `sets` clause, in the shared spelling:
 /// `x += v` is `x = x + v` (one evaluation of the name).
 fn assignment(text: &str) -> Option<(String, String, &str)> {
-    let semi = top_level(text, ';')?;
-    let statement = text[..semi].trim();
-    let next = &text[semi + 1..];
-    for op in ["+=", "-=", "*=", "/="] {
+    let (end, next) = statement_end(text)?;
+    let statement = text[..end].trim();
+    let next = &text[next..];
+    for op in [
+        "+=", "-=", "*=", "/=", "%=", "**=", "|=", "&=", "^=", "<<=", ">>=", "??=", "&&=", "||=",
+    ] {
         if let Some((target, value)) = statement.split_once(&format!(" {op} ")) {
             let target = target.trim();
             let value = value.trim();
@@ -2418,6 +2602,11 @@ fn ts_chain(transform: &crate::synth_body::Transform) -> String {
 }
 
 pub fn function_range(source: &str, name: &str) -> Option<(usize, usize)> {
+    declaration_range(source, name).or_else(|| arrow_range(source, name))
+}
+
+/// `function name(…) { … }` as (start, end), the whole declaration.
+fn declaration_range(source: &str, name: &str) -> Option<(usize, usize)> {
     let needle = format!("function {name}");
     // `function parse` is a prefix of `function parseLine`: the name must end
     // at a boundary, or a file with several functions mis-attributes bodies.
@@ -2448,13 +2637,25 @@ pub fn function_range(source: &str, name: &str) -> Option<(usize, usize)> {
 /// The declaration exactly as written, before the body brace. A multi-line
 /// parameter list stays multi-line; a write must not reflow the signature.
 pub fn function_declaration(slice: &str) -> Option<&str> {
-    let open = body_open(slice)?;
-    Some(slice[..open].trim())
+    if let Some(open) = body_open(slice) {
+        return Some(slice[..open].trim());
+    }
+    let arrow = slice.rfind("=>")?;
+    Some(slice[..arrow + 2].trim())
 }
 
 /// The declaration of a function slice: everything before its body brace.
 pub fn function_header(slice: &str) -> Option<String> {
-    let open = body_open(slice)?;
+    // An expression-bodied arrow has no block; its header ends at the arrow.
+    let Some(open) = body_open(slice) else {
+        let arrow = slice.rfind("=>")?;
+        return Some(
+            slice[..arrow + 2]
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" "),
+        );
+    };
     Some(
         slice[..open]
             .split_whitespace()

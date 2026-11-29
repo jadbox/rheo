@@ -54,6 +54,8 @@ def sentences(source: pathlib.Path) -> dict:
         if "\t" not in line:
             continue
         head, prose = line.split("\t", 1)
+        if prose.startswith("REFUSED"):
+            continue
         found[head.split(":")[-1]] = prose.rstrip(".")
     return found
 

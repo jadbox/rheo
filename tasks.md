@@ -1909,3 +1909,11 @@ later item to dodge a failing earlier one.
   once `""` was admitted as the string-concatenation identity and carried
   through the reduce effect into the emitter. TS scan unchanged at 96 exact,
   24 refused; Rust 3397/3402, wrong 0; gate 47 s.
+
+- 2026-11-29 — **Real package dogfooded (nanoid): 0/4, cause is the front end.**
+  Arrow bindings were invisible (8 of 12), semicolon-free statements were not
+  terminated, and `|=`/`??=` were not assignments. All three fixed; scan now
+  covers 254 functions in 20 files at 97 exact, 41 refused, 0 lost; Rust 3398
+  fast / 3403 full, wrong 0; gate 39 s. The remaining refusals are semantic
+  (early throw, two-arm value branches, closures). Decision 0157: replace the
+  string front end with a real parse (tree-sitter in-process, not LSP).
