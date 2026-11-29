@@ -1952,3 +1952,8 @@ later item to dodge a failing earlier one.
   `state` whose target is a `block::place` and still refuses a call target.
   Corpus 3396 fast / 3401 full, refused_spec 55, wrong 0; TS refusals 36 → 34;
   open divergences 2 → 1; gate 64 s.
+
+- 2026-11-29 — **Zero open seam divergences.** An effect call on a place
+  (`a.extend(b)`, `self.items.push(v)`, `m.clear()`) is a statement, not a
+  returned value; it restates and round-trips. Corpus 3398 fast / 3403 full,
+  wrong 0; TS scan 100/34 unchanged; seam ratchet 2 → 0; gate 47 s.

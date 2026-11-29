@@ -1102,6 +1102,32 @@ fn call_expression(flat: &str) -> Option<(String, String)> {
     Some((callee.to_string(), args.to_string()))
 }
 
+/// A call that mutates its receiver and returns no value: `a.extend(b)`,
+/// `self.items.push(v)`, `m.entries.sort()`. Reading one as a returned value
+/// claims a result the function does not have.
+fn is_effect_call(call: &(String, String)) -> bool {
+    let Some((receiver, method)) = call.0.rsplit_once('.') else {
+        return false;
+    };
+    !receiver.is_empty()
+        && crate::block::place(receiver)
+        && matches!(
+            method,
+            "extend"
+                | "insert"
+                | "push"
+                | "append"
+                | "sort"
+                | "sort_by"
+                | "reverse"
+                | "clear"
+                | "retain"
+                | "truncate"
+                | "fill"
+                | "dedup"
+        )
+}
+
 fn render_call(call: &(String, String)) -> String {
     format!("{}({})", call.0, call.1)
 }
@@ -1129,8 +1155,15 @@ fn expression(name: &str, body: &str) -> Option<String> {
     {
         return Some(crate::prose::arithmetic_sentence(name, left, op, right));
     }
-    // A single call: `g(a)` / `self.g(a)` / `T::f(a)`.
+    // A single call: `g(a)` / `self.g(a)` / `T::f(a)`. A call that mutates
+    // its receiver is a statement, not the function's value.
     if let Some(call) = call_expression(flat) {
+        if is_effect_call(&call) {
+            return Some(format!(
+                "`{name}` then {}.",
+                crate::prose::fence(&render_call(&call))
+            ));
+        }
         return Some(format!("`{name}` returns `{}`.", render_call(&call)));
     }
     for (suffix, op) in [
