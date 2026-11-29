@@ -482,3 +482,15 @@ reverted rather than patched.
   is the correct answer: published code is already canonical, and the writer
   changes a body only when the sentence says something the source did not. The
   rewrite path is demonstrated on `tmpagent/rustdog` instead.
+
+- 2026-11-29 — **The flat `otherwise` exists, but its arm is read as a value.**
+  Implemented the brace-less two-arm branch end to end: `TsStatement::Branch`
+  carries the source's `braced` flag, the clause renders flat
+  (`when c, then `a()`; otherwise then `b()``), and the emitter spells
+  `if (c) a(); else b();`. The scan moved the body from *not exact* to
+  **refused**: `sequence.rs`'s flat-pair path sends the else arm through
+  `clause_effects`, whose `otherwise X` branch is the *value* rule
+  (`effect("return", …)`), so a statement arm never projects. The fix is to
+  route the flat else through the same arm builder as the bracketed form, not
+  to add an emitter branch. Two attempts, both reverted; the emitter and the
+  reader changes are in the ledger, not the tree.
