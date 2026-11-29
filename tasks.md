@@ -391,3 +391,18 @@ reverted rather than patched.
   field, let the compiler enumerate every site (it will), and fix them in one
   pass — that is a full turn's work, and it is the only way to carry the
   keyword without sharing the slot that broke Rust.
+
+- 2026-11-29 — **`Effect.declaration`: the compiler pass worked, the unit
+  tests did not.** The field was added and `cargo build` enumerated 77 literal
+  sites (76 in `rheo-reason`, 1 in `rheo-simplify`), fixed in one pass — the
+  codemods had failed exactly where the compiler is exact. Producers split the
+  declaration (`sequence`, `loop_then_spec`, `bind_return`, `fold_spec`) and
+  `synth_body` recombined it. The full round trip improved to **3432 exact /
+  3427 idempotent / wrong 0** (from 3424), so the direction is right. But five
+  test binaries went red (`rheo_reason` lib tests for branching and
+  accumulating loops, `audit`, `code_logic`, `optimize_contract`,
+  `update_apply`): the Rust unit tests assert the old sentence/body shapes, and
+  the loop producer needs the same split before the suite agrees. Reverted to
+  `237dc2c` rather than ship a red tree; the pinning test stays. Next attempt:
+  the field, the compiler pass, then the Rust test expectations and the loop
+  producer in the same commit — the corpus is already the easy part.

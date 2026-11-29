@@ -9,7 +9,8 @@ use rheo_reason::spec_rust::synth_with;
 
 #[test]
 fn a_mut_binding_keeps_its_keyword_in_the_sentence() {
-    let source = "pub fn total(v: &[u8]) -> usize {\n    let mut n = 0;\n    n += v.len();\n    n\n}\n";
+    let source =
+        "pub fn total(v: &[u8]) -> usize {\n    let mut n = 0;\n    n += v.len();\n    n\n}\n";
     let sentence = explain_function(source).expect("explain");
     assert!(
         sentence.contains("binds `mut n` to"),
