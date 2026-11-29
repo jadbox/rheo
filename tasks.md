@@ -2052,3 +2052,9 @@ later item to dodge a failing earlier one.
   inlined.** `let x = e; return x;` → `return e;`, applied in both optimize
   paths, guarded by the covering test. End-to-end on `tmpagent/optfix`: 1
   rewritten, tests pass. lib 345; corpus 3407 fast, wrong 0; gate 41 s.
+
+- 2026-11-29 — **Braced arm form: authored 26 → 43 exact of 63.** Triage: all 17
+  token-miss bodies differ in spelling, none in meaning (ternary/if, expr/block,
+  loop/reduce, let/const, compound assignment, braced-flat). The braced arm is
+  the fixable reader defect: the bracket check now precedes the named forms.
+  Dist 164 → 175; Rust 3407 wrong 0; nanoid 4/4, tinyglobby 5/5; gate 41 s.

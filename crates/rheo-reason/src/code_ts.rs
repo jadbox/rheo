@@ -564,6 +564,14 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
         // block is a bracketed run of the same clauses. Reading the whole
         // block as one statement would silently drop the statements after the
         // first that happened to match.
+        // A braced block keeps its form whatever the one statement is: the
+        // source said `{ … }`, and a named flat clause would lose it.
+        if braced {
+            return Ok((
+                TsStatement::GuardedBlock(condition, block_clauses(block)?),
+                next,
+            ));
+        }
         let parts = split_statements(block);
         if let [only] = parts.as_slice() {
             if only.trim_end_matches(';').trim() == "return" {
@@ -597,14 +605,6 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
                 && rest.trim().is_empty()
             {
                 return Ok((TsStatement::GuardedSets(condition, target, value), next));
-            }
-            // A braced block with one unnamed statement keeps the block form:
-            // the source said so, and a flat clause would lose it.
-            if braced {
-                return Ok((
-                    TsStatement::GuardedBlock(condition, block_clauses(block)?),
-                    next,
-                ));
             }
             // A statement keyword the adapter does not decompose is restated.
             if ["throw ", "delete ", "void ", "debugger"]
@@ -2905,7 +2905,7 @@ mod tests {
         let text = explain_function(source, "rules").expect("block body");
         assert_eq!(
             text,
-            "`rules` declares `out` to be `string[]`; binds `out` to `[]`; for each `i` in `1..=3` [when `i & 1`, then appends `'odd'` to `out`; appends `'row'` to `out`]; returns `out.join('\\n')`."
+            "`rules` declares `out` to be `string[]`; binds `out` to `[]`; for each `i` in `1..=3` [when `i & 1` [appends `'odd'` to `out`]; appends `'row'` to `out`]; returns `out.join('\\n')`."
         );
     }
 
@@ -3171,7 +3171,7 @@ mod tests {
         let sentence = explain_function(source, "baseName").expect("binding then guard");
         assert_eq!(
             sentence,
-            "`baseName` binds `parts` to `split(path)`; when `parts.length === 0`, then `return \"\"`; returns `parts[parts.length - 1]`."
+            "`baseName` binds `parts` to `split(path)`; when `parts.length === 0` [returns `\"\"`]; returns `parts[parts.length - 1]`."
         );
         let spec = crate::spec::project_prose("t", &sentence).expect("spec");
         let made =
@@ -3208,7 +3208,7 @@ mod tests {
         let sentence = explain_function(source, "skipSpaces").expect("while loop");
         assert_eq!(
             sentence,
-            "`skipSpaces` binds `index` to `0`; while `index < text.length` [when `!/\\s/.test(text[index])`, then `break`; sets `index` to `index + 1`]; returns `index`."
+            "`skipSpaces` binds `index` to `0`; while `index < text.length` [when `!/\\s/.test(text[index])` [then `break`]; sets `index` to `index + 1`]; returns `index`."
         );
         let spec = crate::spec::project_prose("t", &sentence).expect("spec");
         let made = synthesize_spec(&spec, "export function skipSpaces(text: string): number")
@@ -3217,9 +3217,7 @@ mod tests {
         // bodies with indentation normalized, and so does this row.
         assert_eq!(
             made.body.split_whitespace().collect::<Vec<_>>().join(" "),
-            // A single-statement arm is the flat canonical form; a braced
-            // source body is a form miss, not a different meaning.
-            "let index = 0; while (index < text.length) { if (!/\\s/.test(text[index])) break; index += 1; } return index;"
+            "let index = 0; while (index < text.length) { if (!/\\s/.test(text[index])) { break; } index += 1; } return index;"
         );
     }
 
@@ -3474,12 +3472,12 @@ export function unstyledTokens(length: number): number[] {
             ("sets", "count = 0;", "sets `count` to `0`"),
             (
                 "guarded_sets",
-                "if (c) { count += 1; }",
+                "if (c) count += 1;",
                 "when `c`, then sets `count` to `count + 1`",
             ),
             (
                 "guarded_append",
-                "if (c) { xs.push(v); }",
+                "if (c) xs.push(v);",
                 "when `c`, then appends `v` to `xs`",
             ),
             ("statement", "log(v);", "then `log(v)`"),
