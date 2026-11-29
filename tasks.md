@@ -1,0 +1,167 @@
+# Tasks — rheo-llm
+
+**North star.** Generalized intelligence over Rust, code in general, and prose:
+a feature request becomes a checked program; a body becomes its contract in
+prose; a document's claims are judged as clauses with spans. Commander Data
+reasoning to the essential function — not a pattern matcher, not an LLM in the
+answer path.
+
+**Motto.** One complex, two projections, one order, one ledger. Form, not
+magnitude. Observed never upgrades; inference is labelled; unknown abstains.
+
+**Gate.** `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` and
+`cargo clippy --workspace --all-targets` must both be clean before a commit.
+Format by explicit `-p` crate list, never `cargo fmt --all`.
+
+The previous ledger is archived at
+[`docs/archive/tasks-2026-11-29.md`](./docs/archive/tasks-2026-11-29.md).
+
+## Where the fragment stands (measured 2026-11-29)
+
+| surface | figure | note |
+| --- | --- | --- |
+| Authored TS (authored corpus) | 43/63 exact · 46/63 token-equal · 0 refused | `scripts/scan-ts.py` |
+| Published TS dist scan | 193/274 exact · 62 not exact · 19 refused | 20 files, `scripts/ts_scan3.py` |
+| Rust corpus | 3419 full / 3414 fast · wrong 0 | `RHEO_REQUIRE_INPUTS=1` |
+| Gate | ~40 s, 205 binaries | `scripts/test-parallel.sh` |
+| Optimizer | 2 laws, both dogfooded | inline a returned binding; drop a dead write |
+| Prose plan merge | merge + named blocker | `rheo ask "simplify …"` |
+| Translator | 30/40 held-out sentences | `docs/decisions/0155` |
+| Dogfood packages | nanoid, tinyglobby | read · write · optimize |
+
+## The program
+
+Ordered. Each item states its acceptance and its falsifier. Do not start a
+later item to dodge a failing earlier one.
+
+1. **Reading authored code.** Exactness on `tmpagent/*/src` is the falsifier;
+   token equality is the honest floor (comments and blank lines cannot
+   round-trip). Acceptance: no form class regresses, `wrong = 0`.
+2. **Refusals on published code.** Each family is traced to one general cause;
+   a per-class count is not evidence. Acceptance: the family's bodies move to
+   exact or to a restatement, and the reason names one cause.
+3. **The seam.** *Five of six shared `Body` variants are still emitted inline*
+   (`render` is shared; dispatch, fold, predicate, value-return and mutation
+   are not). Acceptance: each moves to a template row, so a language is two
+   tables and two verbs. Falsifier: a second emitter (Python) reproduces the
+   row without touching the shared IR.
+4. **Optimization.** Laws are stated on the statement sequence and gated by the
+   covering test. Two laws today. Acceptance: a third law with a measured
+   real-file win; a law that never fires on real code is recorded as a loser.
+5. **The translator.** Held-out sentences, closed lexicon, refusal by name.
+   Acceptance: mapping rate rises with no wrong program.
+6. **A prose plan is effects, not a private type.** `prose_plan::Step` carries
+   `{place, items, span}` today and the merge law sits beside it. The plan must
+   project into the one effect vocabulary, so the engine judges a plan the way
+   it judges a body — the grocery merge and the optimizer are one algebra.
+
+   **Shape.** Two effect kinds, no new engine:
+
+   ```
+   visit    Effect{kind: "visit",  subject: traveller,
+                   relation: place, object: items,  span}
+   before   Effect{kind: "before", subject: first visit,
+                   relation: "before", object: second visit, span}
+   ```
+
+   A `before` is *declared* by the surface ("… before I …") and by the plan's
+   own order. It is data, never inferred from adjacency, and it is the relation
+   the IR cannot state today.
+
+   **Law (one law, two consumers).** Two writes to one place merge into one
+   when no step between them reads either write and no `before` edge crosses
+   the pair. The dependency test is declared, and each clause names its
+   blocker:
+
+   - a step that mentions an item of either visit blocks; the refusal names it;
+   - a step that *supplies* an item the second visit needs blocks (merging is
+     unsound if the middle trip brings what the second purchase needs);
+   - a `before` edge the merge would reorder blocks;
+   - a non-trip step between them blocks — the read test is total only over a
+     straight-line run of trips.
+
+   Merging moves the separating travel after the merged visit. The rewrite is
+   itself an effect on the plan, so the plan's diff is the ledger, not a
+   sentence rewritten by hand.
+
+   **The code side is the same law**, already landed: an adjacent
+   `Mutate{Append}` on one collection is the plain-trip merge (nothing between,
+   so nothing can observe the length), and a dead write is a write whose value
+   no later step reads. The falsifier for the design is that both sides must be
+   expressed by one predicate in `code_source`/the plan module — if the code
+   law and the plan law need different tests, the abstraction is wrong.
+
+   **Acceptance.** (a) `parse` produces a `Spec` of visit/before effects and the
+   renderer reads it back with no text change; (b) `simplify` runs on the
+   effect sequence and reproduces today's results plus one `before` case;
+   (c) a plan whose merge is blocked refuses with the blocking step named;
+   (d) `optimize` consumes the same predicate. **Falsifier:** a plan where the
+   merge is unsound and the law allows it. **Refusal boundary:** a step outside
+   the travel grammar refuses by name; an item the plan never spells is a
+   mention and blocks conservatively.
+
+   **Phases, each its own commit and each leaving the licence tests green:**
+
+   1. project `Step` → `Effect` + `Spec` (no behaviour change; both paths read
+      effects);
+   2. move the merge onto the effect sequence; `prose_plan` keeps only the
+      surface grammar and the renderer;
+   3. add the `before` surface form and its block;
+   4. point the optimizer's dead-write law at the same predicate and delete the
+      duplicate.
+7. **The crate split** (below). Do not start until items 1–3 stop moving the
+   IR; every phase is mechanical and must leave the corpus byte-identical.
+
+## The crate split
+
+Target shape:
+
+```
+rheo-reason   IR (Effect/Spec/Stmt/Body), clause grammar, projector, laws
+rheo-ts       parse + clause projection + emitter   (depends on rheo-reason)
+rheo-rust     same
+rheo-py       same
+rheo-code     dispatch/audit/explain over the adapters (depends on all)
+rheo-host     files, tests, splice gates (depends on rheo-code)
+rheo-cli      verbs (depends on rheo-code)
+```
+
+**Precondition (blocks phase 1).** The shared projector must not call an
+adapter. Today `spec.rs` calls `spec_rust::split_statements`; move it into the
+shared text laws first. Acceptance: `rheo-reason` names no adapter module.
+
+Phase 0 — freeze the surface. Write down every function `rheo-host` and
+`rheo-cli` call on an adapter (`code_ts`, `code_prose`, `spec_rust`, `code_py`).
+They are the contract; nothing else may leave the engine. Add
+`crates/rheo-ts/src/lib.rs` as a re-export shim and switch callers to it.
+Acceptance: corpus byte-identical, no import of `rheo_reason::code_ts` outside
+the shim.
+
+Phase 1 — move TypeScript. `code_ts.rs` and its tests move whole; the shim
+keeps `pub use rheo_ts::*`. Acceptance: corpus identical, gate green, one
+commit, no logic change.
+
+Phase 2 — move Rust and Python. Same, one crate each, one commit each.
+
+Phase 3 — `rheo-code`. Dispatch, audit, and explain across adapters move out of
+`rheo-host`; host keeps files and splice gates.
+
+Each phase is its own commit, and a phase that changes any corpus digit is
+reverted rather than patched.
+
+## Open defects (named, not fixed)
+
+- `mapEvalOrigin` (vite-node) still refuses: a statement shape outside the
+  grammar after the regex fix.
+- An expression-bodied arrow and a ternary chain keep the writer's form, not
+  the source's; the clause grammar has no spelling for either.
+- `let`/`const` and loop-versus-fold are translation choices, not misses.
+
+## Log
+
+- 2026-11-29 — **Regex literals are lexed, not counted as syntax.** A `//` or
+  `/*` inside `/…/` was read as a comment and its brackets as syntax, so
+  `if (/a|b/.test(x))` refused as unbalanced and then as a dispatch. The
+  adapter now skips regex literals in the comment stripper, the bracket
+  scanners, and the pipe test (a pipe inside a fence is the code's). Dist
+  exact 187 → 193, refusals 27 → 19; authored 43/46 unchanged.
