@@ -1587,7 +1587,15 @@ fn ts_sequence(stmts: &[crate::block::Stmt], indent: usize) -> Result<String, St
                 out.push_str(&format!("{pad}{} {decl} = {text};\n", keyword(decl)));
             }
             Stmt::Let { .. } => return Err("a sequence binding is a quoted value".to_string()),
-            Stmt::Store { value } => out.push_str(&format!("{pad}{value};\n")),
+            Stmt::Store { value } => {
+                // The same law as the Rust emitter: a block statement is not
+                // terminated by a semicolon.
+                if crate::spec::block_statement(value) {
+                    out.push_str(&format!("{pad}{value}\n"));
+                } else {
+                    out.push_str(&format!("{pad}{value};\n"));
+                }
+            }
             Stmt::Return { value } => {
                 if value.trim().is_empty() {
                     out.push_str(&format!("{pad}return;\n"));

@@ -2788,7 +2788,7 @@ fn rust_chain(transform: &crate::synth_body::Transform, copied: bool) -> Result<
 
 /// The Rust spelling of the shared block statements, one level per `indent`.
 /// A statement whose body is a block: no trailing `;` is required.
-fn block_statement(text: &str) -> bool {
+pub(crate) fn block_statement(text: &str) -> bool {
     let text = text.trim_start();
     let head = [
         "if ", "if(", "match ", "match(", "while ", "while(", "loop", "for ", "for(", "unsafe",
