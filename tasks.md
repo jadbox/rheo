@@ -728,3 +728,17 @@ reverted rather than patched.
   `from_spec` builder; (3) `signature(body)` extended to return the dispatch's
   scrutinee type; (4) emitter arms built from `Signature` + `Body`, never from
   the raw `Option<&str>`.
+
+- 2026-11-29 — **The dispatch row landed: one Body variant, two spellings.**
+  `Body::ValueDispatch { scrutinee, arms, default }` is built by
+  `sync_body::from_spec` from `match_value`/`match_default` effects; the Rust
+  arm spells a `match` from the declared signature; TypeScript refuses by name
+  (a pattern dispatch is not a switch of one-expression cases).
+  `BODY_KINDS` now admits the two effect kinds, so `body_shaped` routes the
+  sentence through the IR and the inline law in `synth_inner` no longer sees
+  it. Measured: Rust corpus **3431 → 3432 fast / 3437 full**, wrong 0; TS scans
+  unchanged (58 / 246 / 11 refused); workspace green; gate 36 s.
+
+  This is the seam's first of the six inline laws to become a row: the variant
+  is language-free and each emitter spells it — no shared code carries a
+  language.

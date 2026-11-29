@@ -133,6 +133,9 @@ impl Block {
             Body::Render { .. } => {
                 return Err("a render is emitted by its language, not lowered".to_string());
             }
+            Body::ValueDispatch { .. } => {
+                return Err("a value dispatch is emitted by its language".to_string());
+            }
             Body::Quantify {
                 any,
                 pattern,

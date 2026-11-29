@@ -577,6 +577,9 @@ fn py_source(
 ) -> Result<(String, String), String> {
     use crate::synth_body::{Body, Reduction};
     match body {
+        crate::synth_body::Body::ValueDispatch { .. } => {
+            return Err("a value dispatch is not declared for Python".to_string())
+        }
         Body::Render { .. } => {
             return Err("a render is not declared for Python".to_string());
         }

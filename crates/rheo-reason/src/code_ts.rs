@@ -2938,6 +2938,11 @@ fn ts_expression(body: &crate::synth_body::Body) -> Result<String, String> {
             let verb = if *any { "some" } else { "every" };
             Ok(format!("{iter}.{verb}(({pattern}) => {condition})"))
         }
+        // A pattern dispatch is not a switch of one-expression cases: the
+        // pattern arms belong to Rust's `match`, and TypeScript refuses.
+        Body::ValueDispatch { .. } => {
+            Err("a value dispatch is not declared for TypeScript".to_string())
+        }
         Body::Compute { left, op, right } => Ok(format!("{left} {op} {right}")),
         Body::Transform(transform) => Ok(ts_chain(transform)),
         Body::State(_)

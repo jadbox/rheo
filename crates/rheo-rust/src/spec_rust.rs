@@ -308,6 +308,36 @@ pub(crate) fn synth_rust_body(
                 expected: false,
             })
         }
+        Body::ValueDispatch {
+            scrutinee,
+            arms,
+            default,
+        } => {
+            let signature =
+                signature.ok_or("a pattern dispatch needs the declared signature")?;
+            let name = signature
+                .split("fn ")
+                .nth(1)
+                .and_then(|rest| rest.split('(').next())
+                .map(|name| name.trim().to_string())
+                .ok_or("the signature has no function name")?;
+            let mut body = format!("match {scrutinee} {{\n");
+            for (key, value) in arms {
+                body.push_str(&format!("    {key} => {value},\n"));
+            }
+            if let Some(default) = default {
+                body.push_str(&format!("    _ => {default},\n"));
+            }
+            body.push('}');
+            Ok(Generated {
+                source: function_source(signature, &body),
+                name,
+                body,
+                params: Vec::new(),
+                sample: Vec::new(),
+                expected: false,
+            })
+        }
         Body::Compute { left, op, right } => {
             let sides = [left.clone(), right.clone()];
             let identifiers: Vec<String> = sides
@@ -1198,6 +1228,8 @@ pub(crate) const BODY_KINDS: &[&str] = &[
     "arm",
     "endarm",
     "enddispatch",
+    "match_value",
+    "match_default",
     "compute",
     "reduce",
     "filter",

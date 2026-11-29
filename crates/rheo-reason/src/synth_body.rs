@@ -93,6 +93,13 @@ pub enum Body {
     Quote {
         value: String,
     },
+    /// A dispatch over ground literal keys: one scrutinee, keyed values and a
+    /// default. One row, two spellings — a `match` and a `switch`.
+    ValueDispatch {
+        scrutinee: String,
+        arms: Vec<(String, String)>,
+        default: Option<String>,
+    },
     /// A map and a join: `xs.map(f).join(sep)`. One law, two spellings
     /// (`.collect::<Vec<_>>().join`, `.join`).
     Render {
@@ -282,6 +289,9 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
     // A sequence is anything the restatement, guard, and state laws do not
     // own: a block child, a mutation beside a binding or a return, or a guard
     // that scopes a binding.
+    if kinds(&["match_value"]) {
+        return value_dispatch_body(spec);
+    }
     if kinds(&["stmt", "loop", "retif", "when", "dispatch"])
         || (kinds(&["bind", "return"]) && kinds(&["state"]))
         || (kinds(&["bind"]) && kinds(&["guard"]))
@@ -591,6 +601,38 @@ fn loop_then_body(spec: &Spec) -> Result<Body, String> {
 
 /// A statement sequence: `bind`, `stmt`, `state`, `guard`, a `loop … endloop`
 /// scope, and a `return`, lowered to the block statements the emitters share.
+/// A dispatch over ground literal keys: the scrutinee once, the arms in order,
+/// and a default for the rest.
+fn value_dispatch_body(spec: &Spec) -> Result<Body, String> {
+    let mut scrutinee: Option<String> = None;
+    let mut arms = Vec::new();
+    let mut default = None;
+    for effect in &spec.effects {
+        match effect.kind {
+            "match_value" => {
+                match &scrutinee {
+                    None => scrutinee = Some(effect.relation.clone()),
+                    Some(seen) if *seen != effect.relation => {
+                        return Err("a dispatch has one scrutinee".to_string())
+                    }
+                    _ => {}
+                }
+                arms.push((effect.subject.clone(), effect.object.clone()));
+            }
+            "match_default" => default = Some(effect.object.clone()),
+            other => return Err(format!("a dispatch carries no `{other}`")),
+        }
+    }
+    if arms.is_empty() {
+        return Err("a dispatch needs an arm".to_string());
+    }
+    Ok(Body::ValueDispatch {
+        scrutinee: scrutinee.ok_or("a dispatch needs a scrutinee")?,
+        arms,
+        default,
+    })
+}
+
 fn sequence_body(spec: &Spec) -> Result<Body, String> {
     let (stmts, tail) = build_sequence(&spec.effects)?;
     if stmts.is_empty() {
@@ -938,6 +980,13 @@ fn state_body(spec: &Spec) -> Result<Body, String> {
 
 pub fn signature(name: &str, body: &Body) -> Signature {
     match body {
+        // A dispatch has no element type: its scrutinee is a value and the
+        // arms decide the return.
+        Body::ValueDispatch { .. } => Signature {
+            name: name.to_string(),
+            params: Vec::new(),
+            ret: Type::Int,
+        },
         Body::Quantify { iter, .. } => Signature {
             name: name.to_string(),
             params: vec![(iter.clone(), Type::IntSlice)],
