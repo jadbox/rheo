@@ -44,13 +44,13 @@ later item to dodge a failing earlier one.
    functions · 2691 exact · 1 byte-exact · 69 not exact · 119 refused**; the top
    causes are recorded in `log.md` (2026-11-29).
 
-   **Both columns, one run.** `check` compares after `normalize_body` (comments,
-   blank lines, whitespace, terminators stripped) and now reports the byte-exact
-   count beside it (`b9014db`). The two disagree wherever formatting or a
-   comment is lost: `prose.rs::fence` is `exact` and not byte-exact, and across
-   the whole project **1 of 2691** exact bodies is byte-identical. The round
-   trip is semantic, not textual — the optimizer's line splice is the mechanism
-   that closes the gap, and `rebuild` remains the stricter per-function probe.
+   **Both columns, one run.** `check` reports the byte-exact count beside the
+   exact one (`b9014db`), and the byte-exact count now comes from the **write
+   path**: it runs the same patch the optimizer applies and asks whether the
+   patch leaves the source as it was. Measured over rheo's own crates:
+   **956 of 2694 exact bodies are byte-exact** (it was 1 before the patch path).
+   The other 1738 are places where the writer restructures lines; closing them
+   needs the span-level patch the edit law describes, not a formatting rule.
 2. **Refusals on published code.** Each family is traced to one general cause;
    a per-class count is not evidence. Acceptance: the family's bodies move to
    exact or to a restatement, and the reason names one cause.
@@ -243,9 +243,12 @@ spec from a request  no spans (a feature sentence)
 - `simplify` on a commented TypeScript file becomes possible without inventing
   formatting rules.
 
-**First move (small, no behaviour change):** `Span` carries a byte range beside
-its line. Nothing consumes it yet; the reader fills it for every clause it
-emits; a test asserts `source[start..end]` is the clause text for a sample.
+**First move — landed differently, and measured.** The byte range on `Span` is
+not needed to get the first half of the property: `check` now patches the source
+with the printed body and asks whether anything changed, so a body the laws do
+not alter is byte-exact by construction. Measured: **1 → 956** of 2694. What
+remains (1738 bodies) is where the writer reorders or re-splits lines, and that
+is exactly where a span per clause is required.
 
 **Falsifier:** a body where a changed clause's span cannot be identified in the
 source without re-parsing the prose — then the patch needs the writer's parse,

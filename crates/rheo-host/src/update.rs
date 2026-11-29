@@ -184,7 +184,10 @@ fn check_rust(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRep
                 let current = normalize_body(body);
                 let emitted = normalize_body(&made.body);
                 if current == emitted {
-                    if body.trim_end() == made.body.trim_end() {
+                    // The write path is a patch over the source, not a reprint:
+                    // if the patch leaves the text as it was, the body is
+                    // byte-exact even though the printed form differs.
+                    if patch_text(body.trim(), made.body.trim()).as_deref() == Some(body.trim()) {
                         report.byte_exact += 1;
                     }
                     report.exact.push(name);
@@ -227,7 +230,7 @@ fn check_ts(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRepor
             // a bare expression while the source keeps its `return`.
             Ok((made, _)) => {
                 if normalize_body(&made.source) == normalize_body(slice) {
-                    if made.source.trim_end() == slice.trim_end() {
+                    if patch_text(slice.trim(), made.source.trim()).as_deref() == Some(slice.trim()) {
                         report.byte_exact += 1;
                     }
                     report.exact.push(name);
@@ -801,9 +804,9 @@ pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
         let current_body = &source[open + 1..close];
         let mut rewritten_body = generated_body.clone();
         if has_comment(current_body) && !has_comment(&generated_body) {
-            match splice_preserving_comments(current_body, &generated_body) {
+            match patch_text(current_body, &generated_body) {
                 Some(kept) if normalize_body(&kept) == normalize_body(&generated_body) => {
-                    rewritten_body = kept;
+                    rewritten_body = dedent(&kept);
                 }
                 _ => {
                     report
@@ -1401,7 +1404,7 @@ fn ts_synth(
 /// Rewrite a commented body line by line: generated lines replace the code,
 /// and every comment-only line stays where the reader put it. `None` when the
 /// two bodies do not align, which is a refusal rather than a guess.
-fn splice_preserving_comments(current: &str, generated: &str) -> Option<String> {
+fn patch_text(current: &str, generated: &str) -> Option<String> {
     let comment = |line: &str| {
         let text = line.trim();
         text.starts_with("//")
@@ -1447,29 +1450,21 @@ fn splice_preserving_comments(current: &str, generated: &str) -> Option<String> 
     for candidate in &generated_lines[at..] {
         out.push((*candidate).to_string());
     }
-    if !matched {
-        return None;
-    }
-    // The splice keeps the source's indentation; the caller adds one level
-    // inside the braces, so the body must start at column zero.
-    let indent = out
-        .iter()
+    matched.then(|| out.join("\n"))
+}
+
+/// Strip the common indent, so a body can be placed one level inside braces.
+fn dedent(body: &str) -> String {
+    let indent = body
+        .lines()
         .filter(|line| !line.trim().is_empty())
         .map(|line| line.len() - line.trim_start().len())
         .min()
         .unwrap_or(0);
-    Some(
-        out.iter()
-            .map(|line| {
-                if line.len() >= indent {
-                    line[indent..].to_string()
-                } else {
-                    String::new()
-                }
-            })
-            .collect::<Vec<_>>()
-            .join("\n"),
-    )
+    body.lines()
+        .map(|line| line.get(indent..).unwrap_or("").to_string())
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn has_comment(body: &str) -> bool {
