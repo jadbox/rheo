@@ -47,6 +47,9 @@ pub struct Transform {
     /// own `&T` iteration) rather than a copied element (a request written in
     /// values). The two spellings differ by `.copied()`.
     pub map_ref: bool,
+    /// The mapped element may fail (`item.as_int()?`): the reduction collects
+    /// a `Result` and the writer wraps it in `Ok(…?)`.
+    pub fallible: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -334,6 +337,7 @@ fn reduce_body(spec: &Spec) -> Result<Body, String> {
         })
         .transpose()?;
     let map_ref = map.is_some_and(|map| map.kind == "map_ref");
+    let fallible = reduce.is_some_and(|reduce| reduce.relation.ends_with("_result"));
     let map = map
         .map(|map| {
             let param = map.relation.trim();
@@ -354,11 +358,12 @@ fn reduce_body(spec: &Spec) -> Result<Body, String> {
         filter,
         map,
         map_ref,
+        fallible,
     };
     if let Some(reduce) = reduce {
         let reduction = match reduce.relation.as_str() {
-            "sum" => Reduction::Sum,
-            "product" => Reduction::Product,
+            "sum" | "sum_result" => Reduction::Sum,
+            "product" | "product_result" => Reduction::Product,
             "max" => Reduction::Max,
             "min" => Reduction::Min,
             "count" => Reduction::Count,
@@ -1008,6 +1013,7 @@ mod tests {
                     filter: None,
                     map: None,
                     map_ref: false,
+                    fallible: false,
                 }
             }
         );

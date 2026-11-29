@@ -445,8 +445,8 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     // An accumulating fold, the form code→prose emits for a loop:
     // `` `total` binds `sum` to `0`; for each `x` in `xs`, adds `x` to `sum`;
     // returns `sum`. ``
-    if let Some((name, acc, iter, var, value, op, tail)) = fold_spec(text) {
-        let identity = value.trim_start_matches('*').trim() == var;
+    if let Some((name, acc, iter, var, value, op, tail, fallible)) = fold_spec(text) {
+        let identity = !fallible && value.trim_start_matches('*').trim() == var;
         let mut effects = vec![Effect {
             kind: "bind",
             subject: ident(&acc),
@@ -475,14 +475,15 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             effects.push(Effect {
                 kind: "reduce",
                 subject: iter,
-                relation: op,
+                relation: if fallible { format!("{op}_result") } else { op },
                 object: String::new(),
                 span: span.clone(),
             });
         }
         // A tail over the accumulator is the loop's continuation, not its
-        // identity; only a tail that names something else is recorded.
-        if tail != acc {
+        // identity; only a tail that names something else is recorded. A
+        // fallible fold's `Ok(…?)` is the reduction's own writer.
+        if tail != acc && !(fallible && tail == format!("Ok({acc})")) {
             effects.push(Effect {
                 kind: "return",
                 subject: ident(&name),
@@ -2102,7 +2103,9 @@ fn index_range(iter: &str, var: &str, value: &str) -> Option<String> {
     (value.trim() == format!("{collection}[{var}]")).then(|| collection.to_string())
 }
 
-fn fold_spec(text: &str) -> Option<(String, String, String, String, String, String, String)> {
+type Fold = (String, String, String, String, String, String, String, bool);
+
+fn fold_spec(text: &str) -> Option<Fold> {
     let clean = |text: &str| {
         text.trim()
             .trim_end_matches('.')
@@ -2196,32 +2199,46 @@ fn fold_spec(text: &str) -> Option<(String, String, String, String, String, Stri
     // slice yields references) or a computed expression over it. The caller
     // chooses the effect pair: identity is a fold, a computed element is a
     // map before the reduce.
+    // A fallible element ends in `?`: the map is fallible and the reduction
+    // collects a `Result`. The `?` is not part of the expression.
+    let (element, fallible) = match value.strip_suffix('?') {
+        Some(element) => (element.trim().to_string(), true),
+        None => (value, false),
+    };
     // An index loop already names the element (`xs[i]`): it is the identity
-    // fold over the collection, not a map.
-    let identity = indexed || value.trim_start_matches('*').trim() == var;
+    // fold over the collection, not a map. A fallible element is a map.
+    let identity = !fallible && (indexed || element.trim_start_matches('*').trim() == var);
+    // A fallible fold returns `Ok(total)`: the writer's `Ok(…?)` is the
+    // function's tail. An infallible fold returns the accumulator itself.
+    let tail_ok = fallible && tail == format!("Ok({acc})");
+    // A fallible element belongs to a function that returns a Result: the
+    // tail must be `Ok(acc)`, or the sentence is not this law.
+    if fallible && !tail_ok {
+        return None;
+    }
     if !identity {
-        let names_var = value
+        let names_var = element
             .split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
             .any(|word| word == var);
         // An element that indexes the loop variable is an index loop; only a
         // whole range (`0..`) is the collection, and that path is above.
-        let indexes_var = value.contains(&format!("[{var}]"));
+        let indexes_var = element.contains(&format!("[{var}]"));
         if !names_var
             || indexes_var
-            || value.contains('?')
-            || !crate::code_source::is_expression(&value)
-            || tail != acc
+            || !crate::code_source::is_expression(&element)
+            || (tail != acc && !tail_ok)
         {
             return None;
         }
     }
-    let value = if indexed { var.clone() } else { value };
-    // The tail is the accumulator itself, or a closed term over it
-    // (`sum * 2`): a loop that computes a value and then transforms it.
-    if tail != acc && !tail_term(&tail, &acc) {
+    let value = if indexed { var.clone() } else { element };
+    // The tail is the accumulator itself, `Ok(acc)` for a fallible fold, or a
+    // closed term over it (`sum * 2`): a loop that computes a value and then
+    // transforms it.
+    if !tail_ok && tail != acc && !tail_term(&tail, &acc) {
         return None;
     }
-    Some((name, acc, iter, var, value, op.to_string(), tail))
+    Some((name, acc, iter, var, value, op.to_string(), tail, fallible))
 }
 
 /// `` `name` binds `x` to `<expr>` and returns `<expr>` ``. The expressions are
@@ -2947,8 +2964,17 @@ fn synth_rust_body(
                 Some(signature) => {
                     let (name, param, ret) = signature_parts(signature)
                         .ok_or("the signature has no function name, parameter, and return")?;
-                    if ret != expected {
-                        return Err(format!("the signature returns `{ret}`, not `{expected}`"));
+                    let returned = if transform.fallible {
+                        result_ok(&ret).ok_or_else(|| {
+                            format!("a fallible reduction needs a `Result` return, not `{ret}`")
+                        })?
+                    } else {
+                        ret.clone()
+                    };
+                    if returned != expected {
+                        return Err(format!(
+                            "the signature returns `{returned}`, not `{expected}`"
+                        ));
                     }
                     (signature.to_string(), name, param)
                 }
@@ -2970,12 +2996,26 @@ fn synth_rust_body(
             // copies first. An identity reduction copies.
             let copied = !transform.map_ref
                 && (!matches!(reduction, Reduction::Count) || transform.filter.is_some());
-            let body = format!("{}{tail}", rust_chain(transform, copied)?);
+            // A fallible element sums into a `Result`; the writer unwraps it
+            // with `?` inside the function's own `Ok`. The error type is
+            // inferred from the return.
+            let body = if transform.fallible {
+                let chain = rust_chain(transform, false)?;
+                let suffix = match reduction {
+                    Reduction::Sum => format!(".sum::<Result<{expected}, _>>()"),
+                    Reduction::Product => format!(".product::<Result<{expected}, _>>()"),
+                    _ => return Err("a fallible reduction is a sum or a product".to_string()),
+                };
+                format!("Ok({chain}{suffix}?)")
+            } else {
+                format!("{}{tail}", rust_chain(transform, copied)?)
+            };
             let mut source = format!("{signature_text} {{\n    {body}\n}}\n");
-            let testable = transform
-                .collection
-                .chars()
-                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_');
+            let testable = !transform.fallible
+                && transform
+                    .collection
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '_');
             if testable
                 && let Some(test) = derived_test(&name, &iter, &body, &[&[1, 2, 3], &[2, 3, 4]])
             {
@@ -2991,6 +3031,14 @@ fn synth_rust_body(
             })
         }
     }
+}
+
+/// The `Ok` type of a declared `Result<T, E>` return.
+fn result_ok(ret: &str) -> Option<String> {
+    let inner = ret.trim().strip_prefix("Result<")?.strip_suffix('>')?;
+    let (ok, _) = inner.split_once(',')?;
+    let ok = ok.trim();
+    (!ok.is_empty()).then(|| ok.to_string())
 }
 
 /// `xs.iter()[.copied()][.filter(...)][.map(...)]`.
@@ -5877,11 +5925,30 @@ mod tests {
         let spec = project_prose("t", prose).expect("identity");
         let made = synth_with(&spec, Some("fn sum_all(xs: &[i64]) -> i64")).expect("synth");
         assert_eq!(made.body, "xs.iter().copied().sum()");
-        // A fallible element is not a reduction: it refuses rather than emit
-        // a closure whose `?` would return from the closure.
+        // A fallible element without the function's `Ok` tail is not this
+        // reduction: the function does not return a Result.
         let prose =
             "`f` binds `t` to `0`; for each `x` in `xs`, adds `x.as_int()?` to `t`; returns `t`.";
         assert!(project_prose("t", prose).is_err());
+        // A fallible element with the function's own Ok tail is a Result sum.
+        let prose = "`total` binds `total` to `0`; for each `item` in `items`, adds `item.parse::<i64>()?` to `total`; returns `Ok(total)`.";
+        let spec = project_prose("t", prose).expect("fallible reduction");
+        let kinds: Vec<&str> = spec.effects.iter().map(|effect| effect.kind).collect();
+        assert_eq!(kinds, vec!["bind", "map_ref", "reduce"]);
+        assert_eq!(spec.effects[2].relation, "sum_result");
+        let made = synth_with(
+            &spec,
+            Some("fn total(items: &[String]) -> Result<i64, std::num::ParseIntError>"),
+        )
+        .expect("synth");
+        assert_eq!(
+            made.body,
+            "Ok(items.iter().map(|item| item.parse::<i64>()).sum::<Result<i64, _>>()?)"
+        );
+        // A fallible reduction needs a Result return; anything else refuses
+        // by name rather than emitting an untyped sum.
+        let error = synth_with(&spec, Some("fn total(items: &[String]) -> i64")).unwrap_err();
+        assert!(error.contains("needs a `Result` return"), "{error}");
     }
 
     #[test]

@@ -103,6 +103,7 @@ fn a_manual_accumulator_is_rewritten_and_the_crate_stays_green() {
             MAPPED,
             "items.iter().map(|item| item.abs()).sum()",
         ),
+        ("fallible", FALLIBLE, "sum::<Result<i64, _>>()?"),
     ] {
         assert_rewritten(tag, source, needle);
     }
@@ -157,6 +158,28 @@ mod tests {
     fn magnitudes() {
         assert_eq!(total_magnitude(&[-2, 3]), 5);
         assert_eq!(total_magnitude(&[]), 0);
+    }
+}
+"#;
+
+/// A fallible element: the reduction sums into a `Result` and unwraps it.
+const FALLIBLE: &str = r#"pub fn total(items: &[String]) -> Result<i64, std::num::ParseIntError> {
+    let mut total = 0;
+    for item in items {
+        total += item.parse::<i64>()?;
+    }
+    Ok(total)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn totals() {
+        let values = ["1".to_string(), "2".to_string()];
+        assert_eq!(total(&values), Ok(3));
+        assert!(total(&["x".to_string()]).is_err());
     }
 }
 "#;

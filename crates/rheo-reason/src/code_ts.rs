@@ -1989,6 +1989,9 @@ fn ts_expression(body: &crate::synth_body::Body) -> Result<String, String> {
             transform,
             ..
         } => {
+            if transform.fallible {
+                return Err("a fallible reduction is not declared for TypeScript".to_string());
+            }
             let chain = ts_chain(transform);
             match reduction {
                 Reduction::Sum => Ok(format!("{chain}.reduce((a, b) => a + b, 0)")),

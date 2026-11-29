@@ -1024,7 +1024,11 @@ reduction. A **computed element** is a map before the reduce
 (`items.iter().map(|item| item.abs()).sum()`): the source iterated `&T`, so
 the closure receives a reference; a request's map is written in values and
 copies first (`.copied()`), which is why the two carry different effect kinds.
-A fallible element (`x.as_int()?`) is not a reduction and refuses. A manual
+A **fallible element** (`x.as_int()?`) whose tail is the function's own
+`Ok(acc)` is a `Result` sum: the writer emits
+`Ok(chain.sum::<Result<T, _>>()?)`, taking `T` from the declared `Result`
+return. Without that tail, without a `Result` return, or in an adapter that
+declares no fallible reduction (TypeScript), it refuses by name. A manual
 accumulator stated this way lets `optimize` replace the loop with the iterator
 chain, because the sentence is a law, not a copy. A binding whose value is
 a control expression **composes** with the rest (`let x = if c { a } else { b };
