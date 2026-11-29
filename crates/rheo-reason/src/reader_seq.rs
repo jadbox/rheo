@@ -84,8 +84,14 @@ pub fn explain_sequence(name: &str, body: &str) -> Option<String> {
             // A statement after the tail is unreachable code, not a clause.
             return None;
         }
-        // The last unterminated statement is the function's tail.
-        if at + 1 == statements.len() && !terminated && !statement.starts_with("if ") {
+        // The last unterminated statement is the function's tail — unless it
+        // is a control statement, which is a statement even when it is last.
+        // `for` and `while` are statements even when they end a body; a
+        // `match` or `loop` can be the value (`loop { break x; }`).
+        let control = ["if ", "for ", "while "]
+            .iter()
+            .any(|cue| statement.starts_with(cue));
+        if at + 1 == statements.len() && !terminated && !control {
             clauses.push(format!("returns {}", fence(&flat(statement))));
             returned = true;
             continue;

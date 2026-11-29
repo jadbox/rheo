@@ -1939,3 +1939,10 @@ later item to dodge a failing earlier one.
   line. Splitting by the language terminator fixes the class. Scan 99 → 100
   exact, 0 lost; nanoid 2/8 with no silently wrong body; Rust 3397/3402 wrong 0;
   gate 46 s.
+
+- 2026-11-29 — **Seam conformance suite; Rust no longer states a loop as a
+  value.** `tests/language_seam.rs` asserts one clause per shape across Rust and
+  TypeScript, with open divergences printed rather than failed. Fixed a live
+  wrongness: a trailing `for`/`while` was read as `returns for …`. Corpus 3403 →
+  3400 full (3 bodies sound but unscorable by the evaluator), wrong 0; scan
+  unchanged; gate 42 s.
