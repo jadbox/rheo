@@ -129,6 +129,11 @@ pub fn strip_comments(body: &str) -> String {
 
 /// A body (not a whole function): leading bindings, then the rest.
 fn explain_body(name: &str, body: &str) -> Result<String, String> {
+    // An empty body (comments are already stripped) is one clause: the
+    // function does nothing.
+    if body.trim().is_empty() {
+        return Ok(format!("`{name}` does nothing."));
+    }
     if std::env::var_os("RHEO_TRACE_MATCHING").is_some() {
         eprintln!(
             "body: {} :: {}",

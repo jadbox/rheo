@@ -364,9 +364,9 @@ impl Block {
 
     /// Every invariant the shape cannot express on its own.
     pub fn validate(&self) -> Result<(), String> {
-        if self.stmts.is_empty() && self.tail.is_none() {
-            return Err("an empty body".to_string());
-        }
+        // An empty body is legal when the sentence says so (`does nothing`):
+        // the shape carries no marker, and the projection admits it only
+        // through the unit clause.
         for stmt in &self.stmts {
             match stmt {
                 Stmt::Let { decl, value } => {
@@ -717,11 +717,16 @@ mod tests {
 
     #[test]
     fn an_invalid_block_refuses_by_name() {
-        let empty = Block {
-            stmts: Vec::new(),
+        // An empty body is legal (`does nothing`); a binding without a
+        // declaration is not.
+        let unbound = Block {
+            stmts: vec![Stmt::Let {
+                decl: String::new(),
+                value: Expr::Text("0".to_string()),
+            }],
             tail: None,
         };
-        assert!(empty.validate().unwrap_err().contains("empty"));
+        assert!(unbound.validate().unwrap_err().contains("declaration"));
         let armless = Block {
             stmts: Vec::new(),
             tail: Some(Tail::Branch {

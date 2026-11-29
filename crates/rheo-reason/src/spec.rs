@@ -162,6 +162,23 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         source: label.to_string(),
         line: 1,
     };
+    // An empty body is one clause: `does nothing`.
+    if lowered
+        .trim_end_matches('.')
+        .trim_end()
+        .ends_with("does nothing")
+    {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects: vec![Effect {
+                kind: "unit",
+                subject: String::new(),
+                relation: String::new(),
+                object: String::new(),
+                span,
+            }],
+        });
+    }
     // A run of clauses: bindings, restated statements, guarded statements,
     // loops with a body. It must carry a statement or a loop; a bind and a
     // return alone is the older restatement law.
@@ -4623,6 +4640,7 @@ pub fn synth(spec: &Spec) -> Result<Generated, String> {
 /// (`fold`, `case`, `eval`, a string predicate) are disjoint from it, so a spec
 /// is claimed by exactly one law.
 const BODY_KINDS: &[&str] = &[
+    "unit",
     "bind",
     "return",
     "state",
@@ -4653,6 +4671,7 @@ const BODY_KINDS: &[&str] = &[
     "retif",
 ];
 const BODY_REQUIRED: &[&str] = &[
+    "unit",
     "bind",
     "state",
     "any",
@@ -5949,6 +5968,18 @@ mod tests {
         // by name rather than emitting an untyped sum.
         let error = synth_with(&spec, Some("fn total(items: &[String]) -> i64")).unwrap_err();
         assert!(error.contains("needs a `Result` return"), "{error}");
+    }
+
+    #[test]
+    fn an_empty_body_does_nothing() {
+        let sentence = crate::code_prose::explain_function("pub fn noop() {\n    // nothing\n}\n")
+            .expect("empty body");
+        assert_eq!(sentence, "`noop` does nothing.");
+        let spec = project_prose("t", &sentence).expect("spec");
+        assert_eq!(spec.effects.len(), 1);
+        assert_eq!(spec.effects[0].kind, "unit");
+        let made = synth_with(&spec, Some("pub fn noop()")).expect("synth");
+        assert_eq!(made.body, "");
     }
 
     #[test]

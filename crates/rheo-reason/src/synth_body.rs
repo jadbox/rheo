@@ -226,6 +226,13 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
             value: quote.object.clone(),
         });
     }
+    // An empty body: one unit effect, no statements.
+    if spec.effects.iter().any(|effect| effect.kind == "unit") {
+        return Ok(Body::Sequence {
+            stmts: Vec::new(),
+            tail: None,
+        });
+    }
     if spec
         .effects
         .iter()

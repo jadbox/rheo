@@ -21,6 +21,7 @@ reduction           `f` returns the count of `xs`.
 render (TS)         `f` maps each (`a`, `b`) in `xs` to `E`, then joins with a newline.
 dispatch            `f` returns `A` when `n` is `1`, `B` when `n` is `2`, otherwise `C`.
 while loop          `f` binds `mut i` to `0`; while `i < n` [ `sets i to i + 1` ]; returns `i`.
+empty body          `f` does nothing.
                     The loop is stated, not quoted: its condition and body clauses
                     are the IR's `while`; both adapters emit the loop.
 ```

@@ -1035,7 +1035,9 @@ a control expression **composes** with the rest (`let x = if c { a } else { b };
 tail` is ``binds `x` to `a` when `c`; otherwise `b`; and <tail>``); a struct
 literal or closure is one value, quoted verbatim; a block (`{ … }`) is not a
 value. A **block body is itself a body**: a branch or a tail may contain
-bindings and statements, explained by the same laws. A **line comment is not
+bindings and statements, explained by the same laws. An **empty body** is one
+clause: `does nothing` (the reader has already stripped comments). A **line
+comment is not
 code**: it is skipped before parsing and never quoted (the check compares
 code spans with the body's code, comments excluded). A **declaration with no
 body is not a function to explain**: a trait method or a `declare function` is
