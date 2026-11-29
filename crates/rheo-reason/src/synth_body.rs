@@ -183,20 +183,32 @@ pub struct Signature {
     pub ret: Type,
 }
 
-/// The one mechanism selection: a `Spec` to a body, or a named refusal.
-/// The body a spec denotes: the block IR is the structure, the older `Body`
-/// view is what the emitters consume, and `to_body` is its exact inverse.
+/// The statement tree a spec denotes, or a named refusal. This is the entry
+/// the emitters are moving to: one spec, one block, one inverse.
+pub fn from_spec_block(spec: &Spec) -> Result<crate::block::Block, String> {
+    crate::block::Block::from_spec(spec)
+}
+
+/// The expression-shaped view of a spec. It exists for the bodies a language
+/// spells as an *expression* (`Fold`, `ValueDispatch`, `Quote`, `Compute`, a
+/// quantifier); every statement shape is the block's.
 pub fn from_spec(spec: &Spec) -> Result<Body, String> {
-    // A quantifier is one node, whichever emitter asks: the block lowering has
-    // no statement for it, so it must not fall through to a sequence.
-    if spec
-        .effects
-        .iter()
-        .any(|effect| matches!(effect.kind, "any" | "all" | "join" | "fold" | "match_value" | "case"))
-    {
+    if expression_shaped(spec) {
         return body_from_spec(spec);
     }
-    crate::block::Block::from_spec(spec)?.to_body()
+    from_spec_block(spec)?.to_body()
+}
+
+/// A quantifier or a dispatch is one expression node, whichever emitter asks:
+/// the block lowering has no statement for it, so it must not fall through to a
+/// sequence.
+fn expression_shaped(spec: &Spec) -> bool {
+    spec.effects.iter().any(|effect| {
+        matches!(
+            effect.kind,
+            "any" | "all" | "join" | "fold" | "match_value" | "case"
+        )
+    })
 }
 
 /// The shape parsing, before the block structure and its validation.
