@@ -2787,6 +2787,18 @@ fn rust_chain(transform: &crate::synth_body::Transform, copied: bool) -> Result<
 }
 
 /// The Rust spelling of the shared block statements, one level per `indent`.
+/// A statement whose body is a block: no trailing `;` is required.
+fn block_statement(text: &str) -> bool {
+    let text = text.trim_start();
+    let head = [
+        "if ", "if(", "match ", "match(", "while ", "while(", "loop", "for ", "for(", "unsafe",
+        "else ",
+    ]
+    .iter()
+    .any(|cue| text.starts_with(cue));
+    head && text.trim_end().ends_with('}')
+}
+
 fn rust_sequence(stmts: &[crate::block::Stmt], indent: usize) -> Result<String, String> {
     use crate::block::{Expr, Stmt};
     use crate::synth_body::StateRelation;
@@ -2806,7 +2818,16 @@ fn rust_sequence(stmts: &[crate::block::Stmt], indent: usize) -> Result<String, 
                 value: Expr::Text(text),
             } => out.push_str(&format!("{pad}let {decl} = {text};\n")),
             Stmt::Let { .. } => return Err("a sequence binding is a quoted value".to_string()),
-            Stmt::Store { value } => out.push_str(&format!("{pad}{value};\n")),
+            Stmt::Store { value } => {
+                // A block statement (`if`, `match`, `loop`, …) is not
+                // terminated: a `;` after the brace is a separate empty
+                // statement, and the source does not carry one.
+                if block_statement(value) {
+                    out.push_str(&format!("{pad}{value}\n"));
+                } else {
+                    out.push_str(&format!("{pad}{value};\n"));
+                }
+            }
             Stmt::Return { value } => {
                 if value.trim().is_empty() {
                     out.push_str(&format!("{pad}return;\n"));
