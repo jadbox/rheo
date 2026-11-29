@@ -21,7 +21,7 @@ The previous ledger is archived at
 | surface | figure | note |
 | --- | --- | --- |
 | Authored TS (authored corpus) | 58/63 exact · 58 token-equal · 0 refused | `scripts/scan-ts.py` |
-| Published TS dist scan | 246/274 exact · 17 not exact · 11 refused | 20 files, `scripts/ts_scan3.py` |
+| Published TS dist scan | 248/274 exact · 17 not exact · 9 refused | 20 files, `scripts/ts_scan3.py` |
 | Rust corpus | 3438 full / 3433 fast · wrong 0 | `RHEO_REQUIRE_INPUTS=1` |
 | Gate | 36 s, 211 binaries | `scripts/test-parallel.sh` |
 | Optimizer | 2 laws, both dogfooded | inline a returned binding; drop a dead write |
@@ -859,3 +859,26 @@ inline law emits with an explicit `::<i64>`.
   The label check stayed in the adapter — a case label is a JavaScript value,
   a Rust pattern is not — which is the split the seam requires: the row carries
   the shape, the arm carries the language.
+
+- 2026-11-29 — **Two published refusals, three laws, both bodies exact.**
+  Traced each live dist refusal to one general cause, not to a file:
+
+  - **A regex literal is one value.** `statement_end` and `top_level` did not
+    use the shared `opens_regex`/`skip_regex` law, so `[^(]` in a character
+    class counted as an unbalanced bracket, the statement had no end, and
+    `mapEvalOrigin` refused. Both scanners now know the law `matching` already
+    had.
+  - **A guarded return fences its value with the one fence law.**
+    `when {c}, then `return {v}`` wrote raw backticks around a value that
+    carries its own (a template literal), so the arm's span swallowed the rest
+    of the chain and the emission leaked prose into code. It now fences the
+    whole `return v`.
+  - **A statement switch is restated whole.** A switch whose cases run
+    statements (`break`, `await`) is not a value dispatch; instead of refusing
+    it, the sequence law restates it with its span, as it already did for
+    `do`/`try`.
+
+  Measured: dist **246 → 248 exact**, refused **11 → 9**, not exact 17
+  unchanged — both fixed bodies re-emit byte-identical. Authored unchanged
+  (58/63). Rust 3438 full / 3433 fast, wrong 0. `rheo-reason` 304 → 307
+  tests. Gate 36 s, 211 binaries.

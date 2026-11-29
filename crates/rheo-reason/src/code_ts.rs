@@ -279,15 +279,17 @@ fn statement_clause(statement: &TsStatement<'_>) -> Result<Vec<String>, String> 
             )?
         }
         TsStatement::GuardedStatement(condition, statement) => {
-            format!("when {}, then `{}`", fence(condition), statement)
+            format!("when {}, then {}", fence(condition), fence(statement))
         }
         TsStatement::GuardedReturn(condition, value) => {
             // The guarded-return clause has one spelling across adapters:
-            // `when c, then `return v``. The clause law already reads it.
+            // `when c, then `return v``. The clause law already reads it, and
+            // the value is fenced by the one fence law: a value that carries
+            // its own backticks must not break the span.
             format!(
-                "when {}, then `return {}`",
+                "when {}, then {}",
                 fence(condition),
-                crate::prose::flatten(&value)
+                fence(&format!("return {}", crate::prose::flatten(&value)))
             )
         }
         TsStatement::Append(target, value) => render(
@@ -366,7 +368,8 @@ fn explain_after(name: &str, body: &str) -> Result<String, String> {
         if let Some(text) = switch_body(name, body) {
             return Ok(text);
         }
-        return Err("a switch is not a chain of one-expression cases".to_string());
+        // A switch whose cases run statements is a statement, not a value
+        // dispatch: the sequence law restates it whole, keeping its span.
     }
     if body.starts_with("for ") {
         // The fold or accumulator law when the loop ends the body; otherwise
@@ -826,7 +829,11 @@ fn statement_end(text: &str) -> Option<(usize, usize)> {
     let mut depth = 0usize;
     let mut quote = None;
     let mut escaped = false;
+    let mut skip = 0usize;
     for (index, ch) in text.char_indices() {
+        if index < skip {
+            continue;
+        }
         if let Some(open) = quote {
             if escaped {
                 escaped = false;
@@ -841,6 +848,9 @@ fn statement_end(text: &str) -> Option<(usize, usize)> {
             '"' | '\'' | '`' => quote = Some(ch),
             '(' | '[' | '{' => depth += 1,
             ')' | ']' | '}' => depth = depth.saturating_sub(1),
+            // A regex literal is one opaque value: a bracket inside its body
+            // or a character class is not nesting.
+            '/' if opens_regex(text, index) => skip = skip_regex(text.as_bytes(), index),
             ';' if depth == 0 => return Some((index, index + 1)),
             '\n' if depth == 0 => {
                 let line = text[..index].trim_end();
@@ -1961,7 +1971,11 @@ fn split_top_comma(text: &str) -> Option<(&str, &str)> {
 fn top_level(text: &str, wanted: char) -> Option<usize> {
     let mut depth = 0usize;
     let mut quote = None;
+    let mut skip = 0usize;
     for (index, ch) in text.char_indices() {
+        if index < skip {
+            continue;
+        }
         if let Some(open) = quote {
             if ch == open {
                 quote = None;
@@ -1972,6 +1986,7 @@ fn top_level(text: &str, wanted: char) -> Option<usize> {
             '"' | '\'' => quote = Some(ch),
             '(' | '[' | '{' => depth += 1,
             ')' | ']' | '}' => depth = depth.saturating_sub(1),
+            '/' if opens_regex(text, index) => skip = skip_regex(text.as_bytes(), index),
             found if found == wanted && depth == 0 => return Some(index),
             _ => {}
         }
@@ -3399,6 +3414,67 @@ mod tests {
         let reason = synthesize_spec(&spec, "export function tag(x: unknown): number")
             .expect_err("no pattern");
         assert!(reason.contains("no pattern"), "{reason}");
+    }
+
+    #[test]
+    fn a_statement_switch_is_restated_whole() {
+        // Cases that run statements are not a value dispatch: the switch is
+        // one statement, and the restatement keeps its span.
+        let source = r#"export function p(kind: string): void {
+  switch (kind) {
+    case "a":
+      run();
+      break;
+    default:
+      stop();
+      break;
+  }
+}
+"#;
+        let explanation = explain_function(source, "p").expect("explain");
+        assert!(explanation.contains("switch (kind)"), "{explanation}");
+        let spec = crate::spec::project_prose("t", &explanation).expect("project");
+        let made = synthesize_spec(&spec, "export function p(kind: string): void").expect("emit");
+        assert_eq!(made.source, source);
+    }
+
+    #[test]
+    fn a_regex_literal_is_one_value() {
+        // A character class holds an unbalanced bracket; a scanner that
+        // counts it as nesting loses the statement and the body refuses.
+        let source = r#"export function origin(text: string): string {
+  let match = /^eval at ([^(]+)$/.exec(text);
+  if (match) return "yes";
+  return "no";
+}
+"#;
+        let explanation = explain_function(source, "origin").expect("explain");
+        assert!(explanation.contains("[^(]+"), "{explanation}");
+        let spec = crate::spec::project_prose("t", &explanation).expect("project");
+        let made =
+            synthesize_spec(&spec, "export function origin(text: string): string").expect("emit");
+        assert_eq!(made.source, source);
+    }
+
+    #[test]
+    fn a_guarded_return_fences_its_own_backticks() {
+        // The clause is `when c, then `return v``, and `v` carries backticks of
+        // its own: the fence must widen, not break, or the arm's value swallows
+        // the rest of the chain.
+        let source = r#"export function m(origin: string): string {
+  let match = step(origin);
+  if (match) {
+    const position = step(match[1]);
+    return `a ${position.source}`;
+  }
+  if (match) return `b ${origin}`;
+  return origin;
+}
+"#;
+        let explanation = explain_function(source, "m").expect("explain");
+        let spec = crate::spec::project_prose("t", &explanation).expect("project");
+        let made = synthesize_spec(&spec, "export function m(origin: string): string").expect("emit");
+        assert_eq!(made.source, source);
     }
 
     #[test]
