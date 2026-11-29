@@ -930,3 +930,19 @@ later item to dodge a failing earlier one.
   changed nested-branch composition (`when x > 0, when x > 1 [then a()]`) and
   broke two reader tests. The shape needs its own unit-body law; the numbers
   are the trigger to retry.
+
+- 2026-11-28 — **Out-of-sample dogfood (user loop).** `check tmpagent/real-rust/src/lib.rs`
+  (the `itoa` crate): 3/8 exact before, 6/6 after. Two general causes fixed:
+  the verb compared raw source while the reader strips comments (0145), and a
+  body-less trait method was taken for a function, swallowing a `macro_rules!`
+  body. `function_slice` now refuses a `;` at bracket depth 0;
+  `macro_rules!` ranges are excluded. rust-tools: 4/5, the miss is the
+  dispatch form.
+- 2026-11-28 — **The verbs on that project.** `optimize` rewrote 1 of 5
+  (`kind_name`, if-chain to `match`), tests 4/4 green, `undo` restored the
+  file byte-for-byte (md5 equal). `edit` with a value that breaks a test was
+  reverted by the crate's own tests; with an unasserted value it applied,
+  tests stayed green, and `undo` restored byte-for-byte. Both verbs
+  re-synthesize the whole function in canonical form (the 1-line chain became
+  a 5-line match), which is a policy question for `optimize`: normalization
+  may lengthen code.
