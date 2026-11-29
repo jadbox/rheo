@@ -715,7 +715,15 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     default
                 },
                 subject: String::new(),
-                relation: after.unwrap_or_else(|| "otherwise".to_string()),
+                // The alternative word is the source's guard form: `else` is a
+                // flat arm, `otherwise` a braced one.
+                relation: after.unwrap_or_else(|| {
+                    if chain.flat {
+                        "else".to_string()
+                    } else {
+                        "otherwise".to_string()
+                    }
+                }),
                 object: value,
                 span,
             });
@@ -1429,6 +1437,8 @@ struct ExpressionChain {
     arms: Vec<(String, String, Option<String>)>,
     /// (value, statements before the value)
     default: Option<(String, Option<String>)>,
+    /// The source wrote a flat guard (`else`), not a braced one.
+    flat: bool,
 }
 
 /// An `otherwise` arm: its value and the statements that run before it.
@@ -1455,6 +1465,7 @@ fn expression_chain(text: &str) -> Option<ExpressionChain> {
         .trim();
     // Arms are separated by '; ' or, when the sentence has no semicolon, by a
     // comma outside a span: `returns A when C, B when D, otherwise E`.
+    let mut flat_default = false;
     let (default, arms_text): (Option<(String, Option<String>)>, Vec<String>) =
         if !rest.contains("; ") && rest.matches(" when ").count() > 1 {
             let (head, otherwise) = rest.split_once(" otherwise ")?;
@@ -1480,7 +1491,18 @@ fn expression_chain(text: &str) -> Option<ExpressionChain> {
             }
             clauses.push(cursor);
             let (last, arms_text) = clauses.split_last()?;
-            match last.trim().strip_prefix("otherwise ") {
+            // `else` and `otherwise` are the same arm; the word carries the
+            // form of the source's guard, which the writer must keep.
+            let tail = last.trim();
+            let (alternative, flat) = if let Some(rest) = tail.strip_prefix("else ") {
+                (Some(rest), true)
+            } else if let Some(rest) = tail.strip_prefix("otherwise ") {
+                (Some(rest), false)
+            } else {
+                (None, false)
+            };
+            flat_default = flat;
+            match alternative {
                 Some(default) => (
                     Some(default_arm(default)?),
                     arms_text.iter().map(|arm| arm.to_string()).collect(),
@@ -1549,6 +1571,7 @@ fn expression_chain(text: &str) -> Option<ExpressionChain> {
         slot,
         arms,
         default,
+        flat: flat_default,
     })
 }
 

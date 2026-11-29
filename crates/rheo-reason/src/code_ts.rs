@@ -1602,11 +1602,13 @@ fn guard(name: &str, body: &str) -> Result<String, String> {
         .trim_end_matches(';')
         .trim();
     if statements.is_empty() {
-        return Ok(crate::prose::guard_sentence(
+        // The arm's form is the source's: a brace-less arm is flat.
+        return Ok(crate::prose::guard_sentence_in(
             name,
             &flat(&condition),
             &soft_flat(returned),
             &soft_flat(otherwise),
+            !rest.starts_with('{'),
         ));
     }
     let inner: Vec<String> = statements
@@ -2385,19 +2387,30 @@ fn synthesize_braced(spec: &crate::spec::Spec, header: &str) -> Result<Generated
         .iter()
         .find(|effect| effect.kind == "if_default")
     {
+        let flat_chain = default.relation == "else";
         let mut body = String::new();
         for effect in spec
             .effects
             .iter()
             .filter(|effect| effect.kind == "if_value")
         {
-            body.push_str(&format!(
-                "  if ({}) {{
+            // The chain's word is the source's guard form: `else` is a flat
+            // arm, `otherwise` a braced one.
+            if flat_chain {
+                body.push_str(&format!(
+                    "  if ({}) return {};
+",
+                    effect.subject, effect.object
+                ));
+            } else {
+                body.push_str(&format!(
+                    "  if ({}) {{
     return {};
   }}
 ",
-                effect.subject, effect.object
-            ));
+                    effect.subject, effect.object
+                ));
+            }
         }
         body.push_str(&format!(
             "  return {};

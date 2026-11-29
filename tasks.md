@@ -566,3 +566,15 @@ reverted rather than patched.
   reader produces `returns v when c; otherwise w`; the if_value emitter needs
   that sentence to say `flat`. A word in the clause, not a flag in the effect,
   because the emitter sees only the sentence.
+
+- 2026-11-29 — **The guard form is a word in the clause, and it lands.** The
+  flat `if (c) return v; return w;` reader now states `else` instead of
+  `otherwise` (`guard_sentence_in`), the chain parser reads both words and
+  carries the fact (`ExpressionChain.flat`), and the if_value emitter spells
+  the arm it was told. Measured: authored **58 exact, 0 refused** (unchanged);
+  dist **240 → 245 exact**, 12 refused (bar: >240, ≤12 — both met); Rust corpus
+  **3429 → 3431 fast / 3436 full**, wrong 0; workspace green; gate 36 s.
+
+  The order mattered: the clause change alone left the corpus at 3431 before
+  the emitter was touched, so the shared path never regressed unseen. That is
+  the sixth attempt at this class and the first to hold.

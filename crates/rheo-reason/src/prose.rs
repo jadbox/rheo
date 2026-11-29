@@ -191,8 +191,22 @@ pub(crate) fn guard_block_sentence(
 }
 
 pub(crate) fn guard_sentence(name: &str, condition: &str, then: &str, otherwise: &str) -> String {
+    guard_sentence_in(name, condition, then, otherwise, false)
+}
+
+/// The same chain with the source's guard form: `else` states a flat arm
+/// (`if (c) return a; return b;`), `otherwise` a braced one. The word is the
+/// only fact the writer needs, and the sentence is where facts live.
+pub(crate) fn guard_sentence_in(
+    name: &str,
+    condition: &str,
+    then: &str,
+    otherwise: &str,
+    flat: bool,
+) -> String {
+    let alternative = if flat { "else" } else { "otherwise" };
     format!(
-        "{} returns {} when {}; otherwise {}.",
+        "{} returns {} when {}; {alternative} {}.",
         fence(name),
         fence(then),
         fence(condition),
