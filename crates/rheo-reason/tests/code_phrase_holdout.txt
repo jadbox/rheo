@@ -1,0 +1,10 @@
+returns the first even value in `xs`, or `None` when there is none ||| for each `x` in `xs` [when `x % 2 == 0`, then `return Some(*x)`]; returns `None`.
+returns the first odd value in `xs`, or `None` when there is none ||| for each `x` in `xs` [when `x % 2 != 0`, then `return Some(*x)`]; returns `None`.
+adds up the values ||| returns the sum of `values`.
+counts the words in `text` ||| returns the count of `text.split_whitespace()`.
+keeps only the positive values ||| keeps the `values` when `x > 0`.
+doubles every value ||| maps each `value` in `values` to `value * 2`.
+joins the names with a comma ||| maps each `name` in `names` to `name.clone()`, then joins the results with `", "`.
+returns the largest value in `xs` ||| returns the largest of `xs`.
+tells whether `xs` is empty ||| returns `xs.is_empty()`.
+returns the sum of the even values in `xs` ||| keeps the `xs` when `x % 2 == 0` and returns the sum of them.

@@ -52,5 +52,17 @@ fn translate_rust(text: &str) -> Result<String, String> {
             "for each `x` in `{collection}` [when `{predicate}`, then `return Some(*x)`]; returns `{default}`."
         ));
     }
+    // `adds up the values` is the sum mechanism's natural phrase.
+    if let Some(collection) = text.strip_prefix("adds up the ") {
+        let collection = collection.trim().trim_matches('`').trim();
+        if collection.is_empty()
+            || !collection
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        {
+            return Err(format!("the collection is not a name: {collection}"));
+        }
+        return Ok(format!("returns the sum of `{collection}`."));
+    }
     Err(format!("an unmapped phrase: {text}"))
 }
