@@ -445,23 +445,41 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     // An accumulating fold, the form code→prose emits for a loop:
     // `` `total` binds `sum` to `0`; for each `x` in `xs`, adds `x` to `sum`;
     // returns `sum`. ``
-    if let Some((name, acc, iter, var, op, tail)) = fold_spec(text) {
-        let mut effects = vec![
-            Effect {
-                kind: "bind",
-                subject: ident(&acc),
-                relation: if op == "product" { "1" } else { "0" }.to_string(),
-                object: "let".to_string(),
-                span: span.clone(),
-            },
-            Effect {
+    if let Some((name, acc, iter, var, value, op, tail)) = fold_spec(text) {
+        let identity = value.trim_start_matches('*').trim() == var;
+        let mut effects = vec![Effect {
+            kind: "bind",
+            subject: ident(&acc),
+            relation: if op == "product" { "1" } else { "0" }.to_string(),
+            object: "let".to_string(),
+            span: span.clone(),
+        }];
+        if identity {
+            effects.push(Effect {
                 kind: "fold",
                 subject: ident(&var),
                 relation: ident(&iter),
                 object: op,
                 span: span.clone(),
-            },
-        ];
+            });
+        } else {
+            // A computed element is the same loop with a map: the reduce
+            // owns the collection, the map names the element.
+            effects.push(Effect {
+                kind: "map_ref",
+                subject: iter.clone(),
+                relation: ident(&var),
+                object: value,
+                span: span.clone(),
+            });
+            effects.push(Effect {
+                kind: "reduce",
+                subject: iter,
+                relation: op,
+                object: String::new(),
+                span: span.clone(),
+            });
+        }
         // A tail over the accumulator is the loop's continuation, not its
         // identity; only a tail that names something else is recorded.
         if tail != acc {
@@ -2084,7 +2102,7 @@ fn index_range(iter: &str, var: &str, value: &str) -> Option<String> {
     (value.trim() == format!("{collection}[{var}]")).then(|| collection.to_string())
 }
 
-fn fold_spec(text: &str) -> Option<(String, String, String, String, String, String)> {
+fn fold_spec(text: &str) -> Option<(String, String, String, String, String, String, String)> {
     let clean = |text: &str| {
         text.trim()
             .trim_end_matches('.')
@@ -2171,19 +2189,39 @@ fn fold_spec(text: &str) -> Option<(String, String, String, String, String, Stri
         None => (iter, false),
     };
     let identity = if op == "product" { "1" } else { "0" };
-    // Iterating a slice yields references: `sum += *value` is the same
-    // reduction as `sum += value`, one deref away. The deref is the
-    // element's shape, not a different law.
-    let element = value.trim_start_matches('*').trim() == var;
-    if init != identity || (!indexed && !element) || target != acc {
+    if init != identity || target != acc {
         return None;
     }
+    // The element is the loop variable (one deref away, since iterating a
+    // slice yields references) or a computed expression over it. The caller
+    // chooses the effect pair: identity is a fold, a computed element is a
+    // map before the reduce.
+    // An index loop already names the element (`xs[i]`): it is the identity
+    // fold over the collection, not a map.
+    let identity = indexed || value.trim_start_matches('*').trim() == var;
+    if !identity {
+        let names_var = value
+            .split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
+            .any(|word| word == var);
+        // An element that indexes the loop variable is an index loop; only a
+        // whole range (`0..`) is the collection, and that path is above.
+        let indexes_var = value.contains(&format!("[{var}]"));
+        if !names_var
+            || indexes_var
+            || value.contains('?')
+            || !crate::code_source::is_expression(&value)
+            || tail != acc
+        {
+            return None;
+        }
+    }
+    let value = if indexed { var.clone() } else { value };
     // The tail is the accumulator itself, or a closed term over it
     // (`sum * 2`): a loop that computes a value and then transforms it.
     if tail != acc && !tail_term(&tail, &acc) {
         return None;
     }
-    Some((name, acc, iter, var, op.to_string(), tail))
+    Some((name, acc, iter, var, value, op.to_string(), tail))
 }
 
 /// `` `name` binds `x` to `<expr>` and returns `<expr>` ``. The expressions are
@@ -2927,9 +2965,11 @@ fn synth_rust_body(
                 Reduction::Min => ".min().unwrap_or(0)",
                 Reduction::Count => ".count()",
             };
-            let copied = !matches!(reduction, Reduction::Count)
-                || transform.filter.is_some()
-                || transform.map.is_some();
+            // A fold's map is read through the loop variable's reference (the
+            // source iterated `&T`); a request's map is written in values and
+            // copies first. An identity reduction copies.
+            let copied = !transform.map_ref
+                && (!matches!(reduction, Reduction::Count) || transform.filter.is_some());
             let body = format!("{}{tail}", rust_chain(transform, copied)?);
             let mut source = format!("{signature_text} {{\n    {body}\n}}\n");
             let testable = transform
@@ -4544,6 +4584,7 @@ const BODY_KINDS: &[&str] = &[
     "otherwise",
     "endwhen",
     "dispatch",
+    "map_ref",
     "any",
     "all",
     "arm",
@@ -4573,6 +4614,7 @@ const BODY_REQUIRED: &[&str] = &[
     "arm",
     "compute",
     "reduce",
+    "map_ref",
     "filter",
     "map",
     "loop",
@@ -5820,6 +5862,26 @@ mod tests {
                 crate::code_eval::Value::Int(3),
             ])
         );
+    }
+
+    #[test]
+    fn a_computed_fold_is_a_map_and_a_reduce() {
+        let prose = "`mag` binds `total` to `0`; for each `item` in `items`, adds `item.abs()` to `total`; returns `total`.";
+        let spec = project_prose("t", prose).expect("fold");
+        let kinds: Vec<&str> = spec.effects.iter().map(|effect| effect.kind).collect();
+        assert_eq!(kinds, vec!["bind", "map_ref", "reduce"]);
+        let made = synth_with(&spec, Some("fn mag(items: &[i64]) -> i64")).expect("synth");
+        assert_eq!(made.body, "items.iter().map(|item| item.abs()).sum()");
+        // The identity fold keeps the copied chain; no map is declared.
+        let prose = "`sum_all` binds `sum` to `0`; for each `x` in `xs`, adds `*x` to `sum`; returns `sum`.";
+        let spec = project_prose("t", prose).expect("identity");
+        let made = synth_with(&spec, Some("fn sum_all(xs: &[i64]) -> i64")).expect("synth");
+        assert_eq!(made.body, "xs.iter().copied().sum()");
+        // A fallible element is not a reduction: it refuses rather than emit
+        // a closure whose `?` would return from the closure.
+        let prose =
+            "`f` binds `t` to `0`; for each `x` in `xs`, adds `x.as_int()?` to `t`; returns `t`.";
+        assert!(project_prose("t", prose).is_err());
     }
 
     #[test]

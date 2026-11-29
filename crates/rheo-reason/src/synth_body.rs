@@ -43,6 +43,10 @@ pub struct Transform {
     pub collection: String,
     pub filter: Option<Filter>,
     pub map: Option<(String, String)>,
+    /// The map's closure receives a reference (a fold read off the source's
+    /// own `&T` iteration) rather than a copied element (a request written in
+    /// values). The two spellings differ by `.copied()`.
+    pub map_ref: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -226,6 +230,11 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
     {
         return loop_then_body(spec);
     }
+    // A computed fold is a map plus a reduce; its seed binding is the
+    // reduction's identity, not a restatement.
+    if spec.effects.iter().any(|effect| effect.kind == "reduce") {
+        return reduce_body(spec);
+    }
     // A run of clauses (bindings, restated statements, guarded statements,
     // loops with a body) is one statement sequence.
     // A sequence is a run of clauses; bindings beside mutations are a run
@@ -275,9 +284,18 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
             right: right.clone(),
         });
     }
+    reduce_body(spec)
+}
+
+/// The transform/reduce mechanism: an optional filter, an optional map, and a
+/// reduction, over one collection.
+fn reduce_body(spec: &Spec) -> Result<Body, String> {
     let reduce = spec.effects.iter().find(|effect| effect.kind == "reduce");
     let filter = spec.effects.iter().find(|effect| effect.kind == "filter");
-    let map = spec.effects.iter().find(|effect| effect.kind == "map");
+    let map = spec
+        .effects
+        .iter()
+        .find(|effect| matches!(effect.kind, "map" | "map_ref"));
     if reduce.is_none() && filter.is_none() && map.is_none() {
         return Err(format!(
             "not a synthesizable mechanism: `{}`",
@@ -315,6 +333,7 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
             }
         })
         .transpose()?;
+    let map_ref = map.is_some_and(|map| map.kind == "map_ref");
     let map = map
         .map(|map| {
             let param = map.relation.trim();
@@ -334,6 +353,7 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
         collection: collection.to_string(),
         filter,
         map,
+        map_ref,
     };
     if let Some(reduce) = reduce {
         let reduction = match reduce.relation.as_str() {
@@ -986,7 +1006,8 @@ mod tests {
                 transform: Transform {
                     collection: "values".to_string(),
                     filter: None,
-                    map: None
+                    map: None,
+                    map_ref: false,
                 }
             }
         );

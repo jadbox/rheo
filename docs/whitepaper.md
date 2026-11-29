@@ -1020,9 +1020,13 @@ explained as a block, never quoted as a returned value), or an **accumulating
 accumulating statement or a **multi-statement** body. The accumulated element
 may be the loop variable or a deref of it (`acc += *x`): iterating a slice
 yields references, and the deref is the element's shape, not a different
-reduction. A manual accumulator stated this way lets `optimize` replace the
-loop with the iterator reduction (`values.iter().copied().sum()`), because the
-sentence is a law, not a copy. A binding whose value is
+reduction. A **computed element** is a map before the reduce
+(`items.iter().map(|item| item.abs()).sum()`): the source iterated `&T`, so
+the closure receives a reference; a request's map is written in values and
+copies first (`.copied()`), which is why the two carry different effect kinds.
+A fallible element (`x.as_int()?`) is not a reduction and refuses. A manual
+accumulator stated this way lets `optimize` replace the loop with the iterator
+chain, because the sentence is a law, not a copy. A binding whose value is
 a control expression **composes** with the rest (`let x = if c { a } else { b };
 tail` is ``binds `x` to `a` when `c`; otherwise `b`; and <tail>``); a struct
 literal or closure is one value, quoted verbatim; a block (`{ … }`) is not a

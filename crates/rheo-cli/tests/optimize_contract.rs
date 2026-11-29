@@ -96,7 +96,20 @@ mod tests {
 
 #[test]
 fn a_manual_accumulator_is_rewritten_and_the_crate_stays_green() {
-    let dir = fixture_with("accumulator", ACCUMULATOR);
+    for (tag, source, needle) in [
+        ("accumulator", ACCUMULATOR, "values.iter().copied().sum()"),
+        (
+            "mapped",
+            MAPPED,
+            "items.iter().map(|item| item.abs()).sum()",
+        ),
+    ] {
+        assert_rewritten(tag, source, needle);
+    }
+}
+
+fn assert_rewritten(tag: &str, source: &str, needle: &str) {
+    let dir = fixture_with(tag, source);
     let file = dir.join("src/lib.rs");
     let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .arg("ask")
@@ -110,7 +123,7 @@ fn a_manual_accumulator_is_rewritten_and_the_crate_stays_green() {
     );
     assert!(report.contains("rewritten"), "{report:?}");
     let body = fs::read_to_string(&file).unwrap();
-    assert!(body.contains("values.iter().copied().sum()"), "{body}");
+    assert!(body.contains(needle), "{body}");
     // `optimize` ran the crate's tests as its oracle; run them again to pin
     // that the spliced body is what is green.
     let tests = Command::new(env!("CARGO"))
@@ -126,3 +139,24 @@ fn a_manual_accumulator_is_rewritten_and_the_crate_stays_green() {
     );
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// A computed element: the loop maps before it reduces.
+const MAPPED: &str = r#"pub fn total_magnitude(items: &[i64]) -> i64 {
+    let mut total = 0;
+    for item in items {
+        total += item.abs();
+    }
+    total
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn magnitudes() {
+        assert_eq!(total_magnitude(&[-2, 3]), 5);
+        assert_eq!(total_magnitude(&[]), 0);
+    }
+}
+"#;
