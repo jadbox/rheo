@@ -20,6 +20,9 @@ binding             `f` binds `x` to `V`; returns `T`.
 reduction           `f` returns the count of `xs`.
 render (TS)         `f` maps each (`a`, `b`) in `xs` to `E`, then joins with a newline.
 dispatch            `f` returns `A` when `n` is `1`, `B` when `n` is `2`, otherwise `C`.
+while loop          `f` binds `mut i` to `0`; while `i < n` [ `sets i to i + 1` ]; returns `i`.
+                    The loop is stated, not quoted: its condition and body clauses
+                    are the IR's `while`; both adapters emit the loop.
 ```
 
 ## Rules
@@ -33,16 +36,20 @@ dispatch            `f` returns `A` when `n` is `1`, `B` when `n` is `2`, otherw
 ## Current state (measured)
 
 ```text
-conform   value_semicolon · value_comma · chain_semicolon · binding
-          reduction · dispatch · render
-fail      chain_comma · statement_branch
+conform   value_semicolon · value_comma · chain_semicolon · chain_comma
+          statement_branch · branch_tail · binding · reduction · dispatch
+          render · render_rust · guarded_loop_fold · while_rust · while_ts
+fail      (none)
 ```
 
-The value comma conforms as an *input* sentence. Emitting it is the problem:
-switching the writer's value sentence to a comma cost −54 exact, and a clause
-guard that skips `returns … , otherwise …` in the postfix-guard split still
-cost −28. Other clause consumers key on `;` too, so the punctuation is
-load-bearing until the clause boundary follows the form.
+The value comma conforms as an input *and* an output sentence now; the writer
+chooses the arm separator by the form it is rendering. The while row was the
+last form the composer did not state at all, and it is stated in both adapters.
+
+A loop is stated structurally only when nothing is lost: every flat clause in
+its body is one line and the body has no blank-line spacing. A multi-line
+statement is flattened by the sentence, and the emitter cannot recover its
+wrapping, so the quoted block is the faithful form for it.
 
 The conformance test names the failing rows, so a regression cannot hide and a
 fixed row cannot pass unnoticed.

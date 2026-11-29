@@ -108,6 +108,20 @@ fn the_sentence_grammar_conforms_except_the_named_rows() {
             ts: false,
         },
         Row {
+            label: "while_rust",
+            sentence: r#"`skip` binds `mut index` to `0`; while `index < text.len()` [sets `index` to `index + 1`]; returns `index`."#,
+            signature: "fn skip(text: &str) -> usize",
+            fragment: "while index < text.len()",
+            ts: false,
+        },
+        Row {
+            label: "while_ts",
+            sentence: r#"`skip` binds `mut index` to `0`; while `index < text.length` [sets `index` to `index + 1`]; returns `index`."#,
+            signature: "function skip(text: string): number",
+            fragment: "while (index < text.length)",
+            ts: true,
+        },
+        Row {
             label: "render_rust",
             sentence: r#"`join_names` maps each `name` in `names` to `` `name.clone()` ``, then joins the results with `", "`."#,
             signature: "pub fn join_names(names: &[String]) -> String",

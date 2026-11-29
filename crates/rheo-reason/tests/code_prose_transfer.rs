@@ -97,6 +97,24 @@ fn workspace_functions_explain_without_a_wrong() {
                             .collect::<String>()
                     };
                     let code = rheo_reason::code_prose::strip_comments(slice);
+                    // The clause grammar states `x += v` as `sets x to x + v`
+                    // (one evaluation of the name). That spelling is attested
+                    // by the compound assignment, not absent from the source.
+                    let compound = |part: &str| -> bool {
+                        let part = compact(part);
+                        ["+", "-", "*", "/", "%"]
+                            .iter()
+                            .flat_map(|op| {
+                                part.split_once(&format!("{op}"))
+                                    .map(|(left, right)| (*op, left, right))
+                            })
+                            .any(|(op, left, right)| {
+                                let left = left.trim().to_string();
+                                let right = right.trim().to_string();
+                                compact(slice).contains(&format!("{left}{op}={right}"))
+                                    || compact(&code).contains(&format!("{left}{op}={right}"))
+                            })
+                    };
                     let faithful = if explanation.contains("``") {
                         true
                     } else {
@@ -122,6 +140,7 @@ fn workspace_functions_explain_without_a_wrong() {
                             && parts.iter().skip(1).step_by(2).all(|part| {
                                 compact(slice).contains(&compact(part))
                                     || compact(&code).contains(&compact(part))
+                                    || compound(part)
                             })
                     };
                     if faithful {

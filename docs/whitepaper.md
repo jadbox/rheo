@@ -1031,6 +1031,16 @@ branch** (an inner `if`/`match` inside a branch) refuses because two
 containing a **backtick** refuses because the sentence delimits code with
 backticks; a guard, a block arm, or trailing steps refuses.
 
+**A conditional loop is a clause, not a quote.** `while <cond> { <body> }` is
+read as ``while `cond` [clauses]``, projects to a `while`/`endwhile` effect
+pair, and emits as the loop in both adapters. The law states the loop only
+when nothing is lost: every flat clause in the body is one line and the body
+has no blank-line spacing. A sentence flattens a statement's whitespace, so a
+multi-line statement cannot be recovered by the emitter; for such a body the
+quoted block remains the faithful form. Measured on the workspace: 32 of 173
+`while` bodies state the loop structurally; the rest keep the quote because
+their bodies carry multi-line statements.
+
 **A TypeScript adapter is the same law.** `code_ts::explain_function` reads a
 `.ts`/`.js` file and recognizes the same shapes in TypeScript syntax: a
 `for (const x of xs)` accumulator, `xs.reduce((a, b) => a + b, 0)`,

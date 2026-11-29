@@ -474,6 +474,77 @@ fn block_open(text: &str) -> Option<usize> {
     None
 }
 
+/// `while <cond> { … }` — the conditional loop, stated structurally. The
+/// condition must be an expression the IR accepts; a `while let` declines.
+fn while_clause(statement: &str) -> Option<String> {
+    let rest = statement.strip_prefix("while ")?;
+    let open = block_open(rest)?;
+    let condition = rest[..open].trim();
+    if condition.is_empty() || condition.starts_with("let ") {
+        return None;
+    }
+    let (block, tail) = block_after(&rest[open..])?;
+    if !tail.trim().is_empty() {
+        return None;
+    }
+    let clauses = clauses_of(block)?;
+    // A flat clause flattens its statement's whitespace, so a statement that
+    // spans lines would lose its wrapping. A block clause is structural and
+    // re-renders from its own clauses. State the loop only when nothing is
+    // lost; otherwise the quoted block is the faithful form.
+    if !lossless_block(block) {
+        return None;
+    }
+    Some(format!(
+        "while {} [{}]",
+        fence(condition),
+        clauses.join("; ")
+    ))
+}
+
+/// Whether a block's clauses render back to the same text: every flat
+/// statement is one line, and the block has no blank-line spacing. A nested
+/// block is checked through its own body.
+fn lossless_block(block: &str) -> bool {
+    if block.contains("\n\n") {
+        return false;
+    }
+    for (statement, _) in statements(block) {
+        let statement = statement.trim();
+        if let Some(rest) = statement.strip_prefix("if ") {
+            if let Some(open) = block_open(rest)
+                && let Some((then_block, after)) = block_after(&rest[open..])
+            {
+                if !lossless_block(then_block) {
+                    return false;
+                }
+                if let Some(else_rest) = after.trim_start().strip_prefix("else ")
+                    && let Some((else_block, _)) = block_after(else_rest)
+                    && !lossless_block(else_block)
+                {
+                    return false;
+                }
+                continue;
+            }
+        }
+        for cue in ["while ", "for ", "loop "] {
+            if let Some(rest) = statement.strip_prefix(cue)
+                && let Some(open) = block_open(rest)
+                && let Some((body, _)) = block_after(&rest[open..])
+            {
+                if !lossless_block(body) {
+                    return false;
+                }
+                continue;
+            }
+        }
+        if statement.lines().count() > 1 {
+            return false;
+        }
+    }
+    true
+}
+
 /// `for <pattern> in <iter> { … }` — a flat append, or a bracketed block when
 /// the body is more than one statement.
 fn loop_clause(statement: &str, nested: bool) -> Option<String> {
@@ -697,6 +768,9 @@ fn clause_of_uncached(statement: &str, nested: bool) -> Option<String> {
         return Some(clause);
     }
     if let Some(clause) = guarded_clause(statement) {
+        return Some(clause);
+    }
+    if let Some(clause) = while_clause(statement) {
         return Some(clause);
     }
     if let Some(clause) = loop_clause(statement, nested) {
