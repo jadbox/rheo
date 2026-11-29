@@ -1141,3 +1141,19 @@ later item to dodge a failing earlier one.
   effect of the partial patch: −1 exact. The clean change: route every code
   span through `prose::fence`, then drop it for a single character; the
   conformance test plus `f returns x` are the check.
+
+- 2026-11-28 — **Bare single-character names: measured, not shipped.** The fence
+  sweep was attempted: `fence()` leaves a one-character name bare, `strip_owner`
+  reads a bare owner, and three-emitter sites were routed through `fence()`
+  (`code_prose.rs` returns/tail/call, `spec.rs` returns). Result: the bind path
+  reads `g binds x to 0 and returns x.` but the tail path still emits
+  `` `f` returns `x`. `` — the sentence builders are not one function. Corpus
+  3365 → 3364. Reverted: half-bare is worse than consistently fenced.
+  The change needs a single sentence builder (one `fence` call per span), not
+  per-site patching; sites remaining: `code_prose.rs` 217/274/301/315/1087,
+  `spec.rs` 3664/3796/3807/3811. This is a refactor with the conformance test
+  as its check, not a switch.
+- 2026-11-28 — **statement_branch still open.** Three measured attempts (bare
+  `otherwise` −18, paired-when −18, bracketed mix "an `otherwise` needs a
+  `when`"). It needs the clause boundary to follow the form before the branch
+  can land; `parse_args` stays the falsifier.
