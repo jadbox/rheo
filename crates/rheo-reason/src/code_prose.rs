@@ -440,6 +440,32 @@ fn sequence(name: &str, prefix: &str, body: &str) -> Result<Option<String>, Stri
 /// A state mutation on a receiver: `xs.insert(0, v)`, `xs.push(v)`,
 /// `xs.pop()`, `xs.remove(0)`, in any adapter's spelling. Returns
 /// `(collection, relation, value)` for the four element laws.
+/// An assignment to a place the IR knows: `s.counts[i] += 1`, `*p = v`.
+/// A bare identifier keeps its older restated form, so the corpus does not
+/// move under a change of spelling.
+fn place_assignment(statement: &str) -> Option<(String, String)> {
+    let statement = statement.trim().trim_end_matches(';').trim();
+    let (target, value) = if let Some((target, value)) = statement.split_once(" += ") {
+        (
+            target.trim(),
+            format!("{} + {}", target.trim(), value.trim()),
+        )
+    } else if let Some((target, value)) = statement.split_once(" -= ") {
+        (
+            target.trim(),
+            format!("{} - {}", target.trim(), value.trim()),
+        )
+    } else if let Some((target, value)) = statement.split_once(" = ") {
+        (target.trim(), value.trim().to_string())
+    } else {
+        return None;
+    };
+    if plain(target) || !crate::block::place(target) {
+        return None;
+    }
+    Some((target.to_string(), value))
+}
+
 fn state_mutation(statement: &str) -> Option<(String, &'static str, String)> {
     let statement = statement.trim().trim_end_matches(';').trim();
     let (receiver, call) = statement.split_once('.')?;
@@ -525,6 +551,15 @@ fn statement_clause(name: &str, statement: &str) -> Result<String, String> {
     }
     if let Some((collection, relation, value)) = state_mutation(statement) {
         return Ok(crate::prose::state_clause(relation, &collection, &value));
+    }
+    // A mutation of a place is the same clause TypeScript states for the same
+    // shape: sets the place to its new value.
+    if let Some((target, value)) = place_assignment(statement) {
+        return Ok(format!(
+            "sets {} to {}",
+            crate::prose::fence(&target),
+            crate::prose::fence(&value)
+        ));
     }
     if !has_code_brace(statement)
         && !["if ", "for ", "while ", "match ", "let "]

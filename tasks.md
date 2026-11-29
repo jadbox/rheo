@@ -1946,3 +1946,9 @@ later item to dodge a failing earlier one.
   wrongness: a trailing `for`/`while` was read as `returns for …`. Corpus 3403 →
   3400 full (3 bodies sound but unscorable by the evaluator), wrong 0; scan
   unchanged; gate 42 s.
+
+- 2026-11-29 — **Place mutation closes the first seam divergence.** Rust states
+  `sets `s.counts[i]` to …` as TypeScript does; the projector admits a lone
+  `state` whose target is a `block::place` and still refuses a call target.
+  Corpus 3396 fast / 3401 full, refused_spec 55, wrong 0; TS refusals 36 → 34;
+  open divergences 2 → 1; gate 64 s.

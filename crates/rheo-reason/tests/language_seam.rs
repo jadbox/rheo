@@ -15,7 +15,7 @@ struct Case {
 }
 
 /// The divergences the seam still has. Lowered only by fixing one.
-const OPEN_DIVERGENCES: usize = 2;
+const OPEN_DIVERGENCES: usize = 1;
 
 const CASES: &[Case] = &[
     // A mutation of a place is one law, not a restated span.

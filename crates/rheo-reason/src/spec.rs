@@ -186,6 +186,14 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         && (effects
             .iter()
             .any(|effect| matches!(effect.kind, "stmt" | "loop" | "retif" | "when"))
+            // `state` is a statement too: a body that is one mutation
+            // (`sets s.counts[i] to …`) has no bind and no return to carry it.
+            // Its target must be a place; a call is not.
+            || (effects.iter().any(|effect| effect.kind == "state")
+                && effects
+                    .iter()
+                    .filter(|effect| effect.kind == "state")
+                    .all(|effect| crate::block::place(&effect.subject)))
             || (effects.iter().any(|effect| effect.kind == "bind")
                 && effects
                     .iter()
