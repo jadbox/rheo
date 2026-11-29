@@ -11,3 +11,8 @@ returns the sum of the even values in `xs` ||| keeps the `xs` when `x % 2 == 0` 
 returns the index of the first negative value in `values`, or `None` when there is none ||| for each `(index, value)` in `values.iter().enumerate()` [when `*value < 0`, then `return Some(index)`]; returns `None`.
 returns the name of `user` ||| returns `user.name.clone()`.
 returns the smallest and largest values in `xs` ||| binds `mut min` to `xs[0]`; binds `mut max` to `xs[0]`; for each x in `xs` [when `*x < min`, then sets `min` to `*x`; when `*x > max`, then sets `max` to `*x`]; returns `(min, max)`.
+returns the length of `text` ||| returns `text.len()`.
+returns the last word of `text` ||| returns `text.split_whitespace().last().unwrap()`.
+returns the first word of `text` ||| returns `text.split_whitespace().next().unwrap()`.
+returns whether `name` is empty ||| returns `name.is_empty()`.
+returns the first negative value in `values`, or `None` when there is none ||| for each `value` in `values` [when `*value < 0`, then `return Some(*value)`]; returns `None`.

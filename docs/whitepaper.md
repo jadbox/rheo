@@ -1361,6 +1361,16 @@ explanation. Measured on `tmpagent/ts-loops`: the reader's `skipSpaces`
 sentence writes the loop, the package suite passes 3/3, and `check` stays 3/3
 exact; a body that fails the package test restores the file.
 
+**A natural phrase is a declared translation, not a guess.**
+`code_phrase::translate` maps surface text to a clause only through closed
+tables: terms (`even`, `odd`), properties (`length`, `name`, `first word`,
+`last word`), and phrase shapes. An unmapped phrase or property refuses by
+name; `write` then falls back to the sentence as written, so a sentence already
+in the clause grammar is never blocked by the translator. A held-out set of
+sentences, written before the lexicon grew, measures the mapping rate; the
+current set, the mapped and refused counts, and every new row belong to
+`tasks.md`, not here.
+
 **A whole file refactors in one test run.** `rheo ask "optimize <file.ts>"`
 explains every function, re-emits each from its sentence with its own header,
 splices all the rewrites, and runs `node --test` once; a failure restores the

@@ -10,7 +10,17 @@ pub enum Language {
     Rust,
 }
 
-/// A term of the closed lexicon: a word and the predicate it names.
+/// A declared property of a value: the phrase and the expression it names.
+/// One table, one law: the phrase names an expression over the owner, not a
+/// case. A property outside the table refuses by name.
+const PROPERTIES: [(&str, &str); 4] = [
+    ("length", "{owner}.len()"),
+    ("name", "{owner}.name.clone()"),
+    ("first word", "{owner}.split_whitespace().next().unwrap()"),
+    ("last word", "{owner}.split_whitespace().last().unwrap()"),
+];
+
+/// The closed lexicon: a natural phrase and the predicate it names.
 const TERMS: [(&str, &str); 2] = [("even", "x % 2 == 0"), ("odd", "x % 2 != 0")];
 
 pub fn translate(language: Language, text: &str) -> Result<String, String> {
@@ -22,13 +32,14 @@ pub fn translate(language: Language, text: &str) -> Result<String, String> {
 fn translate_rust(text: &str) -> Result<String, String> {
     let text = text.trim().trim_end_matches('.').trim();
     // `returns the first even value in `xs`, or `None` when there is none`
-    if let Some(rest) = text.strip_prefix("returns the first ") {
-        let (term, rest) = rest
-            .split_once(" value in ")
-            .ok_or_else(|| format!("an unmapped phrase: {text}"))?;
+    if let Some(rest) = text.strip_prefix("returns the first ")
+        && let Some((term, rest)) = rest.split_once(" value in ")
+    {
         let (collection, default) = rest
             .split_once(", or ")
             .ok_or_else(|| format!("an unmapped phrase: {text}"))?;
+        // The phrase has the first-value shape; a term outside the table
+        // refuses by name.
         let default = default
             .trim()
             .strip_suffix(" when there is none")
@@ -73,8 +84,11 @@ fn translate_rust(text: &str) -> Result<String, String> {
         }
         return Ok(format!("keeps the `{collection}` when `{predicate}`."));
     }
-    // `returns the name of `user`` is the one field access the lexicon names.
-    if let Some(owner) = text.strip_prefix("returns the name of ") {
+    // `returns the <property> of `owner``: the property table names the
+    // expression. A property outside the table refuses by name.
+    if let Some(rest) = text.strip_prefix("returns the ")
+        && let Some((property, owner)) = rest.split_once(" of ")
+    {
         let owner = owner.trim().trim_matches('`').trim();
         if owner.is_empty()
             || !owner
@@ -83,7 +97,11 @@ fn translate_rust(text: &str) -> Result<String, String> {
         {
             return Err(format!("the subject is not a name: {owner}"));
         }
-        return Ok(format!("returns `{owner}.name.clone()`."));
+        let property = property.trim();
+        return match PROPERTIES.iter().find(|(phrase, _)| *phrase == property) {
+            Some((_, shape)) => Ok(format!("returns `{}`.", shape.replace("{owner}", owner))),
+            None => Err(format!("an unmapped property: {property}")),
+        };
     }
     // `tells whether `xs` is empty` is the one emptiness predicate.
     if let Some(slot) = text.strip_prefix("tells whether ") {
