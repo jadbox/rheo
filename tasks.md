@@ -20,14 +20,14 @@ The previous ledger is archived at
 
 | surface | figure | note |
 | --- | --- | --- |
-| Authored TS (authored corpus) | 43/63 exact · 46/63 token-equal · 0 refused | `scripts/scan-ts.py` |
-| Published TS dist scan | 193/274 exact · 62 not exact · 19 refused | 20 files, `scripts/ts_scan3.py` |
-| Rust corpus | 3419 full / 3414 fast · wrong 0 | `RHEO_REQUIRE_INPUTS=1` |
-| Gate | ~40 s, 205 binaries | `scripts/test-parallel.sh` |
+| Authored TS (authored corpus) | 58/63 exact · 58 token-equal · 0 refused | `scripts/scan-ts.py` |
+| Published TS dist scan | 246/274 exact · 17 not exact · 11 refused | 20 files, `scripts/ts_scan3.py` |
+| Rust corpus | 3436 full / 3431 fast · wrong 0 | `RHEO_REQUIRE_INPUTS=1` |
+| Gate | 35 s, 207 binaries | `scripts/test-parallel.sh` |
 | Optimizer | 2 laws, both dogfooded | inline a returned binding; drop a dead write |
 | Prose plan merge | merge + named blocker | `rheo ask "simplify …"` |
 | Translator | 30/40 held-out sentences | `docs/decisions/0155` |
-| Dogfood packages | nanoid, tinyglobby | read · write · optimize |
+| Dogfood packages | nanoid · tinyglobby · pathe · cookie · escape-html (TS), itoa · adler2 (Rust) | read + write on all; optimize gated by each suite |
 
 ## The program
 
@@ -120,6 +120,27 @@ later item to dodge a failing earlier one.
       own test states the two shapes it serves**;
 7. **The crate split** (below). Do not start until items 1–3 stop moving the
    IR; every phase is mechanical and must leave the corpus byte-identical.
+
+## The form layer (opened 2026-11-29)
+
+One question — *what shape did the source give this construct?* — was answered
+by four carriers: `Stmt::When{braced}`, `Effect.object = "flat"`, the
+`else`/`otherwise` clause word, and `Effect.declaration`. The brace-less branch
+class was reverted five times because each attempt patched one carrier and
+disturbed another through the shared clause.
+
+**Landed:** `Effect.form` (one field, compiler pass over 79 sites); the value
+chain records flat there instead of in `relation`; `When.braced` reads it; the
+`object: "flat"` carrier is gone. Corpus and both scans unchanged at the
+moment of migration (58/246/3431, wrong 0) — a refactor that moves nothing is
+the goal.
+
+**Remaining:**
+1. fold `Effect.declaration` into `form` where it is form (`let`/`const`/`mut`
+   are declaration words, arguably a different axis — decide, do not merge
+   blindly);
+2. the crate split's first phase: `spec_rust` out of `rheo-reason`;
+3. a ratchet test that fails if a fifth carrier for form appears.
 
 ## The crate split
 
@@ -592,3 +613,14 @@ reverted rather than patched.
   (`docs/brainstorming/2026-11-29-form-layer.md`) proposes one `form` field,
   migrates the four carriers to it, deletes three, and orders the steps by the
   rule that worked: clause first, corpus, then emitter. Not landed.
+
+- 2026-11-29 — **`Effect.form`: one field, and the migration moves nothing.**
+  Added `form` (compiler pass, 79 sites), moved the value chain's flat fact out
+  of `relation` (which is `otherwise` again, uniformly), and pointed
+  `When.braced` and the if_value emitter at the field. The dead
+  `object: "flat"` carrier is gone. Measured at the migration: authored 58,
+  dist 246 (11 refused), Rust 3431 fast, wrong 0, workspace green, gate 35 s —
+  identical to before, which is the point of a representation change.
+  `tasks.md` gains a form-layer section with the remaining three steps: decide
+  whether `declaration` is the same axis, move `spec_rust` out, and a ratchet
+  against a fifth carrier.

@@ -35,6 +35,7 @@ impl Plan {
         let mut effects = Vec::new();
         for (index, step) in steps.iter().enumerate() {
             effects.push(Effect {
+                form: String::new(),
                 declaration: String::new(),
                 kind: "visit",
                 subject: format!("visit {index}"),
@@ -45,6 +46,7 @@ impl Plan {
         }
         for index in 1..steps.len() {
             effects.push(Effect {
+                form: String::new(),
                 declaration: String::new(),
                 kind: "before",
                 subject: format!("visit {}", index - 1),

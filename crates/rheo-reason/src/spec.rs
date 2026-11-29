@@ -28,6 +28,9 @@ pub struct Effect {
     /// field because the keyword belongs to the declaration and the name to
     /// the binding; sharing a slot is what broke the Rust round trip.
     pub declaration: String,
+    /// The shape the source gave the construct: empty, `flat`, `braced`. One
+    /// field for one question, so no language has to invent a word for it.
+    pub form: String,
     pub span: Span,
 }
 
@@ -57,6 +60,7 @@ pub fn project_code(
         .steps
         .iter()
         .map(|step| Effect {
+            form: String::new(),
             declaration: String::new(),
             kind: "assign",
             subject: step.name.clone(),
@@ -103,6 +107,7 @@ fn quantify_spec(text: &str, span: &Span) -> Option<Spec> {
     Some(Spec {
         claim: text.to_string(),
         effects: vec![Effect {
+            form: String::new(),
             declaration: String::new(),
             kind: if any { "any" } else { "all" },
             subject: pattern,
@@ -177,6 +182,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         return Ok(Spec {
             claim: lowered.trim().to_string(),
             effects: vec![Effect {
+                form: String::new(),
                 declaration: String::new(),
                 kind: "unit",
                 subject: String::new(),
@@ -285,6 +291,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             claim: lowered.trim().to_string(),
             effects: vec![
                 Effect {
+                    form: String::new(),
                     declaration: String::new(),
                     kind: "guard",
                     subject: ident(&thing),
@@ -293,6 +300,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     span: span.clone(),
                 },
                 Effect {
+                    form: String::new(),
                     declaration: String::new(),
                     kind: "action",
                     subject: ident(&agent),
@@ -310,6 +318,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             claim: lowered.trim().to_string(),
             effects: vec![
                 Effect {
+                    form: String::new(),
                     declaration: String::new(),
                     kind: "map",
                     subject: ident(&iter),
@@ -318,6 +327,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     span: span.clone(),
                 },
                 Effect {
+                    form: String::new(),
                     declaration: String::new(),
                     kind: "reduce",
                     subject: ident(&iter),
@@ -337,6 +347,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             claim: lowered.trim().to_string(),
             effects: vec![
                 Effect {
+                    form: String::new(),
                     declaration: String::new(),
                     kind: "map",
                     subject: ident(&iter),
@@ -345,6 +356,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     span: span.clone(),
                 },
                 Effect {
+                    form: String::new(),
                     declaration: String::new(),
                     kind: "join",
                     subject: ident(&iter),
@@ -360,6 +372,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         return Ok(Spec {
             claim: lowered.trim().to_string(),
             effects: vec![Effect {
+                form: String::new(),
                 declaration: String::new(),
                 kind: "map",
                 subject: ident(&iter),
@@ -376,6 +389,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             claim: lowered.trim().to_string(),
             effects: vec![
                 Effect {
+                    form: String::new(),
                     declaration: String::new(),
                     kind: "filter",
                     subject: ident(&iter),
@@ -384,6 +398,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     span: span.clone(),
                 },
                 Effect {
+                    form: String::new(),
                     declaration: String::new(),
                     kind: "map",
                     subject: ident(&iter),
@@ -392,6 +407,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     span: span.clone(),
                 },
                 Effect {
+                    form: String::new(),
                     declaration: String::new(),
                     kind: "reduce",
                     subject: ident(&iter),
@@ -408,6 +424,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             claim: lowered.trim().to_string(),
             effects: vec![
                 Effect {
+                    form: String::new(),
                     declaration: String::new(),
                     kind: "filter",
                     subject: ident(&iter),
@@ -416,6 +433,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     span: span.clone(),
                 },
                 Effect {
+                    form: String::new(),
                     declaration: String::new(),
                     kind: "map",
                     subject: ident(&iter),
@@ -434,6 +452,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             claim: lowered.trim().to_string(),
             effects: vec![
                 Effect {
+                    form: String::new(),
                     declaration: String::new(),
                     kind: "filter",
                     subject: ident(&iter),
@@ -442,6 +461,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     span: span.clone(),
                 },
                 Effect {
+                    form: String::new(),
                     declaration: String::new(),
                     kind: "reduce",
                     subject: ident(&iter),
@@ -457,6 +477,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         return Ok(Spec {
             claim: lowered.trim().to_string(),
             effects: vec![Effect {
+                form: String::new(),
                 declaration: String::new(),
                 kind: "filter",
                 subject: ident(&iter),
@@ -474,6 +495,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             .map(|(var, expr)| {
                 let (keyword, name) = crate::code_source::declaration(&var);
                 Effect {
+                    form: String::new(),
                     declaration: keyword.to_string(),
                     kind: "bind",
                     // The declaration label is data: `mut chars` and
@@ -488,6 +510,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             .collect();
         if let Some(value) = value {
             effects.push(Effect {
+                form: String::new(),
                 declaration: String::new(),
                 kind: "return",
                 subject: ident(&name),
@@ -508,6 +531,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     {
         let identity = !fallible && value.trim_start_matches('*').trim() == var;
         let mut effects = vec![Effect {
+            form: String::new(),
             declaration: String::new(),
             kind: "bind",
             subject: ident(&acc),
@@ -519,6 +543,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         }];
         if identity {
             effects.push(Effect {
+                form: String::new(),
                 declaration: String::new(),
                 kind: "fold",
                 subject: ident(&var),
@@ -530,6 +555,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             // A computed element is the same loop with a map: the reduce
             // owns the collection, the map names the element.
             effects.push(Effect {
+                form: String::new(),
                 declaration: String::new(),
                 kind: "map_ref",
                 subject: iter.clone(),
@@ -538,6 +564,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                 span: span.clone(),
             });
             effects.push(Effect {
+                form: String::new(),
                 declaration: String::new(),
                 kind: "reduce",
                 subject: iter,
@@ -553,6 +580,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         // fallible fold's `Ok(…?)` is the reduction's own writer.
         if tail != acc && !(fallible && tail == format!("Ok({acc})")) {
             effects.push(Effect {
+                form: String::new(),
                 declaration: String::new(),
                 kind: "return",
                 subject: ident(&name),
@@ -571,6 +599,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         return Ok(Spec {
             claim: lowered.trim().to_string(),
             effects: vec![Effect {
+                form: String::new(),
                 declaration: String::new(),
                 kind: "compute",
                 subject: operand(&left),
@@ -585,6 +614,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         return Ok(Spec {
             claim: lowered.trim().to_string(),
             effects: vec![Effect {
+                form: String::new(),
                 declaration: String::new(),
                 kind: "reduce",
                 subject: iter,
@@ -606,6 +636,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         && literal_kind(&dispatch.default).is_some()
     {
         let mut effects = vec![Effect {
+            form: String::new(),
             declaration: String::new(),
             kind: "name",
             subject: dispatch.name,
@@ -615,6 +646,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         }];
         for (key, value) in dispatch.arms {
             effects.push(Effect {
+                form: String::new(),
                 declaration: String::new(),
                 kind: "case",
                 subject: key,
@@ -624,6 +656,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             });
         }
         effects.push(Effect {
+            form: String::new(),
             declaration: String::new(),
             kind: "default",
             subject: dispatch.scrutinee,
@@ -645,6 +678,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             claim: text.trim().to_string(),
             effects: vec![
                 Effect {
+                    form: String::new(),
                     declaration: String::new(),
                     kind: "guard",
                     subject: slot,
@@ -653,6 +687,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     span: span.clone(),
                 },
                 Effect {
+                    form: String::new(),
                     declaration: String::new(),
                     kind: "return",
                     subject: ident(name_of(text)),
@@ -661,6 +696,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     span: span.clone(),
                 },
                 Effect {
+                    form: String::new(),
                     declaration: String::new(),
                     kind: "return",
                     subject: ident(name_of(text)),
@@ -694,6 +730,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             .arms
             .into_iter()
             .map(|(key, value, after)| Effect {
+                form: String::new(),
                 declaration: String::new(),
                 kind: if after.is_some() {
                     "if_value_block"
@@ -715,15 +752,12 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     default
                 },
                 subject: String::new(),
-                // The alternative word is the source's guard form: `else` is a
-                // flat arm, `otherwise` a braced one.
-                relation: after.unwrap_or_else(|| {
-                    if chain.flat {
-                        "else".to_string()
-                    } else {
-                        "otherwise".to_string()
-                    }
-                }),
+                relation: after.unwrap_or_else(|| "otherwise".to_string()),
+                form: if chain.flat {
+                    "flat".to_string()
+                } else {
+                    String::new()
+                },
                 object: value,
                 span,
             });
@@ -738,6 +772,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             claim: text.trim().to_string(),
             effects: vec![
                 Effect {
+                    form: String::new(),
                     declaration: String::new(),
                     kind: "if_value",
                     subject: condition,
@@ -746,6 +781,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     span: span.clone(),
                 },
                 Effect {
+                    form: String::new(),
                     declaration: String::new(),
                     kind: "if_default",
                     subject: String::new(),
@@ -769,6 +805,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             // the agent a pronoun in the main clause binds to.
             absence_agent = Some(agent);
             effects.push(Effect {
+                form: String::new(),
                 declaration: String::new(),
                 kind: "guard",
                 subject: ident(&thing),
@@ -782,6 +819,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                 .or_else(|| low_high(clause));
             if let Some((subject, relation, object)) = guard {
                 effects.push(Effect {
+                    form: String::new(),
                     declaration: String::new(),
                     kind: "guard",
                     subject: ident(&subject),
@@ -802,6 +840,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             target
         };
         effects.push(Effect {
+            form: String::new(),
             declaration: String::new(),
             kind: "action",
             subject: ident(&target),
@@ -814,6 +853,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     // A transform: `X turns A into B` maps state A to state B.
     if let Some((from, to)) = transform_clause(&lowered) {
         effects.push(Effect {
+            form: String::new(),
             declaration: String::new(),
             kind: "transform",
             subject: ident(&from),
@@ -831,6 +871,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         && let Some((subject, state)) = passive_transform(&lowered)
     {
         effects.push(Effect {
+            form: String::new(),
             declaration: String::new(),
             kind: "transform",
             subject: ident(&subject),
@@ -850,6 +891,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         && let Some((subject, relation, object)) = predicate_frame(&lowered)
     {
         effects.push(Effect {
+            form: String::new(),
             declaration: String::new(),
             kind: "predicate",
             subject: ident(&subject),
@@ -862,6 +904,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     // A period.
     if let Some(period) = period(&lowered) {
         effects.push(Effect {
+            form: String::new(),
             declaration: String::new(),
             kind: "period",
             subject: effects
@@ -883,6 +926,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         return Ok(Spec {
             claim: lowered.trim().to_string(),
             effects: vec![Effect {
+                form: String::new(),
                 declaration: String::new(),
                 kind: "quote",
                 subject: String::new(),
@@ -928,6 +972,7 @@ fn loop_then_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
     }
     let mut effects = vec![
         Effect {
+            form: String::new(),
             declaration: String::new(),
             kind: "bind",
             subject: acc_name.clone(),
@@ -936,6 +981,7 @@ fn loop_then_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
             span: span.clone(),
         },
         Effect {
+            form: String::new(),
             declaration: String::new(),
             kind,
             subject: fenced(pattern)?,
@@ -948,6 +994,7 @@ fn loop_then_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
         let (decl, after) = after.split_once(" to ")?;
         let (value, after) = after.split_once("; ")?;
         effects.push(Effect {
+            form: String::new(),
             declaration: String::new(),
             kind: "bind",
             subject: fenced(decl)?,
@@ -964,6 +1011,7 @@ fn loop_then_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
     }
     let tail = rest.strip_prefix("returns ")?;
     effects.push(Effect {
+        form: String::new(),
         declaration: String::new(),
         kind: "return",
         subject: String::new(),
@@ -1012,6 +1060,7 @@ fn loop_block_spec(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
     let tail = fenced(tail.trim())?;
     let mut effects = vec![
         Effect {
+            form: String::new(),
             declaration: String::new(),
             kind: "bind",
             subject: acc,
@@ -1020,6 +1069,7 @@ fn loop_block_spec(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
             span: span.clone(),
         },
         Effect {
+            form: String::new(),
             declaration: String::new(),
             kind: "loop",
             subject: pattern,
@@ -1033,6 +1083,7 @@ fn loop_block_spec(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
         if let Some(binding) = clause.strip_prefix("binds ") {
             let (decl, value) = binding.split_once(" to ")?;
             effects.push(Effect {
+                form: String::new(),
                 declaration: String::new(),
                 kind: "bind",
                 subject: fenced(decl)?,
@@ -1050,6 +1101,7 @@ fn loop_block_spec(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
         };
         if let Some(guard) = guard {
             effects.push(Effect {
+                form: String::new(),
                 declaration: String::new(),
                 kind: "guard",
                 subject: guard,
@@ -1059,6 +1111,7 @@ fn loop_block_spec(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
             });
         }
         effects.push(Effect {
+            form: String::new(),
             declaration: String::new(),
             kind: "state",
             subject: fenced(target)?,
@@ -1068,6 +1121,7 @@ fn loop_block_spec(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
         });
     }
     effects.push(Effect {
+        form: String::new(),
         declaration: String::new(),
         kind: "endloop",
         subject: String::new(),
@@ -1076,6 +1130,7 @@ fn loop_block_spec(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
         span: span.clone(),
     });
     effects.push(Effect {
+        form: String::new(),
         declaration: String::new(),
         kind: "return",
         subject: String::new(),
@@ -1128,6 +1183,7 @@ fn guard_arm_effects(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
             return None;
         }
         effects.push(Effect {
+            form: String::new(),
             declaration: String::new(),
             kind: "arm",
             subject: condition,
@@ -1140,6 +1196,7 @@ fn guard_arm_effects(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
         return None;
     }
     effects.push(Effect {
+        form: String::new(),
         declaration: String::new(),
         kind: "otherwise",
         subject: String::new(),
@@ -1225,6 +1282,7 @@ fn state_effects(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
         if let Some(condition) = condition {
             let (subject, relation) = guard_effect(condition)?;
             effects.push(Effect {
+                form: String::new(),
                 declaration: String::new(),
                 kind: "guard",
                 subject,
@@ -1234,6 +1292,7 @@ fn state_effects(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
             });
         }
         effects.push(Effect {
+            form: String::new(),
             declaration: String::new(),
             kind: "state",
             subject: collection,
@@ -1931,6 +1990,7 @@ fn value_return_spec(
     span: &Span,
 ) -> Option<Spec> {
     let guard = |subject: String, relation: String, object: String| Effect {
+        form: String::new(),
         declaration: String::new(),
         kind: "guard",
         subject,
@@ -1941,6 +2001,7 @@ fn value_return_spec(
     let returns = |subject: String| {
         vec![
             Effect {
+                form: String::new(),
                 declaration: String::new(),
                 kind: "return",
                 subject: subject.clone(),
@@ -1949,6 +2010,7 @@ fn value_return_spec(
                 span: span.clone(),
             },
             Effect {
+                form: String::new(),
                 declaration: String::new(),
                 kind: "return",
                 subject,
@@ -3571,6 +3633,7 @@ pub fn project_code_source(label: &str, source: &str) -> Result<Spec, String> {
         let mut effects = Vec::new();
         if let Some((subject, error)) = conditional_report(body) {
             effects.push(Effect {
+                form: String::new(),
                 declaration: String::new(),
                 kind: "guard",
                 subject,
@@ -3579,6 +3642,7 @@ pub fn project_code_source(label: &str, source: &str) -> Result<Spec, String> {
                 span: span.clone(),
             });
             effects.push(Effect {
+                form: String::new(),
                 declaration: String::new(),
                 kind: "action",
                 subject: target.to_string(),
@@ -3593,6 +3657,7 @@ pub fn project_code_source(label: &str, source: &str) -> Result<Spec, String> {
         }
         if let Some((subject, object, guard_relation)) = comparison(body) {
             effects.push(Effect {
+                form: String::new(),
                 declaration: String::new(),
                 kind: "guard",
                 subject,
@@ -3602,6 +3667,7 @@ pub fn project_code_source(label: &str, source: &str) -> Result<Spec, String> {
             });
         }
         effects.push(Effect {
+            form: String::new(),
             declaration: String::new(),
             kind: "action",
             subject: target.to_string(),
@@ -3621,6 +3687,7 @@ pub fn project_code_source(label: &str, source: &str) -> Result<Spec, String> {
         return Ok(Spec {
             claim: format!("fn {name}"),
             effects: vec![Effect {
+                form: String::new(),
                 declaration: String::new(),
                 kind: "transform",
                 subject: from.to_string(),
@@ -3650,6 +3717,7 @@ pub fn project_code_source(label: &str, source: &str) -> Result<Spec, String> {
         relation = text.to_string();
     } else if let Some(subject) = body.strip_prefix('!') {
         effects.push(Effect {
+            form: String::new(),
             declaration: String::new(),
             kind: "guard",
             subject: subject.trim().to_string(),
@@ -3664,6 +3732,7 @@ pub fn project_code_source(label: &str, source: &str) -> Result<Spec, String> {
             .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
     {
         effects.push(Effect {
+            form: String::new(),
             declaration: String::new(),
             kind: "guard",
             subject: body.to_string(),
@@ -3673,6 +3742,7 @@ pub fn project_code_source(label: &str, source: &str) -> Result<Spec, String> {
         });
     } else if let Some((subject, object, guard_relation)) = comparison(body) {
         effects.push(Effect {
+            form: String::new(),
             declaration: String::new(),
             kind: "guard",
             subject,
@@ -3684,6 +3754,7 @@ pub fn project_code_source(label: &str, source: &str) -> Result<Spec, String> {
         return Err(format!("unsupported synthesized body `{body}`"));
     }
     effects.push(Effect {
+        form: String::new(),
         declaration: String::new(),
         kind: "action",
         subject: target.to_string(),
@@ -3693,6 +3764,7 @@ pub fn project_code_source(label: &str, source: &str) -> Result<Spec, String> {
     });
     if let Some(number) = period_source(source, name) {
         effects.push(Effect {
+            form: String::new(),
             declaration: String::new(),
             kind: "period",
             subject: target.to_string(),
@@ -4508,6 +4580,7 @@ mod tests {
     #[test]
     fn a_body_and_a_value_law_cannot_claim_the_same_spec() {
         let effect = |kind: &'static str| Effect {
+            form: String::new(),
             declaration: String::new(),
             kind,
             subject: String::new(),
@@ -4745,6 +4818,7 @@ mod tests {
         let unsupported = Spec {
             claim: String::new(),
             effects: vec![Effect {
+                form: String::new(),
                 declaration: String::new(),
                 kind: "action",
                 subject: "x".to_string(),

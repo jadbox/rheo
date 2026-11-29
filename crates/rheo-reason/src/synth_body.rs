@@ -730,7 +730,7 @@ fn build_sequence(
                 then: Vec::new(),
                 otherwise: Vec::new(),
                 in_else: false,
-                braced: effect.object != "flat",
+                braced: effect.form != "flat",
             }),
             "otherwise" => match frames.last_mut() {
                 Some(Frame::When { in_else, .. }) => *in_else = true,

@@ -2387,7 +2387,7 @@ fn synthesize_braced(spec: &crate::spec::Spec, header: &str) -> Result<Generated
         .iter()
         .find(|effect| effect.kind == "if_default")
     {
-        let flat_chain = default.relation == "else";
+        let flat_chain = default.form == "flat";
         let mut body = String::new();
         for effect in spec
             .effects

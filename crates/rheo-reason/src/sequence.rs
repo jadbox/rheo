@@ -523,6 +523,7 @@ fn effect_with(
     span: &Span,
 ) -> Effect {
     Effect {
+        form: String::new(),
         kind,
         subject: subject.to_string(),
         relation: relation.to_string(),
