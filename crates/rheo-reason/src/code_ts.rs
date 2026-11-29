@@ -1011,23 +1011,61 @@ fn guard(name: &str, body: &str) -> Result<String, String> {
             rest[semi + 1..].trim().to_string(),
         )
     };
-    let returned = returned
-        .strip_prefix("return ")
-        .ok_or("a branch does not return")?
-        .trim()
-        .trim_end_matches(';')
-        .trim();
     let otherwise = tail
         .strip_prefix("return ")
         .ok_or("a conditional needs a returned tail")?
         .trim()
         .trim_end_matches(';')
         .trim();
-    Ok(crate::prose::guard_sentence(
-        name,
-        &flat(&condition),
-        &flat(returned),
-        &flat(otherwise),
+    // A branch that runs statements before its return is a bracketed body:
+    // `when `c` [then `S`; returns `X`]; returns `Y`.
+    let branch = returned.trim().trim_end_matches(';').trim();
+    let (statements, returned) = match branch.rsplit_once(';') {
+        Some((head, last)) if last.trim_start().starts_with("return ") => {
+            let mut statements = Vec::new();
+            for statement in head.split(';').map(str::trim).filter(|s| !s.is_empty()) {
+                // A control statement is a nested block; an expression (an
+                // arrow body, an object literal) is one value.
+                if ["if ", "for ", "while ", "switch ", "try ", "do "]
+                    .iter()
+                    .any(|cue| statement.starts_with(cue))
+                {
+                    return Err("a nested block in a branch is not the shape".to_string());
+                }
+                statements.push(statement.to_string());
+            }
+            (statements, last.trim())
+        }
+        _ => (Vec::new(), branch),
+    };
+    let returned = returned
+        .strip_prefix("return ")
+        .ok_or("a branch does not return")?
+        .trim()
+        .trim_end_matches(';')
+        .trim();
+    if statements.is_empty() {
+        return Ok(crate::prose::guard_sentence(
+            name,
+            &flat(&condition),
+            &flat(returned),
+            &flat(otherwise),
+        ));
+    }
+    let inner: Vec<String> = statements
+        .iter()
+        .map(|statement| format!("then {}", crate::prose::fence(statement)))
+        .chain(std::iter::once(format!(
+            "returns {}",
+            crate::prose::fence(&flat(returned))
+        )))
+        .collect();
+    Ok(format!(
+        "{} when {} [{}]; returns {}.",
+        crate::prose::fence(name),
+        crate::prose::fence(&flat(&condition)),
+        inner.join("; "),
+        crate::prose::fence(&flat(otherwise))
     ))
 }
 
@@ -2306,6 +2344,27 @@ mod tests {
         let spec = crate::spec::project_prose("t", &sentence).expect("spec");
         let made = synthesize_spec(&spec, "export function zero(): number").expect("emit");
         assert!(made.body.contains("let value;"), "{}", made.body);
+    }
+
+    #[test]
+    fn a_branch_with_statements_before_its_return_is_bracketed() {
+        let source = "export function f(cwd: string, root: string): (p: string) => string {\n  if (root.startsWith(cwd)) {\n    const prefix = root.slice(1);\n    return (p) => prefix + p;\n  }\n  return (p) => root + p;\n}\n";
+        let sentence = explain_function(source, "f").expect("branch block");
+        assert!(
+            sentence.contains("[then `const prefix = root.slice(1)`; returns"),
+            "{sentence}"
+        );
+        let spec = crate::spec::project_prose("t", &sentence).expect("spec");
+        let made = synthesize_spec(
+            &spec,
+            "export function f(cwd: string, root: string): (p: string) => string",
+        )
+        .expect("emit");
+        assert!(
+            made.body.contains("const prefix = root.slice(1);"),
+            "{}",
+            made.body
+        );
     }
 
     #[test]

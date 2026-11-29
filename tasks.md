@@ -1834,3 +1834,10 @@ later item to dodge a failing earlier one.
   `leading_binding` finding the next statement's `=`; a `;` before the `=` now
   ends the declaration. TS scan exact 65 → 69, refusals 67 → 62. End-to-end
   `zero` written, node 1/1, check 1/1. Rust 3396 fast, wrong 0, gate green.
+
+- 2026-11-29 — **TS: branch blocks with a returned tail (scan 69 → 70 exact).**
+  `if (c) { const p = …; return f; } return g;` is a bracketed body
+  (`f when `c` [then `const p = …`; returns `f`]; returns `g`.`) instead of
+  `a branch does not return`. TS scan exact 69 → 70, refusals 62 → 61.
+  End-to-end `buildRelative` written, node 1/1, check 1/1. Rust 3396 fast,
+  wrong 0, gate green.
