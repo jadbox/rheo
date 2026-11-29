@@ -505,3 +505,19 @@ reverted rather than patched.
   block now reads flat — so one test failed and the corpus fell 3427 → 3425
   (wrong 0). Reverted: the flat pair must carry the form in the Rust reader too,
   or be made unambiguous for a two-clause arm, before it can land.
+
+- 2026-11-29 — **The Rust reader already carries the form; the projector is the
+  one that must not change it.** Checked `block_then_tail`: a multi-clause arm
+  is already stated bracketed (`when `x > 0` [then `a()`; then `b()`];
+  otherwise [then `c()`]`), and the test asserts exactly that. So the fifth
+  attempt's premise was wrong: the reader was never the missing half. Changing
+  the projector's *flat* arm builder alone still failed that test and cost two
+  corpus bodies (3427 → 3425), which means `explain_function` re-projects its
+  own sentence — the round trip is inside the reader, so any projection change
+  is a sentence change for Rust. Reverted; baseline green.
+
+  Consequence for the plan: this class must be solved without touching the
+  shared projection of a bracketed pair, or accepted as a five-body ceiling.
+  Five attempts, five reverts; the evidence now says the class is not worth a
+  sixth without a design that separates the flat pair from the bracketed one
+  before either is projected.
