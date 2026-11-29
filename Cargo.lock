@@ -669,7 +669,6 @@ name = "rheo-reason"
 version = "0.1.0"
 dependencies = [
  "rheo-algebra",
- "rheo-rust",
  "tree-sitter",
  "tree-sitter-javascript",
  "tree-sitter-typescript",
