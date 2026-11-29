@@ -335,3 +335,17 @@ reverted rather than patched.
   two-case `node --test` suite: refused — the body's per-case comments (" " & &
   …) would be dropped. Five packages now run check and optimize uniformly:
   nanoid, tinyglobby, pathe, cookie, escape-html.
+
+- 2026-11-29 — **The `let` marker: measured, then reverted.** The largest
+  remaining not-exact class was `let` emitted as `const` (6 dist bodies). The
+  reader was changed to state the declaration's keyword inside the span
+  (`binds `let x` to v`), matching the Rust convention for `mut`. Measured:
+  authored 52 → 56 exact, dist 224 → 227 exact — but two authored bodies and
+  one dist body moved from *read* to *refused*, because the projector's laws
+  and the emitters assume a bare name. Splitting keyword from name at
+  `sequence_spec` and recombining in `synth_body` was tried too; it cost four
+  tests and dropped exactness back to 52/224. Reverted to `b7a3657`.
+  The lesson is in the ledger, not the code: a clause *can* carry the
+  declaration, but making it real is one normalization point plus every
+  consumer reading a (keyword, name) pair — a wider change than the class is
+  worth today.
