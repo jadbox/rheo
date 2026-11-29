@@ -108,7 +108,21 @@ fn explain_after(name: &str, body: &str) -> Result<String, String> {
         if let Some(text) = guard_chain(name, body) {
             return Ok(text);
         }
-        return guard(name, body);
+        match guard(name, body) {
+            Ok(text) => return Ok(text),
+            Err(reason) => {
+                // A branch that is a statement, or an early return followed by
+                // more statements, is a sequence rather than a lone
+                // conditional. The guard laws decline; the composer reads it.
+                if let Ok((first, rest)) = next_statement(body)
+                    && !matches!(first, TsStatement::Tail(_))
+                    && !rest.trim().is_empty()
+                {
+                    return explain_bound(name, &[], body);
+                }
+                return Err(reason);
+            }
+        }
     }
     if body.starts_with("switch ") {
         if let Some(text) = switch_body(name, body) {
@@ -229,7 +243,9 @@ fn explain_bound(
         }
         cursor = next.trim_start();
         if cursor.is_empty() {
-            return Err("a sequence has no returned tail".to_string());
+            // A unit sequence ends with a statement, not a value: the writer
+            // emits the statements and no return.
+            break;
         }
     }
     // The first clause after the name glues with a space (`f then X; …`); a
@@ -2182,6 +2198,23 @@ mod tests {
         )
         .expect("emit");
         assert!(made.body.contains("map.delete(key);"), "{}", made.body);
+    }
+
+    #[test]
+    fn a_unit_sequence_ends_with_a_statement() {
+        let source = "export function logAll(values: number[], sink: (n: number) => void): void {\n  values.forEach((v) => sink(v));\n  sink(values.length);\n}\n";
+        let sentence = explain_function(source, "logAll").expect("unit sequence");
+        assert_eq!(
+            sentence,
+            "`logAll` then `values.forEach((v) => sink(v))`; then `sink(values.length)`."
+        );
+        let spec = crate::spec::project_prose("t", &sentence).expect("spec");
+        let made = synthesize_spec(
+            &spec,
+            "export function logAll(values: number[], sink: (n: number) => void): void",
+        )
+        .expect("emit");
+        assert!(!made.body.contains("return"), "{}", made.body);
     }
 
     #[test]

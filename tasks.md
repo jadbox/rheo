@@ -1792,3 +1792,11 @@ later item to dodge a failing earlier one.
   node tests 1/1, check 1/1. Rust corpus 3395 fast, wrong 0, gate green.
   Remaining TS families: branch does not return (16), conditional tail (15),
   sequence tail (14), destructuring binding (10).
+
+- 2026-11-29 — **TS: guard fall-through and unit sequences (scan 42 → 49 exact).**
+  A body starting with `if` that the guard laws decline now falls to the
+  composer; a statement-only sequence (void) is accepted without a tail.
+  Real 18-file scan: exact 42 → 49, refusals 101 → 85. End-to-end: `reset` and
+  `logAll` written, node tests 1/1, check 1/1. Rust corpus 3395 fast, wrong 0,
+  gate green. Remaining: brace-less ifs (15), conditional tails (12), bodies
+  outside shapes (10), destructuring bindings (10).
