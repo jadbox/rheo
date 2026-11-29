@@ -120,8 +120,7 @@ fn straight_line(text: &str) -> bool {
 
 /// Whether `text` names `name` as a whole word.
 fn reads(text: &str, name: &str) -> bool {
-    text.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_' || ch == '$'))
-        .any(|word| word == name)
+    crate::code_source::mentions(text, name)
 }
 
 /// `  let x = e;` or `  const x = e;` with a single-line value.

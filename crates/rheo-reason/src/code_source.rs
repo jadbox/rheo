@@ -239,6 +239,17 @@ pub fn documented_contract(source: &str, name: &str) -> Option<String> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn mentions_is_the_one_dependency_test() {
+        // The optimizer's shape: a statement names a binding.
+        assert!(mentions("let x = 1;", "x"));
+        assert!(!mentions("let xy = 1;", "x"));
+        assert!(mentions("empty$2", "empty$2"));
+        // The plan's shape: a supply names an item.
+        assert!(mentions("ladder", "ladder"));
+        assert!(!mentions("ladder", "paint"));
+    }
+
     const SOURCE: &str = r#"/// returns 1 when x > 10; otherwise 0
 pub fn classify(x: i64) -> i64 {
     if x > 10 { 1 } else { 0 }
@@ -265,6 +276,21 @@ pub fn plain(a: i64, b: i64) -> i64 { a + b }
 /// A code-shaped expression, not prose: balanced delimiters (string and char
 /// literals skipped), no statement punctuation, and at least one code token.
 /// The check is lexical; a compiler or an oracle is the real judge.
+/// The name tokens of a piece of text: runs of identifier characters, where
+/// `$` counts as one because JavaScript says it does.
+pub(crate) fn names(text: &str) -> Vec<&str> {
+    text.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_' || ch == '$'))
+        .filter(|token| !token.is_empty())
+        .collect()
+}
+
+/// Whether `text` names `name` as a whole token. This is *the* dependency
+/// test: the prose plan asks it of a trip's supply, and the optimizer asks it
+/// of the lines between two writes. One spelling, two consumers.
+pub(crate) fn mentions(text: &str, name: &str) -> bool {
+    names(text).iter().any(|token| *token == name)
+}
+
 /// Whether the `/` at `at` opens a regular-expression literal. A slash after
 /// a value — a name, a number, `)`, `]`, a closing quote — is division; after
 /// an operator, a bracket, a comma, a semicolon or a keyword it opens a regex.

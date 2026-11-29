@@ -115,7 +115,9 @@ later item to dodge a failing earlier one.
       supplies relation (a middle trip blocks only when it brings an item a
       visit names)**;
    4. point the optimizer's dead-write law at the same predicate and delete the
-      duplicate.
+      duplicate — **done: `code_source::mentions` is the one dependency test;
+      `optimize::reads` and the plan's supplies check both call it, and its
+      own test states the two shapes it serves**;
 7. **The crate split** (below). Do not start until items 1–3 stop moving the
    IR; every phase is mechanical and must leave the corpus byte-identical.
 
@@ -216,3 +218,11 @@ reverted rather than patched.
   merge that moves past it. A merged purchase of the same item appears once.
   Ten plan tests; four CLI cases (merge, supplies, declared before, unrelated
   supply). Authored 43/46, dist 204/50/20, Rust 3426/3421 wrong 0, gate 48 s.
+
+- 2026-11-29 — **Item 6, phase 4: one dependency test.** `code_source::mentions`
+  is now the only spelling: the optimizer's `reads` and the plan's supplies
+  check both call it, and the predicate's own test states the two shapes it
+  serves (`let x = 1;` names `x`; `ladder` supplies `ladder`). Behaviour
+  unchanged: 356 lib tests, three CLI plan cases identical, authored 43/46,
+  dist 204/50/20, Rust 3428/3423 wrong 0, gate 43 s. Item 6 is complete; the
+  remaining prose debt is the crate split's precondition, not this law.

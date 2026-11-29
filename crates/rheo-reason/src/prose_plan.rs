@@ -283,7 +283,10 @@ pub fn simplify(plan: &Plan) -> (Plan, Vec<Rewrite>) {
                     // does not repeat a purchase, and neither does the merge.
                     let mut moved = first.clone();
                     for item in &second {
-                        if !moved.iter().any(|kept| kept.eq_ignore_ascii_case(item)) {
+                        if !moved
+                            .iter()
+                            .any(|kept| crate::code_source::mentions(item, kept))
+                        {
                             moved.push(item.clone());
                         }
                     }
@@ -353,7 +356,7 @@ fn blocker(between: &[&Effect], first: &[String], second: &[String]) -> Option<S
             let needed = first
                 .iter()
                 .chain(second)
-                .any(|wanted| wanted.eq_ignore_ascii_case(&supplied));
+                .any(|wanted| crate::code_source::mentions(&supplied, wanted));
             if needed {
                 return Some(format!(
                     "`{place}` supplies `{supplied}`; the merge would lose it"
