@@ -172,9 +172,14 @@ fn check_rust(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRep
             });
         match made {
             Ok((made, _)) => {
-                if normalize_body(&made.body) == normalize_body(body) {
+                let current = normalize_body(body);
+                let emitted = normalize_body(&made.body);
+                if current == emitted {
                     report.exact.push(name);
                 } else {
+                    if std::env::var_os("RHEO_CHECK_DETAIL").is_some() {
+                        eprintln!("{name}\n current: {current}\n emitted: {emitted}");
+                    }
                     report.not_exact.push(name);
                 }
             }
@@ -1103,7 +1108,10 @@ pub fn optimize_ts(file: &Path) -> Result<OptimizeReport, String> {
 }
 
 fn normalize_body(body: &str) -> String {
-    rheo_reason::code_source::normalize_code(body)
+    // The reader strips comments before any law and never quotes them, so the
+    // comparison sees the code it actually read (decision 0145).
+    let body = rheo_reason::code_prose::strip_comments(body);
+    rheo_reason::code_source::normalize_code(&body)
 }
 
 fn package_root(file: &Path) -> Result<PathBuf, String> {

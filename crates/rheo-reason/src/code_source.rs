@@ -40,6 +40,9 @@ pub fn function_names(source: &str) -> Vec<String> {
 /// The literal functions outside `#[cfg(test)]` modules.
 pub fn library_function_names(source: &str) -> Vec<String> {
     let tests = cfg_test_ranges(source);
+    // A `fn` inside `macro_rules!` is template text, not a function: its body
+    // is a fragment and its braces are the macro's.
+    let templates = block_ranges(source, "macro_rules!");
     function_names(source)
         .into_iter()
         .filter(|name| {
@@ -49,18 +52,26 @@ pub fn library_function_names(source: &str) -> Vec<String> {
                 .and_then(|slice| source.find(slice))
                 .unwrap_or(0);
             !tests.iter().any(|(start, end)| at >= *start && at <= *end)
+                && !templates
+                    .iter()
+                    .any(|(start, end)| at >= *start && at <= *end)
         })
         .collect()
 }
 
 fn cfg_test_ranges(source: &str) -> Vec<(usize, usize)> {
+    block_ranges(source, "#[cfg(test)]")
+}
+
+/// The brace extent of every `needle` in code, from the needle to its close.
+fn block_ranges(source: &str, needle: &str) -> Vec<(usize, usize)> {
     // The mask, not `code_only`: a `'{'` or `'}'` in a char literal is data,
     // and counting it truncates the range, letting test functions through.
     let mask = code_mask(source);
     let mut out = Vec::new();
     let mut from = 0usize;
-    while let Some(at) = find_code(source, &mask, "#[cfg(test)]", from) {
-        from = at + "#[cfg(test)]".len();
+    while let Some(at) = find_code(source, &mask, needle, from) {
+        from = at + needle.len();
         let mut open = None;
         for (offset, ch) in source[at..].char_indices() {
             if ch == '{' && mask[at + offset] {
@@ -111,8 +122,10 @@ pub fn function_slice<'a>(source: &'a str, name: &str) -> Option<&'a str> {
     // A mention in a doc comment or a string is not the definition: the text
     // before `fn` on its own line is a declaration prefix, nothing else.
     let mut from = 0usize;
-    let at = loop {
+    let mask = code_mask(source);
+    let (at, open) = loop {
         let found = from + source[from..].find(&needle)?;
+        from = found + needle.len();
         let line_start = source[..found]
             .rfind('\n')
             .map(|index| index + 1)
@@ -124,17 +137,34 @@ pub fn function_slice<'a>(source: &'a str, name: &str) -> Option<&'a str> {
                 "pub" | "pub(crate)" | "async" | "const" | "unsafe" | "extern" | "default"
             )
         });
-        if declaration {
-            break found;
+        if !declaration {
+            continue;
         }
-        from = found + needle.len();
+        // A trait method ends at `;`: it has no body, and the next `{` is
+        // somebody else's (a macro template's, often). A `;` inside a type
+        // (`[i64; 2]`) is not a terminator.
+        let mut depth = 0i32;
+        let mut opened = None;
+        for (offset, ch) in source[found..].char_indices() {
+            if !mask[found + offset] {
+                continue;
+            }
+            match ch {
+                '(' | '[' => depth += 1,
+                ')' | ']' => depth -= 1,
+                '{' if depth <= 0 => {
+                    opened = Some(found + offset);
+                    break;
+                }
+                ';' if depth <= 0 => break,
+                _ => {}
+            }
+        }
+        match opened {
+            Some(open) => break (found, open),
+            None => continue,
+        }
     };
-    let mask = code_mask(source);
-    let open = at
-        + source[at..]
-            .char_indices()
-            .find(|(offset, ch)| *ch == '{' && mask[at + offset])
-            .map(|(offset, _)| offset)?;
     let mut depth = 0usize;
     for (offset, ch) in source[open..].char_indices() {
         if !mask[open + offset] {
