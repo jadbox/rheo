@@ -278,7 +278,13 @@ pub fn is_expression(text: &str) -> bool {
     let mut quote: Option<char> = None;
     let mut escaped = false;
     let mut evidence = false;
-    for ch in text.chars() {
+    let chars: Vec<char> = text.chars().collect();
+    let mut at = 0usize;
+    // The last significant character, to tell a regex literal from a division.
+    let mut previous = '\0';
+    while at < chars.len() {
+        let ch = chars[at];
+        at += 1;
         if let Some(open) = quote {
             if escaped {
                 escaped = false;
@@ -288,6 +294,59 @@ pub fn is_expression(text: &str) -> bool {
                 quote = None;
             }
             continue;
+        }
+        if !ch.is_whitespace() {
+            let starts_value = matches!(
+                previous,
+                '\0' | '('
+                    | ','
+                    | '='
+                    | ':'
+                    | '['
+                    | '!'
+                    | '&'
+                    | '|'
+                    | '?'
+                    | '{'
+                    | ';'
+                    | '+'
+                    | '-'
+                    | '*'
+                    | '%'
+                    | '<'
+                    | '>'
+                    | '~'
+                    | '^'
+            );
+            if ch == '/'
+                && starts_value
+                && chars.get(at) != Some(&'/')
+                && chars.get(at) != Some(&'*')
+            {
+                // A regex literal: skip to the closing unescaped slash, keeping
+                // character classes intact. Its brackets are data.
+                let mut in_class = false;
+                let mut escaped = false;
+                while at < chars.len() {
+                    let inner = chars[at];
+                    at += 1;
+                    if escaped {
+                        escaped = false;
+                    } else if inner == '\\' {
+                        escaped = true;
+                    } else if inner == '[' {
+                        in_class = true;
+                    } else if inner == ']' {
+                        in_class = false;
+                    } else if inner == '/' && !in_class {
+                        break;
+                    }
+                }
+                evidence = true;
+                previous = '/';
+                continue;
+            }
+            previous = ch;
         }
         match ch {
             '"' | '\'' | '`' => {

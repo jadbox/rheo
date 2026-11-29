@@ -16,7 +16,17 @@ pub fn explain_function(source: &str, name: &str) -> Result<String, String> {
 
 /// Every `function <name>` item, once, in source order.
 pub fn function_names(source: &str) -> Vec<String> {
-    let mut out = Vec::new();
+    // The parse tree is authoritative, and the string scan is a floor: a
+    // grammar that cannot read a dialect must not hide a function the older
+    // reader could still name.
+    let mut out: Vec<String> = Vec::new();
+    if let Some(tree) = ts_tree(source) {
+        for (name, _) in module_bindings(&tree, source) {
+            if !out.contains(&name) {
+                out.push(name);
+            }
+        }
+    }
     let mut from = 0usize;
     while let Some(at) = source[from..].find("function ") {
         let at = from + at;
@@ -124,9 +134,10 @@ fn arrow_range(source: &str, name: &str) -> Option<(usize, usize)> {
             let close = matching(source, body_at, '{', '}')?;
             return Some((start, close + 1));
         }
-        // An expression body ends at the statement's `;`.
-        let semi = top_level(&source[body_at..], ';')?;
-        return Some((start, body_at + semi + 1));
+        // An expression body ends at the statement's terminator, which may be
+        // a newline in semicolon-free code.
+        let (end, _) = statement_end(&source[body_at..])?;
+        return Some((start, body_at + end));
     }
     None
 }
@@ -164,6 +175,18 @@ fn function_body(source: &str, name: &str) -> Result<String, String> {
     // the body scan.
     let (start, end) =
         function_range(source, name).ok_or_else(|| format!("no function `{name}` in the file"))?;
+    if let Some(tree) = ts_tree(source)
+        && let Some(node) = binding_node(&tree, source, name)
+        && let Some(body) = node.child_by_field_name("body")
+    {
+        return Ok(match body.kind() {
+            "statement_block" => source[body.start_byte() + 1..body.end_byte() - 1]
+                .trim()
+                .to_string(),
+            // An expression-bodied arrow returns its expression.
+            _ => format!("return {};", source[body.byte_range()].trim()),
+        });
+    }
     let slice = &source[start..end];
     if let Some(open) = body_open(slice) {
         let close = matching(slice, open, '{', '}').ok_or("unbalanced body")?;
@@ -540,8 +563,8 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
             let close = matching(rest, 0, '{', '}').ok_or("unbalanced branch")?;
             (rest[1..close].trim(), rest[close + 1..].trim_start())
         } else {
-            let semi = top_level(rest, ';').ok_or("no branch")?;
-            (rest[..semi].trim(), rest[semi + 1..].trim_start())
+            let (end, next) = statement_end(rest).ok_or("no branch")?;
+            (rest[..end].trim(), rest[next..].trim_start())
         };
         if let Some(after) = next.strip_prefix(';') {
             next = after.trim_start();
@@ -687,14 +710,14 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
         .strip_prefix("let ")
         .or_else(|| text.strip_prefix("const "))
         .or_else(|| text.strip_prefix("var "))
-        && let Some(semi) = top_level(text, ';')
+        && let Some((end, next)) = statement_end(text)
     {
-        let head = &text[..semi];
+        let head = &text[..end];
         let pattern = after.trim_start().starts_with(['{', '[']);
         if pattern || !head.contains(" = ") {
             return Ok((
-                TsStatement::Statement(text[..semi].trim().to_string()),
-                &text[semi + 1..],
+                TsStatement::Statement(head.trim().to_string()),
+                &text[next..],
             ));
         }
     }
@@ -710,10 +733,10 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
             .map(|(_, ty)| ty.trim().to_string())
             .filter(|ty| !ty.is_empty());
         let tail = &after[eq + 3..];
-        let semi = top_level(tail, ';').ok_or("a binding has no `;`")?;
+        let (end, next) = statement_end(tail).ok_or("a binding has no terminator")?;
         return Ok((
-            TsStatement::Binding(name.to_string(), flat(tail[..semi].trim()), annotation),
-            &tail[semi + 1..],
+            TsStatement::Binding(name.to_string(), flat(tail[..end].trim()), annotation),
+            &tail[next..],
         ));
     }
     // A bare `return` carries no value: it is a restated statement.
@@ -761,13 +784,10 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
     // Anything terminated by a top-level `;` is a statement this adapter does
     // not name: restate it. A call for effect, an arrow-argument expression, a
     // compact ternary assignment — the span is well defined either way.
-    if let Some(semi) = top_level(text, ';') {
-        let statement = text[..semi].trim();
+    if let Some((end, next)) = statement_end(text) {
+        let statement = text[..end].trim();
         if !statement.is_empty() {
-            return Ok((
-                TsStatement::Statement(statement.to_string()),
-                &text[semi + 1..],
-            ));
+            return Ok((TsStatement::Statement(statement.to_string()), &text[next..]));
         }
     }
     Err("a TypeScript statement is outside the declared shapes".to_string())
@@ -920,6 +940,91 @@ fn block_clauses(block: &str) -> Result<Vec<String>, String> {
         cursor = next.trim_start();
     }
     Ok(clauses)
+}
+
+/// The parse tree for a JavaScript source, or nothing when the grammar cannot
+/// read it (TypeScript annotations, for now: those keep the string reader).
+fn ts_tree(source: &str) -> Option<tree_sitter::Tree> {
+    let mut parser = tree_sitter::Parser::new();
+    parser
+        .set_language(&tree_sitter_javascript::LANGUAGE.into())
+        .ok()?;
+    let tree = parser.parse(source, None)?;
+    if tree.root_node().has_error() {
+        return None;
+    }
+    Some(tree)
+}
+
+/// Every function binding at module level: a declaration, or a variable whose
+/// value is an arrow or a function expression.
+fn collect_bindings<'t>(
+    node: tree_sitter::Node<'t>,
+    src: &str,
+    top: bool,
+    out: &mut Vec<(String, tree_sitter::Node<'t>)>,
+) {
+    match node.kind() {
+        // A function declaration is a function at any depth: a nested helper
+        // is still a body the reader can explain.
+        "function_declaration" | "generator_function_declaration" => {
+            if let Some(name) = node.child_by_field_name("name") {
+                out.push((src[name.byte_range()].to_string(), node));
+            }
+        }
+        // An arrow binding is a function only at module level; inside a body
+        // every callback would look like one.
+        "lexical_declaration" | "variable_declaration" if top => {
+            let mut cursor = node.walk();
+            for declarator in node.children(&mut cursor) {
+                if declarator.kind() != "variable_declarator" {
+                    continue;
+                }
+                let Some(value) = declarator.child_by_field_name("value") else {
+                    continue;
+                };
+                if !matches!(
+                    value.kind(),
+                    "arrow_function" | "function" | "function_expression"
+                ) {
+                    continue;
+                }
+                if let Some(name) = declarator.child_by_field_name("name") {
+                    out.push((src[name.byte_range()].to_string(), node));
+                }
+            }
+        }
+        _ => {}
+    }
+    let mut cursor = node.walk();
+    for child in node.children(&mut cursor) {
+        let child_top = top && node.kind() == "export_statement";
+        collect_bindings(child, src, child_top, out);
+    }
+}
+
+fn module_bindings<'t>(
+    tree: &'t tree_sitter::Tree,
+    src: &str,
+) -> Vec<(String, tree_sitter::Node<'t>)> {
+    let mut out = Vec::new();
+    let mut cursor = tree.walk();
+    for node in tree.root_node().children(&mut cursor) {
+        collect_bindings(node, src, true, &mut out);
+    }
+    out
+}
+
+/// The declaration node of `name`, if the parse tree has one.
+fn binding_node<'t>(
+    tree: &'t tree_sitter::Tree,
+    src: &str,
+    name: &str,
+) -> Option<tree_sitter::Node<'t>> {
+    module_bindings(tree, src)
+        .into_iter()
+        .find(|(found, _)| found == name)
+        .map(|(_, node)| node)
 }
 
 fn fence(text: &str) -> String {
@@ -2602,6 +2707,10 @@ fn ts_chain(transform: &crate::synth_body::Transform) -> String {
 }
 
 pub fn function_range(source: &str, name: &str) -> Option<(usize, usize)> {
+    if let Some(tree) = ts_tree(source) {
+        let node = binding_node(&tree, source, name)?;
+        return Some((node.start_byte(), node.end_byte()));
+    }
     declaration_range(source, name).or_else(|| arrow_range(source, name))
 }
 

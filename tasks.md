@@ -1917,3 +1917,10 @@ later item to dodge a failing earlier one.
   fast / 3403 full, wrong 0; gate 39 s. The remaining refusals are semantic
   (early throw, two-arm value branches, closures). Decision 0157: replace the
   string front end with a real parse (tree-sitter in-process, not LSP).
+
+- 2026-11-29 — **Real parse front end (tree-sitter) for JavaScript.** Names,
+  ranges and bodies come from a parse tree; the clause law is unchanged. TS
+  scan 97 → 99 exact, refusals 41 → 36, functions 265 → 274; 3 bindings
+  reclassified (call/ternary initializers), 0 functions lost. nanoid dogfood
+  0/4 → 1/4. Rust 3397/3402, wrong 0; gate 67 s (grammar build 28.7 s). LSP
+  rejected on measurement: 0.45 ms/file parse vs 395 ms/file typed program.
