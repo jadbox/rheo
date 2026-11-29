@@ -521,3 +521,14 @@ reverted rather than patched.
   Five attempts, five reverts; the evidence now says the class is not worth a
   sixth without a design that separates the flat pair from the bracketed one
   before either is projected.
+
+- 2026-11-29 — **The largest refusal family is a lone flat guard, and widening
+  the gate costs a Rust body.** Traced the 5-body family `no declared mechanism
+  cue`: `pushFileFilter` is `when `c`, then appends `x` to `paths`.` — a lone
+  *flat* guard, which `sequence_spec`'s unit-body gate admits only when
+  bracketed. Admitting `when c, then …` as a unit raised dist to **241 exact,
+  13 refused** (from 240/14) with lib green — but the Rust corpus fell 3427 →
+  3426 (`refused_synth` +2), because a Rust body that was exact now refuses
+  through the same gate. Reverted under the ≥3427 rule. The gate needs to admit
+  the flat guard *by its arm* (an append or a set, which only the TS reader
+  emits here), not by its head, so Rust is untouched.
