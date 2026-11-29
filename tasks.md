@@ -1448,3 +1448,20 @@ later item to dodge a failing earlier one.
   case; `code_prose_transfer` attests the `x += v` -> `sets x to x + v` spelling.
   Gap named: the TS *reader* still refuses a `while` body (the TS adapter's own
   statement shapes); the TS emitter handles it.
+
+- 2026-11-29 — **Structural while in the TypeScript reader (parity).** `while
+  (cond) { … }` reads as the same clause as Rust: condition, guarded `break`,
+  guarded `sets`, plain `sets`, then the returned tail. New project
+  `tmpagent/ts-loops` (skipSpaces, countDigits, repeatChar; 3 node tests):
+  map 3/3, check 3/3 exact. The Sets clause shares the `x += v` -> `sets x to
+  x + v` spelling and the writer emits `x += v`; `let`/`const` is derived from
+  whether the body rebinds the name. Rust corpus 3375 fast / 3380 full, wrong
+  0, gate green. Unit test `a_conditional_loop_is_stated_and_round_trips`.
+  Remaining language gap: `write` is Rust-only, so TS has code->prose->code
+  (`check`) but not prose->code.
+- 2026-11-29 — **Sentence grammar: `mut` is the next contract change (0148,
+  not landed).** The only keyword leak in the sentence is `binds `mut index`
+  to `0``. Mutability is derivable from whether the body rebinds the name (the
+  TS emitter already does this for `const`/`let`), so the sentence can drop it.
+  Cost: every binding sentence changes; the Rust writer needs the mutated-set
+  scan. Deferred behind a decision record; no code changed.
