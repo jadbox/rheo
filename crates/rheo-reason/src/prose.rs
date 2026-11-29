@@ -165,6 +165,23 @@ pub(crate) fn loop_clause(verb: &str, target: &str, value: &str) -> String {
     }
 }
 
+pub(crate) fn guard_block_sentence(
+    name: &str,
+    condition: &str,
+    then: &str,
+    after: &str,
+    otherwise: &str,
+) -> String {
+    format!(
+        "{} returns {} when {} after {}; otherwise {}.",
+        fence(name),
+        fence(then),
+        fence(condition),
+        fence(after),
+        fence(otherwise)
+    )
+}
+
 pub(crate) fn guard_sentence(name: &str, condition: &str, then: &str, otherwise: &str) -> String {
     format!(
         "{} returns {} when {}; otherwise {}.",

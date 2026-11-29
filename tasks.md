@@ -1696,3 +1696,14 @@ later item to dodge a failing earlier one.
   files / 896 functions: 761 exact (84.9%), 59 form misses, 76 refusals. The
   added crates (itoa, equivalent, either, heck) read at 100% on their small
   files; the aggregate rose without a law.
+
+- 2026-11-29 — **Arm block landed (0152 implemented).** Clause `returns V when
+  C after `S1; S2`; otherwise W` → `if_value_block`; writer emits
+  `if C { S1; S2; V } else { W }`; TS refuses by name. 67-file scan 761 → 763
+  exact (refusals 76 → 74); workspace 3392 fast / 3397 full, wrong 0, gate
+  green. Reader states it for statement-plus-tail arms; the mirror (an else
+  block with statements) still refuses (2 in the scan).
+- 2026-11-29 — **Understanding share measured (proxy).** Over 873 mapped real
+  functions: 54.5% are single expressions (a span, not a decomposition), 45.5%
+  carry clause structure, 5.3% quote a block. `exact` is not `understood`; the
+  harness should separate law-read from span-read before the next claim.

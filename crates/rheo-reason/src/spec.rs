@@ -633,10 +633,14 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         let mut effects: Vec<Effect> = chain
             .arms
             .into_iter()
-            .map(|(key, value)| Effect {
-                kind: arm,
+            .map(|(key, value, after)| Effect {
+                kind: if after.is_some() {
+                    "if_value_block"
+                } else {
+                    arm
+                },
                 subject: key,
-                relation: chain.slot.clone(),
+                relation: after.unwrap_or_else(|| chain.slot.clone()),
                 object: value,
                 span: span.clone(),
             })
@@ -1326,7 +1330,8 @@ fn imperative_mechanism(clause: &str) -> String {
 struct ExpressionChain {
     pattern: bool,
     slot: String,
-    arms: Vec<(String, String)>,
+    /// (condition, value, statements before the value)
+    arms: Vec<(String, String, Option<String>)>,
     default: Option<String>,
 }
 
@@ -1356,7 +1361,15 @@ fn expression_chain(text: &str) -> Option<ExpressionChain> {
             parts.push(cursor.trim().to_string());
             (Some(default.to_string()), parts)
         } else {
-            let clauses: Vec<&str> = rest.split("; ").collect();
+            // Arms are separated by `; ` outside a span: an arm block's
+            // statements may themselves contain `; `.
+            let mut clauses: Vec<&str> = Vec::new();
+            let mut cursor = rest;
+            while let Some((part, tail)) = crate::prose::split_outside_fences(cursor, "; ") {
+                clauses.push(part);
+                cursor = tail;
+            }
+            clauses.push(cursor);
             let (last, arms_text) = clauses.split_last()?;
             match last.trim().strip_prefix("otherwise ") {
                 Some(default) => {
@@ -1402,17 +1415,25 @@ fn expression_chain(text: &str) -> Option<ExpressionChain> {
             } else if slot != subject {
                 return None;
             }
-            arms.push((key.to_string(), value.to_string()));
+            arms.push((key.to_string(), value.to_string(), None));
         } else {
             if pattern == Some(true) {
                 return None;
             }
             pattern = Some(false);
-            let condition = rest.trim_matches('`').trim();
+            // `returns V when C after S1; S2`: the arm runs statements before
+            // its value.
+            let (condition, after) = match crate::prose::split_outside_fences(rest, " after ") {
+                Some((condition, statements)) => (
+                    condition.trim().trim_matches('`').trim(),
+                    Some(statements.trim().trim_matches('`').trim().to_string()),
+                ),
+                None => (rest.trim_matches('`').trim(), None),
+            };
             if condition.contains('|') || !crate::code_source::is_expression(condition) {
                 return None;
             }
-            arms.push((condition.to_string(), value.to_string()));
+            arms.push((condition.to_string(), value.to_string(), after));
         }
     }
     Some(ExpressionChain {
@@ -3056,6 +3077,20 @@ fn result_ok(ret: &str) -> Option<String> {
     let (ok, _) = inner.split_once(',')?;
     let ok = ok.trim();
     (!ok.is_empty()).then(|| ok.to_string())
+}
+
+/// The statements of an arm block, split outside a span.
+fn split_statements(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cursor = text;
+    while let Some((part, tail)) = crate::prose::split_outside_fences(cursor, "; ") {
+        out.push(part.trim().to_string());
+        cursor = tail;
+    }
+    out.push(cursor.trim().to_string());
+    out.into_iter()
+        .filter(|statement| !statement.is_empty())
+        .collect()
 }
 
 /// `xs.iter()[.copied()][.filter(...)][.map(...)]`.
@@ -4826,7 +4861,11 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
     // keys are distinct ground literals and the default covers the rest. The
     // compiler checks the types; the funnel checks every key and a miss.
     // A predicate chain whose outcomes are quoted spans is an if/else value.
-    if spec.effects.iter().any(|effect| effect.kind == "if_value") {
+    if spec
+        .effects
+        .iter()
+        .any(|effect| matches!(effect.kind, "if_value" | "if_value_block"))
+    {
         let signature =
             signature.ok_or("a predicate chain needs the declared signature of the function")?;
         let name = signature
@@ -4844,14 +4883,24 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
         for (at, effect) in spec
             .effects
             .iter()
-            .filter(|effect| effect.kind == "if_value")
+            .filter(|effect| matches!(effect.kind, "if_value" | "if_value_block"))
             .enumerate()
         {
             let branch = if at == 0 { "if" } else { " else if" };
-            body.push_str(&format!(
-                "{branch} {} {{\n    {}\n}}",
-                effect.subject, effect.object
-            ));
+            if effect.kind == "if_value_block" {
+                // An arm that runs statements before its value:
+                // `if c { S1; S2; V } else { W }`.
+                body.push_str(&format!("{branch} {} {{\n", effect.subject));
+                for statement in split_statements(&effect.relation) {
+                    body.push_str(&format!("    {statement};\n"));
+                }
+                body.push_str(&format!("    {}\n}}", effect.object));
+            } else {
+                body.push_str(&format!(
+                    "{branch} {} {{\n    {}\n}}",
+                    effect.subject, effect.object
+                ));
+            }
         }
         body.push_str(&format!(" else {{\n    {}\n}}", default.object));
         let source = function_source(signature, &body);
@@ -5980,6 +6029,24 @@ mod tests {
         assert_eq!(spec.effects[0].kind, "unit");
         let made = synth_with(&spec, Some("pub fn noop()")).expect("synth");
         assert_eq!(made.body, "");
+    }
+
+    #[test]
+    fn an_arm_block_runs_statements_before_its_value() {
+        let prose = "`write_str` returns `Ok(())` when `bytes.len() >= s.len()` after `bytes.extend_from_slice(s.as_bytes())`; otherwise `Err(())`.";
+        let spec = project_prose("t", prose).expect("arm block");
+        assert_eq!(spec.effects[0].kind, "if_value_block");
+        let made = synth_with(
+            &spec,
+            Some("pub fn write_str(bytes: &mut Vec<u8>, s: &str) -> Result<(), ()>"),
+        )
+        .expect("synth");
+        assert!(
+            made.body.contains("bytes.extend_from_slice(s.as_bytes());"),
+            "{}",
+            made.body
+        );
+        assert!(made.body.contains("Ok(())"), "{}", made.body);
     }
 
     #[test]

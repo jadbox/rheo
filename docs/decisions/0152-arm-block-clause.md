@@ -72,3 +72,23 @@ The real-dependency scan now includes `itoa`, `equivalent`, `either`, `heck`:
 
 Up from 664/797 on 52 files. The new crates read at 100% on their small files,
 which is why the aggregate rate rose without a law landing.
+
+## Implemented (same day)
+
+```text
+67-file scan   761 -> 763 exact   (refusals 76 -> 74)
+workspace      3389 -> 3392 fast · 3397 full · wrong 0
+```
+
+The clause is live: `returns `V` when `C` after `S1; S2`; otherwise `W`.`
+projects to `if_value_block`, and the Rust writer emits
+`if C { S1; S2; V } else { W }`. TypeScript refuses by name. The reader now
+states it for an arm whose body is statements plus a tail; an else block with
+statements still refuses (`an else block with statements is not the shape`, 2
+in the scan) — the mirror case, if it is ever worth the same surgery.
+
+Two defects were found and fixed on the way: `expression_chain` split arms on
+`; ` with a plain split (now `split_outside_fences`), and the first cut of
+`outcome_parts` rejected a single terminated statement that the old law
+accepted, breaking a statement-branch body. Both were caught by tests before
+the gate.

@@ -1504,6 +1504,15 @@ pub fn synthesize_spec(spec: &crate::spec::Spec, header: &str) -> Result<Generat
         .map(str::trim)
         .unwrap_or("computed")
         .to_string();
+    // An arm block runs statements before its value: the Rust emitter has
+    // it, the TypeScript adapter does not.
+    if spec
+        .effects
+        .iter()
+        .any(|effect| effect.kind == "if_value_block")
+    {
+        return Err("an arm block is not declared for TypeScript".to_string());
+    }
     // A rendered collection: `iter.map((vars) => expr).join(separator)`.
     // One map and one join over the same set.
     if let (Some(map), Some(join)) = (
