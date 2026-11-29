@@ -694,7 +694,10 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
 
     // A descriptive predicate: `X is Y` / `X has Y`. It is a **claim**, not a
     // mechanism; the synthesizer refuses it by name.
+    // A program is not a claim: a clause sequence or a return belongs to code.
+    let is_program = clause_separator_outside_fences(text) || text.contains(" returns ");
     if effects.is_empty()
+        && !is_program
         && let Some((subject, relation, object)) = predicate_frame(&lowered)
     {
         effects.push(Effect {
@@ -4357,6 +4360,33 @@ fn leaked_sentence(text: &str) -> bool {
             '`' => return true,
             _ => {}
         }
+    }
+    false
+}
+
+/// A clause separator outside any backtick fence.
+fn clause_separator_outside_fences(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let mut fence = 0usize;
+    let mut at = 0usize;
+    while at < bytes.len() {
+        if bytes[at] == 0x60 {
+            let mut run = 1usize;
+            while bytes.get(at + run) == Some(&0x60) {
+                run += 1;
+            }
+            if fence == 0 {
+                fence = run;
+            } else if fence == run {
+                fence = 0;
+            }
+            at += run;
+            continue;
+        }
+        if fence == 0 && bytes[at] == b';' && bytes.get(at + 1) == Some(&b' ') {
+            return true;
+        }
+        at += 1;
     }
     false
 }
