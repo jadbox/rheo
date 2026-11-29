@@ -362,3 +362,16 @@ reverted rather than patched.
   so a string accumulator over a call iterator refused. Both now read (probe:
   2 refused → 2 not exact). Corpus counts unchanged; the widening removes
   refusals only.
+
+- 2026-11-29 — **Declaration normalization from the text side: measured, then
+  reverted by the corpus gate.** Every text parser was taught
+  `code_source::declaration` (`fold_spec`, `bind_return`, `loop_then_spec`, the
+  bracketed loop body, the bind clause), the keyword rode in the effect's
+  object slot, and the emitters recombined it. The TS scans improved and
+  refusals stayed at zero, so it looked like the acceptance: authored 52 exact
+  (not 56), dist 224 → 225. The full corpus rejected it: exact fell 3424 →
+  2422 and **wrong rose 0 → 189**, because the same slot feeds the Rust
+  emitter and `mut` moved with it. The gate did its job; the change is out.
+  The lesson: this representation is shared, and a TS-form fix is a Rust risk
+  until the corpus says otherwise. Next attempt starts from the Rust round
+  trip, not from the TS scan.
