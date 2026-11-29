@@ -617,6 +617,7 @@ dependencies = [
  "plugin-lsp",
  "rheo-library",
  "rheo-reason",
+ "rheo-rust",
 ]
 
 [[package]]
@@ -684,6 +685,13 @@ dependencies = [
  "roxmltree",
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "rheo-rust"
+version = "0.1.0"
+dependencies = [
+ "rheo-reason",
 ]
 
 [[package]]
