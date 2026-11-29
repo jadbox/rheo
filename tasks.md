@@ -1375,3 +1375,14 @@ later item to dodge a failing earlier one.
   a reader law, and emission in both adapters, each exhaustive match a place to
   regress. The composer seam has cost ~18 bodies per attempt; it is a
   multi-hour change and was not started in a turn. 0147's falsifier stands.
+
+- 2026-11-29 — **Translator stage landed (`code_phrase`).** A natural phrase maps
+  to the reader's clause through declared terms; no similarity, stemming or
+  embeddings; unmapped refuses by name. `write` tries it first, then the
+  sentence as written. Falsifier: `returns the first even value in xs, or None
+  when there is none` writes `first_even` (136 ms), tests pass, check 1/1,
+  optimize canonical. The crate already had a `translator` for ground clauses;
+  this is `code_phrase`, same principle, different object. Tests: the measured
+  phrase maps to the exact clause and the clause projects; an unmapped phrase
+  and an unmapped term refuse by name. scoped 3376 -> 3378 (the module's own
+  bodies round-trip), wrong 0, gate green.
