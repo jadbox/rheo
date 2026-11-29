@@ -1327,6 +1327,22 @@ pub fn synthesize_spec(spec: &crate::spec::Spec, header: &str) -> Result<Generat
         .map(str::trim)
         .unwrap_or("computed")
         .to_string();
+    // A rendered collection: `iter.map((vars) => expr).join(separator)`.
+    // One map and one join over the same set.
+    if let (Some(map), Some(join)) = (
+        spec.effects.iter().find(|effect| effect.kind == "map"),
+        spec.effects.iter().find(|effect| effect.kind == "join"),
+    ) {
+        let expression = format!(
+            "{}.map(({}) => {}).join({})",
+            map.subject, map.relation, map.object, join.object
+        );
+        return Ok(GeneratedTs {
+            source: format!("{header} {{\n  return {expression};\n}}\n"),
+            name,
+            body: expression,
+        });
+    }
     // The accumulation law emits TypeScript's own reduction spelling.
     if let Some(fold) = spec.effects.iter().find(|effect| effect.kind == "fold") {
         let iter = &fold.relation;

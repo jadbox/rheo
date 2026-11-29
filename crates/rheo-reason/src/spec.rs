@@ -285,6 +285,29 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             ],
         });
     }
+    // A rendered collection: `renders each x and i in xs as E and joins with
+    // S`. One map and one join over the same set.
+    if let Some((iter, vars, expr, separator)) = render_join(&lowered) {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects: vec![
+                Effect {
+                    kind: "map",
+                    subject: ident(&iter),
+                    relation: vars,
+                    object: expr,
+                    span: span.clone(),
+                },
+                Effect {
+                    kind: "join",
+                    subject: ident(&iter),
+                    relation: String::new(),
+                    object: separator,
+                    span,
+                },
+            ],
+        });
+    }
     // A map: `maps each x in xs to x * 2`.
     if let Some((iter, var, expr)) = map_clause(&lowered) {
         return Ok(Spec {
@@ -1131,19 +1154,31 @@ fn plain_ident(text: &str) -> bool {
 fn normalize_prose(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut quoted = false;
-    let mut in_run = false;
-    for ch in text.chars() {
+    let mut fence = 0usize;
+    let chars: Vec<char> = text.chars().collect();
+    let mut at = 0usize;
+    while at < chars.len() {
+        let ch = chars[at];
         if ch == '`' {
-            // A run of fences (` `` … `` `) is one delimiter; only its first
-            // character toggles, so a run cannot open and close at once.
-            if !in_run {
-                quoted = !quoted;
+            // A fence is a run of backticks, and only a run of the same length
+            // closes it: a code span may itself contain a backtick
+            // (`` \`x\` \`` is one span, not three).
+            let mut run = 0usize;
+            while at + run < chars.len() && chars[at + run] == '`' {
+                run += 1;
             }
-            in_run = true;
-            out.push(ch);
+            if !quoted {
+                quoted = true;
+                fence = run;
+            } else if run == fence {
+                quoted = false;
+                fence = 0;
+            }
+            out.extend(std::iter::repeat_n('`', run));
+            at += run;
             continue;
         }
-        in_run = false;
+        at += 1;
         if quoted {
             // A quoted span is data: punctuation and case both survive.
             // `"HTML5"` must not become `"html5"`.
@@ -1430,6 +1465,49 @@ fn filter_map(lowered: &str) -> Option<(String, String, String, String, String)>
 /// `maps each x in xs to x * 2`.
 /// `keeps the xs when x > 0 and maps each x to x * 2 and returns the sum of
 /// them`: filter, map, reduce in one pass over the same set.
+/// A rendered collection: `renders each x and i in xs as E and joins with S`.
+/// The fence may be longer than one backtick, so the outer run is stripped
+/// exactly and the span keeps any backticks inside it.
+fn render_join(text: &str) -> Option<(String, String, String, String)> {
+    let lowered = strip_owner(text);
+    let rest = lowered.strip_prefix("renders each ")?;
+    let (vars, rest) = rest.split_once(" in ")?;
+    let (iter, after) = rest.split_once(" as ")?;
+    let (expr, separator) = after.split_once(" and joins with ")?;
+    let mut params = Vec::new();
+    for var in vars.split(" and ") {
+        let name = unfence_span(var);
+        if name.is_empty()
+            || !name
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        {
+            return None;
+        }
+        params.push(name);
+    }
+    let expr = unfence_span(expr);
+    let iter = unfence_span(iter);
+    let separator = unfence(separator);
+    if params.is_empty() || expr.is_empty() || iter.is_empty() || separator.is_empty() {
+        return None;
+    }
+    Some((iter, params.join(", "), expr, separator))
+}
+
+/// Strip the outer backtick run, keeping any backticks inside the span.
+fn unfence_span(text: &str) -> String {
+    let text = text.trim().trim_end_matches(['.', ',', ';']).trim();
+    let ticks = text.chars().take_while(|ch| *ch == '`').count();
+    if ticks == 0 {
+        return text.to_string();
+    }
+    let body = text
+        .get(ticks..text.len().saturating_sub(ticks))
+        .unwrap_or("");
+    body.trim().to_string()
+}
+
 fn filter_map_reduce(text: &str) -> Option<(String, String, String, String, String, String)> {
     let lowered = strip_owner(text);
     let (left, right) = lowered.split_once(" and returns ")?;
