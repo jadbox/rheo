@@ -1362,6 +1362,7 @@ fn when_returns_chain(text: &str) -> Option<(String, String, String)> {
 fn pattern_shaped(slot: &str, key: &str) -> bool {
     let slot_ok = crate::code_source::is_expression(slot);
     let key_ok = key == "_"
+        || key.contains("::")
         || key.starts_with(['(', '"', '\'', '['])
         || key.chars().next().is_some_and(|ch| ch.is_ascii_uppercase());
     slot_ok && key_ok
