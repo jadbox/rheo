@@ -2025,7 +2025,9 @@ fn ts_statements(body: &crate::synth_body::Body) -> Option<String> {
             }
             // The function body sits one level in, as the block variants
             // already assume (their lines start at two spaces).
-            let mut out = ts_sequence(stmts, 1).ok()?;
+            // A quoted tail can mutate a captured binding: scan it before the
+            // statements are spelled, or `pool` becomes `const pool`.
+            let mut out = ts_sequence_with_tail(stmts, 1, tail.as_deref()).ok()?;
             if let Some(tail) = tail {
                 out.push_str(&format!("  return {tail};\n"));
             }
@@ -2351,6 +2353,40 @@ fn reindent(value: &str, pad: &str) -> String {
     out
 }
 
+/// Names a quoted span assigns. The statement scan cannot see inside a quoted
+/// closure, so a captured binding it mutates would be declared `const` and the
+/// body would throw at runtime. Over-marking yields `let` where `const` would
+/// do; under-marking is a bug.
+fn assigned_here(text: &str) -> Vec<String> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = Vec::new();
+    let mut at = 0usize;
+    while at < chars.len() {
+        if chars[at].is_alphabetic() || chars[at] == '_' {
+            let start = at;
+            while at < chars.len() && (chars[at].is_alphanumeric() || chars[at] == '_') {
+                at += 1;
+            }
+            let name: String = chars[start..at].iter().collect();
+            let mut next = at;
+            while next < chars.len() && chars[next].is_whitespace() {
+                next += 1;
+            }
+            let rest: String = chars[next..].iter().take(3).collect();
+            let assigns = ["++", "--", "+=", "-=", "*=", "/=", "%=", "|=", "&=", "^="]
+                .iter()
+                .any(|op| rest.starts_with(op))
+                || (rest.starts_with('=') && !rest.starts_with("==") && !rest.starts_with("=>"));
+            if assigns {
+                out.push(name);
+            }
+            continue;
+        }
+        at += 1;
+    }
+    out
+}
+
 /// The TypeScript spelling of the shared block statements.
 /// A JavaScript `case` label: a number, a quoted string, or a boolean.
 fn ts_case(pattern: &str) -> bool {
@@ -2404,6 +2440,14 @@ fn count_header(pattern: &str, iter: &str) -> Option<String> {
 }
 
 fn ts_sequence(stmts: &[crate::block::Stmt], indent: usize) -> Result<String, String> {
+    ts_sequence_with_tail(stmts, indent, None)
+}
+
+fn ts_sequence_with_tail(
+    stmts: &[crate::block::Stmt],
+    indent: usize,
+    tail: Option<&str>,
+) -> Result<String, String> {
     use crate::block::{Expr, Stmt};
     let pad = "  ".repeat(indent);
     let inner = "  ".repeat(indent + 1);
@@ -2431,6 +2475,15 @@ fn ts_sequence(stmts: &[crate::block::Stmt], indent: usize) -> Result<String, St
             }
             // A restated assignment rebinds its place: the binding is `let`,
             // not `const`.
+            // A quoted span may assign a captured binding (a closure mutating
+            // its outer variable): the binding then needs `let`.
+            crate::block::Stmt::Store { value } | crate::block::Stmt::Return { value } => {
+                for name in assigned_here(value) {
+                    if !mutated.contains(&name) {
+                        mutated.push(name);
+                    }
+                }
+            }
             crate::block::Stmt::Store { value } => {
                 if let Some((left, _)) = value.split_once(" = ") {
                     let left = left.trim();
@@ -2451,6 +2504,13 @@ fn ts_sequence(stmts: &[crate::block::Stmt], indent: usize) -> Result<String, St
                 }
             }
             _ => {}
+        }
+    }
+    if let Some(tail) = tail {
+        for name in assigned_here(tail) {
+            if !mutated.contains(&name) {
+                mutated.push(name);
+            }
         }
     }
     let keyword = |decl: &str| {
@@ -2961,8 +3021,7 @@ mod tests {
 
     #[test]
     fn a_render_body_comes_from_the_shared_ir() {
-        let prose =
-            "`render` maps each `x` in `parts` to `x.trim()` then joins the results with `newline`.";
+        let prose = "`render` maps each `x` in `parts` to `x.trim()` then joins the results with `newline`.";
         let spec = crate::spec::project_prose("t", prose).expect("render sentence");
         let body = crate::synth_body::from_spec(&spec).expect("shared body");
         assert!(

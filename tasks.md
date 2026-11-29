@@ -1980,3 +1980,9 @@ later item to dodge a failing earlier one.
   remaining loss is real — `customAlphabet` regenerates a body that fails the
   package tests, and the write gate reverts it. Corpus 3403/3398 wrong 0; scan
   unchanged; fixtures 44/44; gate 55 s.
+
+- 2026-11-29 — **`const` vs `let` across a quoted closure: nanoid 8/8.** A
+  binding assigned inside a returned closure stayed `const` and threw. The scan
+  now reads quoted spans and the sequence tail for assignments; over-marking is
+  safe, under-marking is a runtime error. nanoid dogfood 7/8 → 8/8; TS scan 100
+  → 107 exact; corpus 3403/3398, wrong 0; gate 64 s.
