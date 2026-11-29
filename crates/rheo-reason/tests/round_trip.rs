@@ -394,6 +394,7 @@ fn workspace_bodies_round_trip_without_a_wrong() {
         mut idempotent,
         mut wrong,
     ) = (0usize, 0usize, 0usize, 0usize, 0usize, 0usize, 0usize);
+    let mut commented = 0usize;
     let mut pending: Vec<(String, String)> = Vec::new();
     let mut examples: Vec<String> = Vec::new();
     let mut spec_refusals: Vec<String> = Vec::new();
@@ -620,6 +621,14 @@ fn workspace_bodies_round_trip_without_a_wrong() {
                 pending.push((made.name.clone(), made.source.clone()));
                 continue;
             };
+            // A comment is not code: the reader strips it before any law and
+            // never quotes it. The round trip is measured against the code the
+            // reader actually saw, not against text no sentence can carry.
+            let body = rheo_reason::code_prose::strip_comments(body);
+            let body = body.as_str();
+            if body_of(slice).is_some_and(|raw| raw != body) {
+                commented += 1;
+            }
             // The synthesizer never sees the original body: it builds the body
             // from the spec alone. An equal body is therefore a closed loop
             // (idempotent recomposition), not a copy.
@@ -632,11 +641,26 @@ fn workspace_bodies_round_trip_without_a_wrong() {
                 thread_local! {
                     static SEEN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
                 }
-                if SEEN.with(|seen| seen.get()) < 3 {
+                if SEEN.with(|seen| seen.get()) < 40 {
                     SEEN.with(|seen| seen.set(seen.get() + 1));
+                    let want = flat(body);
+                    let got = flat(&made.body);
+                    let at = want
+                        .chars()
+                        .zip(got.chars())
+                        .position(|(left, right)| left != right)
+                        .unwrap_or(want.len().min(got.len()));
+                    let window = |text: &str| {
+                        let chars: Vec<char> = text.chars().collect();
+                        let low = at.saturating_sub(35);
+                        let high = (at + 35).min(chars.len());
+                        chars[low..high].iter().collect::<String>()
+                    };
                     println!(
-                        "not-exact: expl={explanation}\n  body={body}\n  made={}",
-                        made.body
+                        "not-exact: {} at={at}\n  src={:?}\n  made={:?}\n  expl={explanation}",
+                        made.name,
+                        window(&want),
+                        window(&got)
                     );
                 }
             }
@@ -795,6 +819,9 @@ fn workspace_bodies_round_trip_without_a_wrong() {
     reasons.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
     for (reason, count) in reasons.iter().take(8) {
         println!("synth-refusal: {count}  {reason}");
+    }
+    if commented > 0 {
+        println!("comment-bearing bodies: {commented}");
     }
     println!(
         "round-trip: exact={exact} idempotent={idempotent} compiled={compiled} refused_explain={refused_explain} refused_spec={refused_spec} refused_synth={refused_synth} inconclusive={inconclusive} wrong={wrong}"
