@@ -28,6 +28,28 @@ enum Place {
     Tail,
 }
 
+/// A body that is one `if` without an `else` and whose block ends in a
+/// terminated statement has type `()`: it is one guarded clause, not a value.
+pub fn lone_guarded(name: &str, body: &str) -> Option<String> {
+    let body = body.trim();
+    if !body.starts_with("if ") || body.contains(" else ") || !body.ends_with('}') {
+        return None;
+    }
+    let rest = body.strip_prefix("if ")?;
+    let open = block_open(rest)?;
+    let (inner, tail) = block_after(&rest[open..])?;
+    if !tail.trim().is_empty() {
+        return None;
+    }
+    let inner = inner.trim();
+    if !(inner.ends_with(';') || inner.ends_with('}')) {
+        // A value arm belongs to the branch law.
+        return None;
+    }
+    let clause = clause_of(body, false)?;
+    Some(format!("`{name}` {clause}."))
+}
+
 pub fn explain_sequence(name: &str, body: &str) -> Option<String> {
     // One memo per body: the same block is reached by more than one law.
     CLAUSE_MEMO.with(|memo| memo.borrow_mut().clear());

@@ -218,6 +218,12 @@ fn explain_after_bindings(name: &str, body: &str) -> Result<String, String> {
             crate::prose::flatten(expr)
         ));
     }
+    // A lone guarded statement: the `if` has type `()`, so no value law owns
+    // it, and the branch law's `else` requirement is the wrong question.
+    if let Some(text) = crate::reader_seq::lone_guarded(name, body) {
+        trace_sentence("lone_guarded", &text);
+        return Ok(text);
+    }
     if let Some(chain) = if_chain(name, body) {
         trace_law("if_chain");
         return chain;
@@ -1925,6 +1931,19 @@ mod tests {
         assert_eq!(
             text,
             "`f` when `x > 0` [when `x > 1` [then `a()`]]; returns `b()`."
+        );
+    }
+
+    #[test]
+    fn a_lone_terminated_guard_is_one_clause() {
+        // The `if` has type `()`: one guarded statement, no value law.
+        let text = explain_function(
+            "fn note(&mut self, name: &'static str) { if !self.order.contains(&name) { self.order.push(name); } }",
+        )
+        .expect("guarded body");
+        assert_eq!(
+            text,
+            "`note` when `!self.order.contains(&name)` [then `self.order.push(name)`]."
         );
     }
 
