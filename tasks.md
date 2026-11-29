@@ -162,6 +162,12 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (place).** The two booleans in the clause law are replaced by a
+> `Place` enum (Sequence/Arm/LoopBody/Tail), so a return branches on context.
+> Neutral on the corpus (exact 2528, tests green, gate green); kept as
+> structure because the seam could not be fixed with flags. Multi-function
+> dogfood: kind and label edits applied, 3 tests green, undo restored.
+>
 > **Status (tail bucket, sampled).** The 4 `a tail must be the last clause`
 > bodies all carry a `return` effect in the middle of a longer kind list:
 > `bind, bind, return, bind, …, retif, bind, return`. The reader joined a

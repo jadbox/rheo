@@ -18,6 +18,16 @@ thread_local! {
 
 /// Compose the sentence for a multi-statement body, or `None` when a
 /// statement is outside the clause set.
+/// Where a clause sits: a return is a statement in a sequence, a value in an
+/// arm or a tail.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Place {
+    Sequence,
+    Arm,
+    LoopBody,
+    Tail,
+}
+
 pub fn explain_sequence(name: &str, body: &str) -> Option<String> {
     // One memo per body: the same block is reached by more than one law.
     CLAUSE_MEMO.with(|memo| memo.borrow_mut().clear());
