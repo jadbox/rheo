@@ -1518,6 +1518,13 @@ fn default_arm(text: &str) -> Option<(String, Option<String>)> {
 
 fn expression_chain(text: &str) -> Option<ExpressionChain> {
     let at = text.find(" returns ")?;
+    // A chain is a whole-body form: the text before ` returns ` is the
+    // function's name and nothing else. A preceding clause (`binds x to v;`)
+    // belongs to the sequence law, which composes it with the chain — read
+    // here, it is silently dropped and the spec loses its binding.
+    if text[..at].contains(';') {
+        return None;
+    }
     let rest = text[at + " returns ".len()..]
         .trim()
         .trim_end_matches('.')
