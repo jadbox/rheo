@@ -779,7 +779,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     // A descriptive predicate: `X is Y` / `X has Y`. It is a **claim**, not a
     // mechanism; the synthesizer refuses it by name.
     // A program is not a claim: a clause sequence or a return belongs to code.
-    let is_program = clause_separator_outside_fences(text) || text.contains(" returns ");
+    let is_program = crate::prose::clause_separator_outside_fences(text) || text.contains(" returns ");
     if effects.is_empty()
         && !is_program
         && let Some((subject, relation, object)) = predicate_frame(&lowered)
@@ -1201,7 +1201,7 @@ fn guard_effect(condition: &str) -> Option<(String, String)> {
     }
 }
 
-fn plain_ident(text: &str) -> bool {
+pub(crate) fn plain_ident(text: &str) -> bool {
     !text.is_empty()
         && text
             .chars()
@@ -2017,7 +2017,7 @@ fn dispatch_shaped(text: &str) -> bool {
 }
 
 /// The primitive kind of a ground literal.
-fn literal_kind(text: &str) -> Option<&'static str> {
+pub(crate) fn literal_kind(text: &str) -> Option<&'static str> {
     if text.len() >= 2 && text.starts_with('"') && text.ends_with('"') {
         Some("str")
     } else if text.parse::<i64>().is_ok() {
@@ -2032,7 +2032,7 @@ fn literal_kind(text: &str) -> Option<&'static str> {
 }
 
 /// The primitive kind of a declared parameter or return type.
-fn type_kind(ty: &str) -> Option<&'static str> {
+pub(crate) fn type_kind(ty: &str) -> Option<&'static str> {
     match ty.trim() {
         "&str" | "&'static str" => Some("str"),
         "bool" => Some("bool"),
@@ -2483,89 +2483,6 @@ pub fn declared_signature(slice: &str) -> Option<String> {
     None
 }
 
-/// A request -> checked function and its prose explanation. The requested name
-/// wins; the synthesized name is the fallback.
-pub fn request_loop(text: &str) -> Result<(Generated, Spec, String), String> {
-    let (requested, spec) = project_request("request", text)?;
-    let mut generated = synth(&spec)?;
-    let name = if requested.is_empty() {
-        generated.name.clone()
-    } else {
-        requested
-    };
-    if name != generated.name {
-        generated.source = generated.source.replace(&generated.name, &name);
-        generated.name = name;
-    }
-    let explanation = render_prose(&spec)?;
-    Ok((generated, spec, explanation))
-}
-
-/// One declared update: the new function source and the byte range of the old
-/// one. The caller splices; the engine does no file I/O.
-#[derive(Debug, Clone)]
-pub struct Update {
-    pub name: String,
-    pub range: (usize, usize),
-    pub source: String,
-    /// The derived test module; `change` splices it, `refactor` does not.
-    pub test: String,
-    pub body: String,
-}
-
-/// `update function <name> in <file> to <mechanism>`. The mechanism must be
-/// declared; the prose's parameter is bound to the signature's first parameter.
-pub fn update_request(text: &str, source: &str) -> Result<Update, String> {
-    let lower = text.trim().to_lowercase();
-    let rest = lower
-        .strip_prefix("update function ")
-        .ok_or("not an update request; `update function <name> in <file> to <mechanism>`")?;
-    let (name, rest) = rest
-        .split_once(" in ")
-        .ok_or("an update needs `in <file>`")?;
-    let (_file, mechanism) = rest
-        .split_once(" to ")
-        .ok_or("an update needs `to <mechanism>`")?;
-    let name = name.trim();
-    if name.is_empty()
-        || !name
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
-    {
-        return Err(format!("`{name}` is not a function name"));
-    }
-    let (line_start, header) =
-        function_at(source, name).ok_or_else(|| format!("no function `{name}` in the file"))?;
-    if source[line_start..].starts_with([' ', '\t']) {
-        return Err("an update mutates a top-level function only".to_string());
-    }
-    let open = source[line_start..]
-        .find('{')
-        .map(|offset| line_start + offset)
-        .ok_or("the function has no body")?;
-    let close = matching_brace(source, open).ok_or("the function body is not closed")?;
-    let param = crate::spec_rust::first_param(&header).ok_or("the function needs one parameter")?;
-    let mechanism = normalize_mechanism(mechanism);
-    let mut spec = project_prose("update", &mechanism)?;
-    crate::spec_rust::bind_parameter(&mut spec, &param);
-    let made = synth_with(&spec, Some(&header))?;
-    let (source, test) = split_test(&made.source);
-    Ok(Update {
-        name: name.to_string(),
-        range: (line_start, close + 1),
-        source,
-        test,
-        body: made.body,
-    })
-}
-
-fn split_test(source: &str) -> (String, String) {
-    match source.find("\n#[cfg(test)]\nmod ") {
-        Some(at) => (source[..at].to_string(), source[at..].to_string()),
-        None => (source.to_string(), String::new()),
-    }
-}
-
 /// `update function <name> in <file> to <mechanism>`; the name keeps case.
 pub(crate) fn update_parts(request: &str) -> Option<(String, String)> {
     let lowered = request.trim().to_lowercase();
@@ -2601,6 +2518,7 @@ pub(crate) fn request_spec(request: &str) -> Result<(String, Spec), String> {
     }
 }
 
+
 pub(crate) fn normalize_mechanism(text: &str) -> String {
     let text = text.trim();
     for (from, to) in [
@@ -2613,66 +2531,6 @@ pub(crate) fn normalize_mechanism(text: &str) -> String {
         }
     }
     text.to_string()
-}
-
-fn function_at(source: &str, name: &str) -> Option<(usize, String)> {
-    let needle = format!("fn {name}(");
-    let at = source.find(&needle)?;
-    let line_start = source[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
-    let header = declared_signature(&source[line_start..])?;
-    Some((line_start, header))
-}
-
-fn matching_brace(text: &str, open: usize) -> Option<usize> {
-    let mut depth = 0usize;
-    for (offset, ch) in text[open..].char_indices() {
-        match ch {
-            '{' => depth += 1,
-            '}' => {
-                depth = depth.saturating_sub(1);
-                if depth == 0 {
-                    return Some(open + offset);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
-}
-
-/// `(name, first parameter, return type)` from a declared header.
-/// The Rust emitter for a shared synthesis body.
-/// Turn `add a function [named X] that <mechanism> to <file>` into the quoted
-/// source clause the LSP mutation already accepts. The test module is not
-/// inserted; the function body is the same checked synthesis.
-pub fn lsp_request(text: &str) -> Result<Option<String>, String> {
-    let lowered = text.trim().to_lowercase();
-    let Some((head, _)) = lowered.rsplit_once(" to ") else {
-        return Ok(None);
-    };
-    if !head.contains(" that ") {
-        return Ok(None);
-    }
-    let file = text
-        .trim()
-        .rsplit_once(" to ")
-        .map(|(_, file)| file.trim())
-        .unwrap_or("");
-    if file.is_empty() || !file.ends_with(".rs") {
-        return Ok(None);
-    }
-    let (generated, _, _) = request_loop(head)?;
-    // The function and its generated test travel together, one line so the
-    // quoted-source mutation accepts them.
-    let function = generated
-        .source
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
-    // The quoted-source mutation understands backslash escapes; a data
-    // function carries its string literal through `\"`.
-    let escaped = function.replace('\\', "\\\\").replace('"', "\\\"");
-    Ok(Some(format!("add a function \"{escaped}\" to {file}")))
 }
 
 /// Render a mechanism `Spec` back to one declarative sentence: the inverse of
@@ -3550,718 +3408,6 @@ pub struct Generated {
     pub expected: bool,
 }
 
-/// Synthesize a small Rust function and its test from a mechanism `Spec`.
-/// Only a declared guard relation and action vocabulary are accepted; anything
-/// else refuses.
-pub fn synth(spec: &Spec) -> Result<Generated, String> {
-    synth_with(spec, None)
-}
-
-/// The effects a body mechanism may carry, and the ones that make it a body.
-/// The two sets are the mechanism table's body row: a spec is a body when it
-/// carries a body-required kind and nothing outside the body kinds. Value laws
-/// (`fold`, `case`, `eval`, a string predicate) are disjoint from it, so a spec
-/// is claimed by exactly one law.
-const BODY_KINDS: &[&str] = &[
-    "unit",
-    "bind",
-    "return",
-    "state",
-    "guard",
-    "arm",
-    "when",
-    "otherwise",
-    "endwhen",
-    "dispatch",
-    "map_ref",
-    "any",
-    "all",
-    "arm",
-    "endarm",
-    "enddispatch",
-    "compute",
-    "reduce",
-    "filter",
-    "map",
-    "loop",
-    "while",
-    "endwhile",
-    "loop_sum",
-    "loop_product",
-    "quote",
-    "stmt",
-    "join",
-    "endloop",
-    "retif",
-];
-const BODY_REQUIRED: &[&str] = &[
-    "unit",
-    "bind",
-    "state",
-    "any",
-    "all",
-    "when",
-    "dispatch",
-    "arm",
-    "compute",
-    "reduce",
-    "map_ref",
-    "filter",
-    "map",
-    "loop",
-    "while",
-    "loop_sum",
-    "loop_product",
-    "quote",
-    "stmt",
-    "join",
-    "endloop",
-    "retif",
-];
-
-fn body_shaped(spec: &Spec) -> bool {
-    spec.effects
-        .iter()
-        .any(|effect| BODY_REQUIRED.contains(&effect.kind))
-        && spec
-            .effects
-            .iter()
-            .all(|effect| BODY_KINDS.contains(&effect.kind))
-}
-
-/// Synthesize with the declared signature of the function being recomposed.
-/// A binding needs it; a self-contained return does not.
-pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, String> {
-    let made = synth_inner(spec, signature)?;
-    // A backtick *outside a string* is a sentence that leaked past the
-    // projection; inside a string it is data (`format!("`{}`", x)`).
-    if let Some(at) = leaked_at(&made.source).or_else(|| leaked_at(&made.body)) {
-        // Show the offending neighbourhood, not the head: the leak is rarely
-        // in the first line.
-        let body = &made.body;
-        let low = at.saturating_sub(60);
-        let high = (at + 60).min(body.len());
-        let low = body.floor_char_boundary(low);
-        let high = body.ceil_char_boundary(high);
-        return Err(format!(
-            "the body is a sentence, not code: …{}…",
-            &body[low..high]
-        ));
-    }
-    Ok(made)
-}
-
-/// A backtick that is *code*: the reader's mask decides, so a backtick in a
-/// string, a char literal, a raw string, or a comment is data. Only one that
-/// survives as syntax is a leaked prose sentence.
-fn leaked_at(text: &str) -> Option<usize> {
-    let mask = crate::code_source::code_mask(text);
-    text.char_indices()
-        .find(|(at, ch)| *ch == '`' && mask.get(*at).copied().unwrap_or(false))
-        .map(|(at, _)| at)
-}
-
-/// A clause separator outside any backtick fence.
-fn clause_separator_outside_fences(text: &str) -> bool {
-    let bytes = text.as_bytes();
-    let mut fence = 0usize;
-    let mut at = 0usize;
-    while at < bytes.len() {
-        if bytes[at] == 0x60 {
-            let mut run = 1usize;
-            while bytes.get(at + run) == Some(&0x60) {
-                run += 1;
-            }
-            if fence == 0 {
-                fence = run;
-            } else if fence == run {
-                fence = 0;
-            }
-            at += run;
-            continue;
-        }
-        if fence == 0 && bytes[at] == b';' && bytes.get(at + 1) == Some(&b' ') {
-            return true;
-        }
-        at += 1;
-    }
-    false
-}
-
-fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String> {
-    // A descriptive predicate is a claim, not a program.
-    if spec.effects.iter().all(|effect| effect.kind == "predicate") {
-        return Err("a predicate is a claim, not a program".to_string());
-    }
-    // The four slice/compute mechanisms are selected once, by the shared
-    // `synth_body`; this module is the Rust emitter for that body.
-    // A body the shared IR owns must speak through it: a refusal from
-    // `from_spec` is the mechanism's own named refusal, not a cue for the
-    // next law to guess.
-    // A body is one row of the mechanism table: it carries a body-required
-    // kind and nothing outside the body kinds. A refusal from the shared IR is
-    // that row's own refusal — the value laws below never see this spec.
-    if body_shaped(spec) {
-        let body = crate::synth_body::from_spec(spec)?;
-        // A chain has no generic emitter signature: the cases are the source's
-        // own parameters, so the signature is inferred from the claim and the
-        // outcomes when the caller declares none.
-        if matches!(body, crate::synth_body::Body::Guards { .. }) && signature.is_none() {
-            let declared = crate::spec_rust::infer_chain_signature(spec)?;
-            return crate::spec_rust::synth_rust_body(&body, Some(&declared));
-        }
-        return crate::spec_rust::synth_rust_body(&body, signature);
-    }
-    // A total literal dispatch: an early-return chain. The `match` and the
-    // chain are extensionally equal on the whole primitive domain because the
-    // keys are distinct ground literals and the default covers the rest. The
-    // compiler checks the types; the funnel checks every key and a miss.
-    // A predicate chain whose outcomes are quoted spans is an if/else value.
-    if spec
-        .effects
-        .iter()
-        .any(|effect| matches!(effect.kind, "if_value" | "if_value_block"))
-    {
-        let signature =
-            signature.ok_or("a predicate chain needs the declared signature of the function")?;
-        let name = signature
-            .split("fn ")
-            .nth(1)
-            .and_then(|rest| rest.split('(').next())
-            .map(|name| name.trim().to_string())
-            .ok_or("the signature has no function name")?;
-        let default = spec
-            .effects
-            .iter()
-            .find(|effect| matches!(effect.kind, "if_default" | "if_default_block"))
-            .ok_or("a predicate chain needs an `otherwise`")?;
-        let mut body = String::new();
-        for (at, effect) in spec
-            .effects
-            .iter()
-            .filter(|effect| matches!(effect.kind, "if_value" | "if_value_block"))
-            .enumerate()
-        {
-            let branch = if at == 0 { "if" } else { " else if" };
-            if effect.kind == "if_value_block" {
-                // An arm that runs statements before its value:
-                // `if c { S1; S2; V } else { W }`.
-                body.push_str(&format!("{branch} {} {{\n", effect.subject));
-                for statement in crate::prose::split_statements(&effect.relation) {
-                    body.push_str(&format!("    {statement};\n"));
-                }
-                body.push_str(&format!("    {}\n}}", effect.object));
-            } else {
-                body.push_str(&format!(
-                    "{branch} {} {{\n    {}\n}}",
-                    effect.subject, effect.object
-                ));
-            }
-        }
-        if default.kind == "if_default_block" {
-            body.push_str(" else {\n");
-            for statement in crate::prose::split_statements(&default.relation) {
-                body.push_str(&format!("    {statement};\n"));
-            }
-            body.push_str(&format!("    {}\n}}", default.object));
-        } else {
-            body.push_str(&format!(" else {{\n    {}\n}}", default.object));
-        }
-        let source = crate::spec_rust::function_source(signature, &body);
-        return Ok(Generated {
-            source,
-            name,
-            body,
-            params: Vec::new(),
-            sample: Vec::new(),
-            expected: false,
-        });
-    }
-    // A one-arm `match` expression: the pattern and both outcomes are quoted
-    // spans, so the emitter writes them verbatim and the compiler checks the
-    // binding and the type.
-    if spec
-        .effects
-        .iter()
-        .any(|effect| effect.kind == "match_value")
-    {
-        let signature =
-            signature.ok_or("a pattern arm needs the declared signature of the function")?;
-        let name = signature
-            .split("fn ")
-            .nth(1)
-            .and_then(|rest| rest.split('(').next())
-            .map(|name| name.trim().to_string())
-            .ok_or("the signature has no function name")?;
-        let mut slots: Vec<&str> = Vec::new();
-        for effect in spec
-            .effects
-            .iter()
-            .filter(|effect| effect.kind == "match_value")
-        {
-            if let Some(existing) = slots.first()
-                && *existing != effect.relation.as_str()
-            {
-                return Err("a pattern arm has one scrutinee".to_string());
-            }
-            slots.push(&effect.relation);
-        }
-        let slot = *slots.first().ok_or("a pattern arm needs a scrutinee")?;
-        let default = spec
-            .effects
-            .iter()
-            .find(|effect| effect.kind == "match_default");
-        let mut body = format!("match {slot} {{\n");
-        for effect in spec
-            .effects
-            .iter()
-            .filter(|effect| effect.kind == "match_value")
-        {
-            body.push_str(&format!("    {} => {},\n", effect.subject, effect.object));
-        }
-        if let Some(default) = default {
-            body.push_str(&format!("    _ => {},\n", default.object));
-        }
-        body.push('}');
-        let source = crate::spec_rust::function_source(signature, &body);
-        return Ok(Generated {
-            source,
-            name,
-            body,
-            params: Vec::new(),
-            sample: Vec::new(),
-            expected: false,
-        });
-    }
-    if spec.effects.iter().any(|effect| effect.kind == "case") {
-        let signature =
-            signature.ok_or("a dispatch needs the declared signature of the function")?;
-        let (name, param, ty, ret) = crate::spec_rust::signature_one_param(signature)
-            .ok_or("a dispatch needs one declared parameter and a return")?;
-        let param_kind = type_kind(&ty).ok_or("a dispatch needs a primitive parameter")?;
-        let ret_kind = type_kind(&ret).ok_or("a dispatch needs a primitive return")?;
-        let mut parts = Vec::new();
-        for case in spec.effects.iter().filter(|effect| effect.kind == "case") {
-            if literal_kind(&case.subject) != Some(param_kind) {
-                return Err(format!(
-                    "the key `{}` is not a `{param_kind}` literal",
-                    case.subject
-                ));
-            }
-            if literal_kind(&case.object) != Some(ret_kind) {
-                return Err(format!(
-                    "the value `{}` is not a `{ret_kind}` literal",
-                    case.object
-                ));
-            }
-            parts.push(format!("{} => {},", case.subject, case.object));
-        }
-        let default = spec
-            .effects
-            .iter()
-            .find(|effect| effect.kind == "default")
-            .ok_or("a dispatch needs a default")?;
-        if literal_kind(&default.object) != Some(ret_kind) {
-            return Err(format!(
-                "the default `{}` is not a `{ret_kind}` literal",
-                default.object
-            ));
-        }
-        // The declared mechanism is a total literal dispatch: its canonical
-        // form is a `match`, not a chain of `if` guards.
-        parts.push(format!("_ => {},", default.object));
-        let body = format!("match {param} {{\n    {}\n}}", parts.join("\n    "));
-        let source = format!("{signature} {{\n    {body}\n}}\n");
-        return Ok(Generated {
-            source,
-            name,
-            body,
-            params: vec![param],
-            sample: Vec::new(),
-            expected: false,
-        });
-    }
-    // A fold: an integer slice summed.
-    if let Some(fold) = spec.effects.iter().find(|effect| effect.kind == "fold") {
-        let signature = signature.ok_or("a fold needs the declared signature of the function")?;
-        let params_text = signature
-            .split_once('(')
-            .and_then(|(_, rest)| rest.split_once(')'))
-            .map(|(params, _)| params)
-            .ok_or("the signature has no parameter list")?;
-        let returns = signature
-            .rsplit_once("->")
-            .map(|(_, ret)| ret.trim())
-            .ok_or("a fold needs a declared return type")?;
-        let iter = ident(&fold.relation);
-        let element = params_text
-            .split_once(':')
-            .map(|(_, ty)| ty.trim())
-            .ok_or("a fold needs one parameter")?;
-        let integer_slice =
-            matches!(element, "&[i64]" | "Vec<i64>" | "&Vec<i64>") && returns == "i64";
-        if !integer_slice {
-            return Err("a fold needs an integer slice and an i64 return".to_string());
-        }
-        let name = signature
-            .split("fn ")
-            .nth(1)
-            .and_then(|rest| rest.split('(').next())
-            .map(str::trim)
-            .filter(|name| !name.is_empty())
-            .ok_or("the signature has no function name")?
-            .to_string();
-        let method = match fold.object.as_str() {
-            "sum" => "sum",
-            "product" => "product",
-            other => return Err(format!("no fold emitter for `{other}`")),
-        };
-        let reduction = format!("{iter}.iter().copied().{method}()");
-        // The loop's value is bound, then the tail (a term over it) is the
-        // body: one more composition, not a new mechanism.
-        let tail = spec
-            .effects
-            .iter()
-            .find(|effect| effect.kind == "return")
-            .map(|effect| effect.relation.clone());
-        let (body, source) = match tail {
-            Some(tail) if tail != iter => {
-                let acc = spec
-                    .effects
-                    .iter()
-                    .find(|effect| effect.kind == "bind")
-                    .map(|effect| ident(&effect.subject))
-                    .ok_or("a fold tail needs its accumulator binding")?;
-                let term = crate::term::SpannedTerm::parse(&tail)
-                    .ok_or("a fold tail must be a closed term")?
-                    .emit_rust();
-                // The binding needs the element type: `2 * sum` alone leaves
-                // the integer width open (E0283).
-                let body = format!("let {acc} = {iter}.iter().copied().{method}::<i64>();\n{term}");
-                let source = crate::spec_rust::function_source(signature, &body);
-                (body, source)
-            }
-            _ => (
-                reduction.clone(),
-                crate::spec_rust::function_source(signature, &reduction),
-            ),
-        };
-        return Ok(Generated {
-            source,
-            name,
-            body,
-            params: vec![iter],
-            sample: Vec::new(),
-            expected: false,
-        });
-    }
-
-    // A string predicate: an early return over the declared `&str` parameter.
-    if let Some(guard) = spec
-        .effects
-        .iter()
-        .find(|effect| effect.relation == "str_cond")
-    {
-        let signature =
-            signature.ok_or("a string-predicate return needs the declared signature")?;
-        let (name, param, ty, ret) = crate::spec_rust::signature_one_param(signature)
-            .ok_or("a string-predicate return needs one declared parameter and a return")?;
-        if ty != "&str" {
-            return Err(format!(
-                "a string predicate needs a `&str` parameter, not `{ty}`"
-            ));
-        }
-        if ret != "&'static str" && ret != "&str" {
-            return Err(format!(
-                "a string predicate returns `{ret}`, not a string literal"
-            ));
-        }
-        if guard.subject != param {
-            return Err("the predicate must be on the declared parameter".to_string());
-        }
-        let then = spec
-            .effects
-            .iter()
-            .find(|effect| effect.kind == "return" && effect.object == "then")
-            .ok_or("a string predicate needs a then value")?;
-        let otherwise = spec
-            .effects
-            .iter()
-            .find(|effect| effect.kind == "return" && effect.object == "otherwise")
-            .ok_or("a string predicate needs an otherwise value")?;
-        if literal_kind(&then.relation) != Some("str")
-            || literal_kind(&otherwise.relation) != Some("str")
-        {
-            return Err("a string predicate returns string literals only".to_string());
-        }
-        let body = format!(
-            "if {} {{ return {}; }} {}",
-            guard.object, then.relation, otherwise.relation
-        );
-        let source = format!("{signature} {{\n    {body}\n}}\n");
-        return Ok(Generated {
-            source,
-            name,
-            body,
-            params: vec![param],
-            sample: Vec::new(),
-            expected: false,
-        });
-    }
-    // A value return: `returns A when <guard> otherwise B`.
-    let returns: Vec<&Effect> = spec
-        .effects
-        .iter()
-        .filter(|effect| effect.kind == "return")
-        .collect();
-    if !returns.is_empty() {
-        if returns.len() != 2 {
-            return Err("a return needs a then and an otherwise".to_string());
-        }
-        let guard = spec
-            .effects
-            .iter()
-            .find(|effect| effect.kind == "guard")
-            .ok_or("a return needs a condition")?;
-        let operator = match guard.relation.as_str() {
-            "lt" => "<",
-            "gt" => ">",
-            "eq" => "==",
-            other => return Err(format!("unsupported guard relation `{other}`")),
-        };
-        let subject = ident(&guard.subject);
-        // The threshold is any expression; only the derived test needs it to
-        // be an integer literal.
-        let threshold_text = guard.object.trim().to_string();
-        if threshold_text.is_empty() {
-            return Err("a return threshold must be a value".to_string());
-        }
-        let threshold = threshold_text.parse::<i64>().ok();
-        let (then, otherwise) = if returns[0].object == "then" {
-            (returns[0].relation.clone(), returns[1].relation.clone())
-        } else {
-            (returns[1].relation.clone(), returns[0].relation.clone())
-        };
-        // The values are typed by the declared signature; without one, the
-        // literals decide and the derived test can check them. A string return
-        // writes its bare words quoted.
-        let string_values = signature.is_some_and(|text| {
-            text.rsplit_once("->")
-                .is_some_and(|(_, ret)| matches!(ret.trim(), "&'static str" | "&str"))
-        }) && plain_ident(&then)
-            && plain_ident(&otherwise);
-        let (shown_then, shown_otherwise) = if string_values {
-            (format!("\"{then}\""), format!("\"{otherwise}\""))
-        } else {
-            (then.clone(), otherwise.clone())
-        };
-        let body = format!(
-            "if {subject} {operator} {threshold_text} {{ {shown_then} }} else {{ {shown_otherwise} }}"
-        );
-        if let Some(signature) = signature {
-            if !crate::code_source::is_expression(&shown_then)
-                || !crate::code_source::is_expression(&shown_otherwise)
-            {
-                return Err("a returned value is not an expression".to_string());
-            }
-            let (name, _, _) = crate::spec_rust::signature_parts(signature)
-                .ok_or("the signature has no function name, parameter, and return")?;
-            return Ok(Generated {
-                source: format!("{signature} {{\n    {body}\n}}\n"),
-                name,
-                body,
-                params: vec![subject],
-                sample: Vec::new(),
-                expected: false,
-            });
-        }
-        // No signature: an integer or a boolean literal, with a derived test.
-        let value_type = |text: &str| -> Option<&'static str> {
-            if text == "true" || text == "false" {
-                Some("bool")
-            } else if text.parse::<i64>().is_ok() {
-                Some("i64")
-            } else {
-                None
-            }
-        };
-        let then_type =
-            value_type(&then).ok_or("a returned value must be an integer or a boolean")?;
-        let otherwise_type =
-            value_type(&otherwise).ok_or("a returned value must be an integer or a boolean")?;
-        if then_type != otherwise_type {
-            return Err("a return needs one value type".to_string());
-        }
-        let default_name = if returns[0].subject.trim().is_empty() {
-            "value".to_string()
-        } else {
-            ident(&returns[0].subject)
-        };
-        let header = format!("pub fn {default_name}({subject}: i64) -> {then_type}");
-        let threshold = threshold.ok_or("a return threshold must be a literal")?;
-        let (then_input, otherwise_input) = match operator {
-            "<" => (threshold - 1, threshold + 1),
-            ">" => (threshold + 1, threshold - 1),
-            _ => (threshold, threshold + 1),
-        };
-        let source = format!(
-            "{header} {{\n    {body}\n}}\n\n#[cfg(test)]\nmod tests {{\n    use super::*;\n    #[test]\n    fn synthesized() {{\n        assert!( {default_name}({then_input}) == {then} );\n        assert!( {default_name}({otherwise_input}) == {otherwise} );\n    }}\n}}\n"
-        );
-        return Ok(Generated {
-            source,
-            name: default_name,
-            body,
-            params: vec![subject],
-            sample: vec![then_input],
-            expected: then == "true" || then.parse::<i64>().is_ok_and(|value| value != 0),
-        });
-    }
-
-    // A transform maps one state to another: `A turns into B` is `B = A`.
-    if let Some(transform) = spec
-        .effects
-        .iter()
-        .find(|effect| effect.kind == "transform")
-    {
-        let from = ident(&transform.subject);
-        let to = ident(&transform.object);
-        let name = format!("{from}_to_{to}");
-        let mut source = format!("pub fn {name}({from}: bool) -> bool {{\n    {from}\n}}\n");
-        source.push_str(&format!(
-            "\n#[cfg(test)]\nmod tests {{\n    use super::*;\n    #[test]\n    fn synthesized() {{\n        assert!( {name}(true) );\n        assert!( !{name}(false) );\n    }}\n}}\n"
-        ));
-        return Ok(Generated {
-            source,
-            name,
-            body: from.clone(),
-            params: vec![from],
-            sample: vec![1],
-            expected: true,
-        });
-    }
-    let action = spec
-        .effects
-        .iter()
-        .find(|effect| effect.kind == "action")
-        .ok_or("no action to synthesize")?;
-    let positive = action.object == "true";
-    let state = state_name(&action.relation, positive);
-    let target = ident(&action.subject);
-    let mut name = format!("{target}_{state}");
-    let guard = spec.effects.iter().find(|effect| effect.kind == "guard");
-    if let Some(guard) = guard
-        && matches!(guard.relation.as_str(), "absent" | "present")
-    {
-        return state_guard(&target, &action.relation, guard);
-    }
-    let period = spec.effects.iter().find(|effect| effect.kind == "period");
-
-    let mut source = String::new();
-    let mut tests = String::new();
-    let (body, params, sample, expected) = if let Some(guard) = guard {
-        let operator = match guard.relation.as_str() {
-            "lt" => "<",
-            "gt" => ">",
-            "eq" => "==",
-            other => return Err(format!("unsupported guard relation `{other}`")),
-        };
-        let subject = ident(&guard.subject);
-        if !slot_name(&subject) {
-            return Err("a guard subject must be a lowercase identifier".to_string());
-        }
-        if let Ok(threshold) = guard.object.parse::<i64>() {
-            // A numeric threshold is a literal, not a parameter: the request
-            // says `below 10`, not `below some value`.
-            let body = format!("{subject} {operator} {threshold}");
-            if bridge_relation(&action.relation) {
-                name = format!("{target}__{}", ident(&action.relation));
-            }
-            source.push_str(&format!(
-                "pub fn {name}({subject}: i64) -> bool {{\n    {body}\n}}\n"
-            ));
-            let (input, other) = match operator {
-                "<" => (threshold - 1, threshold + 1),
-                ">" => (threshold + 1, threshold - 1),
-                _ => (threshold, threshold + 1),
-            };
-            tests.push_str(&format!(
-                "        assert!( {name}({input}) == true );\n        assert!( {name}({other}) == false );\n"
-            ));
-            (body, vec![subject], vec![input], true)
-        } else {
-            let object = ident(&guard.object);
-            if !slot_name(&object) {
-                return Err("a guard object must be a lowercase identifier".to_string());
-            }
-            let body = format!("{subject} {operator} {object}");
-            // A spaced relation (`report temperature`) is carried in the name: the
-            // body is the guard, so the relation has nowhere else to live.
-            if bridge_relation(&action.relation) {
-                name = format!("{target}__{}", ident(&action.relation));
-            }
-            source.push_str(&format!(
-                "pub fn {name}({subject}: i64, {object}: i64) -> bool {{\n    {body}\n}}\n"
-            ));
-            let (first, second, expected) = match operator {
-                "<" => (9, 10, true),
-                ">" => (9, 10, false),
-                _ => (10, 10, true),
-            };
-            tests.push_str(&format!(
-                "        assert!( {name}({first}, {second}) == {expected} );\n        assert!( {name}(11, 10) == {} );\n",
-                !expected
-            ));
-            (body, vec![subject, object], vec![first, second], expected)
-        }
-    } else {
-        // A constant action: a state holds, or a policy/quantity is reported.
-        match action.relation.as_str() {
-            "on" | "open" | "run" => {
-                source.push_str(&format!("pub fn {name}() -> bool {{\n    true\n}}\n"));
-                tests.push_str(&format!(
-                    "        assert!( {name}() );
-"
-                ));
-                ("true".to_string(), Vec::new(), Vec::new(), true)
-            }
-            relation => {
-                let text = relation.replace('"', "");
-                source.push_str(&format!(
-                    "pub fn {name}() -> &'static str {{\n    \"{text}\"\n}}\n"
-                ));
-                tests.push_str(&format!(
-                    "        assert!( {name}() == \"{text}\" );
-"
-                ));
-                (format!("\"{text}\""), Vec::new(), Vec::new(), true)
-            }
-        }
-    };
-    if let Some(period) = period {
-        let seconds = period.object.trim_end_matches('s');
-        let seconds = seconds.parse::<u32>().map_err(|_| "bad period")?;
-        let period_name = format!("{name}_period");
-        source.push_str(&format!(
-            "pub fn {period_name}() -> u32 {{\n    {seconds}\n}}\n"
-        ));
-        tests.push_str(&format!(
-            "        assert!( {period_name}() == {seconds} );
-"
-        ));
-    }
-    source.push_str(&format!(
-        "\n#[cfg(test)]\nmod tests {{\n    use super::*;\n    #[test]\n    fn synthesized() {{\n{tests}    }}\n}}\n"
-    ));
-    Ok(Generated {
-        source,
-        name,
-        body,
-        params,
-        sample,
-        expected,
-    })
-}
-
 /// Parse a synthesized function back into a `Spec`, so the judgment can run
 /// from code to prose as well as prose to code. Only the declared shape is
 /// accepted; anything else refuses.
@@ -4482,7 +3628,7 @@ fn literal_or_ident(text: &str) -> String {
 
 /// A synthesized parameter name: lowercase snake_case. A capitalized name
 /// (`None`) is a value or a variant, not a slot.
-fn slot_name(text: &str) -> bool {
+pub(crate) fn slot_name(text: &str) -> bool {
     !text.is_empty()
         && text
             .chars()
@@ -4503,7 +3649,7 @@ fn operand(text: &str) -> String {
     }
 }
 
-fn ident(text: &str) -> String {
+pub(crate) fn ident(text: &str) -> String {
     let mut out: String = text
         .chars()
         .map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '_' })
@@ -4520,13 +3666,13 @@ fn ident(text: &str) -> String {
 
 /// A relation that carries an object (`report temperature`) needs an explicit
 /// encoding when the body is a guard.
-fn bridge_relation(relation: &str) -> bool {
+pub(crate) fn bridge_relation(relation: &str) -> bool {
     relation.split_whitespace().count() > 1
 }
 
 /// A boolean state guard synthesizes a predicate over one bool: the state
 /// holds when the subject is absent (negated) or present (identity).
-fn state_guard(target: &str, action: &str, guard: &Effect) -> Result<Generated, String> {
+pub(crate) fn state_guard(target: &str, action: &str, guard: &Effect) -> Result<Generated, String> {
     let subject = ident(&guard.subject);
     let positive = guard.relation == "present";
     if let Some(error) = action.strip_prefix("report ") {
@@ -4600,7 +3746,7 @@ fn state_guard(target: &str, action: &str, guard: &Effect) -> Result<Generated, 
     })
 }
 
-fn state_name(relation: &str, positive: bool) -> String {
+pub(crate) fn state_name(relation: &str, positive: bool) -> String {
     match relation {
         "on" => if positive { "on" } else { "off" }.to_string(),
         "open" => if positive { "open" } else { "closed" }.to_string(),
@@ -4612,6 +3758,11 @@ fn state_name(relation: &str, positive: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    // A test of the projector may compose through the emitter: the split is
+    // about the projection path, not about what a test is allowed to ask.
+    use crate::spec_rust::{
+        body_shaped, lsp_request, request_loop, synth, synth_with, update_request, BODY_REQUIRED,
+    };
 
     fn prose(contract: &str, body: &str) -> Verdict {
         let left = project_prose("contract", contract).expect("contract");

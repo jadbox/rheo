@@ -2,7 +2,8 @@
 //! Rows the current parser cannot read are named, not ignored.
 
 use rheo_reason::code_ts::synthesize_spec as synth_ts;
-use rheo_reason::spec::{project_prose, synth_with};
+use rheo_reason::spec::project_prose;
+use rheo_reason::spec_rust::synth_with;
 
 struct Row {
     label: &'static str,

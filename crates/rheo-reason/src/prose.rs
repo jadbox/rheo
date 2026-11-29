@@ -250,6 +250,33 @@ pub(crate) fn composition_sentence(
 /// Split at the first `needle` outside a code span. A bind value may quote
 /// ` and returns ` inside its span (`split_once(" and returns ")`); that is
 /// data, not the clause boundary.
+/// A clause separator outside any backtick fence.
+pub(crate) fn clause_separator_outside_fences(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let mut fence = 0usize;
+    let mut at = 0usize;
+    while at < bytes.len() {
+        if bytes[at] == 0x60 {
+            let mut run = 1usize;
+            while bytes.get(at + run) == Some(&0x60) {
+                run += 1;
+            }
+            if fence == 0 {
+                fence = run;
+            } else if fence == run {
+                fence = 0;
+            }
+            at += run;
+            continue;
+        }
+        if fence == 0 && bytes[at] == b';' && bytes.get(at + 1) == Some(&b' ') {
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
+
 /// Split a quoted block into statements at `; ` outside a fence. A clause law,
 /// not an adapter's: the projector re-reads a block the same way whatever the
 /// language, because the block is a span of sentences, not of syntax.

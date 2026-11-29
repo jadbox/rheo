@@ -3,8 +3,9 @@
 
 use rheo_reason::code_eval::Value;
 use rheo_reason::spec::{
-    compare, project_code, project_code_source, project_prose, render_prose, synth, synth_with,
+    compare, project_code, project_code_source, project_prose, render_prose,
 };
+use rheo_reason::spec_rust::{synth, synth_with};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::Command;

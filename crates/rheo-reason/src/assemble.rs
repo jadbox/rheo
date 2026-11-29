@@ -132,9 +132,6 @@ pub fn assemble_counts(request: &str) -> Result<GeneratedProgram, String> {
     })
 }
 
-/// The lines of a square board: its rows, its columns, and its two diagonals.
-/// A fact about geometry, emitted as the constant the derived functions quote.
-
 /// The constant the derived functions quote, for any rectangular run board.
 fn runs_const(columns: usize, rows: usize, run: usize) -> String {
     let lines = geometry_runs(columns, rows, run);
@@ -156,9 +153,6 @@ fn runs_const(columns: usize, rows: usize, run: usize) -> String {
         lines.len()
     )
 }
-
-/// The lines of a square board, independent of its size: rows, columns, and
-/// the two diagonals. The geometry is the law; 3 is one instance.
 
 /// Every run of `run` cells along a row, a column, or a diagonal of a
 /// `columns` x `rows` board, in row-major indices. The geometry is the law:
@@ -863,7 +857,7 @@ fn derived_function(
     derived: &mut Vec<String>,
 ) -> Result<String, String> {
     let spec = crate::spec::project_prose("assembled", prose)?;
-    let made = crate::spec::synth_with(&spec, Some(signature))?;
+    let made = crate::spec_rust::synth_with(&spec, Some(signature))?;
     derived.push(made.name.clone());
     let mut source = made.source;
     source.push('\n');
@@ -951,7 +945,6 @@ mod tests {
 
 #[cfg(test)]
 mod geometry_tests {
-    use super::geometry_runs;
 
     #[test]
     fn a_rectangular_board_has_runs_of_four() {

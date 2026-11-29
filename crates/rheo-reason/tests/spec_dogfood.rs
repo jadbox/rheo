@@ -5,9 +5,8 @@
 //! compiles, passes its test, and projects back to the same spec, or refuse
 //! with a named reason. A silent wrong synthesis is a failure.
 
-use rheo_reason::spec::{
-    Verdict, compare, project_code_source, project_prose, render_prose, synth,
-};
+use rheo_reason::spec::{Verdict, compare, project_code_source, project_prose, render_prose};
+use rheo_reason::spec_rust::{synth};
 use std::path::Path;
 use std::process::Command;
 

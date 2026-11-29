@@ -1959,7 +1959,6 @@ fn top_level(text: &str, wanted: char) -> Option<usize> {
 
 /// The index of the `close` matching the `open` at `open`, skipping strings
 /// and comments.
-
 fn matching(text: &str, open: usize, open_ch: char, close_ch: char) -> Option<usize> {
     let mut depth = 0usize;
     let mut index = open;

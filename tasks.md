@@ -135,25 +135,30 @@ rheo-host     files, tests, splice gates (depends on rheo-code)
 rheo-cli      verbs (depends on rheo-code)
 ```
 
-**Precondition (blocks phase 1).** The shared projector must not call an
-adapter. Measured today it calls twelve `spec_rust` functions, and the list is
-the real design finding, not a chore:
+**Precondition (blocks phase 1) — met.** The projector names no adapter. The
+cut was not a file move; it was separating two verbs the engine had interleaved:
 
 ```
-  reading side    first_param · bind_parameter · signature_parts
-  synthesis tail  infer_chain_signature · synth_rust_body · function_source (x4)
-                  signature_one_param (x2)
+  spec.rs       projection      prose → Spec, and Spec → prose (render_prose)
+  spec_rust.rs  emission        Spec → Body (shared from_spec) → Rust text,
+                                plus the verbs that spell a body:
+                                synth · synth_with · request_loop ·
+                                update_request · lsp_request
 ```
 
-`split_statements` was the thirteenth and is gone: it splits a quoted block at
-`; ` outside a fence, which is a sentence law, so it now lives in
-`prose::split_statements` and the projector calls it there.
+`synth`, `synth_with`, `synth_inner`, `body_shaped`, `request_loop`,
+`update_request`, `lsp_request` and `Update` moved to the emitter;
+`project_prose`, `project_request`, `request_spec`, `render_prose`,
+`normalize_mechanism` and `Generated` stay with the projector. Two sentence
+laws left `spec_rust` in the other direction because they were never the
+emitter's: `split_statements` and `clause_separator_outside_fences` now live in
+`prose`. The call-site split is explicit — host, CLI, serve and every test ask
+`spec_rust` for text and `spec` for a claim.
 
-The tail is the blocker. `project_prose` both projects *and* emits Rust: the
-spec's claim is neutral and the body it returns is not. The split's first move
-is therefore to cut that tail into `Spec → Body` (shared) and
-`Body + header → text` (adapter) — the same falsifier as the seam: a second
-adapter must emit a `Body` without the projector naming it.
+`tests/adapter_ratchet.rs` now asserts the count is **zero** in production code
+and may never rise. The test module is excluded on purpose: a test of the
+projector may compose through the emitter, because the split is about the
+projection path, not about what a test may ask.
 
 Phase 0 — freeze the surface. Write down every function `rheo-host` and
 `rheo-cli` call on an adapter (`code_ts`, `code_prose`, `spec_rust`, `code_py`).
@@ -264,3 +269,19 @@ reverted rather than patched.
   now in the precondition, and the number is enforced:
   `tests/adapter_ratchet.rs` fails if `spec.rs` gains a thirteenth adapter
   call. A ratchet is the honest artifact of a refactor that did not land.
+
+- 2026-11-29 — **The split's precondition is met: `spec.rs` names no adapter.**
+  The cut succeeded on the second attempt because it was designed as a verb
+  boundary, not a file move. `synth`, `synth_with`, `synth_inner`,
+  `body_shaped`, `request_loop`, `update_request`, `lsp_request` and `Update`
+  now live in `spec_rust` (emission); `project_prose`, `project_request`,
+  `request_spec`, `render_prose`, `normalize_mechanism` and `Generated` stay
+  (projection). Two sentence laws went the other way, to `prose`,
+  because they were never the emitter's: `split_statements` and
+  `clause_separator_outside_fences`. Every caller now says which verb it
+  wants: `spec_rust` for text, `spec` for a claim. `adapter_ratchet.rs` asserts
+  zero and may not rise. Authored 43/46 unchanged; dist 204/50/20; Rust
+  3428/3423 wrong 0; dogfood nanoid 4/4, tinyglobby 5/5; gate 35 s.
+  Open: `cargo clippy --all-targets` reports pre-existing style warnings in
+  `code_ts`, `code_prose`, `code_py` (redundant `&`, one complex type, one
+  collapsible block). Named here rather than fixed in this commit.

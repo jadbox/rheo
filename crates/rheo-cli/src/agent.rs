@@ -60,10 +60,10 @@ pub(crate) fn maybe_run_with_root(
     }
     // A feature request with a mechanism is rewritten to the quoted-source
     // clause the LSP mutation accepts before the code-plan classifier runs.
-    let explanation = rheo_reason::spec::request_loop(&request.prompt)
+    let explanation = rheo_reason::spec_rust::request_loop(&request.prompt)
         .ok()
         .map(|(_, _, explanation)| explanation);
-    match rheo_reason::spec::lsp_request(&request.prompt) {
+    match rheo_reason::spec_rust::lsp_request(&request.prompt) {
         Ok(Some(rewritten)) => {
             request.prompt = rewritten;
             if let Some(explanation) = explanation {

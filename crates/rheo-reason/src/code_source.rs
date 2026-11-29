@@ -288,7 +288,7 @@ pub(crate) fn names(text: &str) -> Vec<&str> {
 /// test: the prose plan asks it of a trip's supply, and the optimizer asks it
 /// of the lines between two writes. One spelling, two consumers.
 pub(crate) fn mentions(text: &str, name: &str) -> bool {
-    names(text).iter().any(|token| *token == name)
+    names(text).contains(&name)
 }
 
 /// Whether the `/` at `at` opens a regular-expression literal. A slash after

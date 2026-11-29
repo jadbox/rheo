@@ -87,10 +87,10 @@ fn literal(text: &str) -> Option<String> {
         if let Some(inside) = inner
             .strip_prefix(mark)
             .and_then(|rest| rest.strip_suffix(mark))
+            && !inside.is_empty()
+            && !inside.contains(mark)
         {
-            if !inside.is_empty() && !inside.contains(mark) {
-                return Some(inner.to_string());
-            }
+            return Some(inner.to_string());
         }
     }
     let number = inner.strip_prefix('-').unwrap_or(inner);

@@ -1,5 +1,6 @@
 use rheo_reason::code_prose::explain_function;
-use rheo_reason::spec::{project_prose, synth_with};
+use rheo_reason::spec::project_prose;
+use rheo_reason::spec_rust::synth_with;
 
 #[test]
 fn a_raw_string_is_one_literal_and_round_trips() {
