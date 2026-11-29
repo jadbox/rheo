@@ -2041,3 +2041,9 @@ later item to dodge a failing earlier one.
   stays 26 because `exact` cannot survive comments or blank lines — a byte round
   trip is a floor on authored code, not a measure of reading. Rust 3404 wrong 0;
   gate 48 s.
+
+- 2026-11-29 — **Token-equality measure added: authored 26 exact but 46 of 63
+  token-equal (73%).** Comments and blank lines explain the byte gap; 20 bodies
+  are form-only misses, 17 change the program words (getOptions, getCrawler,
+  glob, splitPattern, escapePosixPath, initials, wrap, …). Next class is chosen
+  against 73%, not 41%.
