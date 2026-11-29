@@ -330,13 +330,37 @@ pub fn edit_ts(file: &Path, name: &str, old: &str, new: &str) -> Result<WriteRep
     let backup = backup_path(file);
     std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
     std::fs::write(file, &spliced).map_err(|error| format!("{}: {error}", file.display()))?;
-    match run_node_test(&package) {
-        Ok(()) => Ok(WriteReport {
-            name: name.to_string(),
-            backup,
-            unchanged: false,
-            preexisting: Vec::new(),
-        }),
+    // The same gate as `write`: a test that was already failing is not this
+    // edit's defect, so only a *new* failure reverts it.
+    let report = |preexisting: Vec<String>| WriteReport {
+        name: name.to_string(),
+        backup: backup.clone(),
+        unchanged: false,
+        preexisting,
+    };
+    match node_test_failures(&package) {
+        Ok(failures) if failures.is_empty() => Ok(report(Vec::new())),
+        Ok(failures) => {
+            std::fs::write(file, &source)
+                .map_err(|error| format!("{}: {error}", file.display()))?;
+            let baseline = node_test_failures(&package).unwrap_or_default();
+            std::fs::write(file, &spliced)
+                .map_err(|error| format!("{}: {error}", file.display()))?;
+            let new_failures: Vec<String> = failures
+                .iter()
+                .filter(|name| !baseline.contains(*name))
+                .cloned()
+                .collect();
+            if new_failures.is_empty() {
+                Ok(report(failures.into_iter().collect()))
+            } else {
+                let _ = std::fs::copy(&backup, file);
+                Err(format!(
+                    "edit reverted: new failing tests: {}",
+                    new_failures.join(", ")
+                ))
+            }
+        }
         Err(reason) => {
             let _ = std::fs::copy(&backup, file);
             Err(format!("edit reverted: {reason}"))
@@ -1001,10 +1025,7 @@ pub fn write_rust(file: &Path, name: &str, sentence: Option<&str>) -> Result<Wri
         preexisting,
     };
     match cargo_test_failures(file) {
-        Ok(failures) if failures.is_empty() => {
-            let _ = std::fs::remove_file(&backup);
-            Ok(report(Vec::new()))
-        }
+        Ok(failures) if failures.is_empty() => Ok(report(Vec::new())),
         Ok(failures) => {
             // Compare with the file as it was: a stub elsewhere in the crate
             // may already be failing, and that is not this write's defect.
@@ -1019,7 +1040,6 @@ pub fn write_rust(file: &Path, name: &str, sentence: Option<&str>) -> Result<Wri
                 .cloned()
                 .collect();
             if new_failures.is_empty() {
-                let _ = std::fs::remove_file(&backup);
                 // Report what is *still* failing, not the baseline: this write
                 // may have fixed some of it.
                 Ok(report(failures.into_iter().collect()))
@@ -1217,6 +1237,37 @@ fn run_node_test(dir: &Path) -> Result<(), String> {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     ))
+}
+
+/// The names of the failing tests under TAP, or the runner's message when no
+/// test could run at all.
+fn node_test_failures(dir: &Path) -> Result<std::collections::BTreeSet<String>, String> {
+    let output = Command::new("node")
+        .args(["--test", "--test-reporter=tap"])
+        .current_dir(dir)
+        .output()
+        .map_err(|error| format!("node --test: {error}"))?;
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    if output.status.success() {
+        return Ok(std::collections::BTreeSet::new());
+    }
+    let mut names = std::collections::BTreeSet::new();
+    for line in text.lines() {
+        let line = line.trim();
+        // `not ok 3 - adds`; a file that fails to load is a name too.
+        if let Some(rest) = line.strip_prefix("not ok ") {
+            let name = rest.split_once(" - ").map(|(_, name)| name).unwrap_or(rest);
+            names.insert(name.trim().to_string());
+        }
+    }
+    if names.is_empty() {
+        return Err(text);
+    }
+    Ok(names)
 }
 
 fn crate_root(file: &Path) -> Result<PathBuf, String> {

@@ -93,3 +93,84 @@ fn a_write_that_adds_a_failure_is_reverted() {
     );
     let _ = fs::remove_dir_all(&dir);
 }
+
+const TS_LIB: &str = r#"export function label(kind: string): string {
+  if (kind === "a") {
+    return "first";
+  }
+  return "other";
+}
+
+export function size(n: number): number {
+  return 0;
+}
+"#;
+
+const TS_TEST: &str = r#"import test from "node:test";
+import assert from "node:assert/strict";
+import { label, size } from "./lib.ts";
+
+test("label", () => {
+  assert.equal(label("a"), "first");
+});
+
+test("size", () => {
+  assert.equal(size(3), 6);
+});
+"#;
+
+fn ts_fixture(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("rheo-edit-ts-{}-{tag}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).unwrap();
+    fs::write(dir.join("package.json"), "{\"type\":\"module\"}").unwrap();
+    fs::write(dir.join("src/lib.ts"), TS_LIB).unwrap();
+    fs::write(dir.join("src/lib.test.ts"), TS_TEST).unwrap();
+    dir
+}
+
+fn edit(dir: &Path, name: &str, old: &str, new: &str) -> (String, String, Option<i32>) {
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .arg("ask")
+        .arg(format!(
+            "edit {}:{} with '{}' -> '{}'",
+            dir.join("src/lib.ts").display(),
+            name,
+            old,
+            new
+        ))
+        .output()
+        .expect("run");
+    (
+        String::from_utf8_lossy(&output.stdout).to_string(),
+        String::from_utf8_lossy(&output.stderr).to_string(),
+        output.status.code(),
+    )
+}
+
+#[test]
+fn a_ts_edit_with_a_stub_failing_elsewhere_is_kept() {
+    let dir = ts_fixture("pre");
+    let (stdout, stderr, code) = edit(&dir, "label", "\"other\"", "\"misc\"");
+    assert!(stdout.contains("edited label"), "{stdout:?} {stderr:?}");
+    assert!(
+        stdout.contains("1 pre-existing failing test"),
+        "{stdout:?} {stderr:?}"
+    );
+    assert_eq!(code, Some(0), "{stdout:?} {stderr:?}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_ts_edit_that_adds_a_failure_is_reverted() {
+    let dir = ts_fixture("new");
+    let (stdout, stderr, code) = edit(&dir, "label", "\"first\"", "\"primary\"");
+    assert!(
+        stderr.contains("new failing tests"),
+        "{stdout:?} {stderr:?}"
+    );
+    assert_eq!(code, Some(3), "{stdout:?} {stderr:?}");
+    let body = fs::read_to_string(dir.join("src/lib.ts")).unwrap();
+    assert!(body.contains("return \"first\";"), "{body}");
+    let _ = fs::remove_dir_all(&dir);
+}

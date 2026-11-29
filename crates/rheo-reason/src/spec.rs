@@ -1471,16 +1471,22 @@ fn filter_map(lowered: &str) -> Option<(String, String, String, String, String)>
 /// results with S`. The params are one tuple, so `and` never means two sets;
 /// the join is a second clause over the mapped results.
 fn render_join(text: &str) -> Option<(String, String, String, String)> {
-    let lowered = strip_owner(text);
-    let rest = lowered.strip_prefix("maps each ")?;
-    let (vars, rest) = rest.split_once(") in ")?;
-    let vars = vars.strip_prefix('(')?;
+    let lowered = strip_owner(text).trim_end_matches('.').trim();
+    // `maps each (a, b) …`, `maps each a, b …`, or the condensed `maps a, b …`.
+    let rest = lowered
+        .strip_prefix("maps each ")
+        .or_else(|| lowered.strip_prefix("maps "))?;
+    let (vars, rest) = rest.split_once(" in ")?;
+    let vars = vars.trim();
+    let vars = vars.strip_prefix('(').unwrap_or(vars);
+    let vars = vars.strip_suffix(')').unwrap_or(vars);
     let (iter, after) = rest.split_once(" to ")?;
-    // `normalize_prose` turns the comma into a space, so the marker is the
-    // words, not the punctuation.
+    // The join is a second clause; "the results" may be assumed.
     let (expr, separator) = after
-        .split_once(", then joins the results with ")
-        .or_else(|| after.split_once(" then joins the results with "))?;
+        .split_once(" then joins the results with ")
+        .or_else(|| after.split_once(", then joins the results with "))
+        .or_else(|| after.split_once(", then joins with "))
+        .or_else(|| after.split_once(" then joins with "))?;
     let mut params = Vec::new();
     for var in vars.split(',') {
         let name = unfence_span(var);
@@ -1495,11 +1501,33 @@ fn render_join(text: &str) -> Option<(String, String, String, String)> {
     }
     let expr = unfence_span(expr);
     let iter = unfence_span(iter);
-    let separator = unfence(separator);
+    let separator = join_separator(separator)?;
     if params.is_empty() || expr.is_empty() || iter.is_empty() || separator.is_empty() {
         return None;
     }
     Some((iter, params.join(", "), expr, separator))
+}
+
+/// A separator is either a quoted code literal or one declared phrase. The
+/// phrase becomes a semantic value (`newline`), never a language's syntax.
+fn join_separator(text: &str) -> Option<String> {
+    let text = text.trim().trim_end_matches('.').trim();
+    if text.starts_with('`') {
+        return Some(unfence_span(text));
+    }
+    let phrase = text
+        .strip_prefix("a ")
+        .or_else(|| text.strip_prefix("an "))
+        .unwrap_or(text)
+        .trim();
+    let value = match phrase {
+        "line break" | "newline" | "new line" => "newline",
+        "comma" => "comma",
+        "space" => "space",
+        "empty string" | "nothing" => "empty",
+        _ => return None,
+    };
+    Some(value.to_string())
 }
 
 /// Strip the outer backtick run, keeping any backticks inside the span.

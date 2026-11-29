@@ -1333,9 +1333,17 @@ pub fn synthesize_spec(spec: &crate::spec::Spec, header: &str) -> Result<Generat
         spec.effects.iter().find(|effect| effect.kind == "map"),
         spec.effects.iter().find(|effect| effect.kind == "join"),
     ) {
+        // The separator is semantic: each adapter spells it.
+        let separator = match join.object.as_str() {
+            "newline" => "'\\n'",
+            "comma" => "','",
+            "space" => "' '",
+            "empty" => "''",
+            other => other,
+        };
         let expression = format!(
             "{}.map(({}) => {}).join({})",
-            map.subject, map.relation, map.object, join.object
+            map.subject, map.relation, map.object, separator
         );
         return Ok(GeneratedTs {
             source: format!("{header} {{\n  return {expression};\n}}\n"),
