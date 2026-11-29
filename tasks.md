@@ -1632,3 +1632,14 @@ later item to dodge a failing earlier one.
   differently (dedup and first-occurrence of an impl method), so their counts
   can differ on a file with repeated names. The audit fix removes the
   spurious `no function` refusals; the enumeration parity is not yet a law.
+
+- 2026-11-29 — **0146 re-measured on real dependencies: falsifier did not fire.**
+  52 files / 8 crates, 797 functions: value form and an env-gated return form
+  both give 657 exact / 60 not exact / 80 refused. The return form flips a
+  fixture but not the real set, because a value chain with a leading statement
+  (`decimal_length9`: `debug_assert!` then value arms) is routed to the
+  *statement* composer, which already emits returns; the form toggle cannot
+  reach it. Pure value chains are two-arm (`try_into_mut`) and keep the value
+  form per 0146. The lever is the routing of a leading statement before a
+  value chain — a composer question, recorded, not changed. Experiment
+  reverted; tree clean; corpus 3387.

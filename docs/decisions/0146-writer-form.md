@@ -58,3 +58,33 @@ Both spellings are lawful projections of the same effects. The sentence
 carries the arms, not the form, so the writer picks one and the other is a
 form-only miss by construction. That is not a defect to fix by adding laws;
 it is a property of the representation.
+
+## Re-measurement on real dependencies (2026-11-29)
+
+Falsifier test: 52 files from eight crates in the local registry (ryu, base64,
+heck, memchr, smallvec, bytes, indexmap, unicode-segmentation, aho-corasick),
+797 functions.
+
+```text
+value form (current)   657 exact · 60 not exact · 80 refused
+return form (gated)    657 exact · 60 not exact · 80 refused   (identical)
+```
+
+The return-form variant built each guards chain of two or more arms as an
+early-return chain (`if c { return A; } … default`). It flips the `sign`
+fixture's form, and changes nothing on the real set. The reason is routing,
+not spelling:
+
+* a *pure* value chain (`if c { A } else if …`) is rare here; the two-arm
+  `if c { Ok } else { Err }` (`try_into_mut`) keeps the value form, which is
+  0146's two-arm rule, and the real source is the value form too;
+* a value chain with a leading statement (`decimal_length9`: `debug_assert!`
+  then `if v >= … { 9 } else …`) is stated as a *statement* chain by the
+  composer, and the statement writer already emits early returns — so the
+  source (values) and the writer (returns) disagree for a reason the chain
+  form toggle cannot reach.
+
+The falsifier did not fire: neither spelling dominates. The decision stands.
+The lever the measurement does expose is the **routing** of a value chain
+with a leading statement (sequence tail → statement composer), not the chain
+emitter. That is a composer question, not a form question.
