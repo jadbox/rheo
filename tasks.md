@@ -1673,3 +1673,13 @@ later item to dodge a failing earlier one.
   The reader normalizes `if c { return V; }` and `if c { V }` to the same
   postfix clause, so clause provenance is not source provenance. 0146 confirmed
   with evidence; the branch-tail direction is closed.
+
+- 2026-11-29 — **Scan families re-ranked (0151).** The two largest refusals,
+  `a nested control branch` (7) and `not one outcome expression` (7), are one
+  structural gap: a block as an arm or a branch tail. Measured before building:
+  the reader refuses the nested body and the hand-written nested sentence does
+  not project (no bracket `when` in the projector). Not built after 0150's
+  measured loss. Landing instead: `audit` uses `library_function_names`, the
+  same list as `check`, so map/check enumeration agrees (tooling, no exactness
+  move). Corpus 3389, wrong 0, gate green. The next real swing is arm blocks;
+  its design must not change any already-exact body's form.
