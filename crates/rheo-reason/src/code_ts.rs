@@ -2196,11 +2196,17 @@ fn state_call(
 
 /// The closing text of a function body: an arrow binding ends with `};`.
 fn close_for(header: &str) -> &'static str {
-    if header.trim_end().ends_with("=>") {
-        "};"
-    } else {
-        "}"
-    }
+    let header = header.trim_end();
+    // A function that is a value closes with `};`: an arrow body, or a binding
+    // whose value is a function expression (`const f = function (…) {`). The
+    // `=` that matters is the binding's, before the parameter list; a default
+    // parameter's is inside the parens. A declaration closes with `}`.
+    let head = header
+        .split_once('(')
+        .map(|(head, _)| head)
+        .unwrap_or(header);
+    let bound = header.ends_with("=>") || head.contains('=');
+    if bound { "};" } else { "}" }
 }
 
 /// Emit a TypeScript function from a spec and its declared header. The header

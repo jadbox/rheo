@@ -165,3 +165,15 @@ reverted rather than patched.
   adapter now skips regex literals in the comment stripper, the bracket
   scanners, and the pipe test (a pipe inside a fence is the code's). Dist
   exact 187 → 193, refusals 27 → 19; authored 43/46 unchanged.
+
+- 2026-11-29 — **Third published package: pathe 2.0.3.** `dist/` copied into
+  `tmpagent/pathe` (18 functions). Read/write: 6 exact, 12 not exact, 0
+  refused. Two routing holes closed on the way, both the same mistake — one
+  language decision applied in one place and not another:
+  `optimize_path` sent `.mjs` to the Rust writer, and the covering-test
+  collector only read `.ts`/`.tsx` test files.
+  Then the dogfood caught a churn bug: `close_for` closed a bound function
+  expression (`const join = function (…) { … };`) with `}` instead of `};`, so
+  the optimizer rewrote `join` to an equivalent body and the suite passed
+  anyway. Fixed by the binding's `=` before the parameter list; pathe went
+  0 rewritten / 14 unchanged / 3 no test / 0 refused.

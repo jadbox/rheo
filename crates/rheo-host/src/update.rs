@@ -587,7 +587,9 @@ fn collect_ts(dir: &Path, out: &mut Vec<PathBuf>) {
         } else if path
             .extension()
             .and_then(|ext| ext.to_str())
-            .is_some_and(|ext| matches!(ext, "ts" | "tsx"))
+            // A test may be any file the TypeScript adapter reads; a
+            // `.mjs` suite is as much a test as a `.ts` one.
+            .is_some_and(|ext| matches!(ext, "ts" | "tsx" | "js" | "mjs" | "cjs"))
         {
             out.push(path);
         }

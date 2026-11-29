@@ -116,7 +116,11 @@ pub(crate) fn optimize_path(path: &str) -> Result<ExitCode, String> {
     if file.is_dir() {
         return Err("optimize takes a file; audit a directory first".to_string());
     }
-    let report = if file.extension().and_then(|ext| ext.to_str()) == Some("ts") {
+    // One language decision for the whole tool: the extension names the
+    // adapter, and `.mjs`/`.cjs` are TypeScript, not Rust.
+    let report = if rheo_reason::code_reader::language_of(file)
+        == rheo_reason::code_reader::Language::TypeScript
+    {
         rheo_host::update::optimize_ts(file)?
     } else {
         rheo_host::update::optimize_file(file)?
