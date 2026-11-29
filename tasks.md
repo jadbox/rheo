@@ -264,6 +264,19 @@ the work it describes. A status names a measured figure and its corpus;
 track (a proposal, a migration, a corpus), it gets its own `##` section here
 and its own status line, so this list stays the single index of what moves.
 
+## The conditional's form (measured 2026-11-29)
+
+38 of the 69 self-dogfood not-exact bodies are one cause: a conditional's
+**form** is not carried. A value-if (`if c { a } else { b }` in value position)
+and a guard with a tail (`if c { return a } b`) read as the same sentence, so the
+writer prints one and the other loses — 21 bodies one way, 17 the other, plus 4
+where the writer introduces an early return with no source counterpart.
+
+The fix is the form layer, not a new sentence: the reader sets `form` on the
+conditional (`else` in the source ⇒ value), and the writer honours it. Attempts
+of this shape have been reverted five times in this repository; the first step
+is to name the carrier and measure the two classes separately.
+
 ## The form layer (opened 2026-11-29)
 
 One question — *what shape did the source give this construct?* — was answered
