@@ -1358,3 +1358,20 @@ later item to dodge a failing earlier one.
   it is refused only when the rewrite would differ. All three programs now
   report 0 rewritten / 3 unchanged / 0 refused. The contract test pins the
   faithful-copy case. Gate green.
+
+- 2026-11-29 — **Fourth program: arbitrary prose refuses, the reader sentence
+  writes.** `gen-tool4:first_even` (loop + guarded return + trailing None):
+  the natural sentence
+  `returns the first even value in xs, or None when there is none` is refused
+  (`no action to synthesize`, 1 ms); the reader's sentence
+  `for each x in xs [when x % 2 == 0, then return Some(*x)]; returns None`
+  writes the body in 171 ms, the test passes, `check` 1/1 exact, `optimize`
+  already canonical. This is the objective's core gap, measured: the writer is
+  sound over its grammar; the *translator* from arbitrary English does not
+  exist. The next mechanism is a declared translator lexicon (phrase →
+  sentence), not a writer law.
+- 2026-11-29 — **Structural while law: deferred with scope, not attempted.**
+  It needs a new `Stmt::While`, a frame in `build_sequence`, a projector clause,
+  a reader law, and emission in both adapters, each exhaustive match a place to
+  regress. The composer seam has cost ~18 bodies per attempt; it is a
+  multi-hour change and was not started in a turn. 0147's falsifier stands.
