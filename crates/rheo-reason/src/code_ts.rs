@@ -478,6 +478,7 @@ fn while_body(name: &str, prefix: &str, body: &str) -> Result<String, String> {
     ))
 }
 
+#[derive(Debug)]
 enum TsStatement<'a> {
     Binding(String, String, Option<String>),
     GuardedAppend(String, String, String),
@@ -509,7 +510,10 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
         let (condition, rest) = parens(after)?;
         let rest = rest.trim_start();
         // A brace-less branch is one statement: `if (c) foo();`.
-        let (block, mut next) = if rest.starts_with('{') {
+        // The source's form is a fact: a braced branch is a block, a brace-less
+        // one is a single flat statement.
+        let braced = rest.starts_with('{');
+        let (block, mut next) = if braced {
             let close = matching(rest, 0, '{', '}').ok_or("unbalanced branch")?;
             (rest[1..close].trim(), rest[close + 1..].trim_start())
         } else {
@@ -593,6 +597,14 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
                 && rest.trim().is_empty()
             {
                 return Ok((TsStatement::GuardedSets(condition, target, value), next));
+            }
+            // A braced block with one unnamed statement keeps the block form:
+            // the source said so, and a flat clause would lose it.
+            if braced {
+                return Ok((
+                    TsStatement::GuardedBlock(condition, block_clauses(block)?),
+                    next,
+                ));
             }
             // A statement keyword the adapter does not decompose is restated.
             if ["throw ", "delete ", "void ", "debugger"]
@@ -685,7 +697,7 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
         let tail = &after[eq + 3..];
         let (end, next) = statement_end(tail).ok_or("a binding has no terminator")?;
         return Ok((
-            TsStatement::Binding(name.to_string(), flat(tail[..end].trim()), annotation),
+            TsStatement::Binding(name.to_string(), soft_flat(tail[..end].trim()), annotation),
             &tail[next..],
         ));
     }
@@ -1024,7 +1036,9 @@ fn leading_binding(after: &str) -> Result<((String, String, Option<String>), &st
     let tail = &after[eq + 3..];
     let (end, next) =
         statement_end(tail).ok_or_else(|| "a binding has no terminator".to_string())?;
-    let value = flat(tail[..end].trim());
+    // A value that spans lines keeps them: an object literal or an arrow
+    // written across lines is not one line, and flattening loses its shape.
+    let value = soft_flat(tail[..end].trim());
     let annotation = head
         .split_once(':')
         .map(|(_, ty)| ty.trim().to_string())

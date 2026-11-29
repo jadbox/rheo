@@ -2034,3 +2034,10 @@ later item to dodge a failing earlier one.
   gate 55 s) because the guess was right for the measured cases, but the
   braced-source test passes without a rewritten expectation and the ternary form
   can use the same mechanism next.
+
+- 2026-11-29 — **Branch form follows the source; multi-line values keep lines.**
+  `flat` in both binding paths collapsed object literals (the traced cause), and
+  a braced one-statement branch was stated flat. Dist scan 162 → 164; authored
+  stays 26 because `exact` cannot survive comments or blank lines — a byte round
+  trip is a floor on authored code, not a measure of reading. Rust 3404 wrong 0;
+  gate 48 s.
