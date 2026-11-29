@@ -79,7 +79,13 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
             && let Some((condition, inner)) = bracket(guarded)
             && !inner.is_empty()
         {
-            effects.push(effect("when", &fenced(condition)?, "", "", span));
+            effects.push(effect(
+                "when",
+                &crate::prose::flatten(&fenced(condition)?),
+                "",
+                "",
+                span,
+            ));
             block_effects(&split_clauses(inner), span, effects)?;
             // The next sibling may carry the else arm; otherwise the when
             // closes here.
@@ -170,7 +176,7 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
     }
     if let Some(guarded) = clause.strip_prefix("when ") {
         let (condition, then) = guarded.split_once(", then ")?;
-        let condition = fenced(condition)?;
+        let condition = crate::prose::flatten(&fenced(condition)?);
         let then = fenced(then)?;
         // A guarded return is an early return; a guarded append is a scoped
         // mutation; anything else is a restated statement.
@@ -209,7 +215,7 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
         }
         effects.push(effect(
             "retif",
-            &fenced(condition)?,
+            &crate::prose::flatten(&fenced(condition)?),
             "then",
             &fenced(value)?,
             span,
