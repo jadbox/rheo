@@ -84,39 +84,47 @@ fn restore_raw(text: &str, literals: &[String]) -> String {
 
 /// Remove `// …` outside strings and char literals, keeping newlines.
 pub fn strip_comments(body: &str) -> String {
-    let mut out = String::with_capacity(body.len());
-    let mut chars = body.chars().peekable();
-    let mut string = false;
-    let mut escaped = false;
-    while let Some(ch) = chars.next() {
-        if string {
-            out.push(ch);
-            if escaped {
-                escaped = false;
-            } else if ch == '\\' {
-                escaped = true;
-            } else if ch == '"' {
-                string = false;
-            }
-            continue;
-        }
-        if ch == '"' {
-            string = true;
-            out.push(ch);
-            continue;
-        }
-        if ch == '/' && chars.peek() == Some(&'/') {
-            while let Some(&next) = chars.peek() {
-                if next == '\n' {
-                    break;
+    let bytes = body.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut at = 0usize;
+    let copy_literal = |out: &mut Vec<u8>, at: &mut usize, quote: u8| {
+        out.push(bytes[*at]);
+        *at += 1;
+        while *at < bytes.len() {
+            out.push(bytes[*at]);
+            if bytes[*at] == b'\\' {
+                *at += 1;
+                if *at < bytes.len() {
+                    out.push(bytes[*at]);
                 }
-                chars.next();
+            } else if bytes[*at] == quote {
+                *at += 1;
+                break;
+            }
+            *at += 1;
+        }
+    };
+    while at < bytes.len() {
+        let next = bytes.get(at + 1).copied();
+        // A comment only outside a string or a char literal.
+        if bytes[at] == b'/' && next == Some(b'/') {
+            while at < bytes.len() && bytes[at] != b'\n' {
+                at += 1;
             }
             continue;
         }
-        out.push(ch);
+        if bytes[at] == b'"' {
+            copy_literal(&mut out, &mut at, b'"');
+            continue;
+        }
+        if bytes[at] == b'\'' && crate::code_source::closes_char(body, at) {
+            copy_literal(&mut out, &mut at, b'\'');
+            continue;
+        }
+        out.push(bytes[at]);
+        at += 1;
     }
-    out
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// A body (not a whole function): leading bindings, then the rest.
@@ -774,7 +782,21 @@ fn guard_chain(name: &str, body: &str) -> Option<Result<String, String>> {
                 start -= 1;
             }
             eprintln!("window: {:?}", &rest[380..open.min(rest.len())]);
-            for at in 405..open.min(rest.len()) {
+            let mut cursor = 0;
+            while cursor < rest.len() {
+                let value = mask[cursor];
+                let start = cursor;
+                while cursor < rest.len() && mask[cursor] == value {
+                    cursor += 1;
+                }
+                if !value {
+                    eprintln!(
+                        "masked {start}..{cursor} {:?}",
+                        &rest[start..cursor.min(start + 50)]
+                    );
+                }
+            }
+            for at in 340..open.min(rest.len()) {
                 if rest.is_char_boundary(at) {
                     eprintln!("mask {at} {} {:?}", mask[at], rest[at..].chars().next());
                 }
