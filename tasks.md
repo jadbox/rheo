@@ -162,6 +162,13 @@ later item to dodge a failing earlier one.
 > declared family, not a special case: `is_counting` is the mechanism, the two
 > templates are the vocabulary.
 >
+> **Status (scoped corpus).** The round trip also excludes
+> `rheo-host/src/update.rs`, the host that edits bodies: an edit there must
+> not move the score that judges it. Scoped baseline: exact 2510, spec 59,
+> synth 174. The Place-based return-as-statement is in and neutral; a
+> three-function edit run (kind, label, flag) applied each clause, kept the
+> crate's 3 tests green, and restored with three undos. Gate green.
+>
 > **Status (edit report).** `WriteReport` carries `unchanged`: when the edited
 > sentence synthesizes the body already in the file, the verb names it instead
 > of writing. The clause edit was already returning "write reverted: test

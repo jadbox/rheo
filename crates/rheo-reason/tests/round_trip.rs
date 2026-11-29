@@ -51,7 +51,7 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
             // edit to an emitter must not move the score that judges it.
             && !matches!(
                 path.file_name().and_then(|name| name.to_str()),
-                Some("code_prose.rs" | "code_ts.rs")
+                Some("code_prose.rs" | "code_ts.rs" | "update.rs")
             )
         {
             out.push(path);
