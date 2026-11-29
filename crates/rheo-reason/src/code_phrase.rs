@@ -340,6 +340,41 @@ fn translate_rust(text: &str) -> Result<String, String> {
         }
         return Ok(format!("returns `{slot}.is_empty()`."));
     }
+    // returns <owner> with the spaces trimmed: a trim and a fresh string.
+    if let Some(rest) = text.strip_prefix("returns ")
+        && let Some(owner) = rest
+            .strip_suffix(" with the spaces trimmed")
+            .or_else(|| rest.strip_suffix(" with the whitespace trimmed"))
+    {
+        let owner = owner.trim().trim_matches(char::from(96)).trim();
+        if !owner.is_empty()
+            && owner
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        {
+            return Ok(format!("returns `{owner}.trim().to_string()`."));
+        }
+    }
+    // returns whether <owner> has any <class>: a quantifier over characters.
+    if let Some(rest) = text.strip_prefix("returns whether ")
+        && let Some((owner, class)) = rest.split_once(" has any ")
+    {
+        let owner = owner.trim().trim_matches(char::from(96)).trim();
+        if !owner.is_empty()
+            && owner
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        {
+            let predicate = match class.trim() {
+                "digits" => "c.is_ascii_digit()",
+                "letters" => "c.is_alphabetic()",
+                "spaces" => "c.is_whitespace()",
+                other => return Err(format!("an unmapped character class: {other}")),
+            };
+            return Ok(format!("returns `{owner}.chars().any(|c| {predicate})`."));
+        }
+    }
+
     // turns <owner> into lowercase / uppercase: the case conversion a user
     // asks for, named by its target.
     if let Some(rest) = text.strip_prefix("turns ")

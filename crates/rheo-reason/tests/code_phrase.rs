@@ -154,3 +154,17 @@ fn a_conversion_names_its_target() {
     let error = translate(Language::Rust, "turns `text` into titlecase").unwrap_err();
     assert!(error.contains("unmapped conversion"), "{error}");
 }
+
+#[test]
+fn a_trim_and_a_character_class_quantifier_map() {
+    assert_eq!(
+        translate(Language::Rust, "returns `text` with the spaces trimmed").unwrap(),
+        "returns `text.trim().to_string()`."
+    );
+    assert_eq!(
+        translate(Language::Rust, "returns whether `text` has any digits").unwrap(),
+        "returns `text.chars().any(|c| c.is_ascii_digit())`."
+    );
+    let error = translate(Language::Rust, "returns whether `text` has any emoji").unwrap_err();
+    assert!(error.contains("unmapped character class"), "{error}");
+}

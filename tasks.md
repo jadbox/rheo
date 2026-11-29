@@ -1752,3 +1752,15 @@ later item to dodge a failing earlier one.
   was reverted. Nested arms remain the family to build with a reader+projector+
   frame design, not a one-line parser change. Workspace 3395 fast, wrong 0,
   gate green.
+
+- 2026-11-29 — **Nested `when` built and measured: loses, reverted.** The
+  projector now paired the outer otherwise after a bracket-when and the reader
+  bracketed a nested arm (`pick when a [when b [sets x to 1]; otherwise [sets x
+  to 2]]; otherwise [sets x to 3]; returns x` round-trips on a fixture), but
+  bracketing changes the emitted form of ordinary branch arms: workspace exact
+  3395 → 3172 (−223), synth refusals 61 → 286. Per the gate, reverted.
+- 2026-11-29 — **Translator: trim and any-class quantifier (30/39).** `returns
+  <owner> with the spaces trimmed` → `trim().to_string()`; `returns whether
+  <owner> has any <class>` → `chars().any(...)` with a class table
+  (digits/letters/spaces). Ratchet 28 → 30. End-to-end: stripped/has_digit
+  written, tests 2/2, check 2/2. Workspace 3395 fast, wrong 0, gate green.
