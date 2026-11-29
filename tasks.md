@@ -21,7 +21,7 @@ The previous ledger is archived at
 | surface | figure | note |
 | --- | --- | --- |
 | Authored TS (authored corpus) | 58/63 exact · 58 token-equal · 0 refused | `scripts/scan-ts.py` |
-| Published TS dist scan | 418/455 exact · 31 not exact · 6 refused | 20 files; methods counted. Function-only slice: 248/274 · 17 · 9 (`scripts/ts_scan3.py`) |
+| Published TS dist scan | 419/455 exact · 31 not exact · 5 refused | 20 files; methods counted. Function-only slice: 248/274 · 17 · 9 (`scripts/ts_scan3.py`) |
 | Rust corpus | 3440 full / 3435 fast · wrong 0 | `RHEO_REQUIRE_INPUTS=1` |
 | Gate | 51 s, 211 binaries | `scripts/test-parallel.sh` |
 | Optimizer | 2 laws, both dogfooded | inline a returned binding; drop a dead write |
@@ -43,24 +43,24 @@ later item to dodge a failing earlier one.
 2. **Refusals on published code.** Each family is traced to one general cause;
    a per-class count is not evidence. Acceptance: the family's bodies move to
    exact or to a restatement, and the reason names one cause.
-   **Status:** **418/455 exact · 31 not exact · 6 refused** across 20 files.
+   **Status:** **419/455 exact · 31 not exact · 5 refused** across 20 files.
    Methods joined the inventory, so the denominator grew from 274: on the
    function-only slice (measured at 81b006b) **248/274 · 17 · 9**. Closed:
    regex literal as one value, the regex terminator, the fence inverse, the
-   block-brace lexer, `throw` as a statement head, statement-switch
+   block-brace lexer, a lone loop as a body, `throw` as a statement head,
    restatement, and method bodies with a receiver.
 
-   **The six that remain, by cause:**
+   **The five that remain, by cause:**
 
    | cause | count | bodies |
    | --- | --- | --- |
-   | no declared mechanism cue (writer path, not the reader) | 3 | `setByType`, `PromisifiedStore.resetAll`, `stripLiteral` |
+   | no declared mechanism cue (an empty projection) | 2 | `PromisifiedStore.resetAll`, `stripLiteral` |
    | an expression outside the declared mechanisms | 1 | `Command.isGlobalCommand` |
    | a mis-captured `)` as a statement | 1 | `run` (cac) |
    | a clause sequence dump | 1 | `stripLiteralFromToken` |
 
-   Three of six are the writer path below the reader; two are reader capture;
-   one is a missing expression law.
+   Two are an empty projection (a body shape the sequence law declines), two
+   are reader capture, one is a missing expression law.
 3. **The seam.** Acceptance: each law moves to a template row, so a language
    is two tables and two verbs. Falsifier: a second emitter (Python)
    reproduces the row without touching the shared IR.
