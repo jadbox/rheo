@@ -742,3 +742,30 @@ reverted rather than patched.
   This is the seam's first of the six inline laws to become a row: the variant
   is language-free and each emitter spells it — no shared code carries a
   language.
+
+- 2026-11-29 — **Branch inventory of `synth_inner`, and why `fold` is not a
+  `Reduce` row.** Live branches, in order, with what each still builds:
+
+```
+  predicate-only        refuse (a claim, not a program)
+  body_shaped           the shared IR — the row path
+  if_value/_block chain  text: an early-return chain
+  match_value (one arm) text, and now unreachable for the pure dispatch case
+                        that body_shaped admits (same kinds)
+  case / default         text: a statement switch
+  fold                   text, ~100 lines: signature parse, slice/return check,
+                         method, and a tail composition
+  string-predicate guard text
+  value return           text
+```
+
+`fold` is the next genuine row but is not a `Body::Reduce`: the law composes a
+*tail* (`let acc = xs.iter().copied().sum::<i64>(); 2 * sum`), and the
+reduction's text is a spelling that belongs in the emitter while the
+composition belongs in the IR. The shape that would carry both is a
+`Body::Fold { iter, method }` variant that emitters spell, composed with the
+existing `Restate` for the tail — two rows, not one. That is the design to land
+next; a `Reduce` shortcut would silently drop the accumulator binding that the
+inline law emits with an explicit `::<i64>`.
+
+  corpus 3432 fast / 3437 full · wrong 0 · workspace green
