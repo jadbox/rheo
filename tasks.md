@@ -1341,3 +1341,12 @@ later item to dodge a failing earlier one.
   `crates/rheo-cli/tests/quoted_edit.rs`. Trimming double quotes was tried and
   reverted — in a TS clause `"other"` the quotes are the literal, and trimming
   them makes the clause ambiguous (`write_gate` caught it).
+
+- 2026-11-29 — **Optimize contract documented and pinned (0147).** A quoted
+  block reproduces itself exactly, but a splice re-indents it and adds `;`: no
+  law to compare, only a copy. `optimize` refuses with `its sentence quotes a
+  block (a copy, not a law)` and leaves the file byte-identical; the five
+  refusal classes are stated in the decision. `optimize_contract.rs` pins the
+  quoted-block case. gen-tool3: 0 rewritten / 1 unchanged / 2 refused, named.
+  Falsifier for the next mechanism: a structural `while`/`loop` law makes the
+  refusal disappear for that shape.
