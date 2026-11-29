@@ -1264,3 +1264,19 @@ later item to dodge a failing earlier one.
   Lesson: when a generation refusal names a value, first write the sentence the
   reader emits for the same source; a refusal that disappears is a prose error,
   not an engine gap.
+
+- 2026-11-28 — **chain_comma root cause found, routing is the real fix.** The
+  arm law declined because `quoted_or_plain("`1`.")` does not trim the sentence
+  period, so the closing fence never matches and the otherwise term is rejected.
+  Trimming the period makes the row pass — but routing *multi-arm semicolon*
+  sentences to the arm law changes two emitter expectations: the arm law writes
+  `0 - 1` for `-1` and emits no derived test, where the expression-chain law
+  writes `-1` and a test. So the correct fix is to teach `expression_chain` the
+  comma form (it already produces one if_value per arm) and leave the arm law
+  as it is. Recorded; the four trial patches were reverted with the corpus at
+  3369 and all tests green.
+- 2026-11-28 — **Rust render not ported.** `join_names` writes from its own
+  reader sentence (`returns names.join(", ")`), so the *generation* is fine;
+  what is missing is the Rust emitter for the prose *render* order (`maps each
+  … then joins …`), which only the TS adapter has. It needs a `Body` shape, not
+  a sentence rule — next mechanism, with join_names as the falsifier.
