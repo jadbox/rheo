@@ -1289,3 +1289,15 @@ later item to dodge a failing earlier one.
   is a gated eprintln at each `return None` in `expression_chain` (value
   `is_expression`, condition `is_expression`, `pattern?`) — the row and the two
   lib tests are the guard. Reverted; corpus 3369, tests green.
+
+- 2026-11-28 — **Comma chain closed; conformance 11/11.** The diagnostic named
+  the predicate: the last arm's condition was `value > 9`,` — the comma before
+  `otherwise` belongs to the separator and stayed on the head. Trimming it and
+  splitting the head on a fence-aware comma makes the chain project as one
+  if_value per arm, so the value form and the derived test are kept and the arm
+  law is not rerouted. Corpus unchanged (3369 fast / 3374 full, no workspace body
+  is a comma chain); kept as a contract fix with the table as witness.
+- 2026-11-28 — **Rust render remains unported.** `join_names` writes from its
+  reader sentence but not from `maps each … then joins …`: the Rust adapter has
+  no body for the render order (TS does). Next mechanism; falsifier is
+  `gen-tool2:join_names`.
