@@ -252,6 +252,28 @@ of it (compilation), but not all. The law-level fix: apply the *law's* diff to
 the source text, never the writer's whole-body reconstruction, which is the edit
 law taken one step further (a diff computed from the laws, not from the print).
 
+## One sentence, two needs (measured 2026-11-29)
+
+A conditional can be stated two ways: **decomposed** (`returns a when c;
+otherwise b`) or **quoted** (`if c { a } else { b }`). They serve different
+consumers and cannot both win:
+
+| consumer | needs | because |
+| --- | --- | --- |
+| judging a contract against a body | decomposed | `code_logic` matches arms; a quoted body and a decomposed contract share no subject |
+| writing a tail conditional | quoted | decomposed arms re-emit as a guard and the source form is lost |
+| writing a whole-body conditional | decomposed | the writer builds the if-expression itself |
+
+Current rule: a conditional **after bindings** is quoted (the tail case), a
+**whole-body** conditional stays decomposed. Measured: the quoted form applied
+everywhere raised the corpus by 21 bodies but broke the contract-vs-body judge;
+this split keeps both.
+
+**Open design question:** a sentence should state the form (the guard fix did
+this for guard vs value) without preventing comparison. The candidate is one
+`form` field on the conditional effect, so the comparison looks at effects and
+the writer looks at the form — the same shape used for `braced`.
+
 ## The edit law (edit, not reprint) — opened 2026-11-29
 
 The writer reprints: it rebuilds a body from the IR, so everything the IR does

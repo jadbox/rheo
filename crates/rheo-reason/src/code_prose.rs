@@ -319,6 +319,22 @@ fn explain_bound(name: &str, bindings: &[(String, String)], rest: &str) -> Resul
             },
         };
     }
+    if rest.starts_with("if ") {
+        // A conditional after the bindings is the tail value: one expression,
+        // quoted whole. Decomposing it into arms and re-emitting a guard would
+        // lose the form the source wrote.
+        if let Ok((condition, then, after, otherwise, else_after, guarded)) = if_else(rest)
+            && !guarded
+            && after.is_none()
+            && else_after.is_none()
+        {
+            let value = format!("if {condition} {{ {then} }} else {{ {otherwise} }}");
+            return Ok(format!(
+                "`{name}` {prefix}; returns {}.",
+                crate::prose::fence(&value)
+            ));
+        }
+    }
     if rest.starts_with("match ") || rest.starts_with("if ") {
         let text = explain_after_bindings(name, rest)?;
         let head = format!("`{name}` ");
