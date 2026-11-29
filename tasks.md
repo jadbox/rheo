@@ -1643,3 +1643,14 @@ later item to dodge a failing earlier one.
   form per 0146. The lever is the routing of a leading statement before a
   value chain — a composer question, recorded, not changed. Experiment
   reverted; tree clean; corpus 3387.
+
+- 2026-11-29 — **Composer law blocked on structure, recorded (0150).** The
+  value-chain-after-a-statement case (`decimal_length9`) traces to
+  `["stmt","retif",…,"return"]`: `returns V when C` and `when C, then
+  `return V`` produce the same `retif` kind, so the writer cannot pick the
+  source's form. The law needs (1) effect provenance and (2) a branch tail on
+  a statement sequence; both are structural, and the previous composer
+  attempts cost bodies. Not attempted this turn; prototype gate is the 52-file
+  scan's exact count. The next refusal families are nested conditionals (7)
+  and empty bodies (1+), each needing new grammar (nested `when` arms, a `does
+  nothing` clause).
