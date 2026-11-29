@@ -27,13 +27,19 @@ pub fn sequence_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
             || trimmed.starts_with("appends ");
         // A lone flat guard is a unit body when its arm is a mutation: the
         // shape only the TypeScript reader emits, so Rust is untouched.
-        let flat_mutation = only
+        let flat_mutation = trimmed
             .split_once(", then ")
             .map(|(_, arm)| arm.trim())
             .is_some_and(|arm| {
+                // A mutation is a cue clause or an increment: `counts.files++`
+                // changes state as surely as `appends` does. The arm is a
+                // fenced span, so the fence comes off before the test.
+                let bare = arm.trim_end_matches('`').trim_end();
                 ["appends ", "sets ", "writes "]
                     .iter()
-                    .any(|cue| arm.starts_with(cue))
+                    .any(|cue| bare.starts_with(cue))
+                    || bare.ends_with("++")
+                    || bare.ends_with("--")
             });
         if !(only.starts_with("loop [")
             || (only.starts_with("when ") && only.contains('['))

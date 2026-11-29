@@ -578,3 +578,17 @@ reverted rather than patched.
   The order mattered: the clause change alone left the corpus at 3431 before
   the emitter was touched, so the shared path never regressed unseen. That is
   the sixth attempt at this class and the first to hold.
+
+- 2026-11-29 — **A lone flat guard's arm may be an increment.**
+  `pushFileFilterAndCount` is `when `c`, then `counts.files++`.`; the gate's
+  cue list knew `appends`/`sets`/`writes`, and the arm's trailing fence hid the
+  `++` from the test. The gate now strips the fence and accepts an increment.
+  Measured: dist **245 → 246 exact**, refusals **12 → 11**; authored 58, 0
+  refused; Rust 3431 fast, wrong 0; workspace green.
+
+- 2026-11-29 — **Brainstorm recorded: the form layer is one law wearing four
+  names.** `When.braced`, `object: "flat"`, the `else`/`otherwise` word and
+  `Effect.declaration` all answer one question. The note
+  (`docs/brainstorming/2026-11-29-form-layer.md`) proposes one `form` field,
+  migrates the four carriers to it, deletes three, and orders the steps by the
+  rule that worked: clause first, corpus, then emitter. Not landed.
