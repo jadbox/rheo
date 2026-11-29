@@ -1474,3 +1474,14 @@ later item to dodge a failing earlier one.
   in a quoted block, `match text_lines.next()`). Deciding `insert` (`&mut`)
   from `len` (`&self`) is the borrow checker, not a sentence law. Revert is
   clean; corpus back at 3375. Record: docs/decisions/0148.
+
+- 2026-11-29 — **`write` extended to TypeScript (prose→code in the second
+  language).** `write <path>:<fn> from "<sentence>"` dispatches on the
+  extension; TypeScript projects the sentence, synthesizes with the file's own
+  header, splices, and runs the package's `node --test`, reverting only on a
+  *new* failure. Also fixed: a synthesized TS sequence is emitted one level in,
+  so the written body has the source's indentation. Falsifier: tmpagent/ts-loops
+  `skipSpaces` written from the reader's sentence — node --test 3/3, check 3/3
+  exact; a deliberately wrong body restores the file byte for byte. Tests:
+  `crates/rheo-cli/tests/write_ts.rs` (2). Rust corpus 3376 fast, wrong 0, gate
+  green. The TypeScript path now has both directions.
