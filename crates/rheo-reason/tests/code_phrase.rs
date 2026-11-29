@@ -106,3 +106,23 @@ fn declared_predicates_take_a_name_argument() {
     // An argument must be a name, not an expression.
     assert!(translate(Language::Rust, "returns whether `text` starts with `a.b`").is_err());
 }
+
+#[test]
+fn typescript_predicates_use_their_own_spellings() {
+    assert_eq!(
+        translate(Language::TypeScript, "returns whether `text` is empty").unwrap(),
+        "returns `text.length === 0`."
+    );
+    assert_eq!(
+        translate(
+            Language::TypeScript,
+            "returns whether `text` starts with `prefix`"
+        )
+        .unwrap(),
+        "returns `text.startsWith(prefix)`."
+    );
+    // A phrase with no TypeScript spelling refuses rather than emitting a
+    // Rust call.
+    let error = translate(Language::TypeScript, "adds up the values").unwrap_err();
+    assert!(error.contains("no TypeScript spelling"), "{error}");
+}

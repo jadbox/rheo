@@ -8,6 +8,7 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Language {
     Rust,
+    TypeScript,
 }
 
 /// A declared call template: a phrase pattern and the expression it names.
@@ -199,7 +200,50 @@ const TERMS: [(&str, &str); 2] = [("even", "x % 2 == 0"), ("odd", "x % 2 != 0")]
 pub fn translate(language: Language, text: &str) -> Result<String, String> {
     match language {
         Language::Rust => translate_rust(text),
+        Language::TypeScript => translate_ts(text),
     }
+}
+
+/// A name: backticks stripped, alphanumeric or underscore only.
+fn name_only(text: &str) -> Option<String> {
+    let text = text.trim().trim_matches('`').trim();
+    (!text.is_empty())
+        .then_some(text)
+        .filter(|text| {
+            text.chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        })
+        .map(str::to_string)
+}
+
+/// The TypeScript spellings of the same phrases. The phrase is the interface;
+/// the method name is the adapter's. A phrase with no TypeScript spelling
+/// refuses by name rather than emitting a Rust call.
+pub fn translate_ts(text: &str) -> Result<String, String> {
+    let text = text.trim().trim_end_matches('.').trim();
+    const PREDICATES_TS: [(&str, &str, bool); 4] = [
+        (" is empty", "{owner}.length === 0", false),
+        (" starts with ", "{owner}.startsWith({arg})", true),
+        (" ends with ", "{owner}.endsWith({arg})", true),
+        (" contains ", "{owner}.includes({arg})", true),
+    ];
+    if let Some(rest) = text.strip_prefix("returns whether ") {
+        for (cue, shape, takes_arg) in PREDICATES_TS {
+            if takes_arg {
+                if let Some((owner, argument)) = rest.split_once(cue)
+                    && let (Some(owner), Some(argument)) = (name_only(owner), name_only(argument))
+                {
+                    let made = shape.replace("{owner}", &owner).replace("{arg}", &argument);
+                    return Ok(format!("returns `{made}`."));
+                }
+            } else if let Some(owner) = rest.strip_suffix(cue)
+                && let Some(owner) = name_only(owner)
+            {
+                return Ok(format!("returns `{}`.", shape.replace("{owner}", &owner)));
+            }
+        }
+    }
+    Err(format!("no TypeScript spelling: {text}"))
 }
 
 fn translate_rust(text: &str) -> Result<String, String> {

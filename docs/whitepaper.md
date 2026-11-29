@@ -1382,10 +1382,14 @@ templates (`repeats {text} {times} times` → `{text}.repeat({times})`), literal
 alternatives (`returns whether `raw` is `"yes"` or `"on"``), predicates
 (`returns whether `text` starts with `prefix`` → `text.starts_with(prefix)`),
 loop phrases (`skips the leading spaces in `text`` → the structural `while`
-clause), and phrase shapes. A template matches word by word; a placeholder captures one name, and
-a literal word must be equal. An alternative must be a literal — a quoted
-string, a number, or a settled constant; a bare word (`empty`) is a predicate,
-not a literal. An unmapped phrase or property refuses by
+clause), and phrase shapes. A template matches word by word; a placeholder
+captures one name, and a literal word must be equal. An alternative must be a
+literal — a quoted string, a number, or a settled constant; a bare word
+(`empty`) is a predicate, not a literal. The phrase is the interface and the
+method is the adapter's: `is empty` is `is_empty()` in Rust and
+`length === 0` in TypeScript, `starts with` is `starts_with`/`startsWith`. A
+phrase with no spelling in the target language refuses by name rather than
+emitting the other language's call. An unmapped phrase or property refuses by
 name; `write` then falls back to the sentence as written, so a sentence already
 in the clause grammar is never blocked by the translator. A held-out set of
 sentences, written before the lexicon grew, measures the mapping rate; the

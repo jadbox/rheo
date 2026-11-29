@@ -1099,8 +1099,19 @@ pub fn write_ts(file: &Path, name: &str, sentence: Option<&str>) -> Result<Write
             &owned
         }
     };
-    let spec = rheo_reason::spec::project_prose("write", sentence)
-        .map_err(|reason| format!("{name}: {reason}"))?;
+    // A natural phrase maps through the declared TypeScript lexicon first; a
+    // sentence already in the clause grammar is used as it stands.
+    let attempt = |text: &str| -> Result<rheo_reason::spec::Spec, String> {
+        rheo_reason::spec::project_prose("write", text)
+            .map_err(|reason| format!("{name}: {reason}"))
+    };
+    let spec = match rheo_reason::code_phrase::translate(
+        rheo_reason::code_phrase::Language::TypeScript,
+        sentence,
+    ) {
+        Ok(mapped) => attempt(&mapped).or_else(|_| attempt(sentence))?,
+        Err(_) => attempt(sentence)?,
+    };
     let made = rheo_reason::code_ts::synthesize_spec(&spec, &header)
         .map_err(|reason| format!("{name}: {reason}"))?;
     let mut spliced = source.clone();
