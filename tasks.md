@@ -1683,3 +1683,16 @@ later item to dodge a failing earlier one.
   same list as `check`, so map/check enumeration agrees (tooling, no exactness
   move). Corpus 3389, wrong 0, gate green. The next real swing is arm blocks;
   its design must not change any already-exact body's form.
+
+- 2026-11-29 — **Arm blocks specified, not shipped (0152).** The two largest
+  refusal families (nested control branch 7, not one outcome 7) are one shape:
+  an arm whose body is statements plus a tail. Proposed clause `returns V when
+  C after `S1; S2`; otherwise W` with a new `if_value_block` effect, so no
+  already-exact body changes form. Needs a reader arm split, a fence-aware
+  clause split (`expression_chain` splits on `; ` with `str::split` today), the
+  projection, and one emitter arm. Not shipped: two prior composer prototypes
+  lost, and this one must not repeat that guess.
+- 2026-11-29 — **Real-dependency coverage extended.** Scan now 12 crates / 67
+  files / 896 functions: 761 exact (84.9%), 59 form misses, 76 refusals. The
+  added crates (itoa, equivalent, either, heck) read at 100% on their small
+  files; the aggregate rose without a law.
