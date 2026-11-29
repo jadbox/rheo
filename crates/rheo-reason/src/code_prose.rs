@@ -16,7 +16,7 @@ pub fn explain_function(source: &str) -> Result<String, String> {
     let (body, raw) = mask_raw_strings(&body)?;
     // A nested item is restated by the clause law, never interpreted.
     let text = explain_body(&name, &body)?;
-    Ok(restore_raw(&text, &raw))
+    Ok(crate::prose::harmonize(&restore_raw(&text, &raw)))
 }
 
 /// Replace every raw string with a name-like token, so the statement splitter
@@ -1656,7 +1656,7 @@ mod tests {
             "fn stats(xs: &[i64]) -> i64 { let mut sum = 0; let mut count = 0; for x in xs { sum += x; count += 1; } sum + count }",
         )
         .expect("multi loop");
-        assert!(text.contains("for each `x` in `xs`"), "{text}");
+        assert!(text.contains("for each x in `xs`"), "{text}");
         // A compound assignment is the desugared rebinding.
         assert!(text.contains("sets `sum` to `sum + x`"), "{text}");
         assert!(text.contains("sets `count` to `count + 1`"), "{text}");
@@ -1667,7 +1667,7 @@ mod tests {
     fn a_comment_between_statements_is_not_code() {
         let text = explain_function("fn f(x: i64) -> i64 { check(x); // note\n let y = x + 1; y }")
             .expect("comment");
-        assert!(text.contains("binds `y` to `x + 1`"), "{text}");
+        assert!(text.contains("binds y to `x + 1`"), "{text}");
         assert!(!text.contains("note"), "{text}");
     }
 
@@ -1694,8 +1694,8 @@ mod tests {
     fn a_binding_in_the_middle_composes() {
         let text = explain_function("fn run(x: i64) -> i64 { check(x); let y = x + 1; y }")
             .expect("mid binding");
-        assert!(text.contains("binds `y` to `x + 1`"), "{text}");
-        assert!(text.contains("returns `y`"), "{text}");
+        assert!(text.contains("binds y to `x + 1`"), "{text}");
+        assert!(text.contains("returns y"), "{text}");
         // A trailing `;` means the last statement is not a returned value.
         let text =
             explain_function("fn t() { let x = 1; assert_eq!(x, 1); }").expect("unit test body");
@@ -1726,14 +1726,14 @@ mod tests {
             "fn doubled(values: &[i64]) -> Vec<i64> { values.iter().copied().map(|x| x * 2).collect::<Vec<i64>>() }",
         )
         .expect("map");
-        assert_eq!(text, "`doubled` maps each `x` in `values` to `x * 2`.");
+        assert_eq!(text, "`doubled` maps each x in `values` to `x * 2`.");
         let text = explain_function(
             "fn doubled_positives(values: &[i64]) -> Vec<i64> { values.iter().copied().filter(|x| *x > 0).map(|x| x * 2).collect::<Vec<i64>>() }",
         )
         .expect("composition");
         assert_eq!(
             text,
-            "`doubled_positives` keeps the `values` when `x > 0` and maps each `x` to `x * 2`."
+            "`doubled_positives` keeps the `values` when `x > 0` and maps each x to `x * 2`."
         );
     }
 
@@ -1819,7 +1819,7 @@ mod tests {
         // claim keeps its span.
         let text =
             explain_function("fn f(a: bool, b: bool) -> bool { a || b }").expect("disjunction");
-        assert_eq!(text, "`f` returns `a || b`.");
+        assert_eq!(text, "f returns `a || b`.");
     }
 
     #[test]
@@ -1839,7 +1839,7 @@ mod tests {
     fn a_statement_sequence_explains() {
         let text = explain_function("fn run(x: i64) -> i64 { let y = f(x); g(y); h(y) }")
             .expect("sequence");
-        assert!(text.contains("binds `y` to `f(x)`"), "{text}");
+        assert!(text.contains("binds y to `f(x)`"), "{text}");
         assert!(text.contains("then `g(y)`"), "{text}");
         assert!(text.contains("returns `h(y)`"), "{text}");
     }
@@ -1851,7 +1851,7 @@ mod tests {
         )
         .expect("branch");
         assert!(
-            text.contains("for each `x` in `xs`, when `x > 0`, adds `x` to `sum`"),
+            text.contains("for each x in `xs`, when `x > 0`, adds x to `sum`"),
             "{text}"
         );
         assert!(text.contains("returns `sum`"), "{text}");
@@ -1864,7 +1864,7 @@ mod tests {
         )
         .expect("loop");
         assert!(
-            text.contains("for each `x` in `xs`, adds `x` to `sum`"),
+            text.contains("for each x in `xs`, adds x to `sum`"),
             "{text}"
         );
         assert!(text.contains("returns `sum`"), "{text}");
@@ -1875,7 +1875,7 @@ mod tests {
         let text =
             explain_function("fn rank(x: i64) -> i64 { let y = x + 1; if y > 10 { return 3; } 1 }")
                 .expect("binding");
-        assert!(text.contains("binds `y` to `x + 1`"), "{text}");
+        assert!(text.contains("binds y to `x + 1`"), "{text}");
         assert!(text.contains("returns `3` when `y > 10`"), "{text}");
     }
 
@@ -1896,8 +1896,8 @@ mod tests {
             "fn name(k: u8) -> &'static str { match k { 1 => \"one\", 2 => \"two\", _ => \"other\" } }",
         )
         .expect("match");
-        assert!(text.contains("returns `\"one\"` when `k` is `1`"), "{text}");
-        assert!(text.contains("when `k` is `2`"), "{text}");
+        assert!(text.contains("returns `\"one\"` when k is `1`"), "{text}");
+        assert!(text.contains("when k is `2`"), "{text}");
         assert!(text.contains("otherwise `\"other\"`"), "{text}");
     }
 
@@ -1908,7 +1908,7 @@ mod tests {
                 .expect("explain");
         assert_eq!(
             text,
-            "`f` when `x > 0` [then `a()`; then `b()`]; otherwise [then `c()`]; returns `d()`."
+            "f when `x > 0` [then `a()`; then `b()`]; otherwise [then `c()`]; returns `d()`."
         );
     }
 
@@ -1919,7 +1919,7 @@ mod tests {
                 .expect("explain");
         assert_eq!(
             text,
-            "`f` for each `x` in `xs` [then `g(x)`; then `h(x)`]; returns `total()`."
+            "f for each x in `xs` [then `g(x)`; then `h(x)`]; returns `total()`."
         );
     }
 
@@ -1930,7 +1930,7 @@ mod tests {
             .expect("nested");
         assert_eq!(
             text,
-            "`f` when `x > 0` [when `x > 1` [then `a()`]]; returns `b()`."
+            "f when `x > 0` [when `x > 1` [then `a()`]]; returns `b()`."
         );
     }
 

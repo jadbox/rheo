@@ -141,6 +141,9 @@ pub fn first_unknown_clause(text: &str) -> Option<String> {
 
 fn without_name(text: &str) -> Option<&str> {
     let text = text.trim();
+    if let Some(rest) = crate::prose::bare_owner(text) {
+        return Some(rest);
+    }
     let Some(after) = text.strip_prefix('`') else {
         return Some(text);
     };

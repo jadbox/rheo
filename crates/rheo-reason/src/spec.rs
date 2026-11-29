@@ -972,12 +972,8 @@ fn fenced(text: &str) -> Option<String> {
 
 /// A guard chain, projected arm by arm.
 fn guard_arm_effects(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
-    let text = lowered.trim();
-    let mut rest = text;
-    if let Some(after) = rest.strip_prefix('`') {
-        let close = after.find('`')?;
-        rest = after[close + 1..].trim_start();
-    }
+    // The owner may be fenced or a bare one-character name.
+    let rest = strip_owner(lowered.trim());
     let (head, otherwise) = rest.split_once(" otherwise ")?;
     let otherwise = quoted_or_plain(otherwise.trim())?;
     if !return_term(&otherwise) {
@@ -1051,8 +1047,10 @@ fn return_term(text: &str) -> bool {
 /// The four element laws, projected from their sentence clauses.
 fn state_effects(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
     let mut rest = lowered.trim();
-    // A leading `` `name` `` is the subject, not a clause.
-    if let Some(after) = rest.strip_prefix('`') {
+    // A leading name is the subject, not a clause; it may be bare.
+    if let Some(after) = crate::prose::bare_owner(rest) {
+        rest = after;
+    } else if let Some(after) = rest.strip_prefix('`') {
         let close = after.find('`')?;
         rest = after[close + 1..].trim_start();
     }
@@ -1424,6 +1422,10 @@ fn return_conditional(lowered: &str) -> Option<(String, String, String, String)>
         (name, lowered[at + " returns ".len()..].trim())
     };
     let (then, after) = rest.split_once(" when ")?;
+    // A sentence with a second `when` is a chain: the arms law owns it.
+    if after.matches(" when ").count() > 1 {
+        return None;
+    }
     let (condition, otherwise) = after.split_once(" otherwise ")?;
     // A request ends with the target file: `otherwise -1 to src/lib.rs`.
     let otherwise = otherwise.split(" to ").next().unwrap_or(otherwise);
@@ -1662,6 +1664,9 @@ fn unfence(text: &str) -> String {
 
 fn strip_owner(text: &str) -> &str {
     let text = text.trim();
+    if let Some(rest) = crate::prose::bare_owner(text) {
+        return rest;
+    }
     let Some(after) = text.strip_prefix('`') else {
         return text;
     };

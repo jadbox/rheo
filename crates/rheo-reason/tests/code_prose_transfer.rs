@@ -101,7 +101,24 @@ fn workspace_functions_explain_without_a_wrong() {
                         true
                     } else {
                         let parts: Vec<&str> = explanation.split('`').collect();
-                        parts.len() >= 4
+                        // A one-letter value is displayed bare; it is still a
+                        // part and must be attested by the source.
+                        let bare = explanation
+                            .split_whitespace()
+                            .map(|word| {
+                                word.trim_matches(|ch: char| {
+                                    !ch.is_ascii_alphanumeric() && ch != '_'
+                                })
+                            })
+                            .filter(|word| {
+                                word.chars().count() == 1
+                                    && word.chars().all(|ch| ch.is_ascii_alphabetic() || ch == '_')
+                            })
+                            .all(|word| {
+                                compact(slice).contains(word) || compact(&code).contains(word)
+                            });
+                        parts.len() >= 2
+                            && bare
                             && parts.iter().skip(1).step_by(2).all(|part| {
                                 compact(slice).contains(&compact(part))
                                     || compact(&code).contains(&compact(part))

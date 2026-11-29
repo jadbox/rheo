@@ -18,6 +18,106 @@ pub(crate) struct Loop<'a> {
 
 /// A code span. A span that contains a backtick uses a double-backtick fence,
 /// so a template literal is quoted without splitting the sentence.
+/// A bare one-character owner followed by a known clause cue: `f binds x to 0`.
+pub(crate) fn bare_owner(text: &str) -> Option<&str> {
+    let text = text.trim();
+    let (first, rest) = text.split_once(' ')?;
+    if first.chars().count() != 1
+        || !first
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    {
+        return None;
+    }
+    const CUES: [&str; 17] = [
+        "binds ",
+        "returns ",
+        "keeps ",
+        "maps each ",
+        "for each ",
+        "when ",
+        "turns ",
+        "declares ",
+        "applies ",
+        "sets ",
+        "appends ",
+        "inserts ",
+        "drops ",
+        "adds ",
+        "multiplies ",
+        "writes ",
+        "removes ",
+    ];
+    CUES.iter().any(|cue| rest.starts_with(cue)).then_some(rest)
+}
+
+/// The display policy, in one place: a code span that is one letter reads
+/// better bare (`f returns x`). Every emitted sentence passes here.
+pub(crate) fn harmonize(sentence: &str) -> String {
+    let chars: Vec<char> = sentence.chars().collect();
+    let mut out = String::with_capacity(sentence.len());
+    let mut at = 0usize;
+    while at < chars.len() {
+        if chars[at] != '`' {
+            out.push(chars[at]);
+            at += 1;
+            continue;
+        }
+        let mut run = 0usize;
+        while at + run < chars.len() && chars[at + run] == '`' {
+            run += 1;
+        }
+        let content_start = at + run;
+        let mut close = None;
+        let mut i = content_start;
+        while i < chars.len() {
+            if chars[i] == '`' {
+                let mut r = 0usize;
+                while i + r < chars.len() && chars[i + r] == '`' {
+                    r += 1;
+                }
+                if r == run {
+                    close = Some(i);
+                    break;
+                }
+                i += r;
+                continue;
+            }
+            i += 1;
+        }
+        match close {
+            Some(end) => {
+                let content: String = chars[content_start..end].iter().collect();
+                let trimmed = content.trim();
+                if run == 1
+                    && trimmed.chars().count() == 1
+                    && trimmed
+                        .chars()
+                        .all(|ch| ch.is_ascii_alphabetic() || ch == '_')
+                {
+                    out.push_str(trimmed);
+                } else {
+                    for _ in 0..run {
+                        out.push('`');
+                    }
+                    out.push_str(&content);
+                    for _ in 0..run {
+                        out.push('`');
+                    }
+                }
+                at = end + run;
+            }
+            None => {
+                for _ in 0..run {
+                    out.push('`');
+                }
+                at += run;
+            }
+        }
+    }
+    out
+}
+
 pub(crate) fn fence(text: &str) -> String {
     // A span that itself contains a backtick is double-fenced with a space on
     // each side, so the closing run is unambiguous to a reader.
