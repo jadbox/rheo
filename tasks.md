@@ -22,8 +22,8 @@ The previous ledger is archived at
 | --- | --- | --- |
 | Authored TS (authored corpus) | 58/63 exact · 58 token-equal · 0 refused | `scripts/scan-ts.py` |
 | Published TS dist scan | 246/274 exact · 17 not exact · 11 refused | 20 files, `scripts/ts_scan3.py` |
-| Rust corpus | 3436 full / 3431 fast · wrong 0 | `RHEO_REQUIRE_INPUTS=1` |
-| Gate | 35 s, 207 binaries | `scripts/test-parallel.sh` |
+| Rust corpus | 3438 full / 3433 fast · wrong 0 | `RHEO_REQUIRE_INPUTS=1` |
+| Gate | 36 s, 211 binaries | `scripts/test-parallel.sh` |
 | Optimizer | 2 laws, both dogfooded | inline a returned binding; drop a dead write |
 | Prose plan merge | merge + named blocker | `rheo ask "simplify …"` |
 | Translator | 30/40 held-out sentences | `docs/decisions/0155` |
@@ -40,9 +40,8 @@ later item to dodge a failing earlier one.
 2. **Refusals on published code.** Each family is traced to one general cause;
    a per-class count is not evidence. Acceptance: the family's bodies move to
    exact or to a restatement, and the reason names one cause.
-3. **The seam.** *Five of six shared `Body` variants are still emitted inline*
-   (`render` is shared; dispatch, fold, predicate, value-return and mutation
-   are not). Acceptance: each moves to a template row, so a language is two
+3. **The seam.** *Three of six shared `Body` variants are rows* (`render`,
+   `dispatch`, `fold`); predicate, value-return and mutation are still inline. Acceptance: each moves to a template row, so a language is two
    tables and two verbs. Falsifier: a second emitter (Python) reproduces the
    row without touching the shared IR.
 4. **Optimization.** Laws are stated on the statement sequence and gated by the
@@ -842,3 +841,21 @@ inline law emits with an explicit `::<i64>`.
   The value-return route stays off (measured at 3433 → 3414 last turn); its
   blocker is recorded: `Body::Guards` needs block arms and a tail before the
   chain can route.
+
+- 2026-11-29 — **One dispatch row for both switch vocabularies.** The
+  TypeScript adapter carried two inline switch laws — `case`/`default` and
+  `match_value`/`match_default` — for one shape: a scrutinee, ground keys, a
+  value per key, and a default. `value_dispatch_body` now accepts both
+  vocabularies and skips the `name` declaration (the function's, not the
+  dispatch's); `from_spec` routes `case` through the direct builder; and both
+  TS branches became `ts_switch(&from_spec(spec)?)` — 84 lines out, 46 in.
+
+  Measured: TS scans unchanged (**58/63 · 246/274 · 11 refused**), Rust
+  **3433 fast / 3438 full**, wrong 0, workspace green (304 rheo-reason tests),
+  gate 36 s. The row's TypeScript arm is now exercised, not merely compiled:
+  `a_switch_round_trips_and_a_pattern_refuses` fails when `ts_switch` is made
+  to refuse and passes otherwise.
+
+  The label check stayed in the adapter — a case label is a JavaScript value,
+  a Rust pattern is not — which is the split the seam requires: the row carries
+  the shape, the arm carries the language.

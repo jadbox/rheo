@@ -2113,6 +2113,34 @@ pub fn synthesize(request: &str) -> Result<GeneratedTs, String> {
 
 /// The two statement laws: a guard chain returns per arm; a state body mutates
 /// its collection. `None` means the body is an expression.
+/// A dispatch, spelled as a statement switch. The row carries the scrutinee,
+/// the arms and the default; the adapter owns the label check, because a case
+/// label is a JavaScript value and a Rust pattern is not.
+fn ts_switch(body: &crate::synth_body::Body) -> Result<String, String> {
+    let crate::synth_body::Body::ValueDispatch {
+        scrutinee,
+        arms,
+        default,
+    } = body
+    else {
+        return Err("a switch spelling needs a value dispatch".to_string());
+    };
+    for (key, _) in arms {
+        if !ts_case(key.trim()) {
+            return Err(format!("TypeScript has no pattern `{key}`"));
+        }
+    }
+    let mut out = format!("  switch ({scrutinee}) {{\n");
+    for (key, value) in arms {
+        out.push_str(&format!("    case {key}:\n      return {value};\n"));
+    }
+    if let Some(default) = default {
+        out.push_str(&format!("    default:\n      return {default};\n"));
+    }
+    out.push_str("  }\n");
+    Ok(out)
+}
+
 fn ts_statements(body: &crate::synth_body::Body) -> Option<String> {
     use crate::synth_body::Body;
     match body {
@@ -2328,44 +2356,13 @@ fn synthesize_braced(spec: &crate::spec::Spec, header: &str) -> Result<Generated
         });
     }
     // A literal dispatch is a `switch` in TypeScript, an early-return chain in
-    // Rust: one spec, two renderings.
+    // Rust: one spec, two renderings. The shape is the shared row.
     if spec.effects.iter().any(|effect| effect.kind == "case") {
-        let default = spec
-            .effects
-            .iter()
-            .find(|effect| effect.kind == "default")
-            .ok_or("a dispatch needs a default")?;
-        let slot = spec
-            .effects
-            .iter()
-            .find(|effect| effect.kind == "case")
-            .map(|effect| effect.relation.clone())
-            .ok_or("a dispatch needs a scrutinee")?;
-        let mut body = format!(
-            "  switch ({slot}) {{
-"
-        );
-        for case in spec.effects.iter().filter(|effect| effect.kind == "case") {
-            body.push_str(&format!(
-                "    case {}:
-      return {};
-",
-                case.subject, case.object
-            ));
-        }
-        body.push_str(&format!(
-            "    default:
-      return {};
-  }}
-",
-            default.object
-        ));
+        let body = ts_switch(&crate::synth_body::from_spec(spec)?)?;
         return Ok(GeneratedTs {
-            source: format!(
-                "{header} {{
+            source: format!("{header} {{
 {body}}}
-"
-            ),
+"),
             name,
             body: body.trim_end().to_string(),
         });
@@ -2417,58 +2414,19 @@ fn synthesize_braced(spec: &crate::spec::Spec, header: &str) -> Result<Generated
             body: body.trim_end().to_string(),
         });
     }
-    // A pattern chain is a `switch`: a case label must be a JavaScript value;
-    // a Rust pattern refuses by name.
+    // A pattern chain is a `switch` too: a case label must be a JavaScript
+    // value, and a Rust pattern refuses by name. The same row, the same
+    // spelling; only the vocabulary differs.
     if spec
         .effects
         .iter()
         .any(|effect| effect.kind == "match_value")
     {
-        let default = spec
-            .effects
-            .iter()
-            .find(|effect| effect.kind == "match_default");
-        let slot = spec
-            .effects
-            .iter()
-            .find(|effect| effect.kind == "match_value")
-            .map(|effect| effect.relation.clone())
-            .ok_or("a pattern chain needs a scrutinee")?;
-        let mut body = format!(
-            "  switch ({slot}) {{
-"
-        );
-        for effect in spec
-            .effects
-            .iter()
-            .filter(|effect| effect.kind == "match_value")
-        {
-            let pattern = effect.subject.trim();
-            if !ts_case(pattern) {
-                return Err(format!("TypeScript has no pattern `{pattern}`"));
-            }
-            body.push_str(&format!(
-                "    case {pattern}:
-      return {};
-",
-                effect.object
-            ));
-        }
-        if let Some(default) = default {
-            body.push_str(&format!(
-                "    default:
-      return {};
-",
-                default.object
-            ));
-        }
-        body.push_str("  }\n");
+        let body = ts_switch(&crate::synth_body::from_spec(spec)?)?;
         return Ok(GeneratedTs {
-            source: format!(
-                "{header} {{
+            source: format!("{header} {{
 {body}}}
-"
-            ),
+"),
             name,
             body: body.trim_end().to_string(),
         });

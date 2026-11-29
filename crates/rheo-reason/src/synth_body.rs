@@ -192,7 +192,7 @@ pub fn from_spec(spec: &Spec) -> Result<Body, String> {
     if spec
         .effects
         .iter()
-        .any(|effect| matches!(effect.kind, "any" | "all" | "join" | "fold" | "match_value"))
+        .any(|effect| matches!(effect.kind, "any" | "all" | "join" | "fold" | "match_value" | "case"))
     {
         return body_from_spec(spec);
     }
@@ -304,7 +304,7 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
     if kinds(&["fold"]) {
         return fold_body(spec);
     }
-    if kinds(&["match_value"]) {
+    if kinds(&["match_value"]) || kinds(&["case"]) {
         return value_dispatch_body(spec);
     }
     if kinds(&["stmt", "loop", "retif", "when", "dispatch", "if_value"])
@@ -658,7 +658,9 @@ fn value_dispatch_body(spec: &Spec) -> Result<Body, String> {
     let mut default = None;
     for effect in &spec.effects {
         match effect.kind {
-            "match_value" => {
+            // The Rust `match` and the TypeScript `switch` name the same
+            // shape: one scrutinee, ground keys, one value per key.
+            "match_value" | "case" => {
                 match &scrutinee {
                     None => scrutinee = Some(effect.relation.clone()),
                     Some(seen) if *seen != effect.relation => {
@@ -668,7 +670,9 @@ fn value_dispatch_body(spec: &Spec) -> Result<Body, String> {
                 }
                 arms.push((effect.subject.clone(), effect.object.clone()));
             }
-            "match_default" => default = Some(effect.object.clone()),
+            "match_default" | "default" => default = Some(effect.object.clone()),
+            // The declaration names the function; the dispatch names the arms.
+            "name" => {}
             other => return Err(format!("a dispatch carries no `{other}`")),
         }
     }
