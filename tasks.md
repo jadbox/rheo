@@ -1401,3 +1401,12 @@ later item to dodge a failing earlier one.
   4 mapped / 6 refused; queue: keeps only the positive, doubles every, joins the
   names, largest value, tells whether empty, sum of the even values. Corpus
   3374 fast / 3379 full, gate green.
+
+- 2026-11-29 — **Held-out set grew to 13 rows before a mapping.** New shapes:
+  a loop with an early exit (first negative index), a field access (`returns
+  the name of `user``), a tuple return (smallest and largest). Measured with the
+  ratchet unchanged: 4 mapped / 9 refused. Then one mapping: `tells whether
+  `xs` is empty` -> `returns `xs.is_empty()`.`, writing `xs.is_empty()` on a
+  stub. Holdout 5 mapped / 8 refused. Corpus 3374 fast, gate green. Queue:
+  keeps-only-positive, doubles-every, joins-names, largest, sum-of-even,
+  first-negative-index, name-of-user, min-and-max.
