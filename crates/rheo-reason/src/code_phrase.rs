@@ -10,6 +10,38 @@ pub enum Language {
     Rust,
 }
 
+/// A declared count class: the phrase, the expression it counts over, and
+/// whether the count is the reader's reduction clause (a collection) or a
+/// single expression (a filtered character class).
+const COUNT_CLASSES: [(&str, &str, bool); 4] = [
+    ("words", "{owner}.split_whitespace()", true),
+    (
+        "digits",
+        "{owner}.chars().filter(|c| c.is_ascii_digit()).count()",
+        false,
+    ),
+    (
+        "letters",
+        "{owner}.chars().filter(|c| c.is_alphabetic()).count()",
+        false,
+    ),
+    (
+        "spaces",
+        "{owner}.chars().filter(|c| c.is_whitespace()).count()",
+        false,
+    ),
+];
+
+/// The two phrasings of a count: `counts the C in O` and
+/// `returns the number of C in O`.
+fn count_phrase(text: &str) -> Option<(&str, &str)> {
+    if let Some(rest) = text.strip_prefix("counts the ") {
+        return rest.split_once(" in ");
+    }
+    let rest = text.strip_prefix("returns the number of ")?;
+    rest.split_once(" in ")
+}
+
 /// A declared property of a value: the phrase and the expression it names.
 /// One table, one law: the phrase names an expression over the owner, not a
 /// case. A property outside the table refuses by name.
@@ -90,18 +122,19 @@ fn translate_rust(text: &str) -> Result<String, String> {
         && let Some((property, owner)) = rest.split_once(" of ")
     {
         let owner = owner.trim().trim_matches('`').trim();
-        if owner.is_empty()
-            || !owner
+        // The law claims only a single name; a phrase whose owner is not a
+        // name (`the number of words in text`) belongs to a later law.
+        if !owner.is_empty()
+            && owner
                 .chars()
                 .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
         {
-            return Err(format!("the subject is not a name: {owner}"));
+            let property = property.trim();
+            return match PROPERTIES.iter().find(|(phrase, _)| *phrase == property) {
+                Some((_, shape)) => Ok(format!("returns `{}`.", shape.replace("{owner}", owner))),
+                None => Err(format!("an unmapped property: {property}")),
+            };
         }
-        let property = property.trim();
-        return match PROPERTIES.iter().find(|(phrase, _)| *phrase == property) {
-            Some((_, shape)) => Ok(format!("returns `{}`.", shape.replace("{owner}", owner))),
-            None => Err(format!("an unmapped property: {property}")),
-        };
     }
     // `tells whether `xs` is empty` is the one emptiness predicate.
     if let Some(slot) = text.strip_prefix("tells whether ") {
@@ -121,19 +154,28 @@ fn translate_rust(text: &str) -> Result<String, String> {
         }
         return Ok(format!("returns `{slot}.is_empty()`."));
     }
-    // `counts the words in `text`` is the count mechanism's natural phrase.
-    if let Some(text_name) = text.strip_prefix("counts the words in ") {
-        let text_name = text_name.trim().trim_matches('`').trim();
-        if text_name.is_empty()
-            || !text_name
+    // `counts the <class> in `text``, or `returns the number of <class>
+    // in `text``: one count-class table, one law.
+    if let Some((class, owner)) = count_phrase(text) {
+        let owner = owner.trim().trim_matches('`').trim();
+        if owner.is_empty()
+            || !owner
                 .chars()
                 .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
         {
-            return Err(format!("the collection is not a name: {text_name}"));
+            return Err(format!("the subject is not a name: {owner}"));
         }
-        return Ok(format!(
-            "returns the count of `{text_name}.split_whitespace()`."
-        ));
+        let class = class.trim();
+        return match COUNT_CLASSES.iter().find(|(name, _, _)| *name == class) {
+            Some((_, shape, true)) => Ok(format!(
+                "returns the count of `{}`.",
+                shape.replace("{owner}", owner)
+            )),
+            Some((_, shape, false)) => {
+                Ok(format!("returns `{}`.", shape.replace("{owner}", owner)))
+            }
+            None => Err(format!("an unmapped count class: {class}")),
+        };
     }
     // `adds up the values` is the sum mechanism's natural phrase.
     if let Some(collection) = text.strip_prefix("adds up the ") {

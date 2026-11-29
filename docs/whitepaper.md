@@ -1377,7 +1377,8 @@ exact; a body that fails the package test restores the file.
 **A natural phrase is a declared translation, not a guess.**
 `code_phrase::translate` maps surface text to a clause only through closed
 tables: terms (`even`, `odd`), properties (`length`, `name`, `first word`,
-`last word`), and phrase shapes. An unmapped phrase or property refuses by
+`last word`), count classes (`words`, `digits`, `letters`, `spaces`), and
+phrase shapes. An unmapped phrase or property refuses by
 name; `write` then falls back to the sentence as written, so a sentence already
 in the clause grammar is never blocked by the translator. A held-out set of
 sentences, written before the lexicon grew, measures the mapping rate; the

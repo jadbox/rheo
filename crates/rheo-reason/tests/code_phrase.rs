@@ -31,3 +31,9 @@ fn a_property_outside_the_table_refuses_by_name() {
     let error = translate(Language::Rust, "returns the sum of `values`").unwrap_err();
     assert!(error.contains("unmapped property"), "{error}");
 }
+
+#[test]
+fn a_count_class_outside_the_table_refuses_by_name() {
+    let error = translate(Language::Rust, "counts the vowels in `text`").unwrap_err();
+    assert!(error.contains("unmapped count class"), "{error}");
+}
