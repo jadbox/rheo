@@ -1821,3 +1821,10 @@ later item to dodge a failing earlier one.
   later), statement outside shapes 8, branch does not return 7, for header 5.
   The for family splits into descending/expr-start index loops and needs a
   `reversed` clause; a quote fallback was refused by the projector.
+
+- 2026-11-29 — **Lone restated statement is a unit body (both languages).** The
+  later stage behind the single-call routing: `sequence_spec` accepted a
+  one-clause sentence only for a loop or branch. A lone `then `X`` now
+  projects. TS scan 62 → 65 exact, refusals 70 → 67; Rust 3395 → 3396 fast,
+  3400 → 3401 full, wrong 0, gate green. End-to-end `sortLine` written, node
+  1/1, check 1/1.

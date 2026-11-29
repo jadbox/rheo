@@ -16,7 +16,15 @@ pub fn sequence_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
     // A lone block is a body: one eternal loop or one branch block.
     if clauses.len() == 1 {
         let only = clauses[0].trim();
-        if !(only.starts_with("loop [") || (only.starts_with("when ") && only.contains('['))) {
+        // A lone restated statement is a unit body (`f then `call()`.`).
+        let trimmed = only.trim_end_matches('.');
+        let lone_statement = trimmed.starts_with("then ")
+            && !trimmed.contains([';', '{', '}'])
+            && trimmed.ends_with('`');
+        if !(only.starts_with("loop [")
+            || (only.starts_with("when ") && only.contains('['))
+            || lone_statement)
+        {
             return None;
         }
     }
@@ -510,6 +518,17 @@ mod tests {
         assert_eq!(kinds, vec!["bind", "stmt", "return"]);
         assert_eq!(effects[0].subject, "mut lines");
         assert!(effects[1].object.contains("lines.extend("));
+    }
+
+    #[test]
+    fn a_lone_restated_statement_projects() {
+        let span = crate::spec::Span {
+            source: "t".to_string(),
+            line: 1,
+        };
+        let effects = sequence_spec("`f` then `xs.push(1)`.", &span).expect("lone statement");
+        assert_eq!(effects.len(), 1);
+        assert_eq!(effects[0].kind, "stmt");
     }
 
     #[test]
