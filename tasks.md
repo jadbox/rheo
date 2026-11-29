@@ -1426,3 +1426,12 @@ later item to dodge a failing earlier one.
   `values.iter().copied().filter(|x| *x > 0).collect()`. Holdout 7 mapped / 6
   refused. Corpus 3374 fast, gate green. Queue: doubles every, joins the names,
   largest, sum-of-even, first-negative-index, min-and-max.
+
+- 2026-11-29 — **Structural while: projector + IR + emitters landed.**
+  `while `cond` [steps]` projects to while/endwhile, `Stmt::While` is in the IR,
+  and both adapters emit it. Falsifier green: gen-tool3's `skip_spaces` writes
+  from the structural sentence, tests 3/3, check 3/3, optimize 3 unchanged / 0
+  refused. **Half the pair:** the reader still states a while as a quoted block,
+  so the corpus is unchanged (3374 fast / 3379 full) and optimize certifies the
+  quote rather than the law. The reader law is the remaining half; 0147's
+  falsifier is not yet met.
