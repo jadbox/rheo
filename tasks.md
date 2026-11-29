@@ -1394,3 +1394,10 @@ later item to dodge a failing earlier one.
   records the count. Corpus 3374 fast / 3379 full, gate green. Remaining queue:
   counts the words, keeps only the positive, doubles every, joins the names,
   largest value, tells whether empty, sum of the even values.
+
+- 2026-11-29 — **Translator: one held-out row landed.** `counts the words in
+  `text`` maps to `returns the count of `text.split_whitespace()`.`, and a stub
+  writes `text.split_whitespace().count()` from the natural sentence. Holdout
+  4 mapped / 6 refused; queue: keeps only the positive, doubles every, joins the
+  names, largest value, tells whether empty, sum of the even values. Corpus
+  3374 fast / 3379 full, gate green.
