@@ -75,8 +75,15 @@ later item to dodge a failing earlier one.
    changes are replaced. Measured: `itoa` 1.0.19 is **0 rewritten, 6 unchanged,
    0 refused** (it was 3 refused for "comments would be lost"); the demo crate
    `tmpagent/opt-demo` rewrites a commented dead store and keeps the comment.
-   The remaining gap is the law count, not the splice: itoa's bodies are already
-   canonical, so a third law is needed for a win on published code.
+   The remaining gap is the law count, not the splice. Measured sweep of the
+   published and dogfood crates: `itoa` 6/6, `adler2` 9/9, `real-rust` 7/7,
+   `gen-cli` 1/1, `gen-linecount` 1/1 — **every body canonical, 0 candidates**.
+   The two laws simplify a body the round trip *changed*; these crates round-trip
+   exactly, so nothing is left to remove. A third law needs a real redundancy,
+   and the natural generalization is **single-use binding inlining** (pure,
+   exactly one read) — the same law as `inline_returns`, widened from the tail
+   to any single read. Falsifier: it must fire on a published crate, not on a
+   fixture written to fire.
 5. **The translator.** Held-out sentences, closed lexicon, refusal by name.
    Acceptance: mapping rate rises with no wrong program.
    **Status:** **30/40** held-out sentences (`docs/decisions/0155`). Static.
