@@ -1010,10 +1010,40 @@ fn continues_statement(rest: &str) -> bool {
     })
 }
 
+/// The first `{` that opens a block: outside strings, templates and regex
+/// literals. A brace inside `${…}` is an interpolation, not a block, and a raw
+/// `find('{')` will find it.
+fn block_open(text: &str) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let mut at = 0usize;
+    while at < bytes.len() {
+        match bytes[at] {
+            quote @ (b'"' | b'\'' | b'`') => {
+                at += 1;
+                while at < bytes.len() {
+                    if bytes[at] == b'\\' {
+                        at += 2;
+                        continue;
+                    }
+                    if bytes[at] == quote {
+                        at += 1;
+                        break;
+                    }
+                    at += 1;
+                }
+            }
+            b'/' if opens_regex(text, at) => at = skip_regex(bytes, at) + 1,
+            b'{' => return Some(at),
+            _ => at += 1,
+        }
+    }
+    None
+}
+
 /// The end of one statement's own syntax: a braced run to its `}`, or a
 /// brace-less one to its `;`.
 fn own_end(text: &str) -> Option<usize> {
-    let open = text.find('{');
+    let open = block_open(text);
     let semi = top_level(text, ';');
     match (open, semi) {
         (Some(open), Some(semi)) if open > semi => Some(semi + 1),
@@ -3514,6 +3544,25 @@ mod tests {
         assert!(!unread.iter().any(|(name, _)| name == "Fetcher.json"), "{unread:?}");
     }
 
+    #[test]
+    fn a_brace_inside_a_template_is_not_a_block() {
+        // own_end used a raw find('{'), which finds the interpolation's brace
+        // inside a template literal and slices the arm between `}` and the
+        // closing backtick.
+        let source = r#"export function describe(a: boolean, b: boolean, x: number): string {
+  if (a) return `file:///${x}`;
+  else if (b) return `id ${x}`;
+  else {
+    x += 1;
+  }
+  return `${x}`;
+}
+"#;
+        let explanation = explain_function(source, "describe").expect("explain");
+        let spec = crate::spec::project_prose("t", &explanation).expect("project");
+        let made = synthesize_spec(&spec, "export function describe(a: boolean, b: boolean, x: number): string").expect("emit");
+        assert!(made.source.contains("id"), "{}", made.source);
+    }
     #[test]
     fn a_thrown_error_is_a_statement() {
         // No language spells `throw` as an expression; the restatement law

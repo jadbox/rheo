@@ -21,9 +21,9 @@ The previous ledger is archived at
 | surface | figure | note |
 | --- | --- | --- |
 | Authored TS (authored corpus) | 58/63 exact · 58 token-equal · 0 refused | `scripts/scan-ts.py` |
-| Published TS dist scan | 416/455 exact · 30 not exact · 9 refused | 20 files; methods counted. Function-only slice: 248/274 · 17 · 9 (`scripts/ts_scan3.py`) |
-| Rust corpus | 3439 full / 3434 fast · wrong 0 | `RHEO_REQUIRE_INPUTS=1` |
-| Gate | 47 s, 211 binaries | `scripts/test-parallel.sh` |
+| Published TS dist scan | 418/455 exact · 31 not exact · 6 refused | 20 files; methods counted. Function-only slice: 248/274 · 17 · 9 (`scripts/ts_scan3.py`) |
+| Rust corpus | 3440 full / 3435 fast · wrong 0 | `RHEO_REQUIRE_INPUTS=1` |
+| Gate | 51 s, 211 binaries | `scripts/test-parallel.sh` |
 | Optimizer | 2 laws, both dogfooded | inline a returned binding; drop a dead write |
 | Prose plan merge | merge + named blocker | `rheo ask "simplify …"` |
 | Translator | 30/40 held-out sentences | `docs/decisions/0155` |
@@ -43,26 +43,24 @@ later item to dodge a failing earlier one.
 2. **Refusals on published code.** Each family is traced to one general cause;
    a per-class count is not evidence. Acceptance: the family's bodies move to
    exact or to a restatement, and the reason names one cause.
-   **Status:** **416/455 exact · 30 not exact · 9 refused** across 20 files.
+   **Status:** **418/455 exact · 31 not exact · 6 refused** across 20 files.
    Methods joined the inventory, so the denominator grew from 274: on the
    function-only slice (measured at 81b006b) **248/274 · 17 · 9**. Closed:
-   regex literal as one value, the regex terminator, the fence inverse,
-   statement-switch restatement, method bodies with a receiver.
+   regex literal as one value, the regex terminator, the fence inverse, the
+   block-brace lexer, `throw` as a statement head, statement-switch
+   restatement, and method bodies with a receiver.
 
-   **The remainder is not one class.** A traced inventory found that **12 of
-   the 13 remaining refusals fail after a successful read**, in the sentence to
-   `Block` validation, not in a statement shape:
+   **The six that remain, by cause:**
 
-   | stage | count | examples |
+   | cause | count | bodies |
    | --- | --- | --- |
-   | a bound value `is_expression` rejects | 4 | `ViteNodeRunner.directRequest`, `CallSiteToString` |
-   | a restated statement neither control head nor expression | 3 | `_resolveUrl`, `run` |
-   | no declared mechanism cue in the sentence | 3 | `setByType`, `resetAll` |
-   | a returned value that is not one expression | 1 | `stripLiteralFromToken` |
-   | an assignment value that is not one expression | 1 | `Option.constructor` |
+   | no declared mechanism cue (writer path, not the reader) | 3 | `setByType`, `PromisifiedStore.resetAll`, `stripLiteral` |
    | an expression outside the declared mechanisms | 1 | `Command.isGlobalCommand` |
+   | a mis-captured `)` as a statement | 1 | `run` (cac) |
+   | a clause sequence dump | 1 | `stripLiteralFromToken` |
 
-   So the next law is a `block.rs` validation gap, not a reader shape.
+   Three of six are the writer path below the reader; two are reader capture;
+   one is a missing expression law.
 3. **The seam.** Acceptance: each law moves to a template row, so a language
    is two tables and two verbs. Falsifier: a second emitter (Python)
    reproduces the row without touching the shared IR.
