@@ -87,10 +87,17 @@ def main() -> int:
         if span is None:
             continue
         start, end = span
+        # The tool finds a project by its manifest and may compile the result,
+        # so the scratch is the project itself: same manifest, same modules.
+        # Only the build output is left behind.
         scratch = pathlib.Path(tempfile.mkdtemp(prefix="rheo-dogfood-gen-"))
-        (scratch / "package.json").write_text('{"type": "module"}\n')
-        blank = scratch / relative
-        blank.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(
+            project,
+            scratch / project.name,
+            symlinks=True,
+            ignore=shutil.ignore_patterns("target", "node_modules", ".git"),
+        )
+        blank = scratch / project.name / relative
         blank.write_text(original[: start + 1] + "\n  todo\n" + original[end:])
         wrote = subprocess.run(
             [str(rheo), "ask", f'write {blank}:{name} from "{prose[name]}"'],
@@ -112,7 +119,12 @@ def main() -> int:
             continue
         generated = written[emitted[0] + 1 : emitted[1]]
         work = pathlib.Path(tempfile.mkdtemp(prefix="rheo-dogfood-test-"))
-        shutil.copytree(project, work / project.name, symlinks=True)
+        shutil.copytree(
+            project,
+            work / project.name,
+            symlinks=True,
+            ignore=shutil.ignore_patterns("target", "node_modules", ".git"),
+        )
         target = work / project.name / relative
         target.write_text(original[: start + 1] + generated + original[end:])
         tests = subprocess.run(

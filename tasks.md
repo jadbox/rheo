@@ -1896,3 +1896,9 @@ later item to dodge a failing earlier one.
   `function parse` inside `function parseLine`; `push_of` truncated arguments
   at an inner `)`; a multi-statement guarded branch silently dropped everything
   after the first matching statement. Dogfood 13/13 across paths and csv.
+
+- 2026-11-29 — **Rust dogfood 11/11; restatement covers brace-less and
+  terminated statements; quoted spans re-indent.** The harness copies the
+  project (not just the manifest). TS scan 95 → 96 exact, refusals 25 → 24;
+  Rust 3397/3402, wrong 0; gate 40 s. Dogfood total: 24 of 24 bodies across
+  four projects, two languages.

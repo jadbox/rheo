@@ -528,7 +528,10 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
             return restate_block(text);
         };
         let rest = rest.trim_start();
-        let open = rest.find('{').ok_or("a loop has no body")?;
+        // A brace-less loop body is not the block form: restate it.
+        let Some(open) = rest.find('{') else {
+            return restate_block(text);
+        };
         let close = matching(rest, open, '{', '}').ok_or("unbalanced loop body")?;
         let body = rest[open + 1..close].trim();
         let mut clauses = Vec::new();
@@ -613,10 +616,12 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
     {
         return Ok(restated);
     }
-    // A call done for effect (`emitter.emit(…);`) is a restated statement.
+    // Anything terminated by a top-level `;` is a statement this adapter does
+    // not name: restate it. A call for effect, an arrow-argument expression, a
+    // compact ternary assignment — the span is well defined either way.
     if let Some(semi) = top_level(text, ';') {
         let statement = text[..semi].trim();
-        if !statement.is_empty() && crate::code_source::is_expression(statement) {
+        if !statement.is_empty() {
             return Ok((
                 TsStatement::Statement(statement.to_string()),
                 &text[semi + 1..],
@@ -680,8 +685,15 @@ fn restated_block(text: &str) -> Option<(&str, &str)> {
     if !head {
         return None;
     }
-    let open = text.find('{')?;
-    let mut end = matching(text, open, '{', '}')? + 1;
+    // A brace-less control statement ends at its ';': for (…) await f(x);
+    let open = text.find('{');
+    let semi = top_level(text, ';');
+    let mut end = match (open, semi) {
+        (Some(open), Some(semi)) if open > semi => semi + 1,
+        (Some(open), _) => matching(text, open, '{', '}')? + 1,
+        (None, Some(semi)) => semi + 1,
+        _ => return None,
+    };
     while let Some(rest) = text.get(end..) {
         let rest = rest.trim_start();
         if !["catch", "finally"].iter().any(|cue| rest.starts_with(cue)) {
@@ -2033,6 +2045,36 @@ pub fn synthesize_spec(spec: &crate::spec::Spec, header: &str) -> Result<Generat
     })
 }
 
+/// A quoted statement at `pad`. Continuation lines are shifted by the
+/// difference between their own base indent and `pad`, so a span read at one
+/// depth lands at another without carrying the source indentation with it.
+fn reindent(value: &str, pad: &str) -> String {
+    let mut lines = value.lines();
+    let Some(first) = lines.next() else {
+        return String::new();
+    };
+    let rest: Vec<&str> = lines.collect();
+    let base = rest
+        .iter()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| line.len() - line.trim_start().len())
+        .min()
+        .unwrap_or(0);
+    let mut out = String::from(first.trim_end());
+    for line in rest {
+        out.push('\n');
+        if line.trim().is_empty() {
+            continue;
+        }
+        let indent = line.len() - line.trim_start().len();
+        let keep = indent.saturating_sub(base);
+        out.push_str(pad);
+        out.push_str(&" ".repeat(keep));
+        out.push_str(line.trim_start());
+    }
+    out
+}
+
 /// The TypeScript spelling of the shared block statements.
 /// A JavaScript `case` label: a number, a quoted string, or a boolean.
 fn ts_case(pattern: &str) -> bool {
@@ -2156,6 +2198,7 @@ fn ts_sequence(stmts: &[crate::block::Stmt], indent: usize) -> Result<String, St
                 // The same law as the Rust emitter: a block statement is not
                 // terminated by a semicolon.
                 let value = crate::spec::compound_update(value).unwrap_or_else(|| value.clone());
+                let value = reindent(&value, &pad);
                 if crate::spec::block_statement(&value) {
                     out.push_str(&format!("{pad}{value}\n"));
                 } else {
@@ -2615,6 +2658,14 @@ mod tests {
         )
         .expect("emit");
         assert!(made.body.contains("} while (n > 0);"), "{}", made.body);
+    }
+
+    #[test]
+    fn a_quoted_statement_is_reindented_at_its_pad() {
+        let value = "if (x) {\n  a();\n  b();\n}";
+        assert_eq!(reindent(value, ""), value);
+        assert_eq!(reindent(value, "  "), "if (x) {\n    a();\n    b();\n  }");
+        assert_eq!(reindent(value, "\t"), "if (x) {\n\t  a();\n\t  b();\n\t}");
     }
 
     #[test]

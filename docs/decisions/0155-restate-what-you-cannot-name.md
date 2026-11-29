@@ -49,6 +49,26 @@ not hidden.
 - `try`/`catch`: restated, and a restated `try` absorbs its handlers so the
   statement is not split at `catch`.
 
+
+## Refinement: terminated statements, brace-less control, re-indentation
+
+Three gaps the same law closed after the first measurement:
+
+1. A brace-less control statement (`for (const f of files) await run(f);`)
+   has no block to match; it ends at its `;` and is restated there.
+2. Any statement terminated by a top-level `;` is restated. The gate was
+   `is_expression`, which refused arrow-argument expressions and compact
+   assignments the adapter has no clause for, though their span is exact.
+3. A quoted statement is re-emitted at its target pad: continuation lines are
+   shifted by the difference between their captured indent and the pad, so a
+   span read at one depth lands at another. Without this the writer carried
+   the source indentation into a deeper block.
+
+The Rust dogfood run (11 bodies across two crates) is the language-neutral
+check: 6 of 6 and 5 of 5 regenerate and pass `cargo test`. The harness copies
+the project, not just its manifest — a manifest alone leaves a multi-file
+crate without its modules.
+
 ## Falsifier
 
 A restated multi-line statement emitted at the wrong indentation, or a quoted
