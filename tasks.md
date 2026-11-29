@@ -1828,3 +1828,9 @@ later item to dodge a failing earlier one.
   projects. TS scan 62 → 65 exact, refusals 70 → 67; Rust 3395 → 3396 fast,
   3400 → 3401 full, wrong 0, gate green. End-to-end `sortLine` written, node
   1/1, check 1/1.
+
+- 2026-11-29 — **TS: declarations without a value are restated (scan 65 → 69).**
+  `let resolve;` has no binding; it is a restated declaration. The bug was
+  `leading_binding` finding the next statement's `=`; a `;` before the `=` now
+  ends the declaration. TS scan exact 65 → 69, refusals 67 → 62. End-to-end
+  `zero` written, node 1/1, check 1/1. Rust 3396 fast, wrong 0, gate green.

@@ -436,19 +436,23 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
             "a guarded branch is not a push or a return: `{block}`"
         ));
     }
-    // A destructuring declaration is restated: its pattern is source text,
-    // not a name the rules can bind.
+    // A declaration that is not a simple name binding is restated: a
+    // destructuring pattern (`const { a, b } = x`) or no initializer
+    // (`let resolve`). Neither has a name and value to bind.
     if let Some(after) = text
         .strip_prefix("let ")
         .or_else(|| text.strip_prefix("const "))
         .or_else(|| text.strip_prefix("var "))
-        && after.trim_start().starts_with(['{', '['])
+        && let Some(semi) = top_level(text, ';')
     {
-        let semi = top_level(text, ';').ok_or("a declaration has no `;`")?;
-        return Ok((
-            TsStatement::Statement(text[..semi].trim().to_string()),
-            &text[semi + 1..],
-        ));
+        let head = &text[..semi];
+        let pattern = after.trim_start().starts_with(['{', '[']);
+        if pattern || !head.contains(" = ") {
+            return Ok((
+                TsStatement::Statement(text[..semi].trim().to_string()),
+                &text[semi + 1..],
+            ));
+        }
     }
     if let Some(after) = text
         .strip_prefix("let ")
@@ -500,6 +504,11 @@ fn leading_binding(after: &str) -> Result<((String, String, Option<String>), &st
     let eq = after
         .find(" = ")
         .ok_or_else(|| "a binding has no `=`".to_string())?;
+    // A `;` before the `=` ends the declaration: `let a; let b = 0` is two
+    // statements, not a binding of `a; let b`.
+    if top_level(after, ';').is_some_and(|semi| semi < eq) {
+        return Err("a declaration has no `=`".to_string());
+    }
     let head = after[..eq].trim();
     let name = head.split(':').next().unwrap_or(head).trim();
     if name.is_empty()
@@ -2283,6 +2292,20 @@ mod tests {
             "{}",
             made.body
         );
+    }
+
+    #[test]
+    fn a_declaration_without_a_value_is_restated() {
+        let source =
+            "export function zero(): number {\n  let value;\n  value = 0;\n  return value;\n}\n";
+        let sentence = explain_function(source, "zero").expect("declaration");
+        assert_eq!(
+            sentence,
+            "`zero` then `let value`; sets `value` to `0`; returns `value`."
+        );
+        let spec = crate::spec::project_prose("t", &sentence).expect("spec");
+        let made = synthesize_spec(&spec, "export function zero(): number").expect("emit");
+        assert!(made.body.contains("let value;"), "{}", made.body);
     }
 
     #[test]
