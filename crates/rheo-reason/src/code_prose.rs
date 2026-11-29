@@ -207,6 +207,9 @@ fn explain_bound(name: &str, bindings: &[(String, String)], rest: &str) -> Resul
     // otherwise b; and <tail>". The value's own law supplies the sentence.
     if let Some(((binding, value), tail)) = bindings.split_first()
         && control_value(value)
+        // A match used as a value is quoted: expanding its arms into the
+        // sentence loses the binding it belongs to.
+        && !value.trim_start().starts_with("match ")
         && !value.trim_start().starts_with("if let ")
         && !value.trim_start().starts_with("while let ")
     {
@@ -1668,8 +1671,9 @@ mod tests {
             "fn label(kind: i64) -> &'static str { let name = match kind { 1 => \"one\", _ => \"many\" }; name }",
         )
         .expect("match binding");
+        // A match used as a value is quoted, not expanded into the sentence.
         assert!(
-            text.contains("binds `name` to `\"one\"` when `kind` is `1`; otherwise `\"many\"`"),
+            text.contains("binds `name` to `match kind { 1 => \"one\", _ => \"many\" }`"),
             "{text}"
         );
         assert!(text.contains("and returns `name`"), "{text}");
