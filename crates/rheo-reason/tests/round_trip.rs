@@ -396,6 +396,8 @@ fn workspace_bodies_round_trip_without_a_wrong() {
         std::collections::BTreeMap::new();
     let mut synth_reasons: std::collections::BTreeMap<String, usize> =
         std::collections::BTreeMap::new();
+    let mut unclosed_total = 0usize;
+    let mut unclosed_misaligned = 0usize;
     let mut explain_reasons: std::collections::BTreeMap<String, usize> =
         std::collections::BTreeMap::new();
     let mut seen: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
@@ -495,6 +497,18 @@ fn workspace_bodies_round_trip_without_a_wrong() {
                         );
                     }
                     refused_explain += 1;
+                    if let Some(fragment) = reason.strip_prefix("unclosed block: ") {
+                        unclosed_total += 1;
+                        let head = fragment.trim_start();
+                        let boundary = [
+                            "if ", "for ", "let ", "match ", "return ", "while ", "loop ", "{",
+                        ]
+                        .iter()
+                        .any(|cue| head.starts_with(cue));
+                        if !boundary {
+                            unclosed_misaligned += 1;
+                        }
+                    }
                     *explain_reasons.entry(reason).or_default() += 1;
                     continue;
                 }
@@ -760,6 +774,8 @@ fn workspace_bodies_round_trip_without_a_wrong() {
     for refusal in &spec_refusals {
         println!("spec-refusal: {refusal}");
     }
+    println!("unclosed: {unclosed_total} total, {unclosed_misaligned} misaligned-origin");
+
     let mut explained: Vec<_> = explain_reasons.into_iter().collect();
     explained.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
     for (reason, count) in explained.iter().take(8) {

@@ -1531,6 +1531,12 @@ fn matching(text: &str, open: usize) -> Result<usize, String> {
             _ => {}
         }
     }
+    if std::env::var_os("RHEO_TRACE_MATCHING").is_some() {
+        eprintln!(
+            "matching-fail: {}",
+            std::backtrace::Backtrace::force_capture()
+        );
+    }
     Err(format!(
         "unclosed block: {}",
         text.chars().take(70).collect::<String>()
