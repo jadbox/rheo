@@ -757,18 +757,6 @@ pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
         let quotes_block = ["`for ", "`while ", "`loop ", "`match ", "`if "]
             .iter()
             .any(|cue| explanation.contains(cue));
-        if quotes_block {
-            report
-                .refused
-                // A quoted block is a copy, not a law: it round-trips, but
-                // there is nothing for the canonicaliser to compare, so the
-                // verb says so instead of claiming a rewrite.
-                .push((
-                    name,
-                    "its sentence quotes a block (a copy, not a law)".to_string(),
-                ));
-            continue;
-        }
         let spec = match rheo_reason::spec::project_prose("body", &explanation) {
             Ok(spec) => spec,
             Err(reason) => {
@@ -786,7 +774,19 @@ pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
         };
         let current = normalize_body(&source[open + 1..close]);
         if current == normalize_body(&generated.body) {
+            // A quoted block that reproduces itself exactly is canonical too:
+            // the sentence is a copy, but the copy is faithful, so no splice
+            // is needed and nothing is lost.
             report.unchanged.push(name);
+            continue;
+        }
+        if quotes_block {
+            // A quoted block that would change is a copy whose indentation or
+            // termination differs: refuse rather than churn it.
+            report.refused.push((
+                name,
+                "its sentence quotes a block (a copy, not a law)".to_string(),
+            ));
             continue;
         }
         // A canonical rewrite is not an improvement if it is wider or taller:

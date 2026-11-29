@@ -41,7 +41,7 @@ fn fixture(tag: &str) -> PathBuf {
 }
 
 #[test]
-fn a_quoted_block_is_refused_and_left_untouched() {
+fn a_quoted_block_that_round_trips_is_canonical() {
     let dir = fixture("quoted");
     let file = dir.join("src/lib.rs");
     let before = fs::read_to_string(&file).unwrap();
@@ -56,8 +56,12 @@ fn a_quoted_block_is_refused_and_left_untouched() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(
-        report.contains("quotes a block"),
-        "the refusal is named: {report:?}"
+        report.contains("already canonical"),
+        "a faithful copy is canonical: {report:?}"
+    );
+    assert!(
+        !report.contains("quotes a block"),
+        "no false refusal: {report:?}"
     );
     assert_eq!(fs::read_to_string(&file).unwrap(), before);
     let _ = fs::remove_dir_all(&dir);
