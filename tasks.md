@@ -1565,3 +1565,13 @@ later item to dodge a failing earlier one.
   from prose, crate tests 2/2, check 2/2. Corpus 3382 fast (+2, module bodies),
   wrong 0, gate green. Still refused from the real project: is_yes (literal
   alternatives) and skip_leading (a loop body law).
+
+- 2026-11-29 — **Translator: literal alternatives (18/28).** `returns whether
+  `raw` is `"yes"` or `"on"`` maps to `returns `raw == "yes" || raw ==
+  "on"`.` for N alternatives; the list splits on `or` and on commas outside
+  quotes (Oxford comma supported, `"a, b"` stays one value). A literal is a
+  quoted string, a number, or a fenced constant; a bare word (`empty`) is a
+  predicate and stays unmapped. Ratchet 17 -> 18. End-to-end: both phrasings
+  write `is_yes`; crate tests pass; check 1/1. Corpus 3384 fast (+2, module
+  bodies), wrong 0, gate green. Remaining from the real-project set:
+  `skip_leading` (a loop-body law).
