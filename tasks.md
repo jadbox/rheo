@@ -985,3 +985,14 @@ later item to dodge a failing earlier one.
   `each`). Now: `maps each (`x`, `i`) in `xs` to E, then joins the results
   with S`, parsed from the raw sentence because `normalize_prose` flattens the
   tuple's parentheses and comma. Real TS fixture 5/6, 0 refused.
+
+- 2026-11-28 — **Write gate scoped to new failures.** The gate ran the whole
+  suite and reverted on any failure, so a partially filled crate could not be
+  filled: the grade write earlier needed a test deleted first. A failing
+  write now restores the previous body, re-runs for a baseline, and reverts
+  only when the failing set grew; the report names what still fails. A
+  compile error still reverts. Loop on a fresh crate without deleting tests:
+  sum_of 165 ms (2 pre-existing), largest_of 168 ms (1), grade 93 ms (0),
+  3/3 green; a write that adds a failure reverts in 184 ms. `check` 3/3 in
+  3 ms; `optimize` 0 rewritten / 3 canonical in 2 ms. Regression tests in
+  `crates/rheo-cli/tests/write_gate.rs`.
