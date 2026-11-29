@@ -69,10 +69,14 @@ later item to dodge a failing earlier one.
 4. **Optimization.** Laws are stated on the statement sequence and gated by the
    covering test. Acceptance: a third law with a measured real-file win; a law
    that never fires on real code is recorded as a loser.
-   **Status:** **2 laws** (inline a returned binding; drop a dead write), both
-   dogfooded. **0 rewrites** on `itoa` 1.0.19 (6/6 read) and `adler2` 2.0.1
-   (8/8 read); only the hand-written `tmpagent/rustdog` rewrites. That is a
-   dogfood failure, not a win.
+   **Status:** **2 laws** (inline a returned binding; drop a dead write).
+   The rewrite is now a **line splice**, not a whole-body re-emission: a body
+   with comments keeps every comment line, and only the code lines the law
+   changes are replaced. Measured: `itoa` 1.0.19 is **0 rewritten, 6 unchanged,
+   0 refused** (it was 3 refused for "comments would be lost"); the demo crate
+   `tmpagent/opt-demo` rewrites a commented dead store and keeps the comment.
+   The remaining gap is the law count, not the splice: itoa's bodies are already
+   canonical, so a third law is needed for a win on published code.
 5. **The translator.** Held-out sentences, closed lexicon, refusal by name.
    Acceptance: mapping rate rises with no wrong program.
    **Status:** **30/40** held-out sentences (`docs/decisions/0155`). Static.

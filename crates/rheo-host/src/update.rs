@@ -741,17 +741,10 @@ pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
             continue;
         };
         let close = at + rel_close;
-        // Comments are not code, so a rewrite would drop them. Refuse instead
-        // of silently deleting a reader's notes.
-        let body = &slice[rel_open + 1..slice.rfind('}').unwrap_or(slice.len())];
-        if rheo_reason::code_prose::strip_comments(body) != body
-            || rheo_reason::code_source::has_block_comment(body)
-        {
-            report
-                .refused
-                .push((name, "its comments would be lost".to_string()));
-            continue;
-        }
+        // Comments are not code, so a rewrite would drop them. That is a
+        // reason to refuse a *change*, not to refuse a body that is already
+        // canonical: the equality test below is comment-blind, so a commented
+        // body the laws would not alter is `unchanged`, not a refusal.
         let explanation = match rheo_reason::code_prose::explain_function(slice) {
             Ok(explanation) => explanation,
             Err(reason) => {
@@ -791,6 +784,24 @@ pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
             // is needed and nothing is lost.
             report.unchanged.push(name);
             continue;
+        }
+        // A body with a comment is rewritten line by line: the law's lines
+        // replace the code, and every comment line stays where the reader put
+        // it. A splice that cannot keep them refuses.
+        let current_body = &source[open + 1..close];
+        let mut rewritten_body = generated_body.clone();
+        if has_comment(current_body) && !has_comment(&generated_body) {
+            match splice_preserving_comments(current_body, &generated_body) {
+                Some(kept) if normalize_body(&kept) == normalize_body(&generated_body) => {
+                    rewritten_body = kept;
+                }
+                _ => {
+                    report
+                        .refused
+                        .push((name, "its comments would be lost".to_string()));
+                    continue;
+                }
+            }
         }
         if quotes_block {
             // A quoted block that would change is a copy whose indentation or
@@ -849,13 +860,13 @@ pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
         }
         // A comment is documentation the sentence cannot carry. A rewrite that
         // would drop one is refused, not applied.
-        if has_comment(current) && !has_comment(&generated_body) {
+        if has_comment(current) && !has_comment(&rewritten_body) {
             report
                 .refused
                 .push((name, "the rewrite would drop a comment".to_string()));
             continue;
         }
-        candidates.push((open + 1, close, name, generated_body));
+        candidates.push((open + 1, close, name, rewritten_body));
     }
     if candidates.is_empty() {
         return Ok(report);
@@ -1377,6 +1388,80 @@ fn ts_synth(
 /// Whether a body carries a comment. A comment is text the sentence cannot
 /// carry, so a rewrite that would drop one is refused: the code may be the
 /// same, the documentation is not.
+/// Rewrite a commented body line by line: generated lines replace the code,
+/// and every comment-only line stays where the reader put it. `None` when the
+/// two bodies do not align, which is a refusal rather than a guess.
+fn splice_preserving_comments(current: &str, generated: &str) -> Option<String> {
+    let comment = |line: &str| {
+        let text = line.trim();
+        text.starts_with("//")
+            || text.starts_with("/*")
+            || text.starts_with('*')
+            || text.starts_with("*/")
+    };
+    let current_lines: Vec<&str> = current.lines().collect();
+    let generated_lines: Vec<&str> = generated.lines().collect();
+    let mut out: Vec<String> = Vec::new();
+    let mut at = 0usize;
+    let mut matched = false;
+    for line in &current_lines {
+        if comment(line) {
+            out.push((*line).to_string());
+            continue;
+        }
+        if at < generated_lines.len()
+            && normalize_body(generated_lines[at]) == normalize_body(line)
+        {
+            out.push((*line).to_string());
+            at += 1;
+            matched = true;
+            continue;
+        }
+        // Lines the law inserted here come before this one.
+        let ahead = generated_lines[at..]
+            .iter()
+            .position(|candidate| normalize_body(candidate) == normalize_body(line));
+        match ahead {
+            Some(inserted) => {
+                for candidate in &generated_lines[at..at + inserted] {
+                    out.push((*candidate).to_string());
+                }
+                out.push((*line).to_string());
+                at += inserted + 1;
+                matched = true;
+            }
+            // The law removed this line.
+            None => {}
+        }
+    }
+    for candidate in &generated_lines[at..] {
+        out.push((*candidate).to_string());
+    }
+    if !matched {
+        return None;
+    }
+    // The splice keeps the source's indentation; the caller adds one level
+    // inside the braces, so the body must start at column zero.
+    let indent = out
+        .iter()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| line.len() - line.trim_start().len())
+        .min()
+        .unwrap_or(0);
+    Some(
+        out.iter()
+            .map(|line| {
+                if line.len() >= indent {
+                    line[indent..].to_string()
+                } else {
+                    String::new()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n"),
+    )
+}
+
 fn has_comment(body: &str) -> bool {
     rheo_reason::code_prose::strip_comments(body) != body
         || rheo_reason::code_source::strip_block_comments(body) != body
