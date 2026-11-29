@@ -1249,3 +1249,18 @@ later item to dodge a failing earlier one.
   `wrap returns -1 when value < 0, 9 when value > 9, otherwise value` at the
   point `guard_arm_effects` returns None — the failure is inside its arm
   predicate (`closed_comparison` or `return_term`), not in the split.
+
+- 2026-11-28 — **gen-tool2 is 3/3: the two refusals were my prose, not the
+  grammar.** Writing each function from the *reader's own sentence* works:
+  `stats` (bracketed loop, guard + return, two accumulations, a guarded set,
+  tail) writes identically and its 4 tests pass; `join_names` writes
+  `names.join(", ")` from `returns names.join(", ")`; `command_name` writes
+  the dispatch. `check` 3/3 exact; `optimize` 0 rewritten in 3 ms; `edit` kept;
+  `undo` 2 ms md5-identical. The earlier `stats` refusal came from using
+  `adds x to sum` where the reader says `sets sum to sum + *x`, and the
+  `join_names` refusal from ordering a *render* where the source is a method
+  call. Conformance row `guarded_loop_fold` added and passing: 10 of 11 rows,
+  only `chain_comma` fails.
+  Lesson: when a generation refusal names a value, first write the sentence the
+  reader emits for the same source; a refusal that disappears is a prose error,
+  not an engine gap.

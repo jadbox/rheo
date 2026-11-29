@@ -100,6 +100,13 @@ fn the_sentence_grammar_conforms_except_the_named_rows() {
             fragment: "if x < 0",
             ts: false,
         },
+        Row {
+            label: "guarded_loop_fold",
+            sentence: r#"`stats` binds `mut sum` to `0`; binds `mut max` to `0`; binds `mut count` to `0`; for each x in `xs` [when `*x < 0`, then `return Err("negative".to_string())`; sets `sum` to `sum + *x`; when `*x > max`, then sets `max` to `*x`; sets `count` to `count + 1`]; returns `Ok(Stats { sum, max, count })`."#,
+            signature: "pub fn stats(xs: &[i64]) -> Result<Stats, String>",
+            fragment: "for x in xs",
+            ts: false,
+        },
     ];
     let failing: Vec<&str> = rows
         .iter()
