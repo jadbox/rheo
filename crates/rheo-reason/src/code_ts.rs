@@ -27,145 +27,7 @@ pub fn function_names(source: &str) -> Vec<String> {
             }
         }
     }
-    let mut from = 0usize;
-    while let Some(at) = source[from..].find("function ") {
-        let at = from + at;
-        from = at + "function ".len();
-        let line_start = source[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
-        let prefix = source[line_start..at].trim();
-        if !prefix.is_empty()
-            && !prefix.split_whitespace().all(|word| {
-                matches!(
-                    word,
-                    "export" | "default" | "async" | "declare" | "public" | "private"
-                )
-            })
-        {
-            continue;
-        }
-        let name: String = source[from..]
-            .chars()
-            .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
-            .collect();
-        if !name.is_empty() && !out.contains(&name) {
-            out.push(name);
-        }
-    }
-    // The other spelling: `const f = (…) => …`. A function is a binding, not
-    // only a declaration.
-    for keyword in ["const ", "let ", "var "] {
-        let mut from = 0;
-        while let Some(offset) = source[from..].find(keyword) {
-            let name_at = from + offset + keyword.len();
-            from = name_at;
-            let name: String = source[name_at..]
-                .chars()
-                .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_' || *ch == '$')
-                .collect();
-            if name.is_empty() || out.contains(&name) {
-                continue;
-            }
-            if !module_level(source, declaration_start(source, name_at)) {
-                continue;
-            }
-            if arrow_range(source, &name).is_some() {
-                out.push(name);
-            }
-        }
-    }
     out
-}
-
-/// A function binding of the other spelling: `const f = (a) => { … }` or
-/// `const f = a => expr`. Returns (start, end) of the whole declaration.
-fn arrow_range(source: &str, name: &str) -> Option<(usize, usize)> {
-    let mut from = 0;
-    while let Some(offset) = source[from..].find(name) {
-        let at = from + offset;
-        from = at + name.len();
-        let after = &source[at + name.len()..];
-        let boundary = after
-            .chars()
-            .next()
-            .map_or(true, |ch| !(ch.is_alphanumeric() || ch == '_' || ch == '$'));
-        if !boundary {
-            continue;
-        }
-        let before = source[..at].trim_end();
-        let declares = ["const", "let", "var"]
-            .iter()
-            .any(|keyword| before.ends_with(keyword));
-        if !declares {
-            continue;
-        }
-        let Some(eq) = after.trim_start().strip_prefix('=') else {
-            continue;
-        };
-        // The arrow must belong to this declaration: a `=>` further down the
-        // file is another statement.
-        let eq = eq.trim_start();
-        let after_params = if eq.starts_with('(') {
-            let close = matching(eq, 0, '(', ')')?;
-            &eq[close + 1..]
-        } else {
-            let end = eq
-                .find(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_' || ch == '$'))
-                .unwrap_or(eq.len());
-            &eq[end..]
-        };
-        let after_params = after_params.trim_start();
-        // A return annotation may sit between the parameters and the arrow.
-        let before_arrow = after_params.strip_prefix(':').unwrap_or(after_params);
-        let Some(arrow) = before_arrow.find("=>") else {
-            continue;
-        };
-        if before_arrow[..arrow].contains([';', '}']) {
-            continue;
-        }
-        let arrow = after_params.len() - before_arrow.len() + arrow;
-        let start = declaration_start(source, at);
-        if !module_level(source, start) {
-            continue;
-        }
-        let body_at = at + name.len() + (after.len() - eq.len()) + arrow + "=>".len();
-        let body = source[body_at..].trim_start();
-        let body_at = source.len() - body.len();
-        if body.starts_with('{') {
-            let close = matching(source, body_at, '{', '}')?;
-            return Some((start, close + 1));
-        }
-        // An expression body ends at the statement's terminator, which may be
-        // a newline in semicolon-free code.
-        let (end, _) = statement_end(&source[body_at..])?;
-        return Some((start, body_at + end));
-    }
-    None
-}
-
-/// A binding is a function only at module level: a `const` inside a body is a
-/// local, not a function the reader can name.
-fn module_level(source: &str, start: usize) -> bool {
-    let line_start = source[..start].rfind('\n').map(|at| at + 1).unwrap_or(0);
-    // Not trimmed: an indented binding is a local. Only a binding at column
-    // zero, or one behind `export `, is a function.
-    let prefix = &source[line_start..start];
-    prefix.is_empty() || prefix.trim_end() == "export"
-}
-
-/// The keyword before a binding: `export const f` starts at `export`.
-fn declaration_start(source: &str, name_at: usize) -> usize {
-    let before = &source[..name_at];
-    let keyword_at = ["const ", "let ", "var "]
-        .iter()
-        .filter_map(|keyword| before.rfind(keyword))
-        .max()
-        .unwrap_or(name_at);
-    let before = &source[..keyword_at];
-    if before.trim_end().ends_with("export") {
-        before.rfind("export").unwrap_or(keyword_at)
-    } else {
-        keyword_at
-    }
 }
 
 /// The body between the outer braces of `function name(…) { … }`.
@@ -946,10 +808,21 @@ fn block_clauses(block: &str) -> Result<Vec<String>, String> {
 /// read it (TypeScript annotations, for now: those keep the string reader).
 fn ts_tree(source: &str) -> Option<tree_sitter::Tree> {
     let mut parser = tree_sitter::Parser::new();
-    parser
-        .set_language(&tree_sitter_javascript::LANGUAGE.into())
-        .ok()?;
-    let tree = parser.parse(source, None)?;
+    // The TypeScript grammar reads JavaScript too; the JavaScript grammar is a
+    // fallback for a file the TS grammar rejects.
+    let parsed = parser
+        .set_language(&tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into())
+        .ok()
+        .and_then(|()| parser.parse(source, None))
+        .filter(|tree| !tree.root_node().has_error())
+        .or_else(|| {
+            parser
+                .set_language(&tree_sitter_javascript::LANGUAGE.into())
+                .ok()
+                .and_then(|()| parser.parse(source, None))
+                .filter(|tree| !tree.root_node().has_error())
+        })?;
+    let tree = parsed;
     if tree.root_node().has_error() {
         return None;
     }
@@ -1056,13 +929,14 @@ fn leading_binding(after: &str) -> Result<((String, String, Option<String>), &st
         return Err("a destructuring binding is not the shape".to_string());
     }
     let tail = &after[eq + 3..];
-    let semi = top_level(tail, ';').ok_or_else(|| "a binding has no `;`".to_string())?;
-    let value = flat(tail[..semi].trim());
+    let (end, next) =
+        statement_end(tail).ok_or_else(|| "a binding has no terminator".to_string())?;
+    let value = flat(tail[..end].trim());
     let annotation = head
         .split_once(':')
         .map(|(_, ty)| ty.trim().to_string())
         .filter(|ty| !ty.is_empty());
-    Ok(((name.to_string(), value, annotation), &tail[semi + 1..]))
+    Ok(((name.to_string(), value, annotation), &tail[next..]))
 }
 
 /// `x += v;` or `x = v;` — a `sets` clause, in the shared spelling:
@@ -2442,7 +2316,14 @@ fn ts_sequence(stmts: &[crate::block::Stmt], indent: usize) -> Result<String, St
                 ..
             } => mutated.push(collection.clone()),
             crate::block::Stmt::Loop { body, .. } => stack.extend(body.iter()),
-            crate::block::Stmt::While { body, .. } => stack.extend(body.iter()),
+            crate::block::Stmt::While { cond, body } => {
+                // `while (i--)` mutates `i` in the condition: the binding needs
+                // `let`, and the condition is not a statement the scan sees.
+                if let Some(name) = stepped_name(cond) {
+                    mutated.push(name);
+                }
+                stack.extend(body.iter());
+            }
             // A restated assignment rebinds its place: the binding is `let`,
             // not `const`.
             crate::block::Stmt::Store { value } => {
@@ -2707,40 +2588,37 @@ fn ts_chain(transform: &crate::synth_body::Transform) -> String {
 }
 
 pub fn function_range(source: &str, name: &str) -> Option<(usize, usize)> {
-    if let Some(tree) = ts_tree(source) {
-        let node = binding_node(&tree, source, name)?;
-        return Some((node.start_byte(), node.end_byte()));
-    }
-    declaration_range(source, name).or_else(|| arrow_range(source, name))
+    let tree = ts_tree(source)?;
+    let node = binding_node(&tree, source, name)?;
+    Some((node.start_byte(), node.end_byte()))
 }
 
-/// `function name(…) { … }` as (start, end), the whole declaration.
-fn declaration_range(source: &str, name: &str) -> Option<(usize, usize)> {
-    let needle = format!("function {name}");
-    // `function parse` is a prefix of `function parseLine`: the name must end
-    // at a boundary, or a file with several functions mis-attributes bodies.
-    let mut at = 0;
-    loop {
-        let found = source[at..].find(&needle).map(|offset| at + offset)?;
-        let after = &source[found + needle.len()..];
-        let boundary = after
-            .chars()
-            .next()
-            .map_or(true, |ch| !(ch.is_alphanumeric() || ch == '_' || ch == '$'));
-        if boundary {
-            at = found;
-            break;
+/// The name a condition steps: `i--`, `--i`, `i++`, `++i`.
+fn stepped_name(text: &str) -> Option<String> {
+    for (marker, before) in [("--", false), ("++", false), ("--", true), ("++", true)] {
+        if let Some(at) = text.find(marker) {
+            let name: String = if before {
+                text[..at]
+                    .chars()
+                    .rev()
+                    .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev()
+                    .collect()
+            } else {
+                text[at + marker.len()..].to_string()
+            };
+            let name: String = name
+                .chars()
+                .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
+                .collect();
+            if !name.is_empty() {
+                return Some(name);
+            }
         }
-        at = found + needle.len();
     }
-    let start = if source[..at].ends_with("export ") {
-        at - "export ".len()
-    } else {
-        at
-    };
-    let open = body_open(&source[at..])? + at;
-    let close = matching(source, open, '{', '}')?;
-    Some((start, close + 1))
+    None
 }
 
 /// The declaration exactly as written, before the body brace. A multi-line

@@ -1924,3 +1924,11 @@ later item to dodge a failing earlier one.
   reclassified (call/ternary initializers), 0 functions lost. nanoid dogfood
   0/4 → 1/4. Rust 3397/3402, wrong 0; gate 67 s (grammar build 28.7 s). LSP
   rejected on measurement: 0.45 ms/file parse vs 395 ms/file typed program.
+
+- 2026-11-29 — **TypeScript grammar in; string front end deleted.**
+  `declaration_range`, `arrow_range`, `module_level`, `declaration_start` and
+  the name scan are gone (~180 lines); names/ranges/bodies come from the parse
+  tree only. nanoid dogfood 1/4 → 2/8; two defects it exposed are fixed:
+  semicolon-free leading bindings, and `i--` in a loop condition requiring
+  `let`. Scan 274 functions / 99 exact / 36 refused; Rust 3397/3402 wrong 0;
+  gate 65 s.

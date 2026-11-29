@@ -27,11 +27,27 @@ rheo = root / "target" / "debug" / "rheo"
 
 
 def body_span(text: str, name: str):
-    pattern = re.compile(r"\b(?:fn|function)\s+" + re.escape(name) + r"\b")
+    # Both spellings the reader knows: `function name(…)` and `const name = (…) =>`.
+    pattern = re.compile(
+        r"\b(?:fn|function)\s+" + re.escape(name) + r"\b"
+        r"|\b(?:const|let|var)\s+" + re.escape(name) + r"\s*="
+    )
     found = pattern.search(text)
     if not found:
         return None
-    open_brace = text.find("{", found.end())
+    # An arrow's body starts after `=>`; a declaration's after the parameters.
+    arrow = text.find("=>", found.end())
+    brace = text.find("{", found.end())
+    if arrow >= 0 and (brace < 0 or arrow < brace):
+        start = text.find("{", arrow)
+        if start < 0 or text[arrow + 2 : start].strip():
+            # An expression-bodied arrow has no body block to replace.
+            return None
+        open_brace = start
+    else:
+        open_brace = brace
+    if open_brace < 0:
+        return None
     if open_brace < 0:
         return None
     depth = 0
