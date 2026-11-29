@@ -1313,3 +1313,11 @@ later item to dodge a failing earlier one.
   tests, check 3/3). The port needs both directions in one change: a Rust
   reader law that states `.map(…).collect().join(sep)` as the render sentence,
   and the emitter that already worked.
+
+- 2026-11-28 — **Rust render landed as a pair.** The reader states
+  `.map(|p| v).collect::<Vec<_>>().join(sep)` as the render sentence; the Rust
+  emitter writes the same shape. Falsifier green: join_names written from the
+  prose render, its 4 tests pass, and `check` reads it back 3/3. scoped exact
+  3369 -> 3371 (full 3374 -> 3376), synth 62 -> 60, wrong 0, gate green;
+  conformance row `render_rust` passing. This is the first mechanism where the
+  pair rule raised the corpus, not just the contract.
