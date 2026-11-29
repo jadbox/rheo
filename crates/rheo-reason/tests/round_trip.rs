@@ -385,6 +385,32 @@ fn body_of(slice: &str) -> Option<&str> {
     Some(&slice[open + 1..close])
 }
 
+/// 0 = law-read, 1 = span-read (one returned expression), 2 = quoted block.
+fn reading_class(explanation: &str) -> usize {
+    let quoted = ["`then `", "`for ", "`while ", "`match ", "`if "]
+        .iter()
+        .any(|cue| explanation.contains(cue));
+    if quoted {
+        return 2;
+    }
+    let clauses = [
+        "binds ",
+        "for each ",
+        "while ",
+        " when ",
+        "keeps ",
+        "maps each ",
+        "count of ",
+        "sum of ",
+        " after ",
+    ];
+    let single = explanation.matches(" returns ").count() == 1 && !explanation.contains("; ");
+    if single && !clauses.iter().any(|cue| explanation.contains(cue)) {
+        return 1;
+    }
+    0
+}
+
 #[test]
 fn workspace_bodies_round_trip_without_a_wrong() {
     let (
@@ -397,6 +423,9 @@ fn workspace_bodies_round_trip_without_a_wrong() {
         mut wrong,
     ) = (0usize, 0usize, 0usize, 0usize, 0usize, 0usize, 0usize);
     let mut commented = 0usize;
+    // How the reader saw each body: a law, a single span, or a quoted block.
+    let mut class_total = [0usize; 3];
+    let mut class_exact = [0usize; 3];
     let mut pending: Vec<(String, String)> = Vec::new();
     let mut examples: Vec<String> = Vec::new();
     let mut spec_refusals: Vec<String> = Vec::new();
@@ -496,7 +525,10 @@ fn workspace_bodies_round_trip_without_a_wrong() {
                 continue;
             }
             let explanation = match explain_function(slice) {
-                Ok(explanation) => explanation,
+                Ok(explanation) => {
+                    class_total[reading_class(&explanation)] += 1;
+                    explanation
+                }
                 Err(reason) => {
                     if std::env::var_os("RHEO_SAMPLE_EXPLAIN").is_some() {
                         eprintln!(
@@ -637,6 +669,7 @@ fn workspace_bodies_round_trip_without_a_wrong() {
             if flat(&made.body) == flat(body) {
                 idempotent += 1;
                 exact += 1;
+                class_exact[reading_class(&explanation)] += 1;
                 continue;
             }
             if std::env::var_os("RHEO_SAMPLE_NOT_EXACT").is_some() {
@@ -735,6 +768,7 @@ fn workspace_bodies_round_trip_without_a_wrong() {
                 pending.push((made.name.clone(), made.source.clone()));
             } else if same {
                 exact += 1;
+                class_exact[reading_class(&explanation)] += 1;
                 println!("derived\t{}\t{name}", file.display());
                 if examples.len() < 5 {
                     examples.push(format!("{}: {}", made.name, explanation));
@@ -827,6 +861,15 @@ fn workspace_bodies_round_trip_without_a_wrong() {
     }
     println!(
         "round-trip: exact={exact} idempotent={idempotent} compiled={compiled} refused_explain={refused_explain} refused_spec={refused_spec} refused_synth={refused_synth} inconclusive={inconclusive} wrong={wrong}"
+    );
+    println!(
+        "reading-class: law={} span={} quoted={} | exact-law={} exact-span={} exact-quoted={}",
+        class_total[0],
+        class_total[1],
+        class_total[2],
+        class_exact[0],
+        class_exact[1],
+        class_exact[2]
     );
     assert_eq!(wrong, 0, "the round trip produced a different function");
     assert!(exact > 0, "no body was recomposed from its own explanation");

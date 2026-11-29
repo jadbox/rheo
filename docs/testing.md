@@ -1616,6 +1616,25 @@ Two rules the harness itself obeys:
   `inconclusive`, not a hung harness. An interpreter without a budget is a
   robustness hole, not a speed problem.
 
+## Reading class: exact is not understood
+
+The round trip prints a second line beside `exact`:
+
+```text
+reading-class: law=N span=N quoted=N | exact-law=N exact-span=N exact-quoted=N
+```
+
+`law` is a body read as clauses (bindings, loops, guards, reductions); `span`
+is a body the reader names as one expression without decomposing it; `quoted`
+is a statement or block restated verbatim. Only the first is the engine's
+fragment. The counts are printed, not asserted, so a change that trades a law
+body for a span still shows in `exact` and here.
+
+Measured 2026-11-29 (workspace, full run): 3398 exact, wrong 0;
+law 1935, span 1039, quoted 825 explained; exact-law 1707, exact-span 926,
+exact-quoted 765. The real-dependency scan is the other side: 54.5% of its
+mapped functions are span-read.
+
 ## What not to test yet
 
 Full natural-language understanding; defaults and "usually"; aggregates;

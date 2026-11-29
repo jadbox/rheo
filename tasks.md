@@ -1707,3 +1707,11 @@ later item to dodge a failing earlier one.
   functions: 54.5% are single expressions (a span, not a decomposition), 45.5%
   carry clause structure, 5.3% quote a block. `exact` is not `understood`; the
   harness should separate law-read from span-read before the next claim.
+
+- 2026-11-29 — **Reading class instrumented: exact is not understood.** The
+  round trip prints law/span/quoted counts beside exact. Workspace full run:
+  3398 exact, wrong 0; explained law 1935, span 1039, quoted 825; exact-law
+  1707, exact-span 926, exact-quoted 765 (50.2% / 27.3% / 22.5% of exact).
+  Real-dependency scan is span-heavy (54.5% of mapped). Next structural target
+  is expression-level semantics for the span share, not another phrase table.
+  docs/testing.md documents the metric; it is printed, not asserted.
