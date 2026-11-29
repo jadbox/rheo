@@ -414,7 +414,17 @@ fn restate_body(spec: &Spec) -> Result<Body, String> {
             }
         }
     }
-    let tail = tail.ok_or("a binding body needs a returned tail")?;
+    let Some(tail_value) = tail else {
+        let stmts = steps
+            .into_iter()
+            .map(|(decl, value)| crate::block::Stmt::Let {
+                decl,
+                value: crate::block::Expr::Text(value),
+            })
+            .collect();
+        return Ok(Body::Sequence { stmts, tail: None });
+    };
+    let tail = tail_value;
     if steps.is_empty() {
         return Err("a binding body needs one binding".to_string());
     }

@@ -403,13 +403,15 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                 span: span.clone(),
             })
             .collect();
-        effects.push(Effect {
-            kind: "return",
-            subject: ident(&name),
-            relation: value,
-            object: "then".to_string(),
-            span,
-        });
+        if let Some(value) = value {
+            effects.push(Effect {
+                kind: "return",
+                subject: ident(&name),
+                relation: value,
+                object: "then".to_string(),
+                span,
+            });
+        }
         return Ok(Spec {
             claim: lowered.trim().to_string(),
             effects,
@@ -2060,7 +2062,7 @@ fn quoted_return(text: &str) -> Option<String> {
 }
 
 /// A binding sentence: the owner, each `(declaration, value)`, and the tail.
-type Bindings = (String, Vec<(String, String)>, String);
+type Bindings = (String, Vec<(String, String)>, Option<String>);
 
 fn bind_return(text: &str) -> Option<Bindings> {
     // An imperative request has no leading subject: `binds x to v and
@@ -2089,7 +2091,13 @@ fn bind_return(text: &str) -> Option<Bindings> {
     let rest = &text[at + " binds ".len()..];
     // Every binding before the tail, not just the first: a value never spans
     // another ` binds ` clause.
-    let (defs, tail) = rest.rsplit_once(" and returns ")?;
+    // A unit body ends at its bindings: no tail, no return.
+    let (defs, tail) = match rest.rsplit_once(" and returns ") {
+        Some((defs, tail)) => (defs, Some(tail)),
+        // A unit body is one clause; a longer sentence belongs to its own law.
+        None if !text.contains("; ") && !text.contains(" returns ") => (rest, None),
+        None => return None,
+    };
     let mut steps = Vec::new();
     for part in defs.split(" binds ") {
         let (var, expr) = part.split_once(" to ")?;
@@ -2119,7 +2127,7 @@ fn bind_return(text: &str) -> Option<Bindings> {
         }
         steps.push((var, expr));
     }
-    Some((name, steps, clean(tail)))
+    Some((name, steps, tail.map(clean)))
 }
 
 /// The declared header of a function: `pub fn name(params) -> ret`.

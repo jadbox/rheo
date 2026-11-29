@@ -283,7 +283,11 @@ fn explain_bound(name: &str, bindings: &[(String, String)], rest: &str) -> Resul
         return Ok(text);
     }
     let tail = rest.trim();
-    if tail.is_empty() || tail.contains(';') || tail.contains(['{', '}']) {
+    // A body that ends at its bindings is a unit sequence: no tail.
+    if tail.is_empty() {
+        return Ok(format!("`{name}` {prefix}."));
+    }
+    if tail.contains(';') || tail.contains(['{', '}']) {
         return Err("trailing steps after the bindings".to_string());
     }
     Ok(format!(
