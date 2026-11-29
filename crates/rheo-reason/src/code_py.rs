@@ -131,20 +131,35 @@ fn explain_body(name: &str, body: &str) -> Result<String, String> {
         return loop_tail(name, &prefix, rest);
     }
     // The shared statement laws first: a state body or a guard chain would
-    // otherwise be read as a single conditional.
+    // otherwise be read as a single conditional. The leading bindings are part
+    // of the body, not decoration: dropping them makes the sentence false.
     if let Some(text) = state_body(name, rest) {
-        return Ok(text);
+        return Ok(with_prefix(text, &prefix));
     }
     if rest.starts_with("if ") {
         if let Some(text) = guard_chain(name, rest) {
-            return Ok(text);
+            return Ok(with_prefix(text, &prefix));
         }
-        return guard(name, rest);
+        return guard(name, rest).map(|text| with_prefix(text, &prefix));
     }
     if let Some(expr) = rest.strip_prefix("return ") {
-        return expression(name, expr.trim());
+        return expression(name, expr.trim()).map(|text| with_prefix(text, &prefix));
     }
     Err("a Python body is outside the declared shapes".to_string())
+}
+
+/// Attach the leading bindings to a sentence: `\`f\` returns x` becomes
+/// `\`f\` binds y to 0; returns x`.
+fn with_prefix(text: String, prefix: &str) -> String {
+    if prefix.is_empty() {
+        return text;
+    }
+    // The sentence starts with the fenced name.
+    let Some(close) = text[1..].find('`') else {
+        return text;
+    };
+    let close = close + 1;
+    format!("{} {};{}", &text[..=close], prefix, &text[close + 1..])
 }
 
 /// Top-level statements: a line, with the indented block a `:` header owns.
