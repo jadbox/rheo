@@ -104,6 +104,9 @@ pub struct CheckReport {
     pub exact: Vec<String>,
     pub not_exact: Vec<String>,
     pub refused: Vec<(String, String)>,
+    /// Bodies the adapter can see but does not read. A silent omission is not
+    /// a pass: the count is part of the report.
+    pub unread: Vec<(String, String)>,
 }
 
 /// `check <path>`: explain, project, re-emit, compare — and write nothing.
@@ -234,6 +237,8 @@ fn check_ts(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRepor
             Err(reason) => report.refused.push((name, reason)),
         }
     }
+    // A body the adapter can see but cannot read is reported, not skipped.
+    report.unread = rheo_reason::code_ts::unread_names(source);
     Ok(report)
 }
 

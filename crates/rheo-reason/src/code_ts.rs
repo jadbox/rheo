@@ -77,6 +77,50 @@ pub fn function_names(source: &str) -> Vec<String> {
     out
 }
 
+/// The functions this adapter knows exist but does not read: a class method is
+/// a body with a receiver, and the body laws do not carry one. Naming them is
+/// the difference between a refusal and a silent omission — a file with ten
+/// methods must not report one function and claim success.
+pub fn unread_names(source: &str) -> Vec<(String, String)> {
+    let Some(tree) = ts_tree(source) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let mut cursor = tree.walk();
+    for node in tree.root_node().children(&mut cursor) {
+        let declaration = if node.kind() == "export_statement" {
+            node.child_by_field_name("declaration").unwrap_or(node)
+        } else {
+            node
+        };
+        if declaration.kind() != "class_declaration" {
+            continue;
+        }
+        let Some(class_name) = declaration.child_by_field_name("name") else {
+            continue;
+        };
+        let class = &source[class_name.byte_range()];
+        let Some(body) = declaration.child_by_field_name("body") else {
+            continue;
+        };
+        let mut inner = body.walk();
+        for member in body.children(&mut inner) {
+            if member.kind() != "method_definition" {
+                continue;
+            }
+            let Some(name) = member.child_by_field_name("name") else {
+                continue;
+            };
+            out.push((
+                format!("{class}.{}", &source[name.byte_range()]),
+                "a method is a body with a receiver, which the body laws do not carry"
+                    .to_string(),
+            ));
+        }
+    }
+    out
+}
+
 /// The body between the outer braces of `function name(…) { … }`.
 fn function_body(source: &str, name: &str) -> Result<String, String> {
     // The whole file may hold many functions; the slice bounds this one, so a
@@ -3414,6 +3458,19 @@ mod tests {
         let reason = synthesize_spec(&spec, "export function tag(x: unknown): number")
             .expect_err("no pattern");
         assert!(reason.contains("no pattern"), "{reason}");
+    }
+
+    #[test]
+    fn a_class_method_is_named_as_unread() {
+        let source = r#"export class Fetcher {
+  constructor(private base: string) {}
+  async json(path: string): Promise<unknown> {
+    return fetch(`${this.base}${path}`);
+  }
+}
+"#;
+        let names = unread_names(source);
+        assert!(names.iter().any(|(name, _)| name == "Fetcher.json"), "{names:?}");
     }
 
     #[test]

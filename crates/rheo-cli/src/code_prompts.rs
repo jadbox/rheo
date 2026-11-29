@@ -50,6 +50,15 @@ pub(crate) fn check_path(path: &str, diff: bool) -> Result<ExitCode, String> {
     for (name, reason) in &report.refused {
         println!("  {name:<24} refused: {reason}");
     }
+    if !report.unread.is_empty() {
+        println!(
+            "  {} bodies are visible but unread (a method carries a receiver)",
+            report.unread.len()
+        );
+        for (name, reason) in &report.unread {
+            println!("  {name:<24} unread: {reason}");
+        }
+    }
     if report.not_exact.is_empty() {
         Ok(ExitCode::SUCCESS)
     } else {

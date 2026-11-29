@@ -882,3 +882,19 @@ inline law emits with an explicit `::<i64>`.
   unchanged — both fixed bodies re-emit byte-identical. Authored unchanged
   (58/63). Rust 3438 full / 3433 fast, wrong 0. `rheo-reason` 304 → 307
   tests. Gate 36 s, 211 binaries.
+
+- 2026-11-29 — **A method is reported unread, not silently skipped.** Dogfood
+  on a fresh project (`tmpagent/ts-fetch-util`: env parsing with a character
+  class, a retry dispatch, template formatting) returned 6/6 exact — but
+  `client.ts`, a class with two methods, reported **“1 function, 1 exact, 0
+  refused”**. The class was invisible: a silent omission that reads as a pass,
+  the worst failure mode a daily tool can have.
+
+  `code_ts::unread_names` now walks `class_declaration → method_definition` and
+  names `Class.method` with its reason; `CheckReport` carries an `unread` list;
+  `check` prints the count and each name. It is reported *beside* the existing
+  counts, not folded into them, so exactness stays comparable.
+
+  Measured: dist unchanged (248/274 · 17 not exact · 9 refused), authored
+  unchanged (58/63), Rust 3438 full / 3433 fast, wrong 0, gate 36 s,
+  `rheo-reason` 308 tests.
