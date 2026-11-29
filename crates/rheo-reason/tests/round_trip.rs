@@ -60,8 +60,13 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 fn matching(text: &str, open: usize) -> Option<usize> {
+    // A brace inside a string or char literal is data, not a delimiter.
+    let mask = code_mask(text);
     let mut depth = 0usize;
     for (offset, ch) in text[open..].char_indices() {
+        if !mask.get(open + offset).copied().unwrap_or(false) {
+            continue;
+        }
         match ch {
             '{' => depth += 1,
             '}' => {
