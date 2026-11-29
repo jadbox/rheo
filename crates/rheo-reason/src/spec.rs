@@ -497,7 +497,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             claim: lowered.trim().to_string(),
             effects: vec![Effect {
                 kind: "reduce",
-                subject: ident(&iter),
+                subject: iter,
                 relation: op,
                 object: "value".to_string(),
                 span,
@@ -2902,7 +2902,13 @@ fn synth_rust_body(
                 || transform.map.is_some();
             let body = format!("{}{tail}", rust_chain(transform, copied)?);
             let mut source = format!("{signature_text} {{\n    {body}\n}}\n");
-            if let Some(test) = derived_test(&name, &iter, &body, &[&[1, 2, 3], &[2, 3, 4]]) {
+            let testable = transform
+                .collection
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_');
+            if testable
+                && let Some(test) = derived_test(&name, &iter, &body, &[&[1, 2, 3], &[2, 3, 4]])
+            {
                 source.push_str(&test);
             }
             Ok(Generated {
@@ -2919,7 +2925,12 @@ fn synth_rust_body(
 
 /// `xs.iter()[.copied()][.filter(...)][.map(...)]`.
 fn rust_chain(transform: &crate::synth_body::Transform, copied: bool) -> Result<String, String> {
-    let mut out = format!("{}.iter()", transform.collection);
+    let mut out =
+        if crate::block::place(&transform.collection) && !transform.collection.contains('(') {
+            format!("{}.iter()", transform.collection)
+        } else {
+            transform.collection.clone()
+        };
     if copied {
         out.push_str(".copied()");
     }

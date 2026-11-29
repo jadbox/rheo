@@ -292,7 +292,9 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
         .or(map)
         .map(|effect| effect.subject.as_str())
         .unwrap_or("");
-    if !identifier(collection) {
+    // A collection may be a name, a place, or an iterator expression
+    // (`text.split_whitespace()`); the compiler types it.
+    if !identifier(collection) && !crate::code_source::is_expression(collection) {
         return Err("the collection is not a parameter name".to_string());
     }
     let filter = filter
