@@ -1010,3 +1010,18 @@ later item to dodge a failing earlier one.
   `space`, `empty`) that each adapter spells, and an unknown phrase refuses.
   The reader still emits the explicit literal (`'\n'`) so no separator is
   guessed. Tests in `crates/rheo-reason/tests/render_join.rs`.
+
+- 2026-11-28 — **Top synth bucket fixed.** Histogram: 12 `map: a map expression
+  is not integer arithmetic`, then 4 each of tail/early-return/guard/quote.
+  The map value admitted only alnum and `+-*/`; a map to a call, match, block,
+  or tuple is the common real body. It is now any `is_expression`. The element
+  type is the signature's `Vec<T>` (not hard-coded `Vec<i64>`) and the sink is
+  a plain `.collect()`, matching the source. scoped 3283 -> 3290 (full 3288 ->
+  3295), synth 157 -> 150, wrong 0, gate green; itoa 6/6, TS 5/6, the
+  generated crate 3/3.
+- 2026-11-28 — **Next buckets, sampled.** `a tail must be the last clause` is
+  a let-else body (`binds (left, right) to ... else { return None }`) with the
+  else-return flattened into the sequence: the IR has no `Stmt::LetElse`, so a
+  mid-sequence return appears and the tail rule refuses. `an early return
+  needs a condition and a value` is the same let-else in a guard position.
+  These are one missing construct, not two tail bugs; recorded, not patched.
