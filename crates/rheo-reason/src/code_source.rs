@@ -578,7 +578,15 @@ pub fn is_expression(text: &str) -> bool {
             && !right.trim().is_empty()
             && !right.trim().contains([';', '{', '}'])
     });
-    depth == 0 && quote.is_none() && (single || evidence || cast)
+    // A keyword operator carries the same evidence as a symbol operator:
+    // `x instanceof Y`, `key in object`. Both sides are values, and the
+    // keyword is the only non-operator token.
+    let keyword_operator = ["instanceof", " in "].iter().any(|operator| {
+        text.split_once(operator).is_some_and(|(left, right)| {
+            !left.trim().is_empty() && !right.trim().is_empty()
+        })
+    });
+    depth == 0 && quote.is_none() && (single || evidence || cast || keyword_operator)
 }
 
 #[cfg(test)]
