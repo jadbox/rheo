@@ -1037,7 +1037,10 @@ literal or closure is one value, quoted verbatim; a block (`{ … }`) is not a
 value. A **block body is itself a body**: a branch or a tail may contain
 bindings and statements, explained by the same laws. A **line comment is not
 code**: it is skipped before parsing and never quoted (the check compares
-code spans with the body's code, comments excluded). The condition, pattern,
+code spans with the body's code, comments excluded). A **declaration with no
+body is not a function to explain**: a trait method or a `declare function` is
+skipped, not reported as a refusal, so `map` and `check` count the same file
+the same way. The condition, pattern,
 and outcomes are read verbatim by balanced-brace scans. A **nested control
 branch** (an inner `if`/`match` inside a branch) refuses because two
 `when`/`otherwise` clauses without a delimiter are ambiguous; a body

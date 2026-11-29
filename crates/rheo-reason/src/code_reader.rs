@@ -40,11 +40,24 @@ pub fn audit(language: Language, source: &str) -> Vec<FunctionAudit> {
     };
     names
         .into_iter()
+        // A declaration with no body (a trait method, a `declare function`) is
+        // not a function to explain. It is skipped, not reported as a refusal:
+        // the same file must not count differently from `check`.
+        .filter(|name| defined(language, source, name))
         .map(|name| FunctionAudit {
             outcome: explain(language, source, &name),
             name,
         })
         .collect()
+}
+
+/// Whether the file has a definition with a body under this name.
+fn defined(language: Language, source: &str, name: &str) -> bool {
+    match language {
+        Language::Rust => crate::code_source::function_slice(source, name).is_some(),
+        Language::TypeScript => crate::code_ts::function_range(source, name).is_some(),
+        Language::Python => true,
+    }
 }
 
 /// Explain the function `name` in `source` with the language's adapter.
@@ -55,5 +68,19 @@ pub fn explain(language: Language, source: &str, name: &str) -> Result<String, S
             .and_then(crate::code_prose::explain_function),
         Language::TypeScript => crate::code_ts::explain_function(source, name),
         Language::Python => crate::code_py::explain_function(source, name),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_body_less_declaration_is_not_a_refusal() {
+        let source = "trait T {\n    fn f(&self) -> i64;\n}\n\npub fn g() -> i64 {\n    1\n}\n";
+        let audit = audit(Language::Rust, source);
+        let names: Vec<&str> = audit.iter().map(|entry| entry.name.as_str()).collect();
+        assert_eq!(names, vec!["g"], "{names:?}");
+        assert!(audit[0].outcome.is_ok(), "{:?}", audit[0].outcome);
     }
 }
