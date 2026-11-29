@@ -5,13 +5,60 @@
 //! reduction, filter, map, early return, and accumulator loop mean the same
 //! thing in `sumOf` and `sum_of`.
 
-use crate::code_prose::strip_comments;
+use crate::code_source::{opens_regex, skip_regex};
 
 /// Explain the free function `name` in `source` (a `.ts`/`.js` file).
 pub fn explain_function(source: &str, name: &str) -> Result<String, String> {
     let body = function_body(source, name)?;
-    let body = strip_block_comments(&strip_comments(&body));
+    let body = strip_block_comments(&strip_line_comments(&body));
     explain_body(name, &body)
+}
+
+/// Remove `// …` outside strings and regex literals, keeping newlines. The
+/// adapter owns this lexer because a regex literal is the one form Rust does
+/// not have: `/\/esm?\//` is a value, not a comment and a slash.
+fn strip_line_comments(body: &str) -> String {
+    let bytes = body.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut at = 0usize;
+    while at < bytes.len() {
+        let ch = bytes[at];
+        if ch == b'"' || ch == b'\'' || ch == b'`' {
+            let quote = ch;
+            out.push(ch);
+            at += 1;
+            while at < bytes.len() {
+                out.push(bytes[at]);
+                if bytes[at] == b'\\' {
+                    at += 1;
+                    if at < bytes.len() {
+                        out.push(bytes[at]);
+                    }
+                } else if bytes[at] == quote {
+                    at += 1;
+                    break;
+                }
+                at += 1;
+            }
+            continue;
+        }
+        if ch == b'/' && bytes.get(at + 1) == Some(&b'/') {
+            while at < bytes.len() && bytes[at] != b'\n' {
+                at += 1;
+            }
+            continue;
+        }
+        if ch == b'/' && opens_regex(body, at) {
+            let close = skip_regex(bytes, at);
+            let end = (close + 1).min(bytes.len());
+            out.extend_from_slice(&bytes[at..end]);
+            at = end;
+            continue;
+        }
+        out.push(ch);
+        at += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// Every `function <name>` item, once, in source order.
@@ -1912,6 +1959,7 @@ fn top_level(text: &str, wanted: char) -> Option<usize> {
 
 /// The index of the `close` matching the `open` at `open`, skipping strings
 /// and comments.
+
 fn matching(text: &str, open: usize, open_ch: char, close_ch: char) -> Option<usize> {
     let mut depth = 0usize;
     let mut index = open;
@@ -1936,6 +1984,9 @@ fn matching(text: &str, open: usize, open_ch: char, close_ch: char) -> Option<us
                 while index < bytes.len() && bytes[index] != b'\n' {
                     index += 1;
                 }
+            }
+            '/' if opens_regex(text, index) => {
+                index = skip_regex(bytes, index);
             }
             _ if ch == open_ch => depth += 1,
             _ if ch == close_ch => {

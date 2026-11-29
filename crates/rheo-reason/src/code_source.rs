@@ -265,6 +265,116 @@ pub fn plain(a: i64, b: i64) -> i64 { a + b }
 /// A code-shaped expression, not prose: balanced delimiters (string and char
 /// literals skipped), no statement punctuation, and at least one code token.
 /// The check is lexical; a compiler or an oracle is the real judge.
+/// Whether the `/` at `at` opens a regular-expression literal. A slash after
+/// a value — a name, a number, `)`, `]`, a closing quote — is division; after
+/// an operator, a bracket, a comma, a semicolon or a keyword it opens a regex.
+pub(crate) fn opens_regex(text: &str, at: usize) -> bool {
+    let before = text[..at].trim_end();
+    let word = before
+        .rsplit(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_' || ch == '$'))
+        .next()
+        .unwrap_or("");
+    if matches!(
+        word,
+        "return"
+            | "typeof"
+            | "case"
+            | "in"
+            | "of"
+            | "new"
+            | "delete"
+            | "void"
+            | "await"
+            | "yield"
+            | "instanceof"
+            | "do"
+            | "else"
+            | "throw"
+    ) {
+        return true;
+    }
+    match before.chars().last() {
+        None => true,
+        Some(ch) => matches!(
+            ch,
+            '(' | '['
+                | '{'
+                | ','
+                | ';'
+                | '='
+                | ':'
+                | '!'
+                | '&'
+                | '|'
+                | '?'
+                | '+'
+                | '-'
+                | '*'
+                | '%'
+                | '<'
+                | '>'
+                | '~'
+                | '^'
+        ),
+    }
+}
+
+/// The index of the `/` closing the regex literal that opens at `index`. A
+/// literal cannot span a line, and brackets inside a character class are part
+/// of the pattern.
+pub(crate) fn skip_regex(bytes: &[u8], mut index: usize) -> usize {
+    let mut class = false;
+    index += 1;
+    while index < bytes.len() {
+        match bytes[index] as char {
+            '\\' => index += 1,
+            '[' => class = true,
+            ']' => class = false,
+            '/' if !class => return index,
+            '\n' => return index,
+            _ => {}
+        }
+        index += 1;
+    }
+    index
+}
+
+/// Whether `text` holds a `|` outside a string and a regex literal — the
+/// clause's own composition. A pipe inside a regex is a character of the code;
+/// a pipe in `|c| c == 's'` is a closure, which the closed laws refuse.
+pub(crate) fn pipe_outside_regex(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let mut at = 0usize;
+    while at < bytes.len() {
+        let ch = bytes[at];
+        if ch == b'"' || ch == b'\'' || ch == b'`' {
+            let quote = ch;
+            at += 1;
+            while at < bytes.len() {
+                if bytes[at] == b'\\' {
+                    at += 2;
+                    continue;
+                }
+                if bytes[at] == quote {
+                    at += 1;
+                    break;
+                }
+                at += 1;
+            }
+            continue;
+        }
+        if ch == b'/' && opens_regex(text, at) {
+            at = skip_regex(bytes, at) + 1;
+            continue;
+        }
+        if ch == b'|' {
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
+
 pub fn is_expression(text: &str) -> bool {
     let text = text.trim();
     if text.is_empty() {

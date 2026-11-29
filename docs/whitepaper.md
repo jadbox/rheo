@@ -1100,6 +1100,13 @@ statement by its head, braced or flat, terminated or not. A restated span
 carries no final terminator — the emitter owns punctuation — so a flat control
 statement is validated by its head and terminated on the way out.
 
+**A lexical form inside a span is opaque.** A regex literal is not a comment,
+and a pipe inside a span is not the clause's own composition: the adapter's
+lexer recognizes `/…/`, so `\/esm?\//` is one value, and the projector tests a
+clause's punctuation outside its fences only. Rust has no regex literal, so
+this lexer belongs to the adapter — the engine carries the rule that a span's
+characters are its own, not the shapes it happens to spell.
+
 **A language is two tables and two verbs.** An adapter is not a file. It is a
 pattern table (a syntax node of the language's parse to a neutral statement op),
 a template table (that op to the language's own text with holes), and the two

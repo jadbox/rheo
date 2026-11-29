@@ -1455,7 +1455,12 @@ fn expression_chain(text: &str) -> Option<ExpressionChain> {
                 ),
                 None => (rest.trim_matches('`').trim(), None),
             };
-            if condition.contains('|') || !crate::code_source::is_expression(condition) {
+            // A pipe inside a regex or a string is a character of the code; a
+            // pipe in `|c| c == 's'` is a closure, and `A | B` a union. Neither
+            // is a value the laws read.
+            if crate::code_source::pipe_outside_regex(condition)
+                || !crate::code_source::is_expression(condition)
+            {
                 return None;
             }
             arms.push((condition.to_string(), value.to_string(), after));
