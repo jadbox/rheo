@@ -981,7 +981,7 @@ impl Server {
             }
             let source = std::fs::read_to_string(&path)
                 .map_err(|error| format!("update: {}: {error}", path.display()))?;
-            match rheo_reason::spec_rust::update_request(&user, &source) {
+            match rheo_rust::update_request(&user, &source) {
                 Ok(update) => {
                     let (start, end) = update.range;
                     let mut answer = format!(

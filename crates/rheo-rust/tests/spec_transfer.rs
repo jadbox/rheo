@@ -6,7 +6,7 @@
 //! `cargo test -p rheo-reason --test spec_transfer -- --ignored --nocapture`
 
 use rheo_reason::spec::{Verdict, compare, project_code_source, project_prose, render_prose};
-use rheo_reason::spec_rust::synth;
+use rheo_rust::synth;
 use std::path::PathBuf;
 use std::process::Command;
 

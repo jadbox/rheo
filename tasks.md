@@ -143,10 +143,13 @@ the guard stops reading `effect.form`.
 1. fold `Effect.declaration` into `form` where it is form (`let`/`const`/`mut`
    are declaration words, arguably a different axis — decide, do not merge
    blindly);
-2. the crate split: `crates/rheo-rust` exists and re-exports
-   `rheo-reason::spec_rust`; `rheo-host` already depends on `rheo_rust`. Next:
-   switch cli/serve/tests to it, then move the file once `assemble`'s last
-   engine-side call is resolved.
+2. the crate split — **phase 1 done:** `spec_rust.rs` (1,998 lines) lives in
+   `crates/rheo-rust`, the engine no longer declares it, every caller reads
+   `rheo_rust::…`, and the ten engine integration tests that compose through
+   the emitter moved to `crates/rheo-rust/tests/` (including the corpus gate,
+   `round_trip.rs`). `crates/rheo-code` holds `assemble` (both languages).
+   Next phase: `rheo-ts` (the TypeScript adapter) on the same pattern, then
+   `code_prose`/`code_py`.
 
 ## The crate split
 
@@ -681,3 +684,13 @@ reverted rather than patched.
   adapter crate; each must move to `rheo-rust/tests/` (or the gate moves with
   the emitter). That is the next step and it is a test move, not a file move.
   State: workspace green, corpus 3431, authored 58, wrong 0.
+
+- 2026-11-29 — **Crate split phase 1 lands: `spec_rust` is out of the engine.**
+  The ten engine integration tests that compose through the emitter moved to
+  `crates/rheo-rust/tests/` (raw_strings, prose_corpus, spec_dogfood,
+  spec_synthesis, compiler_oracle, sentence_grammar, round_trip, spec_transfer,
+  declaration_shape, mechanism_holdout), with two gold-path joins adjusted for
+  the new crate root. Then `spec_rust.rs` (1,998 lines) moved whole. Every
+  caller reads `rheo_rust::…`; the engine declares no adapter. Measured:
+  workspace green, gate 36 s / 211 binaries, corpus **3436 full / 3431 fast**,
+  authored 58, wrong 0 — the move changed no number.

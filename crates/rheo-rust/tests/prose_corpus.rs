@@ -9,8 +9,8 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 use rheo_reason::spec::project_request;
-use rheo_reason::spec_rust::request_loop;
-use rheo_reason::spec_rust::synth_with;
+use rheo_rust::request_loop;
+use rheo_rust::synth_with;
 
 const REQUESTS: [&str; 21] = [
     "add a function named classify that returns 1 when x > 10, otherwise 0 to src/lib.rs",

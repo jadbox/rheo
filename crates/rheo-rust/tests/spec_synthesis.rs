@@ -3,7 +3,7 @@
 
 use rheo_reason::code_eval::Value;
 use rheo_reason::spec::{compare, project_code, project_code_source, project_prose, render_prose};
-use rheo_reason::spec_rust::{synth, synth_with};
+use rheo_rust::{synth, synth_with};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::Command;
@@ -14,7 +14,7 @@ fn manifest() -> PathBuf {
 
 #[test]
 fn the_generated_code_round_trips_to_the_prose_body() {
-    let path = manifest().join("tests/gold/contract-body-holdout.tsv");
+    let path = manifest().join("../rheo-reason/tests/gold/contract-body-holdout.tsv");
     let Ok(text) = std::fs::read_to_string(&path) else {
         if std::env::var("RHEO_REQUIRE_INPUTS").is_ok() {
             panic!("missing {}", path.display());
@@ -78,7 +78,7 @@ fn the_generated_code_round_trips_to_the_prose_body() {
 
 #[test]
 fn the_eight_pairs_compare_on_their_synthesized_code() {
-    let path = manifest().join("tests/gold/contract-body-holdout.tsv");
+    let path = manifest().join("../rheo-reason/tests/gold/contract-body-holdout.tsv");
     let Ok(text) = std::fs::read_to_string(&path) else {
         if std::env::var("RHEO_REQUIRE_INPUTS").is_ok() {
             panic!("missing {}", path.display());
@@ -118,7 +118,7 @@ fn the_eight_pairs_compare_on_their_synthesized_code() {
 
 #[test]
 fn the_mechanism_contracts_synthesize_compile_and_test() {
-    let path = manifest().join("tests/gold/contract-body-holdout.tsv");
+    let path = manifest().join("../rheo-reason/tests/gold/contract-body-holdout.tsv");
     let Ok(text) = std::fs::read_to_string(&path) else {
         if std::env::var("RHEO_REQUIRE_INPUTS").is_ok() {
             panic!("missing {}", path.display());

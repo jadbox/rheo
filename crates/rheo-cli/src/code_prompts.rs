@@ -660,7 +660,7 @@ fn rebuild(file: &Path, name: &str) -> Result<ExitCode, String> {
     let Some(signature) = signature_of(slice) else {
         return refused("the function has no declared signature");
     };
-    let made = match rheo_reason::spec_rust::synth_with(&spec, Some(signature)) {
+    let made = match rheo_rust::synth_with(&spec, Some(signature)) {
         Ok(made) => made,
         Err(reason) => return refused(&format!("synthesis: {reason}")),
     };

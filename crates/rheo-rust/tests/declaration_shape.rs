@@ -5,7 +5,7 @@
 
 use rheo_reason::code_prose::explain_function;
 use rheo_reason::spec::project_prose;
-use rheo_reason::spec_rust::synth_with;
+use rheo_rust::synth_with;
 
 #[test]
 fn a_mut_binding_keeps_its_keyword_in_the_sentence() {

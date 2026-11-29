@@ -10,7 +10,7 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 use rheo_reason::spec::project_prose;
-use rheo_reason::spec_rust::{synth_with, update_request};
+use rheo_rust::{synth_with, update_request};
 
 fn derived(name: &str, prose: &str, signature: &str) -> String {
     let spec = project_prose("oracle", prose).unwrap_or_else(|reason| panic!("{name}: {reason}"));

@@ -1,6 +1,6 @@
-//! The Rust adapter surface.
+//! The Rust adapter: the clause-to-Rust emitter and its derived tests.
 //!
-//! The implementation still lives in `rheo-reason::spec_rust` while the engine's
-//! integration tests compose through it; this crate fixes the boundary.
+//! The projector is the engine's; this crate spells the body it is handed.
 
-pub use rheo_reason::spec_rust::*;
+pub mod spec_rust;
+pub use spec_rust::*;

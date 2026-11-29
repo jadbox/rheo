@@ -3,7 +3,7 @@
 //! spec -> prose body). A refusal is a coverage gap; a wrong verdict is a bug.
 
 use rheo_reason::spec::{Verdict, compare, project_code_source, project_prose};
-use rheo_reason::spec_rust::synth;
+use rheo_rust::synth;
 use std::path::PathBuf;
 
 fn manifest() -> PathBuf {
@@ -12,7 +12,7 @@ fn manifest() -> PathBuf {
 
 #[test]
 fn the_held_out_mechanisms_round_trip() {
-    let path = manifest().join("tests/gold/mechanism-holdout.tsv");
+    let path = manifest().join("../rheo-reason/tests/gold/mechanism-holdout.tsv");
     let Ok(text) = std::fs::read_to_string(&path) else {
         if std::env::var("RHEO_REQUIRE_INPUTS").is_ok() {
             panic!("missing {}", path.display());

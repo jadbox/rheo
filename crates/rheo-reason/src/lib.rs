@@ -37,7 +37,6 @@ pub mod measure;
 pub mod optimize;
 mod overlay;
 pub mod plan;
-pub mod spec_rust;
 pub mod program_plan;
 pub mod proof;
 pub mod prose;
