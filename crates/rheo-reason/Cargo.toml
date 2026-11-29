@@ -18,6 +18,4 @@ tree-sitter = "0.25"
 tree-sitter-javascript = "0.23"
 tree-sitter-typescript = "0.23"
 
-[dev-dependencies]
-rheo-rust = { path = "../rheo-rust" }
 # Keep the test surface dependency-free.

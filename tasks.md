@@ -667,3 +667,17 @@ reverted rather than patched.
   The real migration: the ~40 test functions that compose through the emitter
   belong in `crates/rheo-rust/tests/`, where they link one engine build. Recorded
   as the next step; the tree stays green (3431, wrong 0).
+
+- 2026-11-29 — **The projector's emitter tests moved to the adapter; the file
+  did not.** spec.rs's whole test module (48 tests, 1155 lines) now lives in
+  `crates/rheo-rust/tests/projector.rs`: one engine build links both sides, no
+  dev-dependency cycle, 47 pass. `spec.rs` no longer names `spec_rust` at all,
+  which is what the ratchet wanted.
+
+  Moving `spec_rust.rs` itself was attempted again and reverted: ten
+  integration test files in `crates/rheo-reason/tests/` import
+  `rheo_reason::spec_rust::{synth_with, request_loop, …}` — including the
+  corpus gate (`round_trip.rs`). From inside the engine they cannot import the
+  adapter crate; each must move to `rheo-rust/tests/` (or the gate moves with
+  the emitter). That is the next step and it is a test move, not a file move.
+  State: workspace green, corpus 3431, authored 58, wrong 0.
