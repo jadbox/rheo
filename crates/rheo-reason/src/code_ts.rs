@@ -3515,6 +3515,22 @@ mod tests {
     }
 
     #[test]
+    fn a_flat_guard_keeps_a_value_that_carries_backticks() {
+        let source = r#"export function tag(x: string, c: number): string {
+  if (c) x += `:${c}`;
+  return x;
+}
+"#;
+        let explanation = explain_function(source, "tag").expect("explain");
+        let spec = crate::spec::project_prose("t", &explanation).expect("project");
+        let made = synthesize_spec(&spec, "export function tag(x: string, c: number): string")
+            .expect("emit");
+        // The guard survives and the span keeps its closing backtick. The corpus
+        // gate compares after normalizing blank lines and terminators.
+        assert!(made.source.contains("if (c) x += `:${c}`;"), "{}", made.source);
+        assert!(made.source.contains("return x;"), "{}", made.source);
+    }
+    #[test]
     fn a_quantified_regex_does_not_reopen_at_its_terminator() {
         // skip_regex returns the closing slash. A scan that resumes there sees
         // `/` after `+` and opens a second regex, swallowing the body.

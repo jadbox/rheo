@@ -536,11 +536,30 @@ fn effect_with(
 /// Split on `; ` outside a fenced span. A value may contain `;` inside its
 /// backticks (a template literal, a char literal); the fence protects it.
 /// A fenced span, trimmed of its fence and sentence punctuation.
+/// The inverse of `fence`: one delimited span denotes its content, and only a
+/// run of the same length closes it. Stripping every backtick at both ends is
+/// not the inverse: a trailing run may belong to a span inside the text.
 fn fenced(text: &str) -> Option<String> {
     let text = text.trim();
-    let inner = text.trim_matches('`').trim();
+    let inner = span_content(text).unwrap_or(text);
     let inner = inner.trim_end_matches(['.', ',', ';']).trim();
     (!inner.is_empty()).then(|| inner.to_string())
+}
+
+/// The content of a fully fenced span, when the whole text is one span.
+fn span_content(text: &str) -> Option<&str> {
+    let open = text.chars().take_while(|ch| *ch == '`').count();
+    if open == 0 {
+        return None;
+    }
+    let bytes = text.as_bytes();
+    let mut end = bytes.len();
+    let mut close = 0usize;
+    while end > open && bytes[end - 1] == b'`' {
+        close += 1;
+        end -= 1;
+    }
+    (close == open).then(|| &text[open..end])
 }
 
 #[cfg(test)]
