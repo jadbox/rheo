@@ -52,6 +52,20 @@ fn translate_rust(text: &str) -> Result<String, String> {
             "for each `x` in `{collection}` [when `{predicate}`, then `return Some(*x)`]; returns `{default}`."
         ));
     }
+    // `counts the words in `text`` is the count mechanism's natural phrase.
+    if let Some(text_name) = text.strip_prefix("counts the words in ") {
+        let text_name = text_name.trim().trim_matches('`').trim();
+        if text_name.is_empty()
+            || !text_name
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        {
+            return Err(format!("the collection is not a name: {text_name}"));
+        }
+        return Ok(format!(
+            "returns the count of `{text_name}.split_whitespace()`."
+        ));
+    }
     // `adds up the values` is the sum mechanism's natural phrase.
     if let Some(collection) = text.strip_prefix("adds up the ") {
         let collection = collection.trim().trim_matches('`').trim();
