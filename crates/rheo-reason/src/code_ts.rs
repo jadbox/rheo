@@ -166,10 +166,12 @@ fn explain_bound(
                 ));
             }
             TsStatement::GuardedReturn(condition, value) => {
+                // The guarded-return clause has one spelling across adapters:
+                // `when c, then `return v``. The clause law already reads it.
                 clauses.push(format!(
-                    "when {}, returns {}",
+                    "when {}, then `return {}`",
                     fence(&condition),
-                    fence(value)
+                    crate::prose::flatten(value)
                 ));
             }
             TsStatement::Tail(expr) => {
