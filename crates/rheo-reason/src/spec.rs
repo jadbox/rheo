@@ -4547,36 +4547,30 @@ pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, Str
     let made = synth_inner(spec, signature)?;
     // A backtick *outside a string* is a sentence that leaked past the
     // projection; inside a string it is data (`format!("`{}`", x)`).
-    if leaked_sentence(&made.source) || leaked_sentence(&made.body) {
+    if let Some(at) = leaked_at(&made.source).or_else(|| leaked_at(&made.body)) {
+        // Show the offending neighbourhood, not the head: the leak is rarely
+        // in the first line.
+        let body = &made.body;
+        let low = at.saturating_sub(60);
+        let high = (at + 60).min(body.len());
+        let low = body.floor_char_boundary(low);
+        let high = body.ceil_char_boundary(high);
         return Err(format!(
-            "the body is a sentence, not code: {}",
-            made.body.chars().take(90).collect::<String>()
+            "the body is a sentence, not code: …{}…",
+            &body[low..high]
         ));
     }
     Ok(made)
 }
 
-fn leaked_sentence(text: &str) -> bool {
-    let mut string = false;
-    let mut escaped = false;
-    for ch in text.chars() {
-        if string {
-            if escaped {
-                escaped = false;
-            } else if ch == '\\' {
-                escaped = true;
-            } else if ch == '"' {
-                string = false;
-            }
-            continue;
-        }
-        match ch {
-            '"' => string = true,
-            '`' => return true,
-            _ => {}
-        }
-    }
-    false
+/// A backtick that is *code*: the reader's mask decides, so a backtick in a
+/// string, a char literal, a raw string, or a comment is data. Only one that
+/// survives as syntax is a leaked prose sentence.
+fn leaked_at(text: &str) -> Option<usize> {
+    let mask = crate::code_source::code_mask(text);
+    text.char_indices()
+        .find(|(at, ch)| *ch == '`' && mask.get(*at).copied().unwrap_or(false))
+        .map(|(at, _)| at)
 }
 
 /// A clause separator outside any backtick fence.
