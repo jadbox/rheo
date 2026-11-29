@@ -1386,3 +1386,11 @@ later item to dodge a failing earlier one.
   phrase maps to the exact clause and the clause projects; an unmapped phrase
   and an unmapped term refuse by name. scoped 3376 -> 3378 (the module's own
   bodies round-trip), wrong 0, gate green.
+
+- 2026-11-29 — **Held-out set for the translator (10 rows).** Written before the
+  lexicon grew: 2 mapped, 8 refused. First new mapping from the largest natural
+  family: `adds up the values` -> `returns the sum of `values`.`, which writes
+  `values.iter().copied().sum()`. Holdout now 3 mapped / 7 refused; the ratchet
+  records the count. Corpus 3374 fast / 3379 full, gate green. Remaining queue:
+  counts the words, keeps only the positive, doubles every, joins the names,
+  largest value, tells whether empty, sum of the even values.
