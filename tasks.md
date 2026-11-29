@@ -252,3 +252,15 @@ reverted rather than patched.
   `signature_one_param` ×2 on the synthesis tail. The precondition in this
   ledger said "one function"; the grep says otherwise, and the tail is the
   real blocker: `project_prose` projects *and* emits Rust.
+
+- 2026-11-29 — **The synthesis tail resisted the cut; the ratchet stands instead.**
+  Attempted to move `synth_with`/`synth_inner` into `spec_rust` so `spec.rs`
+  names no adapter. The move cascaded: the projector also hosts the verb entry
+  points that synthesize (`request_loop`, `update_request`, `lsp_request`,
+  `request_spec`) and the helpers they share with it (`render_prose`,
+  `project_request`, `Generated`, signature parsing). Cutting part of that
+  region left duplicated definitions and orphaned docs, so the tree was
+  restored to `fa01d01` rather than left half-moved. The measured coupling is
+  now in the precondition, and the number is enforced:
+  `tests/adapter_ratchet.rs` fails if `spec.rs` gains a thirteenth adapter
+  call. A ratchet is the honest artifact of a refactor that did not land.
