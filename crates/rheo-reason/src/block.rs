@@ -401,11 +401,14 @@ impl Block {
                     }
                 }
                 Stmt::Store { value } => {
-                    // A restated statement is an expression or a loop control.
-                    // A block statement is a statement, not an expression:
-                    // `while … { … }` restated as a step is valid code.
+                    // A restated statement is an expression, a loop control, a
+                    // block statement, or a declaration (`const { a, b } = x`).
+                    let declaration = ["let ", "const ", "var "]
+                        .iter()
+                        .any(|cue| value.trim_start().starts_with(cue));
                     let control = matches!(value.trim(), "break" | "continue")
-                        || crate::spec::block_statement(value);
+                        || crate::spec::block_statement(value)
+                        || declaration;
                     if !control && !crate::code_source::is_expression(value) {
                         return Err(format!("`{value}` is not a statement expression"));
                     }

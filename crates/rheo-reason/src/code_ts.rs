@@ -88,7 +88,11 @@ fn explain_body(name: &str, body: &str) -> Result<String, String> {
         .strip_prefix("let ")
         .or_else(|| rest.strip_prefix("const "))
     {
-        let (binding, tail) = leading_binding(after)?;
+        // A destructuring declaration is not a name to bind: leave it for the
+        // sequence composer, which restates the declaration.
+        let Ok((binding, tail)) = leading_binding(after) else {
+            break;
+        };
         bindings.push(binding);
         rest = tail.trim_start();
     }
@@ -430,6 +434,20 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
         }
         return Err(format!(
             "a guarded branch is not a push or a return: `{block}`"
+        ));
+    }
+    // A destructuring declaration is restated: its pattern is source text,
+    // not a name the rules can bind.
+    if let Some(after) = text
+        .strip_prefix("let ")
+        .or_else(|| text.strip_prefix("const "))
+        .or_else(|| text.strip_prefix("var "))
+        && after.trim_start().starts_with(['{', '['])
+    {
+        let semi = top_level(text, ';').ok_or("a declaration has no `;`")?;
+        return Ok((
+            TsStatement::Statement(text[..semi].trim().to_string()),
+            &text[semi + 1..],
         ));
     }
     if let Some(after) = text
@@ -2244,6 +2262,27 @@ mod tests {
         )
         .expect("emit");
         assert!(made.body.contains("log(\"bad\")"), "{}", made.body);
+    }
+
+    #[test]
+    fn a_destructuring_declaration_is_restated() {
+        let source = "export function pick(point: { x: number; y: number }): number {\n  const { x, y } = point;\n  return x + y;\n}\n";
+        let sentence = explain_function(source, "pick").expect("destructuring");
+        assert_eq!(
+            sentence,
+            "`pick` then `const { x, y } = point`; returns `x + y`."
+        );
+        let spec = crate::spec::project_prose("t", &sentence).expect("spec");
+        let made = synthesize_spec(
+            &spec,
+            "export function pick(point: { x: number; y: number }): number",
+        )
+        .expect("emit");
+        assert!(
+            made.body.contains("const { x, y } = point;"),
+            "{}",
+            made.body
+        );
     }
 
     #[test]

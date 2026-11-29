@@ -1807,3 +1807,9 @@ later item to dodge a failing earlier one.
   space. 25 more bodies are named, most as form misses (braces), not refusals.
   End-to-end `warn` written, node 1/1. Rust corpus 3395 fast, wrong 0, gate
   green.
+
+- 2026-11-29 — **TS: destructuring declarations are restated (refusals 60 → 52).**
+  `const { x, y } = point;` has no bindable name; it is a quoted declaration
+  (a store) and the block validation accepts a quoted let/const/var. Family
+  gone; 8 bodies named. Exact flat at 50. End-to-end `pick` written, node 1/1,
+  check 1/1 exact. Rust corpus 3395 fast, wrong 0, gate green.
