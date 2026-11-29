@@ -1872,9 +1872,17 @@ pub fn synthesize_spec(spec: &crate::spec::Spec, header: &str) -> Result<Generat
     // The accumulation law emits TypeScript's own reduction spelling.
     if let Some(fold) = spec.effects.iter().find(|effect| effect.kind == "fold") {
         let iter = &fold.relation;
+        // The identity is the sentence's own: `0`, `1`, or `""` for a
+        // string concatenation.
+        let init = spec
+            .effects
+            .iter()
+            .find(|effect| effect.kind == "bind")
+            .map(|effect| effect.relation.clone())
+            .unwrap_or_else(|| "0".to_string());
         let expression = match fold.object.as_str() {
-            "sum" => format!("{iter}.reduce((a, b) => a + b, 0)"),
-            "product" => format!("{iter}.reduce((a, b) => a * b, 1)"),
+            "sum" => format!("{iter}.reduce((a, b) => a + b, {init})"),
+            "product" => format!("{iter}.reduce((a, b) => a * b, {init})"),
             other => return Err(format!("no TypeScript fold for `{other}`")),
         };
         return Ok(GeneratedTs {
@@ -2375,6 +2383,7 @@ fn ts_expression(body: &crate::synth_body::Body) -> Result<String, String> {
         Body::Reduce {
             reduction,
             transform,
+            identity,
             ..
         } => {
             if transform.fallible {
@@ -2382,8 +2391,8 @@ fn ts_expression(body: &crate::synth_body::Body) -> Result<String, String> {
             }
             let chain = ts_chain(transform);
             match reduction {
-                Reduction::Sum => Ok(format!("{chain}.reduce((a, b) => a + b, 0)")),
-                Reduction::Product => Ok(format!("{chain}.reduce((a, b) => a * b, 1)")),
+                Reduction::Sum => Ok(format!("{chain}.reduce((a, b) => a + b, {identity})")),
+                Reduction::Product => Ok(format!("{chain}.reduce((a, b) => a * b, {identity})")),
                 Reduction::Count => Ok(format!("{chain}.length")),
                 Reduction::Max | Reduction::Min => {
                     Err("a TypeScript max/min is not declared in this emitter".to_string())
@@ -2658,6 +2667,15 @@ mod tests {
         )
         .expect("emit");
         assert!(made.body.contains("} while (n > 0);"), "{}", made.body);
+    }
+
+    #[test]
+    fn a_string_fold_starts_from_the_empty_literal() {
+        let sentence = "`initials` binds `out` to `\"\"`; for each `w` in `words(t)`, adds `w[0]` to `out`; returns `out`.";
+        let spec = crate::spec::project_prose("t", sentence).expect("spec");
+        let made =
+            synthesize_spec(&spec, "export function initials(t: string): string").expect("emit");
+        assert!(made.body.contains("a + b, \"\")"), "{}", made.body);
     }
 
     #[test]

@@ -1148,6 +1148,14 @@ other than the accumulator refuses, and the single-return law declines any
 sentence with a binding or loop clause, so a fold tail can never be read as a
 bare `a * b`.
 
+**A fold carries its identity.** The accumulator starts at the operation's
+identity, and the sentence states which one: `0` for a sum, `1` for a product,
+`""` for a string concatenation. The identity travels with the reduction effect
+into the emitter, so `out = out + word` seeded at `""` renders
+`reduce((a, b) => a + b, "")` and a numeric sum renders `0`. A seed that is none
+of those literals is not this law and refuses; the emitter never substitutes an
+identity the sentence did not name.
+
 **An index loop is a range.** `for (let i = 0; i < xs.length; i++)` is the
 same accumulator law as `for (const x of xs)`: the reader emits
 ``for each `i` in `0..xs.length` `` with the indexed value, and the fold

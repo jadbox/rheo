@@ -1902,3 +1902,10 @@ later item to dodge a failing earlier one.
   project (not just the manifest). TS scan 95 → 96 exact, refusals 25 → 24;
   Rust 3397/3402, wrong 0; gate 40 s. Dogfood total: 24 of 24 bodies across
   four projects, two languages.
+
+- 2026-11-29 — **Multi-file dogfood: 20/20; the fold identity is a fact of the
+  sentence.** `tmpagent/report` (text, table, report; 20 functions; own
+  `node --test`) read → blanked → written → tested: 19/20 first, then 20/20
+  once `""` was admitted as the string-concatenation identity and carried
+  through the reduce effect into the emitter. TS scan unchanged at 96 exact,
+  24 refused; Rust 3397/3402, wrong 0; gate 47 s.

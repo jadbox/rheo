@@ -462,12 +462,15 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     // An accumulating fold, the form code→prose emits for a loop:
     // `` `total` binds `sum` to `0`; for each `x` in `xs`, adds `x` to `sum`;
     // returns `sum`. ``
-    if let Some((name, acc, iter, var, value, op, tail, fallible)) = fold_spec(text) {
+    if let Some((name, acc, iter, var, value, op, tail, fallible, identity_text)) = fold_spec(text)
+    {
         let identity = !fallible && value.trim_start_matches('*').trim() == var;
         let mut effects = vec![Effect {
             kind: "bind",
             subject: ident(&acc),
-            relation: if op == "product" { "1" } else { "0" }.to_string(),
+            // The sentence states the identity: `0` for a sum, `1` for a
+            // product, `""` for a string concatenation.
+            relation: identity_text.clone(),
             object: "let".to_string(),
             span: span.clone(),
         }];
@@ -493,7 +496,9 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                 kind: "reduce",
                 subject: iter,
                 relation: if fallible { format!("{op}_result") } else { op },
-                object: String::new(),
+                // The identity travels with the reduction: 0, 1, or an empty
+                // string literal for a concatenation.
+                object: identity_text.clone(),
                 span: span.clone(),
             });
         }
@@ -2161,7 +2166,17 @@ fn index_range(iter: &str, var: &str, value: &str) -> Option<String> {
     (value.trim() == format!("{collection}[{var}]")).then(|| collection.to_string())
 }
 
-type Fold = (String, String, String, String, String, String, String, bool);
+type Fold = (
+    String,
+    String,
+    String,
+    String,
+    String,
+    String,
+    String,
+    bool,
+    String,
+);
 
 fn fold_spec(text: &str) -> Option<Fold> {
     let clean = |text: &str| {
@@ -2225,7 +2240,11 @@ fn fold_spec(text: &str) -> Option<Fold> {
         .unwrap_or(&acc)
         .trim()
         .to_string();
-    let init = clean(&rest[to + " to ".len()..]);
+    // The identity of the accumulator's operation, taken from the sentence
+    // before quotes are stripped: a string concatenation starts at `""`.
+    let raw_init = rest[to + " to ".len()..].trim();
+    let string_identity = raw_init.contains('"') || raw_init.contains('\'');
+    let init = clean(raw_init);
     let loop_part = parts[1];
     let loop_lower = loop_part.to_lowercase();
     let prefix = "for each ";
@@ -2250,7 +2269,8 @@ fn fold_spec(text: &str) -> Option<Fold> {
         None => (iter, false),
     };
     let identity = if op == "product" { "1" } else { "0" };
-    if init != identity || target != acc {
+    // `"" + x` is the same law as `0 + x`: one identity per operation.
+    if target != acc || init != identity && !(op == "sum" && string_identity && init.is_empty()) {
         return None;
     }
     // The element is the loop variable (one deref away, since iterating a
@@ -2296,7 +2316,24 @@ fn fold_spec(text: &str) -> Option<Fold> {
     if !tail_ok && tail != acc && !tail_term(&tail, &acc) {
         return None;
     }
-    Some((name, acc, iter, var, value, op.to_string(), tail, fallible))
+    // The emitted identity is code, not the fenced span: a string fold starts
+    // from an empty literal.
+    let identity_text = if string_identity {
+        "\"\"".to_string()
+    } else {
+        raw_init.trim().to_string()
+    };
+    Some((
+        name,
+        acc,
+        iter,
+        var,
+        value,
+        op.to_string(),
+        tail,
+        fallible,
+        identity_text,
+    ))
 }
 
 /// `` `name` binds `x` to `<expr>` and returns `<expr>` ``. The expressions are
@@ -3013,6 +3050,7 @@ fn synth_rust_body(
             collection,
             reduction,
             transform,
+            ..
         } => {
             let expected = match reduction {
                 Reduction::Count => "usize",

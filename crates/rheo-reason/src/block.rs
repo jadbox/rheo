@@ -97,6 +97,8 @@ pub enum Expr {
     Pipeline {
         transform: Transform,
         reduction: Option<Reduction>,
+        /// The reduction's identity as the sentence states it.
+        identity: String,
     },
     Text(String),
 }
@@ -149,17 +151,20 @@ impl Block {
                 tail: Some(Tail::Value(Expr::Pipeline {
                     transform: transform.clone(),
                     reduction: None,
+                    identity: "0".to_string(),
                 })),
             },
             Body::Reduce {
                 collection: _,
                 reduction,
                 transform,
+                identity,
             } => Block {
                 stmts: Vec::new(),
                 tail: Some(Tail::Value(Expr::Pipeline {
                     transform: transform.clone(),
                     reduction: Some(*reduction),
+                    identity: identity.clone(),
                 })),
             },
             Body::State(steps) => Block {
@@ -338,11 +343,13 @@ impl Block {
             Tail::Value(Expr::Pipeline {
                 transform,
                 reduction,
+                identity,
             }) => match reduction {
                 Some(reduction) => Ok(Body::Reduce {
                     collection: transform.collection.clone(),
                     reduction: *reduction,
                     transform: transform.clone(),
+                    identity: identity.clone(),
                 }),
                 None => Ok(Body::Transform(transform.clone())),
             },

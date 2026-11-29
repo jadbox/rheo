@@ -58,6 +58,8 @@ pub enum Body {
         collection: String,
         reduction: Reduction,
         transform: Transform,
+        /// The operation's identity, as the sentence states it.
+        identity: String,
     },
     Transform(Transform),
     Compute {
@@ -376,10 +378,19 @@ fn reduce_body(spec: &Spec) -> Result<Body, String> {
             "count" => Reduction::Count,
             other => return Err(format!("no reduction for `{other}`")),
         };
+        // The effect's object field is also used as a marker ("value"), so only
+        // an identity literal is taken from it.
+        let raw = reduce.object.trim();
+        let identity = match raw {
+            "0" | "1" | "\"\"" | "''" => raw,
+            _ if matches!(reduction, Reduction::Product) => "1",
+            _ => "0",
+        };
         return Ok(Body::Reduce {
             collection: collection.to_string(),
             reduction,
             transform,
+            identity: identity.to_string(),
         });
     }
     Ok(Body::Transform(transform))
@@ -1021,7 +1032,8 @@ mod tests {
                     map: None,
                     map_ref: false,
                     fallible: false,
-                }
+                },
+                identity: "0".to_string(),
             }
         );
         assert_eq!(signature("total", &body).ret, Type::Int);
