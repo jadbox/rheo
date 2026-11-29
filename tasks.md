@@ -2008,3 +2008,10 @@ later item to dodge a failing earlier one.
   were braced.** One language decision now serves read and write; a single
   returned arm keeps the flat form. TS scan 107 → 113 exact, refusals 34; Rust
   3404 fast, wrong 0; gate 49 s; packages unchanged.
+
+- 2026-11-29 — **Arrow bindings close with `};` (TS scan 113 → 140 exact).**
+  Sampled ten form misses: braced single-statement guards, missing arrow-binding
+  semicolons, expression-bodied arrows written as blocks. The semicolon class
+  landed; the flat-guard class gained 16 but broke a braced-source test, so it
+  was reverted and needs the form carried on the IR. Rust 3404/3409 wrong 0;
+  gate 50 s.

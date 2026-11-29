@@ -2114,6 +2114,15 @@ fn state_call(
     }
 }
 
+/// The closing text of a function body: an arrow binding ends with `};`.
+fn close_for(header: &str) -> &'static str {
+    if header.trim_end().ends_with("=>") {
+        "};"
+    } else {
+        "}"
+    }
+}
+
 /// Emit a TypeScript function from a spec and its declared header. The header
 /// is reused verbatim, so a refactor keeps the signature it found.
 pub fn synthesize_spec(spec: &crate::spec::Spec, header: &str) -> Result<GeneratedTs, String> {
@@ -2139,7 +2148,10 @@ pub fn synthesize_spec(spec: &crate::spec::Spec, header: &str) -> Result<Generat
         let body = crate::synth_body::from_spec(spec)?;
         let expression = ts_expression(&body)?;
         return Ok(GeneratedTs {
-            source: format!("{header} {{\n  return {expression};\n}}\n"),
+            source: format!(
+                "{header} {{\n  return {expression};\n{}\n",
+                close_for(header)
+            ),
             name,
             body: expression,
         });
@@ -2161,7 +2173,10 @@ pub fn synthesize_spec(spec: &crate::spec::Spec, header: &str) -> Result<Generat
             other => return Err(format!("no TypeScript fold for `{other}`")),
         };
         return Ok(GeneratedTs {
-            source: format!("{header} {{\n  return {expression};\n}}\n"),
+            source: format!(
+                "{header} {{\n  return {expression};\n{}\n",
+                close_for(header)
+            ),
             name,
             body: expression,
         });
@@ -2304,7 +2319,7 @@ pub fn synthesize_spec(spec: &crate::spec::Spec, header: &str) -> Result<Generat
     let body = crate::synth_body::from_spec(spec)?;
     if let crate::synth_body::Body::Quote { value } = &body {
         return Ok(GeneratedTs {
-            source: format!("{header} {{\n  return {value};\n}}\n"),
+            source: format!("{header} {{\n  return {value};\n{}\n", close_for(header)),
             name,
             body: value.clone(),
         });
@@ -2313,7 +2328,7 @@ pub fn synthesize_spec(spec: &crate::spec::Spec, header: &str) -> Result<Generat
     // expression body. The header is the file's own, so a refactor keeps its
     // signature, annotations, and name.
     if let Some(statements) = ts_statements(&body) {
-        let source = format!("{header} {{\n{statements}}}\n");
+        let source = format!("{header} {{\n{statements}{}\n", close_for(header));
         return Ok(GeneratedTs {
             source: source.clone(),
             name,
@@ -2322,7 +2337,10 @@ pub fn synthesize_spec(spec: &crate::spec::Spec, header: &str) -> Result<Generat
     }
     let expression = ts_expression(&body)?;
     Ok(GeneratedTs {
-        source: format!("{header} {{\n  return {expression};\n}}\n"),
+        source: format!(
+            "{header} {{\n  return {expression};\n{}\n",
+            close_for(header)
+        ),
         name,
         body: expression,
     })
