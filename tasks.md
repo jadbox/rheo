@@ -109,7 +109,11 @@ later item to dodge a failing earlier one.
       objects in place, removes the second visit, and re-derives the chain;
       `steps()` now orders by the `before` chain, so a shuffled effect list
       reads the same plan**;
-   3. add the `before` surface form and its block;
+   3. add the `before` surface form and its block — **done: a `before` clause
+      upgrades its chain edge from `next` to `before`, and the merge refuses
+      to cross it; the item/place substring guess is replaced by the declared
+      supplies relation (a middle trip blocks only when it brings an item a
+      visit names)**;
    4. point the optimizer's dead-write law at the same predicate and delete the
       duplicate.
 7. **The crate split** (below). Do not start until items 1–3 stop moving the
@@ -202,3 +206,13 @@ reverted rather than patched.
   broken rather than inventing one. Eight plan tests, including the shuffle
   and one-edge-per-visit after a merge. Output byte-identical: authored 43/46,
   dist 204/50/20, Rust 3426/3421 wrong 0, gate 54 s.
+
+- 2026-11-29 — **Item 6, phase 3: a declared `before`, and the supplies
+  relation.** The surface `before` splits its clause and upgrades the chain
+  edge from `next` to `before`; the merge refuses to cross it and names the
+  place (`bank must come before store`). The item/place substring guess is
+  gone: a middle trip blocks only when it *brings* an item a visit names
+  (`fridge supplies apples`), so a ladder nobody needs no longer blocks a
+  merge that moves past it. A merged purchase of the same item appears once.
+  Ten plan tests; four CLI cases (merge, supplies, declared before, unrelated
+  supply). Authored 43/46, dist 204/50/20, Rust 3426/3421 wrong 0, gate 48 s.

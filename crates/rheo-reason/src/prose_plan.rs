@@ -46,7 +46,9 @@ impl Plan {
             effects.push(Effect {
                 kind: "before",
                 subject: format!("visit {}", index - 1),
-                relation: "before".to_string(),
+                // The chain is the reading order. A surface `before` upgrades
+                // one edge to a promise the merge may not break.
+                relation: "next".to_string(),
                 object: format!("visit {index}"),
                 span: steps[index].span.clone(),
             });
@@ -129,7 +131,13 @@ const PURPOSE: &[&str] = &[" to buy ", " to get ", " to pick up ", " for "];
 pub fn parse(source: &str) -> Result<Plan, String> {
     let text = source.trim().trim_end_matches('.');
     let mut steps = Vec::new();
-    for (line, clause) in clauses(text).into_iter().enumerate() {
+    let clauses = clauses(text);
+    let mut declared: Vec<usize> = Vec::new();
+    for (line, (clause, before_next)) in clauses.iter().enumerate() {
+        if *before_next {
+            declared.push(line);
+        }
+        let clause = clause.as_str();
         let span = Span {
             source: source.to_string(),
             line: line + 1,
@@ -173,19 +181,45 @@ pub fn parse(source: &str) -> Result<Plan, String> {
     if steps.is_empty() {
         return Err("a plan needs at least one step".to_string());
     }
-    Ok(Plan::from_steps(&steps, source))
-}
-/// Split on the plan's separators: `, and then`, `and then`, `, then`, `,`.
-fn clauses(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut rest = text.trim();
-    for separator in [", and then ", " and then ", ", then ", ", "] {
-        if rest.contains(separator) {
-            out.extend(rest.split(separator).map(|part| part.trim().to_string()));
-            return out.into_iter().filter(|part| !part.is_empty()).collect();
+    let mut plan = Plan::from_steps(&steps, source);
+    // The surface declared these pairs: upgrade the chain edge to a promise.
+    for pair in declared {
+        let subject = format!("visit {pair}");
+        let object = format!("visit {}", pair + 1);
+        if let Some(edge) =
+            plan.spec.effects.iter_mut().find(|edge| {
+                edge.kind == "before" && edge.subject == subject && edge.object == object
+            })
+        {
+            edge.relation = "before".to_string();
         }
     }
-    out.push(rest.to_string());
+    Ok(plan)
+}
+/// Split on the plan separators: ", and then", "and then", ", then",
+/// " before ", ", ". Each clause carries whether the surface declared that
+/// it comes before the next one: `before` names an order the plan must keep.
+fn clauses(text: &str) -> Vec<(String, bool)> {
+    const SEPARATORS: &[&str] = &[", and then ", " and then ", ", then ", " before ", ", "];
+    let mut out: Vec<(String, bool)> = Vec::new();
+    let mut rest = text.trim();
+    while !rest.is_empty() {
+        let found = SEPARATORS
+            .iter()
+            .filter_map(|separator| rest.find(separator).map(|at| (at, *separator)))
+            .min_by_key(|(at, _)| *at);
+        let Some((at, separator)) = found else {
+            break;
+        };
+        let clause = rest[..at].trim();
+        if !clause.is_empty() {
+            out.push((clause.to_string(), separator == " before "));
+        }
+        rest = rest[at + separator.len()..].trim();
+    }
+    if !rest.is_empty() {
+        out.push((rest.to_string(), false));
+    }
     out
 }
 
@@ -213,6 +247,28 @@ pub fn simplify(plan: &Plan) -> (Plan, Vec<Rewrite>) {
             if effects[*index].relation != here || first.is_empty() || second.is_empty() {
                 continue;
             }
+            // A declared `before` into the second visit is a promise the
+            // merge would break: something must happen first, and the merge
+            // would run the visit before it.
+            if let Some(edge) = effects.iter().find(|edge| {
+                edge.kind == "before"
+                    && edge.relation == "before"
+                    && edge.object == effects[*index].subject
+            }) {
+                let before = effects
+                    .iter()
+                    .find(|visit| visit.kind == "visit" && visit.subject == edge.subject)
+                    .map(|visit| visit.relation.clone())
+                    .unwrap_or_else(|| edge.subject.clone());
+                rewrites.push(Rewrite {
+                    applied: false,
+                    reason: format!(
+                        "`{before}` must come before `{}`; the merge would reorder it",
+                        effects[*index].relation
+                    ),
+                });
+                continue;
+            }
             let between: Vec<&Effect> = later[..position]
                 .iter()
                 .map(|index| &effects[*index])
@@ -223,8 +279,14 @@ pub fn simplify(plan: &Plan) -> (Plan, Vec<Rewrite>) {
                     reason,
                 }),
                 None => {
+                    // The same item bought twice is one item: the surface
+                    // does not repeat a purchase, and neither does the merge.
                     let mut moved = first.clone();
-                    moved.extend(second);
+                    for item in &second {
+                        if !moved.iter().any(|kept| kept.eq_ignore_ascii_case(item)) {
+                            moved.push(item.clone());
+                        }
+                    }
                     effects[at].object = moved.join(", ");
                     // The travel that separated the visits now follows the
                     // merged one; the second visit is gone.
@@ -283,13 +345,18 @@ fn blocker(between: &[&Effect], first: &[String], second: &[String]) -> Option<S
     }
     for step in between {
         let place = &step.relation;
-        if !items(step).is_empty() {
-            return Some(format!("`{place}` uses the visit; the trips cannot be one"));
-        }
-        for item in first.iter().chain(second) {
-            if place.to_lowercase().contains(&item.to_lowercase()) {
+        // A trip between the visits is harmless unless it brings something a
+        // visit names: that is the declared supplies relation, not a guess
+        // from the place's spelling. A trip with nothing to bring is a plain
+        // trip, and merging past it loses nothing.
+        for supplied in items(step) {
+            let needed = first
+                .iter()
+                .chain(second)
+                .any(|wanted| wanted.eq_ignore_ascii_case(&supplied));
+            if needed {
                 return Some(format!(
-                    "`{place}` depends on `{item}`; the merge would lose it"
+                    "`{place}` supplies `{supplied}`; the merge would lose it"
                 ));
             }
         }
@@ -352,6 +419,41 @@ mod tests {
     }
 
     #[test]
+    fn a_declared_before_refuses_the_merge_it_would_reorder() {
+        // The bank must happen before the second visit; merging runs the visit
+        // first, so the promise would be broken.
+        let plan = parse(
+            "I am going to the store to buy apples, and then go home, and then go to the bank before I go back to the store to buy lemons",
+        )
+        .expect("plan");
+        let (simple, rewrites) = simplify(&plan);
+        assert!(
+            rewrites
+                .iter()
+                .any(|rewrite| !rewrite.applied && rewrite.reason.contains("must come before")),
+            "{rewrites:?}"
+        );
+        assert_eq!(simple.steps().len(), 4);
+    }
+
+    #[test]
+    fn a_middle_trip_that_supplies_nothing_needed_does_not_block() {
+        // The garage brings a ladder, and no visit names one: a plain supply
+        // is not a dependency, and the merge moves past it.
+        let plan = parse(
+            "I am going to the store to buy paint, and then go to the garage to get a ladder, and then go back to the store to buy paint",
+        )
+        .expect("plan");
+        let (simple, rewrites) = simplify(&plan);
+        assert!(rewrites.iter().all(|rewrite| rewrite.applied));
+        assert_eq!(simple.steps().len(), 2);
+        assert_eq!(
+            render(&simple),
+            "go to store to get paint, then go to garage to get a ladder"
+        );
+    }
+
+    #[test]
     fn different_places_do_not_merge() {
         let plan =
             parse("I am going to the store to buy apples, and then go to the market to buy lemons")
@@ -367,7 +469,7 @@ mod tests {
         assert_eq!(kinds, ["visit", "visit", "before"]);
         assert_eq!(plan.spec.effects[0].relation, "store");
         assert_eq!(plan.spec.effects[0].object, "apples");
-        assert_eq!(plan.spec.effects[2].relation, "before");
+        assert_eq!(plan.spec.effects[2].relation, "next");
         assert_eq!(plan.spec.effects[2].subject, "visit 0");
         assert_eq!(plan.spec.effects[2].object, "visit 1");
     }
