@@ -462,6 +462,13 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                 sentence,
             )?;
             println!("wrote {}; backup {}", report.name, report.backup.display());
+            if !report.preexisting.is_empty() {
+                println!(
+                    "  {} pre-existing failing test(s): {}",
+                    report.preexisting.len(),
+                    report.preexisting.join(", ")
+                );
+            }
             return Ok(Some(ExitCode::SUCCESS));
         }
         if lower.starts_with("rebuild ") {

@@ -283,6 +283,7 @@ pub fn edit_rust(file: &Path, name: &str, old: &str, new: &str) -> Result<WriteR
                 name: name.to_string(),
                 backup: file.to_path_buf(),
                 unchanged: true,
+                preexisting: Vec::new(),
             });
         }
     }
@@ -334,6 +335,7 @@ pub fn edit_ts(file: &Path, name: &str, old: &str, new: &str) -> Result<WriteRep
             name: name.to_string(),
             backup,
             unchanged: false,
+            preexisting: Vec::new(),
         }),
         Err(reason) => {
             let _ = std::fs::copy(&backup, file);
@@ -928,6 +930,10 @@ pub struct WriteReport {
     pub backup: PathBuf,
     /// The re-emitted body is the body already in the file.
     pub unchanged: bool,
+    /// Tests that were already failing before this write. A user fills a
+    /// crate one function at a time; a stub elsewhere is not this write's
+    /// fault, so only *new* failures revert it.
+    pub preexisting: Vec<String>,
 }
 
 /// `write <path>:<fn> from "<sentence>"`: synthesize the function from the
@@ -988,12 +994,43 @@ pub fn write_rust(file: &Path, name: &str, sentence: Option<&str>) -> Result<Wri
     let backup = backup_path(file);
     std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
     std::fs::write(file, &spliced).map_err(|error| format!("{}: {error}", file.display()))?;
-    match run_cargo_test(file) {
-        Ok(()) => Ok(WriteReport {
-            name: name.to_string(),
-            backup,
-            unchanged: false,
-        }),
+    let report = |preexisting: Vec<String>| WriteReport {
+        name: name.to_string(),
+        backup: backup.clone(),
+        unchanged: false,
+        preexisting,
+    };
+    match cargo_test_failures(file) {
+        Ok(failures) if failures.is_empty() => {
+            let _ = std::fs::remove_file(&backup);
+            Ok(report(Vec::new()))
+        }
+        Ok(failures) => {
+            // Compare with the file as it was: a stub elsewhere in the crate
+            // may already be failing, and that is not this write's defect.
+            std::fs::write(file, &source)
+                .map_err(|error| format!("{}: {error}", file.display()))?;
+            let baseline = cargo_test_failures(file).unwrap_or_default();
+            std::fs::write(file, &spliced)
+                .map_err(|error| format!("{}: {error}", file.display()))?;
+            let new_failures: Vec<String> = failures
+                .iter()
+                .filter(|name| !baseline.contains(*name))
+                .cloned()
+                .collect();
+            if new_failures.is_empty() {
+                let _ = std::fs::remove_file(&backup);
+                // Report what is *still* failing, not the baseline: this write
+                // may have fixed some of it.
+                Ok(report(failures.into_iter().collect()))
+            } else {
+                let _ = std::fs::copy(&backup, file);
+                Err(format!(
+                    "write reverted: new failing tests: {}",
+                    new_failures.join(", ")
+                ))
+            }
+        }
         Err(reason) => {
             let _ = std::fs::copy(&backup, file);
             Err(format!("write reverted: {reason}"))
@@ -1001,26 +1038,67 @@ pub fn write_rust(file: &Path, name: &str, sentence: Option<&str>) -> Result<Wri
     }
 }
 
-/// The crate directory of a Rust file, and its tests.
-fn run_cargo_test(file: &Path) -> Result<(), String> {
+/// The crate directory of a Rust file.
+fn crate_dir(file: &Path) -> Result<&Path, String> {
     let mut dir = file.parent().ok_or("the file has no directory")?;
     loop {
         if dir.join("Cargo.toml").is_file() {
-            break;
+            return Ok(dir);
         }
         dir = dir.parent().ok_or("no Cargo.toml above the file")?;
     }
+}
+
+/// The names of the failing tests, or the compiler's message when the crate
+/// does not build (no test can run, so nothing is masked).
+fn cargo_test_failures(file: &Path) -> Result<std::collections::BTreeSet<String>, String> {
+    let dir = crate_dir(file)?;
     let output = std::process::Command::new("cargo")
         .arg("test")
         .arg("--quiet")
         .current_dir(dir)
         .output()
         .map_err(|error| format!("cargo test: {error}"))?;
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
     if output.status.success() {
-        Ok(())
-    } else {
-        Err(String::from_utf8_lossy(&output.stderr).to_string())
+        return Ok(std::collections::BTreeSet::new());
     }
+    if text.contains("could not compile") {
+        return Err(text);
+    }
+    // libtest prints a `failures:` block; the first is the stdout section,
+    // the second lists the names. A name is indented and has no `----`.
+    let mut names = std::collections::BTreeSet::new();
+    let mut in_block = false;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed == "failures:" {
+            in_block = true;
+            continue;
+        }
+        if !in_block {
+            continue;
+        }
+        if trimmed.is_empty() {
+            // A blank line ends the first block; the second block is names.
+            continue;
+        }
+        if trimmed.starts_with("----") || trimmed.starts_with("test result") {
+            in_block = false;
+            continue;
+        }
+        if line.starts_with(' ') || line.starts_with('\t') {
+            names.insert(trimmed.to_string());
+        }
+    }
+    if names.is_empty() {
+        return Err(text);
+    }
+    Ok(names)
 }
 
 /// One pass over a TypeScript file: explain each function, re-emit it from its
