@@ -147,7 +147,7 @@ fn explain_after(name: &str, body: &str) -> Result<String, String> {
     // by a tail. A lone tail is the return law's, not a sequence.
     if let Ok((first, rest)) = next_statement(body)
         && !matches!(first, TsStatement::Tail(_))
-        && !rest.trim().is_empty()
+        && (!rest.trim().is_empty() || matches!(first, TsStatement::Statement(_)))
     {
         return explain_bound(name, &[], body);
     }

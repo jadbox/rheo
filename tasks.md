@@ -1813,3 +1813,11 @@ later item to dodge a failing earlier one.
   (a store) and the block validation accepts a quoted let/const/var. Family
   gone; 8 bodies named. Exact flat at 50. End-to-end `pick` written, node 1/1,
   check 1/1 exact. Rust corpus 3395 fast, wrong 0, gate green.
+
+- 2026-11-29 — **TS/JS scan grown to 188 functions; body family halved.** Every
+  `.mjs` under the real tree: 17 files, 188 functions, 62 exact (33%), 56 not
+  exact, 70 refused. Families: body outside shapes 16 → 7 (single-call bodies
+  now route to the unit-sequence composer; totals unchanged because they fail
+  later), statement outside shapes 8, branch does not return 7, for header 5.
+  The for family splits into descending/expr-start index loops and needs a
+  `reversed` clause; a quote fallback was refused by the projector.
