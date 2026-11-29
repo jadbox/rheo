@@ -1531,7 +1531,10 @@ fn matching(text: &str, open: usize) -> Result<usize, String> {
             _ => {}
         }
     }
-    Err("unclosed block".to_string())
+    Err(format!(
+        "unclosed block: {}",
+        text.chars().take(70).collect::<String>()
+    ))
 }
 
 #[cfg(test)]
