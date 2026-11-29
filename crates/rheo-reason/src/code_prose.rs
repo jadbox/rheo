@@ -154,7 +154,18 @@ fn explain_body(name: &str, body: &str) -> Result<String, String> {
     match parsed() {
         Ok(text) if projects(&text) => Ok(text),
         Ok(text) => Ok(composed().filter(|text| projects(text)).unwrap_or(text)),
-        Err(reason) => composed().map(Ok).unwrap_or(Err(reason)),
+        Err(reason) => {
+            if std::env::var_os("RHEO_COMPOSE_DEBUG").is_some() {
+                match composed() {
+                    Some(text) => eprintln!(
+                        "composed: {text}\nproject: {:?}",
+                        crate::spec::project_prose("probe", &text).err()
+                    ),
+                    None => eprintln!("composed: none"),
+                }
+            }
+            composed().map(Ok).unwrap_or(Err(reason))
+        }
     }
 }
 
