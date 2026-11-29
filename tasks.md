@@ -302,6 +302,10 @@ The statement writers are already `&[Stmt]`-shaped (`rust_sequence`,
 
 - `mapEvalOrigin` (vite-node) still refuses: a statement shape outside the
   grammar after the regex fix.
+- **A `let` type annotation is read but not projected.** `let items: number[] =
+  []; return items;` refuses with *no declared mechanism cue*, so a rewrite would
+  drop the type. Two real bodies in `medeligo-web` are the whole of that
+  project's not-exact count (`fetchPapersWithRetry`, `performSearch`).
 - An expression-bodied arrow and a ternary chain keep the writer's form, not
   the source's; the clause grammar has no spelling for either.
 - `let`/`const` and loop-versus-fold are translation choices, not misses.
