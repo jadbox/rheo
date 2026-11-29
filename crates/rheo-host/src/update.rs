@@ -774,8 +774,11 @@ pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
                 continue;
             }
         };
+        // The same law as the TypeScript path: a binding immediately
+        // returned is the expression.
+        let (generated_body, _inlined) = rheo_reason::optimize::inline_returns(&generated.body);
         let current = normalize_body(&source[open + 1..close]);
-        if current == normalize_body(&generated.body) {
+        if current == normalize_body(&generated_body) {
             // A quoted block that reproduces itself exactly is canonical too:
             // the sentence is a copy, but the copy is faithful, so no splice
             // is needed and nothing is lost.
@@ -810,14 +813,14 @@ pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
 {}
 ---",
                 width(current),
-                width(&generated.body),
+                width(&generated_body),
                 generated.body
             );
         }
         // A rewrite may collapse a loop into one expression; it may not emit
         // a line the formatter would have to wrap. 100 is rustfmt's default.
         const MAX_LINE: usize = 100;
-        if width(&generated.body) > width(current).max(MAX_LINE) {
+        if width(&generated_body) > width(current).max(MAX_LINE) {
             report
                 .refused
                 .push((name, "the canonical form is too wide".to_string()));
@@ -1266,7 +1269,11 @@ pub fn optimize_ts(file: &Path) -> Result<OptimizeReport, String> {
                 continue;
             }
         };
-        if normalize_body(slice) == normalize_body(&generated.source) {
+        // The optimizer's own law: a binding immediately returned is the
+        // expression. Applied before the comparison, so a body that only
+        // needed that becomes a candidate.
+        let (generated_source, _inlined) = rheo_reason::optimize::inline_returns(&generated.source);
+        if normalize_body(slice) == normalize_body(&generated_source) {
             report.unchanged.push(name);
             continue;
         }
@@ -1274,7 +1281,7 @@ pub fn optimize_ts(file: &Path) -> Result<OptimizeReport, String> {
             report.no_test.push(name);
             continue;
         }
-        candidates.push((start, end, name, generated.source));
+        candidates.push((start, end, name, generated_source));
     }
     if candidates.is_empty() {
         return Ok(report);

@@ -2047,3 +2047,8 @@ later item to dodge a failing earlier one.
   are form-only misses, 17 change the program words (getOptions, getCrawler,
   glob, splitPattern, escapePosixPath, initials, wrap, …). Next class is chosen
   against 73%, not 41%.
+
+- 2026-11-29 — **Optimizer law: an intermediate binding returned immediately is
+  inlined.** `let x = e; return x;` → `return e;`, applied in both optimize
+  paths, guarded by the covering test. End-to-end on `tmpagent/optfix`: 1
+  rewritten, tests pass. lib 345; corpus 3407 fast, wrong 0; gate 41 s.

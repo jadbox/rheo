@@ -35,6 +35,7 @@ pub mod fold;
 mod join;
 pub mod json;
 pub mod measure;
+pub mod optimize;
 mod overlay;
 pub mod plan;
 pub mod program_plan;
