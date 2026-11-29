@@ -1998,3 +1998,8 @@ later item to dodge a failing earlier one.
   Corpus 3398/3403 → 3404/3409 (planner restored + 5 new bodies), wrong 0; scan
   107 exact; gate 80 s. Lesson recorded: check for an existing file before
   writing one, and explain a delta per body before calling it noise.
+
+- 2026-11-29 — **Harness no longer locates bodies: 30 of 30.** `write` already
+  replaces a body, so dogfood now writes in place and runs the suite; blanking
+  and splicing are deleted, with the five locator artifacts they caused.
+  Expression-bodied arrows become measurable: nanoid 10/10, tinyglobby 20/20.
