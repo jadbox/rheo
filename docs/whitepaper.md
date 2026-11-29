@@ -1017,7 +1017,12 @@ block is explained by its own law and spliced, and a tail that is a block is
 explained as a block, never quoted as a returned value), or an **accumulating
 `for` loop**
 (`for <p> in <xs> { <acc> += <e>; } <acc>`), including one **guarded**
-accumulating statement or a **multi-statement** body. A binding whose value is
+accumulating statement or a **multi-statement** body. The accumulated element
+may be the loop variable or a deref of it (`acc += *x`): iterating a slice
+yields references, and the deref is the element's shape, not a different
+reduction. A manual accumulator stated this way lets `optimize` replace the
+loop with the iterator reduction (`values.iter().copied().sum()`), because the
+sentence is a law, not a copy. A binding whose value is
 a control expression **composes** with the rest (`let x = if c { a } else { b };
 tail` is ``binds `x` to `a` when `c`; otherwise `b`; and <tail>``); a struct
 literal or closure is one value, quoted verbatim; a block (`{ … }`) is not a

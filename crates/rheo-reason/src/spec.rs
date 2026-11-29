@@ -2171,7 +2171,11 @@ fn fold_spec(text: &str) -> Option<(String, String, String, String, String, Stri
         None => (iter, false),
     };
     let identity = if op == "product" { "1" } else { "0" };
-    if init != identity || (!indexed && value != var) || target != acc {
+    // Iterating a slice yields references: `sum += *value` is the same
+    // reduction as `sum += value`, one deref away. The deref is the
+    // element's shape, not a different law.
+    let element = value.trim_start_matches('*').trim() == var;
+    if init != identity || (!indexed && !element) || target != acc {
         return None;
     }
     // The tail is the accumulator itself, or a closed term over it
