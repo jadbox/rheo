@@ -543,3 +543,13 @@ reverted rather than patched.
   Rust corpus **3427 → 3434 full / 3429 fast**, wrong 0, workspace green, gate
   36 s. The dist exact bar (>241) was not met on this axis; the gain is a
   whole-body loss turned into a read plus two corpus bodies.
+
+- 2026-11-29 — **`||` is not composition.** `build$2` was refused because its
+  condition `!options.resolveSymlinks || options.excludeSymlinks` contains a
+  pipe, and the projector's pipe test rejects composition. A logical or is two
+  bars; a closure (`|c| c == 's'`) and a union (`A | B`) are one. The test now
+  skips a bar adjacent to another, so `||` passes and closures still refuse.
+  Measured: dist refusals **13 → 12**, exact 240 (unchanged), Rust 3429 fast /
+  3434 full with wrong 0, workspace green. `build$2` reads; its remaining
+  difference is the braced guard the if_value branch always emits, which is the
+  same form class as the brace-less branch.

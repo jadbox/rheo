@@ -442,7 +442,12 @@ pub(crate) fn pipe_outside_regex(text: &str) -> bool {
             continue;
         }
         if ch == b'|' {
-            return true;
+            // `||` is logical or: both bars are the operator, not the clause's
+            // composition. A single bar — a closure or a union — is.
+            let logical = bytes.get(at + 1) == Some(&b'|') || (at > 0 && bytes[at - 1] == b'|');
+            if !logical {
+                return true;
+            }
         }
         at += 1;
     }
