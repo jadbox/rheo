@@ -1067,3 +1067,17 @@ later item to dodge a failing earlier one.
   multi-line clause splits (`Build {`, `Loop {`, `apply".to_string());`) — a
   clause-boundary problem, not a target-shape problem. The probe was reverted;
   the finding is recorded here so it is not re-tried as a target rule.
+
+- 2026-11-28 — **Multi-line clause boundary: measured loser.** Tracking
+  `(`/`{` depth in `split_clauses` so a `;` inside a call or a block is not a
+  clause separator moved 3361 -> 3360 (one body split worse) and was reverted.
+  The three `mutation needs a collection name` bodies stay open: the diagnostic
+  showed `Build {`, `Loop {`, `apply".to_string());` — fragments of multi-line
+  statements, one defect each, no single target rule. The falsifier stands: a
+  multi-line bind/then value must round-trip identically and the synth
+  refusals must stay flat.
+- 2026-11-28 — **Guard threshold is any expression.** `returns A when n <
+  LIMIT; otherwise B` was refused because the threshold was parsed as an i64
+  before the signature branch. Only the derived test (no signature) needs an
+  integer. scoped 3361 -> 3362 (full 3366 -> 3367), synth 68 -> 66, wrong 0,
+  gate green.
