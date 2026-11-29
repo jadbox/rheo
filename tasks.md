@@ -1047,3 +1047,13 @@ later item to dodge a failing earlier one.
   143 -> 117, wrong 0, gate green. The synth histogram is now flat (max 3 per
   bucket): next is 3 `mutation needs a collection name`, 3 `body is a
   sentence`, 3 `premises, is not a statement expression`.
+
+- 2026-11-28 — **Sentence-leak guard used the wrong mask.** The guard refused a
+  backtick anywhere outside a double-quoted string, but a backtick is data in
+  char literals, raw strings and comments, and restated statements carry
+  comments. It now uses `code_mask` (the reader's own rule): 44 correct bodies
+  released. scoped 3312 -> 3356 (full 3317 -> 3361), synth 117 -> 73, wrong 0,
+  gate green. Loop: check 3/3 5 ms, edit 195 ms, undo 5 ms md5-identical, red
+  edit reverted 277 ms, 3/3 green. Out-of-sample unchanged (itoa 6/6, TS 5/6,
+  rust-tools 4/5). Remaining synth is flat: 3 mutation, 3 loop `premises,`, 2
+  `byte as char`, 2 sentence (now the true leaks), and single bodies.
