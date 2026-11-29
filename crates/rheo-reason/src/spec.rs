@@ -215,9 +215,9 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     .filter(|effect| effect.kind == "state")
                     .all(|effect| crate::block::place(&effect.subject)))
             || (effects.iter().any(|effect| effect.kind == "bind")
-                && effects
-                    .iter()
-                    .any(|effect| matches!(effect.kind, "state" | "guard"))))
+                && effects.iter().any(|effect| {
+                    matches!(effect.kind, "state" | "guard" | "type_hint")
+                })))
     {
         return Ok(Spec {
             claim: lowered.trim().to_string(),
@@ -229,7 +229,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     if let Some(effects) = crate::sequence::sequence_spec(text, &span)
         && effects
             .iter()
-            .all(|effect| matches!(effect.kind, "bind" | "return"))
+            .all(|effect| matches!(effect.kind, "bind" | "return" | "type_hint"))
         && effects.iter().any(|effect| effect.kind == "bind")
         && effects.iter().any(|effect| effect.kind == "return")
     {

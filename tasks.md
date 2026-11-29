@@ -38,8 +38,11 @@ later item to dodge a failing earlier one.
    token equality is the honest floor (comments and blank lines cannot
    round-trip). Acceptance: no form class regresses, `wrong = 0`.
    **Status:** **58/63 exact · 5 not exact · 0 refused** (`scripts/scan-ts.py`).
-   Unmoved; the authored corpus has no class, so the method work below cannot
-   show here yet.
+   **Third-party dogfood:** `medeligo-web` (33 files, 16 with functions) is
+   **39/39 exact, 0 refused** — it was 37/39 until the annotation law landed.
+   **Self-dogfood:** rheo's own `crates/*/src/*.rs` is 163 files, **2879
+   functions · 2682 exact · 69 not exact · 128 refused**; the top causes are
+   recorded in `log.md` (2026-11-29).
 2. **Refusals on published code.** Each family is traced to one general cause;
    a per-class count is not evidence. Acceptance: the family's bodies move to
    exact or to a restatement, and the reason names one cause.
@@ -302,10 +305,6 @@ The statement writers are already `&[Stmt]`-shaped (`rust_sequence`,
 
 - `mapEvalOrigin` (vite-node) still refuses: a statement shape outside the
   grammar after the regex fix.
-- **A `let` type annotation is read but not projected.** `let items: number[] =
-  []; return items;` refuses with *no declared mechanism cue*, so a rewrite would
-  drop the type. Two real bodies in `medeligo-web` are the whole of that
-  project's not-exact count (`fetchPapersWithRetry`, `performSearch`).
 - An expression-bodied arrow and a ternary chain keep the writer's form, not
   the source's; the clause grammar has no spelling for either.
 - `let`/`const` and loop-versus-fold are translation choices, not misses.

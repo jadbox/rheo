@@ -215,18 +215,22 @@ fn expression_shaped(spec: &Spec) -> bool {
 /// Apply a type hint to the binding it names: binds x to v becomes
 /// binds x: T to v, so every emitter writes the annotation it was given.
 fn annotate_binds(spec: &Spec) -> Spec {
+    // The hint's subject may be written with its declaration keyword
+    // (`declares `let items` to be `T``), while the binding carries the bare
+    // name; the name is the identity, the keyword is the emitter's.
+    let name_of = |text: &str| crate::code_source::declaration(text).1;
     let mut spec = spec.clone();
     let mut pending: Option<(String, String)> = None;
     let mut keep = Vec::new();
     for effect in spec.effects.drain(..) {
         if effect.kind == "type_hint" {
-            pending = Some((effect.subject.clone(), effect.relation.clone()));
+            pending = Some((name_of(&effect.subject), effect.relation.clone()));
             continue;
         }
         if effect.kind == "bind"
             && pending
                 .as_ref()
-                .is_some_and(|(name, _)| *name == effect.subject)
+                .is_some_and(|(name, _)| *name == name_of(&effect.subject))
         {
             let (name, ty) = pending.take().expect("a pending hint");
             let mut effect = effect;
