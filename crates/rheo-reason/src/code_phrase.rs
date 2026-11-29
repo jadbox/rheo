@@ -52,6 +52,18 @@ fn translate_rust(text: &str) -> Result<String, String> {
             "for each `x` in `{collection}` [when `{predicate}`, then `return Some(*x)`]; returns `{default}`."
         ));
     }
+    // `returns the name of `user`` is the one field access the lexicon names.
+    if let Some(owner) = text.strip_prefix("returns the name of ") {
+        let owner = owner.trim().trim_matches('`').trim();
+        if owner.is_empty()
+            || !owner
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        {
+            return Err(format!("the subject is not a name: {owner}"));
+        }
+        return Ok(format!("returns `{owner}.name.clone()`."));
+    }
     // `tells whether `xs` is empty` is the one emptiness predicate.
     if let Some(slot) = text.strip_prefix("tells whether ") {
         let slot = slot
