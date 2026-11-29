@@ -125,6 +125,14 @@ fn explain_after(name: &str, body: &str) -> Result<String, String> {
     if let Some(expr) = body.strip_prefix("return ") {
         return expression(name, expr.trim().trim_end_matches(';').trim());
     }
+    // A statement sequence without bindings: a call (or assignment) followed
+    // by a tail. A lone tail is the return law's, not a sequence.
+    if let Ok((first, rest)) = next_statement(body)
+        && !matches!(first, TsStatement::Tail(_))
+        && !rest.trim().is_empty()
+    {
+        return explain_bound(name, &[], body);
+    }
     Err("a TypeScript body is outside the declared shapes".to_string())
 }
 
@@ -197,6 +205,9 @@ fn explain_bound(
                     fence(&value)
                 ));
             }
+            TsStatement::Statement(statement) => {
+                clauses.push(format!("then {}", fence(&statement)));
+            }
             TsStatement::Tail(expr) => {
                 // A tail that denotes a value the laws do not name (a spread,
                 // an object literal) is still read: it is quoted, and its
@@ -220,6 +231,17 @@ fn explain_bound(
         if cursor.is_empty() {
             return Err("a sequence has no returned tail".to_string());
         }
+    }
+    // The first clause after the name glues with a space (`f then X; …`); a
+    // semicolon there would be an empty clause.
+    if clauses.len() >= 2 && clauses[1].starts_with("then ") {
+        let head = format!("{} {}", clauses[0], clauses[1]);
+        let rest = clauses[2..].join("; ");
+        return Ok(if rest.is_empty() {
+            format!("{head}.")
+        } else {
+            format!("{head}; {rest}.")
+        });
     }
     Ok(format!("{}.", clauses.join("; ")))
 }
@@ -293,6 +315,12 @@ fn while_body(name: &str, prefix: &str, body: &str) -> Result<String, String> {
                 }
                 clauses.push(format!("binds {} to {}", fence(&binding), fence(&value)));
             }
+            TsStatement::Statement(statement) => {
+                if !one_line(&statement) {
+                    return Err("a loop statement spans lines; the loop stays quoted".to_string());
+                }
+                clauses.push(format!("then {}", fence(&statement)));
+            }
             TsStatement::Tail(_) => {
                 return Err("a loop body has no returned tail".to_string());
             }
@@ -329,6 +357,8 @@ enum TsStatement<'a> {
     Sets(String, String),
     /// A guarded assignment: `if (c) { count += 1; }`.
     GuardedSets(String, String, String),
+    /// A bare statement the adapter does not name: a call done for effect.
+    Statement(String),
     Tail(&'a str),
 }
 
@@ -396,6 +426,16 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
     }
     if let Some((target, value, next)) = assignment(text) {
         return Ok((TsStatement::Sets(target, value), next));
+    }
+    // A call done for effect (`emitter.emit(…);`) is a restated statement.
+    if let Some(semi) = top_level(text, ';') {
+        let statement = text[..semi].trim();
+        if !statement.is_empty() && crate::code_source::is_expression(statement) {
+            return Ok((
+                TsStatement::Statement(statement.to_string()),
+                &text[semi + 1..],
+            ));
+        }
     }
     Err("a TypeScript statement is outside the declared shapes".to_string())
 }
@@ -2125,6 +2165,23 @@ mod tests {
             explain_function(source, "product").expect("product loop"),
             "`product` binds `acc` to `1`; for each `i` in `0..values.length`, multiplies `acc` by `values[i]`; returns `acc`."
         );
+    }
+
+    #[test]
+    fn a_call_statement_precedes_the_tail() {
+        let source = "export function reset(map: Map<string, number>, key: string): number {\n  map.delete(key);\n  return map.size;\n}\n";
+        let sentence = explain_function(source, "reset").expect("call then tail");
+        assert_eq!(
+            sentence,
+            "`reset` then `map.delete(key)`; returns `map.size`."
+        );
+        let spec = crate::spec::project_prose("t", &sentence).expect("spec");
+        let made = synthesize_spec(
+            &spec,
+            "export function reset(map: Map<string, number>, key: string): number",
+        )
+        .expect("emit");
+        assert!(made.body.contains("map.delete(key);"), "{}", made.body);
     }
 
     #[test]

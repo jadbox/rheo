@@ -1783,3 +1783,12 @@ later item to dodge a failing earlier one.
   block-IR design leaves the arm sentence untouched. Real JS coverage is now
   measurable: pathe utils 2/6 exact, vite-node utils 8/18, server 1/7, ollama
   index.ts 1/1. Workspace 3395 fast, wrong 0, gate green.
+
+- 2026-11-29 — **TS/JS scan (18 files, 150 functions): 42 → 45 exact, refusals
+  101 → 93.** Largest family was an effectful call statement; the reader now
+  accepts a bare call as a restated statement and routes a statement-before-
+  tail body to the sequence composer, gluing the first clause with a space.
+  End-to-end: `reset` written from `f then map.delete(key); returns map.size`,
+  node tests 1/1, check 1/1. Rust corpus 3395 fast, wrong 0, gate green.
+  Remaining TS families: branch does not return (16), conditional tail (15),
+  sequence tail (14), destructuring binding (10).
