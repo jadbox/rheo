@@ -946,3 +946,17 @@ later item to dodge a failing earlier one.
   re-synthesize the whole function in canonical form (the 1-line chain became
   a 5-line match), which is a policy question for `optimize`: normalization
   may lengthen code.
+
+- 2026-11-28 — **Real TS fixture.** `check tmpagent/real-ts/syntaxHighlighter.ts`:
+  3 exact / 1 not / 2 refused → 4 exact / 1 not / 1 refused. Two clause
+  spellings were TS-only and outside the shared grammar: a guarded return
+  (`when c, returns v`) and a guarded append (`when c, appends v to xs`).
+  Both now write the Rust form (`when c, then …`); the append fix also stops
+  the projection from dropping the preceding statements (the body was
+  synthesized as only its tail). Remaining: `colorRules` needs a map+join
+  mechanism (`renders each x and i as E and joins with S`), and
+  `classNameFor` differs only in the tail form (ternary vs early return).
+- 2026-11-28 — **Lone guarded body landed.** `lone_guarded` in the primary
+  path, before `if_chain`, matching only a body that is one `if` without
+  `else` whose block closes the body and ends in a terminated statement.
+  scoped exact 3265 -> 3278 (full 3283), explain 77 -> 63, spec 63 -> 61.
