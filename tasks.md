@@ -1350,3 +1350,11 @@ later item to dodge a failing earlier one.
   quoted-block case. gen-tool3: 0 rewritten / 1 unchanged / 2 refused, named.
   Falsifier for the next mechanism: a structural `while`/`loop` law makes the
   refusal disappear for that shape.
+
+- 2026-11-29 — **Optimize: compare before refusing (0147 amended).** The
+  quoted-block refusal was placed *before* the body comparison, so a faithful
+  copy was reported as a non-capability. Moved after: a quoted block that
+  reproduces itself exactly is `already canonical` (no splice, nothing lost);
+  it is refused only when the rewrite would differ. All three programs now
+  report 0 rewritten / 3 unchanged / 0 refused. The contract test pins the
+  faithful-copy case. Gate green.
