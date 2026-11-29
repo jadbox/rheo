@@ -715,7 +715,10 @@ fn leading_bindings(mut rest: &str) -> Result<Bindings<'_>, String> {
             && name
                 .chars()
                 .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | ',' | '(' | ')' | ' '));
-        if !simple && !tuple {
+        // Any pattern before the `=` is a declaration: a tuple, a struct, a
+        // slice, or a variant with a payload. It is code by position.
+        let pattern = crate::code_source::is_expression(head);
+        if !simple && !tuple && !pattern {
             return Err("a destructuring binding is not the shape".to_string());
         }
         let tail = &after_let[eq + 3..];

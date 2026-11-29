@@ -468,6 +468,14 @@ fn workspace_bodies_round_trip_without_a_wrong() {
             let name = name_end
                 .map(|end| text[at + 3..end].trim().to_string())
                 .unwrap_or_default();
+            // A template fragment in a string (`fn {contact}`) is not a body.
+            if !name
+                .chars()
+                .next()
+                .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_')
+            {
+                continue;
+            }
             // A trait signature has no body: `;` before the next `{`.
             if text[at..open].contains(';') {
                 continue;
@@ -480,12 +488,10 @@ fn workspace_bodies_round_trip_without_a_wrong() {
             let explanation = match explain_function(slice) {
                 Ok(explanation) => explanation,
                 Err(reason) => {
-                    if reason.contains("no parameters")
-                        && std::env::var_os("RHEO_SAMPLE_EXPLAIN").is_some()
-                    {
+                    if std::env::var_os("RHEO_SAMPLE_EXPLAIN").is_some() {
                         eprintln!(
-                            "explain-sample: {}",
-                            &slice.chars().take(120).collect::<String>()
+                            "explain-sample: {reason} :: {}",
+                            &slice.chars().take(110).collect::<String>()
                         );
                     }
                     refused_explain += 1;

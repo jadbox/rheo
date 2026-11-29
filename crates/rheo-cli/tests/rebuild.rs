@@ -64,12 +64,12 @@ fn a_tuple_pattern_rebuilds_and_a_shape_outside_refuses_by_name() {
     let (stdout, stderr, code) = rebuild(&path, "take");
     assert!(stdout.contains("identical"), "{stdout:?} {stderr}");
     assert_eq!(code, Some(0), "{stdout:?} {stderr}");
-    // A slice pattern is not a binding form the law knows.
+    // A slice pattern is a declaration like a tuple pattern.
     let (stdout, stderr, code) = rebuild(&path, "pair_sum");
     assert!(
-        stderr.contains("refused:") || stdout.contains("refused:"),
+        stdout.contains("identical") || stderr.contains("identical"),
         "{stdout:?} {stderr}"
     );
-    assert_eq!(code, Some(1), "{stdout:?} {stderr}");
+    assert_eq!(code, Some(0), "{stdout:?} {stderr}");
     let _ = fs::remove_dir_all(path.parent().unwrap());
 }

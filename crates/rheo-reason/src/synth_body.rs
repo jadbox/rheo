@@ -370,7 +370,7 @@ fn binding_pattern(text: &str) -> bool {
         || text
             .split_once(':')
             .is_some_and(|(name, ty)| identifier(name.trim()) && !ty.trim().is_empty())
-        || (text.starts_with('(') && text.ends_with(')'))
+        || (text.starts_with(['(', '[']) && text.ends_with([')', ']']))
         || (text
             .chars()
             .next()
