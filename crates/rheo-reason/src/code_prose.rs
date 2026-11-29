@@ -769,7 +769,12 @@ fn guard_chain(name: &str, body: &str) -> Option<Result<String, String>> {
         let open = rest.find('{')?;
         if std::env::var_os("RHEO_TRACE_MATCHING").is_some() {
             eprintln!(
-                "pre-match: open={open} rest={:?}",
+                "pre-match: open={open} len={} masked={} rest={:?}",
+                rest.len(),
+                crate::code_source::code_mask(rest)
+                    .get(open)
+                    .copied()
+                    .unwrap_or(true),
                 rest.chars().take(50).collect::<String>()
             );
         }

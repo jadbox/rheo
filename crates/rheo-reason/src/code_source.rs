@@ -287,6 +287,28 @@ pub fn is_expression(text: &str) -> bool {
 }
 
 #[cfg(test)]
+mod char_mask_tests {
+    use super::code_mask;
+
+    #[test]
+    fn char_literals_do_not_open_a_string() {
+        let text = "if token.is_empty()\n    || token.contains('(')\n    || token.contains('\"')\n    || token.contains('\\'')\n    || token.contains('<')\n{\n    return false;\n}";
+        let mask = code_mask(text);
+        for (at, ch) in text.char_indices() {
+            if ch == '{' || ch == '}' {
+                assert!(mask[at], "brace at {at} masked as data:\n{text}");
+            }
+        }
+        let bars = text.match_indices("||").count();
+        assert_eq!(
+            text.match_indices("||").filter(|(at, _)| mask[*at]).count(),
+            bars,
+            "a || line was masked"
+        );
+    }
+}
+
+#[cfg(test)]
 mod slice_tests {
     use super::{function_slice, library_function_names};
 
