@@ -218,6 +218,40 @@ dead-code audit); pick one and move the other to `audit --dead-code`. `optimize`
 remains a Rust-only synonym; the action must reach TypeScript through the
 package's test runner, not `cargo test`.
 
+## Forms the reader states, and the ones it loses (measured 2026-11-29)
+
+A form the sentence does not state is re-picked by the writer, and the source
+form is lost. Inventory over the self-dogfood corpus (2883 bodies):
+
+| form | carried? | evidence |
+| --- | --- | --- |
+| guard + tail (`if c { return a } b`) | **yes** (fixed 2026-11-29) | `code_prose.rs` early-return branch |
+| value-if (`if c { a } else { b }` in value position) | **no** — `sequence_spec` claims the run as `retif` before `expression_chain`; the `otherwise` never becomes a form | 20 bodies, e.g. `form.rs::titles` |
+| braced vs flat arms, TS | yes (`braced` carried) | `code_ts.rs` |
+| braced vs flat, Rust block tail | **no** — `form` always empty | `sequence.rs:564` |
+| `while` / `loop`+`break` / `for each` / `do-while` | yes (words) | `sequence.rs` |
+| `let` / `let mut` / `const` / `var` | yes (`declaration`) | `spec.rs` |
+| `match` value vs statement | yes (quoted vs restated) | `code_prose.rs` |
+| match arm: expression vs block | **no** when decomposed | 5 bodies |
+| try/catch, do-while | yes, opaquely (restated whole) | `block.rs` |
+| method chain vs accumulator loop | **no** — the loop becomes `.sum()` | ≈0 outside fixtures |
+
+**Next form to carry: value-if.** 20 bodies, it is the exact inverse of the
+guard fix, and the discriminator is already in the sentence (`otherwise`). The
+fix is a precedence rule plus one `form` bit: a `returns … when …; otherwise …`
+run is a value chain and must not be claimed as `retif`.
+
+## Open soundness risk in the optimizer (found 2026-11-29)
+
+The optimizer splices the **generated** body. Where the writer drops or
+restructures something (the 58 not-exact bodies: a leading binding before a
+match, a value-if, a match arm block), the splice would apply the writer's
+error, not the law's change — e.g. `translator.rs::split_keyword` loses its
+`let line = line.trim()` binding in the printed form. `cargo test` catches most
+of it (compilation), but not all. The law-level fix: apply the *law's* diff to
+the source text, never the writer's whole-body reconstruction, which is the edit
+law taken one step further (a diff computed from the laws, not from the print).
+
 ## The edit law (edit, not reprint) — opened 2026-11-29
 
 The writer reprints: it rebuilds a body from the IR, so everything the IR does
