@@ -1106,3 +1106,21 @@ later item to dodge a failing earlier one.
   representation, not laws to add. Workspace 3364 fast / 3369 full, wrong 0,
   gate green; loop edit 171 ms, undo 4 ms md5-identical, red edit 278 ms
   reverted, 3/3 green.
+
+- 2026-11-28 — **General generation run** (`tmpagent/gen-cli2`: CLI, argument
+  parsing, file I/O, error handling; 3 functions + a hand-written `main`, 5
+  tests). `count_words` written in 260 ms and `read_text` in 296 ms, both
+  exact; `parse_args` refused. Two findings: (1) a reduction over an iterator
+  expression was sanitized to a name (`text_split_whitespace`) — fixed; the
+  expression is kept and the chain uses it directly. (2) the guarded statement
+  pair (`when c, then X; otherwise Y`, both statements) is outside the grammar
+  and the else assignment is projected as a returned value, so the emitted
+  body is `return path = Some(arg);` and the compiler rejects it. Refusing
+  assignments in that position cost 95 corpus bodies (they rely on the current
+  `otherwise` reading), so the fix is a *statement* `otherwise` clause, not a
+  refusal. That is the named next mechanism.
+- 2026-11-28 — **The verbs on that crate.** `check` 3/3 exact in 5 ms —
+  including the failing stub, because a constant body round-trips: `check`
+  measures form, the crate's tests are the behavioural oracle. `optimize` 0
+  rewritten in 7 ms; `edit` 313 ms kept; `undo` 5 ms byte-identical
+  (md5 4741333e…); tests 4/5 (the `parse_args` stub).
