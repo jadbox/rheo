@@ -1542,3 +1542,15 @@ later item to dodge a failing earlier one.
   `try_fold?` yield `i64`, not `Result`, and fail; `Ok(sum::<Result<i64, _>>()?)`
   and `Ok(sum::<Result<_, _>>()?)` compile. The writer takes the Ok type from
   the signature and leaves the error to inference.
+
+- 2026-11-29 — **Translator: 24 held-out rows, 15 mapped; count classes.** Six
+  rows added before any mapping (three character counts, two `number of`
+  phrasings, a reversal): 10 mapped / 14 refused with the ratchet unchanged.
+  One mechanism maps five: `counts the <class> in `text`` / `returns the number
+  of <class> in `text`` through a table (words, digits, letters, spaces); an
+  unmapped class refuses by name. Ratchet 10 -> 15. Fixed the property law
+  claiming `returns the … of …` before validating the owner (it shadowed
+  `number of words in text`). End-to-end: both phrasings write `digits`,
+  crate tests 1/1, check 1/1. Corpus 3380 fast (+1, the module's own body),
+  wrong 0, gate green. Queue: early-exit index, min/max tuple, doubles-every,
+  joins-the-names, sum-of-even, whether-name-is-empty, reversal.
