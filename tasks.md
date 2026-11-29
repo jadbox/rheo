@@ -193,3 +193,12 @@ reverted rather than patched.
   The dist scan also moved, on the `close_for` fix from the previous commit:
   193 → 204 exact, 50 not exact, 20 refused. Authored 43/46 unchanged; Rust
   3424/3419 wrong 0; gate 51 s.
+
+- 2026-11-29 — **Item 6, phase 2: the merge runs on the effects.** `simplify`
+  now mutates the visit's `object` in place, removes the second visit, and
+  re-derives the `before` chain, so no `Step` list is built for the rewrite.
+  `plan.steps()` orders visits by the chain — a shuffled effect vector reads
+  the same plan — and falls back to the effects' own order when the chain is
+  broken rather than inventing one. Eight plan tests, including the shuffle
+  and one-edge-per-visit after a merge. Output byte-identical: authored 43/46,
+  dist 204/50/20, Rust 3426/3421 wrong 0, gate 54 s.
