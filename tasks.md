@@ -1280,3 +1280,12 @@ later item to dodge a failing earlier one.
   what is missing is the Rust emitter for the prose *render* order (`maps each
   … then joins …`), which only the TS adapter has. It needs a `Body` shape, not
   a sentence rule — next mechanism, with join_names as the falsifier.
+
+- 2026-11-28 — **expression_chain comma form: implemented, still declining.** The
+  comma path (split the head on a fence-aware ', ', default from ' otherwise ')
+  compiles and all 313 lib tests and both conformance-relevant tests stay green,
+  but the `chain_comma` row still refuses with the generic mechanism error, so
+  `expression_chain` returns None somewhere in the arm predicate. The next probe
+  is a gated eprintln at each `return None` in `expression_chain` (value
+  `is_expression`, condition `is_expression`, `pattern?`) — the row and the two
+  lib tests are the guard. Reverted; corpus 3369, tests green.
