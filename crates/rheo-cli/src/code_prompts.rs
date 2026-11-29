@@ -718,6 +718,12 @@ fn collect_sources(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) -> 
     items.sort();
     for item in items {
         if item.is_dir() {
+            // Build output and hidden directories are not the user's source: a
+            // `simplify <crate>` must not walk into `target/`.
+            let name = item.file_name().and_then(|name| name.to_str()).unwrap_or("");
+            if name == "target" || name.starts_with('.') {
+                continue;
+            }
             collect_sources(&item, out)?;
         } else if item.extension().and_then(|ext| ext.to_str()) == Some("rs") {
             out.push(item);

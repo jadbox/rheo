@@ -91,6 +91,12 @@ later item to dodge a failing earlier one.
    The remaining gap is the law count, not the splice. Measured sweep of the
    published and dogfood crates: `itoa` 6/6, `adler2` 9/9, `real-rust` 7/7,
    `gen-cli` 1/1, `gen-linecount` 1/1 — **every body canonical, 0 candidates**.
+
+   **Reach of the fold law (2026-11-29):** 827 matches in 827 files across
+   `crates/` and `tmpagent/`, but **one distinct shape** (the same generated
+   `lsp-client-*` fixture); `simplify` over `itoa` is 0 rewritten / 8 unchanged
+   and over `adler2` 0 / 14 / 1 refused. The mapped and fallible folds are
+   therefore **recorded losers**: no published body needs them.
    The two laws simplify a body the round trip *changed*; these crates round-trip
    exactly, so nothing is left to remove. A third law needs a real redundancy,
    and the natural generalization is **single-use binding inlining** (pure,
