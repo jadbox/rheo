@@ -1983,20 +1983,7 @@ fn ts_statements(body: &crate::synth_body::Body) -> Option<String> {
         Body::State(steps) => {
             let mut out = String::new();
             for step in steps {
-                let call = match step.relation {
-                    StateRelation::InsertFront => {
-                        format!("{}.unshift({});", step.collection, step.value)
-                    }
-                    StateRelation::Append => format!("{}.push({});", step.collection, step.value),
-                    StateRelation::DropLast => format!("{}.pop();", step.collection),
-                    StateRelation::DropFirst => format!("{}.shift();", step.collection),
-                    StateRelation::Set => {
-                        let text = format!("{} = {}", step.collection, step.value);
-                        let text = crate::spec::compound_update(&text).unwrap_or(text);
-                        format!("{text};")
-                    }
-                    StateRelation::AppendText => format!("{} += {};", step.collection, step.value),
-                };
+                let call = state_call(&step.relation, &step.collection, &step.value);
                 match &step.guard {
                     Some(guard) => {
                         let condition = if guard.negated {
@@ -2012,6 +1999,28 @@ fn ts_statements(body: &crate::synth_body::Body) -> Option<String> {
             Some(out)
         }
         _ => None,
+    }
+}
+
+/// One state relation as its TypeScript call. The sentence carries one form;
+/// the writer spells it the way a person does (`x += v`, not `x = x + v`).
+fn state_call(
+    relation: &crate::synth_body::StateRelation,
+    collection: &str,
+    value: &str,
+) -> String {
+    use crate::synth_body::StateRelation;
+    match relation {
+        StateRelation::InsertFront => format!("{collection}.unshift({value});"),
+        StateRelation::Append => format!("{collection}.push({value});"),
+        StateRelation::DropLast => format!("{collection}.pop();"),
+        StateRelation::DropFirst => format!("{collection}.shift();"),
+        StateRelation::Set => {
+            let text = format!("{collection} = {value}");
+            let text = crate::spec::compound_update(&text).unwrap_or(text);
+            format!("{text};")
+        }
+        StateRelation::AppendText => format!("{collection} += {value};"),
     }
 }
 
@@ -2449,30 +2458,7 @@ fn ts_sequence(stmts: &[crate::block::Stmt], indent: usize) -> Result<String, St
                 value: mutated,
                 guard,
             } => {
-                let call = match op {
-                    crate::synth_body::StateRelation::InsertFront => {
-                        format!("{collection}.unshift({});", value(mutated)?)
-                    }
-                    crate::synth_body::StateRelation::Append => {
-                        format!("{collection}.push({});", value(mutated)?)
-                    }
-                    crate::synth_body::StateRelation::DropLast => {
-                        format!("{collection}.pop();")
-                    }
-                    crate::synth_body::StateRelation::DropFirst => {
-                        format!("{collection}.shift();")
-                    }
-                    crate::synth_body::StateRelation::Set => {
-                        // The sentence carries one form; the writer spells it
-                        // the way a person does: `x += v`.
-                        let text = format!("{collection} = {}", value(mutated)?);
-                        let text = crate::spec::compound_update(&text).unwrap_or(text);
-                        format!("{text};")
-                    }
-                    crate::synth_body::StateRelation::AppendText => {
-                        format!("{collection} += {};", value(mutated)?)
-                    }
-                };
+                let call = state_call(op, collection, &value(mutated)?);
                 match guard {
                     Some(guard) => {
                         let cond = if guard.negated {
