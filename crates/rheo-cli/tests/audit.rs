@@ -34,8 +34,10 @@ fn plan_selects_components_by_effect_signature() {
     assert_eq!(kinds(&snake), kinds(&frobnicator), "{snake}\n{frobnicator}");
 }
 
+// The accumulator loop is a law (`optimize::fold_loops`), not the writer's
+// craft: the optimizer edits the source, so the rewrite must come from a law.
 #[test]
-fn optimize_applies_a_covered_loop_in_one_prompt() {
+fn optimize_folds_a_covered_loop_in_one_prompt() {
     let dir = std::env::temp_dir().join(format!("rheo-opt-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("src")).unwrap();

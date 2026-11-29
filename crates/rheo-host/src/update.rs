@@ -787,12 +787,6 @@ pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
                 continue;
             }
         };
-        // A quoted block reproduces itself byte for byte (the round trip is
-        // exact), but a splice re-indents it and adds a `;`. Rewrite only a
-        // body the laws built.
-        let quotes_block = ["`for ", "`while ", "`loop ", "`match ", "`if "]
-            .iter()
-            .any(|cue| explanation.contains(cue));
         let spec = match rheo_reason::spec::project_prose("body", &explanation) {
             Ok(spec) => spec,
             Err(reason) => {
@@ -801,94 +795,31 @@ pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
             }
         };
         let header = &slice[..rel_open];
-        let generated = match rheo_rust::synth_with(&spec, Some(header.trim())) {
-            Ok(generated) => generated,
-            Err(reason) => {
-                report.refused.push((name, reason));
-                continue;
-            }
-        };
-        // The same law as the TypeScript path: a binding immediately
-        // returned is the expression.
-        let (generated_body, _inlined) = rheo_reason::optimize::inline_returns(&generated.body);
-        let (generated_body, _dropped) = rheo_reason::optimize::drop_dead_stores(&generated_body);
-        let current = normalize_body(&source[open + 1..close]);
-        if current == normalize_body(&generated_body) {
-            // A quoted block that reproduces itself exactly is canonical too:
-            // the sentence is a copy, but the copy is faithful, so no splice
-            // is needed and nothing is lost.
+        // The synthesis is the comprehension gate: a body the writer cannot
+        // build is not rewritten. Its text is not what the splice applies.
+        if let Err(reason) = rheo_rust::synth_with(&spec, Some(header.trim())) {
+            report.refused.push((name, reason));
+            continue;
+        }
+        // The laws edit the **source**, not the print. A printed body may
+        // differ from the source in ways the writer chose (a dropped binding, a
+        // re-split arm); splicing that difference would apply the writer's
+        // error rather than the law's change. The sentence still gates: the
+        // body must explain and project before any law runs.
+        let current = &source[open + 1..close];
+        let (lawed, inlined) = rheo_reason::optimize::inline_returns(current);
+        let (lawed, dropped) = rheo_reason::optimize::drop_dead_stores(&lawed);
+        let (lawed, folded) = rheo_reason::optimize::fold_loops(&lawed);
+        if inlined + dropped + folded == 0 {
             report.unchanged.push(name);
             continue;
         }
-        // A body with a comment is rewritten line by line: the law's lines
-        // replace the code, and every comment line stays where the reader put
-        // it. A splice that cannot keep them refuses.
-        let current_body = &source[open + 1..close];
-        let mut rewritten_body = generated_body.clone();
-        if has_comment(current_body) && !has_comment(&generated_body) {
-            match patch_text(current_body, &generated_body) {
-                Some(kept) if normalize_body(&kept) == normalize_body(&generated_body) => {
-                    rewritten_body = dedent(&kept);
-                }
-                _ => {
-                    report
-                        .refused
-                        .push((name, "its comments would be lost".to_string()));
-                    continue;
-                }
-            }
-        }
-        if quotes_block {
-            // A quoted block that would change is a copy whose indentation or
-            // termination differs: refuse rather than churn it.
-            report.refused.push((
-                name,
-                "its sentence quotes a block (a copy, not a law)".to_string(),
-            ));
-            continue;
-        }
-        // A canonical rewrite is not an improvement if it is wider or taller:
-        // the reader's quotes collapse a chain onto one line, and that line
-        // would replace a readable body.
-        let width = |body: &str| {
-            body.lines()
-                .map(|line| line.trim_end().len())
-                .max()
-                .unwrap_or(0)
-        };
-        let current = &source[open + 1..close];
         if std::env::var_os("RHEO_OPT_DEBUG").is_some() {
-            eprintln!(
-                "{name}: current={} generated={}
---- current ---
-{current}
---- generated ---
-{}
----",
-                width(current),
-                width(&generated_body),
-                generated_body
-            );
+            eprintln!("{name}: {inlined} inlined, {dropped} dropped, {folded} folded\n--- lawed ---\n{lawed}\n---");
         }
-        // A rewrite may collapse a loop into one expression; it may not emit
-        // a line the formatter would have to wrap. 100 is rustfmt's default.
-        const MAX_LINE: usize = 100;
-        if width(&generated_body) > width(current).max(MAX_LINE) {
-            report
-                .refused
-                .push((name, "the canonical form is too wide".to_string()));
-            continue;
-        }
-        // Nor is it an improvement if it is taller: a returned ternary and a
-        // guard plus a return state the same sentence, and the taller form is
-        // a translation choice, not a simplification.
-        let height = |body: &str| body.lines().filter(|line| !line.trim().is_empty()).count();
-        if height(&generated_body) > height(current) {
-            report
-                .refused
-                .push((name, "the canonical form is taller".to_string()));
-            continue;
-        }
+        // Only the law's lines changed; every other line is the source's, so
+        // comments and layout survive by construction.
+        let rewritten_body = dedent(lawed.trim_matches('\n'));
         if !covering_test(&crate_dir, &name) {
             report.no_test.push(name);
             continue;

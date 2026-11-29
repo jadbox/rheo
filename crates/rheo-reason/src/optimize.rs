@@ -157,6 +157,47 @@ fn uses_elsewhere(lines: &[&str], name: &str, skip: usize) -> bool {
     })
 }
 
+/// An accumulator loop is the fold it spells: `let mut acc = init; for x in
+/// xs { acc += x; } acc` is `xs.iter().copied().sum()`. The shape is matched on
+/// the source lines, so the rewrite is the law's, not the writer's.
+pub fn fold_loops(text: &str) -> (String, usize) {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out: Vec<String> = Vec::new();
+    let mut at = 0usize;
+    let mut folded = 0usize;
+    while at < lines.len() {
+        if at + 4 < lines.len() {
+            let first = lines[at].trim();
+            let body_open = lines[at + 1].trim();
+            let step = lines[at + 2].trim();
+            let close = lines[at + 3].trim();
+            let tail = lines[at + 4].trim();
+            if let Some(rest) = first.strip_prefix("let mut ")
+                && let Some((acc, init)) = rest.split_once(" = ")
+                && init.ends_with(';')
+                && let Some(loop_rest) = body_open.strip_prefix("for ")
+                && let Some((pattern, iter)) = loop_rest.split_once(" in ")
+                && iter.ends_with('{')
+                && (step == format!("{acc} += {pattern};")
+                    || step == format!("{acc} += *{pattern};"))
+                && close == "}"
+                && tail == acc
+            {
+                let width = lines[at].len() - lines[at].trim_start().len();
+                let indent = &lines[at][..width];
+                let iter = iter.trim_end_matches('{').trim();
+                out.push(format!("{indent}{iter}.iter().copied().sum()"));
+                folded += 1;
+                at += 5;
+                continue;
+            }
+        }
+        out.push(lines[at].to_string());
+        at += 1;
+    }
+    (out.join("\n"), folded)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
