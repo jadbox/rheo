@@ -1595,3 +1595,18 @@ later item to dodge a failing earlier one.
   `is_blank` and `starts` written from prose, crate tests 2/2, check 2/2.
   Corpus 3384 fast, wrong 0, gate green. Still refused: line count (a count
   class), lowercase (a conversion), and the old queue.
+
+- 2026-11-29 — **Large probe: 15 Rust + 13 TS functions; no reading refusals.**
+  tmpagent/probe-rust (15 functions) and tmpagent/probe-ts (13, 13 node tests):
+  map/check 14/15 and 12/13 exact, 0 refused. optimize rewrote `mean` (early
+  return -> value conditional) and `average` (ternary -> early return), both
+  green. The probe found no refusal family to implement; its value is as a
+  capability measurement.
+- 2026-11-29 — **The probe exposed a write gap instead: TS had no phrase
+  spellings.** `write_ts` did not consult the translator, so `returns whether
+  `text` is empty` emitted the sentence itself as a body (invalid TS). The
+  translator now has `Language::TypeScript` with predicate spellings
+  (`is_empty()` -> `length === 0`, `startsWith`, `endsWith`, `includes`); a
+  phrase with no TS spelling refuses by name. `write_ts` tries it first, like
+  `write_rust`. End-to-end: `is_empty` written from prose, node tests pass,
+  check 1/1. Corpus 3386 fast, wrong 0, gate green.
