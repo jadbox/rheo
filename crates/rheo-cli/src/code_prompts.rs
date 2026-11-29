@@ -285,6 +285,14 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// Whether the request names a terminal program.
+fn is_cli_request(request: &str) -> bool {
+    let lower = request.to_lowercase();
+    ["cli", "command line", "command-line", "terminal"]
+        .iter()
+        .any(|cue| lower.contains(cue))
+}
+
 /// `build <feature sentence> into <dir>`: assemble the plan, write the files,
 /// then verify with the target crate's tests and its demo.
 pub(crate) fn maybe_build(prompt: &str) -> Result<Option<ExitCode>, String> {
@@ -319,7 +327,10 @@ pub(crate) fn maybe_build(prompt: &str) -> Result<Option<ExitCode>, String> {
     } else {
         match rheo_reason::program_plan::plan_program(request) {
             Ok(plan) => rheo_code::assemble::assemble(&plan, request)?,
-            Err(reason) if reason.contains("grid") && request.to_lowercase().contains("cli") => {
+            // A request that names a terminal program, in the words a person
+            // uses ("command line", "CLI"), is a line-stream program, not a
+            // grid. The cue is about how the request speaks, not one word.
+            Err(reason) if reason.contains("grid") && is_cli_request(request) => {
                 rheo_code::assemble::assemble_lines(request)?
             }
             Err(reason) => return Err(reason),

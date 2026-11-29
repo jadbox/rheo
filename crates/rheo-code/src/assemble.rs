@@ -37,7 +37,12 @@ impl GeneratedProgram {
 /// predicate admits, count them, print the count. The predicate is the only
 /// derived part; the IO and the main loop are declared templates.
 pub fn assemble_lines(request: &str) -> Result<GeneratedProgram, String> {
-    let lower = request.to_lowercase();
+    // "command line" names the program, not what it counts: a word-count
+    // request that says "command line tool" must not be read as counting lines.
+    let lower = request
+        .to_lowercase()
+        .replace("command line", "cli")
+        .replace("command-line", "cli");
     let (predicate, sample, expected) = if lower.contains("non-empty") || lower.contains("nonempty")
     {
         ("!line.trim().is_empty()", "a\\n\\nb\\n", "2")
