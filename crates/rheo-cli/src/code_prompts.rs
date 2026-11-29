@@ -575,6 +575,12 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                 return Ok(Some(optimize_path(path)?));
             }
         }
+        if lower.starts_with("simplify ") {
+            let text = trimmed["simplify ".len()..].trim().trim_matches('"').trim();
+            if !text.is_empty() {
+                return Ok(Some(simplify_plan(text)?));
+            }
+        }
         if lower.starts_with("map ") {
             let path = trimmed["map ".len()..].trim();
             if !path.is_empty() && std::path::Path::new(path).exists() {
@@ -601,6 +607,19 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
         }
     }
     Ok(None)
+}
+
+/// `simplify "<plan>"`: merge visits that need nothing between them. The
+/// report names each rewrite; a refused merge says which step blocks it.
+fn simplify_plan(text: &str) -> Result<ExitCode, String> {
+    let plan = rheo_reason::plan::parse(text)?;
+    let (simple, rewrites) = rheo_reason::plan::simplify(&plan);
+    println!("{}", rheo_reason::plan::render(&simple));
+    for rewrite in &rewrites {
+        let mark = if rewrite.applied { "merged" } else { "kept" };
+        println!("  {mark}: {}", rewrite.reason);
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 /// `rebuild <path>:<fn>`: explain the function, project the sentence, and
