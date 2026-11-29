@@ -2227,9 +2227,48 @@ fn close_for(header: &str) -> &'static str {
     if bound { "};" } else { "}" }
 }
 
+/// Whether the function in `slice` is an arrow whose body is an expression
+/// (`(x) => expr`) rather than a block (`(x) => { … }`). The header alone
+/// cannot say: both end at the arrow.
+pub fn arrow_expression(slice: &str) -> bool {
+    slice.contains("=>") && body_open(slice).is_none()
+}
+
 /// Emit a TypeScript function from a spec and its declared header. The header
 /// is reused verbatim, so a refactor keeps the signature it found.
 pub fn synthesize_spec(spec: &crate::spec::Spec, header: &str) -> Result<GeneratedTs, String> {
+    synthesize_spec_in(spec, header, arrow_expression(header))
+}
+
+/// The emitter with the source's arrow form stated by the caller, which is the
+/// only place that can see it.
+pub fn synthesize_spec_in(
+    spec: &crate::spec::Spec,
+    header: &str,
+    expression_arrow: bool,
+) -> Result<GeneratedTs, String> {
+    let made = synthesize_braced(spec, header)?;
+    if !expression_arrow || !header.trim_end().ends_with("=>") {
+        return Ok(made);
+    }
+    let body = made.body.trim();
+    // It may be one return of X, or the bare expression X: both are the
+    // arrow's expression form.
+    let expression = body
+        .strip_prefix("return ")
+        .map(|rest| rest.strip_suffix(';').unwrap_or(rest))
+        .unwrap_or(body);
+    if !expression.contains('\n') && !expression.ends_with('}') && !expression.is_empty() {
+        return Ok(GeneratedTs {
+            source: format!("{header} {expression};\n"),
+            name: made.name,
+            body: expression.to_string(),
+        });
+    }
+    Ok(made)
+}
+
+fn synthesize_braced(spec: &crate::spec::Spec, header: &str) -> Result<GeneratedTs, String> {
     let name = header
         .split("function ")
         .nth(1)

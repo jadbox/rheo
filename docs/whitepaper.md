@@ -1108,6 +1108,13 @@ the same reason a terminator is not meaning: `x()` and `x();` are one statement,
 and a body that differs only in punctuation is canonical already. Churn that
 changes nothing is a change the user did not ask for.
 
+**A form the header cannot carry is read at the boundary that can.** An
+arrow's header ends at `=>` whether the body is `(x) => expr` or
+`(x) => { return expr; }`; the header alone cannot tell them apart, and a
+writer that guesses costs more than it gains. The form is therefore read from
+the source span at the one place that sees it, and passed to the emitter
+whole — the same reason indentation is taken from the file rather than assumed.
+
 **The file's indentation is the file's law.** An emitted body is written in
 the unit the file already uses — a tab where the file tabs, two spaces where it
 spaces — and the optimizer reads a line's own leading whitespace rather than

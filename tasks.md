@@ -320,3 +320,18 @@ reverted rather than patched.
   returned ternary and a guard plus a return are one sentence, and the taller
   form is a translation choice. tinyglobby and cookie now report 0 rewritten,
   3 and 6 unchanged, no churn.
+
+- 2026-11-29 — **The largest not-exact class was an arrow form the header
+  cannot carry.** 4 of the 36 remaining dist bodies were expression-bodied
+  arrows (`(v) => expr`) re-emitted as blocks. The header ends at `=>` for
+  both forms, so a writer that guesses traded +4 authored for −6 dist: measured,
+  then reverted. The fix is the boundary: `arrow_expression(slice)` reads the
+  form from the span, `synthesize_spec_in` takes it, and `ts_synth` passes it
+  along with the file's unit. Authored 48 → 52 exact, dist 220 → 224, and a
+  braced arrow stays braced (probe 3/3).
+
+- 2026-11-29 — **Fifth published package: escape-html 1.0.3.** Read: 1 function,
+  not exact, 0 refused. Write: re-emitted and compared. Optimize, gated by a
+  two-case `node --test` suite: refused — the body's per-case comments (" " & &
+  …) would be dropped. Five packages now run check and optimize uniformly:
+  nanoid, tinyglobby, pathe, cookie, escape-html.

@@ -208,8 +208,9 @@ fn check_ts(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRepor
             continue;
         };
         let made = rheo_reason::code_ts::explain_function(source, &name).and_then(|explanation| {
-            rheo_reason::spec::project_prose("body", &explanation)
-                .and_then(|spec| ts_synth(&spec, &header, &source).map(|made| (made, explanation)))
+            rheo_reason::spec::project_prose("body", &explanation).and_then(|spec| {
+                ts_synth(&spec, &header, &source, slice).map(|made| (made, explanation))
+            })
         });
         match made {
             // The whole function is the comparison: a TypeScript body may be
@@ -323,7 +324,8 @@ pub fn edit_ts(file: &Path, name: &str, old: &str, new: &str) -> Result<WriteRep
     let header = rheo_reason::code_ts::function_header(slice)
         .ok_or_else(|| format!("`{name}` has no body"))?;
     let spec = rheo_reason::spec::project_prose("write", &edited)?;
-    let made = ts_synth(&spec, &header, &source).map_err(|reason| format!("{name}: {reason}"))?;
+    let made =
+        ts_synth(&spec, &header, &source, slice).map_err(|reason| format!("{name}: {reason}"))?;
     let mut spliced = source.clone();
     spliced.replace_range(start..end, made.source.trim_end_matches('\n'));
     let backup = backup_path(file);
@@ -442,7 +444,7 @@ pub fn refactor_ts(root: &Path, file: &str, name: &str) -> Result<Applied, Strin
     let header = rheo_reason::code_ts::function_header(slice).ok_or("the function has no body")?;
     let prose = rheo_reason::code_ts::explain_function(slice, name)?;
     let spec = rheo_reason::spec::project_prose("update", &prose)?;
-    let generated = ts_synth(&spec, &header, &source)?;
+    let generated = ts_synth(&spec, &header, &source, slice)?;
     let package = package_root(&path)?;
     // A refactor is a rewrite with an oracle only if a test names the
     // function; without one, the test run is vacuous.
@@ -929,7 +931,7 @@ pub fn fill_ts(file: &Path, clauses: &[(String, String)]) -> Result<FillReport, 
                 let slice = &source[start..end];
                 let header = rheo_reason::code_ts::function_header(slice)
                     .ok_or_else(|| format!("{name}: the function has no body"))?;
-                let generated = ts_synth(&spec, &header, &source)
+                let generated = ts_synth(&spec, &header, &source, slice)
                     .map_err(|reason| format!("{name}: {reason}"))?;
                 if !ts_covering_test(&package, name) {
                     return Err(format!("no test names `{name}`; the fill has no oracle"));
@@ -1135,7 +1137,8 @@ pub fn write_ts(file: &Path, name: &str, sentence: Option<&str>) -> Result<Write
         Ok(mapped) => attempt(&mapped).or_else(|_| attempt(sentence))?,
         Err(_) => attempt(sentence)?,
     };
-    let made = ts_synth(&spec, &header, &source).map_err(|reason| format!("{name}: {reason}"))?;
+    let made =
+        ts_synth(&spec, &header, &source, slice).map_err(|reason| format!("{name}: {reason}"))?;
     let mut spliced = source.clone();
     spliced.replace_range(start..end, made.source.trim_end_matches('\n'));
     let backup = backup_path(file);
@@ -1279,7 +1282,7 @@ pub fn optimize_ts(file: &Path) -> Result<OptimizeReport, String> {
                 continue;
             }
         };
-        let generated = match ts_synth(&spec, &header, &source) {
+        let generated = match ts_synth(&spec, &header, &source, slice) {
             Ok(generated) => generated,
             Err(reason) => {
                 report.refused.push((name, reason));
@@ -1356,9 +1359,14 @@ fn ts_synth(
     spec: &rheo_reason::spec::Spec,
     header: &str,
     source: &str,
+    slice: &str,
 ) -> Result<rheo_reason::code_ts::GeneratedTs, String> {
-    rheo_reason::code_ts::synthesize_spec(spec, header)
-        .map(|made| made.in_unit(rheo_reason::code_ts::indent_unit(source)))
+    rheo_reason::code_ts::synthesize_spec_in(
+        spec,
+        header,
+        rheo_reason::code_ts::arrow_expression(slice),
+    )
+    .map(|made| made.in_unit(rheo_reason::code_ts::indent_unit(source)))
 }
 
 /// Whether a body carries a comment. A comment is text the sentence cannot
