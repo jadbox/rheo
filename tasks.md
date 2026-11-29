@@ -1881,3 +1881,10 @@ later item to dodge a failing earlier one.
   wedged suite into a named failure instead of a hung terminal. Measured on the
   full workspace: 204 binaries, 354 s of work, 35.4 s wall, 3.0 s build — 39 s
   total, against 48 s at 32 threads before the change.
+
+- 2026-11-29 — **Dogfood loop measured; the glue bug it found is fixed.** A
+  real 7-function module (`tmpagent/paths`) through read → blank → write →
+  node --test: 4/7 before, 7/7 after. The bug: a guard after a binding was
+  glued to it (`binds x to y when c, …`) instead of becoming a sibling clause.
+  TS scan 80 → 87 exact. `scripts/dogfood.py` is the harness (copy, blank,
+  write, test), language-neutral across brace bodies.

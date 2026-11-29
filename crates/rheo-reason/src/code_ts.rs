@@ -301,9 +301,14 @@ fn explain_bound(
             break;
         }
     }
-    // The name and the first clause glue with a space (`f when c, …`); the
-    // name is not a clause, and a semicolon there is an empty one.
-    if clauses.len() >= 2 && (clauses[1].starts_with("then ") || clauses[1].starts_with("when ")) {
+    // The bare name glues to the first clause with a space (`f when c, …`):
+    // the name is not a clause, and a semicolon there would be an empty one.
+    // Once a binding follows the name, the next clause is a sibling, not a
+    // continuation of the subject.
+    if prefix.is_empty()
+        && clauses.len() >= 2
+        && (clauses[1].starts_with("then ") || clauses[1].starts_with("when "))
+    {
         let head = format!("{} {}", clauses[0], clauses[1]);
         let rest = clauses[2..].join("; ");
         return Ok(if rest.is_empty() {
@@ -2402,6 +2407,24 @@ mod tests {
         )
         .expect("emit");
         assert!(made.body.contains("} while (n > 0);"), "{}", made.body);
+    }
+
+    #[test]
+    fn a_guard_after_a_binding_is_a_sibling_clause() {
+        let source = "export function baseName(path: string): string {\n  const parts = split(path);\n  if (parts.length === 0) {\n    return \"\";\n  }\n  return parts[parts.length - 1];\n}\n";
+        let sentence = explain_function(source, "baseName").expect("binding then guard");
+        assert_eq!(
+            sentence,
+            "`baseName` binds `parts` to `split(path)`; when `parts.length === 0`, then `return \"\"`; returns `parts[parts.length - 1]`."
+        );
+        let spec = crate::spec::project_prose("t", &sentence).expect("spec");
+        let made =
+            synthesize_spec(&spec, "export function baseName(path: string): string").expect("emit");
+        assert!(
+            made.body.contains("if (parts.length === 0)"),
+            "{}",
+            made.body
+        );
     }
 
     #[test]
