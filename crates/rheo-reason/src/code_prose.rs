@@ -121,6 +121,13 @@ pub fn strip_comments(body: &str) -> String {
 
 /// A body (not a whole function): leading bindings, then the rest.
 fn explain_body(name: &str, body: &str) -> Result<String, String> {
+    if std::env::var_os("RHEO_TRACE_MATCHING").is_some() {
+        eprintln!(
+            "body: {} :: {}",
+            name,
+            body.trim_start().chars().take(60).collect::<String>()
+        );
+    }
     // The specific laws first: their sentences are contracts. A body they
     // refuse falls to the sequence composer, which writes one clause per
     // top-level statement.
@@ -760,10 +767,22 @@ fn guard_chain(name: &str, body: &str) -> Option<Result<String, String>> {
     let mut guards: Vec<(String, String)> = Vec::new();
     while rest.starts_with("if ") {
         let open = rest.find('{')?;
+        if std::env::var_os("RHEO_TRACE_MATCHING").is_some() {
+            eprintln!(
+                "pre-match: open={open} rest={:?}",
+                rest.chars().take(50).collect::<String>()
+            );
+        }
         let close = match matching(rest, open) {
             Ok(close) => close,
             Err(reason) => return Some(Err(reason)),
         };
+        if std::env::var_os("RHEO_TRACE_MATCHING").is_some() {
+            eprintln!(
+                "guard: open={open} close={close} rest={:?}",
+                rest.chars().take(50).collect::<String>()
+            );
+        }
         let returned = rest[open + 1..close]
             .trim()
             .strip_prefix("return ")
