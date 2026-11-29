@@ -960,3 +960,13 @@ later item to dodge a failing earlier one.
   path, before `if_chain`, matching only a body that is one `if` without
   `else` whose block closes the body and ends in a terminated statement.
   scoped exact 3265 -> 3278 (full 3283), explain 77 -> 63, spec 63 -> 61.
+
+- 2026-11-28 — **Rendered collection landed** (`renders each x and i in xs as
+  E and joins with S`): one map effect and one join effect; the TS adapter
+  emits `xs.map((x, i) => E).join(S)`. The fence-run rule was the other half:
+  `normalize_prose` toggled on any backtick run, so a code span containing a
+  backtick closed early and lost its punctuation and case. Real TS fixture
+  4 exact -> 5 exact / 1 not / 0 refused; scoped 3278 -> 3279 (full 3284),
+  wrong 0, gate green. Remaining: `classNameFor` differs only in the tail form
+  (ternary vs early return) — the form seam, not a law. Also checked: itoa
+  6/6, rust-tools 4/5.
