@@ -1871,3 +1871,13 @@ later item to dodge a failing earlier one.
   machine is a workstation and a gate that eats every core makes the desktop
   stutter. Heavy suites run longest-first, two threads each, within the budget;
   light suites run one test each with the same budget.
+
+- 2026-11-29 — **Gate: one weighted budget, a 3-minute cap, measured 39 s.**
+  The first packing attempt deadlocked (a lock held while acquiring the
+  semaphore) and hung for six minutes; killed, and the semaphore now has no
+  lock. `GATE_THREADS` (16) is the only knob: a heavy suite costs its test
+  threads, a light suite one slot, both packed together, longest first.
+  `GATE_SUITE_TIMEOUT` (120 s) and `GATE_WALL_LIMIT` (170 s, test phase) turn a
+  wedged suite into a named failure instead of a hung terminal. Measured on the
+  full workspace: 204 binaries, 354 s of work, 35.4 s wall, 3.0 s build — 39 s
+  total, against 48 s at 32 threads before the change.
