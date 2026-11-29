@@ -1087,7 +1087,7 @@ pub fn write_ts(file: &Path, name: &str, sentence: Option<&str>) -> Result<Write
     let (start, end) = rheo_reason::code_ts::function_range(&source, name)
         .ok_or_else(|| format!("`{name}` is not a function in {}", file.display()))?;
     let slice = &source[start..end];
-    let header = rheo_reason::code_ts::function_header(slice)
+    let header = rheo_reason::code_ts::function_declaration(slice)
         .ok_or_else(|| format!("`{name}` has no body"))?;
     // No sentence given: the function's own explanation is the sentence. This
     // is the dogfood path, as in the Rust write.

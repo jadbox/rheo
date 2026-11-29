@@ -2030,6 +2030,13 @@ pub fn function_range(source: &str, name: &str) -> Option<(usize, usize)> {
     Some((start, close + 1))
 }
 
+/// The declaration exactly as written, before the body brace. A multi-line
+/// parameter list stays multi-line; a write must not reflow the signature.
+pub fn function_declaration(slice: &str) -> Option<&str> {
+    let open = body_open(slice)?;
+    Some(slice[..open].trim())
+}
+
 /// The declaration of a function slice: everything before its body brace.
 pub fn function_header(slice: &str) -> Option<String> {
     let open = body_open(slice)?;
