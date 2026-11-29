@@ -2127,23 +2127,10 @@ pub fn synthesize_spec(spec: &crate::spec::Spec, header: &str) -> Result<Generat
         return Err("an arm block is not declared for TypeScript".to_string());
     }
     // A rendered collection: `iter.map((vars) => expr).join(separator)`.
-    // One map and one join over the same set.
-    if let (Some(map), Some(join)) = (
-        spec.effects.iter().find(|effect| effect.kind == "map"),
-        spec.effects.iter().find(|effect| effect.kind == "join"),
-    ) {
-        // The separator is semantic: each adapter spells it.
-        let separator = match join.object.as_str() {
-            "newline" => "'\\n'",
-            "comma" => "','",
-            "space" => "' '",
-            "empty" => "''",
-            other => other,
-        };
-        let expression = format!(
-            "{}.map(({}) => {}).join({})",
-            map.subject, map.relation, map.object, separator
-        );
+    // The shape is the shared IR's; this adapter only spells the separator.
+    if spec.effects.iter().any(|effect| effect.kind == "join") {
+        let body = crate::synth_body::from_spec(spec)?;
+        let expression = ts_expression(&body)?;
         return Ok(GeneratedTs {
             source: format!("{header} {{\n  return {expression};\n}}\n"),
             name,
@@ -2616,6 +2603,7 @@ fn ts_type(ty: crate::synth_body::Type) -> &'static str {
         crate::synth_body::Type::Int => "number",
         crate::synth_body::Type::IntSlice => "number[]",
         crate::synth_body::Type::Bool => "boolean",
+        crate::synth_body::Type::String => "string",
         crate::synth_body::Type::Unit => "void",
     }
 }
@@ -2623,6 +2611,25 @@ fn ts_type(ty: crate::synth_body::Type) -> &'static str {
 fn ts_expression(body: &crate::synth_body::Body) -> Result<String, String> {
     use crate::synth_body::{Body, Reduction};
     match body {
+        // A map and a join, from the shared IR: the second emitter path the
+        // seam needs, not a branch in the projector.
+        Body::Render {
+            collection,
+            param,
+            value,
+            separator,
+        } => {
+            let separator = match separator.as_str() {
+                "newline" => "'\\n'",
+                "comma" => "','",
+                "space" => "' '",
+                "empty" => "''",
+                other => other,
+            };
+            return Ok(format!(
+                "{collection}.map(({param}) => {value}).join({separator})"
+            ));
+        }
         Body::Quantify {
             any,
             pattern,
@@ -2950,6 +2957,20 @@ mod tests {
         )
         .expect("emit");
         assert!(made.body.contains("} while (n > 0);"), "{}", made.body);
+    }
+
+    #[test]
+    fn a_render_body_comes_from_the_shared_ir() {
+        let prose =
+            "`render` maps each `x` in `parts` to `x.trim()` then joins the results with `newline`.";
+        let spec = crate::spec::project_prose("t", prose).expect("render sentence");
+        let body = crate::synth_body::from_spec(&spec).expect("shared body");
+        assert!(
+            matches!(body, crate::synth_body::Body::Render { .. }),
+            "{body:?}"
+        );
+        let made = synthesize_spec(&spec, "export function render(parts: string[])").expect("emit");
+        assert!(made.body.contains(".join("), "{}", made.body);
     }
 
     #[test]

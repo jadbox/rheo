@@ -1957,3 +1957,9 @@ later item to dodge a failing earlier one.
   (`a.extend(b)`, `self.items.push(v)`, `m.clear()`) is a statement, not a
   returned value; it restates and round-trips. Corpus 3398 fast / 3403 full,
   wrong 0; TS scan 100/34 unchanged; seam ratchet 2 → 0; gate 47 s.
+
+- 2026-11-29 — **First shared Body variant with two emitters.** `Body::Render`
+  replaces the inline render branch in the projector and the render branch in
+  the TypeScript adapter; Rust and TS spell it, Python refuses by name.
+  `Block::from_body` refuses it rather than invent a statement form. Corpus
+  3403/3398, wrong 0; scan unchanged; gate 56 s.

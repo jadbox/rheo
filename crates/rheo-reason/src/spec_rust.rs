@@ -213,6 +213,38 @@ pub(crate) fn synth_rust_body(
                 expected: false,
             })
         }
+        Body::Render {
+            collection,
+            param,
+            value,
+            separator,
+        } => {
+            let signature =
+                signature.ok_or("a render needs the declared signature of the function")?;
+            let (name, _, ret) = signature_parts(signature)
+                .ok_or("the signature has no function name, parameter, and return")?;
+            if ret != "String" {
+                return Err(format!("the signature returns `{ret}`, not `String`"));
+            }
+            let separator = match separator.as_str() {
+                "newline" => "\"\\n\"",
+                "comma" => "\", \"",
+                "space" => "\" \"",
+                "empty" => "\"\"",
+                other => other,
+            };
+            let body = format!(
+                "{collection}.iter().map(|{param}| {value}).collect::<Vec<_>>().join({separator})"
+            );
+            return Ok(Generated {
+                source: function_source(signature, &body),
+                name,
+                body,
+                params: Vec::new(),
+                sample: Vec::new(),
+                expected: false,
+            });
+        }
         Body::State(steps) => {
             let signature =
                 signature.ok_or("a state body needs the declared signature of the function")?;

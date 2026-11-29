@@ -577,6 +577,9 @@ fn py_source(
 ) -> Result<(String, String), String> {
     use crate::synth_body::{Body, Reduction};
     match body {
+        Body::Render { .. } => {
+            return Err("a render is not declared for Python".to_string());
+        }
         Body::Compute { left, op, right } => {
             let expression = format!("{left} {op} {right}");
             Ok((py_function(name, params, &expression), expression))

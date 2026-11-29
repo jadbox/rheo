@@ -93,6 +93,14 @@ pub enum Body {
     Quote {
         value: String,
     },
+    /// A map and a join: `xs.map(f).join(sep)`. One law, two spellings
+    /// (`.collect::<Vec<_>>().join`, `.join`).
+    Render {
+        collection: String,
+        param: String,
+        value: String,
+        separator: String,
+    },
     /// A run of statements and a returned tail (or none, for a unit body).
     Sequence {
         stmts: Vec<crate::block::Stmt>,
@@ -143,6 +151,8 @@ pub enum Type {
     Int,
     IntSlice,
     Bool,
+    /// A string (`String`, `string`, `str`).
+    String,
     /// A body that returns nothing (`()`).
     Unit,
 }
@@ -163,7 +173,7 @@ pub fn from_spec(spec: &Spec) -> Result<Body, String> {
     if spec
         .effects
         .iter()
-        .any(|effect| matches!(effect.kind, "any" | "all"))
+        .any(|effect| matches!(effect.kind, "any" | "all" | "join"))
     {
         return body_from_spec(spec);
     }
@@ -218,6 +228,19 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
             pattern: effect.subject.clone(),
             iter: effect.relation.clone(),
             condition: effect.object.clone(),
+        });
+    }
+    // A render is a map and a join over the same set: the element law plus a
+    // separator. It is one body, not a pipeline of two.
+    if let (Some(map), Some(join)) = (
+        spec.effects.iter().find(|effect| effect.kind == "map"),
+        spec.effects.iter().find(|effect| effect.kind == "join"),
+    ) {
+        return Ok(Body::Render {
+            collection: crate::spec::unfence(&map.subject),
+            param: crate::spec::unfence(&map.relation),
+            value: crate::spec::unfence(&map.object),
+            separator: join.object.clone(),
         });
     }
     if let Some(quote) = spec.effects.iter().find(|effect| effect.kind == "quote") {
@@ -904,6 +927,11 @@ pub fn signature(name: &str, body: &Body) -> Signature {
             name: name.to_string(),
             params: vec![(collection.clone(), Type::IntSlice)],
             ret: Type::Int,
+        },
+        Body::Render { collection, .. } => Signature {
+            name: name.to_string(),
+            params: vec![(collection.clone(), Type::IntSlice)],
+            ret: Type::String,
         },
         Body::Transform(transform) => Signature {
             name: name.to_string(),

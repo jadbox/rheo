@@ -116,14 +116,20 @@ impl Block {
     /// `synth_body` already owns; this module supplies the structure and the
     /// refusal boundary.
     pub fn from_spec(spec: &Spec) -> Result<Block, String> {
-        let block = Block::from_body(&crate::synth_body::body_from_spec(spec)?);
+        let block = Block::from_body(&crate::synth_body::body_from_spec(spec)?)?;
         block.validate()?;
         Ok(block)
     }
 
     /// The structural lowering of the emitter-facing body.
-    pub fn from_body(body: &Body) -> Block {
-        match body {
+    pub fn from_body(body: &Body) -> Result<Block, String> {
+        Ok(match body {
+            // A render is emitted from the `Body` by its language: there is no
+            // statement form to lower it to, and inventing one would put one
+            // language's spelling in the shared IR.
+            Body::Render { .. } => {
+                return Err("a render is emitted by its language, not lowered".to_string());
+            }
             Body::Quantify {
                 any,
                 pattern,
@@ -234,7 +240,7 @@ impl Block {
                     .collect(),
                 tail: Some(Tail::Value(Expr::Text(tail.clone()))),
             },
-        }
+        })
     }
 
     /// The exact inverse of [`Block::from_body`] for the shapes it carries.
