@@ -2003,3 +2003,8 @@ later item to dodge a failing earlier one.
   replaces a body, so dogfood now writes in place and runs the suite; blanking
   and splicing are deleted, with the five locator artifacts they caused.
   Expression-bodied arrows become measurable: nanoid 10/10, tinyglobby 20/20.
+
+- 2026-11-29 — **`.mjs`/`.cjs` writes routed to the Rust writer; flat return arms
+  were braced.** One language decision now serves read and write; a single
+  returned arm keeps the flat form. TS scan 107 → 113 exact, refusals 34; Rust
+  3404 fast, wrong 0; gate 49 s; packages unchanged.

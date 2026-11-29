@@ -460,9 +460,12 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
             // TypeScript write uses the same sentence law, with the package's
             // own `node --test` in place of `cargo test`.
             let path = std::path::Path::new(path.trim());
+            // One language decision for every verb: the reader already maps
+            // an extension to a language, and a second list here drifts
+            // (`.mjs` was sent to the Rust writer).
             let typescript = matches!(
-                path.extension().and_then(|ext| ext.to_str()),
-                Some("ts" | "js" | "mts" | "cts")
+                rheo_reason::code_reader::language_of(path),
+                rheo_reason::code_reader::Language::TypeScript
             );
             let report = if typescript {
                 rheo_host::update::write_ts(path, name.trim(), sentence)?
@@ -535,7 +538,10 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                 .rsplit_once(':')
                 .ok_or("an edit needs `edit <path>:<fn> with '<old>' -> '<new>'`")?;
             let file = std::path::Path::new(path.trim());
-            let report = if file.extension().and_then(|ext| ext.to_str()) == Some("ts") {
+            let report = if matches!(
+                rheo_reason::code_reader::language_of(file),
+                rheo_reason::code_reader::Language::TypeScript
+            ) {
                 rheo_host::update::edit_ts(file, name.trim(), old, new)?
             } else {
                 rheo_host::update::edit_rust(file, name.trim(), old, new)?

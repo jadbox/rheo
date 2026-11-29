@@ -2586,14 +2586,15 @@ fn ts_sequence_with_tail(
                 out.push_str(&format!("{pad}}}\n"));
             }
             Stmt::ReturnIf { cond, value } => {
+                // A single returned arm is the flat clause's form, and the
+                // source that states it that way writes it without braces.
                 let returned = if value.trim().is_empty() {
                     "return;".to_string()
                 } else {
                     format!("return {value};")
                 };
-                out.push_str(&format!(
-                    "{pad}if ({cond}) {{\n{inner}{returned}\n{pad}}}\n"
-                ));
+                let _ = inner;
+                out.push_str(&format!("{pad}if ({cond}) {returned}\n"));
             }
             Stmt::Mutate {
                 collection,
