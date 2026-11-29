@@ -37,3 +37,13 @@ fn a_count_class_outside_the_table_refuses_by_name() {
     let error = translate(Language::Rust, "counts the vowels in `text`").unwrap_err();
     assert!(error.contains("unmapped count class"), "{error}");
 }
+
+#[test]
+fn a_call_template_needs_its_words_and_names() {
+    // A literal word differs: no template matches, so the phrase is unmapped.
+    let error = translate(Language::Rust, "clamps `value` between `lo` and").unwrap_err();
+    assert!(error.contains("unmapped phrase"), "{error}");
+    // A placeholder that is not a name refuses the whole pattern.
+    let error = translate(Language::Rust, "repeats `a.b` `times` times").unwrap_err();
+    assert!(error.contains("unmapped phrase"), "{error}");
+}

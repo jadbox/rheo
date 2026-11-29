@@ -10,6 +10,61 @@ pub enum Language {
     Rust,
 }
 
+/// A declared call template: a phrase pattern and the expression it names.
+/// A `{name}` word matches one name (backticked or bare); the literal words
+/// between placeholders must match exactly. One table, one matcher.
+const CALLS: [(&str, &str); 2] = [
+    ("repeats {text} {times} times", "{text}.repeat({times})"),
+    (
+        "clamps {value} between {lo} and {hi}",
+        "{value}.max({lo}).min({hi})",
+    ),
+];
+
+/// The first call template the phrase matches, with its placeholders filled.
+fn call_phrase(text: &str) -> Option<String> {
+    for (pattern, shape) in CALLS {
+        if let Some(captures) = match_template(pattern, text) {
+            let mut made = shape.to_string();
+            for (name, value) in captures {
+                made = made.replace(&format!("{{{name}}}"), &value);
+            }
+            return Some(made);
+        }
+    }
+    None
+}
+
+/// Match one phrase against a pattern word by word. A placeholder captures a
+/// single name; a literal word must be equal.
+fn match_template(pattern: &str, text: &str) -> Option<Vec<(String, String)>> {
+    let pattern_words: Vec<&str> = pattern.split_whitespace().collect();
+    let text_words: Vec<&str> = text.split_whitespace().collect();
+    if pattern_words.len() != text_words.len() {
+        return None;
+    }
+    let mut captures = Vec::new();
+    for (expected, seen) in pattern_words.iter().zip(&text_words) {
+        if let Some(name) = expected
+            .strip_prefix('{')
+            .and_then(|rest| rest.strip_suffix('}'))
+        {
+            let value = seen.trim().trim_matches('`').trim();
+            if value.is_empty()
+                || !value
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+            {
+                return None;
+            }
+            captures.push((name.to_string(), value.to_string()));
+        } else if expected != seen {
+            return None;
+        }
+    }
+    Some(captures)
+}
+
 /// A declared count class: the phrase, the expression it counts over, and
 /// whether the count is the reader's reduction clause (a collection) or a
 /// single expression (a filtered character class).
@@ -188,6 +243,11 @@ fn translate_rust(text: &str) -> Result<String, String> {
             return Err(format!("the collection is not a name: {collection}"));
         }
         return Ok(format!("returns the sum of `{collection}`."));
+    }
+    // A declared call template: the phrase names an expression over its
+    // placeholders. A phrase with no template refuses by name.
+    if let Some(expression) = call_phrase(text) {
+        return Ok(format!("returns `{expression}`."));
     }
     Err(format!("an unmapped phrase: {text}"))
 }
