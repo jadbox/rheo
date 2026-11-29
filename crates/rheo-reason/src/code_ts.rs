@@ -77,10 +77,10 @@ pub fn function_names(source: &str) -> Vec<String> {
     out
 }
 
-/// The functions this adapter knows exist but does not read: a class method is
-/// a body with a receiver, and the body laws do not carry one. Naming them is
-/// the difference between a refusal and a silent omission — a file with ten
-/// methods must not report one function and claim success.
+/// The functions this adapter knows exist but does not read. A method is read
+/// as a function with a receiver, so what remains unread is a class field that
+/// holds a function: its value is a property, not a declaration. Naming it is
+/// the difference between a refusal and a silent omission.
 pub fn unread_names(source: &str) -> Vec<(String, String)> {
     let Some(tree) = ts_tree(source) else {
         return Vec::new();
@@ -105,7 +105,16 @@ pub fn unread_names(source: &str) -> Vec<(String, String)> {
         };
         let mut inner = body.walk();
         for member in body.children(&mut inner) {
-            if member.kind() != "method_definition" {
+            if !matches!(member.kind(), "property_definition" | "public_field_definition") {
+                continue;
+            }
+            let Some(value) = member.child_by_field_name("value") else {
+                continue;
+            };
+            if !matches!(
+                value.kind(),
+                "arrow_function" | "function" | "function_expression"
+            ) {
                 continue;
             }
             let Some(name) = member.child_by_field_name("name") else {
@@ -113,8 +122,7 @@ pub fn unread_names(source: &str) -> Vec<(String, String)> {
             };
             out.push((
                 format!("{class}.{}", &source[name.byte_range()]),
-                "a method is a body with a receiver, which the body laws do not carry"
-                    .to_string(),
+                "a field that holds a function is a property, not a declaration".to_string(),
             ));
         }
     }
@@ -1082,6 +1090,27 @@ fn collect_bindings<'t>(
         "function_declaration" | "generator_function_declaration" => {
             if let Some(name) = node.child_by_field_name("name") {
                 out.push((src[name.byte_range()].to_string(), node));
+            }
+        }
+        // A method is a function with a receiver. The class name is part of its
+        // identity, so two classes that both define `get` do not collide, and
+        // the receiver is the one fact the body laws do not carry — it stays in
+        // the header, which is the method's own text.
+        "class_declaration" | "class" => {
+            if let Some(class) = node.child_by_field_name("name")
+                && let Some(body) = node.child_by_field_name("body")
+            {
+                let class = &src[class.byte_range()];
+                let mut cursor = body.walk();
+                for member in body.children(&mut cursor) {
+                    if member.kind() != "method_definition" {
+                        continue;
+                    }
+                    let Some(name) = member.child_by_field_name("name") else {
+                        continue;
+                    };
+                    out.push((format!("{class}.{}", &src[name.byte_range()]), member));
+                }
             }
         }
         // An arrow binding is a function only at module level; inside a body
@@ -3461,16 +3490,20 @@ mod tests {
     }
 
     #[test]
-    fn a_class_method_is_named_as_unread() {
+    fn a_class_method_is_read_and_a_function_field_is_named() {
         let source = r#"export class Fetcher {
+  retry = () => 1;
   constructor(private base: string) {}
   async json(path: string): Promise<unknown> {
     return fetch(`${this.base}${path}`);
   }
 }
 "#;
-        let names = unread_names(source);
-        assert!(names.iter().any(|(name, _)| name == "Fetcher.json"), "{names:?}");
+        let names = function_names(source);
+        assert!(names.iter().any(|name| name == "Fetcher.json"), "{names:?}");
+        let unread = unread_names(source);
+        assert!(unread.iter().any(|(name, _)| name == "Fetcher.retry"), "{unread:?}");
+        assert!(!unread.iter().any(|(name, _)| name == "Fetcher.json"), "{unread:?}");
     }
 
     #[test]

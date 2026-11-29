@@ -21,7 +21,7 @@ The previous ledger is archived at
 | surface | figure | note |
 | --- | --- | --- |
 | Authored TS (authored corpus) | 58/63 exact · 58 token-equal · 0 refused | `scripts/scan-ts.py` |
-| Published TS dist scan | 248/274 exact · 17 not exact · 9 refused | 20 files, `scripts/ts_scan3.py` |
+| Published TS dist scan | 411/455 exact · 30 not exact · 14 refused | 20 files; methods counted. Function-only slice: 248/274 · 17 · 9 (`scripts/ts_scan3.py`) |
 | Rust corpus | 3438 full / 3433 fast · wrong 0 | `RHEO_REQUIRE_INPUTS=1` |
 | Gate | 36 s, 211 binaries | `scripts/test-parallel.sh` |
 | Optimizer | 2 laws, both dogfooded | inline a returned binding; drop a dead write |
@@ -37,19 +37,42 @@ later item to dodge a failing earlier one.
 1. **Reading authored code.** Exactness on `tmpagent/*/src` is the falsifier;
    token equality is the honest floor (comments and blank lines cannot
    round-trip). Acceptance: no form class regresses, `wrong = 0`.
+   **Status:** **58/63 exact · 5 not exact · 0 refused** (`scripts/scan-ts.py`).
+   Unmoved; the authored corpus has no class, so the method work below cannot
+   show here yet.
 2. **Refusals on published code.** Each family is traced to one general cause;
    a per-class count is not evidence. Acceptance: the family's bodies move to
    exact or to a restatement, and the reason names one cause.
-3. **The seam.** *Three of six shared `Body` variants are rows* (`render`,
-   `dispatch`, `fold`); predicate, value-return and mutation are still inline. Acceptance: each moves to a template row, so a language is two
-   tables and two verbs. Falsifier: a second emitter (Python) reproduces the
-   row without touching the shared IR.
+   **Status:** **411/455 exact · 30 not exact · 14 refused** across 20 files.
+   Methods joined the inventory, so the denominator grew from 274: on the
+   function-only slice the same run is **248/274 · 17 · 9**. Causes closed:
+   regex literal as one value, guarded-return fencing, statement-switch
+   restatement, method bodies with a receiver. One cause class remains: *a
+   TypeScript statement is outside the declared shapes*.
+3. **The seam.** Acceptance: each law moves to a template row, so a language
+   is two tables and two verbs. Falsifier: a second emitter (Python)
+   reproduces the row without touching the shared IR.
+   **Status:** **3 of 6 rows** — `render`, `dispatch` (`cd87b83`, both
+   vocabularies in `acbb6fd`), `fold` (`e7bc87d`). Inline: predicate,
+   value-return, mutation. Value-return is measured blocked: routing it
+   without block arms and a tail dropped the Rust corpus 3433 → 3414.
 4. **Optimization.** Laws are stated on the statement sequence and gated by the
-   covering test. Two laws today. Acceptance: a third law with a measured
-   real-file win; a law that never fires on real code is recorded as a loser.
+   covering test. Acceptance: a third law with a measured real-file win; a law
+   that never fires on real code is recorded as a loser.
+   **Status:** **2 laws** (inline a returned binding; drop a dead write), both
+   dogfooded. **0 rewrites** on `itoa` 1.0.19 (6/6 read) and `adler2` 2.0.1
+   (8/8 read); only the hand-written `tmpagent/rustdog` rewrites. That is a
+   dogfood failure, not a win.
 5. **The translator.** Held-out sentences, closed lexicon, refusal by name.
    Acceptance: mapping rate rises with no wrong program.
-6. **A prose plan is effects, not a private type.** `prose_plan::Step` carries
+   **Status:** **30/40** held-out sentences (`docs/decisions/0155`). Static.
+6. **A prose plan is effects, not a private type.**
+   **Status:** phases 1–4 done (`3eb210b`: `Step` → effects; merge on the
+   effect sequence; the `before` surface form and its block; one `mentions`
+   predicate for the optimizer and the plan). Remaining: the falsifier — one
+   predicate must serve both sides, and no new plan law may need its own test.
+
+   `prose_plan::Step` carries
    `{place, items, span}` today and the merge law sits beside it. The plan must
    project into the one effect vocabulary, so the engine judges a plan the way
    it judges a body — the grocery merge and the optimizer are one algebra.
@@ -119,6 +142,24 @@ later item to dodge a failing earlier one.
       own test states the two shapes it serves**;
 7. **The crate split** (below). Do not start until items 1–3 stop moving the
    IR; every phase is mechanical and must leave the corpus byte-identical.
+   **Status:** **phase 1 done** — `spec_rust.rs` (1,998 lines) and `assemble`
+   live in `crates/rheo-rust` / `crates/rheo-code`; the corpus gate moved to
+   `crates/rheo-rust/tests/round_trip.rs`. Next: `crates/rheo-ts`. `code_ts.rs`
+   is still ~3.7k lines inside `rheo-reason`.
+
+8. **Tooling.** Implement the tooling proposal in `docs/plantools.md`.
+   **Status:** **not started.** The document is deliberately unread: read it
+   only when this item is worked, then (a) review it against the measured
+   state, (b) add a `tasks.md` category that tracks it, (c) implement the plan
+   with the usual gate. Do not let it displace items 1–2.
+
+## Task tracking
+
+Every program item carries a **Status:** line, updated in the same commit as
+the work it describes. A status names a measured figure and its corpus;
+"in progress" without a number is not a status. When an item opens a new
+track (a proposal, a migration, a corpus), it gets its own `##` section here
+and its own status line, so this list stays the single index of what moves.
 
 ## The form layer (opened 2026-11-29)
 
@@ -898,3 +939,21 @@ inline law emits with an explicit `::<i64>`.
   Measured: dist unchanged (248/274 · 17 not exact · 9 refused), authored
   unchanged (58/63), Rust 3438 full / 3433 fast, wrong 0, gate 36 s,
   `rheo-reason` 308 tests.
+
+- 2026-11-29 — **Methods are read: the receiver stays in the header.**
+  `collect_bindings` now walks `class_declaration → method_definition` and
+  names `Class.method`; the body laws are unchanged, because the receiver is
+  the method's own header text, not a fact the IR needs. `unread_names` now
+  means what is genuinely unread: a class field that holds a function.
+
+  Measured: the dist denominator grows from 274 to **455** because 181 methods
+  were previously invisible — **411/455 exact · 30 not exact · 14 refused**.
+  No function regressed: the function-only slice is unchanged at 248/274 ·
+  **17 · 9**. `tmpagent/ts-fetch-util/src/client.ts` goes from *1 function,
+  1 exact, 2 unread* to **3 functions, 3 exact**, constructor included.
+  Authored 58/63 (no class in that corpus). Rust 3438 full / 3433 fast,
+  wrong 0. Gate 37 s, 211 binaries.
+
+  Also in this commit: every program item in this file now carries a
+  **Status:** line (see [Task tracking](#task-tracking)), and item 8 records
+  the tooling proposal `docs/plantools.md` as unread by policy until worked.
