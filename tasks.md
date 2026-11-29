@@ -996,3 +996,17 @@ later item to dodge a failing earlier one.
   3/3 green; a write that adds a failure reverts in 184 ms. `check` 3/3 in
   3 ms; `optimize` 0 rewritten / 3 canonical in 2 ms. Regression tests in
   `crates/rheo-cli/tests/write_gate.rs`.
+
+- 2026-11-28 — **Edit gate aligned with write.** `edit` (Rust) delegates to
+  `write_rust`, so it inherited the failure-set gate; `edit_ts` now does the
+  same (restore, baseline, revert only on a *new* failure). A successful write
+  keeps its backup: removing it broke `undo` and was reverted. Loop: edit
+  112 ms kept with a stub failing elsewhere, undo 2 ms md5-identical, red edit
+  reverted in 159 ms naming `tests::grades`. Regression tests in
+  `write_gate.rs` (Rust write x2, TS edit x2).
+- 2026-11-28 — **Render sentence: condensed input, semantic separator.**
+  `maps c, i in m to E, then joins with a line break` is accepted alongside
+  the explicit form; the separator is a semantic value (`newline`, `comma`,
+  `space`, `empty`) that each adapter spells, and an unknown phrase refuses.
+  The reader still emits the explicit literal (`'\n'`) so no separator is
+  guessed. Tests in `crates/rheo-reason/tests/render_join.rs`.
