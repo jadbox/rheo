@@ -386,18 +386,7 @@ fn clauses_of(block: &str) -> Option<Vec<String>> {
     }
     let mut clauses = Vec::new();
     for (statement, _) in &statements {
-        match clause_of(statement, true) {
-            Some(clause) => clauses.push(clause),
-            None => {
-                if std::env::var_os("RHEO_COMPOSE_DEBUG").is_some() {
-                    eprintln!(
-                        "clause refused: {:?}",
-                        statement.trim_start().chars().take(70).collect::<String>()
-                    );
-                }
-                return None;
-            }
-        }
+        clauses.push(clause_of(statement, true)?);
     }
     Some(clauses)
 }
