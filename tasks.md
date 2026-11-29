@@ -2015,3 +2015,9 @@ later item to dodge a failing earlier one.
   landed; the flat-guard class gained 16 but broke a braced-source test, so it
   was reverted and needs the form carried on the IR. Rust 3404/3409 wrong 0;
   gate 50 s.
+
+- 2026-11-29 — **Flat single-statement guard arms (TS scan 140 → 161 exact).**
+  Sampled the form misses by actual diff: braced single-statement guards were
+  the largest class. Flat emission gains 19; one braced fixture becomes a form
+  miss and its test now states the canonical form. A braced flag on the IR is
+  the follow-up if braced sources prove common. Rust 3404, wrong 0; gate 44 s.

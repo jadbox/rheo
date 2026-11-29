@@ -2642,14 +2642,30 @@ fn ts_sequence_with_tail(
                 if cond.trim_start().starts_with("let ") {
                     return Err("TypeScript has no `if let`".to_string());
                 }
-                out.push_str(&format!("{pad}if ({cond}) {{\n"));
-                out.push_str(&ts_sequence(then, indent + 1)?);
-                if otherwise.is_empty() {
-                    out.push_str(&format!("{pad}}}\n"));
+                // A guard whose arm is one plain statement is the flat
+                // clause's form, and the source writes it without braces.
+                let flat = otherwise.is_empty()
+                    && then.len() == 1
+                    && !matches!(
+                        then[0],
+                        Stmt::When { .. }
+                            | Stmt::While { .. }
+                            | Stmt::Loop { .. }
+                            | Stmt::Match { .. }
+                    );
+                if flat {
+                    let one = ts_sequence(then, indent)?;
+                    out.push_str(&format!("{pad}if ({cond}) {}\n", one.trim_start()));
                 } else {
-                    out.push_str(&format!("{pad}}} else {{\n"));
-                    out.push_str(&ts_sequence(otherwise, indent + 1)?);
-                    out.push_str(&format!("{pad}}}\n"));
+                    out.push_str(&format!("{pad}if ({cond}) {{\n"));
+                    out.push_str(&ts_sequence(then, indent + 1)?);
+                    if otherwise.is_empty() {
+                        out.push_str(&format!("{pad}}}\n"));
+                    } else {
+                        out.push_str(&format!("{pad}}} else {{\n"));
+                        out.push_str(&ts_sequence(otherwise, indent + 1)?);
+                        out.push_str(&format!("{pad}}}\n"));
+                    }
                 }
             }
             Stmt::While { cond, body } => {
@@ -3176,7 +3192,9 @@ mod tests {
         // bodies with indentation normalized, and so does this row.
         assert_eq!(
             made.body.split_whitespace().collect::<Vec<_>>().join(" "),
-            "let index = 0; while (index < text.length) { if (!/\\s/.test(text[index])) { break; } index += 1; } return index;"
+            // A single-statement arm is the flat canonical form; a braced
+            // source body is a form miss, not a different meaning.
+            "let index = 0; while (index < text.length) { if (!/\\s/.test(text[index])) break; index += 1; } return index;"
         );
     }
 
