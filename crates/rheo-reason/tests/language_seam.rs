@@ -14,6 +14,9 @@ struct Case {
     open: bool,
 }
 
+/// The divergences the seam still has. Lowered only by fixing one.
+const OPEN_DIVERGENCES: usize = 2;
+
 const CASES: &[Case] = &[
     // A mutation of a place is one law, not a restated span.
     Case {
@@ -58,6 +61,47 @@ const CASES: &[Case] = &[
         source: "export function step(n, c) {\n  if (n > 0) { c += 1; }\n}",
         name: "step",
         expect: "when `n > 0`",
+        open: false,
+    },
+    // An effect call is a statement, not a returned value: `a.extend(b)` and
+    // `m.set(k, e)` mutate their receiver.
+    Case {
+        language: Language::Rust,
+        source: "fn push_all(a: &mut Vec<i64>, b: &[i64]) { a.extend(b); }",
+        name: "push_all",
+        expect: "then",
+        open: true,
+    },
+    Case {
+        language: Language::TypeScript,
+        source: "export function put(m, k, e) { m.set(k, e); }",
+        name: "put",
+        expect: "then `m.set(k, e)`",
+        open: false,
+    },
+    // A fallible tail is stated as fallible, or refused — never as a plain value
+    // that happens to contain a `?`.
+    Case {
+        language: Language::Rust,
+        source: "fn tailq(s: &str) -> Result<i64, E> { g(s)? }",
+        name: "tailq",
+        expect: "returns",
+        open: true,
+    },
+    // `if let` is a pattern binding, not a quoted condition.
+    Case {
+        language: Language::Rust,
+        source: "fn pick(o: Option<i64>) -> i64 { if let Some(x) = o { x } else { 0 } }",
+        name: "pick",
+        expect: "when",
+        open: true,
+    },
+    // An owned value moved into a binding is still a binding.
+    Case {
+        language: Language::Rust,
+        source: "fn take(v: Vec<i64>) -> Vec<i64> { let w = v; w }",
+        name: "take",
+        expect: "binds w to v",
         open: false,
     },
     // A returned value is a value in both languages.
@@ -110,6 +154,8 @@ fn the_seam_has_one_answer_per_shape() {
         println!("open divergence: {line}");
     }
     assert!(failures.is_empty(), "{failures:#?}");
+    // A ratchet: a new divergence must be a deliberate edit to this number.
+    assert_eq!(open.len(), OPEN_DIVERGENCES, "{open:#?}");
 }
 
 #[test]
