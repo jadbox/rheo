@@ -21,7 +21,7 @@ The previous ledger is archived at
 | surface | figure | note |
 | --- | --- | --- |
 | Authored TS (authored corpus) | 58/63 exact · 58 token-equal · 0 refused | `scripts/scan-ts.py` |
-| Published TS dist scan | 411/455 exact · 30 not exact · 14 refused | 20 files; methods counted. Function-only slice: 248/274 · 17 · 9 (`scripts/ts_scan3.py`) |
+| Published TS dist scan | 414/455 exact · 30 not exact · 11 refused | 20 files; methods counted. Function-only slice: 248/274 · 17 · 9 (`scripts/ts_scan3.py`) |
 | Rust corpus | 3438 full / 3433 fast · wrong 0 | `RHEO_REQUIRE_INPUTS=1` |
 | Gate | 36 s, 211 binaries | `scripts/test-parallel.sh` |
 | Optimizer | 2 laws, both dogfooded | inline a returned binding; drop a dead write |
@@ -43,12 +43,26 @@ later item to dodge a failing earlier one.
 2. **Refusals on published code.** Each family is traced to one general cause;
    a per-class count is not evidence. Acceptance: the family's bodies move to
    exact or to a restatement, and the reason names one cause.
-   **Status:** **411/455 exact · 30 not exact · 14 refused** across 20 files.
+   **Status:** **414/455 exact · 30 not exact · 11 refused** across 20 files.
    Methods joined the inventory, so the denominator grew from 274: on the
-   function-only slice the same run is **248/274 · 17 · 9**. Causes closed:
-   regex literal as one value, guarded-return fencing, statement-switch
-   restatement, method bodies with a receiver. One cause class remains: *a
-   TypeScript statement is outside the declared shapes*.
+   function-only slice the same run is **251/274 · 17 · 6**. Causes closed:
+   regex literal as one value, the regex terminator, guarded-return fencing,
+   statement-switch restatement, method bodies with a receiver.
+
+   **The remainder is not one class.** A traced inventory found that **12 of
+   the 13 remaining refusals fail after a successful read**, in the sentence to
+   `Block` validation, not in a statement shape:
+
+   | stage | count | examples |
+   | --- | --- | --- |
+   | a bound value `is_expression` rejects | 4 | `ViteNodeRunner.directRequest`, `CallSiteToString` |
+   | a restated statement neither control head nor expression | 3 | `_resolveUrl`, `run` |
+   | no declared mechanism cue in the sentence | 3 | `setByType`, `resetAll` |
+   | a returned value that is not one expression | 1 | `stripLiteralFromToken` |
+   | an assignment value that is not one expression | 1 | `Option.constructor` |
+   | an expression outside the declared mechanisms | 1 | `Command.isGlobalCommand` |
+
+   So the next law is a `block.rs` validation gap, not a reader shape.
 3. **The seam.** Acceptance: each law moves to a template row, so a language
    is two tables and two verbs. Falsifier: a second emitter (Python)
    reproduces the row without touching the shared IR.
@@ -957,3 +971,17 @@ inline law emits with an explicit `::<i64>`.
   Also in this commit: every program item in this file now carries a
   **Status:** line (see [Task tracking](#task-tracking)), and item 8 records
   the tooling proposal `docs/plantools.md` as unread by policy until worked.
+
+- 2026-11-29 — **The regex terminator: an off-by-one that swallowed bodies.**
+  `skip_regex` returns the index of the *closing* `/`; the statement scanners
+  resumed there, and `opens_regex` saw `/` after `+` or `*` and opened a
+  second regex, so the body had no end. `skip = skip_regex(..) + 1`. Repro:
+  `const t = s.replace(/x+/, "")` followed by any statement refused; `/x/` did
+  not. Measured: dist **411 → 414 exact**, refused **14 → 11**;
+  `magic-string:guessIndent` now reads with 0 refused. Authored 58/63.
+  Rust 3438 full / 3433 fast, wrong 0. 309 `rheo-reason` tests. Gate 39 s.
+
+  A traced inventory of the previous 13 refusals corrected item 2: **12 fail
+  after a successful read**, in the sentence → `Block` validation (`block.rs`),
+  not in a reader shape. The counts and example bodies are in item 2's status;
+  the next law is there, not in `code_ts`.

@@ -902,7 +902,11 @@ fn statement_end(text: &str) -> Option<(usize, usize)> {
             ')' | ']' | '}' => depth = depth.saturating_sub(1),
             // A regex literal is one opaque value: a bracket inside its body
             // or a character class is not nesting.
-            '/' if opens_regex(text, index) => skip = skip_regex(text.as_bytes(), index),
+            '/' if opens_regex(text, index) => {
+                // skip_regex returns the closing slash; a scan that stops
+                // before it re-opens the regex at its own terminator.
+                skip = skip_regex(text.as_bytes(), index) + 1;
+            }
             ';' if depth == 0 => return Some((index, index + 1)),
             '\n' if depth == 0 => {
                 let line = text[..index].trim_end();
@@ -2059,7 +2063,11 @@ fn top_level(text: &str, wanted: char) -> Option<usize> {
             '"' | '\'' => quote = Some(ch),
             '(' | '[' | '{' => depth += 1,
             ')' | ']' | '}' => depth = depth.saturating_sub(1),
-            '/' if opens_regex(text, index) => skip = skip_regex(text.as_bytes(), index),
+            '/' if opens_regex(text, index) => {
+                // skip_regex returns the closing slash; a scan that stops
+                // before it re-opens the regex at its own terminator.
+                skip = skip_regex(text.as_bytes(), index) + 1;
+            }
             found if found == wanted && depth == 0 => return Some(index),
             _ => {}
         }
@@ -3504,6 +3512,21 @@ mod tests {
         let unread = unread_names(source);
         assert!(unread.iter().any(|(name, _)| name == "Fetcher.retry"), "{unread:?}");
         assert!(!unread.iter().any(|(name, _)| name == "Fetcher.json"), "{unread:?}");
+    }
+
+    #[test]
+    fn a_quantified_regex_does_not_reopen_at_its_terminator() {
+        // skip_regex returns the closing slash. A scan that resumes there sees
+        // `/` after `+` and opens a second regex, swallowing the body.
+        let source = r#"export function f(s: string): string {
+  const t = s.replace(/x+/, "");
+  return t;
+}
+"#;
+        let explanation = explain_function(source, "f").expect("explain");
+        let spec = crate::spec::project_prose("t", &explanation).expect("project");
+        let made = synthesize_spec(&spec, "export function f(s: string): string").expect("emit");
+        assert_eq!(made.source, source);
     }
 
     #[test]
