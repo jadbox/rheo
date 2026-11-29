@@ -8,8 +8,8 @@
 use std::path::Path;
 use std::process::{Command, Output};
 
-use rheo_reason::spec_rust::request_loop;
 use rheo_reason::spec::project_request;
+use rheo_reason::spec_rust::request_loop;
 use rheo_reason::spec_rust::synth_with;
 
 const REQUESTS: [&str; 21] = [

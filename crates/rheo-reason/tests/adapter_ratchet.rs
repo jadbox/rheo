@@ -17,5 +17,8 @@ fn the_projector_never_names_an_adapter_in_production() {
         + production.matches("crate::code_ts::").count()
         + production.matches("crate::code_prose::").count()
         + production.matches("crate::code_py::").count();
-    assert_eq!(count, 0, "spec.rs names {count} adapters in production code");
+    assert_eq!(
+        count, 0,
+        "spec.rs names {count} adapters in production code"
+    );
 }

@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use rheo_reason::code_eval::{FnDef, Value, evaluate_with};
 use rheo_reason::code_prose::explain_function;
 use rheo_reason::spec::{declared_signature, project_prose};
-use rheo_reason::spec_rust::{synth_with};
+use rheo_reason::spec_rust::synth_with;
 
 /// A `fn ` occurrence that starts a function item: the line prefix is empty
 /// or a declared modifier. A `fn ` inside prose, a string, or an expression is

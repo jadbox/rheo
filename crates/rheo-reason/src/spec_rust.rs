@@ -5,8 +5,8 @@
 
 use crate::code_eval::Value;
 use crate::spec::{
-    declared_signature, project_prose, project_request, render_prose, normalize_mechanism,
-    Effect, Generated, Spec, bridge_relation, ident, literal_kind, plain_ident, slot_name,
+    Effect, Generated, Spec, bridge_relation, declared_signature, ident, literal_kind,
+    normalize_mechanism, plain_ident, project_prose, project_request, render_prose, slot_name,
     state_guard, state_name, type_kind,
 };
 use std::collections::BTreeMap;
@@ -1280,7 +1280,6 @@ fn leaked_at(text: &str) -> Option<usize> {
         .map(|(at, _)| at)
 }
 
-
 fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String> {
     // A descriptive predicate is a claim, not a program.
     if spec.effects.iter().all(|effect| effect.kind == "predicate") {
@@ -1855,7 +1854,6 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
     })
 }
 
-
 /// A request -> checked function and its prose explanation. The requested name
 /// wins; the synthesized name is the fallback.
 pub fn request_loop(text: &str) -> Result<(Generated, Spec, String), String> {
@@ -1939,7 +1937,6 @@ fn split_test(source: &str) -> (String, String) {
     }
 }
 
-
 fn function_at(source: &str, name: &str) -> Option<(usize, String)> {
     let needle = format!("fn {name}(");
     let at = source.find(&needle)?;
@@ -1999,4 +1996,3 @@ pub fn lsp_request(text: &str) -> Result<Option<String>, String> {
     let escaped = function.replace('\\', "\\\\").replace('"', "\\\"");
     Ok(Some(format!("add a function \"{escaped}\" to {file}")))
 }
-

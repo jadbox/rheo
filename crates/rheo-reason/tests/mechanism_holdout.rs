@@ -3,7 +3,7 @@
 //! spec -> prose body). A refusal is a coverage gap; a wrong verdict is a bug.
 
 use rheo_reason::spec::{Verdict, compare, project_code_source, project_prose};
-use rheo_reason::spec_rust::{synth};
+use rheo_reason::spec_rust::synth;
 use std::path::PathBuf;
 
 fn manifest() -> PathBuf {
