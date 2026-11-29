@@ -785,3 +785,21 @@ inline law emits with an explicit `::<i64>`.
   The dispatch row needed no such cleaning because its keys and values are
   spans the emitter writes verbatim; the fold's identity is a *term* the law
   interprets. That distinction is the row's real cost.
+
+- 2026-11-29 — **Why the fold row keeps failing: the lowering sits on the path.**
+  Traced the reverted failure instead of re-attempting. `Block::from_spec` is
+  called on the synthesis path and it starts with `Block::from_body` — the
+  Body → Block structure — *before* any emitter arm spells the body. So a Fold
+  body became `Stmt::Fold` (a loop with a seed) and the reduction spelling was
+  never reached; the fenced `init` then tripped the leak check.
+
+  Consequence for every remaining row: a variant the emitter spells as an
+  *expression* (fold, value return, render) cannot be routed through the IR
+  while `from_body` runs first. The `Render` and `ValueDispatch` variants work
+  because `from_body` refuses them and the emitter handles them ahead of the
+  lowering. Fold must do the same: refuse in `from_body`, and let
+  `synth_rust_body`'s arm spell it — the attempt failed because I lowered it
+  instead of refusing it.
+
+  No code change this turn; tree green at 3432 fast / 3437 full, wrong 0. The
+  next attempt is the previous one minus the `from_body` lowering.
