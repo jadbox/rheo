@@ -7,6 +7,7 @@ license.workspace = true
 description = "Shared host policy for the rheo CLI and the local service."
 
 [dependencies]
+rheo-rust = { path = "../rheo-rust" }
 plugin-bash = { path = "../plugin-bash" }
 plugin-lsp = { path = "../plugin-lsp" }
 rheo-library = { path = "../rheo-library" }

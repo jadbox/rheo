@@ -9,7 +9,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use rheo_reason::spec_rust::update_request;
+use rheo_rust::update_request;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Mode {
@@ -169,7 +169,7 @@ fn check_rust(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRep
                     .map(|spec| (spec, explanation))
             })
             .and_then(|(spec, explanation)| {
-                rheo_reason::spec_rust::synth_with(&spec, Some(slice[..open].trim()))
+                rheo_rust::synth_with(&spec, Some(slice[..open].trim()))
                     .map(|made| (made, explanation))
             });
         match made {
@@ -275,7 +275,7 @@ pub fn edit_rust(file: &Path, name: &str, old: &str, new: &str) -> Result<WriteR
     // Name a no-op: the canonical body may already be the file's body.
     if let Ok(spec) = rheo_reason::spec::project_prose("write", &edited)
         && let Some(open) = slice.find('{')
-        && let Ok(made) = rheo_reason::spec_rust::synth_with(&spec, Some(slice[..open].trim()))
+        && let Ok(made) = rheo_rust::synth_with(&spec, Some(slice[..open].trim()))
     {
         let close = slice.rfind('}').unwrap_or(slice.len());
         let current = rheo_reason::code_source::normalize_code(&slice[open + 1..close]);
@@ -768,7 +768,7 @@ pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
             }
         };
         let header = &slice[..rel_open];
-        let generated = match rheo_reason::spec_rust::synth_with(&spec, Some(header.trim())) {
+        let generated = match rheo_rust::synth_with(&spec, Some(header.trim())) {
             Ok(generated) => generated,
             Err(reason) => {
                 report.refused.push((name, reason));
@@ -1025,7 +1025,7 @@ pub fn write_rust(file: &Path, name: &str, sentence: Option<&str>) -> Result<Wri
     let attempt = |text: &str| -> Result<rheo_reason::spec::Generated, String> {
         let spec = rheo_reason::spec::project_prose("write", text)
             .map_err(|reason| format!("{name}: {reason}"))?;
-        rheo_reason::spec_rust::synth_with(&spec, Some(signature))
+        rheo_rust::synth_with(&spec, Some(signature))
             .map_err(|reason| format!("{name}: {reason}"))
     };
     // A natural phrase maps through the declared lexicon first; a sentence that

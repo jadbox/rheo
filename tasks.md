@@ -135,12 +135,18 @@ chain records flat there instead of in `relation`; `When.braced` reads it; the
 moment of migration (58/246/3431, wrong 0) — a refactor that moves nothing is
 the goal.
 
+**Landed 2026-11-29:** `tests/form_ratchet.rs` fails if a retired spelling
+(`object: "flat"`, `object != "flat"`, `relation == "else"`) returns, or if
+the guard stops reading `effect.form`.
+
 **Remaining:**
 1. fold `Effect.declaration` into `form` where it is form (`let`/`const`/`mut`
    are declaration words, arguably a different axis — decide, do not merge
    blindly);
-2. the crate split's first phase: `spec_rust` out of `rheo-reason`;
-3. a ratchet test that fails if a fifth carrier for form appears.
+2. the crate split: `crates/rheo-rust` exists and re-exports
+   `rheo-reason::spec_rust`; `rheo-host` already depends on `rheo_rust`. Next:
+   switch cli/serve/tests to it, then move the file once `assemble`'s last
+   engine-side call is resolved.
 
 ## The crate split
 
@@ -624,3 +630,11 @@ reverted rather than patched.
   `tasks.md` gains a form-layer section with the remaining three steps: decide
   whether `declaration` is the same axis, move `spec_rust` out, and a ratchet
   against a fifth carrier.
+
+- 2026-11-29 — **Form ratchet + the Rust adapter's surface crate.**
+  `tests/form_ratchet.rs` fails if a retired carrier spelling returns or the
+  guard stops reading `effect.form`. `crates/rheo-rust` now exists and
+  re-exports `rheo_reason::spec_rust`; `rheo-host` depends on `rheo_rust` and
+  its calls read `rheo_rust::…`. Workspace builds and tests green, corpus 3431
+  fast, wrong 0. The implementation still lives in the engine because
+  `assemble` calls it; that call is the last thing to move.
