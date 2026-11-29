@@ -177,3 +177,16 @@ reverted rather than patched.
   the optimizer rewrote `join` to an equivalent body and the suite passed
   anyway. Fixed by the binding's `=` before the parameter list; pathe went
   0 rewritten / 14 unchanged / 3 no test / 0 refused.
+
+- 2026-11-29 — **Item 6, phase 1: a plan is an effect sequence.** `Plan` now
+  holds `Spec`; each step is `Effect{kind: "visit", subject: "visit N",
+  relation: place, object: items, span}`, and the plan's declared order is a
+  `before` edge (`visit 0 before visit 1`). `Step` is a view (`Plan::steps`),
+  and `simplify` rebuilds the effects from the merged visits, so there is one
+  representation. No behaviour change: the two CLI cases print the same lines.
+  Six plan tests, including the effect shape and a `from_steps(steps) == plan`
+  round trip.
+
+  The dist scan also moved, on the `close_for` fix from the previous commit:
+  193 → 204 exact, 50 not exact, 20 refused. Authored 43/46 unchanged; Rust
+  3424/3419 wrong 0; gate 51 s.

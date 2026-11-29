@@ -1,13 +1,14 @@
 //! A plan is a sequence of events, read over the same effect vocabulary the
-//! code laws use: a step has a subject (the traveller), a relation (the place),
-//! an object (what the visit is for), and a span.
+//! code laws use. A visit is one effect — the traveller, the place, what the
+//! visit is for, and its span — and the order the plan declares is a `before`
+//! edge, data rather than an inference from adjacency.
 //!
 //! The simplification is the optimizer's move in prose: two visits to one place
 //! merge into one when nothing between them depends on either purchase. The
 //! dependency test is declared, not guessed: a step that mentions an item of
 //! either visit blocks the merge, and the plan refuses with the blocking step.
 
-use crate::spec::Span;
+use crate::spec::{Effect, Span, Spec};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Step {
@@ -20,9 +21,64 @@ pub struct Step {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
-    pub steps: Vec<Step>,
+    /// The plan as effects: one `visit` per step, then one `before` edge per
+    /// declared order. This is the whole representation; `Step` is a view.
+    pub spec: Spec,
     /// The words that were read, for the claim.
     pub source: String,
+}
+
+impl Plan {
+    /// Build a plan from its visits. The order is declared: each visit sits
+    /// before the next, and the edge says so.
+    pub fn from_steps(steps: &[Step], source: &str) -> Plan {
+        let mut effects = Vec::new();
+        for (index, step) in steps.iter().enumerate() {
+            effects.push(Effect {
+                kind: "visit",
+                subject: format!("visit {index}"),
+                relation: step.place.clone(),
+                object: step.items.join(", "),
+                span: step.span.clone(),
+            });
+        }
+        for index in 1..steps.len() {
+            effects.push(Effect {
+                kind: "before",
+                subject: format!("visit {}", index - 1),
+                relation: "before".to_string(),
+                object: format!("visit {index}"),
+                span: steps[index].span.clone(),
+            });
+        }
+        Plan {
+            spec: Spec {
+                claim: source.trim().to_string(),
+                effects,
+            },
+            source: source.to_string(),
+        }
+    }
+
+    /// The visits, in declared order, read back from the effects.
+    pub fn steps(&self) -> Vec<Step> {
+        self.spec
+            .effects
+            .iter()
+            .filter(|effect| effect.kind == "visit")
+            .map(|effect| Step {
+                place: effect.relation.clone(),
+                items: effect
+                    .object
+                    .split(", ")
+                    .map(str::trim)
+                    .filter(|item| !item.is_empty())
+                    .map(str::to_string)
+                    .collect(),
+                span: effect.span.clone(),
+            })
+            .collect()
+    }
 }
 
 /// One rewrite that was applied, or one that was refused.
@@ -94,12 +150,8 @@ pub fn parse(source: &str) -> Result<Plan, String> {
     if steps.is_empty() {
         return Err("a plan needs at least one step".to_string());
     }
-    Ok(Plan {
-        steps,
-        source: source.to_string(),
-    })
+    Ok(Plan::from_steps(&steps, source))
 }
-
 /// Split on the plan's separators: `, and then`, `and then`, `, then`, `,`.
 fn clauses(text: &str) -> Vec<String> {
     let mut out = Vec::new();
@@ -117,7 +169,7 @@ fn clauses(text: &str) -> Vec<String> {
 /// Merge two visits to one place when nothing between them depends on either.
 /// The separating travel moves after the merged visit: a round trip becomes one.
 pub fn simplify(plan: &Plan) -> (Plan, Vec<Rewrite>) {
-    let mut steps = plan.steps.clone();
+    let mut steps = plan.steps();
     let mut rewrites = Vec::new();
     let mut i = 0;
     while i < steps.len() {
@@ -159,13 +211,7 @@ pub fn simplify(plan: &Plan) -> (Plan, Vec<Rewrite>) {
             i += 1;
         }
     }
-    (
-        Plan {
-            steps,
-            source: plan.source.clone(),
-        },
-        rewrites,
-    )
+    (Plan::from_steps(&steps, &plan.source), rewrites)
 }
 
 /// What blocks a merge: a separating step that is not a plain trip, or one that
@@ -199,7 +245,7 @@ fn blocker(between: &[Step], first: &[String], second: &[String]) -> Option<Stri
 /// The plan as one sentence: `go to P to buy a and b, then go to Q`.
 pub fn render(plan: &Plan) -> String {
     let parts: Vec<String> = plan
-        .steps
+        .steps()
         .iter()
         .map(|step| {
             if step.items.is_empty() {
@@ -247,7 +293,7 @@ mod tests {
         .expect("plan");
         let (simple, rewrites) = simplify(&blocked);
         assert!(rewrites.iter().any(|rewrite| !rewrite.applied));
-        assert_eq!(simple.steps.len(), 3);
+        assert_eq!(simple.steps().len(), 3);
     }
 
     #[test]
@@ -256,7 +302,26 @@ mod tests {
             parse("I am going to the store to buy apples, and then go to the market to buy lemons")
                 .expect("plan");
         let (simple, _) = simplify(&plan);
-        assert_eq!(simple.steps.len(), 2);
+        assert_eq!(simple.steps().len(), 2);
+    }
+
+    #[test]
+    fn a_plan_is_an_effect_sequence_with_declared_before_edges() {
+        let plan = parse("I am going to the store to buy apples, and then go home").expect("plan");
+        let kinds: Vec<&str> = plan.spec.effects.iter().map(|effect| effect.kind).collect();
+        assert_eq!(kinds, ["visit", "visit", "before"]);
+        assert_eq!(plan.spec.effects[0].relation, "store");
+        assert_eq!(plan.spec.effects[0].object, "apples");
+        assert_eq!(plan.spec.effects[2].relation, "before");
+        assert_eq!(plan.spec.effects[2].subject, "visit 0");
+        assert_eq!(plan.spec.effects[2].object, "visit 1");
+    }
+
+    #[test]
+    fn the_effects_read_back_to_the_same_visits() {
+        let source = "I am going to the shop to buy milk and eggs, and then go home";
+        let plan = parse(source).expect("plan");
+        assert_eq!(Plan::from_steps(&plan.steps(), source), plan);
     }
 
     #[test]
