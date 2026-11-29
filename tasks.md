@@ -1321,3 +1321,13 @@ later item to dodge a failing earlier one.
   3369 -> 3371 (full 3374 -> 3376), synth 62 -> 60, wrong 0, gate green;
   conformance row `render_rust` passing. This is the first mechanism where the
   pair rule raised the corpus, not just the contract.
+
+- 2026-11-28 — **Third non-declared program** (`gen-tool3`: a `while` loop, a
+  guarded `match`, an early `continue`). First refusal named the mechanism: the
+  reader quotes the loop as a step, the emitter writes a block statement, and
+  the Store validator required an *expression*. Fixed: a block statement is a
+  statement. Then all three wrote from their reader sentences, 3/3 tests pass,
+  check 3/3 exact, optimize 0 rewritten (2 refused: `its sentence quotes a
+  block`). Corpus unchanged 3371 — a named prerequisite with the falsifier
+  green. Second finding: `edit` on a quoted-block sentence refuses (`the clause
+  occurs 0 times`) because the clause lives inside the quote; next defect.
