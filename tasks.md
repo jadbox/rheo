@@ -917,3 +917,16 @@ later item to dodge a failing earlier one.
 - 2026-11-28 — A composer clause for a trailing value `if`/`else` raised
   explain 76 -> 53 but four synthesized bodies did not compile (the emitter
   writes arm statements, not arm values). Reverted; decision 0144 stands.
+
+- 2026-11-28 — **Nested branch flattened.** `block_clause` refused a nested
+  control only when the cue appeared mid-clause, so `when x [then y]` slipped
+  through as `when c, when x [then y]`. The cue is refused at the start too:
+  scoped exact 3256 -> 3264 (full 3269), explain 76 -> 77, synth 163 -> 155,
+  wrong 0, gate green.
+- 2026-11-28 — **Lone guarded body, measured and not landed.** `fn note() {
+  if c { push } }` (13 bodies) wants one guarded clause. Three placements:
+  composer branch preferred when it projects 3264 -> 3214; composer chained as
+  a fallback 3249; primary `guarded_body` on the `no else` refusal 3264 but it
+  changed nested-branch composition (`when x > 0, when x > 1 [then a()]`) and
+  broke two reader tests. The shape needs its own unit-body law; the numbers
+  are the trigger to retry.
