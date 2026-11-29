@@ -1500,7 +1500,12 @@ fn block_clause(name: &str, text: &str) -> Result<String, String> {
     let clause = strip_lead(name, &text)?.trim_end_matches('.').to_string();
     // A branch that is itself a conditional would nest "when"/"otherwise"
     // without a delimiter; refuse rather than emit an ambiguous sentence.
-    if clause.contains(" when ") || clause.contains(" otherwise ") {
+    // A clause may also *begin* with the cue: `when x [then y]`.
+    if clause.starts_with("when ")
+        || clause.starts_with("otherwise ")
+        || clause.contains(" when ")
+        || clause.contains(" otherwise ")
+    {
         return Err("a nested control branch is not the shape".to_string());
     }
     Ok(clause)
