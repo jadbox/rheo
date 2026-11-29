@@ -4932,14 +4932,40 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
         } else {
             (returns[1].relation.clone(), returns[0].relation.clone())
         };
-        // The branch values decide the return type: an integer or a boolean.
-        // Strings need a raw-text parser and are not admitted yet.
-        // A string return writes its bare words quoted.
+        // The values are typed by the declared signature; without one, the
+        // literals decide and the derived test can check them. A string return
+        // writes its bare words quoted.
         let string_values = signature.is_some_and(|text| {
             text.rsplit_once("->")
                 .is_some_and(|(_, ret)| matches!(ret.trim(), "&'static str" | "&str"))
         }) && plain_ident(&then)
             && plain_ident(&otherwise);
+        let (shown_then, shown_otherwise) = if string_values {
+            (format!("\"{then}\""), format!("\"{otherwise}\""))
+        } else {
+            (then.clone(), otherwise.clone())
+        };
+        let body = format!(
+            "if {subject} {operator} {threshold} {{ {shown_then} }} else {{ {shown_otherwise} }}"
+        );
+        if let Some(signature) = signature {
+            if !crate::code_source::is_expression(&shown_then)
+                || !crate::code_source::is_expression(&shown_otherwise)
+            {
+                return Err("a returned value is not an expression".to_string());
+            }
+            let (name, _, _) = signature_parts(signature)
+                .ok_or("the signature has no function name, parameter, and return")?;
+            return Ok(Generated {
+                source: format!("{signature} {{\n    {body}\n}}\n"),
+                name,
+                body,
+                params: vec![subject],
+                sample: Vec::new(),
+                expected: false,
+            });
+        }
+        // No signature: an integer or a boolean literal, with a derived test.
         let value_type = |text: &str| -> Option<&'static str> {
             if text == "true" || text == "false" {
                 Some("bool")
@@ -4949,16 +4975,10 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
                 None
             }
         };
-        let then_type = if string_values {
-            "str"
-        } else {
-            value_type(&then).ok_or("a returned value must be an integer or a boolean")?
-        };
-        let otherwise_type = if string_values {
-            "str"
-        } else {
-            value_type(&otherwise).ok_or("a returned value must be an integer or a boolean")?
-        };
+        let then_type =
+            value_type(&then).ok_or("a returned value must be an integer or a boolean")?;
+        let otherwise_type =
+            value_type(&otherwise).ok_or("a returned value must be an integer or a boolean")?;
         if then_type != otherwise_type {
             return Err("a return needs one value type".to_string());
         }
@@ -4967,46 +4987,18 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
         } else {
             ident(&returns[0].subject)
         };
-        let (name, param, header) = match signature {
-            Some(signature) => {
-                let (name, param, ret) = signature_parts(signature)
-                    .ok_or("the signature has no function name, parameter, and return")?;
-                let matches = if then_type == "str" {
-                    ret == "&'static str" || ret == "&str"
-                } else {
-                    ret == then_type
-                };
-                if !matches {
-                    return Err(format!(
-                        "the signature returns `{ret}`, but the values are `{then_type}`"
-                    ));
-                }
-                (name, param, signature.to_string())
-            }
-            None => {
-                let header = format!("pub fn {default_name}({subject}: i64) -> {then_type}");
-                (default_name, subject.clone(), header)
-            }
-        };
-        let (shown_then, shown_otherwise) = if string_values {
-            (format!("\"{then}\""), format!("\"{otherwise}\""))
-        } else {
-            (then.clone(), otherwise.clone())
-        };
-        let body = format!(
-            "if {param} {operator} {threshold} {{ {shown_then} }} else {{ {shown_otherwise} }}"
-        );
+        let header = format!("pub fn {default_name}({subject}: i64) -> {then_type}");
         let (then_input, otherwise_input) = match operator {
             "<" => (threshold - 1, threshold + 1),
             ">" => (threshold + 1, threshold - 1),
             _ => (threshold, threshold + 1),
         };
         let source = format!(
-            "{header} {{\n    {body}\n}}\n\n#[cfg(test)]\nmod tests {{\n    use super::*;\n    #[test]\n    fn synthesized() {{\n        assert!( {name}({then_input}) == {then} );\n        assert!( {name}({otherwise_input}) == {otherwise} );\n    }}\n}}\n"
+            "{header} {{\n    {body}\n}}\n\n#[cfg(test)]\nmod tests {{\n    use super::*;\n    #[test]\n    fn synthesized() {{\n        assert!( {default_name}({then_input}) == {then} );\n        assert!( {default_name}({otherwise_input}) == {otherwise} );\n    }}\n}}\n"
         );
         return Ok(Generated {
             source,
-            name,
+            name: default_name,
             body,
             params: vec![subject],
             sample: vec![then_input],
