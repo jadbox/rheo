@@ -1093,6 +1093,35 @@ have quoted is a coverage loss with no soundness gain, and a per-class count
 hides it: moving bodies from "read" to "refused" leaves the total unchanged,
 so a change must be diffed per function.
 
+**A language is two tables and two verbs.** An adapter is not a file. It is a
+pattern table (a syntax node of the language's parse to a neutral statement op),
+a template table (that op to the language's own text with holes), and the two
+verbs between them: read and write. The parse supplies names, ranges, and
+bodies; the tables supply the rest. Everything in between — the clause grammar,
+the projector, the mutability scan, block structure — is shared and
+language-neutral, so a second language is data.
+
+**A statement the pattern table cannot name is restated from its span**, never
+refused if it is a statement; refusal is reserved for what cannot be restated
+at all. A template hole with no text, or a hole the template never names, is a
+refusal by name: the first says a row is incomplete, the second says a row
+dropped a field. A table cannot silently drop a field, because a statement's
+fields are its meaning and a default would be a guess.
+
+**A mutation is one law over places.** A place is a name, a field, or a
+dereference — `s.counts[i]`, `self.field`, `*p` — and a mutation of a place is
+the same statement as a mutation of a name; only the emitter's spelling of the
+place differs. A call that mutates its receiver (`a.extend(b)`) is a statement
+too, not a returned value: it leaves no tail, and no law reads it as an
+expression.
+
+**The neutral IR is where a law lives; an emitter may only spell.** A shape the
+IR cannot represent cannot be emitted by a second language without the emitter
+reaching into the projector, and that reach is the leak the seam exists to
+prevent. The falsifier follows: adding one statement kind to a second language
+must touch only that language's tables. If the clause grammar or the projector
+must change to carry it, the seam leaked, and the fix belongs in the IR.
+
 **A descending index loop is the range reversed.** ``for (let i = n - 1; i >= 0;
 i--)`` is ``for each `i` in `(0..n).rev()```. The header is a spelling of the
 iterator, not a new effect and not a flag through the block IR; the emitter
