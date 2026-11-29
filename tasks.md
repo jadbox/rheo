@@ -817,3 +817,16 @@ inline law emits with an explicit `::<i64>`.
 
   Two seam laws are now rows (dispatch, fold); four remain (render is shared,
   predicate/value-return/mutation are not).
+
+- 2026-11-29 — **The value-return chain cannot be routed yet: the Guards arm
+  does not reproduce the inline law.** Measured, not guessed: with
+  `if_value`/`if_default` admitted to `BODY_REQUIRED`, the corpus fell **3433 →
+  3414** (`refused_synth` 60 → 102) and `an_if_else_value_round_trips` failed.
+  The inline law handles block arms and tails that `Body::Guards` (arms of one
+  expression) does not carry, so routing it early *loses* bodies.
+
+  Kept: `guards_body` now accepts both vocabularies (`arm`/`otherwise` and
+  `if_value`/`if_default`) — a step toward one law with one shape — and the
+  routing is off. The next attempt must first teach `Body::Guards` the block and
+  tail forms (or route only the expression-only chain), then re-measure.
+  Tree green: 3433 fast, wrong 0.

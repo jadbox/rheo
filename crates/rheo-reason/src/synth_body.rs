@@ -307,7 +307,7 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
     if kinds(&["match_value"]) {
         return value_dispatch_body(spec);
     }
-    if kinds(&["stmt", "loop", "retif", "when", "dispatch"])
+    if kinds(&["stmt", "loop", "retif", "when", "dispatch", "if_value"])
         || (kinds(&["bind", "return"]) && kinds(&["state"]))
         || (kinds(&["bind"]) && kinds(&["guard"]))
     {
@@ -536,7 +536,9 @@ fn guards_body(spec: &Spec) -> Result<Body, String> {
     let mut otherwise: Option<String> = None;
     for effect in &spec.effects {
         match effect.kind {
-            "arm" => {
+            // The projector's value chain and the reader's arm list are one
+            // shape: a guard law with two vocabularies.
+            "arm" | "if_value" => {
                 if otherwise.is_some() {
                     return Err("a guard arm cannot follow `otherwise`".to_string());
                 }
@@ -552,7 +554,7 @@ fn guards_body(spec: &Spec) -> Result<Body, String> {
                 }
                 arms.push((condition.to_string(), outcome.to_string()));
             }
-            "otherwise" => {
+            "otherwise" | "if_default" => {
                 if otherwise.is_some() {
                     return Err("a guard chain has one `otherwise`".to_string());
                 }

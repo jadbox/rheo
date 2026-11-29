@@ -1268,6 +1268,8 @@ pub(crate) const BODY_KINDS: &[&str] = &[
     "endarm",
     "enddispatch",
     "fold",
+    "if_value",
+    "if_default",
     "match_value",
     "match_default",
     "compute",
