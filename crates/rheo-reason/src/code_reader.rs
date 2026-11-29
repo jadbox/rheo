@@ -34,7 +34,9 @@ pub struct FunctionAudit {
 /// Every function in `source`, with the explainer's verdict and its reason.
 pub fn audit(language: Language, source: &str) -> Vec<FunctionAudit> {
     let names = match language {
-        Language::Rust => crate::code_source::function_names(source),
+        // The same enumeration `check` uses: library functions, not test
+        // modules or macro templates, so the two verbs count one file alike.
+        Language::Rust => crate::code_source::library_function_names(source),
         Language::TypeScript => crate::code_ts::function_names(source),
         Language::Python => crate::code_py::function_names(source),
     };
