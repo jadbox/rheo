@@ -1435,3 +1435,16 @@ later item to dodge a failing earlier one.
   so the corpus is unchanged (3374 fast / 3379 full) and optimize certifies the
   quote rather than the law. The reader law is the remaining half; 0147's
   falsifier is not yet met.
+
+- 2026-11-29 — **Structural while: the reader half landed (pair complete).**
+  `while <cond> { <body> }` reads as ``while `cond` [clauses]``; the loop is
+  stated, not quoted. Lossless rule: a flat clause must be one line and the body
+  free of blank lines, because a sentence flattens whitespace the emitter cannot
+  recover. Measured: gen-tool3 `skip_spaces` writes from the structural sentence
+  (tests 3/3, check 3/3, optimize canonical); 32 of 173 workspace `while` bodies
+  are now structural, the other 141 keep the quote (multi-line statements).
+  Corpus 3375 fast / 3380 full, wrong 0, gate green. Tests: conformance rows
+  `while_rust`/`while_ts`; `quoted_edit` now has a structural case and a quoted
+  case; `code_prose_transfer` attests the `x += v` -> `sets x to x + v` spelling.
+  Gap named: the TS *reader* still refuses a `while` body (the TS adapter's own
+  statement shapes); the TS emitter handles it.
