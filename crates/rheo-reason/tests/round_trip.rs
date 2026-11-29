@@ -411,6 +411,31 @@ fn reading_class(explanation: &str) -> usize {
     0
 }
 
+/// The shape of a span-read expression, for the next-target profile.
+fn span_shape(explanation: &str) -> &'static str {
+    let expr = explanation
+        .split_once(" returns ")
+        .map(|(_, rest)| rest)
+        .unwrap_or("")
+        .trim_end_matches('.')
+        .trim();
+    if expr.contains('.') && expr.contains('(') {
+        "method chain"
+    } else if expr.starts_with('(') || expr.starts_with('[') {
+        "tuple/slice"
+    } else if expr.contains('{') {
+        "struct/block"
+    } else if expr.contains('(') {
+        "call"
+    } else if expr == "true" || expr == "false" || expr.chars().all(|ch| ch.is_ascii_digit()) {
+        "literal"
+    } else if expr.contains(" == ") || expr.contains(" < ") || expr.contains(" > ") {
+        "comparison"
+    } else {
+        "path/field"
+    }
+}
+
 #[test]
 fn workspace_bodies_round_trip_without_a_wrong() {
     let (
@@ -426,6 +451,8 @@ fn workspace_bodies_round_trip_without_a_wrong() {
     // How the reader saw each body: a law, a single span, or a quoted block.
     let mut class_total = [0usize; 3];
     let mut class_exact = [0usize; 3];
+    let mut span_shapes: std::collections::BTreeMap<&'static str, (usize, usize)> =
+        std::collections::BTreeMap::new();
     let mut pending: Vec<(String, String)> = Vec::new();
     let mut examples: Vec<String> = Vec::new();
     let mut spec_refusals: Vec<String> = Vec::new();
@@ -526,7 +553,14 @@ fn workspace_bodies_round_trip_without_a_wrong() {
             }
             let explanation = match explain_function(slice) {
                 Ok(explanation) => {
-                    class_total[reading_class(&explanation)] += 1;
+                    let class = reading_class(&explanation);
+                    class_total[class] += 1;
+                    if class == 1 {
+                        let (total, _) = span_shapes
+                            .entry(span_shape(&explanation))
+                            .or_insert((0, 0));
+                        *total += 1;
+                    }
                     explanation
                 }
                 Err(reason) => {
@@ -669,7 +703,14 @@ fn workspace_bodies_round_trip_without_a_wrong() {
             if flat(&made.body) == flat(body) {
                 idempotent += 1;
                 exact += 1;
-                class_exact[reading_class(&explanation)] += 1;
+                let class = reading_class(&explanation);
+                class_exact[class] += 1;
+                if class == 1 {
+                    let (_, exact_shapes) = span_shapes
+                        .entry(span_shape(&explanation))
+                        .or_insert((0, 0));
+                    *exact_shapes += 1;
+                }
                 continue;
             }
             if std::env::var_os("RHEO_SAMPLE_NOT_EXACT").is_some() {
@@ -768,7 +809,14 @@ fn workspace_bodies_round_trip_without_a_wrong() {
                 pending.push((made.name.clone(), made.source.clone()));
             } else if same {
                 exact += 1;
-                class_exact[reading_class(&explanation)] += 1;
+                let class = reading_class(&explanation);
+                class_exact[class] += 1;
+                if class == 1 {
+                    let (_, exact_shapes) = span_shapes
+                        .entry(span_shape(&explanation))
+                        .or_insert((0, 0));
+                    *exact_shapes += 1;
+                }
                 println!("derived\t{}\t{name}", file.display());
                 if examples.len() < 5 {
                     examples.push(format!("{}: {}", made.name, explanation));
@@ -871,6 +919,16 @@ fn workspace_bodies_round_trip_without_a_wrong() {
         class_exact[1],
         class_exact[2]
     );
+    let mut shapes: Vec<(&str, usize, usize)> = span_shapes
+        .iter()
+        .map(|(shape, (total, exact_shapes))| (*shape, *total, *exact_shapes))
+        .collect();
+    shapes.sort_by_key(|(_, total, _)| std::cmp::Reverse(*total));
+    let profile: Vec<String> = shapes
+        .iter()
+        .map(|(shape, total, exact_shapes)| format!("{shape}={total}/{exact_shapes}"))
+        .collect();
+    println!("span-shapes (total/exact): {}", profile.join(" "));
     assert_eq!(wrong, 0, "the round trip produced a different function");
     assert!(exact > 0, "no body was recomposed from its own explanation");
 }

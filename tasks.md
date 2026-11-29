@@ -1715,3 +1715,16 @@ later item to dodge a failing earlier one.
   Real-dependency scan is span-heavy (54.5% of mapped). Next structural target
   is expression-level semantics for the span share, not another phrase table.
   docs/testing.md documents the metric; it is printed, not asserted.
+
+- 2026-11-29 — **Span-shape profile in the harness; any/all pipeline law
+  measured and reverted.** Harness prints `method chain=743/674 call=163/132
+  path/field=90/78 struct/block=39/38 comparison=4/4` (total/exact over 1039
+  span bodies). The `.iter().any/.all` law round-trips on a fixture but the
+  workspace has no corpus `.any` bodies (test asserts only): 3393 → 3392 fast,
+  law-exact 1702 → 1701, reverted. 72% of spans are method chains, but they are
+  plain calls and incomplete pipelines, not decomposable iterator chains.
+- 2026-11-29 — **Re-rank: the span share is not reducible by a pipeline law.**
+  The chain population that the IR owns (filter/map/join/count/sum pipelines) is
+  already law-read; what remains is single calls the engine can only name. The
+  next target is therefore the 74 refusals (arm blocks' mirror, nested control)
+  or the translator, not expression decomposition.
