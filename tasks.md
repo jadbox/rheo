@@ -1485,3 +1485,15 @@ later item to dodge a failing earlier one.
   exact; a deliberately wrong body restores the file byte for byte. Tests:
   `crates/rheo-cli/tests/write_ts.rs` (2). Rust corpus 3376 fast, wrong 0, gate
   green. The TypeScript path now has both directions.
+
+- 2026-11-29 — **Translator: 18 held-out rows, 10 mapped; one property table.**
+  Five rows added before any mapping (early-exit over values, first word, last
+  word, length, emptiness phrasing): 7 mapped / 11 refused with the ratchet
+  unchanged. One declared mechanism maps three of them — `returns the
+  <property> of `<owner>`` through a table (`length`, `name`, `first word`,
+  `last word`); an unmapped property refuses by name. Ratchet 7 -> 10.
+  End-to-end on a fresh crate: `length` and `last_word` written from natural
+  prose, tests 2/2, check 2/2 exact. Also fixed `returns the first <term>
+  value in …` shadowing `first word`. Corpus 3376, wrong 0, gate green.
+  Remaining refusals: early-exit index, min/max tuple, doubles-every,
+  joins-the-names, sum-of-even, whether-name-is-empty.
