@@ -612,9 +612,9 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
 /// `simplify "<plan>"`: merge visits that need nothing between them. The
 /// report names each rewrite; a refused merge says which step blocks it.
 fn simplify_plan(text: &str) -> Result<ExitCode, String> {
-    let plan = rheo_reason::plan::parse(text)?;
-    let (simple, rewrites) = rheo_reason::plan::simplify(&plan);
-    println!("{}", rheo_reason::plan::render(&simple));
+    let plan = rheo_reason::prose_plan::parse(text)?;
+    let (simple, rewrites) = rheo_reason::prose_plan::simplify(&plan);
+    println!("{}", rheo_reason::prose_plan::render(&simple));
     for rewrite in &rewrites {
         let mark = if rewrite.applied { "merged" } else { "kept" };
         println!("  {mark}: {}", rewrite.reason);

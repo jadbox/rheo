@@ -1,266 +1,495 @@
-//! A plan is a sequence of events, read over the same effect vocabulary the
-//! code laws use: a step has a subject (the traveller), a relation (the place),
-//! an object (what the visit is for), and a span.
+//! Bounded action planner and plan proof.
 //!
-//! The simplification is the optimizer's move in prose: two visits to one place
-//! merge into one when nothing between them depends on either purchase. The
-//! dependency test is declared, not guessed: a step that mentions an item of
-//! either visit blocks the merge, and the plan refuses with the blocking step.
+//! A catalog is read from a `.rhl` file: actions, commands, preconditions,
+//! effects, initial state, and goals. The planner searches only actions whose
+//! preconditions are already met. The plan is a proof: every step names the
+//! conditions it consumes and produces, and the final state contains the goal.
 
-use crate::spec::Span;
+use crate::reason::Knowledge;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::fmt;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Step {
-    /// The place travelled to.
-    pub place: String,
-    /// What the visit is for; empty for a plain trip.
-    pub items: Vec<String>,
-    pub span: Span,
+#[derive(Debug, Clone, PartialEq)]
+pub struct ActionDef {
+    pub name: String,
+    pub command: String,
+    pub requires: BTreeSet<String>,
+    pub creates: BTreeSet<String>,
+    pub deletes: BTreeSet<String>,
+    /// Unit cost for the make-plan LP; zero when the catalog does not price it.
+    pub cost: f64,
+    /// Resource units consumed by one execution.
+    pub consumes: BTreeMap<String, f64>,
+    /// Resource units produced by one execution.
+    pub produces: BTreeMap<String, f64>,
+    /// The action is indivisible; its count is an integer variable.
+    pub integer: bool,
+    pub span: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlanStep {
+    pub action: String,
+    pub command: String,
+    pub requires: Vec<String>,
+    pub creates: Vec<String>,
+    pub deletes: Vec<String>,
+    pub span: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plan {
-    pub steps: Vec<Step>,
-    /// The words that were read, for the claim.
-    pub source: String,
+    pub goal: String,
+    pub steps: Vec<PlanStep>,
 }
 
-/// One rewrite that was applied, or one that was refused.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Rewrite {
-    pub applied: bool,
-    pub reason: String,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Observation {
+    pub kind: String,
+    pub value: String,
+    pub span: String,
 }
 
-const TRAVEL: &[&str] = &[
-    "i am going",
-    "i go",
-    "go",
-    "going",
-    "walk",
-    "drive",
-    "head",
-    "return",
-];
-
-const PURPOSE: &[&str] = &[" to buy ", " to get ", " to pick up ", " for "];
-
-/// Read a plan. The grammar is declared: travel steps and their purposes,
-/// separated by commas or `and then`. Anything else refuses by name.
-pub fn parse(source: &str) -> Result<Plan, String> {
-    let text = source.trim().trim_end_matches('.');
-    let mut steps = Vec::new();
-    for (line, clause) in clauses(text).into_iter().enumerate() {
-        let span = Span {
-            source: source.to_string(),
-            line: line + 1,
-        };
-        let lower = clause.to_lowercase();
-        let rest = TRAVEL
-            .iter()
-            .find_map(|cue| lower.strip_prefix(cue))
-            .ok_or_else(|| format!("`{clause}` is not a travel step"))?;
-        let rest = rest.trim_start();
-        // `go home`, `go to the shop`, `go back to the shop`.
-        let rest = rest.strip_prefix("back ").unwrap_or(rest);
-        let rest = rest.strip_prefix("to ").unwrap_or(rest);
-        let rest = rest.strip_prefix("the ").unwrap_or(rest);
-        let (place, purpose) = match PURPOSE
-            .iter()
-            .find_map(|cue| rest.find(cue).map(|at| (at, *cue)))
-        {
-            Some((at, cue)) => (rest[..at].trim(), Some(rest[at + cue.len()..].trim())),
-            None => (rest.trim(), None),
-        };
-        if place.is_empty() {
-            return Err(format!("`{clause}` names no place"));
-        }
-        let items = purpose
-            .map(|purpose| {
-                purpose
-                    .split(" and ")
-                    .flat_map(|item| item.split(", "))
-                    .map(|item| item.trim().to_string())
-                    .filter(|item| !item.is_empty())
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
-        steps.push(Step {
-            place: place.to_string(),
-            items,
-            span,
-        });
-    }
-    if steps.is_empty() {
-        return Err("a plan needs at least one step".to_string());
-    }
-    Ok(Plan {
-        steps,
-        source: source.to_string(),
-    })
+#[derive(Debug, Clone, PartialEq)]
+pub struct Catalog {
+    pub actions: Vec<ActionDef>,
+    pub initial: BTreeSet<String>,
+    pub goals: BTreeMap<String, BTreeSet<String>>,
+    pub observations: BTreeMap<String, Observation>,
+    pub probes: BTreeMap<String, Observation>,
+    /// Initial resource inventory for the make-plan LP.
+    pub supplies: BTreeMap<String, f64>,
+    /// Gross consumption limit per resource.
+    pub capacities: BTreeMap<String, f64>,
+    /// Goal -> resource -> required net production.
+    pub demands: BTreeMap<String, BTreeMap<String, f64>>,
 }
 
-/// Split on the plan's separators: `, and then`, `and then`, `, then`, `,`.
-fn clauses(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut rest = text.trim();
-    for separator in [", and then ", " and then ", ", then ", ", "] {
-        if rest.contains(separator) {
-            out.extend(rest.split(separator).map(|part| part.trim().to_string()));
-            return out.into_iter().filter(|part| !part.is_empty()).collect();
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlanError {
+    MissingGoal(String),
+    NoPlan,
+    ActionMissingCommand(String),
+    ActionMissingSpan(String),
+    DuplicateCommand(String),
+    DuplicateObservation(String),
+    DuplicateProbe(String),
+    InvalidNumber { atom: String, value: String },
+    DuplicateCost(String),
+    DuplicateResource { action: String, resource: String },
+    DuplicateSupply(String),
+    DuplicateCapacity(String),
+    DuplicateDemand { goal: String, resource: String },
+    InvalidStep { step: usize, condition: String },
+    GoalNotReached,
+}
+
+impl fmt::Display for PlanError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::MissingGoal(goal) => write!(f, "unknown goal `{goal}`"),
+            Self::NoPlan => write!(f, "no plan within the search bound"),
+            Self::ActionMissingCommand(action) => write!(f, "action `{action}` has no command"),
+            Self::ActionMissingSpan(action) => write!(f, "action `{action}` has no source span"),
+            Self::DuplicateCommand(action) => {
+                write!(f, "action `{action}` declares more than one command")
+            }
+            Self::DuplicateObservation(condition) => {
+                write!(
+                    f,
+                    "condition `{condition}` declares more than one observation"
+                )
+            }
+            Self::DuplicateProbe(condition) => {
+                write!(f, "condition `{condition}` declares more than one probe")
+            }
+            Self::InvalidNumber { atom, value } => {
+                write!(f, "`{atom}` has an invalid number `{value}`")
+            }
+            Self::DuplicateCost(action) => {
+                write!(f, "action `{action}` declares more than one cost")
+            }
+            Self::DuplicateResource { action, resource } => {
+                write!(f, "action `{action}` declares `{resource}` twice")
+            }
+            Self::DuplicateSupply(resource) => {
+                write!(f, "resource `{resource}` declares more than one supply")
+            }
+            Self::DuplicateCapacity(resource) => {
+                write!(f, "resource `{resource}` declares more than one capacity")
+            }
+            Self::DuplicateDemand { goal, resource } => {
+                write!(f, "goal `{goal}` declares `{resource}` twice")
+            }
+            Self::InvalidStep { step, condition } => {
+                write!(f, "step {step} is missing precondition `{condition}`")
+            }
+            Self::GoalNotReached => write!(f, "final state does not contain the goal"),
         }
     }
-    out.push(rest.to_string());
-    out
 }
 
-/// Merge two visits to one place when nothing between them depends on either.
-/// The separating travel moves after the merged visit: a round trip becomes one.
-pub fn simplify(plan: &Plan) -> (Plan, Vec<Rewrite>) {
-    let mut steps = plan.steps.clone();
-    let mut rewrites = Vec::new();
-    let mut i = 0;
-    while i < steps.len() {
-        let mut merged = false;
-        for j in (i + 2)..steps.len() {
-            if steps[i].place != steps[j].place
-                || steps[i].items.is_empty()
-                || steps[j].items.is_empty()
-            {
+#[derive(Default)]
+struct ActionBuilder {
+    command: Option<String>,
+    requires: BTreeSet<String>,
+    creates: BTreeSet<String>,
+    deletes: BTreeSet<String>,
+    cost: Option<f64>,
+    consumes: BTreeMap<String, f64>,
+    produces: BTreeMap<String, f64>,
+    integer: bool,
+    span: Option<String>,
+}
+
+impl Catalog {
+    pub fn from_knowledge(knowledge: &Knowledge) -> Result<Self, PlanError> {
+        let mut actions: BTreeMap<String, ActionBuilder> = BTreeMap::new();
+        let mut initial = BTreeSet::new();
+        let mut goals: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        let mut observations: BTreeMap<String, Observation> = BTreeMap::new();
+        let mut probes: BTreeMap<String, Observation> = BTreeMap::new();
+        let mut supplies: BTreeMap<String, f64> = BTreeMap::new();
+        let mut capacities: BTreeMap<String, f64> = BTreeMap::new();
+        let mut demands: BTreeMap<String, BTreeMap<String, f64>> = BTreeMap::new();
+        let number = |atom: &str, value: &str| -> Result<f64, PlanError> {
+            let parsed = value.parse::<f64>().map_err(|_| PlanError::InvalidNumber {
+                atom: atom.to_string(),
+                value: value.to_string(),
+            })?;
+            if !parsed.is_finite() || parsed < 0.0 {
+                return Err(PlanError::InvalidNumber {
+                    atom: atom.to_string(),
+                    value: value.to_string(),
+                });
+            }
+            Ok(parsed)
+        };
+        for (atom, support) in knowledge.complex.iter() {
+            let span = support.spans.first().map(|span| span.source.to_string());
+            match atom.pred.as_str() {
+                "action" => {
+                    let builder = actions.entry(atom.args[0].clone()).or_default();
+                    builder.span = span;
+                }
+                "command" => {
+                    let builder = actions.entry(atom.args[0].clone()).or_default();
+                    if let Some(existing) = &builder.command {
+                        if existing != &atom.args[1] {
+                            return Err(PlanError::DuplicateCommand(atom.args[0].clone()));
+                        }
+                    } else {
+                        builder.command = Some(atom.args[1].clone());
+                    }
+                }
+                "requires" => {
+                    actions
+                        .entry(atom.args[0].clone())
+                        .or_default()
+                        .requires
+                        .insert(atom.args[1].clone());
+                }
+                "creates" => {
+                    actions
+                        .entry(atom.args[0].clone())
+                        .or_default()
+                        .creates
+                        .insert(atom.args[1].clone());
+                }
+                "deletes" => {
+                    actions
+                        .entry(atom.args[0].clone())
+                        .or_default()
+                        .deletes
+                        .insert(atom.args[1].clone());
+                }
+                "initial" => {
+                    initial.insert(atom.args[0].clone());
+                }
+                "goal" => {
+                    goals
+                        .entry(atom.args[0].clone())
+                        .or_default()
+                        .insert(atom.args[1].clone());
+                }
+                "observe" => {
+                    let observation = Observation {
+                        kind: atom.args[1].clone(),
+                        value: atom.args[2].clone(),
+                        span: span.unwrap_or_default(),
+                    };
+                    if let Some(existing) = observations.get(&atom.args[0]) {
+                        if existing.kind != observation.kind || existing.value != observation.value
+                        {
+                            return Err(PlanError::DuplicateObservation(atom.args[0].clone()));
+                        }
+                    } else {
+                        observations.insert(atom.args[0].clone(), observation);
+                    }
+                }
+                "probe" => {
+                    let probe = Observation {
+                        kind: atom.args[1].clone(),
+                        value: atom.args[2].clone(),
+                        span: span.unwrap_or_default(),
+                    };
+                    if let Some(existing) = probes.get(&atom.args[0]) {
+                        if existing.kind != probe.kind || existing.value != probe.value {
+                            return Err(PlanError::DuplicateProbe(atom.args[0].clone()));
+                        }
+                    } else {
+                        probes.insert(atom.args[0].clone(), probe);
+                    }
+                }
+                "cost" => {
+                    let value = number("cost", &atom.args[1])?;
+                    let builder = actions.entry(atom.args[0].clone()).or_default();
+                    if builder.cost.is_some_and(|cost| cost != value) {
+                        return Err(PlanError::DuplicateCost(atom.args[0].clone()));
+                    }
+                    builder.cost = Some(value);
+                }
+                "consumes" | "produces" => {
+                    let value = number(&atom.pred, &atom.args[2])?;
+                    let builder = actions.entry(atom.args[0].clone()).or_default();
+                    let table = if atom.pred == "consumes" {
+                        &mut builder.consumes
+                    } else {
+                        &mut builder.produces
+                    };
+                    if table
+                        .insert(atom.args[1].clone(), value)
+                        .is_some_and(|old| old != value)
+                    {
+                        return Err(PlanError::DuplicateResource {
+                            action: atom.args[0].clone(),
+                            resource: atom.args[1].clone(),
+                        });
+                    }
+                }
+                "integer" => {
+                    actions.entry(atom.args[0].clone()).or_default().integer = true;
+                }
+                "supply" => {
+                    let value = number("supply", &atom.args[1])?;
+                    if supplies
+                        .insert(atom.args[0].clone(), value)
+                        .is_some_and(|old| old != value)
+                    {
+                        return Err(PlanError::DuplicateSupply(atom.args[0].clone()));
+                    }
+                }
+                "capacity" => {
+                    let value = number("capacity", &atom.args[1])?;
+                    if capacities
+                        .insert(atom.args[0].clone(), value)
+                        .is_some_and(|old| old != value)
+                    {
+                        return Err(PlanError::DuplicateCapacity(atom.args[0].clone()));
+                    }
+                }
+                "demand" => {
+                    let value = number("demand", &atom.args[2])?;
+                    let goal = demands.entry(atom.args[0].clone()).or_default();
+                    if goal
+                        .insert(atom.args[1].clone(), value)
+                        .is_some_and(|old| old != value)
+                    {
+                        return Err(PlanError::DuplicateDemand {
+                            goal: atom.args[0].clone(),
+                            resource: atom.args[1].clone(),
+                        });
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut defs = Vec::with_capacity(actions.len());
+        for (name, builder) in actions {
+            let command = builder
+                .command
+                .ok_or_else(|| PlanError::ActionMissingCommand(name.clone()))?;
+            let span = builder
+                .span
+                .ok_or_else(|| PlanError::ActionMissingSpan(name.clone()))?;
+            defs.push(ActionDef {
+                name,
+                command,
+                requires: builder.requires,
+                creates: builder.creates,
+                deletes: builder.deletes,
+                cost: builder.cost.unwrap_or(0.0),
+                consumes: builder.consumes,
+                produces: builder.produces,
+                integer: builder.integer,
+                span,
+            });
+        }
+        Ok(Self {
+            actions: defs,
+            initial,
+            goals,
+            observations,
+            probes,
+            supplies,
+            capacities,
+            demands,
+        })
+    }
+
+    pub fn plan(&self, goal: &str, max_depth: usize) -> Result<Plan, PlanError> {
+        self.plan_from(goal, &self.initial, max_depth)
+    }
+
+    pub fn plan_from(
+        &self,
+        goal: &str,
+        initial: &BTreeSet<String>,
+        max_depth: usize,
+    ) -> Result<Plan, PlanError> {
+        let target = self
+            .goals
+            .get(goal)
+            .ok_or_else(|| PlanError::MissingGoal(goal.to_string()))?;
+        let mut queue = VecDeque::new();
+        queue.push_back((
+            initial.clone(),
+            Vec::<PlanStep>::new(),
+            BTreeSet::<String>::new(),
+        ));
+        while let Some((state, steps, used)) = queue.pop_front() {
+            if target.is_subset(&state) {
+                let plan = Plan {
+                    goal: goal.to_string(),
+                    steps,
+                };
+                plan.verify(initial, target)?;
+                return Ok(plan);
+            }
+            if steps.len() >= max_depth {
                 continue;
             }
-            let between = &steps[i + 1..j];
-            match blocker(between, &steps[i].items, &steps[j].items) {
-                Some(reason) => rewrites.push(Rewrite {
-                    applied: false,
-                    reason,
-                }),
-                None => {
-                    let moved = steps[j].items.clone();
-                    steps[i].items.extend(moved);
-                    // The travel that separated the visits now follows the
-                    // merged one; the second visit is gone.
-                    let travel: Vec<Step> = steps.drain(i + 1..j).collect();
-                    steps.remove(i + 1);
-                    steps.extend(travel);
-                    rewrites.push(Rewrite {
-                        applied: true,
-                        reason: format!(
-                            "two visits to `{}` merge; the trip between them moves after",
-                            steps[i].place
-                        ),
+            for action in &self.actions {
+                if used.contains(&action.name) || !action.requires.is_subset(&state) {
+                    continue;
+                }
+                let mut next = state.clone();
+                for deleted in &action.deletes {
+                    next.remove(deleted);
+                }
+                for created in &action.creates {
+                    next.insert(created.clone());
+                }
+                let mut next_used = used.clone();
+                next_used.insert(action.name.clone());
+                let mut next_steps = steps.clone();
+                next_steps.push(PlanStep {
+                    action: action.name.clone(),
+                    command: action.command.clone(),
+                    requires: action.requires.iter().cloned().collect(),
+                    creates: action.creates.iter().cloned().collect(),
+                    deletes: action.deletes.iter().cloned().collect(),
+                    span: action.span.clone(),
+                });
+                queue.push_back((next, next_steps, next_used));
+            }
+        }
+        Err(PlanError::NoPlan)
+    }
+}
+
+impl Plan {
+    pub fn verify(
+        &self,
+        initial: &BTreeSet<String>,
+        goal: &BTreeSet<String>,
+    ) -> Result<(), PlanError> {
+        let mut state = initial.clone();
+        for (index, step) in self.steps.iter().enumerate() {
+            if step.command.is_empty() {
+                return Err(PlanError::ActionMissingCommand(step.action.clone()));
+            }
+            if step.span.is_empty() {
+                return Err(PlanError::ActionMissingSpan(step.action.clone()));
+            }
+            for condition in &step.requires {
+                if !state.contains(condition) {
+                    return Err(PlanError::InvalidStep {
+                        step: index + 1,
+                        condition: condition.clone(),
                     });
-                    merged = true;
-                    break;
                 }
             }
+            for condition in &step.deletes {
+                state.remove(condition);
+            }
+            for condition in &step.creates {
+                state.insert(condition.clone());
+            }
         }
-        if !merged {
-            i += 1;
+        if !goal.is_subset(&state) {
+            return Err(PlanError::GoalNotReached);
         }
+        Ok(())
     }
-    (
-        Plan {
-            steps,
-            source: plan.source.clone(),
-        },
-        rewrites,
-    )
-}
 
-/// What blocks a merge: a separating step that is not a plain trip, or one that
-/// mentions an item either visit brings. The reason names the step.
-fn blocker(between: &[Step], first: &[String], second: &[String]) -> Option<String> {
-    if between.len() > 1 {
-        return Some(format!(
-            "{} steps between the visits; the merge needs one trip",
-            between.len()
-        ));
-    }
-    for step in between {
-        if !step.items.is_empty() {
-            return Some(format!(
-                "`{}` uses the visit; the trips cannot be one",
-                step.place
+    pub fn render(&self) -> String {
+        let mut text = format!("plan: {}\n", self.goal);
+        for (index, step) in self.steps.iter().enumerate() {
+            text.push_str(&format!(
+                "  {}. {}  [{}]\n",
+                index + 1,
+                step.command,
+                step.span
             ));
-        }
-        for item in first.iter().chain(second) {
-            if step.place.to_lowercase().contains(&item.to_lowercase()) {
-                return Some(format!(
-                    "`{}` depends on `{item}`; the merge would lose it",
-                    step.place
-                ));
+            if !step.requires.is_empty() {
+                text.push_str(&format!("     requires: {}\n", step.requires.join(", ")));
+            }
+            if !step.creates.is_empty() {
+                text.push_str(&format!("     creates: {}\n", step.creates.join(", ")));
+            }
+            if !step.deletes.is_empty() {
+                text.push_str(&format!("     deletes: {}\n", step.deletes.join(", ")));
             }
         }
+        text
     }
-    None
-}
-
-/// The plan as one sentence: `go to P to buy a and b, then go to Q`.
-pub fn render(plan: &Plan) -> String {
-    let parts: Vec<String> = plan
-        .steps
-        .iter()
-        .map(|step| {
-            if step.items.is_empty() {
-                format!("go to {}", step.place)
-            } else {
-                format!("go to {} to get {}", step.place, step.items.join(" and "))
-            }
-        })
-        .collect();
-    parts.join(", then ")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_round_trip_to_one_place_is_one_visit() {
-        let plan = parse(
-            "I am going to the grocery store to buy apples, and then go home, and then go back to the grocery store to buy lemons",
-        )
-        .expect("plan");
-        let (simple, rewrites) = simplify(&plan);
-        assert_eq!(
-            render(&simple),
-            "go to grocery store to get apples and lemons, then go to home"
-        );
-        assert!(rewrites.iter().all(|rewrite| rewrite.applied));
+    fn empty_catalog() -> Catalog {
+        Catalog {
+            actions: Vec::new(),
+            initial: BTreeSet::new(),
+            goals: BTreeMap::new(),
+            observations: BTreeMap::new(),
+            probes: BTreeMap::new(),
+            supplies: BTreeMap::new(),
+            capacities: BTreeMap::new(),
+            demands: BTreeMap::new(),
+        }
     }
 
     #[test]
-    fn a_trip_that_supplies_the_visit_blocks_the_merge() {
-        let plan = parse(
-            "I am going to the store to buy apples, and then go home, and then go back to the store to buy lemons",
-        )
-        .expect("plan");
-        // Home is a plain trip in this plan, so the merge is allowed; a trip
-        // that names an item is the blocker.
-        let (_, rewrites) = simplify(&plan);
-        assert!(rewrites.iter().all(|rewrite| rewrite.applied));
-
-        let blocked = parse(
-            "I am going to the store to buy apples, and then go to the fridge for apples, and then go back to the store to buy lemons",
-        )
-        .expect("plan");
-        let (simple, rewrites) = simplify(&blocked);
-        assert!(rewrites.iter().any(|rewrite| !rewrite.applied));
-        assert_eq!(simple.steps.len(), 3);
-    }
-
-    #[test]
-    fn different_places_do_not_merge() {
-        let plan =
-            parse("I am going to the store to buy apples, and then go to the market to buy lemons")
-                .expect("plan");
-        let (simple, _) = simplify(&plan);
-        assert_eq!(simple.steps.len(), 2);
-    }
-
-    #[test]
-    fn a_step_outside_the_grammar_refuses() {
-        assert!(parse("the weather is fine").is_err());
+    fn a_catalog_refuses_a_missing_goal_and_a_plan_renders() {
+        let catalog = empty_catalog();
+        assert!(catalog.plan("target", 6).is_err());
+        let plan = Plan {
+            goal: "target".to_string(),
+            steps: vec![PlanStep {
+                action: "open".to_string(),
+                command: "open door".to_string(),
+                requires: Vec::new(),
+                creates: vec!["door_open".to_string()],
+                deletes: Vec::new(),
+                span: "p1".to_string(),
+            }],
+        };
+        let text = plan.render();
+        assert!(text.contains("plan: target"), "{text}");
+        assert!(text.contains("open door"), "{text}");
     }
 }

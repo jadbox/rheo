@@ -40,6 +40,7 @@ pub mod plan;
 pub mod program_plan;
 pub mod proof;
 mod prose;
+pub mod prose_plan;
 pub mod reader_cert;
 pub mod reader_seq;
 pub mod realize;

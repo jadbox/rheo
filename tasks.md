@@ -1992,3 +1992,9 @@ later item to dodge a failing earlier one.
   (ternaries and chains were split), and mutability compares the binding name,
   not the annotated declaration. nanoid stays 8/8; scan 107 exact; corpus
   3403/3398 wrong 0; gate 71 s. Remaining: `getCrawler`, `getPartialMatcher`.
+
+- 2026-11-29 — **Authoring error repaired: `plan.rs` was overwritten.** The
+  action planner already lived there; the prose plan moved to `prose_plan.rs`.
+  Corpus 3398/3403 → 3404/3409 (planner restored + 5 new bodies), wrong 0; scan
+  107 exact; gate 80 s. Lesson recorded: check for an existing file before
+  writing one, and explain a delta per body before calling it noise.
