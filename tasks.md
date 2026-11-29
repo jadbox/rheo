@@ -1410,3 +1410,12 @@ later item to dodge a failing earlier one.
   stub. Holdout 5 mapped / 8 refused. Corpus 3374 fast, gate green. Queue:
   keeps-only-positive, doubles-every, joins-names, largest, sum-of-even,
   first-negative-index, name-of-user, min-and-max.
+
+- 2026-11-29 — **Translator: field access maps (6/13).** `returns the name of
+  `user`` → `returns `user.name.clone()`.`, writes `user.name.clone()` on a stub
+  (check 1/1). Holdout 6 mapped / 7 refused. Corpus 3374 fast, gate green.
+- 2026-11-29 — **Fifth out-of-sample project** (`oos-ts2`: initials via
+  split/filter/map/join, a clamp, a two-arm flag parse, a repeat; 4 node tests).
+  `check` 4 functions, 4 exact, 0 not exact, 0 refused. Out-of-sample tally:
+  itoa 6/6 · real-ts 5/6 · rust-tools 4/5 · oos-rust 6/8 · oos-ts 5/6 ·
+  oos-suite 4/5 · oos-ts2 4/4 = 34 of 40 exact, 0 refused.
