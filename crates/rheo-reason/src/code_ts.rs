@@ -1743,6 +1743,11 @@ fn ts_sequence(stmts: &[crate::block::Stmt], indent: usize) -> Result<String, St
                     out.push_str(&format!("{pad}}}\n"));
                 }
             }
+            Stmt::While { cond, body } => {
+                out.push_str(&format!("{pad}while ({cond}) {{\n"));
+                out.push_str(&ts_sequence(body, indent + 1)?);
+                out.push_str(&format!("{pad}}}\n"));
+            }
             Stmt::Loop {
                 pattern,
                 iter,

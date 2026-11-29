@@ -539,6 +539,10 @@ enum Frame {
         iter: String,
         body: Vec<crate::block::Stmt>,
     },
+    While {
+        cond: String,
+        body: Vec<crate::block::Stmt>,
+    },
     Arm {
         pattern: String,
         body: Vec<crate::block::Stmt>,
@@ -558,7 +562,9 @@ impl Frame {
                 in_else,
                 ..
             } => Ok(if *in_else { otherwise } else { then }),
-            Frame::Loop { body, .. } | Frame::Arm { body, .. } => Ok(body),
+            Frame::Loop { body, .. } | Frame::While { body, .. } | Frame::Arm { body, .. } => {
+                Ok(body)
+            }
             // A dispatch holds arms; a bare statement is not one.
             Frame::Dispatch { .. } => Err("a dispatch carries arms, not statements".to_string()),
         }
@@ -663,6 +669,16 @@ fn build_sequence(
                 }),
                 _ => return Err("an `endwhen` needs a `when`".to_string()),
             },
+            "while" => frames.push(Frame::While {
+                cond: effect.subject.clone(),
+                body: Vec::new(),
+            }),
+            "endwhile" => match frames.pop() {
+                Some(Frame::While { cond, body }) => {
+                    open(&mut frames, &mut stmts)?.push(crate::block::Stmt::While { cond, body })
+                }
+                _ => return Err("an `endwhile` needs a `while`".to_string()),
+            },
             "loop" => frames.push(Frame::Loop {
                 pattern: effect.subject.clone(),
                 iter: effect.relation.clone(),
@@ -737,6 +753,7 @@ fn build_sequence(
         let kind = match frame {
             Frame::When { .. } => "when",
             Frame::Loop { .. } => "loop",
+            Frame::While { .. } => "while",
             Frame::Arm { .. } => "arm",
             Frame::Dispatch { .. } => "dispatch",
         };

@@ -147,6 +147,23 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
             at += 1;
             continue;
         }
+        // `while `cond` [steps]`: a conditional loop stated structurally.
+        if let Some(guarded) = clause.strip_prefix("while ")
+            && let Some((condition, inner)) = bracket(guarded)
+            && !inner.is_empty()
+        {
+            effects.push(effect(
+                "while",
+                &crate::prose::flatten(&fenced(condition)?),
+                "",
+                "",
+                span,
+            ));
+            block_effects(&split_clauses(inner), span, effects)?;
+            effects.push(effect("endwhile", "", "", "", span));
+            at += 1;
+            continue;
+        }
         if let Some(inner) = clause.strip_prefix("loop [") {
             // An eternal loop: no pattern, no iterator, one body.
             let inner = inner.strip_suffix(']')?;

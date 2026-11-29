@@ -3124,6 +3124,11 @@ fn rust_sequence(stmts: &[crate::block::Stmt], indent: usize) -> Result<String, 
                     out.push_str(&format!("{pad}}}\n"));
                 }
             }
+            Stmt::While { cond, body } => {
+                out.push_str(&format!("{pad}while {cond} {{\n"));
+                out.push_str(&rust_sequence(body, indent + 1)?);
+                out.push_str(&format!("{pad}}}\n"));
+            }
             Stmt::Loop {
                 pattern,
                 iter,
@@ -4545,6 +4550,8 @@ const BODY_KINDS: &[&str] = &[
     "filter",
     "map",
     "loop",
+    "while",
+    "endwhile",
     "loop_sum",
     "loop_product",
     "quote",
@@ -4565,6 +4572,7 @@ const BODY_REQUIRED: &[&str] = &[
     "filter",
     "map",
     "loop",
+    "while",
     "loop_sum",
     "loop_product",
     "quote",
