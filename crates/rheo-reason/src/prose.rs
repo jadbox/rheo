@@ -122,6 +122,70 @@ pub(crate) fn composition_sentence(
 /// `xs.map(...).join(sep)`: each element mapped, then the results joined.
 /// The params are one tuple: `each (`color`, `index`)`. The join is a second
 /// clause over the results, never a second verb under `each`.
+/// Split at the first `needle` outside a code span. A bind value may quote
+/// ` and returns ` inside its span (`split_once(" and returns ")`); that is
+/// data, not the clause boundary.
+pub(crate) fn split_outside_fences<'a>(text: &'a str, needle: &str) -> Option<(&'a str, &'a str)> {
+    let mut at = 0usize;
+    let mut fence = 0usize;
+    while at < text.len() {
+        if !text.is_char_boundary(at) {
+            at += 1;
+            continue;
+        }
+        if text.as_bytes()[at] == b'`' {
+            let mut run = 0usize;
+            while at + run < text.len() && text.as_bytes()[at + run] == b'`' {
+                run += 1;
+            }
+            if fence == 0 {
+                fence = run;
+            } else if run == fence {
+                fence = 0;
+            }
+            at += run;
+            continue;
+        }
+        if fence == 0 && text[at..].starts_with(needle) {
+            return Some((&text[..at], &text[at + needle.len()..]));
+        }
+        at += 1;
+    }
+    None
+}
+
+/// The last `needle` outside a code span. A returned value may quote
+/// ` when ` (`contains(" when ")`); that is data, not a postfix guard.
+pub(crate) fn rsplit_outside_fences<'a>(text: &'a str, needle: &str) -> Option<(&'a str, &'a str)> {
+    let mut at = 0usize;
+    let mut fence = 0usize;
+    let mut found = None;
+    while at < text.len() {
+        if !text.is_char_boundary(at) {
+            at += 1;
+            continue;
+        }
+        if text.as_bytes()[at] == b'`' {
+            let mut run = 0usize;
+            while at + run < text.len() && text.as_bytes()[at + run] == b'`' {
+                run += 1;
+            }
+            if fence == 0 {
+                fence = run;
+            } else if run == fence {
+                fence = 0;
+            }
+            at += run;
+            continue;
+        }
+        if fence == 0 && text[at..].starts_with(needle) {
+            found = Some((&text[..at], &text[at + needle.len()..]));
+        }
+        at += 1;
+    }
+    found
+}
+
 pub(crate) fn render_sentence(
     name: &str,
     params: &[String],

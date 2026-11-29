@@ -162,7 +162,9 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
     if let Some(binding) = clause.strip_prefix("binds ") {
         let (decl, rest) = binding.split_once(" to ")?;
         // The reader joins the last binding to the tail with `and returns`.
-        if let Some((value, tail)) = rest.split_once(" and returns ") {
+        // The value may quote ` and returns ` (`split_once(" and returns ")`);
+        // only the first boundary outside its span is the clause's.
+        if let Some((value, tail)) = crate::prose::split_outside_fences(rest, " and returns ") {
             effects.push(effect("bind", &fenced(decl)?, &fenced(value)?, "let", span));
             effects.push(effect("return", "", "then", &fenced(tail)?, span));
         } else {
@@ -201,9 +203,11 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
     }
     // A postfix guard is the same claim as a prefix one: `returns v when c`
     // is an early return, and it may sit inside a longer clause sequence.
+    // The value may quote ` when ` (`contains(" when ")`): only the last
+    // occurrence outside its span is the postfix guard.
     if let Some((value, condition)) = clause
         .strip_prefix("returns ")
-        .and_then(|rest| rest.rsplit_once(" when "))
+        .and_then(|rest| crate::prose::rsplit_outside_fences(rest, " when "))
     {
         // A pattern condition (`S is `P``) is the value chain's, not an early
         // return: the chain law owns the shape and its default.
