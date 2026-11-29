@@ -830,3 +830,15 @@ inline law emits with an explicit `::<i64>`.
   routing is off. The next attempt must first teach `Body::Guards` the block and
   tail forms (or route only the expression-only chain), then re-measure.
   Tree green: 3433 fast, wrong 0.
+
+- 2026-11-29 — **The TypeScript fold arm is now exercised, and it is identical.**
+  `code_ts`'s inline fold branch became a call to `synth_body::from_spec` plus
+  `ts_expression(&body)` — the row, not a second law. Measured: TS scans
+  unchanged at **58/63 authored · 246/274 dist · 11 refused**, workspace green,
+  corpus 3433 fast, wrong 0, gate 36 s. The 'second emitter row' is no longer
+  compiled-but-unproven: the same spec drives two spellings and the TypeScript
+  text did not move, which is what a row must show.
+
+  The value-return route stays off (measured at 3433 → 3414 last turn); its
+  blocker is recorded: `Body::Guards` needs block arms and a tail before the
+  chain can route.

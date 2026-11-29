@@ -2313,21 +2313,11 @@ fn synthesize_braced(spec: &crate::spec::Spec, header: &str) -> Result<Generated
         });
     }
     // The accumulation law emits TypeScript's own reduction spelling.
-    if let Some(fold) = spec.effects.iter().find(|effect| effect.kind == "fold") {
-        let iter = &fold.relation;
-        // The identity is the sentence's own: `0`, `1`, or `""` for a
-        // string concatenation.
-        let init = spec
-            .effects
-            .iter()
-            .find(|effect| effect.kind == "bind")
-            .map(|effect| effect.relation.clone())
-            .unwrap_or_else(|| "0".to_string());
-        let expression = match fold.object.as_str() {
-            "sum" => format!("{iter}.reduce((a, b) => a + b, {init})"),
-            "product" => format!("{iter}.reduce((a, b) => a * b, {init})"),
-            other => return Err(format!("no TypeScript fold for `{other}`")),
-        };
+    if spec.effects.iter().any(|effect| effect.kind == "fold") {
+        // The row, not a second law: the shared IR builds the fold and this
+        // adapter spells it, so the TypeScript arm is the one under test.
+        let body = crate::synth_body::from_spec(spec)?;
+        let expression = ts_expression(&body)?;
         return Ok(GeneratedTs {
             source: format!(
                 "{header} {{\n  return {expression};\n{}\n",
