@@ -118,3 +118,24 @@ continue by bucket, with denominators stated.
 - `crates/rheo-reason/tests/round_trip.rs` summary line (fast and full runs).
 - `docs/decisions/0144-conditional-form.md`, `0145-comment-free-corpus-measure.md`.
 - `tmpagent/real-ts/syntaxHighlighter.ts` check output.
+
+## First out-of-sample measurement (same day)
+
+```text
+tmpagent/rust-tools/src/lib.rs       5 functions, 4 exact, 1 not exact, 0 refused
+tmpagent/lsp-client-350281-.../lib.rs 1 function, 1 exact
+tmpagent/real-ts/syntaxHighlighter.ts 6 functions, 3 exact, 1 not, 2 refused
+
+the one Rust miss:
+  source   if kind == 0 { return "file"; } if kind == 1 { return "directory"; } "other"
+  emitted  match kind { 0 => "file", 1 => "directory", _ => "other" }
+```
+
+The dispatch law (+3 on the workspace) costs this out-of-sample body: the
+prose `returns a file when kind is 0; ... otherwise other` carries no form, so
+either spelling is a lawful projection and textual identity is the wrong
+demand. The same argument as comments and compound assignment.
+
+Consequence: the next measurement decision is not another emitter law but
+whether the corpus scores *equivalent forms* (compile + evaluate) as exact.
+That is a metric change and needs its own decision paper.
