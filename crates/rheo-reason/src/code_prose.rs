@@ -822,7 +822,11 @@ fn match_body(name: &str, body: &str) -> Result<String, String> {
             ));
         };
         if pattern.contains('{') || pattern.contains(" if ") {
-            return Err("a guarded or block arm is not the shape".to_string());
+            // A guarded or block arm is a value: quote the whole match.
+            return Ok(format!(
+                "`{name}` returns {}.",
+                crate::prose::fence(&flat(body))
+            ));
         }
         if matches!(pattern, "_" | "other" | "rest") {
             otherwise = Some(value);
