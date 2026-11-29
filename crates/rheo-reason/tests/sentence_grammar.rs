@@ -1,0 +1,106 @@
+//! The sentence grammar's conformance table: sentence to projected body.
+//! Rows the current parser cannot read are named, not ignored.
+
+use rheo_reason::code_ts::synthesize_spec as synth_ts;
+use rheo_reason::spec::{project_prose, synth_with};
+
+struct Row {
+    label: &'static str,
+    sentence: &'static str,
+    signature: &'static str,
+    fragment: &'static str,
+    ts: bool,
+}
+
+fn body(row: &Row) -> Option<String> {
+    let spec = project_prose("t", row.sentence).ok()?;
+    if row.ts {
+        synth_ts(&spec, row.signature).ok().map(|made| made.body)
+    } else {
+        synth_with(&spec, Some(row.signature))
+            .ok()
+            .map(|made| made.body)
+    }
+}
+
+fn conforms(row: &Row) -> bool {
+    body(row).is_some_and(|body| body.contains(row.fragment))
+}
+
+#[test]
+fn the_sentence_grammar_conforms_except_the_named_rows() {
+    let rows = [
+        Row {
+            label: "value_semicolon",
+            sentence: r#"`sign` returns `-1` when `x < 0`; otherwise `1`."#,
+            signature: "fn sign(x: i64) -> i64",
+            fragment: "if x < 0",
+            ts: false,
+        },
+        Row {
+            label: "value_comma",
+            sentence: r#"`sign` returns `-1` when `x < 0`, otherwise `1`."#,
+            signature: "fn sign(x: i64) -> i64",
+            fragment: "if x < 0",
+            ts: false,
+        },
+        Row {
+            label: "chain_semicolon",
+            sentence: r#"`wrap` returns `-1` when `value < 0`; returns `9` when `value > 9`; otherwise `value`."#,
+            signature: "fn wrap(value: i64) -> i64",
+            fragment: "else if",
+            ts: false,
+        },
+        Row {
+            label: "chain_comma",
+            sentence: r#"`wrap` returns `-1` when `value < 0`, `9` when `value > 9`, otherwise `value`."#,
+            signature: "fn wrap(value: i64) -> i64",
+            fragment: "else if",
+            ts: false,
+        },
+        Row {
+            label: "binding",
+            sentence: r#"`f` binds `x` to `0`; returns `x`."#,
+            signature: "fn f() -> i64",
+            fragment: "let x = 0",
+            ts: false,
+        },
+        Row {
+            label: "reduction",
+            sentence: r#"`count_words` returns the count of `text.split_whitespace()`."#,
+            signature: "fn count_words(text: &str) -> usize",
+            fragment: ".count()",
+            ts: false,
+        },
+        Row {
+            label: "dispatch",
+            sentence: r#"`rank` returns `1` when `n` is `1`; otherwise `2`."#,
+            signature: "fn rank(n: i64) -> i64",
+            fragment: "match n",
+            ts: false,
+        },
+        Row {
+            label: "render",
+            sentence: r#"`rules` maps each (`c`, `i`) in `m` to `` `x${i}${c}` ``, then joins the results with `'\n'`."#,
+            signature: "function rules(m: readonly string[]): string",
+            fragment: ".join('\\n')",
+            ts: true,
+        },
+        Row {
+            label: "statement_branch",
+            sentence: r#"`f` when `x < 0`, then `x = 1`; otherwise `x = 2`."#,
+            signature: "fn f(mut x: i64)",
+            fragment: "else",
+            ts: false,
+        },
+    ];
+    let failing: Vec<&str> = rows
+        .iter()
+        .filter(|row| !conforms(row))
+        .map(|row| row.label)
+        .collect();
+    // The ratchet: the named rows are the work queue. A new failure, or a row
+    // that starts passing, fails this test until the list is updated.
+    let known = ["chain_comma", "statement_branch"];
+    assert_eq!(failing, known, "the conformance table changed");
+}

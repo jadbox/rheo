@@ -1124,3 +1124,20 @@ later item to dodge a failing earlier one.
   measures form, the crate's tests are the behavioural oracle. `optimize` 0
   rewritten in 7 ms; `edit` 313 ms kept; `undo` 5 ms byte-identical
   (md5 4741333e…); tests 4/5 (the `parse_args` stub).
+
+- 2026-11-28 — **Sentence grammar frozen; conformance test.** `docs/sentence-grammar.md`
+  states the forms (value, chain, statement branch, binding, reduction, render,
+  dispatch) and the rules (one verb, comma arms for values, `; otherwise` for a
+  statement branch, the clause boundary is the form not the separator).
+  `crates/rheo-reason/tests/sentence_grammar.rs` is a ratchet: 7 of 9 rows
+  conform; `chain_comma` and `statement_branch` are the named queue. The comma
+  value conditional conforms as input; emitting it costs 28–54 exact because
+  other clause consumers still key on `;`.
+- 2026-11-28 — **Bare single-character names: requested, scoped, not shipped.**
+  `fence()` can leave a one-character name bare and `strip_owner` can read a
+  bare owner, but the fences are also hard-coded in the return/tail emitters
+  (`code_prose.rs:217,315,1087`, `spec.rs:3664,3796,3807,3811`), so a partial
+  patch emits `g` binds x to 0 and returns `x` — inconsistent. Measured corpus
+  effect of the partial patch: −1 exact. The clean change: route every code
+  span through `prose::fence`, then drop it for a single character; the
+  conformance test plus `f returns x` are the check.
