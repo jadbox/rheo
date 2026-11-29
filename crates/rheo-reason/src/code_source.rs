@@ -276,6 +276,41 @@ pub fn plain(a: i64, b: i64) -> i64 { a + b }
 /// A code-shaped expression, not prose: balanced delimiters (string and char
 /// literals skipped), no statement punctuation, and at least one code token.
 /// The check is lexical; a compiler or an oracle is the real judge.
+/// Remove `/* … */` outside strings, keeping newlines and everything else.
+/// A block comment is documentation: it is stripped before any law, in every
+/// language that has one, so the comparison and the reader agree.
+pub fn strip_block_comments(body: &str) -> String {
+    let mut out = String::with_capacity(body.len());
+    let mut chars = body.chars().peekable();
+    let mut string = None;
+    while let Some(ch) = chars.next() {
+        if let Some(open) = string {
+            out.push(ch);
+            if ch == open {
+                string = None;
+            }
+            continue;
+        }
+        if matches!(ch, '"' | '\'' | '`') {
+            string = Some(ch);
+            out.push(ch);
+            continue;
+        }
+        if ch == '/' && chars.peek() == Some(&'*') {
+            chars.next();
+            while let Some(ch) = chars.next() {
+                if ch == '*' && chars.peek() == Some(&'/') {
+                    chars.next();
+                    break;
+                }
+            }
+            continue;
+        }
+        out.push(ch);
+    }
+    out
+}
+
 /// The name tokens of a piece of text: runs of identifier characters, where
 /// `$` counts as one because JavaScript says it does.
 pub(crate) fn names(text: &str) -> Vec<&str> {

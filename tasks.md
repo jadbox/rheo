@@ -306,3 +306,17 @@ reverted rather than patched.
   because its rewrite would drop the RFC citations in its comments. The
   earlier run of the same command rewrote `parse` and deleted them; that is
   the defect the guard answers.
+
+- 2026-11-29 — **The file's indentation is the file's law; block comments are
+  as invisible as line ones.** Three tab bugs, one law. `inline_returns`
+  rebuilt the indent as `" ".repeat(n)`, so a tab-indented binding never
+  matched its return; it now reuses the line's own whitespace. `GeneratedTs`
+  gained `in_unit`, and `ts_synth` passes the file's unit, so an emitted body
+  keeps tabs. And `strip_block_comments` moved to `code_source`, where the
+  comparison and the Rust adapter both read it: `normalize_body` was blind to
+  `/* */`, so any body with one could never be canonical. Dist exact
+  212 → 220, not_exact 48 → 40. A tab-indented probe now rewrites with tabs.
+  `optimize` also refuses a rewrite that is *taller* than the source: a
+  returned ternary and a guard plus a return are one sentence, and the taller
+  form is a translation choice. tinyglobby and cookie now report 0 rewritten,
+  3 and 6 unchanged, no churn.

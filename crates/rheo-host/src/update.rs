@@ -208,10 +208,8 @@ fn check_ts(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRepor
             continue;
         };
         let made = rheo_reason::code_ts::explain_function(source, &name).and_then(|explanation| {
-            rheo_reason::spec::project_prose("body", &explanation).and_then(|spec| {
-                rheo_reason::code_ts::synthesize_spec(&spec, &header)
-                    .map(|made| (made, explanation))
-            })
+            rheo_reason::spec::project_prose("body", &explanation)
+                .and_then(|spec| ts_synth(&spec, &header, &source).map(|made| (made, explanation)))
         });
         match made {
             // The whole function is the comparison: a TypeScript body may be
@@ -325,8 +323,7 @@ pub fn edit_ts(file: &Path, name: &str, old: &str, new: &str) -> Result<WriteRep
     let header = rheo_reason::code_ts::function_header(slice)
         .ok_or_else(|| format!("`{name}` has no body"))?;
     let spec = rheo_reason::spec::project_prose("write", &edited)?;
-    let made = rheo_reason::code_ts::synthesize_spec(&spec, &header)
-        .map_err(|reason| format!("{name}: {reason}"))?;
+    let made = ts_synth(&spec, &header, &source).map_err(|reason| format!("{name}: {reason}"))?;
     let mut spliced = source.clone();
     spliced.replace_range(start..end, made.source.trim_end_matches('\n'));
     let backup = backup_path(file);
@@ -445,7 +442,7 @@ pub fn refactor_ts(root: &Path, file: &str, name: &str) -> Result<Applied, Strin
     let header = rheo_reason::code_ts::function_header(slice).ok_or("the function has no body")?;
     let prose = rheo_reason::code_ts::explain_function(slice, name)?;
     let spec = rheo_reason::spec::project_prose("update", &prose)?;
-    let generated = rheo_reason::code_ts::synthesize_spec(&spec, &header)?;
+    let generated = ts_synth(&spec, &header, &source)?;
     let package = package_root(&path)?;
     // A refactor is a rewrite with an oracle only if a test names the
     // function; without one, the test run is vacuous.
@@ -829,6 +826,16 @@ pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
                 .push((name, "the canonical form is too wide".to_string()));
             continue;
         }
+        // Nor is it an improvement if it is taller: a returned ternary and a
+        // guard plus a return state the same sentence, and the taller form is
+        // a translation choice, not a simplification.
+        let height = |body: &str| body.lines().filter(|line| !line.trim().is_empty()).count();
+        if height(&generated_body) > height(current) {
+            report
+                .refused
+                .push((name, "the canonical form is taller".to_string()));
+            continue;
+        }
         if !covering_test(&crate_dir, &name) {
             report.no_test.push(name);
             continue;
@@ -922,7 +929,7 @@ pub fn fill_ts(file: &Path, clauses: &[(String, String)]) -> Result<FillReport, 
                 let slice = &source[start..end];
                 let header = rheo_reason::code_ts::function_header(slice)
                     .ok_or_else(|| format!("{name}: the function has no body"))?;
-                let generated = rheo_reason::code_ts::synthesize_spec(&spec, &header)
+                let generated = ts_synth(&spec, &header, &source)
                     .map_err(|reason| format!("{name}: {reason}"))?;
                 if !ts_covering_test(&package, name) {
                     return Err(format!("no test names `{name}`; the fill has no oracle"));
@@ -1128,8 +1135,7 @@ pub fn write_ts(file: &Path, name: &str, sentence: Option<&str>) -> Result<Write
         Ok(mapped) => attempt(&mapped).or_else(|_| attempt(sentence))?,
         Err(_) => attempt(sentence)?,
     };
-    let made = rheo_reason::code_ts::synthesize_spec(&spec, &header)
-        .map_err(|reason| format!("{name}: {reason}"))?;
+    let made = ts_synth(&spec, &header, &source).map_err(|reason| format!("{name}: {reason}"))?;
     let mut spliced = source.clone();
     spliced.replace_range(start..end, made.source.trim_end_matches('\n'));
     let backup = backup_path(file);
@@ -1273,7 +1279,7 @@ pub fn optimize_ts(file: &Path) -> Result<OptimizeReport, String> {
                 continue;
             }
         };
-        let generated = match rheo_reason::code_ts::synthesize_spec(&spec, &header) {
+        let generated = match ts_synth(&spec, &header, &source) {
             Ok(generated) => generated,
             Err(reason) => {
                 report.refused.push((name, reason));
@@ -1300,6 +1306,16 @@ pub fn optimize_ts(file: &Path) -> Result<OptimizeReport, String> {
             report
                 .refused
                 .push((name, "the rewrite would drop a comment".to_string()));
+            continue;
+        }
+        // A rewrite is not an improvement if it is taller: a returned ternary
+        // and a guard plus a return state the same sentence, and the taller
+        // form is a translation choice, not a simplification.
+        let height = |body: &str| body.lines().filter(|line| !line.trim().is_empty()).count();
+        if height(&generated_source) > height(slice) {
+            report
+                .refused
+                .push((name, "the canonical form is taller".to_string()));
             continue;
         }
         candidates.push((start, end, name, generated_source));
@@ -1334,17 +1350,31 @@ pub fn optimize_ts(file: &Path) -> Result<OptimizeReport, String> {
     }
 }
 
+/// Emit a TypeScript body in the file's own indentation unit. The emitter's
+/// two spaces are a default; a tab-indented file keeps its tabs.
+fn ts_synth(
+    spec: &rheo_reason::spec::Spec,
+    header: &str,
+    source: &str,
+) -> Result<rheo_reason::code_ts::GeneratedTs, String> {
+    rheo_reason::code_ts::synthesize_spec(spec, header)
+        .map(|made| made.in_unit(rheo_reason::code_ts::indent_unit(source)))
+}
+
 /// Whether a body carries a comment. A comment is text the sentence cannot
 /// carry, so a rewrite that would drop one is refused: the code may be the
 /// same, the documentation is not.
 fn has_comment(body: &str) -> bool {
-    rheo_reason::code_prose::strip_comments(body) != body || body.contains("/*")
+    rheo_reason::code_prose::strip_comments(body) != body
+        || rheo_reason::code_source::strip_block_comments(body) != body
 }
 
 fn normalize_body(body: &str) -> String {
     // The reader strips comments before any law and never quotes them, so the
-    // comparison sees the code it actually read (decision 0145).
+    // comparison sees the code it actually read (decision 0145). Both comment
+    // forms: a block comment is as invisible to a law as a line one.
     let body = rheo_reason::code_prose::strip_comments(body);
+    let body = rheo_reason::code_source::strip_block_comments(&body);
     let body = rheo_reason::code_source::normalize_code(&body);
     // A terminator is the emitter's, not the meaning's: `x()` and `x();` are
     // the same statement, so a body that differs only there needs no rewrite.

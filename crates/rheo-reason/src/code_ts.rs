@@ -10,7 +10,7 @@ use crate::code_source::{opens_regex, skip_regex};
 /// Explain the free function `name` in `source` (a `.ts`/`.js` file).
 pub fn explain_function(source: &str, name: &str) -> Result<String, String> {
     let body = function_body(source, name)?;
-    let body = strip_block_comments(&strip_line_comments(&body));
+    let body = crate::code_source::strip_block_comments(&strip_line_comments(&body));
     explain_body(name, &body)
 }
 
@@ -2016,37 +2016,6 @@ fn matching(text: &str, open: usize, open_ch: char, close_ch: char) -> Option<us
 }
 
 /// Remove `/* … */` outside strings.
-fn strip_block_comments(body: &str) -> String {
-    let mut out = String::with_capacity(body.len());
-    let mut chars = body.chars().peekable();
-    let mut string = None;
-    while let Some(ch) = chars.next() {
-        if let Some(open) = string {
-            out.push(ch);
-            if ch == open {
-                string = None;
-            }
-            continue;
-        }
-        if matches!(ch, '"' | '\'' | '`') {
-            string = Some(ch);
-            out.push(ch);
-            continue;
-        }
-        if ch == '/' && chars.peek() == Some(&'*') {
-            chars.next();
-            while let Some(ch) = chars.next() {
-                if ch == '*' && chars.peek() == Some(&'/') {
-                    chars.next();
-                    break;
-                }
-            }
-            continue;
-        }
-        out.push(ch);
-    }
-    out
-}
 
 /// A TypeScript function synthesized from the same `Spec` as Rust.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2054,6 +2023,45 @@ pub struct GeneratedTs {
     pub source: String,
     pub name: String,
     pub body: String,
+}
+
+impl GeneratedTs {
+    /// The same text in the file's indentation unit. The emitter writes two
+    /// spaces by default; a file indented with tabs is the file's own law, and
+    /// a rewrite that reformatted it would change lines it never read.
+    pub fn in_unit(mut self, unit: &str) -> GeneratedTs {
+        if unit != "  " {
+            self.source = reindent_unit(&self.source, unit);
+            self.body = reindent_unit(&self.body, unit);
+        }
+        self
+    }
+}
+
+/// The indentation unit a file uses: a tab when its indented lines begin with
+/// one, two spaces otherwise.
+pub fn indent_unit(source: &str) -> &'static str {
+    for line in source.lines() {
+        if line.starts_with('\t') {
+            return "\t";
+        }
+        if line.starts_with("  ") {
+            return "  ";
+        }
+    }
+    "  "
+}
+
+/// Replace leading runs of two spaces with `unit`. Only indentation is
+/// touched: a quoted span keeps whatever it carried.
+fn reindent_unit(text: &str, unit: &str) -> String {
+    text.lines()
+        .map(|line| {
+            let spaces = line.len() - line.trim_start_matches(' ').len();
+            format!("{}{}", unit.repeat(spaces / 2), &line[spaces..])
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Synthesize a TypeScript function from a prose request. The mechanism parse

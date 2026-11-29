@@ -16,7 +16,9 @@ pub fn inline_returns(text: &str) -> (String, usize) {
     let mut at = 0usize;
     while at < lines.len() {
         let line = lines[at];
-        let indent = " ".repeat(line.len() - line.trim_start().len());
+        // The line's own leading whitespace: a tab-indented file keeps its
+        // tabs, and rebuilding the indent as spaces would miss every binding.
+        let indent = &line[..line.len() - line.trim_start().len()];
         if let Some((name, value)) = binding(line)
             && let Some(next) = lines.get(at + 1)
             && next.trim_end() == format!("{indent}return {name};")

@@ -1108,6 +1108,14 @@ the same reason a terminator is not meaning: `x()` and `x();` are one statement,
 and a body that differs only in punctuation is canonical already. Churn that
 changes nothing is a change the user did not ask for.
 
+**The file's indentation is the file's law.** An emitted body is written in
+the unit the file already uses — a tab where the file tabs, two spaces where it
+spaces — and the optimizer reads a line's own leading whitespace rather than
+assuming one. A rewrite that reformats lines it never read is a change the user
+did not ask for. For the same reason a rewrite is not an improvement if it is
+taller: a returned ternary and a guard plus a return are two spellings of one
+sentence, and the shorter spelling stands.
+
 **Projection and emission are two verbs, not one module.** Projection turns
 prose into a `Spec` and a `Spec` back into prose; it never spells a body.
 Emission turns a `Spec` into a `Body` — the shared IR, `synth_body::from_spec`
