@@ -1207,3 +1207,15 @@ later item to dodge a failing earlier one.
   reports E0308 at `Ok(Config { … })`. The next defect is in `from_spec` /
   `sequence_body` for `[bind, bind, loop, when…, retif, return]`, not in the
   branch grammar.
+
+- 2026-11-28 — **parse_args effect dump (the real defect).** Projection without
+  the branch rules: `[bind path, bind verbose, loop arg, guard(arg=="--verbose"),
+  state(verbose=true), return "sets path to Some(arg)", endloop,
+  retif(path.is_none()), return Ok(…)]`. The loop's `otherwise <clause>` is
+  read as a **return of the clause text** (`return "sets path to Some(arg)"`),
+  not an else statement. That single misreading explains the E0308 and the
+  earlier `return path = Some(arg);`. The bindings, loop and tail *are* in the
+  effect list — the earlier body dump lost them because the misread return
+  truncated the sequence at that point. So the next fix is the branch-pair
+  reading (already prototyped and measured at 3369; it must also raise the
+  corpus or be justified as a prerequisite with the conformance row).
