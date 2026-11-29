@@ -1,6 +1,10 @@
 //! The optimizer's rewrites over emitted text. A law is stated on the
 //! statement sequence, not on a language: a binding immediately returned is
 //! the expression, and the name was only a detour.
+//!
+//! Both laws are one algebra: a write is dead when nothing between it and the
+//! next write reads the place. That is the prose plan's merge test
+//! (`prose_plan::simplify`) with one consumer here and one there.
 
 /// `let x = e;` (or `const x = e;`) followed by `return x;` becomes
 /// `return e;`. A name used anywhere else in the body is left alone, so the
@@ -27,6 +31,97 @@ pub fn inline_returns(text: &str) -> (String, usize) {
         at += 1;
     }
     (out.join("\n"), inlined)
+}
+
+/// A binding whose value nothing reads before the name is bound again is dead:
+/// the first value never reaches an observer. The dependency test is declared,
+/// not guessed — the same test the prose plan's merge uses. A line between the
+/// writes that names the binding blocks the drop, and so does any control flow,
+/// because the read test is only total over a straight-line run.
+///
+/// The value must be a literal or a name. `let x = f();` is kept: dropping it
+/// would drop the call, and a call has effects the law cannot see.
+pub fn drop_dead_stores(text: &str) -> (String, usize) {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out: Vec<String> = Vec::new();
+    let mut dropped = 0usize;
+    for (at, line) in lines.iter().enumerate() {
+        if let Some((name, _)) = dead_candidate(line)
+            && dead(&lines, at, &name)
+        {
+            dropped += 1;
+            continue;
+        }
+        out.push(line.to_string());
+    }
+    (out.join("\n"), dropped)
+}
+
+/// `let name = value;` on one line, with a value that carries no effect.
+fn dead_candidate(line: &str) -> Option<(String, String)> {
+    let trimmed = line.trim();
+    let rest = trimmed.strip_prefix("let ")?;
+    let rest = rest.trim_end().strip_suffix(';')?;
+    let (name, value) = rest.split_once(" = ")?;
+    let name = name.trim();
+    let value = value.trim();
+    let named = !name.is_empty()
+        && name
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '$');
+    (named && pure(value)).then(|| (name.to_string(), value.to_string()))
+}
+
+/// A value whose evaluation has no effect: a name, a number, a string, a
+/// boolean, `null`, `undefined`, or an empty literal.
+fn pure(value: &str) -> bool {
+    let value = value.trim();
+    if value.is_empty() {
+        return false;
+    }
+    if value
+        .chars()
+        .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '$' || ch == '.' || ch == '-')
+    {
+        return true;
+    }
+    let quoted = value.len() >= 2
+        && ((value.starts_with('"') && value.ends_with('"'))
+            || (value.starts_with('\'') && value.ends_with('\'')));
+    quoted || matches!(value, "[]" | "{}" | "null" | "undefined" | "true" | "false")
+}
+
+/// Whether the binding at `at` is written again before anything reads it, with
+/// only straight-line statements between the two writes.
+fn dead(lines: &[&str], at: usize, name: &str) -> bool {
+    for line in &lines[at + 1..] {
+        let trimmed = line.trim();
+        if dead_candidate(line).is_some_and(|(binding, _)| binding == name) {
+            return true;
+        }
+        if reads(trimmed, name) || !straight_line(trimmed) {
+            return false;
+        }
+    }
+    false
+}
+
+/// Whether a line is one plain statement: no branch, loop, block, or return.
+fn straight_line(text: &str) -> bool {
+    !text.is_empty()
+        && !text.starts_with('}')
+        && ![
+            "if ", "if(", "else", "for ", "for(", "while ", "while(", "switch ", "try ", "do ",
+            "return ", "throw ", "{",
+        ]
+        .iter()
+        .any(|cue| text.starts_with(cue))
+}
+
+/// Whether `text` names `name` as a whole word.
+fn reads(text: &str, name: &str) -> bool {
+    text.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_' || ch == '$'))
+        .any(|word| word == name)
 }
 
 /// `  let x = e;` or `  const x = e;` with a single-line value.
@@ -77,6 +172,32 @@ mod tests {
         let (text, n) = inline_returns("  const x = f();\n  g(x);\n  return x;");
         assert_eq!(n, 0);
         assert!(text.contains("const x = f();"));
+    }
+
+    #[test]
+    fn a_dead_binding_is_dropped() {
+        let (text, n) = drop_dead_stores("  let x = 1;\n  let x = 2;\n  return x;");
+        assert_eq!(text, "  let x = 2;\n  return x;");
+        assert_eq!(n, 1);
+    }
+
+    #[test]
+    fn a_read_between_the_writes_keeps_the_binding() {
+        let (_, n) = drop_dead_stores("  let x = 1;\n  log(x);\n  let x = 2;");
+        assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn control_flow_between_the_writes_keeps_the_binding() {
+        let (_, n) = drop_dead_stores("  let x = 1;\n  if (c) {\n    f();\n  }\n  let x = 2;");
+        assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn a_binding_that_calls_is_kept() {
+        // Dropping it would drop the call.
+        let (_, n) = drop_dead_stores("  let x = f();\n  let x = 2;");
+        assert_eq!(n, 0);
     }
 
     #[test]

@@ -1489,6 +1489,16 @@ names refuses. Measured: a for-of accumulator refactors to
 `values.reduce((a, b) => a + b, 0)`, a loop continuation re-emits its loop, and
 a guard chain re-emits its arms, with the suite green.
 
+**A dead write and a merged visit are one algebra.** A write is dead when no
+statement between it and the next write of the same place reads that place;
+two visits merge under the same test. The dependency test is declared, not
+guessed: a line that names the place blocks the rewrite, and so does any
+control flow between the writes, because the read test is only total over a
+straight-line run. The dropped value must itself carry no effect — a literal or
+a name — so dropping `let x = f();` is refused: the call is an effect the law
+cannot see. The prose plan and the optimizer consume the one test; neither owns
+it.
+
 **Every binding before the tail is one law.** A sentence may bind several
 names before its return (``binds `lower` to …; binds `cue` to … and returns
 …``); the projection records each binding, and a value never spans another

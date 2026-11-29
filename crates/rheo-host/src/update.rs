@@ -777,6 +777,7 @@ pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
         // The same law as the TypeScript path: a binding immediately
         // returned is the expression.
         let (generated_body, _inlined) = rheo_reason::optimize::inline_returns(&generated.body);
+        let (generated_body, _dropped) = rheo_reason::optimize::drop_dead_stores(&generated_body);
         let current = normalize_body(&source[open + 1..close]);
         if current == normalize_body(&generated_body) {
             // A quoted block that reproduces itself exactly is canonical too:
@@ -814,7 +815,7 @@ pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
 ---",
                 width(current),
                 width(&generated_body),
-                generated.body
+                generated_body
             );
         }
         // A rewrite may collapse a loop into one expression; it may not emit
@@ -830,7 +831,7 @@ pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
             report.no_test.push(name);
             continue;
         }
-        candidates.push((open + 1, close, name, generated.body));
+        candidates.push((open + 1, close, name, generated_body));
     }
     if candidates.is_empty() {
         return Ok(report);
@@ -1273,6 +1274,8 @@ pub fn optimize_ts(file: &Path) -> Result<OptimizeReport, String> {
         // expression. Applied before the comparison, so a body that only
         // needed that becomes a candidate.
         let (generated_source, _inlined) = rheo_reason::optimize::inline_returns(&generated.source);
+        let (generated_source, _dropped) =
+            rheo_reason::optimize::drop_dead_stores(&generated_source);
         if normalize_body(slice) == normalize_body(&generated_source) {
             report.unchanged.push(name);
             continue;

@@ -2075,3 +2075,10 @@ later item to dodge a failing earlier one.
   into their statement, and the writer accepts a control statement by its head
   (a restated span carries no terminator; the emitter adds it). Dist 179 → 187
   exact, refusals 29 → 27; Rust 3413/3408 wrong 0; gate 37 s.
+
+- 2026-11-29 — **Optimizer law 2: a dead write.** The same dependency test as
+  the prose plan merge: a read between the writes blocks, control flow blocks,
+  and a value that calls blocks (the call is an effect). tmpagent/deadstore:
+  `let x = 1; let x = 2` → `let x = 2`, tests pass; the read case unchanged.
+  Also fixed: the Rust path spliced the pre-rewrite body. lib 349; corpus
+  3419/3414 wrong 0; gate 41 s.
