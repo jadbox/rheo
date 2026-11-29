@@ -185,6 +185,72 @@ later item to dodge a failing earlier one.
    state, (b) add a `tasks.md` category that tracks it, (c) implement the plan
    with the usual gate. Do not let it displace items 1–2.
 
+## The surface (verbs) — opened 2026-11-29
+
+A programmer says three things to a code tool: *check it*, *simplify it*, *tell me
+about it*. The verbs must follow those promises, not the implementation.
+
+| axis | verb | target | writes |
+| --- | --- | --- | --- |
+| probe | `check <file|dir>[:<fn>]` | file, directory, one function | no |
+| action | `simplify <file|dir>` | file, directory | yes (backup + covering test) |
+| report | `audit <file|dir>` | file, directory | no |
+
+**Status (landed 2026-11-29):**
+
+- `simplify <path>` is the action: a file runs the file-scope pass; a directory
+  runs it per `.rs` file, sorted, and prints the totals. `simplify "<plan>"` (no
+  path on disk) keeps the prose rewrite — the target decides, never the verb.
+- aliases `clean up`, `reduce`, `tidy`, `compact` route to the same executor
+  when a path exists.
+- `rebuild` still works and prints `note: rebuild is now check <path>:<fn>`;
+  `check <file>:<fn>` is the per-function probe (explain → project → synth →
+  compare raw text).
+- **Measured before the fix:** `simplify <file>` died in the travel grammar
+  (`is not a travel step`), `clean up`/`reduce` classified as `Query` and
+  refused, `compact` ran the dead-code audit, `check`/`optimize` rejected
+  directories.
+
+**Still to do:** `compact` currently has two meanings (this alias and the
+dead-code audit); pick one and move the other to `audit --dead-code`. `optimize`
+remains a Rust-only synonym; the action must reach TypeScript through the
+package's test runner, not `cargo test`.
+
+## The edit law (edit, not reprint) — opened 2026-11-29
+
+The writer reprints: it rebuilds a body from the IR, so everything the IR does
+not carry — comments, blank lines, spacing, line breaks — is lost. Measured: of
+**2691 exact** bodies in rheo's own crates, **1** is byte-exact, and the
+optimizer needed a bespoke comment-preserving splice to rewrite anything real.
+
+**One law, two modes.** A rewrite is a *patch over spans*; a generation is a
+*print of the IR*. The mode is chosen by provenance, not by a flag:
+
+```text
+spec from a source   every effect carries the span of the clause it came from
+                     → the writer replaces only the spans whose text changed;
+                       every unchanged span keeps its bytes and its comments
+spec from a request  no spans (a feature sentence)
+                     → the writer prints the whole body
+```
+
+**Consequences if the law holds:**
+
+- `check` byte-exact becomes exactness by construction (no changed span → no
+  edit), which retires the 1/2691 discrepancy instead of explaining it;
+- the optimizer's splice stops being special code — it is the same patch with
+  the dead-write span removed;
+- `simplify` on a commented TypeScript file becomes possible without inventing
+  formatting rules.
+
+**First move (small, no behaviour change):** `Span` carries a byte range beside
+its line. Nothing consumes it yet; the reader fills it for every clause it
+emits; a test asserts `source[start..end]` is the clause text for a sample.
+
+**Falsifier:** a body where a changed clause's span cannot be identified in the
+source without re-parsing the prose — then the patch needs the writer's parse,
+and the law is weaker than stated.
+
 ## Task tracking
 
 Every program item carries a **Status:** line, updated in the same commit as

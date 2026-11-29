@@ -497,6 +497,7 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
             return Ok(Some(ExitCode::SUCCESS));
         }
         if lower.starts_with("rebuild ") {
+            println!("note: `rebuild` is now `check <path>:<fn>`");
             let spec = trimmed["rebuild ".len()..].trim();
             let (path, name) = spec
                 .rsplit_once(':')
@@ -580,6 +581,15 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                 None => (false, trimmed["check ".len()..].trim()),
             };
             if !path.is_empty() {
+                // `check <path>:<fn>` is the per-function probe; `rebuild` is
+                // its old name.
+                if let Some((file, name)) = path.rsplit_once(':')
+                    && std::path::Path::new(file).is_file()
+                    && !name.contains('/')
+                    && !name.is_empty()
+                {
+                    return Ok(Some(rebuild(Path::new(file), name)?));
+                }
                 return Ok(Some(check_path(path, diff)?));
             }
         }
@@ -595,10 +605,18 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                 return Ok(Some(optimize_path(path)?));
             }
         }
-        if lower.starts_with("simplify ") {
-            let text = trimmed["simplify ".len()..].trim().trim_matches('"').trim();
-            if !text.is_empty() {
-                return Ok(Some(simplify_plan(text)?));
+        // `simplify <path>` is the action; `simplify "<plan>"` is the prose
+        // rewrite. The target decides, not the verb: a path that exists on disk
+        // can never be a travel step.
+        for verb in ["simplify ", "clean up ", "reduce ", "tidy ", "compact "] {
+            if let Some(rest) = lower.strip_prefix(verb) {
+                let target = trimmed[verb.len()..].trim().trim_matches('"').trim();
+                if !target.is_empty() && std::path::Path::new(target).exists() {
+                    return Ok(Some(simplify_target(target)?));
+                }
+                if verb == "simplify " && !rest.trim().is_empty() && !target.is_empty() {
+                    return Ok(Some(simplify_plan(target)?));
+                }
             }
         }
         if lower.starts_with("map ") {
@@ -640,6 +658,66 @@ fn simplify_plan(text: &str) -> Result<ExitCode, String> {
         println!("  {mark}: {}", rewrite.reason);
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// `simplify <path>`: the action. One executor behind every human verb
+/// (`simplify`, `clean up`, `reduce`, `tidy`, `compact`); a directory runs the
+/// same pass per file and reports the totals.
+fn simplify_target(target: &str) -> Result<ExitCode, String> {
+    let path = std::path::Path::new(target);
+    if path.is_file() {
+        return optimize_path(target);
+    }
+    if !path.is_dir() {
+        return Err(format!("{target} is not a file or a directory"));
+    }
+    let mut files: Vec<std::path::PathBuf> = Vec::new();
+    collect_sources(path, &mut files)?;
+    if files.is_empty() {
+        return Err(format!("{target} holds no `.rs` file to simplify"));
+    }
+    println!("simplify {} ({} files)", target, files.len());
+    let mut totals = (0usize, 0usize, 0usize, 0usize);
+    for file in &files {
+        let shown = file.strip_prefix(path).unwrap_or(file).display();
+        match rheo_host::update::optimize_file(file) {
+            Ok(report) => {
+                println!(
+                    "  {shown}: {} rewritten, {} unchanged, {} no test, {} refused",
+                    report.rewritten.len(),
+                    report.unchanged.len(),
+                    report.no_test.len(),
+                    report.refused.len()
+                );
+                totals.0 += report.rewritten.len();
+                totals.1 += report.unchanged.len();
+                totals.2 += report.no_test.len();
+                totals.3 += report.refused.len();
+            }
+            Err(reason) => println!("  {shown}: {reason}"),
+        }
+    }
+    println!(
+        "  total: {} rewritten, {} unchanged, {} no test, {} refused",
+        totals.0, totals.1, totals.2, totals.3
+    );
+    Ok(ExitCode::SUCCESS)
+}
+
+fn collect_sources(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) -> Result<(), String> {
+    let entries = std::fs::read_dir(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+    let mut items: Vec<std::path::PathBuf> = entries
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .collect();
+    items.sort();
+    for item in items {
+        if item.is_dir() {
+            collect_sources(&item, out)?;
+        } else if item.extension().and_then(|ext| ext.to_str()) == Some("rs") {
+            out.push(item);
+        }
+    }
+    Ok(())
 }
 
 /// `rebuild <path>:<fn>`: explain the function, project the sentence, and
