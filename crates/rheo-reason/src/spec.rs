@@ -3169,7 +3169,7 @@ pub(crate) fn block_statement(text: &str) -> bool {
     let text = text.trim_start();
     let head = [
         "if ", "if(", "match ", "match(", "while ", "while(", "loop", "for ", "for(", "unsafe",
-        "else ",
+        "else ", "do ",
     ]
     .iter()
     .any(|cue| text.starts_with(cue));

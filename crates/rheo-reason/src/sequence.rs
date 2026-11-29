@@ -18,9 +18,8 @@ pub fn sequence_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
         let only = clauses[0].trim();
         // A lone restated statement is a unit body (`f then `call()`.`).
         let trimmed = only.trim_end_matches('.');
-        let lone_statement = trimmed.starts_with("then ")
-            && !trimmed.contains([';', '{', '}'])
-            && trimmed.ends_with('`');
+        // The characters inside the span are data; only the frame matters.
+        let lone_statement = trimmed.starts_with("then `") && trimmed.ends_with('`');
         if !(only.starts_with("loop [")
             || (only.starts_with("when ") && only.contains('['))
             || lone_statement)

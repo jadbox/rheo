@@ -157,6 +157,11 @@ fn explain_after(name: &str, body: &str) -> Result<String, String> {
     if body.starts_with("while ") {
         return while_body(name, "", body);
     }
+    // A do-while is a statement shape the adapter does not decompose: restate
+    // it whole.
+    if body.starts_with("do ") {
+        return Ok(format!("`{name}` then {}.", crate::prose::fence(body)));
+    }
     if let Some(expr) = body.strip_prefix("return ") {
         return expression(name, expr.trim().trim_end_matches(';').trim());
     }
@@ -2428,6 +2433,20 @@ mod tests {
         .expect("emit");
         assert!(made.body.contains("map.delete(key);"), "{}", made.body);
         assert!(made.body.contains("map.set(\"seen\", 1);"), "{}", made.body);
+    }
+
+    #[test]
+    fn a_do_while_is_restated_whole() {
+        let source = "export function countdown(n: number, tick: (i: number) => void): void {\n  do {\n    tick(n);\n    n -= 1;\n  } while (n > 0);\n}\n";
+        let sentence = explain_function(source, "countdown").expect("do-while");
+        assert!(sentence.starts_with("`countdown` then `do {"), "{sentence}");
+        let spec = crate::spec::project_prose("t", &sentence).expect("spec");
+        let made = synthesize_spec(
+            &spec,
+            "export function countdown(n: number, tick: (i: number) => void): void",
+        )
+        .expect("emit");
+        assert!(made.body.contains("} while (n > 0);"), "{}", made.body);
     }
 
     #[test]

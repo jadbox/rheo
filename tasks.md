@@ -1847,3 +1847,11 @@ later item to dodge a failing earlier one.
   (`f when `c` [then `a()`; then `b()`]; …`), not `a conditional needs a
   returned tail`. TS exact 70 → 72, refusals 61 → 50. End-to-end `remove`
   written, node 1/1, check 1/1. Rust 3396 fast, wrong 0, gate green.
+
+- 2026-11-29 — **Descending loops analysed, not attempted; do-while landed.**
+  The for-header family needs four layers (header, loop-body statements,
+  projector, IR marker) and the sampled bodies need the body law too. Instead:
+  the lone-statement check now ignores characters inside the span (a real bug),
+  and a do-while is a restated block statement. TS scan 72 → 76 exact, refusals
+  50 → 44; Rust 3397 fast / 3402 full, wrong 0, gate green. End-to-end
+  `countdown` written, node 1/1, check 1/1.
