@@ -260,7 +260,7 @@ fn a_quoted_expression_is_data_not_prose() {
 }
 
 #[test]
-fn a_total_literal_dispatch_crosses_match_and_an_early_return_chain() {
+fn a_total_literal_dispatch_synthesizes_the_match() {
     use rheo_reason::code_eval::{Value, evaluate};
     let prose =
         "`k` returns `0` when `x` is `\"a\"`; returns `1` when `x` is `\"b\"`; otherwise `9`.";
@@ -268,7 +268,7 @@ fn a_total_literal_dispatch_crosses_match_and_an_early_return_chain() {
     let full = synth_with(&spec, Some("fn k(x: &str) -> u8")).expect("full chain");
     assert_eq!(
         full.body,
-        "if x == \"a\" { return 0; } if x == \"b\" { return 1; } 9"
+        "match x {\n    \"a\" => 0,\n    \"b\" => 1,\n    _ => 9,\n}"
     );
     // The prose renders back to the observed sentence.
     assert_eq!(

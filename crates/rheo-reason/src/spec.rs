@@ -2382,9 +2382,15 @@ fn synth_rust_body(
                 .and_then(|rest| rest.split('(').next())
                 .map(|name| name.trim().to_string())
                 .ok_or("the signature has no function name")?;
+            // A function that declares no return type returns `()`: its final
+            // expression is a statement, and the source writes the semicolon.
+            let unit = !signature.contains("->");
             let mut text = rust_sequence(stmts, 0)?;
             if let Some(tail) = tail {
                 text.push_str(tail);
+                if unit && !tail.trim_end().ends_with([';', '}']) {
+                    text.push(';');
+                }
             } else {
                 text = text.trim_end().to_string();
             }
@@ -4602,10 +4608,7 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
                     case.object
                 ));
             }
-            parts.push(format!(
-                "if {param} == {} {{ return {}; }}",
-                case.subject, case.object
-            ));
+            parts.push(format!("{} => {},", case.subject, case.object));
         }
         let default = spec
             .effects
@@ -4618,8 +4621,10 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
                 default.object
             ));
         }
-        parts.push(default.object.clone());
-        let body = parts.join(" ");
+        // The declared mechanism is a total literal dispatch: its canonical
+        // form is a `match`, not a chain of `if` guards.
+        parts.push(format!("_ => {},", default.object));
+        let body = format!("match {param} {{\n    {}\n}}", parts.join("\n    "));
         let source = format!("{signature} {{\n    {body}\n}}\n");
         return Ok(Generated {
             source,
