@@ -136,8 +136,24 @@ rheo-cli      verbs (depends on rheo-code)
 ```
 
 **Precondition (blocks phase 1).** The shared projector must not call an
-adapter. Today `spec.rs` calls `spec_rust::split_statements`; move it into the
-shared text laws first. Acceptance: `rheo-reason` names no adapter module.
+adapter. Measured today it calls twelve `spec_rust` functions, and the list is
+the real design finding, not a chore:
+
+```
+  reading side    first_param · bind_parameter · signature_parts
+  synthesis tail  infer_chain_signature · synth_rust_body · function_source (x4)
+                  signature_one_param (x2)
+```
+
+`split_statements` was the thirteenth and is gone: it splits a quoted block at
+`; ` outside a fence, which is a sentence law, so it now lives in
+`prose::split_statements` and the projector calls it there.
+
+The tail is the blocker. `project_prose` both projects *and* emits Rust: the
+spec's claim is neutral and the body it returns is not. The split's first move
+is therefore to cut that tail into `Spec → Body` (shared) and
+`Body + header → text` (adapter) — the same falsifier as the seam: a second
+adapter must emit a `Body` without the projector naming it.
 
 Phase 0 — freeze the surface. Write down every function `rheo-host` and
 `rheo-cli` call on an adapter (`code_ts`, `code_prose`, `spec_rust`, `code_py`).
@@ -226,3 +242,13 @@ reverted rather than patched.
   unchanged: 356 lib tests, three CLI plan cases identical, authored 43/46,
   dist 204/50/20, Rust 3428/3423 wrong 0, gate 43 s. Item 6 is complete; the
   remaining prose debt is the crate split's precondition, not this law.
+
+- 2026-11-29 — **Split precondition, first move, and the truth about it.**
+  `spec_rust::split_statements` moved to `prose::split_statements` (a quoted
+  block splits at `; ` outside a fence in every language). It was not the only
+  engine→adapter call: `spec.rs` still names twelve `spec_rust` functions —
+  `first_param`, `bind_parameter`, `signature_parts` on the reading side, and
+  `infer_chain_signature`, `synth_rust_body`, `function_source` ×4,
+  `signature_one_param` ×2 on the synthesis tail. The precondition in this
+  ledger said "one function"; the grep says otherwise, and the tail is the
+  real blocker: `project_prose` projects *and* emits Rust.

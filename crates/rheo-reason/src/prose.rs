@@ -250,6 +250,22 @@ pub(crate) fn composition_sentence(
 /// Split at the first `needle` outside a code span. A bind value may quote
 /// ` and returns ` inside its span (`split_once(" and returns ")`); that is
 /// data, not the clause boundary.
+/// Split a quoted block into statements at `; ` outside a fence. A clause law,
+/// not an adapter's: the projector re-reads a block the same way whatever the
+/// language, because the block is a span of sentences, not of syntax.
+pub(crate) fn split_statements(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cursor = text;
+    while let Some((part, tail)) = split_outside_fences(cursor, "; ") {
+        out.push(part.trim().to_string());
+        cursor = tail;
+    }
+    out.push(cursor.trim().to_string());
+    out.into_iter()
+        .filter(|statement| !statement.is_empty())
+        .collect()
+}
+
 pub(crate) fn split_outside_fences<'a>(text: &'a str, needle: &str) -> Option<(&'a str, &'a str)> {
     let mut at = 0usize;
     let mut fence = 0usize;

@@ -548,18 +548,6 @@ fn result_ok(ret: &str) -> Option<String> {
 }
 
 /// The statements of an arm block, split outside a span.
-pub(crate) fn split_statements(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut cursor = text;
-    while let Some((part, tail)) = crate::prose::split_outside_fences(cursor, "; ") {
-        out.push(part.trim().to_string());
-        cursor = tail;
-    }
-    out.push(cursor.trim().to_string());
-    out.into_iter()
-        .filter(|statement| !statement.is_empty())
-        .collect()
-}
 
 /// `xs.iter()[.copied()][.filter(...)][.map(...)]`.
 fn rust_chain(transform: &crate::synth_body::Transform, copied: bool) -> Result<String, String> {

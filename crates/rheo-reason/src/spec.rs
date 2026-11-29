@@ -3747,7 +3747,7 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
                 // An arm that runs statements before its value:
                 // `if c { S1; S2; V } else { W }`.
                 body.push_str(&format!("{branch} {} {{\n", effect.subject));
-                for statement in crate::spec_rust::split_statements(&effect.relation) {
+                for statement in crate::prose::split_statements(&effect.relation) {
                     body.push_str(&format!("    {statement};\n"));
                 }
                 body.push_str(&format!("    {}\n}}", effect.object));
@@ -3760,7 +3760,7 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
         }
         if default.kind == "if_default_block" {
             body.push_str(" else {\n");
-            for statement in crate::spec_rust::split_statements(&default.relation) {
+            for statement in crate::prose::split_statements(&default.relation) {
                 body.push_str(&format!("    {statement};\n"));
             }
             body.push_str(&format!("    {}\n}}", default.object));
