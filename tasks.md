@@ -1219,3 +1219,13 @@ later item to dodge a failing earlier one.
   truncated the sequence at that point. So the next fix is the branch-pair
   reading (already prototyped and measured at 3369; it must also raise the
   corpus or be justified as a prerequisite with the conformance row).
+
+- 2026-11-28 — **Statement branch with a tail landed; the CLI is 3/3.** The two
+  branch rules (flat `when … then` + `otherwise` opens a pair; a bare
+  `otherwise` after a flat branch is an else) make the projection keep every
+  frame, and `from_spec` renders it. `write tmpagent/gen-cli2:parse_args` from
+  prose produces `let mut path = None; … for arg in args { … } … Ok(Config { … })`;
+  `check` 3/3 exact and the crate's 5 tests pass. Conformance 9/10 (only
+  `chain_comma` fails). Corpus unchanged at 3369 fast / 3374 full — no workspace
+  body has this shape, so the metric is blind to the capability; kept as a named
+  prerequisite with the falsifier green (the 0146 precedent).
