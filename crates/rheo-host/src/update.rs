@@ -111,6 +111,15 @@ pub struct CheckReport {
     /// comment-blind (see `normalize_body`), so a body that keeps its comments
     /// is byte-exact and a body that loses them is not.
     pub byte_exact: usize,
+    /// Of the exact-but-not-byte-exact bodies: layout-only (the token stream is
+    /// identical, only line breaks or indentation differ) and structural (the
+    /// writer reordered or re-split statements).
+    pub layout_only: usize,
+    pub structural: usize,
+    /// Bodies whose printed form differs from the source even though the write
+    /// path keeps the source bytes. The writer's layout divergence, measured
+    /// without acting on it.
+    pub reflowed: usize,
 }
 
 /// `check <path>`: explain, project, re-emit, compare — and write nothing.
@@ -189,6 +198,15 @@ fn check_rust(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRep
                     // byte-exact even though the printed form differs.
                     if patch_text(body.trim(), made.body.trim()).as_deref() == Some(body.trim()) {
                         report.byte_exact += 1;
+                    } else if squeezed(body) == squeezed(&made.body) {
+                        report.layout_only += 1;
+                    } else {
+                        report.structural += 1;
+                    }
+                    // The writer's own text, before the patch keeps the source:
+                    // a body it would have reflowed is reported, not churned.
+                    if body.trim() != made.body.trim() {
+                        report.reflowed += 1;
                     }
                     report.exact.push(name);
                 } else {
@@ -232,6 +250,10 @@ fn check_ts(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRepor
                 if normalize_body(&made.source) == normalize_body(slice) {
                     if patch_text(slice.trim(), made.source.trim()).as_deref() == Some(slice.trim()) {
                         report.byte_exact += 1;
+                    } else if squeezed(slice) == squeezed(&made.source) {
+                        report.layout_only += 1;
+                    } else {
+                        report.structural += 1;
                     }
                     report.exact.push(name);
                 } else {
@@ -1412,6 +1434,11 @@ fn patch_text(current: &str, generated: &str) -> Option<String> {
             || text.starts_with('*')
             || text.starts_with("*/")
     };
+    // A rewrite may not change bytes without changing tokens: a body whose
+    // token stream is identical is written back as it stands, layout included.
+    if squeezed(current) == squeezed(generated) {
+        return Some(current.to_string());
+    }
     let current_lines: Vec<&str> = current.lines().collect();
     let generated_lines: Vec<&str> = generated.lines().collect();
     let mut out: Vec<String> = Vec::new();
@@ -1465,6 +1492,15 @@ fn dedent(body: &str) -> String {
         .map(|line| line.get(indent..).unwrap_or("").to_string())
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// The token stream: comments, whitespace and terminators gone. Two bodies that
+/// agree here are the same program written differently.
+fn squeezed(body: &str) -> String {
+    normalize_body(body)
+        .chars()
+        .filter(|ch| !ch.is_whitespace())
+        .collect()
 }
 
 fn has_comment(body: &str) -> bool {

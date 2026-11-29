@@ -45,12 +45,14 @@ later item to dodge a failing earlier one.
    causes are recorded in `log.md` (2026-11-29).
 
    **Both columns, one run.** `check` reports the byte-exact count beside the
-   exact one (`b9014db`), and the byte-exact count now comes from the **write
-   path**: it runs the same patch the optimizer applies and asks whether the
-   patch leaves the source as it was. Measured over rheo's own crates:
-   **956 of 2694 exact bodies are byte-exact** (it was 1 before the patch path).
-   The other 1738 are places where the writer restructures lines; closing them
-   needs the span-level patch the edit law describes, not a formatting rule.
+   exact one (`b9014db`); the byte-exact count comes from the **write path**.
+   Measured split of the 1738 that first failed byte equality: **1739
+   layout-only, 0 structural** — the writer reflows and drops comments but never
+   reorders statements inside the exact set. The rule "a rewrite may not change
+   bytes without changing tokens" closes all of them: **2695 of 2695 exact are
+   byte-exact**, while the printer's own text would still have reflowed 2322.
+   `RHEO_FIDELITY=1` prints the divergence; a user's file is never churned for
+   layout.
 2. **Refusals on published code.** Each family is traced to one general cause;
    a per-class count is not evidence. Acceptance: the family's bodies move to
    exact or to a restatement, and the reason names one cause.
