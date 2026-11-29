@@ -905,3 +905,15 @@ later item to dodge a failing earlier one.
 - A certificate is checked, not trusted; every claim has a span.
 - Record every loser with numbers in `experiments/compaction/`.
 - `docs/whitepaper.md` states laws; this file records progress.
+
+## Status log
+
+- 2026-11-28 — **Block statements are not terminated.** The writer emitted
+  `if … { … };` for every restated block, so a correct body differed from its
+  source by one empty statement. Fixed in `spec.rs`: a statement whose head is
+  `if`/`match`/`loop`/`while`/`for` and whose tail is `}` carries no `;`.
+  Scoped exact 2569 -> 2872 (full 2580 -> 2883), inconclusive 769 -> 467,
+  wrong 0, gate green.
+- 2026-11-28 — A composer clause for a trailing value `if`/`else` raised
+  explain 76 -> 53 but four synthesized bodies did not compile (the emitter
+  writes arm statements, not arm values). Reverted; decision 0144 stands.
