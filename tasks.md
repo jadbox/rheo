@@ -1465,3 +1465,12 @@ later item to dodge a failing earlier one.
   TS emitter already does this for `const`/`let`), so the sentence can drop it.
   Cost: every binding sentence changes; the Rust writer needs the mutated-set
   scan. Deferred behind a decision record; no code changed.
+
+- 2026-11-29 — **0148 refused by measurement: `mut` stays.** Dropping it and
+  deriving it in the writer was built three ways. Baseline 3375 exact / wrong
+  0; naive store scan 2707; precise statement-level places 3076 / wrong 38;
+  over-approximate quoted blocks 2965 / wrong 29. The misses are mutations no
+  statement scanner sees (a receiver call in a guard condition, a deref write
+  in a quoted block, `match text_lines.next()`). Deciding `insert` (`&mut`)
+  from `len` (`&self`) is the borrow checker, not a sentence law. Revert is
+  clean; corpus back at 3375. Record: docs/decisions/0148.
