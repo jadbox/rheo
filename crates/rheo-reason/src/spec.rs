@@ -24,6 +24,10 @@ pub struct Effect {
     pub subject: String,
     pub relation: String,
     pub object: String,
+    /// A binding's declared keyword: let, const, var, mut, or empty. Its own
+    /// field because the keyword belongs to the declaration and the name to
+    /// the binding; sharing a slot is what broke the Rust round trip.
+    pub declaration: String,
     pub span: Span,
 }
 
@@ -53,6 +57,7 @@ pub fn project_code(
         .steps
         .iter()
         .map(|step| Effect {
+            declaration: String::new(),
             kind: "assign",
             subject: step.name.clone(),
             relation: "=".to_string(),
@@ -98,6 +103,7 @@ fn quantify_spec(text: &str, span: &Span) -> Option<Spec> {
     Some(Spec {
         claim: text.to_string(),
         effects: vec![Effect {
+            declaration: String::new(),
             kind: if any { "any" } else { "all" },
             subject: pattern,
             relation: iter,
@@ -171,6 +177,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         return Ok(Spec {
             claim: lowered.trim().to_string(),
             effects: vec![Effect {
+                declaration: String::new(),
                 kind: "unit",
                 subject: String::new(),
                 relation: String::new(),
@@ -278,6 +285,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             claim: lowered.trim().to_string(),
             effects: vec![
                 Effect {
+                    declaration: String::new(),
                     kind: "guard",
                     subject: ident(&thing),
                     relation: "absent".to_string(),
@@ -285,6 +293,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     span: span.clone(),
                 },
                 Effect {
+                    declaration: String::new(),
                     kind: "action",
                     subject: ident(&agent),
                     relation: format!("report {error}"),
@@ -301,6 +310,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             claim: lowered.trim().to_string(),
             effects: vec![
                 Effect {
+                    declaration: String::new(),
                     kind: "map",
                     subject: ident(&iter),
                     relation: ident(&var),
@@ -308,6 +318,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     span: span.clone(),
                 },
                 Effect {
+                    declaration: String::new(),
                     kind: "reduce",
                     subject: ident(&iter),
                     relation: op,
@@ -326,6 +337,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             claim: lowered.trim().to_string(),
             effects: vec![
                 Effect {
+                    declaration: String::new(),
                     kind: "map",
                     subject: ident(&iter),
                     relation: vars,
@@ -333,6 +345,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     span: span.clone(),
                 },
                 Effect {
+                    declaration: String::new(),
                     kind: "join",
                     subject: ident(&iter),
                     relation: String::new(),
@@ -347,6 +360,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         return Ok(Spec {
             claim: lowered.trim().to_string(),
             effects: vec![Effect {
+                declaration: String::new(),
                 kind: "map",
                 subject: ident(&iter),
                 relation: ident(&var),
@@ -362,6 +376,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             claim: lowered.trim().to_string(),
             effects: vec![
                 Effect {
+                    declaration: String::new(),
                     kind: "filter",
                     subject: ident(&iter),
                     relation,
@@ -369,6 +384,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     span: span.clone(),
                 },
                 Effect {
+                    declaration: String::new(),
                     kind: "map",
                     subject: ident(&iter),
                     relation: ident(&var),
@@ -376,6 +392,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     span: span.clone(),
                 },
                 Effect {
+                    declaration: String::new(),
                     kind: "reduce",
                     subject: ident(&iter),
                     relation: op,
@@ -391,6 +408,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             claim: lowered.trim().to_string(),
             effects: vec![
                 Effect {
+                    declaration: String::new(),
                     kind: "filter",
                     subject: ident(&iter),
                     relation,
@@ -398,6 +416,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     span: span.clone(),
                 },
                 Effect {
+                    declaration: String::new(),
                     kind: "map",
                     subject: ident(&iter),
                     relation: ident(&var),
@@ -415,6 +434,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             claim: lowered.trim().to_string(),
             effects: vec![
                 Effect {
+                    declaration: String::new(),
                     kind: "filter",
                     subject: ident(&iter),
                     relation,
@@ -422,6 +442,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     span: span.clone(),
                 },
                 Effect {
+                    declaration: String::new(),
                     kind: "reduce",
                     subject: ident(&iter),
                     relation: op,
@@ -436,6 +457,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         return Ok(Spec {
             claim: lowered.trim().to_string(),
             effects: vec![Effect {
+                declaration: String::new(),
                 kind: "filter",
                 subject: ident(&iter),
                 relation,
@@ -449,19 +471,24 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     if let Some((name, steps, value)) = bind_return(text) {
         let mut effects: Vec<Effect> = steps
             .into_iter()
-            .map(|(var, expr)| Effect {
-                kind: "bind",
-                // The declaration label is data: `mut chars` and
-                // `words: Vec<&str>` must survive, so the projection can
-                // refuse a binding it cannot reproduce.
-                subject: var,
-                relation: expr,
-                object: "let".to_string(),
-                span: span.clone(),
+            .map(|(var, expr)| {
+                let (keyword, name) = crate::code_source::declaration(&var);
+                Effect {
+                    declaration: keyword.to_string(),
+                    kind: "bind",
+                    // The declaration label is data: `mut chars` and
+                    // `words: Vec<&str>` must survive, so the projection can
+                    // refuse a binding it cannot reproduce.
+                    subject: name,
+                    relation: expr,
+                    object: "let".to_string(),
+                    span: span.clone(),
+                }
             })
             .collect();
         if let Some(value) = value {
             effects.push(Effect {
+                declaration: String::new(),
                 kind: "return",
                 subject: ident(&name),
                 relation: value,
@@ -481,6 +508,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     {
         let identity = !fallible && value.trim_start_matches('*').trim() == var;
         let mut effects = vec![Effect {
+            declaration: String::new(),
             kind: "bind",
             subject: ident(&acc),
             // The sentence states the identity: `0` for a sum, `1` for a
@@ -491,6 +519,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         }];
         if identity {
             effects.push(Effect {
+                declaration: String::new(),
                 kind: "fold",
                 subject: ident(&var),
                 relation: ident(&iter),
@@ -501,6 +530,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             // A computed element is the same loop with a map: the reduce
             // owns the collection, the map names the element.
             effects.push(Effect {
+                declaration: String::new(),
                 kind: "map_ref",
                 subject: iter.clone(),
                 relation: ident(&var),
@@ -508,6 +538,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                 span: span.clone(),
             });
             effects.push(Effect {
+                declaration: String::new(),
                 kind: "reduce",
                 subject: iter,
                 relation: if fallible { format!("{op}_result") } else { op },
@@ -522,6 +553,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         // fallible fold's `Ok(…?)` is the reduction's own writer.
         if tail != acc && !(fallible && tail == format!("Ok({acc})")) {
             effects.push(Effect {
+                declaration: String::new(),
                 kind: "return",
                 subject: ident(&name),
                 relation: tail,
@@ -539,6 +571,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         return Ok(Spec {
             claim: lowered.trim().to_string(),
             effects: vec![Effect {
+                declaration: String::new(),
                 kind: "compute",
                 subject: operand(&left),
                 relation: op.to_string(),
@@ -552,6 +585,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         return Ok(Spec {
             claim: lowered.trim().to_string(),
             effects: vec![Effect {
+                declaration: String::new(),
                 kind: "reduce",
                 subject: iter,
                 relation: op,
@@ -572,6 +606,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         && literal_kind(&dispatch.default).is_some()
     {
         let mut effects = vec![Effect {
+            declaration: String::new(),
             kind: "name",
             subject: dispatch.name,
             relation: "fn".to_string(),
@@ -580,6 +615,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         }];
         for (key, value) in dispatch.arms {
             effects.push(Effect {
+                declaration: String::new(),
                 kind: "case",
                 subject: key,
                 relation: dispatch.scrutinee.clone(),
@@ -588,6 +624,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             });
         }
         effects.push(Effect {
+            declaration: String::new(),
             kind: "default",
             subject: dispatch.scrutinee,
             relation: "otherwise".to_string(),
@@ -608,6 +645,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             claim: text.trim().to_string(),
             effects: vec![
                 Effect {
+                    declaration: String::new(),
                     kind: "guard",
                     subject: slot,
                     relation: "str_cond".to_string(),
@@ -615,6 +653,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     span: span.clone(),
                 },
                 Effect {
+                    declaration: String::new(),
                     kind: "return",
                     subject: ident(name_of(text)),
                     relation: then,
@@ -622,6 +661,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     span: span.clone(),
                 },
                 Effect {
+                    declaration: String::new(),
                     kind: "return",
                     subject: ident(name_of(text)),
                     relation: otherwise,
@@ -654,6 +694,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             .arms
             .into_iter()
             .map(|(key, value, after)| Effect {
+                declaration: String::new(),
                 kind: if after.is_some() {
                     "if_value_block"
                 } else {
@@ -667,6 +708,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             .collect();
         if let Some((value, after)) = chain.default {
             effects.push(Effect {
+                declaration: String::new(),
                 kind: if after.is_some() {
                     "if_default_block"
                 } else {
@@ -688,6 +730,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             claim: text.trim().to_string(),
             effects: vec![
                 Effect {
+                    declaration: String::new(),
                     kind: "if_value",
                     subject: condition,
                     relation: String::new(),
@@ -695,6 +738,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     span: span.clone(),
                 },
                 Effect {
+                    declaration: String::new(),
                     kind: "if_default",
                     subject: String::new(),
                     relation: "otherwise".to_string(),
@@ -717,6 +761,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             // the agent a pronoun in the main clause binds to.
             absence_agent = Some(agent);
             effects.push(Effect {
+                declaration: String::new(),
                 kind: "guard",
                 subject: ident(&thing),
                 relation: "absent".to_string(),
@@ -729,6 +774,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                 .or_else(|| low_high(clause));
             if let Some((subject, relation, object)) = guard {
                 effects.push(Effect {
+                    declaration: String::new(),
                     kind: "guard",
                     subject: ident(&subject),
                     relation,
@@ -748,6 +794,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             target
         };
         effects.push(Effect {
+            declaration: String::new(),
             kind: "action",
             subject: ident(&target),
             relation: action,
@@ -759,6 +806,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     // A transform: `X turns A into B` maps state A to state B.
     if let Some((from, to)) = transform_clause(&lowered) {
         effects.push(Effect {
+            declaration: String::new(),
             kind: "transform",
             subject: ident(&from),
             relation: "turn".to_string(),
@@ -775,6 +823,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         && let Some((subject, state)) = passive_transform(&lowered)
     {
         effects.push(Effect {
+            declaration: String::new(),
             kind: "transform",
             subject: ident(&subject),
             relation: "turn".to_string(),
@@ -793,6 +842,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         && let Some((subject, relation, object)) = predicate_frame(&lowered)
     {
         effects.push(Effect {
+            declaration: String::new(),
             kind: "predicate",
             subject: ident(&subject),
             relation,
@@ -804,6 +854,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     // A period.
     if let Some(period) = period(&lowered) {
         effects.push(Effect {
+            declaration: String::new(),
             kind: "period",
             subject: effects
                 .iter()
@@ -824,6 +875,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         return Ok(Spec {
             claim: lowered.trim().to_string(),
             effects: vec![Effect {
+                declaration: String::new(),
                 kind: "quote",
                 subject: String::new(),
                 relation: String::new(),
@@ -860,18 +912,23 @@ fn loop_then_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
     let (iter, rest) = rest.split_once(", ")?;
     let (accumulate, mut rest) = rest.split_once("; ")?;
     let (kind, target, value) = accumulate_clause(accumulate)?;
-    if target != fenced(acc)? {
+    // The accumulator is written by a mutation, so the emitter spells it let;
+    // its keyword is not carried and the comparison uses the bare name.
+    let (_, acc_name) = crate::code_source::declaration(&fenced(acc)?);
+    if target != acc_name {
         return None;
     }
     let mut effects = vec![
         Effect {
+            declaration: String::new(),
             kind: "bind",
-            subject: fenced(acc)?,
+            subject: acc_name.clone(),
             relation: fenced(init)?,
             object: "let".to_string(),
             span: span.clone(),
         },
         Effect {
+            declaration: String::new(),
             kind,
             subject: fenced(pattern)?,
             relation: fenced(iter)?,
@@ -883,6 +940,7 @@ fn loop_then_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
         let (decl, after) = after.split_once(" to ")?;
         let (value, after) = after.split_once("; ")?;
         effects.push(Effect {
+            declaration: String::new(),
             kind: "bind",
             subject: fenced(decl)?,
             relation: fenced(value)?,
@@ -898,6 +956,7 @@ fn loop_then_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
     }
     let tail = rest.strip_prefix("returns ")?;
     effects.push(Effect {
+        declaration: String::new(),
         kind: "return",
         subject: String::new(),
         relation: fenced(tail)?,
@@ -945,6 +1004,7 @@ fn loop_block_spec(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
     let tail = fenced(tail.trim())?;
     let mut effects = vec![
         Effect {
+            declaration: String::new(),
             kind: "bind",
             subject: acc,
             relation: init,
@@ -952,6 +1012,7 @@ fn loop_block_spec(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
             span: span.clone(),
         },
         Effect {
+            declaration: String::new(),
             kind: "loop",
             subject: pattern,
             relation: iter,
@@ -964,6 +1025,7 @@ fn loop_block_spec(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
         if let Some(binding) = clause.strip_prefix("binds ") {
             let (decl, value) = binding.split_once(" to ")?;
             effects.push(Effect {
+                declaration: String::new(),
                 kind: "bind",
                 subject: fenced(decl)?,
                 relation: fenced(value)?,
@@ -980,6 +1042,7 @@ fn loop_block_spec(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
         };
         if let Some(guard) = guard {
             effects.push(Effect {
+                declaration: String::new(),
                 kind: "guard",
                 subject: guard,
                 relation: "holds".to_string(),
@@ -988,6 +1051,7 @@ fn loop_block_spec(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
             });
         }
         effects.push(Effect {
+            declaration: String::new(),
             kind: "state",
             subject: fenced(target)?,
             relation: "append".to_string(),
@@ -996,6 +1060,7 @@ fn loop_block_spec(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
         });
     }
     effects.push(Effect {
+        declaration: String::new(),
         kind: "endloop",
         subject: String::new(),
         relation: String::new(),
@@ -1003,6 +1068,7 @@ fn loop_block_spec(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
         span: span.clone(),
     });
     effects.push(Effect {
+        declaration: String::new(),
         kind: "return",
         subject: String::new(),
         relation: String::new(),
@@ -1054,6 +1120,7 @@ fn guard_arm_effects(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
             return None;
         }
         effects.push(Effect {
+            declaration: String::new(),
             kind: "arm",
             subject: condition,
             relation: "guard".to_string(),
@@ -1065,6 +1132,7 @@ fn guard_arm_effects(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
         return None;
     }
     effects.push(Effect {
+        declaration: String::new(),
         kind: "otherwise",
         subject: String::new(),
         relation: "return".to_string(),
@@ -1149,6 +1217,7 @@ fn state_effects(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
         if let Some(condition) = condition {
             let (subject, relation) = guard_effect(condition)?;
             effects.push(Effect {
+                declaration: String::new(),
                 kind: "guard",
                 subject,
                 relation,
@@ -1157,6 +1226,7 @@ fn state_effects(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
             });
         }
         effects.push(Effect {
+            declaration: String::new(),
             kind: "state",
             subject: collection,
             relation,
@@ -1838,6 +1908,7 @@ fn value_return_spec(
     span: &Span,
 ) -> Option<Spec> {
     let guard = |subject: String, relation: String, object: String| Effect {
+        declaration: String::new(),
         kind: "guard",
         subject,
         relation,
@@ -1847,6 +1918,7 @@ fn value_return_spec(
     let returns = |subject: String| {
         vec![
             Effect {
+                declaration: String::new(),
                 kind: "return",
                 subject: subject.clone(),
                 relation: then.clone(),
@@ -1854,6 +1926,7 @@ fn value_return_spec(
                 span: span.clone(),
             },
             Effect {
+                declaration: String::new(),
                 kind: "return",
                 subject,
                 relation: otherwise.clone(),
@@ -2267,13 +2340,14 @@ fn fold_spec(text: &str) -> Option<Fold> {
     if !rest.is_char_boundary(to) {
         return None;
     }
-    // A declaration label (`mut sum`, `sum: i64`) names the same slot.
-    let acc = clean(&rest[..to]);
-    let acc = acc
-        .trim_start_matches("mut ")
+    // A declaration label names the same slot, and the accumulator is written
+    // by a mutation: the emitter spells it let, so the keyword is dropped.
+    let acc_text = clean(&rest[..to]);
+    let (_, acc_bare) = crate::code_source::declaration(&acc_text);
+    let acc = acc_bare
         .split(':')
         .next()
-        .unwrap_or(&acc)
+        .unwrap_or(&acc_bare)
         .trim()
         .to_string();
     // The identity of the accumulator's operation, taken from the sentence
@@ -2447,13 +2521,13 @@ fn bind_return(text: &str) -> Option<Bindings> {
         // A control value (`if c { a } else { b }`) has its own sentence; a
         // plain binding must not swallow it. The declaration must be a name
         // (optionally `mut`, optionally typed): a `then use …` clause is not.
-        let label = var
-            .trim_start_matches("mut ")
-            .split(':')
-            .next()
-            .unwrap_or(&var)
-            .trim()
-            .to_string();
+        let (keyword, bare) = crate::code_source::declaration(&var);
+        let var = if keyword.is_empty() {
+            bare.clone()
+        } else {
+            format!("{keyword} {bare}")
+        };
+        let label = bare.split(':').next().unwrap_or(&bare).trim().to_string();
         let plausible = !label.is_empty()
             && label
                 .chars()
@@ -3474,6 +3548,7 @@ pub fn project_code_source(label: &str, source: &str) -> Result<Spec, String> {
         let mut effects = Vec::new();
         if let Some((subject, error)) = conditional_report(body) {
             effects.push(Effect {
+                declaration: String::new(),
                 kind: "guard",
                 subject,
                 relation: "absent".to_string(),
@@ -3481,6 +3556,7 @@ pub fn project_code_source(label: &str, source: &str) -> Result<Spec, String> {
                 span: span.clone(),
             });
             effects.push(Effect {
+                declaration: String::new(),
                 kind: "action",
                 subject: target.to_string(),
                 relation: format!("report {error}"),
@@ -3494,6 +3570,7 @@ pub fn project_code_source(label: &str, source: &str) -> Result<Spec, String> {
         }
         if let Some((subject, object, guard_relation)) = comparison(body) {
             effects.push(Effect {
+                declaration: String::new(),
                 kind: "guard",
                 subject,
                 relation: guard_relation,
@@ -3502,6 +3579,7 @@ pub fn project_code_source(label: &str, source: &str) -> Result<Spec, String> {
             });
         }
         effects.push(Effect {
+            declaration: String::new(),
             kind: "action",
             subject: target.to_string(),
             relation: relation.replace('_', " "),
@@ -3520,6 +3598,7 @@ pub fn project_code_source(label: &str, source: &str) -> Result<Spec, String> {
         return Ok(Spec {
             claim: format!("fn {name}"),
             effects: vec![Effect {
+                declaration: String::new(),
                 kind: "transform",
                 subject: from.to_string(),
                 relation: "turn".to_string(),
@@ -3548,6 +3627,7 @@ pub fn project_code_source(label: &str, source: &str) -> Result<Spec, String> {
         relation = text.to_string();
     } else if let Some(subject) = body.strip_prefix('!') {
         effects.push(Effect {
+            declaration: String::new(),
             kind: "guard",
             subject: subject.trim().to_string(),
             relation: "absent".to_string(),
@@ -3561,6 +3641,7 @@ pub fn project_code_source(label: &str, source: &str) -> Result<Spec, String> {
             .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
     {
         effects.push(Effect {
+            declaration: String::new(),
             kind: "guard",
             subject: body.to_string(),
             relation: "present".to_string(),
@@ -3569,6 +3650,7 @@ pub fn project_code_source(label: &str, source: &str) -> Result<Spec, String> {
         });
     } else if let Some((subject, object, guard_relation)) = comparison(body) {
         effects.push(Effect {
+            declaration: String::new(),
             kind: "guard",
             subject,
             relation: guard_relation,
@@ -3579,6 +3661,7 @@ pub fn project_code_source(label: &str, source: &str) -> Result<Spec, String> {
         return Err(format!("unsupported synthesized body `{body}`"));
     }
     effects.push(Effect {
+        declaration: String::new(),
         kind: "action",
         subject: target.to_string(),
         relation,
@@ -3587,6 +3670,7 @@ pub fn project_code_source(label: &str, source: &str) -> Result<Spec, String> {
     });
     if let Some(number) = period_source(source, name) {
         effects.push(Effect {
+            declaration: String::new(),
             kind: "period",
             subject: target.to_string(),
             relation: "every".to_string(),
@@ -4401,6 +4485,7 @@ mod tests {
     #[test]
     fn a_body_and_a_value_law_cannot_claim_the_same_spec() {
         let effect = |kind: &'static str| Effect {
+            declaration: String::new(),
             kind,
             subject: String::new(),
             relation: String::new(),
@@ -4637,6 +4722,7 @@ mod tests {
         let unsupported = Spec {
             claim: String::new(),
             effects: vec![Effect {
+                declaration: String::new(),
                 kind: "action",
                 subject: "x".to_string(),
                 relation: "hover".to_string(),

@@ -443,6 +443,14 @@ fn binding_pattern(text: &str) -> bool {
             && text.contains('('))
 }
 
+fn declared(effect: &crate::spec::Effect) -> String {
+    if effect.declaration.is_empty() {
+        effect.subject.clone()
+    } else {
+        format!("{} {}", effect.declaration, effect.subject)
+    }
+}
+
 fn restate_body(spec: &Spec) -> Result<Body, String> {
     let mut steps = Vec::new();
     let mut tail = None;
@@ -457,7 +465,7 @@ fn restate_body(spec: &Spec) -> Result<Body, String> {
                 if !crate::code_source::is_expression(value) {
                     return Err(format!("`{value}` is not an expression"));
                 }
-                steps.push((name.to_string(), value.to_string()));
+                steps.push((declared(effect), value.to_string()));
             }
             "return" => {
                 // Two producers, one shape: some write the value in `object`
@@ -551,8 +559,8 @@ fn loop_then_body(spec: &Spec) -> Result<Body, String> {
     for effect in &spec.effects {
         match effect.kind {
             "bind" => match seed {
-                None => seed = Some((effect.subject.clone(), effect.relation.clone())),
-                Some(_) => steps.push((effect.subject.clone(), effect.relation.clone())),
+                None => seed = Some((declared(effect), effect.relation.clone())),
+                Some(_) => steps.push((declared(effect), effect.relation.clone())),
             },
             "loop_sum" | "loop_product" => {
                 accumulate = Some((
@@ -702,7 +710,7 @@ fn build_sequence(
         match effect.kind {
             "bind" => {
                 let made = Stmt::Let {
-                    decl: effect.subject.clone(),
+                    decl: declared(effect),
                     value: Expr::Text(effect.relation.clone()),
                 };
                 open(&mut frames, &mut stmts)?.push(scoped(made, &mut guard));

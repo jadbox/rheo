@@ -1132,6 +1132,13 @@ though a sentence reaches both: mixing them leaves an engine that cannot be
 split into crates without a design change, and a crate boundary discovered at
 build time is a boundary found too late.
 
+**A declaration is a keyword and a name.** The keyword is the declaration's and
+the name is the binding's, so they are two facts with two homes — never one
+string a consumer splits as it needs. One split feeds every parser, one join
+feeds every emitter. A representation that lets a consumer split the string
+twice will be split twice differently: the projector and the emitter must agree
+on the boundary before either is changed.
+
 **A lexical form inside a span is opaque.** A regex literal is not a comment,
 and a pipe inside a span is not the clause's own composition: the adapter's
 lexer recognizes `/…/`, so `\/esm?\//` is one value, and the projector tests a

@@ -63,7 +63,7 @@ fn typescript_functions_explain_with_the_shared_sentences() {
     for (question, expected) in [
         (
             "explain sumOf",
-            "`sumOf` binds `total` to `0`; for each `value` in `values`, adds `value` to `total`; returns `total`.",
+            "`sumOf` binds `let total` to `0`; for each `value` in `values`, adds `value` to `total`; returns `total`.",
         ),
         (
             "explain positives",

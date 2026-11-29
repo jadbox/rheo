@@ -429,3 +429,23 @@ reverted rather than patched.
   recombination; workspace tests; **then** strip the accumulator's keyword in
   `fold_spec`/`loop_then_spec` by hand; then the reader marker. Expected: 56
   authored with 0 refused, 227–228 dist, corpus ≥3424.
+
+- 2026-11-29 — **The declaration normalization landed.** `Effect.declaration`
+  is a field; the compiler pass fixed 79 literal sites in three rounds. The
+  split lives in `code_source::declaration`, the producers (`sequence`,
+  `loop_then_spec`, `bind_return`, `fold_spec`) store keyword and name
+  separately, and `synth_body` recombines them for the emitters. Accumulators
+  drop the keyword deliberately — the emitter spells `let` because the name is
+  mutated — which was the last gate: with it, `sumOf`/`initials` read instead
+  of refusing.
+
+  Measured: authored **52 → 56 exact, 0 refused**; dist **224 → 228**; Rust
+  corpus **3424 → 3432 exact / 3427 idempotent / wrong 0**; workspace tests
+  green; gate 36 s, 207 binaries. Test expectations that encoded the old
+  sentence (`binds `sum``) now read `binds `let sum`` in three files.
+
+- 2026-11-29 — **First Rust package through check and optimize.**
+  `tmpagent/rustdog`: two accumulator functions, `check` reads both (not exact,
+  0 refused), `optimize` rewrites both loops to `values.iter().copied().sum()`
+  and `2 * sum`, gated by the crate's own `cargo test` (2 passed). Matt's
+  probe confirms the emitter spells `let mut` for a mutated accumulator.

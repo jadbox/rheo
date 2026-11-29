@@ -214,6 +214,7 @@ fn anonymous(mut spec: rheo_reason::spec::Spec) -> rheo_reason::spec::Spec {
         .cloned()
     {
         spec.effects = vec![rheo_reason::spec::Effect {
+        declaration: String::new(),
             kind: "reduce",
             subject: fold.relation,
             relation: fold.object,

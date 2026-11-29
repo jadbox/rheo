@@ -135,13 +135,14 @@ fn body_open(text: &str) -> Option<usize> {
 fn explain_body(name: &str, body: &str) -> Result<String, String> {
     let mut rest = body.trim();
     let mut bindings = Vec::new();
-    while let Some(after) = rest
+    while let Some((keyword, after)) = rest
         .strip_prefix("let ")
-        .or_else(|| rest.strip_prefix("const "))
+        .map(|after| ("let", after))
+        .or_else(|| rest.strip_prefix("const ").map(|after| ("const", after)))
     {
         // A destructuring declaration is not a name to bind: leave it for the
         // sequence composer, which restates the declaration.
-        let Ok((binding, tail)) = leading_binding(after) else {
+        let Ok((binding, tail)) = leading_binding(after, keyword) else {
             break;
         };
         bindings.push(binding);
@@ -741,9 +742,10 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
             ));
         }
     }
-    if let Some(after) = text
+    if let Some((keyword, after)) = text
         .strip_prefix("let ")
-        .or_else(|| text.strip_prefix("const "))
+        .map(|after| ("let", after))
+        .or_else(|| text.strip_prefix("const ").map(|after| ("const", after)))
     {
         let eq = after.find(" = ").ok_or("a binding has no `=`")?;
         let head = after[..eq].trim();
@@ -754,8 +756,13 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
             .filter(|ty| !ty.is_empty());
         let tail = &after[eq + 3..];
         let (end, next) = statement_end(tail).ok_or("a binding has no terminator")?;
+        let declared = if keyword == "let" {
+            format!("let {name}")
+        } else {
+            name.to_string()
+        };
         return Ok((
-            TsStatement::Binding(name.to_string(), soft_flat(tail[..end].trim()), annotation),
+            TsStatement::Binding(declared, soft_flat(tail[..end].trim()), annotation),
             &tail[next..],
         ));
     }
@@ -1088,7 +1095,10 @@ fn strip_lead<'a>(name: &str, text: &'a str) -> Result<&'a str, String> {
 }
 
 /// `let name[: Type] = value;` at the body's start.
-fn leading_binding(after: &str) -> Result<((String, String, Option<String>), &str), String> {
+fn leading_binding<'a>(
+    after: &'a str,
+    keyword: &str,
+) -> Result<((String, String, Option<String>), &'a str), String> {
     let eq = after
         .find(" = ")
         .ok_or_else(|| "a binding has no `=`".to_string())?;
@@ -1116,7 +1126,12 @@ fn leading_binding(after: &str) -> Result<((String, String, Option<String>), &st
         .split_once(':')
         .map(|(_, ty)| ty.trim().to_string())
         .filter(|ty| !ty.is_empty());
-    Ok(((name.to_string(), value, annotation), &tail[next..]))
+    let declared = if keyword == "let" {
+        format!("let {name}")
+    } else {
+        name.to_string()
+    };
+    Ok(((declared, value, annotation), &tail[next..]))
 }
 
 /// `x += v;` or `x = v;` — a `sets` clause, in the shared spelling:
@@ -2155,7 +2170,8 @@ fn ts_statements(body: &crate::synth_body::Body) -> Option<String> {
                     .unwrap_or_else(|| format!("for (const {pattern} of {iter})"))
             ));
             for (decl, value) in steps {
-                out.push_str(&format!("  const {decl} = {value};\n"));
+                let (word, name) = declaration_word(decl, false);
+                out.push_str(&format!("  {word} {name} = {value};\n"));
             }
             out.push_str(&format!("  return {tail};\n"));
             Some(out)
@@ -2163,7 +2179,8 @@ fn ts_statements(body: &crate::synth_body::Body) -> Option<String> {
         Body::Restate { steps, tail } => {
             let mut out = String::new();
             for (name, value) in steps {
-                out.push_str(&format!("  const {name} = {value};\n"));
+                let (word, name) = declaration_word(name, false);
+                out.push_str(&format!("  {word} {name} = {value};\n"));
             }
             out.push_str(&format!("  return {tail};\n"));
             Some(out)
@@ -2605,6 +2622,19 @@ fn count_header(pattern: &str, iter: &str) -> Option<String> {
     ))
 }
 
+/// A binding's keyword and its name. The sentence carries the keyword when it
+/// has one; otherwise the mutation scan names it.
+fn declaration_word<'a>(decl: &'a str, mutated: bool) -> (&'a str, &'a str) {
+    for keyword in ["let", "const", "var"] {
+        if let Some(rest) = decl.strip_prefix(keyword) {
+            if let Some(rest) = rest.strip_prefix(' ') {
+                return (keyword, rest.trim());
+            }
+        }
+    }
+    (if mutated { "let" } else { "const" }, decl.trim())
+}
+
 fn ts_sequence(stmts: &[crate::block::Stmt], indent: usize) -> Result<String, String> {
     ts_sequence_with_tail(stmts, indent, None)
 }
@@ -2705,10 +2735,9 @@ fn ts_sequence_with_tail(
                 value: Expr::Text(text),
             } => {
                 let decl = decl.trim_start_matches("mut ").trim();
-                // The annotation stays on the declaration; the mutation scan
-                // names the binding, not its type.
                 let binding = decl.split(':').next().unwrap_or(decl).trim();
-                out.push_str(&format!("{pad}{} {decl} = {text};\n", keyword(binding)));
+                let (word, name) = declaration_word(decl, mutated.iter().any(|m| m == binding));
+                out.push_str(&format!("{pad}{word} {name} = {text};\n"));
             }
             Stmt::Let { .. } => return Err("a sequence binding is a quoted value".to_string()),
             Stmt::Store { value } => {
@@ -3024,7 +3053,7 @@ mod tests {
         let source = "export function scaled(values: number[]): number {\n  let sum = 0;\n  for (let i = 0; i < values.length; i++) {\n    sum += values[i];\n  }\n  return sum * 2;\n}\n";
         assert_eq!(
             explain_function(source, "scaled").expect("loop tail"),
-            "`scaled` binds `sum` to `0`; for each `i` in `0..values.length`, adds `values[i]` to `sum`; returns `sum * 2`."
+            "`scaled` binds `let sum` to `0`; for each `i` in `0..values.length`, adds `values[i]` to `sum`; returns `sum * 2`."
         );
     }
 
@@ -3040,7 +3069,7 @@ mod tests {
 
     #[test]
     fn a_loop_continuation_emits_from_its_spec() {
-        let prose = "`makeSnapshot` binds `total` to `0`; for each `token` in `tokens`, adds `token.length` to `total`; binds `range` to `OffsetRange.ofLength(total)`; returns `{ getTokens: () => ({ range, tokens }) }`.";
+        let prose = "`makeSnapshot` binds `let total` to `0`; for each `token` in `tokens`, adds `token.length` to `total`; binds `range` to `OffsetRange.ofLength(total)`; returns `{ getTokens: () => ({ range, tokens }) }`.";
         let spec = crate::spec::project_prose("t", prose).expect("spec");
         let made = synthesize_spec(
             &spec,
@@ -3073,12 +3102,12 @@ mod tests {
         let source = "export function total(values: number[]): number {\n  let sum = 0;\n  for (let i = 0; i < values.length; i++) {\n    sum += values[i];\n  }\n  return sum;\n}\n";
         assert_eq!(
             explain_function(source, "total").expect("index loop"),
-            "`total` binds `sum` to `0`; for each `i` in `0..values.length`, adds `values[i]` to `sum`; returns `sum`."
+            "`total` binds `let sum` to `0`; for each `i` in `0..values.length`, adds `values[i]` to `sum`; returns `sum`."
         );
         let source = "export function product(values: number[]): number {\n  let acc = 1;\n  for (let i = 0; i < values.length; i++) {\n    acc *= values[i];\n  }\n  return acc;\n}\n";
         assert_eq!(
             explain_function(source, "product").expect("product loop"),
-            "`product` binds `acc` to `1`; for each `i` in `0..values.length`, multiplies `acc` by `values[i]`; returns `acc`."
+            "`product` binds `let acc` to `1`; for each `i` in `0..values.length`, multiplies `acc` by `values[i]`; returns `acc`."
         );
     }
 
@@ -3337,7 +3366,7 @@ mod tests {
         let sentence = explain_function(source, "skipSpaces").expect("while loop");
         assert_eq!(
             sentence,
-            "`skipSpaces` binds `index` to `0`; while `index < text.length` [when `!/\\s/.test(text[index])` [then `break`]; sets `index` to `index + 1`]; returns `index`."
+            "`skipSpaces` binds `let index` to `0`; while `index < text.length` [when `!/\\s/.test(text[index])` [then `break`]; sets `index` to `index + 1`]; returns `index`."
         );
         let spec = crate::spec::project_prose("t", &sentence).expect("spec");
         let made = synthesize_spec(&spec, "export function skipSpaces(text: string): number")
@@ -3458,7 +3487,7 @@ export function sign(x: number): number {
         let text = explain_function(SAMPLE, "sumOf").expect("loop");
         assert_eq!(
             text,
-            "`sumOf` binds `total` to `0`; for each `value` in `values`, adds `value` to `total`; returns `total`."
+            "`sumOf` binds `let total` to `0`; for each `value` in `values`, adds `value` to `total`; returns `total`."
         );
     }
 
@@ -3466,7 +3495,7 @@ export function sign(x: number): number {
     fn a_typescript_product_loop_and_map_explain() {
         assert_eq!(
             explain_function(SAMPLE, "productOf").expect("product"),
-            "`productOf` binds `total` to `1`; for each `value` in `values`, multiplies `total` by `value`; returns `total`."
+            "`productOf` binds `let total` to `1`; for each `value` in `values`, multiplies `total` by `value`; returns `total`."
         );
         assert_eq!(
             explain_function(SAMPLE, "doubled").expect("map"),

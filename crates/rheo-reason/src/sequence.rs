@@ -233,14 +233,26 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
     }
     if let Some(binding) = clause.strip_prefix("binds ") {
         let (decl, rest) = binding.split_once(" to ")?;
-        // The reader joins the last binding to the tail with `and returns`.
-        // The value may quote ` and returns ` (`split_once(" and returns ")`);
-        // only the first boundary outside its span is the clause's.
+        let (keyword, name) = crate::code_source::declaration(&fenced(decl)?);
         if let Some((value, tail)) = crate::prose::split_outside_fences(rest, " and returns ") {
-            effects.push(effect("bind", &fenced(decl)?, &fenced(value)?, "let", span));
+            effects.push(effect_with(
+                "bind",
+                &name,
+                &fenced(value)?,
+                "let",
+                keyword,
+                span,
+            ));
             effects.push(effect("return", "", "then", &fenced(tail)?, span));
         } else {
-            effects.push(effect("bind", &fenced(decl)?, &fenced(rest)?, "let", span));
+            effects.push(effect_with(
+                "bind",
+                &name,
+                &fenced(rest)?,
+                "let",
+                keyword,
+                span,
+            ));
         }
         return Some(());
     }
@@ -481,11 +493,24 @@ fn split_clauses(text: &str) -> Vec<String> {
 }
 
 fn effect(kind: &'static str, subject: &str, relation: &str, object: &str, span: &Span) -> Effect {
+    effect_with(kind, subject, relation, object, "", span)
+}
+
+/// The same effect with a declaration keyword.
+fn effect_with(
+    kind: &'static str,
+    subject: &str,
+    relation: &str,
+    object: &str,
+    declaration: &str,
+    span: &Span,
+) -> Effect {
     Effect {
         kind,
         subject: subject.to_string(),
         relation: relation.to_string(),
         object: object.to_string(),
+        declaration: declaration.to_string(),
         span: span.clone(),
     }
 }
@@ -520,7 +545,9 @@ mod tests {
         .expect("sequence");
         let kinds: Vec<&str> = effects.iter().map(|effect| effect.kind).collect();
         assert_eq!(kinds, vec!["bind", "stmt", "return"]);
-        assert_eq!(effects[0].subject, "mut lines");
+        // The keyword is the declaration's, the name is the binding's.
+        assert_eq!(effects[0].subject, "lines");
+        assert_eq!(effects[0].declaration, "mut");
         assert!(effects[1].object.contains("lines.extend("));
     }
 
@@ -616,6 +643,8 @@ mod tests {
             .expect("fenced semicolon");
         assert_eq!(effects.len(), 2);
         assert_eq!(effects[0].relation, "\"a; b\"");
+        // No keyword was declared, so the effect carries none; the object
+        // slot stays the bind key it has always been.
         assert_eq!(effects[0].object, "let");
     }
 }

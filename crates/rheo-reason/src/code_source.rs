@@ -311,6 +311,19 @@ pub fn strip_block_comments(body: &str) -> String {
     out
 }
 
+/// A declaration's keyword and its bare name: a let x is (let, x). The keyword
+/// belongs to the declaration, the name to the binding.
+pub(crate) fn declaration(text: &str) -> (&'static str, String) {
+    for keyword in ["let", "const", "var", "mut"] {
+        if let Some(rest) = text.trim().strip_prefix(keyword) {
+            if let Some(rest) = rest.strip_prefix(' ') {
+                return (keyword, rest.trim().to_string());
+            }
+        }
+    }
+    ("", text.trim().to_string())
+}
+
 /// The name tokens of a piece of text: runs of identifier characters, where
 /// `$` counts as one because JavaScript says it does.
 pub(crate) fn names(text: &str) -> Vec<&str> {
