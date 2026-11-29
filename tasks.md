@@ -349,3 +349,16 @@ reverted rather than patched.
   declaration, but making it real is one normalization point plus every
   consumer reading a (keyword, name) pair — a wider change than the class is
   worth today.
+
+- 2026-11-29 — **A loop is a statement in every spelling; the declaration
+  normalization is still blocked.** Retried the `let`/`const` marker with the
+  full split (shared `code_source::declaration`, normalization at the bind
+  clause, recombination in `synth_body`, keyword-honouring emitter). It still
+  moved bodies from read to refused with "no declared mechanism cue", and the
+  accumulator's debug trace shows why the class is not one point: the
+  mechanism laws parse the *sentence text* again, so a marker in the clause is
+  re-read by a second parser. Reverted the marker; kept the gate widening it
+  exposed: the sequence gate accepted `loop` but not `loop_sum`/`loop_product`,
+  so a string accumulator over a call iterator refused. Both now read (probe:
+  2 refused → 2 not exact). Corpus counts unchanged; the widening removes
+  refusals only.

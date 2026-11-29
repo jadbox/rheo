@@ -185,7 +185,14 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     if let Some(effects) = crate::sequence::sequence_spec(text, &span)
         && (effects
             .iter()
-            .any(|effect| matches!(effect.kind, "stmt" | "loop" | "retif" | "when"))
+            // A loop is a statement in every spelling the laws give it: an
+            // iterate, an accumulating sum or product, or a bare loop.
+            .any(|effect| {
+                matches!(
+                    effect.kind,
+                    "stmt" | "loop" | "loop_sum" | "loop_product" | "retif" | "when"
+                )
+            })
             // `state` is a statement too: a body that is one mutation
             // (`sets s.counts[i] to …`) has no bind and no return to carry it.
             // Its target must be a place; a call is not.
