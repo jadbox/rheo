@@ -285,3 +285,24 @@ reverted rather than patched.
   Open: `cargo clippy --all-targets` reports pre-existing style warnings in
   `code_ts`, `code_prose`, `code_py` (redundant `&`, one complex type, one
   collapsible block). Named here rather than fixed in this commit.
+
+- 2026-11-29 — **Empty bodies, a loop tail, a dropped operand, and a comment
+  guard.** Four general causes, all found on published code:
+  an empty body (`() => {}`, `function f() {}`) is `does nothing`, in either
+  declaration form (dist 3 refusals); a loop followed by a statement that is
+  not a return falls back to the sequence instead of refusing (2 refusals);
+  `binary_return` took the first three tokens of `a + b + c`, silently dropping
+  the last operand — a wrong rewrite, fixed by requiring exactly one operator;
+  and `optimize` would splice a body over its comments, because the comparison
+  is comment-insensitive. A rewrite that would drop a comment is now refused,
+  and the comparison ignores terminators, so a body that differs only in `;`
+  or blank lines is canonical. Dist 204 → 211 exact, refusals 20 → 14.
+  Authored 43/46 unchanged; Rust 3428/3423 wrong 0.
+
+- 2026-11-29 — **Fourth published package: cookie 0.7.2.** `index.js` copied
+  into `tmpagent/cookie` with a three-case `node --test` suite written as a
+  user would. Read/write: 7 functions, 2 exact, 5 not exact, 0 refused.
+  Optimize: 0 rewritten, 3 unchanged, 3 no test, 1 refused — `parse` refused
+  because its rewrite would drop the RFC citations in its comments. The
+  earlier run of the same command rewrote `parse` and deleted them; that is
+  the defect the guard answers.

@@ -1100,6 +1100,14 @@ statement by its head, braced or flat, terminated or not. A restated span
 carries no final terminator — the emitter owns punctuation — so a flat control
 statement is validated by its head and terminated on the way out.
 
+**A rewrite may not drop what the sentence cannot carry.** A comment is
+documentation, not code: the reader strips it before any law, and the sentence
+has no slot for it. So a rewrite that would remove a comment from a body is
+refused rather than applied — the code may be the same, the file is not. For
+the same reason a terminator is not meaning: `x()` and `x();` are one statement,
+and a body that differs only in punctuation is canonical already. Churn that
+changes nothing is a change the user did not ask for.
+
 **Projection and emission are two verbs, not one module.** Projection turns
 prose into a `Spec` and a `Spec` back into prose; it never spells a body.
 Emission turns a `Spec` into a `Body` — the shared IR, `synth_body::from_spec`

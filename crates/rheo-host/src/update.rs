@@ -833,6 +833,14 @@ pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
             report.no_test.push(name);
             continue;
         }
+        // A comment is documentation the sentence cannot carry. A rewrite that
+        // would drop one is refused, not applied.
+        if has_comment(current) && !has_comment(&generated_body) {
+            report
+                .refused
+                .push((name, "the rewrite would drop a comment".to_string()));
+            continue;
+        }
         candidates.push((open + 1, close, name, generated_body));
     }
     if candidates.is_empty() {
@@ -1286,6 +1294,14 @@ pub fn optimize_ts(file: &Path) -> Result<OptimizeReport, String> {
             report.no_test.push(name);
             continue;
         }
+        // A comment is documentation the sentence cannot carry. A rewrite that
+        // would drop one is refused, not applied.
+        if has_comment(slice) && !has_comment(&generated_source) {
+            report
+                .refused
+                .push((name, "the rewrite would drop a comment".to_string()));
+            continue;
+        }
         candidates.push((start, end, name, generated_source));
     }
     if candidates.is_empty() {
@@ -1318,11 +1334,22 @@ pub fn optimize_ts(file: &Path) -> Result<OptimizeReport, String> {
     }
 }
 
+/// Whether a body carries a comment. A comment is text the sentence cannot
+/// carry, so a rewrite that would drop one is refused: the code may be the
+/// same, the documentation is not.
+fn has_comment(body: &str) -> bool {
+    rheo_reason::code_prose::strip_comments(body) != body || body.contains("/*")
+}
+
 fn normalize_body(body: &str) -> String {
     // The reader strips comments before any law and never quotes them, so the
     // comparison sees the code it actually read (decision 0145).
     let body = rheo_reason::code_prose::strip_comments(body);
-    rheo_reason::code_source::normalize_code(&body)
+    let body = rheo_reason::code_source::normalize_code(&body);
+    // A terminator is the emitter's, not the meaning's: `x()` and `x();` are
+    // the same statement, so a body that differs only there needs no rewrite.
+    // The reader drops terminators, and so must the comparison.
+    body.replace(';', "")
 }
 
 fn package_root(file: &Path) -> Result<PathBuf, String> {

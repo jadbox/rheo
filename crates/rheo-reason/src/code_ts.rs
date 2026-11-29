@@ -332,6 +332,11 @@ fn statement_clause(statement: &TsStatement<'_>) -> Result<Vec<String>, String> 
 }
 
 fn explain_after(name: &str, body: &str) -> Result<String, String> {
+    // An empty body is a no-op, in either declaration form: a declaration's
+    // `{}` and an arrow's `{}` mean the same thing.
+    if body.trim().is_empty() {
+        return Ok(format!("`{name}` does nothing."));
+    }
     // A state body and a guard chain are shared laws; check them before the
     // single-conditional shape, which would otherwise claim the first arm.
     if let Some(text) = state_body(name, body) {
@@ -369,8 +374,12 @@ fn explain_after(name: &str, body: &str) -> Result<String, String> {
             return Ok(text);
         }
     }
-    if body.starts_with("while ") {
-        return while_body(name, "", body);
+    // The while law when the loop ends the body or is followed by a return;
+    // otherwise the loop is one statement in a sequence, read below.
+    if body.starts_with("while ")
+        && let Ok(text) = while_body(name, "", body)
+    {
+        return Ok(text);
     }
     // A do-while is a statement shape the adapter does not decompose: restate
     // it whole.
@@ -412,8 +421,10 @@ fn explain_bound(
     {
         return Ok(text);
     }
-    if rest.starts_with("while ") {
-        return while_body(name, &prefix, rest);
+    if rest.starts_with("while ")
+        && let Ok(text) = while_body(name, &prefix, rest)
+    {
+        return Ok(text);
     }
     // A statement sequence: guarded pushes, inner bindings, a returned tail.
     let mut clauses = vec![if prefix.is_empty() {

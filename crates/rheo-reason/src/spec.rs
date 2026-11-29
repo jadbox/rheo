@@ -779,7 +779,8 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     // A descriptive predicate: `X is Y` / `X has Y`. It is a **claim**, not a
     // mechanism; the synthesizer refuses it by name.
     // A program is not a claim: a clause sequence or a return belongs to code.
-    let is_program = crate::prose::clause_separator_outside_fences(text) || text.contains(" returns ");
+    let is_program =
+        crate::prose::clause_separator_outside_fences(text) || text.contains(" returns ");
     if effects.is_empty()
         && !is_program
         && let Some((subject, relation, object)) = predicate_frame(&lowered)
@@ -2064,6 +2065,21 @@ fn binary_return(text: &str) -> Option<(String, String, String)> {
         return None;
     }
     let tokens: Vec<&str> = rest.split_whitespace().collect();
+    // One operator, no more: `a + b + c` is a longer expression, and reading
+    // only its first two terms would drop the rest. Words after the right
+    // operand are a destination (`… + b to src/lib.rs`), not a third term.
+    let operators = tokens
+        .iter()
+        .filter(|token| {
+            matches!(
+                **token,
+                "+" | "-" | "*" | "/" | "plus" | "minus" | "times" | "divided"
+            )
+        })
+        .count();
+    if operators != 1 {
+        return None;
+    }
     let (left, op, right) = match tokens.as_slice() {
         [left, "divided", "by", right, ..] => (*left, "/", *right),
         [left, op, right, ..] => {
@@ -2517,7 +2533,6 @@ pub(crate) fn request_spec(request: &str) -> Result<(String, Spec), String> {
         },
     }
 }
-
 
 pub(crate) fn normalize_mechanism(text: &str) -> String {
     let text = text.trim();
@@ -3761,7 +3776,7 @@ mod tests {
     // A test of the projector may compose through the emitter: the split is
     // about the projection path, not about what a test is allowed to ask.
     use crate::spec_rust::{
-        body_shaped, lsp_request, request_loop, synth, synth_with, update_request, BODY_REQUIRED,
+        BODY_REQUIRED, body_shaped, lsp_request, request_loop, synth, synth_with, update_request,
     };
 
     fn prose(contract: &str, body: &str) -> Verdict {
