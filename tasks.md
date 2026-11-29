@@ -1081,3 +1081,17 @@ later item to dodge a failing earlier one.
   before the signature branch. Only the derived test (no signature) needs an
   integer. scoped 3361 -> 3362 (full 3366 -> 3367), synth 68 -> 66, wrong 0,
   gate green.
+
+- 2026-11-28 — **Out-of-sample histogram (three new projects).** `oos-rust`
+  (8 functions, tests), `oos-ts` (6, node tests), `oos-suite` (5, integration
+  suite). Initial: 19 functions, 14 exact, 3 not exact, 2 refused. Two laws
+  from the two refusals: a string predicate needs a string outcome (the
+  `xs.is_empty()` guard was claimed by the string law and then refused the
+  slice parameter), and a TypeScript guarded `break`/`continue` is a clause.
+  Now: 19 functions, 15 exact, 4 not exact, 0 refused. The four are form
+  differences (clamp, truncate, total, average), not missing laws.
+- 2026-11-28 — **Full out-of-sample reading.** itoa 6/6 · real TS 5/6 ·
+  rust-tools 4/5 · oos-rust 6/8 · oos-ts 5/6 · oos-suite 4/5 · generated 3/3.
+  No refusals anywhere; the remaining misses are form-only. Loop: edit
+  182 ms, undo 4 ms md5-identical, red edit reverted 266 ms, 3/3 green.
+  Workspace scoped 3364 / full 3369, gate green.
