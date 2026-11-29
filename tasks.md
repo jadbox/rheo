@@ -1169,3 +1169,12 @@ later item to dodge a failing earlier one.
   `CamelCase`); a lowercase dictionary word (`value`, `path`) stays fenced.
   Remaining work: the owner-stripping cue list must name every mechanism
   (inserts/drops/adds/multiplies/writes/removes), then re-measure.
+
+- 2026-11-28 — **Single-letter fences landed.** `prose::harmonize` at the one
+  exit drops the fence around a one-letter span (a literal stays fenced); a
+  bare owner is accepted by `strip_owner`, `without_name`, the guard-arm law
+  and the state-sequence law, keyed on the clause cue (including inserts, drops,
+  adds, multiplies, writes, removes). scoped 3365 -> 3369 (full 3370 -> 3374),
+  spec 57 -> 55, wrong 0, gate green; 313 lib tests, transfer and conformance
+  (7/9) green. Out-of-sample unchanged. `parse_args` still refuses on the
+  statement branch: `return path = Some(arg);` — the falsifier stands.
