@@ -1300,23 +1300,46 @@ fn expression_chain(text: &str) -> Option<ExpressionChain> {
         .trim()
         .trim_end_matches('.')
         .trim();
-    let clauses: Vec<&str> = rest.split("; ").collect();
-    let (last, arms_text) = clauses.split_last()?;
-    // An exhaustive match has no otherwise: the last clause is an arm.
-    let (default, arms_text) = match last.trim().strip_prefix("otherwise ") {
-        Some(default) => {
-            let default = default.trim_matches('`').trim();
+    // Arms are separated by '; ' or, when the sentence has no semicolon, by a
+    // comma outside a span: `returns A when C, B when D, otherwise E`.
+    let (default, arms_text): (Option<String>, Vec<String>) =
+        if !rest.contains("; ") && rest.matches(" when ").count() > 1 {
+            let (head, otherwise) = rest.split_once(" otherwise ")?;
+            let default = otherwise.trim_matches('`').trim();
             if !crate::code_source::is_expression(default) {
                 return None;
             }
-            (Some(default.to_string()), arms_text.to_vec())
-        }
-        None => (None, clauses.clone()),
-    };
+            // The comma before 'otherwise' belongs to the separator.
+            let head = head.trim().trim_end_matches(',').trim();
+            let mut parts: Vec<String> = Vec::new();
+            let mut cursor = head;
+            while let Some((part, tail)) = crate::prose::split_outside_fences(cursor, ", ") {
+                parts.push(part.trim().to_string());
+                cursor = tail;
+            }
+            parts.push(cursor.trim().to_string());
+            (Some(default.to_string()), parts)
+        } else {
+            let clauses: Vec<&str> = rest.split("; ").collect();
+            let (last, arms_text) = clauses.split_last()?;
+            match last.trim().strip_prefix("otherwise ") {
+                Some(default) => {
+                    let default = default.trim_matches('`').trim();
+                    if !crate::code_source::is_expression(default) {
+                        return None;
+                    }
+                    (
+                        Some(default.to_string()),
+                        arms_text.iter().map(|arm| arm.to_string()).collect(),
+                    )
+                }
+                None => (None, clauses.iter().map(|arm| arm.to_string()).collect()),
+            }
+        };
     let mut pattern: Option<bool> = None;
     let mut slot = String::new();
     let mut arms = Vec::new();
-    for clause in arms_text {
+    for clause in &arms_text {
         let clause = clause
             .trim()
             .strip_prefix("returns ")
@@ -1350,8 +1373,6 @@ fn expression_chain(text: &str) -> Option<ExpressionChain> {
             }
             pattern = Some(false);
             let condition = rest.trim_matches('`').trim();
-            // A closure in a condition is not a predicate the engine knows;
-            // quoting it would be a copy with no law. Refuse it.
             if condition.contains('|') || !crate::code_source::is_expression(condition) {
                 return None;
             }
