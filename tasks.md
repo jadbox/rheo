@@ -1554,3 +1554,14 @@ later item to dodge a failing earlier one.
   crate tests 1/1, check 1/1. Corpus 3380 fast (+1, the module's own body),
   wrong 0, gate green. Queue: early-exit index, min/max tuple, doubles-every,
   joins-the-names, sum-of-even, whether-name-is-empty, reversal.
+
+- 2026-11-29 — **Translator set from a real project; call templates (17/28).**
+  Four sentences drawn from actual tmpagent functions (repeat_text, clamp,
+  is_yes, skip_leading) added before any mapping: 15 mapped / 13 refused over
+  28 rows, all four refused. One mechanism maps two: a call-template table with
+  placeholders (`repeats {text} {times} times`, `clamps {value} between {lo} and
+  `{hi}`), matched word by word; a placeholder must be one name, a literal word
+  must be equal. Ratchet 15 -> 17. End-to-end: clamp and repeat_text written
+  from prose, crate tests 2/2, check 2/2. Corpus 3382 fast (+2, module bodies),
+  wrong 0, gate green. Still refused from the real project: is_yes (literal
+  alternatives) and skip_leading (a loop body law).
