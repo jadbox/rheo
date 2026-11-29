@@ -2793,14 +2793,23 @@ fn synth_rust_body(
             })
         }
         Body::Transform(transform) => {
-            let (signature_text, name, iter) = match signature {
+            // The element type is the signature's: a map is a projection, not
+            // integer arithmetic. A primitive element is copied; a reference
+            // or an owned value is iterated as it is.
+            let (signature_text, name, iter, element) = match signature {
                 Some(signature) => {
                     let (name, param, ret) = signature_parts(signature)
                         .ok_or("the signature has no function name, parameter, and return")?;
-                    if ret != "Vec<i64>" {
-                        return Err(format!("the signature returns `{ret}`, not `Vec<i64>`"));
-                    }
-                    (signature.to_string(), name, param)
+                    let element = ret
+                        .strip_prefix("Vec<")
+                        .and_then(|rest| rest.strip_suffix('>'))
+                        .ok_or_else(|| format!("the signature returns `{ret}`, not a `Vec`"))?;
+                    (
+                        signature.to_string(),
+                        name,
+                        param,
+                        element.trim().to_string(),
+                    )
                 }
                 None => {
                     let default = match (transform.filter.is_some(), transform.map.is_some()) {
@@ -2815,10 +2824,30 @@ fn synth_rust_body(
                         ),
                         default.to_string(),
                         transform.collection.clone(),
+                        "i64".to_string(),
                     )
                 }
             };
-            let body = format!("{}.collect::<Vec<i64>>()", rust_chain(transform, true)?);
+            let copied = matches!(
+                element.as_str(),
+                "i64"
+                    | "u64"
+                    | "u32"
+                    | "u16"
+                    | "u8"
+                    | "i32"
+                    | "i16"
+                    | "i8"
+                    | "usize"
+                    | "isize"
+                    | "f64"
+                    | "f32"
+                    | "bool"
+                    | "char"
+            );
+            // The function's declared return type fixes the collection type, so
+            // the source writes a plain `.collect()`.
+            let body = format!("{}.collect()", rust_chain(transform, copied)?);
             let mut source = format!("{signature_text} {{\n    {body}\n}}\n");
             if let Some(test) = derived_test(&name, &iter, &body, &[&[-1, 2, 3], &[1, 2, 3]]) {
                 source.push_str(&test);
@@ -2900,13 +2929,6 @@ fn rust_chain(transform: &crate::synth_body::Transform, copied: bool) -> Result<
         ));
     }
     if let Some((param, value)) = &transform.map {
-        if value.is_empty()
-            || !value
-                .chars()
-                .all(|ch| ch.is_ascii_alphanumeric() || " +-*/()".contains(ch))
-        {
-            return Err("a map expression must be integer arithmetic".to_string());
-        }
         out.push_str(&format!(".map(|{param}| {value})"));
     }
     Ok(out)
@@ -6520,7 +6542,7 @@ mod tests {
             synth_with(&spec, Some("pub fn kept(values: &[i64]) -> Vec<i64>")).expect("synth");
         assert!(
             made.source
-                .contains(".filter(|x| *x > 0).map(|x| x * 2).collect::<Vec<i64>>()"),
+                .contains(".filter(|x| *x > 0).map(|x| x * 2).collect()"),
             "{}",
             made.source
         );

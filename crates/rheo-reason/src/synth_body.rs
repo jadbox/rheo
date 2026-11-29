@@ -320,13 +320,10 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
             if !identifier(param) {
                 return Err("a map needs a parameter".to_string());
             }
-            if value.is_empty()
-                || !value.chars().all(|ch| {
-                    ch.is_ascii_alphanumeric()
-                        || matches!(ch, '_' | ' ' | '+' | '-' | '*' | '/' | '(' | ')')
-                })
-            {
-                return Err("a map expression is not integer arithmetic".to_string());
+            // A map value is an expression, not arithmetic: a call, a match,
+            // a block, a tuple. The compiler checks the types.
+            if value.is_empty() || !crate::code_source::is_expression(value) {
+                return Err("a map value is not an expression".to_string());
             }
             Ok((param.to_string(), value.to_string()))
         })
