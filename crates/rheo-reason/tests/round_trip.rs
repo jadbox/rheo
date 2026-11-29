@@ -480,6 +480,14 @@ fn workspace_bodies_round_trip_without_a_wrong() {
             let explanation = match explain_function(slice) {
                 Ok(explanation) => explanation,
                 Err(reason) => {
+                    if reason.contains("no parameters")
+                        && std::env::var_os("RHEO_SAMPLE_EXPLAIN").is_some()
+                    {
+                        eprintln!(
+                            "explain-sample: {}",
+                            &slice.chars().take(120).collect::<String>()
+                        );
+                    }
                     refused_explain += 1;
                     *explain_reasons.entry(reason).or_default() += 1;
                     continue;
