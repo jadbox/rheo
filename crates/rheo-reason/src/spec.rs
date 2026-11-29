@@ -4917,10 +4917,13 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
             other => return Err(format!("unsupported guard relation `{other}`")),
         };
         let subject = ident(&guard.subject);
-        let threshold = guard
-            .object
-            .parse::<i64>()
-            .map_err(|_| "a return threshold must be a literal".to_string())?;
+        // The threshold is any expression; only the derived test needs it to
+        // be an integer literal.
+        let threshold_text = guard.object.trim().to_string();
+        if threshold_text.is_empty() {
+            return Err("a return threshold must be a value".to_string());
+        }
+        let threshold = threshold_text.parse::<i64>().ok();
         let (then, otherwise) = if returns[0].object == "then" {
             (returns[0].relation.clone(), returns[1].relation.clone())
         } else {
@@ -4940,7 +4943,7 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
             (then.clone(), otherwise.clone())
         };
         let body = format!(
-            "if {subject} {operator} {threshold} {{ {shown_then} }} else {{ {shown_otherwise} }}"
+            "if {subject} {operator} {threshold_text} {{ {shown_then} }} else {{ {shown_otherwise} }}"
         );
         if let Some(signature) = signature {
             if !crate::code_source::is_expression(&shown_then)
@@ -4982,6 +4985,7 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
             ident(&returns[0].subject)
         };
         let header = format!("pub fn {default_name}({subject}: i64) -> {then_type}");
+        let threshold = threshold.ok_or("a return threshold must be a literal")?;
         let (then_input, otherwise_input) = match operator {
             "<" => (threshold - 1, threshold + 1),
             ">" => (threshold + 1, threshold - 1),
