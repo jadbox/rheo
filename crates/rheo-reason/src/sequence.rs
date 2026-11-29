@@ -61,12 +61,17 @@ pub fn sequence_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
     }
     // A pure guard chain (`returns a when c; otherwise b`) is a value, not a
     // statement sequence: the arm law owns its shape and its diagnosis.
+    // A value chain is `returns V when C` arms closed by `otherwise W`. The
+    // chain is decided by the clause's own shape, not by a bracket anywhere in
+    // it: a condition may index or hold an array literal and is still a value.
+    // The value laws own that run; the sequence law must not claim it as an
+    // early return, or the writer prints a guard the source did not have.
     let chain = clauses.iter().all(|clause| {
         let clause = clause.trim();
-        (clause.starts_with("returns ") && clause.contains(" when ") && !clause.contains('['))
+        (clause.starts_with("returns ") && clause.contains(" when "))
             || clause.starts_with("otherwise ")
     });
-    if chain && !clauses.iter().any(|clause| clause.contains('[')) {
+    if chain {
         return None;
     }
     let mut effects = Vec::new();

@@ -1615,9 +1615,14 @@ fn expression_chain(text: &str) -> Option<ExpressionChain> {
                 None => (rest.trim_matches('`').trim(), None),
             };
             // A pipe inside a regex or a string is a character of the code; a
-            // pipe in `|c| c == 's'` is a closure, and `A | B` a union. Neither
-            // is a value the laws read.
-            if crate::code_source::pipe_outside_regex(condition)
+            // pipe in `|c| c == 's'` is a closure, and `A | B` a union. A
+            // closure is a value only where the combinator is one the engine
+            // models (`any`, `all`, `filter`, `map`, `find`, `position`); any
+            // other closure leaves the predicate opaque and refuses.
+            let quantified = ["any(|", "all(|", "filter(|", "map(|", "find(|", "position(|"]
+                .iter()
+                .any(|combinator| condition.contains(combinator));
+            if (crate::code_source::pipe_outside_regex(condition) && !quantified)
                 || !crate::code_source::is_expression(condition)
             {
                 return None;
