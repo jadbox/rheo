@@ -1575,3 +1575,12 @@ later item to dodge a failing earlier one.
   write `is_yes`; crate tests pass; check 1/1. Corpus 3384 fast (+2, module
   bodies), wrong 0, gate green. Remaining from the real-project set:
   `skip_leading` (a loop-body law).
+
+- 2026-11-29 — **Translator: loop phrase (19/28).** `skips the leading spaces in
+  `text`` maps to the reader's structural while clause (seed, condition,
+  guarded break, set), declaring `index` because prose names no variable. The
+  held-out row's expected clause was corrected to carry `mut`; the original
+  transcription would have emitted non-compiling code. Ratchet 18 -> 19.
+  End-to-end: `skip_leading` written from prose, crate tests green, check 1/1
+  exact. Corpus 3384 fast, wrong 0, gate green. The real-project set is now
+  fully mapped except the shapes not yet attempted.
