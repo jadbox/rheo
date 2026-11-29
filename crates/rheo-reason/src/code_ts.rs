@@ -2637,6 +2637,7 @@ fn ts_sequence_with_tail(
                 cond,
                 then,
                 otherwise,
+                braced,
             } => {
                 // An `if let` condition is a Rust pattern, not a value.
                 if cond.trim_start().starts_with("let ") {
@@ -2650,7 +2651,10 @@ fn ts_sequence_with_tail(
                     &then[0],
                     Stmt::Store { value } if crate::block::block_statement(value)
                 );
-                let flat = otherwise.is_empty()
+                // The form is the sentence's: a flat clause states one
+                // statement, a bracketed arm states a block.
+                let flat = !braced
+                    && otherwise.is_empty()
                     && then.len() == 1
                     && !quoted_block
                     && !matches!(

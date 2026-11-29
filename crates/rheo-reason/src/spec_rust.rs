@@ -681,6 +681,7 @@ fn rust_sequence(stmts: &[crate::block::Stmt], indent: usize) -> Result<String, 
                 cond,
                 then,
                 otherwise,
+                ..
             } => {
                 out.push_str(&format!("{pad}if {cond} {{\n"));
                 out.push_str(&rust_sequence(then, indent + 1)?);

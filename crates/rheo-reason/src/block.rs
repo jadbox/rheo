@@ -48,6 +48,9 @@ pub enum Stmt {
         cond: String,
         then: Vec<Stmt>,
         otherwise: Vec<Stmt>,
+        /// The clause form the source stated: a bracketed arm is a block, a
+        /// flat `when c, then X` is one statement.
+        braced: bool,
     },
     /// A statement restated from its span (`lines.extend(…)`).
     Store { value: String },
@@ -485,6 +488,7 @@ impl Block {
                     cond,
                     then,
                     otherwise,
+                    ..
                 } => {
                     if cond.trim().is_empty() || (then.is_empty() && otherwise.is_empty()) {
                         return Err("a guarded block needs a condition and a statement".to_string());

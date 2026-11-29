@@ -2027,3 +2027,10 @@ later item to dodge a failing earlier one.
   measures authored sources; the first class from its sample is an `if` whose
   arm is a quoted for-block, now emitted braced. Dist scan 161 → 162, authored
   25 → 26, Rust 3404 wrong 0, gate 46 s.
+
+- 2026-11-29 — **A guard carries its source form (`braced`) on the IR.** The
+  emitter no longer guesses flat vs block from the arm count; the clause says
+  which it was. Counts unchanged (authored 26, dist 162, Rust 3404/3409 wrong 0,
+  gate 55 s) because the guess was right for the measured cases, but the
+  braced-source test passes without a rewritten expectation and the ternary form
+  can use the same mechanism next.
