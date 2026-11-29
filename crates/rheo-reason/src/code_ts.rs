@@ -248,9 +248,9 @@ fn explain_bound(
             break;
         }
     }
-    // The first clause after the name glues with a space (`f then X; …`); a
-    // semicolon there would be an empty clause.
-    if clauses.len() >= 2 && clauses[1].starts_with("then ") {
+    // The name and the first clause glue with a space (`f when c, …`); the
+    // name is not a clause, and a semicolon there is an empty one.
+    if clauses.len() >= 2 && (clauses[1].starts_with("then ") || clauses[1].starts_with("when ")) {
         let head = format!("{} {}", clauses[0], clauses[1]);
         let rest = clauses[2..].join("; ");
         return Ok(if rest.is_empty() {
@@ -385,10 +385,14 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
     if let Some(after) = text.strip_prefix("if ") {
         let (condition, rest) = parens(after)?;
         let rest = rest.trim_start();
-        let open = rest.find('{').ok_or("no branch")?;
-        let close = matching(rest, open, '{', '}').ok_or("unbalanced branch")?;
-        let block = rest[open + 1..close].trim();
-        let mut next = rest[close + 1..].trim_start();
+        // A brace-less branch is one statement: `if (c) foo();`.
+        let (block, mut next) = if rest.starts_with('{') {
+            let close = matching(rest, 0, '{', '}').ok_or("unbalanced branch")?;
+            (rest[1..close].trim(), rest[close + 1..].trim_start())
+        } else {
+            let semi = top_level(rest, ';').ok_or("no branch")?;
+            (rest[..semi].trim(), rest[semi + 1..].trim_start())
+        };
         if let Some(after) = next.strip_prefix(';') {
             next = after.trim_start();
         }
@@ -415,6 +419,14 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
         }
         if let Some((target, value, _)) = assignment(block) {
             return Ok((TsStatement::GuardedSets(condition, target, value), next));
+        }
+        // Any other expression statement is a guarded statement done for
+        // effect: `when c, then `foo()``.
+        if crate::code_source::is_expression(block) {
+            return Ok((
+                TsStatement::GuardedStatement(condition, block.trim_end_matches(';').trim()),
+                next,
+            ));
         }
         return Err(format!(
             "a guarded branch is not a push or a return: `{block}`"
@@ -2215,6 +2227,23 @@ mod tests {
         )
         .expect("emit");
         assert!(!made.body.contains("return"), "{}", made.body);
+    }
+
+    #[test]
+    fn a_brace_less_branch_is_a_guarded_statement() {
+        let source = "export function warn(err: unknown, log: (m: string) => void): void {\n  if (!(err instanceof Error)) log(\"bad\");\n  log(\"done\");\n}\n";
+        let sentence = explain_function(source, "warn").expect("brace-less branch");
+        assert_eq!(
+            sentence,
+            "`warn` when `!(err instanceof Error)`, then `log(\"bad\")`; then `log(\"done\")`."
+        );
+        let spec = crate::spec::project_prose("t", &sentence).expect("spec");
+        let made = synthesize_spec(
+            &spec,
+            "export function warn(err: unknown, log: (m: string) => void): void",
+        )
+        .expect("emit");
+        assert!(made.body.contains("log(\"bad\")"), "{}", made.body);
     }
 
     #[test]

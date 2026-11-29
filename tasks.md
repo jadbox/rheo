@@ -1800,3 +1800,10 @@ later item to dodge a failing earlier one.
   `logAll` written, node tests 1/1, check 1/1. Rust corpus 3395 fast, wrong 0,
   gate green. Remaining: brace-less ifs (15), conditional tails (12), bodies
   outside shapes (10), destructuring bindings (10).
+
+- 2026-11-29 — **TS: brace-less branches (scan exact 49 → 50, refusals 85 → 60).**
+  `if (c) foo();` is one guarded statement; any expression statement is a
+  guarded statement for effect; the name glues to the first clause with a
+  space. 25 more bodies are named, most as form misses (braces), not refusals.
+  End-to-end `warn` written, node 1/1. Rust corpus 3395 fast, wrong 0, gate
+  green.
