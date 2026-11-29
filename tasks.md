@@ -970,3 +970,18 @@ later item to dodge a failing earlier one.
   wrong 0, gate green. Remaining: `classNameFor` differs only in the tail form
   (ternary vs early return) — the form seam, not a law. Also checked: itoa
   6/6, rust-tools 4/5.
+
+- 2026-11-28 — **User loop on a generated project** (`tmpagent/user-loop`, a
+  crate with tests): `write` sum_of 88 ms, largest_of 88 ms, grade 92 ms;
+  `check` 3/3 exact in 3 ms; `optimize` 0 rewritten / 3 canonical in 4 ms;
+  `edit` F->E accepted with tests green in 109 ms; `undo` byte-identical in
+  3 ms; a red edit (A->Z) was reverted by the crate's tests in 93 ms.
+  Two findings: (1) `write` gates on the whole test suite, so one unresolved
+  stub blocks filling another function — a user fills functions in any order;
+  (2) an ownerless dispatch sentence lost its first arm (silent wrong code,
+  caught by the test). Both recorded; (2) is fixed.
+- 2026-11-28 — **Render sentence clarified.** `renders each x and i in xs as E
+  and joins with S` is ambiguous twice (tuple vs two collections; join under
+  `each`). Now: `maps each (`x`, `i`) in `xs` to E, then joins the results
+  with S`, parsed from the raw sentence because `normalize_prose` flattens the
+  tuple's parentheses and comma. Real TS fixture 5/6, 0 refused.
