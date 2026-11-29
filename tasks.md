@@ -1025,3 +1025,14 @@ later item to dodge a failing earlier one.
   mid-sequence return appears and the tail rule refuses. `an early return
   needs a condition and a value` is the same let-else in a guard position.
   These are one missing construct, not two tail bugs; recorded, not patched.
+
+- 2026-11-28 — **Let-else was a misdiagnosis.** The 4+4 buckets (`a tail must
+  be the last clause`, `an early return needs a condition and a value`) were
+  two prose separators matched *inside* a code span: `binds x to f(" and
+  returns ")` split at the quoted phrase, and `returns w.contains(" when ")`
+  split at the quoted guard cue. The IR already handles let-else (a bind whose
+  value ends in `else { … }` emits as the source does). Fixed with fence-aware
+  `split_outside_fences` / `rsplit_outside_fences`. scoped 3290 -> 3296 (full
+  3295 -> 3301), synth 150 -> 147, spec 61 -> 60, wrong 0, gate green. Next
+  buckets: 4 `guard: a returned value must be an integer or a boolean`, 4
+  `quote: a quoted value needs the declared signature`.
