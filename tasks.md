@@ -1654,3 +1654,11 @@ later item to dodge a failing earlier one.
   scan's exact count. The next refusal families are nested conditionals (7)
   and empty bodies (1+), each needing new grammar (nested `when` arms, a `does
   nothing` clause).
+
+- 2026-11-29 — **0150 prototype built, measured, refuted, reverted.** `retval`
+  provenance + `Body::BranchTail` + Rust emitter (TS/Py refuse by name):
+  workspace 3387 → 3366 (−21), 52-file scan 657 → 656 (−1, refusals 80 → 85).
+  Cause: the reader normalizes `if c { return V; }` and `if c { V }` to the
+  same postfix clause, so clause provenance is not source provenance. 0146 is
+  confirmed: the sentence carries arms, not form. Tree clean; corpus 3387.
+  Next: the empty-body (`does nothing`) clause, the smallest remaining law.

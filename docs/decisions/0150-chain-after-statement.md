@@ -67,3 +67,41 @@ static_drop           an empty body (comment only)
 
 Both need grammar the sentence does not have: nested `when` arms for the
 first, and a `does nothing` clause for the second. Neither is one table row.
+
+## Prototype result (2026-11-29): refuted
+
+The law was built: a `retval` effect for the postfix value arm, a
+`Body::BranchTail { stmts, arms, otherwise }`, and emitters in Rust (TS and
+Python refuse the shape by name). Measured:
+
+```text
+                       before   after
+workspace round trip   3387     3366      (−21 exact)
+52-file scan exact      657      656      (−1, +5 refusals)
+```
+
+It loses on both metrics, so it was reverted. (The tree is clean; the corpus
+is back at 3387.)
+
+### Why the premise was wrong
+
+The reader normalizes *both* source forms to the same postfix clause:
+
+```text
+if c { return V; }      →  returns `V` when `c`
+if c { V } else { W }   →  returns `V` when `c`; otherwise `W`
+```
+
+So the clause form is not the source form. Giving the *clause* provenance
+inside a sequence only moves the guess: the 21 lost workspace bodies are
+early-return sources whose sentence is the postfix form, re-emitted as value
+chains. This is 0146's claim restated with evidence: the sentence carries the
+arms, not the form, and the writer must choose one form for both.
+
+### What would be needed (and is not worth it)
+
+A reader that preserves the source's form would have to state it — e.g.
+`returns `V` when `c` (early)` vs a different spelling — which changes the
+contract for every conditional sentence. That is a new decision, not a
+composer fix, and the measured trade is zero-sum in both directions on the
+real set. Closed.
