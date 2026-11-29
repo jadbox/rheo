@@ -62,6 +62,14 @@ fn split_alternatives(text: &str) -> Vec<&str> {
         .filter(|piece| !piece.is_empty())
         .collect()
 }
+/// A declared predicate: the phrase cue, the method it names, and whether it
+/// takes one argument. One table, one law.
+const PREDICATES: [(&str, &str, bool); 4] = [
+    (" is empty", "is_empty", false),
+    (" starts with ", "starts_with", true),
+    (" ends with ", "ends_with", true),
+    (" contains ", "contains", true),
+];
 /// A literal alternative: a quoted string, a number, or a backticked
 /// constant. A bare word is a predicate, not a literal.
 fn literal(text: &str) -> Option<String> {
@@ -322,6 +330,34 @@ fn translate_rust(text: &str) -> Result<String, String> {
         }
         return Ok(format!("returns the sum of `{collection}`."));
     }
+    // `returns whether `text` starts with `prefix``: a declared
+    // predicate over a name, with an optional argument name.
+    if let Some(rest) = text.strip_prefix("returns whether ") {
+        let name = |text: &str| -> Option<String> {
+            let text = text.trim().trim_matches('`').trim();
+            (!text.is_empty())
+                .then_some(text)
+                .filter(|text| {
+                    text.chars()
+                        .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+                })
+                .map(str::to_string)
+        };
+        for (cue, method, takes_arg) in PREDICATES {
+            if takes_arg {
+                if let Some((owner, argument)) = rest.split_once(cue)
+                    && let (Some(owner), Some(argument)) = (name(owner), name(argument))
+                {
+                    return Ok(format!("returns `{owner}.{method}({argument})`."));
+                }
+            } else if let Some(owner) = rest.strip_suffix(cue)
+                && let Some(owner) = name(owner)
+            {
+                return Ok(format!("returns `{owner}.{method}()`."));
+            }
+        }
+    }
+
     // `returns whether `raw` is "yes" or "on"`: a disjunction of literals.
     // Each alternative must be a literal (a quoted string, a number, or a
     // backticked constant); a bare word is a predicate, not a literal, so

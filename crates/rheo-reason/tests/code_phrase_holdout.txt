@@ -26,3 +26,9 @@ repeats `text` `times` times ||| returns `text.repeat(times)`.
 clamps `value` between `lo` and `hi` ||| returns `value.max(lo).min(hi)`.
 returns whether `raw` is `"yes"` or `"on"` ||| returns `raw == "yes" || raw == "on"`.
 skips the leading spaces in `text` ||| binds `mut index` to `0`; while `index < text.len()` [when `!text.as_bytes()[index].is_ascii_whitespace()` [then `break`]; sets `index` to `index + 1`]; returns `index`.
+returns whether `text` is empty ||| returns `text.is_empty()`.
+returns whether `text` starts with `prefix` ||| returns `text.starts_with(prefix)`.
+returns whether `text` ends with `suffix` ||| returns `text.ends_with(suffix)`.
+returns whether `text` contains `needle` ||| returns `text.contains(needle)`.
+returns the number of lines in `text` ||| returns `text.lines().count()`.
+returns `text` in lowercase ||| returns `text.to_lowercase()`.

@@ -67,8 +67,9 @@ fn literal_alternatives_disjoin() {
         .unwrap(),
         r#"returns `raw == "yes" || raw == "on" || raw == "1"`."#
     );
-    // A bare word is a predicate, not a literal.
-    assert!(translate(Language::Rust, "returns whether `name` is empty").is_err());
+    // A bare word is a predicate, not a literal. `is empty` has its own
+    // declared predicate law; a word outside both tables refuses.
+    assert!(translate(Language::Rust, "returns whether `name` is blank").is_err());
 }
 
 #[test]
@@ -86,4 +87,22 @@ fn a_declared_loop_phrase_states_the_while() {
     );
     // The subject must be a name, not an expression.
     assert!(translate(Language::Rust, "skips the leading spaces in `a.b`").is_err());
+}
+
+#[test]
+fn declared_predicates_take_a_name_argument() {
+    assert_eq!(
+        translate(
+            Language::Rust,
+            "returns whether `text` starts with `prefix`"
+        )
+        .unwrap(),
+        "returns `text.starts_with(prefix)`."
+    );
+    assert_eq!(
+        translate(Language::Rust, "returns whether `text` is empty").unwrap(),
+        "returns `text.is_empty()`."
+    );
+    // An argument must be a name, not an expression.
+    assert!(translate(Language::Rust, "returns whether `text` starts with `a.b`").is_err());
 }
