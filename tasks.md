@@ -1095,3 +1095,14 @@ later item to dodge a failing earlier one.
   No refusals anywhere; the remaining misses are form-only. Loop: edit
   182 ms, undo 4 ms md5-identical, red edit reverted 266 ms, 3/3 green.
   Workspace scoped 3364 / full 3369, gate green.
+
+- 2026-11-28 — **Writer form decision (0146), both spellings measured.** Two-arm
+  value conditional: value form 3364, early return 3359 (−5). Guard chain:
+  early return trades oos-rust `clamp` for rust-tools `clamp_page` — zero-sum.
+  Keep the value form in both places; the early-return spellings are the
+  recorded losers. TypeScript ternary not adopted (one body, no TS corpus).
+  `total` is not a form choice: the reduce lambda's names are not in the prose.
+  The four out-of-sample form misses are therefore properties of the
+  representation, not laws to add. Workspace 3364 fast / 3369 full, wrong 0,
+  gate green; loop edit 171 ms, undo 4 ms md5-identical, red edit 278 ms
+  reverted, 3/3 green.
