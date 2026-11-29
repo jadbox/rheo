@@ -1046,7 +1046,10 @@ their bodies carry multi-line statements.
 `for (const x of xs)` accumulator, `xs.reduce((a, b) => a + b, 0)`,
 `xs.filter(...)`, `xs.map(...)`, an early return, and arithmetic. The sentences
 are the ones above — `filter` and `map` are named semantically, never quoted —
-and a function name keeps its case (`sumOf`, not `sumof`). A shape outside the
+and a function name keeps its case (`sumOf`, not `sumof`). A **conditional loop** is the same clause as Rust's:
+`while (cond) { … }` is read as ``while `cond` [clauses]``, and a clause may be
+a guarded `break`, a guarded `sets`, or a plain `sets`; the body's writer emits
+`let`/`const` from whether the name is rebound. A shape outside the
 laws refuses by name. Measured on `tmpagent/ts`: 5 of 6 functions explain
 (`sumOf`, `productOf`, `positives`, `doubled`, `sign`); `countLines` (a
 split/length expression) refuses. Rust and TypeScript give the same sentence

@@ -119,6 +119,9 @@ fn explain_after(name: &str, body: &str) -> Result<String, String> {
     if body.starts_with("for ") {
         return loop_tail(name, "", body);
     }
+    if body.starts_with("while ") {
+        return while_body(name, "", body);
+    }
     if let Some(expr) = body.strip_prefix("return ") {
         return expression(name, expr.trim().trim_end_matches(';').trim());
     }
@@ -144,6 +147,9 @@ fn explain_bound(
     let prefix = clauses.join("; ");
     if rest.starts_with("for ") {
         return loop_tail(name, &prefix, rest);
+    }
+    if rest.starts_with("while ") {
+        return while_body(name, &prefix, rest);
     }
     // A statement sequence: guarded pushes, inner bindings, a returned tail.
     let mut clauses = vec![if prefix.is_empty() {
@@ -179,6 +185,18 @@ fn explain_bound(
                     crate::prose::flatten(value)
                 ));
             }
+            TsStatement::Sets(target, value) => {
+                // The shared clause spelling: `x += v` is `x = x + v`.
+                clauses.push(format!("sets {} to {}", fence(&target), fence(&value)));
+            }
+            TsStatement::GuardedSets(condition, target, value) => {
+                clauses.push(format!(
+                    "when {}, then sets {} to {}",
+                    fence(&condition),
+                    fence(&target),
+                    fence(&value)
+                ));
+            }
             TsStatement::Tail(expr) => {
                 // A tail that denotes a value the laws do not name (a spread,
                 // an object literal) is still read: it is quoted, and its
@@ -206,12 +224,111 @@ fn explain_bound(
     Ok(format!("{}.", clauses.join("; ")))
 }
 
+/// `while (cond) { … }` followed by a returned tail — the conditional loop,
+/// stated. Each body clause is one line: a sentence flattens whitespace the
+/// emitter cannot recover, so a multi-line statement keeps the quote.
+fn while_body(name: &str, prefix: &str, body: &str) -> Result<String, String> {
+    let rest = body.strip_prefix("while ").ok_or("not a while loop")?;
+    let (condition, after) = parens(rest)?;
+    let after = after.trim_start();
+    let open = after.find('{').ok_or("no loop body")?;
+    let close = matching(after, open, '{', '}').ok_or("unbalanced loop body")?;
+    let block = after[open + 1..close].trim();
+    let tail = after[close + 1..].trim();
+    let mut clauses: Vec<String> = Vec::new();
+    let mut cursor = block;
+    while !cursor.is_empty() {
+        let (statement, next) = next_statement(cursor)?;
+        // A clause's text is written verbatim into the sentence, so a line
+        // break inside it cannot be recovered. Blocks are re-rendered from
+        // their clauses; their inner text must still be one line.
+        let one_line = |piece: &str| piece.trim().lines().count() <= 1;
+        match statement {
+            TsStatement::Sets(target, value) => {
+                if !one_line(&target) || !one_line(&value) {
+                    return Err("a loop statement spans lines; the loop stays quoted".to_string());
+                }
+                clauses.push(format!("sets {} to {}", fence(&target), fence(&value)));
+            }
+            TsStatement::GuardedStatement(condition, statement) => {
+                if !one_line(&condition) || !one_line(statement) {
+                    return Err("a loop statement spans lines; the loop stays quoted".to_string());
+                }
+                clauses.push(format!("when {}, then `{}`", fence(&condition), statement));
+            }
+            TsStatement::GuardedAppend(condition, target, value) => {
+                if !one_line(&condition) || !one_line(value) {
+                    return Err("a loop statement spans lines; the loop stays quoted".to_string());
+                }
+                clauses.push(format!(
+                    "when {}, then {}",
+                    fence(&condition),
+                    crate::prose::loop_clause("appends", target, value)
+                ));
+            }
+            TsStatement::GuardedReturn(condition, value) => {
+                if !one_line(&condition) || !one_line(value) {
+                    return Err("a loop statement spans lines; the loop stays quoted".to_string());
+                }
+                clauses.push(format!(
+                    "when {}, then `return {}`",
+                    fence(&condition),
+                    crate::prose::flatten(value)
+                ));
+            }
+            TsStatement::GuardedSets(condition, target, value) => {
+                if !one_line(&condition) || !one_line(&value) {
+                    return Err("a loop statement spans lines; the loop stays quoted".to_string());
+                }
+                clauses.push(format!(
+                    "when {}, then sets {} to {}",
+                    fence(&condition),
+                    fence(&target),
+                    fence(&value)
+                ));
+            }
+            TsStatement::Binding(binding, value) => {
+                if !one_line(&binding) || !one_line(&value) {
+                    return Err("a loop statement spans lines; the loop stays quoted".to_string());
+                }
+                clauses.push(format!("binds {} to {}", fence(&binding), fence(&value)));
+            }
+            TsStatement::Tail(_) => {
+                return Err("a loop body has no returned tail".to_string());
+            }
+        }
+        cursor = next.trim();
+    }
+    if clauses.is_empty() {
+        return Err("a loop body is empty".to_string());
+    }
+    let tail = tail
+        .strip_prefix("return ")
+        .ok_or("a statement after a loop is outside the declared shapes")?;
+    let tail = tail.trim().trim_end_matches(';').trim();
+    let head = if prefix.is_empty() {
+        format!("{} ", fence(name))
+    } else {
+        format!("{} {prefix}; ", fence(name))
+    };
+    Ok(format!(
+        "{head}while {} [{}]; returns {}.",
+        fence(&condition),
+        clauses.join("; "),
+        fence(tail)
+    ))
+}
+
 enum TsStatement<'a> {
     Binding(String, String),
     GuardedAppend(String, &'a str, &'a str),
     GuardedReturn(String, &'a str),
     /// A guarded single statement: `if (c) { break; }`.
     GuardedStatement(String, &'a str),
+    /// An assignment or compound assignment: `index += 1`.
+    Sets(String, String),
+    /// A guarded assignment: `if (c) { count += 1; }`.
+    GuardedSets(String, String, String),
     Tail(&'a str),
 }
 
@@ -250,6 +367,9 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
                 next,
             ));
         }
+        if let Some((target, value, _)) = assignment(block) {
+            return Ok((TsStatement::GuardedSets(condition, target, value), next));
+        }
         return Err(format!(
             "a guarded branch is not a push or a return: `{block}`"
         ));
@@ -273,6 +393,9 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
             TsStatement::Tail(expr.trim().trim_end_matches(';').trim()),
             "",
         ));
+    }
+    if let Some((target, value, next)) = assignment(text) {
+        return Ok((TsStatement::Sets(target, value), next));
     }
     Err("a TypeScript statement is outside the declared shapes".to_string())
 }
@@ -308,6 +431,35 @@ fn leading_binding(after: &str) -> Result<((String, String, Option<String>), &st
         .map(|(_, ty)| ty.trim().to_string())
         .filter(|ty| !ty.is_empty());
     Ok(((name.to_string(), value, annotation), &tail[semi + 1..]))
+}
+
+/// `x += v;` or `x = v;` — a `sets` clause, in the shared spelling:
+/// `x += v` is `x = x + v` (one evaluation of the name).
+fn assignment(text: &str) -> Option<(String, String, &str)> {
+    let semi = top_level(text, ';')?;
+    let statement = text[..semi].trim();
+    let next = &text[semi + 1..];
+    for op in ["+=", "-=", "*=", "/="] {
+        if let Some((target, value)) = statement.split_once(&format!(" {op} ")) {
+            let target = target.trim();
+            let value = value.trim();
+            if target.is_empty() || value.is_empty() || !crate::block::place(target) {
+                return None;
+            }
+            let symbol = &op[..op.len() - 1];
+            return Some((
+                target.to_string(),
+                format!("{target} {symbol} {value}"),
+                next,
+            ));
+        }
+    }
+    let (target, value) = statement.split_once(" = ")?;
+    let target = target.trim();
+    if target.is_empty() || !crate::block::place(target) {
+        return None;
+    }
+    Some((target.to_string(), flat(value.trim()), next))
 }
 
 /// `for (const x of xs) { acc += v; } return acc;`
@@ -1604,6 +1756,17 @@ fn ts_sequence(stmts: &[crate::block::Stmt], indent: usize) -> Result<String, St
                 ..
             } => mutated.push(collection.clone()),
             crate::block::Stmt::Loop { body, .. } => stack.extend(body.iter()),
+            crate::block::Stmt::While { body, .. } => stack.extend(body.iter()),
+            // A restated assignment rebinds its place: the binding is `let`,
+            // not `const`.
+            crate::block::Stmt::Store { value } => {
+                if let Some((left, _)) = value.split_once(" = ") {
+                    let left = left.trim();
+                    if crate::block::place(left) {
+                        mutated.push(left.to_string());
+                    }
+                }
+            }
             crate::block::Stmt::When {
                 then, otherwise, ..
             } => {
@@ -1706,7 +1869,11 @@ fn ts_sequence(stmts: &[crate::block::Stmt], indent: usize) -> Result<String, St
                         format!("{collection}.shift();")
                     }
                     crate::synth_body::StateRelation::Set => {
-                        format!("{collection} = {};", value(mutated)?)
+                        // The sentence carries one form; the writer spells it
+                        // the way a person does: `x += v`.
+                        let text = format!("{collection} = {}", value(mutated)?);
+                        let text = crate::spec::compound_update(&text).unwrap_or(text);
+                        format!("{text};")
                     }
                     crate::synth_body::StateRelation::AppendText => {
                         format!("{collection} += {};", value(mutated)?)
@@ -1936,6 +2103,25 @@ mod tests {
         assert_eq!(
             explain_function(source, "product").expect("product loop"),
             "`product` binds `acc` to `1`; for each `i` in `0..values.length`, multiplies `acc` by `values[i]`; returns `acc`."
+        );
+    }
+
+    #[test]
+    fn a_conditional_loop_is_stated_and_round_trips() {
+        let source = "export function skipSpaces(text: string): number {\n  let index = 0;\n  while (index < text.length) {\n    if (!/\\s/.test(text[index])) {\n      break;\n    }\n    index += 1;\n  }\n  return index;\n}\n";
+        let sentence = explain_function(source, "skipSpaces").expect("while loop");
+        assert_eq!(
+            sentence,
+            "`skipSpaces` binds `index` to `0`; while `index < text.length` [when `!/\\s/.test(text[index])`, then `break`; sets `index` to `index + 1`]; returns `index`."
+        );
+        let spec = crate::spec::project_prose("t", &sentence).expect("spec");
+        let made = synthesize_spec(&spec, "export function skipSpaces(text: string): number")
+            .expect("emit");
+        // The body is emitted at the function's own pad; `check` compares
+        // bodies with indentation normalized, and so does this row.
+        assert_eq!(
+            made.body.split_whitespace().collect::<Vec<_>>().join(" "),
+            "let index = 0; while (index < text.length) { if (!/\\s/.test(text[index])) { break; } index += 1; } return index;"
         );
     }
 
