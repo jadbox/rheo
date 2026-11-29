@@ -713,3 +713,18 @@ reverted rather than patched.
   Then the inline law is dead and one variant is a row. Not attempted this turn:
   the emitters' arms are the part that decides text, and a half-landed arm would
   change the corpus without a measurement.
+
+- 2026-11-29 — **The dispatch row is not three edits: the emitter arms must
+  parse the signature.** Attempted the recorded recipe. The variant, the
+  builder and the TS/Python arms went in, and the Rust arm failed where the
+  inline law does not: `synth_inner`'s dispatch branch parses the declared
+  signature (name, param, return) before it can spell a `match`, and a
+  `Body`-driven arm has only `Option<&str>` to work with. So the row also needs
+  a signature accessor on the Body (or the signature to travel with it) — a
+  fourth edit, and the one that decides text. Reverted whole; tree green at
+  3431 fast, wrong 0.
+
+  Corrected recipe, for the next attempt: (1) `Body::ValueDispatch`; (2)
+  `from_spec` builder; (3) `signature(body)` extended to return the dispatch's
+  scrutinee type; (4) emitter arms built from `Signature` + `Body`, never from
+  the raw `Option<&str>`.
