@@ -1662,3 +1662,14 @@ later item to dodge a failing earlier one.
   same postfix clause, so clause provenance is not source provenance. 0146 is
   confirmed: the sentence carries arms, not form. Tree clean; corpus 3387.
   Next: the empty-body (`does nothing`) clause, the smallest remaining law.
+
+- 2026-11-29 — **Empty body landed: `does nothing`.** A body empty after
+  comments was refused (`not a single conditional`). It is one clause now; the
+  projector carries a `unit` effect and the writer emits an empty body. Real
+  scan: 664 exact (was 657), refused 74 (was 80). Workspace 3389 fast / 3394
+  full, wrong 0, gate green. Test: `an_empty_body_does_nothing`.
+- 2026-11-29 — **0150 prototype measured and reverted.** `retval` provenance +
+  `Body::BranchTail`: workspace 3387 → 3366 (−21), scan 657 → 656 (+5 refusals).
+  The reader normalizes `if c { return V; }` and `if c { V }` to the same
+  postfix clause, so clause provenance is not source provenance. 0146 confirmed
+  with evidence; the branch-tail direction is closed.
