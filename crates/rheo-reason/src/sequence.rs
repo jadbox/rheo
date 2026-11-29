@@ -34,10 +34,14 @@ pub fn sequence_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
                 // A mutation is a cue clause or an increment: `counts.files++`
                 // changes state as surely as `appends` does. The arm is a
                 // fenced span, so the fence comes off before the test.
-                let bare = arm.trim_end_matches('`').trim_end();
-                ["appends ", "sets ", "writes "]
-                    .iter()
-                    .any(|cue| bare.starts_with(cue))
+                let bare = fenced(arm).unwrap_or_else(|| arm.trim().to_string());
+                // A guarded return is an early return (`retif`), not a
+                // restated statement: the clause law owns it, so a lone
+                // guard with a return arm is a body.
+                bare.starts_with("return ")
+                    || ["appends ", "sets ", "writes "]
+                        .iter()
+                        .any(|cue| bare.starts_with(cue))
                     || bare.ends_with("++")
                     || bare.ends_with("--")
             });
