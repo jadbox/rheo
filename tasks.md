@@ -406,3 +406,26 @@ reverted rather than patched.
   `237dc2c` rather than ship a red tree; the pinning test stays. Next attempt:
   the field, the compiler pass, then the Rust test expectations and the loop
   producer in the same commit — the corpus is already the easy part.
+
+- 2026-11-29 — **Field pass validated end to end; the accumulator is the last
+  gate.** Re-applied `Effect.declaration` with the compiler pass (79 literal
+  sites across `rheo-reason` and `rheo-simplify`, three rounds), split the
+  declaration in `sequence`, `loop_then_spec`, `bind_return` and `fold_spec`,
+  and recombined it in `synth_body` (`restate`, `build_sequence`, the loop
+  seed). At that point: lib 356 green and **`cargo test --workspace` green** —
+  the five binaries that failed last time were the *test-expectation* edits,
+  not the field. The full round trip reached 3432 exact / 3427 idempotent /
+  wrong 0.
+
+  Then the TS reader marker: authored 52 → 56 exact, dist 224 → 227, but
+  `sumOf` and `initials` moved from read to **refused** — the accumulator
+  sentences. The fix is known and small: `fold_spec` and `loop_then_spec` must
+  drop the keyword from the accumulator, because the emitter spells it `let`
+  anyway (a mutation is present). I attempted it with a regex that also ate a
+  brace, broke `spec.rs`, and reverted rather than repair a file at the end of
+  a turn. State: `1afa8bf` baseline, 3424 exact, wrong 0, green.
+
+  Recorded for the next run, in order: field + compiler pass; producers;
+  recombination; workspace tests; **then** strip the accumulator's keyword in
+  `fold_spec`/`loop_then_spec` by hand; then the reader marker. Expected: 56
+  authored with 0 refused, 227–228 dist, corpus ≥3424.
