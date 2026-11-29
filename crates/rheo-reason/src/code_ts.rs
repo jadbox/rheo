@@ -1917,7 +1917,7 @@ pub fn synthesize(request: &str) -> Result<GeneratedTs, String> {
 /// The two statement laws: a guard chain returns per arm; a state body mutates
 /// its collection. `None` means the body is an expression.
 fn ts_statements(body: &crate::synth_body::Body) -> Option<String> {
-    use crate::synth_body::{Body, StateRelation};
+    use crate::synth_body::Body;
     match body {
         Body::Guards { arms, otherwise } => {
             let mut out = String::new();
@@ -2017,7 +2017,7 @@ fn state_call(
         StateRelation::DropFirst => format!("{collection}.shift();"),
         StateRelation::Set => {
             let text = format!("{collection} = {value}");
-            let text = crate::spec::compound_update(&text).unwrap_or(text);
+            let text = crate::block::compound_update(&text).unwrap_or(text);
             format!("{text};")
         }
         StateRelation::AppendText => format!("{collection} += {value};"),
@@ -2410,9 +2410,9 @@ fn ts_sequence(stmts: &[crate::block::Stmt], indent: usize) -> Result<String, St
             Stmt::Store { value } => {
                 // The same law as the Rust emitter: a block statement is not
                 // terminated by a semicolon.
-                let value = crate::spec::compound_update(value).unwrap_or_else(|| value.clone());
+                let value = crate::block::compound_update(value).unwrap_or_else(|| value.clone());
                 let value = reindent(&value, &pad);
-                if crate::spec::block_statement(&value) {
+                if crate::block::block_statement(&value) {
                     out.push_str(&format!("{pad}{value}\n"));
                 } else {
                     out.push_str(&format!("{pad}{value};\n"));

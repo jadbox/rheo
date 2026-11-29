@@ -414,7 +414,7 @@ impl Block {
                         .iter()
                         .any(|cue| value.trim_start().starts_with(cue));
                     let control = matches!(value.trim(), "break" | "continue")
-                        || crate::spec::block_statement(value)
+                        || crate::block::block_statement(value)
                         || declaration;
                     if !control && !crate::code_source::is_expression(value) {
                         return Err(format!("`{value}` is not a statement expression"));
@@ -793,4 +793,48 @@ mod tests {
         }
         assert!(block.tail.is_none());
     }
+}
+
+/// The Rust spelling of the shared block statements, one level per `indent`.
+/// A statement whose body is a block: no trailing `;` is required.
+/// `a = a + b` and `a += b` are one statement: the sentence does not carry
+/// the spelling, so the writer emits the compound form.
+pub(crate) fn compound_update(value: &str) -> Option<String> {
+    let value = value.trim_end_matches(';').trim();
+    let (left, right) = value.split_once(" = ")?;
+    let left = left.trim();
+    if left.is_empty() || !crate::block::place(left) {
+        return None;
+    }
+    let rest = right.trim().strip_prefix(left)?.trim_start();
+    let (op, tail) = rest.split_once(' ')?;
+    let op = match op {
+        "+" => "+=",
+        "-" => "-=",
+        "*" => "*=",
+        "/" => "/=",
+        "%" => "%=",
+        "^" => "^=",
+        "&" => "&=",
+        "|" => "|=",
+        "<<" => "<<=",
+        ">>" => ">>=",
+        _ => return None,
+    };
+    let tail = tail.trim();
+    if tail.is_empty() {
+        return None;
+    }
+    Some(format!("{left} {op} {tail}"))
+}
+
+pub(crate) fn block_statement(text: &str) -> bool {
+    let text = text.trim_start();
+    let head = [
+        "if ", "if(", "match ", "match(", "while ", "while(", "loop", "for ", "for(", "unsafe",
+        "else ", "do ",
+    ]
+    .iter()
+    .any(|cue| text.starts_with(cue));
+    head && text.trim_end().ends_with('}')
 }

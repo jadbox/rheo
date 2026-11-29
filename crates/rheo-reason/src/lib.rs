@@ -51,6 +51,7 @@ pub mod sequence;
 pub mod signature;
 pub mod simplify;
 pub mod spec;
+mod spec_rust;
 pub mod support;
 pub mod syntax;
 pub mod synth_body;
