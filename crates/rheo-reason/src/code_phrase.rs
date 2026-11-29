@@ -21,6 +21,84 @@ const CALLS: [(&str, &str); 2] = [
     ),
 ];
 
+/// Split a literal list on `or` and on commas outside quotes, so `a, b, or c`
+/// is three alternatives and `"a, b"` is one.
+fn split_alternatives(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut quote: Option<char> = None;
+    let mut start = 0usize;
+    let mut at = 0usize;
+    while at < text.len() {
+        let ch = text[at..].chars().next().unwrap_or(' ');
+        if let Some(open) = quote {
+            if ch == open {
+                quote = None;
+            }
+            at += ch.len_utf8();
+            continue;
+        }
+        if ch == '"' || ch == '\'' {
+            quote = Some(ch);
+            at += ch.len_utf8();
+            continue;
+        }
+        if ch == ',' {
+            out.push(&text[start..at]);
+            at += 1;
+            start = at;
+            continue;
+        }
+        if text[at..].starts_with(" or ") {
+            out.push(&text[start..at]);
+            at += 4;
+            start = at;
+            continue;
+        }
+        at += ch.len_utf8();
+    }
+    out.push(&text[start..]);
+    out.into_iter()
+        .map(str::trim)
+        .filter(|piece| !piece.is_empty())
+        .collect()
+}
+/// A literal alternative: a quoted string, a number, or a backticked
+/// constant. A bare word is a predicate, not a literal.
+fn literal(text: &str) -> Option<String> {
+    let text = text.trim().trim_end_matches(',').trim();
+    let fenced = text.starts_with('`') && text.ends_with('`') && text.len() >= 2;
+    let inner = if fenced {
+        &text[1..text.len() - 1]
+    } else {
+        text
+    };
+    let quote = char::from(34);
+    let apostrophe = char::from(39);
+    for mark in [quote, apostrophe] {
+        if let Some(inside) = inner
+            .strip_prefix(mark)
+            .and_then(|rest| rest.strip_suffix(mark))
+        {
+            if !inside.is_empty() && !inside.contains(mark) {
+                return Some(inner.to_string());
+            }
+        }
+    }
+    let number = inner.strip_prefix('-').unwrap_or(inner);
+    let digits = !number.is_empty()
+        && number.chars().all(|ch| ch.is_ascii_digit() || ch == '.')
+        && number.chars().filter(|ch| *ch == '.').count() <= 1;
+    if digits {
+        return Some(inner.to_string());
+    }
+    // A fenced name is a constant; a bare word is a predicate.
+    let name = fenced
+        && !inner.is_empty()
+        && inner
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_');
+    name.then(|| inner.to_string())
+}
 /// The first call template the phrase matches, with its placeholders filled.
 fn call_phrase(text: &str) -> Option<String> {
     for (pattern, shape) in CALLS {
@@ -244,6 +322,40 @@ fn translate_rust(text: &str) -> Result<String, String> {
         }
         return Ok(format!("returns the sum of `{collection}`."));
     }
+    // `returns whether `raw` is "yes" or "on"`: a disjunction of literals.
+    // Each alternative must be a literal (a quoted string, a number, or a
+    // backticked constant); a bare word is a predicate, not a literal, so
+    // `returns whether `name` is empty` is not this law.
+    if let Some(rest) = text.strip_prefix("returns whether ")
+        && let Some((owner, alternatives)) = rest.split_once(" is ")
+    {
+        let owner = owner.trim().trim_matches('`').trim();
+        if !owner.is_empty()
+            && owner
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        {
+            let mut literals = Vec::new();
+            let mut valid = true;
+            for piece in split_alternatives(alternatives) {
+                match literal(piece) {
+                    Some(value) => literals.push(value),
+                    None => {
+                        valid = false;
+                        break;
+                    }
+                }
+            }
+            if valid && !literals.is_empty() {
+                let comparisons: Vec<String> = literals
+                    .iter()
+                    .map(|value| format!("{owner} == {value}"))
+                    .collect();
+                return Ok(format!("returns `{}`.", comparisons.join(" || ")));
+            }
+        }
+    }
+
     // A declared call template: the phrase names an expression over its
     // placeholders. A phrase with no template refuses by name.
     if let Some(expression) = call_phrase(text) {

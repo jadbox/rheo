@@ -47,3 +47,26 @@ fn a_call_template_needs_its_words_and_names() {
     let error = translate(Language::Rust, "repeats `a.b` `times` times").unwrap_err();
     assert!(error.contains("unmapped phrase"), "{error}");
 }
+
+#[test]
+fn literal_alternatives_disjoin() {
+    assert_eq!(
+        translate(
+            Language::Rust,
+            r#"returns whether `raw` is `"yes"` or `"on"`"#
+        )
+        .unwrap(),
+        r#"returns `raw == "yes" || raw == "on"`."#
+    );
+    // N literals, with an Oxford comma.
+    assert_eq!(
+        translate(
+            Language::Rust,
+            r#"returns whether `raw` is `"yes"`, `"on"`, or `"1"`"#
+        )
+        .unwrap(),
+        r#"returns `raw == "yes" || raw == "on" || raw == "1"`."#
+    );
+    // A bare word is a predicate, not a literal.
+    assert!(translate(Language::Rust, "returns whether `name` is empty").is_err());
+}
