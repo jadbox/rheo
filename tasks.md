@@ -1301,3 +1301,15 @@ later item to dodge a failing earlier one.
   reader sentence but not from `maps each … then joins …`: the Rust adapter has
   no body for the render order (TS does). Next mechanism; falsifier is
   `gen-tool2:join_names`.
+
+- 2026-11-28 — **Rust render: generation works, reading does not — reverted.**
+  A Rust emitter for the map+join renders
+  `names.iter().map(|name| name.clone()).collect::<Vec<_>>().join(", ")` from
+  the prose render order, and gen-tool2's 4 tests pass. But the *reader* of that
+  body states only `maps each name in names to name.clone()` — the Rust reader
+  has no map+join law — so `check` refused the body it had just written
+  (gen-tool2 3/3 → 2/3). The round-trip law forbids the asymmetry, so the
+  emitter was reverted and the fixture restored by `undo` (md5 identical, 4/4
+  tests, check 3/3). The port needs both directions in one change: a Rust
+  reader law that states `.map(…).collect().join(sep)` as the render sentence,
+  and the emitter that already worked.
