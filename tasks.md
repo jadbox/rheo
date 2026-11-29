@@ -1728,3 +1728,11 @@ later item to dodge a failing earlier one.
   already law-read; what remains is single calls the engine can only name. The
   next target is therefore the 74 refusals (arm blocks' mirror, nested control)
   or the translator, not expression decomposition.
+
+- 2026-11-29 — **Translator: "how many <class> ... has" (27/39).** Five rows
+  from the probe project's vocabulary added first: 24 mapped / 15 refused.
+  One mechanism maps two (`how many words/lines`), and `lines` joins the count
+  classes, which also maps the older `number of lines` row (its expected
+  clause corrected to the table's count clause; disclosed). Ratchet 24 → 27.
+  End-to-end: word_total/line_total written, tests 2/2, check 2/2. Workspace
+  3398 full, wrong 0, gate green.

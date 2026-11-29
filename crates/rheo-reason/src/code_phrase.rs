@@ -155,8 +155,9 @@ fn match_template(pattern: &str, text: &str) -> Option<Vec<(String, String)>> {
 /// A declared count class: the phrase, the expression it counts over, and
 /// whether the count is the reader's reduction clause (a collection) or a
 /// single expression (a filtered character class).
-const COUNT_CLASSES: [(&str, &str, bool); 4] = [
+const COUNT_CLASSES: [(&str, &str, bool); 5] = [
     ("words", "{owner}.split_whitespace()", true),
+    ("lines", "{owner}.lines()", true),
     (
         "digits",
         "{owner}.chars().filter(|c| c.is_ascii_digit()).count()",
@@ -339,6 +340,36 @@ fn translate_rust(text: &str) -> Result<String, String> {
         }
         return Ok(format!("returns `{slot}.is_empty()`."));
     }
+    // returns how many <class> <owner> has: the count classes in the phrasing
+    // a user writes. A collection class takes .count(); a filtered class is
+    // already a count expression.
+    if let Some(rest) = text.strip_prefix("returns how many ")
+        && let Some((class, owner)) = rest.split_once(" ")
+        && let Some(owner) = owner.trim().strip_suffix(" has").map(str::trim)
+    {
+        let owner = owner.trim_matches(char::from(96)).trim();
+        if !owner.is_empty()
+            && owner
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        {
+            let class = class.trim();
+            if let Some((_, shape, collection)) =
+                COUNT_CLASSES.iter().find(|(name, _, _)| *name == class)
+            {
+                let made = shape.replace("{owner}", owner);
+                let made = if *collection {
+                    format!("{made}.count()")
+                } else {
+                    made
+                };
+                return Ok(format!("returns `{made}`."));
+            }
+            return Err(format!("an unmapped count class: {class}"));
+        }
+    }
+
+    // counts the <class> in <owner>: the same classes, as a reduction.
     // `counts the <class> in `text``, or `returns the number of <class>
     // in `text``: one count-class table, one law.
     if let Some((class, owner)) = count_phrase(text) {

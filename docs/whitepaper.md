@@ -1382,7 +1382,7 @@ exact; a body that fails the package test restores the file.
 **A natural phrase is a declared translation, not a guess.**
 `code_phrase::translate` maps surface text to a clause only through closed
 tables: terms (`even`, `odd`), properties (`length`, `name`, `first word`,
-`last word`), count classes (`words`, `digits`, `letters`, `spaces`), call
+`last word`), count classes (`words`, `lines`, `digits`, `letters`, `spaces`), call
 templates (`repeats {text} {times} times` → `{text}.repeat({times})`), literal
 alternatives (`returns whether `raw` is `"yes"` or `"on"``), predicates
 (`returns whether `text` starts with `prefix`` → `text.starts_with(prefix)`),

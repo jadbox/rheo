@@ -126,3 +126,17 @@ fn typescript_predicates_use_their_own_spellings() {
     let error = translate(Language::TypeScript, "adds up the values").unwrap_err();
     assert!(error.contains("no TypeScript spelling"), "{error}");
 }
+
+#[test]
+fn how_many_uses_the_count_classes() {
+    assert_eq!(
+        translate(Language::Rust, "returns how many words `text` has").unwrap(),
+        "returns `text.split_whitespace().count()`."
+    );
+    assert_eq!(
+        translate(Language::Rust, "returns how many lines `text` has").unwrap(),
+        "returns `text.lines().count()`."
+    );
+    let error = translate(Language::Rust, "returns how many vowels `text` has").unwrap_err();
+    assert!(error.contains("unmapped count class"), "{error}");
+}

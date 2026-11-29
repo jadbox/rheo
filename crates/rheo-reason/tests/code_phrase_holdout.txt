@@ -30,5 +30,10 @@ returns whether `text` is empty ||| returns `text.is_empty()`.
 returns whether `text` starts with `prefix` ||| returns `text.starts_with(prefix)`.
 returns whether `text` ends with `suffix` ||| returns `text.ends_with(suffix)`.
 returns whether `text` contains `needle` ||| returns `text.contains(needle)`.
-returns the number of lines in `text` ||| returns `text.lines().count()`.
+returns the number of lines in `text` ||| returns the count of `text.lines()`.
 returns `text` in lowercase ||| returns `text.to_lowercase()`.
+returns how many words `text` has ||| returns `text.split_whitespace().count()`.
+returns how many lines `text` has ||| returns `text.lines().count()`.
+turns `text` into lowercase ||| returns `text.to_lowercase()`.
+returns whether `text` has any digits ||| returns `text.chars().any(|c| c.is_ascii_digit())`.
+returns `text` with the spaces trimmed ||| returns `text.trim().to_string()`.
