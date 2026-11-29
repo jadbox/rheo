@@ -103,9 +103,12 @@ later item to dodge a failing earlier one.
    **Phases, each its own commit and each leaving the licence tests green:**
 
    1. project `Step` → `Effect` + `Spec` (no behaviour change; both paths read
-      effects);
+      effects) — **done: `3eb210b`**;
    2. move the merge onto the effect sequence; `prose_plan` keeps only the
-      surface grammar and the renderer;
+      surface grammar and the renderer — **done: the rewrite mutates visit
+      objects in place, removes the second visit, and re-derives the chain;
+      `steps()` now orders by the `before` chain, so a shuffled effect list
+      reads the same plan**;
    3. add the `before` surface form and its block;
    4. point the optimizer's dead-write law at the same predicate and delete the
       duplicate.

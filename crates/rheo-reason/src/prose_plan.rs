@@ -60,24 +60,47 @@ impl Plan {
         }
     }
 
-    /// The visits, in declared order, read back from the effects.
+    /// The visits, in declared order, read back from the effects. The order is
+    /// the `before` chain, not the order the effects happen to sit in, so the
+    /// edge is the fact and a reordered file reads the same plan.
     pub fn steps(&self) -> Vec<Step> {
-        self.spec
+        let visits: Vec<&Effect> = self
+            .spec
             .effects
             .iter()
             .filter(|effect| effect.kind == "visit")
-            .map(|effect| Step {
-                place: effect.relation.clone(),
-                items: effect
-                    .object
-                    .split(", ")
-                    .map(str::trim)
-                    .filter(|item| !item.is_empty())
-                    .map(str::to_string)
-                    .collect(),
-                span: effect.span.clone(),
+            .collect();
+        let mut ordered: Vec<&Effect> = Vec::new();
+        let mut current = visits
+            .iter()
+            .find(|visit| {
+                !self
+                    .spec
+                    .effects
+                    .iter()
+                    .any(|edge| edge.kind == "before" && edge.object == visit.subject)
             })
-            .collect()
+            .copied();
+        while let Some(visit) = current {
+            ordered.push(visit);
+            current = self
+                .spec
+                .effects
+                .iter()
+                .find(|edge| edge.kind == "before" && edge.subject == visit.subject)
+                .and_then(|edge| {
+                    visits
+                        .iter()
+                        .find(|visit| visit.subject == edge.object)
+                        .copied()
+                });
+        }
+        // A broken or cyclic chain is not a plan: fall back to the effects'
+        // own order rather than invent one.
+        if ordered.len() != visits.len() {
+            ordered = visits;
+        }
+        ordered.iter().map(|effect| step_of(effect)).collect()
     }
 }
 
@@ -167,39 +190,49 @@ fn clauses(text: &str) -> Vec<String> {
 }
 
 /// Merge two visits to one place when nothing between them depends on either.
-/// The separating travel moves after the merged visit: a round trip becomes one.
+/// The rewrite runs on the effects: the merged visit's object absorbs the
+/// second's items, the second visit is removed, and the `before` chain is
+/// re-derived from the visits that remain.
 pub fn simplify(plan: &Plan) -> (Plan, Vec<Rewrite>) {
-    let mut steps = plan.steps();
+    let mut effects = plan.spec.effects.clone();
     let mut rewrites = Vec::new();
-    let mut i = 0;
-    while i < steps.len() {
+    let mut at = 0usize;
+    while at < effects.len() {
+        if effects[at].kind != "visit" {
+            at += 1;
+            continue;
+        }
+        let first = items(&effects[at]);
+        let here = effects[at].relation.clone();
+        let later: Vec<usize> = (at + 1..effects.len())
+            .filter(|index| effects[*index].kind == "visit")
+            .collect();
         let mut merged = false;
-        for j in (i + 2)..steps.len() {
-            if steps[i].place != steps[j].place
-                || steps[i].items.is_empty()
-                || steps[j].items.is_empty()
-            {
+        for (position, index) in later.iter().enumerate() {
+            let second = items(&effects[*index]);
+            if effects[*index].relation != here || first.is_empty() || second.is_empty() {
                 continue;
             }
-            let between = &steps[i + 1..j];
-            match blocker(between, &steps[i].items, &steps[j].items) {
+            let between: Vec<&Effect> = later[..position]
+                .iter()
+                .map(|index| &effects[*index])
+                .collect();
+            match blocker(&between, &first, &second) {
                 Some(reason) => rewrites.push(Rewrite {
                     applied: false,
                     reason,
                 }),
                 None => {
-                    let moved = steps[j].items.clone();
-                    steps[i].items.extend(moved);
+                    let mut moved = first.clone();
+                    moved.extend(second);
+                    effects[at].object = moved.join(", ");
                     // The travel that separated the visits now follows the
                     // merged one; the second visit is gone.
-                    let travel: Vec<Step> = steps.drain(i + 1..j).collect();
-                    steps.remove(i + 1);
-                    steps.extend(travel);
+                    effects.remove(*index);
                     rewrites.push(Rewrite {
                         applied: true,
                         reason: format!(
-                            "two visits to `{}` merge; the trip between them moves after",
-                            steps[i].place
+                            "two visits to `{here}` merge; the trip between them moves after"
                         ),
                     });
                     merged = true;
@@ -208,15 +241,40 @@ pub fn simplify(plan: &Plan) -> (Plan, Vec<Rewrite>) {
             }
         }
         if !merged {
-            i += 1;
+            at += 1;
         }
     }
+    let steps: Vec<Step> = effects
+        .iter()
+        .filter(|effect| effect.kind == "visit")
+        .map(step_of)
+        .collect();
     (Plan::from_steps(&steps, &plan.source), rewrites)
+}
+
+/// What a visit is for: the object's items.
+fn items(effect: &Effect) -> Vec<String> {
+    effect
+        .object
+        .split(", ")
+        .map(str::trim)
+        .filter(|item| !item.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// A visit effect as the view the renderer and the laws read.
+fn step_of(effect: &Effect) -> Step {
+    Step {
+        place: effect.relation.clone(),
+        items: items(effect),
+        span: effect.span.clone(),
+    }
 }
 
 /// What blocks a merge: a separating step that is not a plain trip, or one that
 /// mentions an item either visit brings. The reason names the step.
-fn blocker(between: &[Step], first: &[String], second: &[String]) -> Option<String> {
+fn blocker(between: &[&Effect], first: &[String], second: &[String]) -> Option<String> {
     if between.len() > 1 {
         return Some(format!(
             "{} steps between the visits; the merge needs one trip",
@@ -224,17 +282,14 @@ fn blocker(between: &[Step], first: &[String], second: &[String]) -> Option<Stri
         ));
     }
     for step in between {
-        if !step.items.is_empty() {
-            return Some(format!(
-                "`{}` uses the visit; the trips cannot be one",
-                step.place
-            ));
+        let place = &step.relation;
+        if !items(step).is_empty() {
+            return Some(format!("`{place}` uses the visit; the trips cannot be one"));
         }
         for item in first.iter().chain(second) {
-            if step.place.to_lowercase().contains(&item.to_lowercase()) {
+            if place.to_lowercase().contains(&item.to_lowercase()) {
                 return Some(format!(
-                    "`{}` depends on `{item}`; the merge would lose it",
-                    step.place
+                    "`{place}` depends on `{item}`; the merge would lose it"
                 ));
             }
         }
@@ -315,6 +370,39 @@ mod tests {
         assert_eq!(plan.spec.effects[2].relation, "before");
         assert_eq!(plan.spec.effects[2].subject, "visit 0");
         assert_eq!(plan.spec.effects[2].object, "visit 1");
+    }
+
+    #[test]
+    fn the_before_chain_carries_the_order() {
+        let source = "I am going to the shop to buy milk, and then go home";
+        let mut plan = parse(source).expect("plan");
+        plan.spec.effects.reverse();
+        let steps = plan.steps();
+        assert_eq!(steps[0].place, "shop");
+        assert_eq!(steps[1].place, "home");
+    }
+
+    #[test]
+    fn a_merge_re_derives_one_edge_per_visit() {
+        let plan = parse(
+            "I am going to the store to buy apples, and then go home, and then go back to the store to buy lemons",
+        )
+        .expect("plan");
+        let (simple, _) = simplify(&plan);
+        let visits = simple
+            .spec
+            .effects
+            .iter()
+            .filter(|effect| effect.kind == "visit")
+            .count();
+        let edges = simple
+            .spec
+            .effects
+            .iter()
+            .filter(|effect| effect.kind == "before")
+            .count();
+        assert_eq!(visits, 2);
+        assert_eq!(edges, 1);
     }
 
     #[test]
