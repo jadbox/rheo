@@ -997,9 +997,22 @@ pub fn write_rust(file: &Path, name: &str, sentence: Option<&str>) -> Result<Wri
             &owned
         }
     };
-    let spec = rheo_reason::spec::project_prose("write", sentence)?;
-    let made = rheo_reason::spec::synth_with(&spec, Some(signature))
-        .map_err(|reason| format!("{name}: {reason}"))?;
+    let attempt = |text: &str| -> Result<rheo_reason::spec::Generated, String> {
+        let spec = rheo_reason::spec::project_prose("write", text)
+            .map_err(|reason| format!("{name}: {reason}"))?;
+        rheo_reason::spec::synth_with(&spec, Some(signature))
+            .map_err(|reason| format!("{name}: {reason}"))
+    };
+    // A natural phrase maps through the declared lexicon first; a sentence that
+    // is already in the clause grammar is used as it stands. The direct error
+    // is the answer when both decline.
+    let made = match rheo_reason::code_phrase::translate(
+        rheo_reason::code_phrase::Language::Rust,
+        sentence,
+    ) {
+        Ok(mapped) => attempt(&mapped).or_else(|_| attempt(sentence))?,
+        Err(_) => attempt(sentence)?,
+    };
     // The synthesized source carries its own test module; the file already has
     // its tests, so only the function is spliced.
     let function = made

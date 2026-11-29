@@ -18,6 +18,7 @@ pub mod block;
 pub mod candidates;
 pub mod canonical;
 pub mod code_eval;
+pub mod code_phrase;
 pub mod code_prose;
 pub mod code_py;
 pub mod code_reader;

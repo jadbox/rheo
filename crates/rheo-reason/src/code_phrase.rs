@@ -1,0 +1,56 @@
+//! The translator: a natural phrase to a clause sentence through a closed
+//! lexicon. It is a separate stage on purpose — no string similarity, no
+//! stemming, no embeddings. An unmapped phrase refuses by name.
+
+/// The adapters a phrase may be translated for. The clause uses the source
+/// language's idioms in its spans, so the language is an argument, not a
+/// guess.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Language {
+    Rust,
+}
+
+/// A term of the closed lexicon: a word and the predicate it names.
+const TERMS: [(&str, &str); 2] = [("even", "x % 2 == 0"), ("odd", "x % 2 != 0")];
+
+pub fn translate(language: Language, text: &str) -> Result<String, String> {
+    match language {
+        Language::Rust => translate_rust(text),
+    }
+}
+
+fn translate_rust(text: &str) -> Result<String, String> {
+    let text = text.trim().trim_end_matches('.').trim();
+    // `returns the first even value in `xs`, or `None` when there is none`
+    if let Some(rest) = text.strip_prefix("returns the first ") {
+        let (term, rest) = rest
+            .split_once(" value in ")
+            .ok_or_else(|| format!("an unmapped phrase: {text}"))?;
+        let (collection, default) = rest
+            .split_once(", or ")
+            .ok_or_else(|| format!("an unmapped phrase: {text}"))?;
+        let default = default
+            .trim()
+            .strip_suffix(" when there is none")
+            .ok_or_else(|| format!("an unmapped phrase: {text}"))?
+            .trim();
+        let predicate = TERMS
+            .iter()
+            .find(|(word, _)| *word == term.trim())
+            .map(|(_, predicate)| *predicate)
+            .ok_or_else(|| format!("an unmapped term: {}", term.trim()))?;
+        let collection = collection.trim().trim_matches('`').trim();
+        let default = default.trim_matches('`').trim();
+        if collection.is_empty()
+            || !collection
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        {
+            return Err(format!("the collection is not a name: {collection}"));
+        }
+        return Ok(format!(
+            "for each `x` in `{collection}` [when `{predicate}`, then `return Some(*x)`]; returns `{default}`."
+        ));
+    }
+    Err(format!("an unmapped phrase: {text}"))
+}
