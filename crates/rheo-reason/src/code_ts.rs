@@ -159,8 +159,10 @@ fn explain_bound(
                 clauses.push(format!("binds {} to {}", fence(&binding), fence(&value)));
             }
             TsStatement::GuardedAppend(condition, target, value) => {
+                // The guarded clause has one spelling across adapters:
+                // `when c, then <clause>`.
                 clauses.push(format!(
-                    "when {}, {}",
+                    "when {}, then {}",
                     fence(&condition),
                     crate::prose::loop_clause("appends", target, value)
                 ));
