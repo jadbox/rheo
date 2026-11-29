@@ -255,6 +255,18 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
         effects.push(effect("type_hint", &fenced(name)?, &fenced(ty)?, "", span));
         return Some(());
     }
+    // A loop-control statement is a statement: `continue` and `break` have no
+    // operand and no clause of their own, so they are restated verbatim.
+    if matches!(clause.trim_end_matches(';'), "continue" | "break") {
+        effects.push(effect(
+            "stmt",
+            "",
+            "then",
+            clause.trim_end_matches(';'),
+            span,
+        ));
+        return Some(());
+    }
     if let Some(binding) = clause.strip_prefix("binds ") {
         let (decl, rest) = binding.split_once(" to ")?;
         let (keyword, name) = crate::code_source::declaration(&fenced(decl)?);
@@ -448,16 +460,35 @@ fn bracketed(text: &str) -> Option<&str> {
 fn bracket(text: &str) -> Option<(&str, &str)> {
     // The block delimiter is the first `[` *outside* a fenced span: an iter
     // may be `iters[0]`, whose bracket is part of the code, not the body.
-    let mut fenced = false;
+    // A fence is a run of backticks closed by a run of the same length — a
+    // condition that contains a backtick is double-fenced, and toggling on
+    // every backtick would leave the scan on the wrong side.
+    let bytes = text.as_bytes();
     let mut at = None;
-    for (index, ch) in text.char_indices() {
-        match ch {
-            '`' => fenced = !fenced,
-            '[' if !fenced => {
+    let mut index = 0usize;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'`' => {
+                let run = bytes[index..].iter().take_while(|b| **b == b'`').count();
+                let mut end = index + run;
+                while end < bytes.len() {
+                    if bytes[end] == b'`' {
+                        let close = bytes[end..].iter().take_while(|b| **b == b'`').count();
+                        end += close;
+                        if close == run {
+                            break;
+                        }
+                        continue;
+                    }
+                    end += 1;
+                }
+                index = end;
+            }
+            b'[' => {
                 at = Some(index);
                 break;
             }
-            _ => {}
+            _ => index += 1,
         }
     }
     let at = at?;
