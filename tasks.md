@@ -2068,3 +2068,10 @@ later item to dodge a failing earlier one.
   to their operand; `$` is allowed in an identifier. Dist exact 177 → 179,
   refusals 32 → 29; authored unchanged; Rust 3407/3412 wrong 0; gate 41 s.
   Next refusal: a brace-less `else return x` arm.
+
+- 2026-11-29 — **An `else` belongs to its branch; a control statement is never
+  a value.** A brace-less if/else chain was split at its first `;`, leaving
+  `else return x` as a refusal. The reader now folds `else`/`catch`/`finally`
+  into their statement, and the writer accepts a control statement by its head
+  (a restated span carries no terminator; the emitter adds it). Dist 179 → 187
+  exact, refusals 29 → 27; Rust 3413/3408 wrong 0; gate 37 s.

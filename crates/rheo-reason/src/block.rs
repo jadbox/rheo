@@ -422,8 +422,11 @@ impl Block {
                     let declaration = ["let ", "const ", "var "]
                         .iter()
                         .any(|cue| value.trim_start().starts_with(cue));
+                    // A restated span carries no terminator; the emitter adds
+                    // one. So a control statement is a statement by its head,
+                    // braced or flat: an if/else chain is never a value.
                     let control = matches!(value.trim(), "break" | "continue")
-                        || crate::block::block_statement(value)
+                        || control_head(value)
                         || declaration;
                     if !control && !crate::code_source::is_expression(value) {
                         return Err(format!("`{value}` is not a statement expression"));
@@ -838,13 +841,19 @@ pub(crate) fn compound_update(value: &str) -> Option<String> {
     Some(format!("{left} {op} {tail}"))
 }
 
-pub(crate) fn block_statement(text: &str) -> bool {
+/// Whether a statement opens with a control keyword: if, for, while, switch
+/// and try name statements, never values.
+pub(crate) fn control_head(text: &str) -> bool {
     let text = text.trim_start();
-    let head = [
+    [
         "if ", "if(", "match ", "match(", "while ", "while(", "loop", "for ", "for(", "unsafe",
-        "else ", "do ",
+        "switch ", "switch(", "try ", "try{", "else ", "do ",
     ]
     .iter()
-    .any(|cue| text.starts_with(cue));
-    head && text.trim_end().ends_with('}')
+    .any(|cue| text.starts_with(cue))
+}
+
+/// A statement whose body is a block: it needs no semicolon of its own.
+pub(crate) fn block_statement(text: &str) -> bool {
+    control_head(text) && text.trim_end().ends_with('}')
 }

@@ -1093,6 +1093,13 @@ have quoted is a coverage loss with no soundness gain, and a per-class count
 hides it: moving bodies from "read" to "refused" leaves the total unchanged,
 so a change must be diffed per function.
 
+**A statement is one syntactic unit.** An `else` belongs to its branch and a
+`catch` or `finally` to its `try`, so the reader never cuts between them: an
+if/else chain is one statement and restates whole. A control statement is a
+statement by its head, braced or flat, terminated or not. A restated span
+carries no final terminator — the emitter owns punctuation — so a flat control
+statement is validated by its head and terminated on the way out.
+
 **A language is two tables and two verbs.** An adapter is not a file. It is a
 pattern table (a syntax node of the language's parse to a neutral statement op),
 a template table (that op to the language's own text with holes), and the two

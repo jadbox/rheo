@@ -855,26 +855,41 @@ fn restated_block(text: &str) -> Option<(&str, &str)> {
         return None;
     }
     // A brace-less control statement ends at its ';': for (…) await f(x);
-    let open = text.find('{');
-    let semi = top_level(text, ';');
-    let mut end = match (open, semi) {
-        (Some(open), Some(semi)) if open > semi => semi + 1,
-        (Some(open), _) => matching(text, open, '{', '}')? + 1,
-        (None, Some(semi)) => semi + 1,
-        _ => return None,
-    };
+    let mut end = own_end(text)?;
     while let Some(rest) = text.get(end..) {
         let rest = rest.trim_start();
-        if !["catch", "finally"].iter().any(|cue| rest.starts_with(cue)) {
+        if !continues_statement(rest) {
             break;
         }
-        let rest_at = text.len() - rest.len();
-        let next_open = rest_at + rest.find('{')?;
-        end = matching(text, next_open, '{', '}')? + 1;
+        end = text.len() - rest.len() + own_end(rest)?;
     }
     // A multi-line statement keeps its own indentation: the sentence carries
     // the span verbatim, and the writer emits it as it was read.
     Some((text[..end].trim(), &text[end..]))
+}
+
+/// Whether `rest` continues the statement just read rather than starting a
+/// new one. `else` belongs to its branch, and `catch`/`finally` to its `try`:
+/// `if (c) a(); else b();` is one statement, not two.
+fn continues_statement(rest: &str) -> bool {
+    ["else", "catch", "finally"].iter().any(|cue| {
+        rest.strip_prefix(cue).is_some_and(|after| {
+            !after.starts_with(|ch: char| ch.is_alphanumeric() || ch == '_' || ch == '$')
+        })
+    })
+}
+
+/// The end of one statement's own syntax: a braced run to its `}`, or a
+/// brace-less one to its `;`.
+fn own_end(text: &str) -> Option<usize> {
+    let open = text.find('{');
+    let semi = top_level(text, ';');
+    match (open, semi) {
+        (Some(open), Some(semi)) if open > semi => Some(semi + 1),
+        (Some(open), _) => Some(matching(text, open, '{', '}')? + 1),
+        (None, Some(semi)) => Some(semi + 1),
+        _ => None,
+    }
 }
 
 /// A block of statements as clauses. A branch arm and a loop body are the
@@ -3514,10 +3529,14 @@ export function unstyledTokens(length: number): number[] {
     #[test]
     fn a_near_miss_is_not_a_production() {
         // An optional chain is not an append, and an else-if chain is not a
-        // two-arm branch: both stay restated statements.
+        // two-arm branch: both stay restated statements. An `else` belongs to
+        // its branch, so the chain is one statement, not two.
         for (source, clause) in [
             ("a?.b.push(v);", "then `a?.b.push(v)`"),
-            ("if (c) {} else if (d) {}", "then `if (c) {}`"),
+            (
+                "if (c) {} else if (d) {}",
+                "then `if (c) {} else if (d) {}`",
+            ),
         ] {
             let (statement, _) = next_statement(source).expect("a statement");
             assert!(
@@ -3536,7 +3555,7 @@ export function unstyledTokens(length: number): number[] {
                 "pick"
             )
             .expect("restated"),
-            "`pick` then `if (c) {}`; then `else if (d) {}`."
+            "`pick` then `if (c) {} else if (d) {}`."
         );
         // A `for await` header is not the loop law: it names nothing and
         // refuses, so it can never reach the loop or the append row.
