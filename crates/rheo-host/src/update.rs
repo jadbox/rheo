@@ -760,7 +760,13 @@ pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
         if quotes_block {
             report
                 .refused
-                .push((name, "its sentence quotes a block".to_string()));
+                // A quoted block is a copy, not a law: it round-trips, but
+                // there is nothing for the canonicaliser to compare, so the
+                // verb says so instead of claiming a rewrite.
+                .push((
+                    name,
+                    "its sentence quotes a block (a copy, not a law)".to_string(),
+                ));
             continue;
         }
         let spec = match rheo_reason::spec::project_prose("body", &explanation) {
