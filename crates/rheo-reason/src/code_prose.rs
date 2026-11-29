@@ -148,6 +148,23 @@ fn projects(text: &str) -> bool {
     crate::spec::project_prose("explain", text).is_ok()
 }
 
+/// The law that produced an explanation, for RHEO_READ_TRACE.
+fn trace_law(law: &str) {
+    if std::env::var_os("RHEO_READ_TRACE").is_some() {
+        eprintln!("law: {law}");
+    }
+}
+
+/// The law and the sentence it produced, for RHEO_READ_TRACE.
+fn trace_sentence(law: &str, text: &str) {
+    if std::env::var_os("RHEO_READ_TRACE").is_some() {
+        eprintln!(
+            "law+text: {law} :: {}",
+            text.chars().take(90).collect::<String>()
+        );
+    }
+}
+
 fn explain_after_bindings(name: &str, body: &str) -> Result<String, String> {
     if body.trim_start().starts_with("match ") {
         return match_body(name, body);
@@ -187,14 +204,20 @@ fn explain_after_bindings(name: &str, body: &str) -> Result<String, String> {
         ));
     }
     if let Some(chain) = if_chain(name, body) {
+        trace_law("if_chain");
         return chain;
     }
     match if_else(body) {
-        Ok((condition, then, otherwise)) => Ok(crate::prose::guard_sentence(
-            name, &condition, &then, &otherwise,
-        )),
+        Ok((condition, then, otherwise)) => {
+            let text = crate::prose::guard_sentence(name, &condition, &then, &otherwise);
+            trace_sentence("if_else", &text);
+            Ok(text)
+        }
         Err(error) => match block_then_tail(name, "", body) {
-            Ok(Some(text)) => Ok(text),
+            Ok(Some(text)) => {
+                trace_sentence("block_then_tail", &text);
+                Ok(text)
+            }
             Ok(None) => Err(error),
             Err(nested) => Err(nested),
         },
