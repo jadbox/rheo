@@ -2634,14 +2634,16 @@ fn synth_rust_body(
                     }
                 }
             }
+            // The writer's form policy: a guard chain is an early return in
+            // Rust. The sentence cannot carry the form; the corpus and the
+            // out-of-sample projects agree on this one (decision 0146).
             let mut body = String::new();
-            for (at, (condition, outcome)) in arms.iter().enumerate() {
+            for (condition, outcome) in arms.iter() {
                 let outcome = chain_outcome_text(outcome)?;
-                let branch = if at == 0 { "if" } else { "} else if" };
-                body.push_str(&format!("{branch} {condition} {{\n    {outcome}\n"));
+                body.push_str(&format!("if {condition} {{ return {outcome}; }}\n"));
             }
             let otherwise = chain_outcome_text(otherwise)?;
-            body.push_str(&format!("}} else {{\n    {otherwise}\n}}"));
+            body.push_str(&otherwise);
             let mut source = function_source(signature, &body);
             if let Some(test) = derived_chain_test(&name, arms, &otherwise, &declared) {
                 source.push_str(&test);
@@ -4947,6 +4949,9 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
         } else {
             (then.clone(), otherwise.clone())
         };
+        // The writer's form policy: a two-arm value conditional is the value
+        // form. The early-return spelling costs 5 workspace bodies and gains
+        // one out-of-sample function; decision 0146 keeps the corpus form.
         let body = format!(
             "if {subject} {operator} {threshold_text} {{ {shown_then} }} else {{ {shown_otherwise} }}"
         );
@@ -6426,9 +6431,10 @@ mod tests {
         let spec = project_prose("body", &explanation).expect("project");
         let made =
             synth_with(&spec, Some("fn wrap(value: i32, limit: i32) -> i32")).expect("synth");
+        // The writer's form: a chain is an early return (decision 0146).
         assert_eq!(
             made.body,
-            "if value < 0 {\n    limit - 1\n} else if value >= limit {\n    0\n} else {\n    value\n}"
+            "if value < 0 { return limit - 1; }\nif value >= limit { return 0; }\nvalue"
         );
         assert_eq!(made.params, vec!["value".to_string(), "limit".to_string()]);
         // An undeclared name in the chain refuses: the signature is the scope.
