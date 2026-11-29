@@ -758,8 +758,17 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
             return restate_block(text);
         };
         let rest = rest.trim_start();
-        // A brace-less loop body is not the block form: restate it.
-        let Some(open) = rest.find('{') else {
+        // A block belongs to the header only when it is the first token after
+        // it: a `{` past the header's own `;` opens a later statement, and a
+        // brace-less body is one statement, not a block. `find('{')` would
+        // take a brace from an arrow body several statements later.
+        let open = block_open(rest);
+        let braced = match (open, top_level(rest, ';')) {
+            (Some(open), Some(semi)) => open < semi,
+            (Some(_), None) => true,
+            (None, _) => false,
+        };
+        let Some(open) = open.filter(|_| braced) else {
             return restate_block(text);
         };
         let close = matching(rest, open, '{', '}').ok_or("unbalanced loop body")?;
