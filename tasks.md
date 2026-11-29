@@ -1513,3 +1513,17 @@ later item to dodge a failing earlier one.
   fold/guard families. A loop whose body is a quoted block stays a copy and
   is reported canonical or refused; expanding the rewrite set means expanding
   the reader's shapes (the same frontier as the `mut` drop).
+
+- 2026-11-29 — **Mapping reduction: a computed element is a map + reduce, and
+  `optimize` rewrites it.** `total += item.abs()` used to quote the loop. The
+  projector emits `map_ref` + `reduce`; the writer emits
+  `items.iter().map(|item| item.abs()).sum()`. The map kind is distinct because
+  a fold's element is in the source's `&T` terms (reference closure, no
+  `.copied()`) while a request's `maps each x to x * 2` is in values and copies.
+  A fallible element (`x.as_int()?`) refuses and stays quoted. Falsifier:
+  tmpagent/opt-map rewrites, crate tests green; opt-sum identity fold still
+  rewrites. Corpus 3378 fast / 3383 full (+2), wrong 0, gate green.
+- 2026-11-29 — **Prose corpus caught a real regression, not a test detail.**
+  Removing `.copied()` for every map broke two held-out filter+map+reduce
+  requests (`x * 2` over `&i64`); the gold set proved it before the gate. That
+  is why the map carries its own kind instead of one heuristic in the emitter.
