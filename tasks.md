@@ -1157,3 +1157,15 @@ later item to dodge a failing earlier one.
   `otherwise` −18, paired-when −18, bracketed mix "an `otherwise` needs a
   `when`"). It needs the clause boundary to follow the form before the branch
   can land; `parse_args` stays the falsifier.
+
+- 2026-11-28 — **Fences on single words: measured, rule stated, not yet shipped.**
+  A one-character name can be bare at the single exit (`prose::harmonize`),
+  with `strip_owner`/`without_name` accepting a bare owner. Result: 3365 →
+  3367 exact (+2), 312/313 lib tests; the one failure is a *state* sentence
+  (`f inserts head …; drops … when grow is false`) whose mechanism cue was not
+  in the owner-stripping list. Reverted to keep the tree green. The rule: fence
+  everything with operators, calls, fields, literals or several words; a single
+  identifier is bare when it cannot read as prose (single letter, `_`, a digit,
+  `CamelCase`); a lowercase dictionary word (`value`, `path`) stays fenced.
+  Remaining work: the owner-stripping cue list must name every mechanism
+  (inserts/drops/adds/multiplies/writes/removes), then re-measure.
