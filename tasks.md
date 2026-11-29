@@ -1527,3 +1527,18 @@ later item to dodge a failing earlier one.
   Removing `.copied()` for every map broke two held-out filter+map+reduce
   requests (`x * 2` over `&i64`); the gold set proved it before the gate. That
   is why the map carries its own kind instead of one heuristic in the emitter.
+
+- 2026-11-29 — **Fallible mapping reduction: `?` elements sum into a `Result`.**
+  `total += item.parse::<i64>()?; Ok(total)` was quoted (the fold law refused a
+  `?`). It is now a `map_ref` + `reduce` pair with relation `sum_result`; the
+  writer emits `Ok(items.iter().map(|item| item.parse::<i64>()).sum::<Result<i64,
+  _>>()?)`, taking the Ok type from the declared `Result` return. A fallible
+  element without the `Ok(acc)` tail, a non-Result return, and TypeScript all
+  refuse by name. Falsifier: tmpagent/opt-try rewrites, crate tests green (Ok
+  and Err). Corpus 3379 fast / 3384 full, wrong 0, gate green. optimize now has
+  three verified rewrite classes: identity, mapped, fallible.
+- 2026-11-29 — **`_` in the turbofish is inferred, measured first.** Four
+  emission forms were compiled with rustc before the law: the bare `sum?` and
+  `try_fold?` yield `i64`, not `Result`, and fail; `Ok(sum::<Result<i64, _>>()?)`
+  and `Ok(sum::<Result<_, _>>()?)` compile. The writer takes the Ok type from
+  the signature and leaves the error to inference.
