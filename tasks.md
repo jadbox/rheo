@@ -769,3 +769,19 @@ next; a `Reduce` shortcut would silently drop the accumulator binding that the
 inline law emits with an explicit `::<i64>`.
 
   corpus 3432 fast / 3437 full · wrong 0 · workspace green
+
+- 2026-11-29 — **The fold row failed on the fenced values, not on the shape.**
+  `Body::Fold { iter, method, init, acc, tail }` was built and the Rust/TS arms
+  spelled it; the corpus rose 3432 → 3433 with wrong 0. But `from_body` (the
+  Body → Block lowering the optimizer uses) emitted `let mut acc = `0`;` — the
+  init is the sentence's *fenced* text, and the inline law cleans it with
+  `ident`/`SpannedTerm` while a Body-driven lowering copies it. The optimize
+  test refused: "the body is a sentence, not code".
+
+  So a row whose values come from a sentence must clean them at the builder, as
+  the inline law does, and `from_body` must lower to the same text the emitter
+  would spell. Reverted whole; corpus 3432, wrong 0, workspace green.
+
+  The dispatch row needed no such cleaning because its keys and values are
+  spans the emitter writes verbatim; the fold's identity is a *term* the law
+  interprets. That distinction is the row's real cost.
