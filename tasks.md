@@ -1764,3 +1764,15 @@ later item to dodge a failing earlier one.
   <owner> has any <class>` → `chars().any(...)` with a class table
   (digits/letters/spaces). Ratchet 28 → 30. End-to-end: stripped/has_digit
   written, tests 2/2, check 2/2. Workspace 3395 fast, wrong 0, gate green.
+
+- 2026-11-29 — **Nested `when`: second build, second loss, reverted.** The
+  narrowed bracket (only a `when` with its own `otherwise`) reduced the loss
+  from −223 to −50 but synth refusals still doubled (61 → 109). The obstacle is
+  the representation: any bracket changes the form of an arm that already has
+  one. Recorded; not retried without a distinct clause kind and a delimiter
+  that does not touch ordinary arms.
+- 2026-11-29 — **Translator: average refuses by name (30/40).** `returns the
+  average of `values`` has no total clause; the guarded `None when …` form does
+  not project. The translator refuses with the reason instead of a panicking
+  division. Row added; ratchet unchanged at 30 mapped. Workspace 3395 fast,
+  wrong 0, gate green.

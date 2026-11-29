@@ -316,6 +316,12 @@ fn translate_rust(text: &str) -> Result<String, String> {
                 .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
         {
             let property = property.trim();
+            // An average is not a total function: refuse with the reason.
+            if property == "average" {
+                return Err(format!(
+                    "an average of a possibly empty collection is not a total function; state the empty case for `{owner}`"
+                ));
+            }
             return match PROPERTIES.iter().find(|(phrase, _)| *phrase == property) {
                 Some((_, shape)) => Ok(format!("returns `{}`.", shape.replace("{owner}", owner))),
                 None => Err(format!("an unmapped property: {property}")),
@@ -340,6 +346,18 @@ fn translate_rust(text: &str) -> Result<String, String> {
         }
         return Ok(format!("returns `{slot}.is_empty()`."));
     }
+    // An average is not a total function: the empty case has no value, and
+    // the projector has no guarded division. Refuse with the reason instead
+    // of emitting a division that panics on an empty collection.
+    if let Some(owner) = text.strip_prefix("returns the average of ") {
+        let owner = owner.trim().trim_matches(char::from(96)).trim();
+        if !owner.is_empty() {
+            return Err(format!(
+                "an average of a possibly empty collection is not a total function; state the empty case for `{owner}`"
+            ));
+        }
+    }
+
     // returns <owner> with the spaces trimmed: a trim and a fresh string.
     if let Some(rest) = text.strip_prefix("returns ")
         && let Some(owner) = rest

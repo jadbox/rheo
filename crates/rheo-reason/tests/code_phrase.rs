@@ -168,3 +168,9 @@ fn a_trim_and_a_character_class_quantifier_map() {
     let error = translate(Language::Rust, "returns whether `text` has any emoji").unwrap_err();
     assert!(error.contains("unmapped character class"), "{error}");
 }
+
+#[test]
+fn an_average_refuses_with_its_reason() {
+    let error = translate(Language::Rust, "returns the average of `values`").unwrap_err();
+    assert!(error.contains("not a total function"), "{error}");
+}
