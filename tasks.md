@@ -1331,3 +1331,13 @@ later item to dodge a failing earlier one.
   block`). Corpus unchanged 3371 — a named prerequisite with the falsifier
   green. Second finding: `edit` on a quoted-block sentence refuses (`the clause
   occurs 0 times`) because the clause lives inside the quote; next defect.
+
+- 2026-11-28 — **Quoted-block edit: the refusal was my quoting, not the engine.**
+  `edit` reaches a clause inside a `then`-quoted block: the while is restated
+  verbatim as a step, the clause `index += 1` matches, the body re-synthesizes,
+  tests pass, and `undo` is byte-identical (169 ms / 4 ms). The earlier `occurs 0
+  times` came from passing the clause in double quotes: the prompt syntax strips
+  single quotes, so the matcher saw `"index += 1"`. Corrected and pinned by
+  `crates/rheo-cli/tests/quoted_edit.rs`. Trimming double quotes was tried and
+  reverted — in a TS clause `"other"` the quotes are the literal, and trimming
+  them makes the clause ambiguous (`write_gate` caught it).
