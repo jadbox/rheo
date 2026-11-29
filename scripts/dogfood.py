@@ -66,14 +66,23 @@ def sentences(source: pathlib.Path) -> dict:
         [str(rheo), "ask", f"map {source}"], capture_output=True, text=True
     ).stdout
     found = {}
+    current = None
     for line in out.splitlines():
-        if "\t" not in line:
+        if "\t" in line and line.startswith(str(source)):
+            head, prose = line.split("\t", 1)
+            if prose.startswith("REFUSED"):
+                current = None
+                continue
+            # A sentence may span lines: a fence keeps its newlines.
+            current = head.split(":")[-1]
+            found[current] = prose
             continue
-        head, prose = line.split("\t", 1)
-        if prose.startswith("REFUSED"):
+        # Blank lines are part of a multi-line sentence: keep them.
+        if current is not None and not line.startswith(str(source)) and " functions:" not in line:
+            found[current] += "\n" + line
             continue
-        found[head.split(":")[-1]] = prose.rstrip(".")
-    return found
+        current = None
+    return {name: prose.rstrip(".") for name, prose in found.items()}
 
 
 def project_of(source: pathlib.Path) -> pathlib.Path:

@@ -1973,3 +1973,10 @@ later item to dodge a failing earlier one.
   validation (`type_kind`/`literal_kind`) that the inline branch interleaved with
   emission, and the IR arm has to reproduce that order exactly before the branch
   can be deleted.
+
+- 2026-11-29 — **The nanoid refusals were a harness artifact.** dogfood kept
+  only the first line of a multi-line sentence, so closures arrived truncated.
+  Fixed (blank lines kept, continuations accumulated): nanoid 2/8 → 7/8. The
+  remaining loss is real — `customAlphabet` regenerates a body that fails the
+  package tests, and the write gate reverts it. Corpus 3403/3398 wrong 0; scan
+  unchanged; fixtures 44/44; gate 55 s.
