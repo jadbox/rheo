@@ -464,3 +464,21 @@ reverted rather than patched.
   it builds offline; its own 13 tests pass). Read: **6 functions, 6 exact, 0
   refused**. Optimize: 0 rewritten, 3 unchanged, 3 refused with "its comments
   would be lost" — the guard protecting the crate's documentation.
+
+- 2026-11-29 — **The brace class needs a clause, not an emitter branch.** Of the
+  20 dist not-exact bodies, 4-5 are a brace-less two-arm branch:
+  `if (c) a(); else b();` is read as `when c [then a]; otherwise [then b]`, so
+  the emitter brackets both arms. The reader has the form (it read a brace-less
+  `if`), but `TsStatement::Branch` does not carry it. Extending the emitter to
+  accept a flat alternative produced `when c, then then a` — the clause grammar
+  has no flat `otherwise` for statements, only for values — and no metric
+  moved. Reverted: the fix belongs in the clause language (a flat
+  `otherwise <statement>`), not in the emitter.
+
+- 2026-11-29 — **Two more published Rust crates read, none rewritable.**
+  `itoa 1.0.19`: 6 functions, 6 exact, 0 refused. `adler2 2.0.1`: 8 functions,
+  8 exact, 0 refused (its `[dependencies.core]` optional removed so it builds
+  offline; its 10 tests pass). `optimize` rewrote nothing in either, and that
+  is the correct answer: published code is already canonical, and the writer
+  changes a body only when the sentence says something the source did not. The
+  rewrite path is demonstrated on `tmpagent/rustdog` instead.
