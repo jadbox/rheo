@@ -1229,3 +1229,23 @@ later item to dodge a failing earlier one.
   `chain_comma` fails). Corpus unchanged at 3369 fast / 3374 full — no workspace
   body has this shape, so the metric is blind to the capability; kept as a named
   prerequisite with the falsifier green (the 0146 precedent).
+
+- 2026-11-28 — **Second non-declared program** (`tmpagent/gen-tool2`: a dispatch,
+  a guarded fold with an error path, and a join; 4 tests). `command_name`
+  (string dispatch) wrote from prose in 277 ms and is exact; `stats` refused
+  (`no declared mechanism cue` — a *bracketed* loop body with a guard, several
+  accumulations and a guarded set is outside the grammar; the flat fold form
+  `for each x in xs, adds x to sum` works and writes `xs.iter().copied().sum()`);
+  `join_names` refused (`no action to synthesize` — the Rust adapter has no
+  map+join, only TS). The two refusals were hand-written; then `check` 3/3
+  exact, tests 4/4, `optimize` 0 rewritten in 4 ms, `edit` 188 ms kept, `undo`
+  4 ms md5-identical. So generation is 1 of 3 on the second shape, with both
+  refusals named.
+- 2026-11-28 — **chain_comma is a parser detail, not a law.** Attempts: a comma
+  arm split in `guard_arm_effects`, a guard so `expression_chain` does not
+  swallow later arms, the raw sentence instead of the normalized one, and a
+  negative-literal scalar. Each was sound, none moved the corpus (3369) or the
+  row; reverted under the gate. Next probe: print the effects of
+  `wrap returns -1 when value < 0, 9 when value > 9, otherwise value` at the
+  point `guard_arm_effects` returns None — the failure is inside its arm
+  predicate (`closed_comparison` or `return_term`), not in the split.
