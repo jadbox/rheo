@@ -1,0 +1,8 @@
+[package]
+name = "rheo-code"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+rheo-reason = { path = "../rheo-reason" }
+rheo-rust = { path = "../rheo-rust" }

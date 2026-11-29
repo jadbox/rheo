@@ -1213,7 +1213,7 @@ pub(crate) const BODY_KINDS: &[&str] = &[
     "endloop",
     "retif",
 ];
-pub(crate) const BODY_REQUIRED: &[&str] = &[
+pub const BODY_REQUIRED: &[&str] = &[
     "unit",
     "bind",
     "state",
@@ -1238,7 +1238,7 @@ pub(crate) const BODY_REQUIRED: &[&str] = &[
     "retif",
 ];
 
-pub(crate) fn body_shaped(spec: &Spec) -> bool {
+pub fn body_shaped(spec: &Spec) -> bool {
     spec.effects
         .iter()
         .any(|effect| BODY_REQUIRED.contains(&effect.kind))

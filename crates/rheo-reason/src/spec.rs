@@ -1346,7 +1346,7 @@ fn guard_effect(condition: &str) -> Option<(String, String)> {
     }
 }
 
-pub(crate) fn plain_ident(text: &str) -> bool {
+pub fn plain_ident(text: &str) -> bool {
     !text.is_empty()
         && text
             .chars()
@@ -2183,7 +2183,7 @@ fn dispatch_shaped(text: &str) -> bool {
 }
 
 /// The primitive kind of a ground literal.
-pub(crate) fn literal_kind(text: &str) -> Option<&'static str> {
+pub fn literal_kind(text: &str) -> Option<&'static str> {
     if text.len() >= 2 && text.starts_with('"') && text.ends_with('"') {
         Some("str")
     } else if text.parse::<i64>().is_ok() {
@@ -2198,7 +2198,7 @@ pub(crate) fn literal_kind(text: &str) -> Option<&'static str> {
 }
 
 /// The primitive kind of a declared parameter or return type.
-pub(crate) fn type_kind(ty: &str) -> Option<&'static str> {
+pub fn type_kind(ty: &str) -> Option<&'static str> {
     match ty.trim() {
         "&str" | "&'static str" => Some("str"),
         "bool" => Some("bool"),
@@ -2700,7 +2700,7 @@ pub(crate) fn request_spec(request: &str) -> Result<(String, Spec), String> {
     }
 }
 
-pub(crate) fn normalize_mechanism(text: &str) -> String {
+pub fn normalize_mechanism(text: &str) -> String {
     let text = text.trim();
     for (from, to) in [
         ("return ", "returns "),
@@ -3829,7 +3829,7 @@ fn literal_or_ident(text: &str) -> String {
 
 /// A synthesized parameter name: lowercase snake_case. A capitalized name
 /// (`None`) is a value or a variant, not a slot.
-pub(crate) fn slot_name(text: &str) -> bool {
+pub fn slot_name(text: &str) -> bool {
     !text.is_empty()
         && text
             .chars()
@@ -3850,7 +3850,7 @@ fn operand(text: &str) -> String {
     }
 }
 
-pub(crate) fn ident(text: &str) -> String {
+pub fn ident(text: &str) -> String {
     let mut out: String = text
         .chars()
         .map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '_' })
@@ -3867,13 +3867,13 @@ pub(crate) fn ident(text: &str) -> String {
 
 /// A relation that carries an object (`report temperature`) needs an explicit
 /// encoding when the body is a guard.
-pub(crate) fn bridge_relation(relation: &str) -> bool {
+pub fn bridge_relation(relation: &str) -> bool {
     relation.split_whitespace().count() > 1
 }
 
 /// A boolean state guard synthesizes a predicate over one bool: the state
 /// holds when the subject is absent (negated) or present (identity).
-pub(crate) fn state_guard(target: &str, action: &str, guard: &Effect) -> Result<Generated, String> {
+pub fn state_guard(target: &str, action: &str, guard: &Effect) -> Result<Generated, String> {
     let subject = ident(&guard.subject);
     let positive = guard.relation == "present";
     if let Some(error) = action.strip_prefix("report ") {
@@ -3947,7 +3947,7 @@ pub(crate) fn state_guard(target: &str, action: &str, guard: &Effect) -> Result<
     })
 }
 
-pub(crate) fn state_name(relation: &str, positive: bool) -> String {
+pub fn state_name(relation: &str, positive: bool) -> String {
     match relation {
         "on" => if positive { "on" } else { "off" }.to_string(),
         "open" => if positive { "open" } else { "closed" }.to_string(),

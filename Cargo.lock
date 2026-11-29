@@ -598,15 +598,25 @@ dependencies = [
  "plugin-lp",
  "plugin-lsp",
  "rheo-build",
+ "rheo-code",
  "rheo-host",
  "rheo-library",
  "rheo-read",
  "rheo-reason",
  "rheo-repair",
+ "rheo-rust",
  "rheo-serve",
  "rheo-simplify",
  "serde_json",
  "world-plugin",
+]
+
+[[package]]
+name = "rheo-code"
+version = "0.1.0"
+dependencies = [
+ "rheo-reason",
+ "rheo-rust",
 ]
 
 [[package]]
@@ -659,6 +669,7 @@ name = "rheo-reason"
 version = "0.1.0"
 dependencies = [
  "rheo-algebra",
+ "rheo-rust",
  "tree-sitter",
  "tree-sitter-javascript",
  "tree-sitter-typescript",
@@ -704,6 +715,7 @@ dependencies = [
  "rheo-host",
  "rheo-library",
  "rheo-reason",
+ "rheo-rust",
  "rheo-simplify",
  "serde_json",
 ]

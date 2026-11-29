@@ -11,7 +11,7 @@
 //! and a tick loop. Snake is an instance; Tetris and Pac-Man need new
 //! components, not a new path.
 
-use crate::program_plan::{ComponentKind, ProgramPlan, Realization};
+use rheo_reason::program_plan::{ComponentKind, ProgramPlan, Realization};
 use std::collections::BTreeMap;
 
 /// A generated program: its files, and the provenance of each part.
@@ -240,8 +240,8 @@ pub fn assemble_marks_ts(request: &str) -> Result<GeneratedProgram, String> {
     ];
     let mut derived = Vec::new();
     for (prose, header) in cases {
-        let spec = crate::spec::project_prose("assembled", &prose)?;
-        let made = crate::code_ts::synthesize_spec(&spec, header)?;
+        let spec = rheo_reason::spec::project_prose("assembled", &prose)?;
+        let made = rheo_reason::code_ts::synthesize_spec(&spec, header)?;
         derived.push(made.name);
         game.push_str(&made.source);
         game.push('\n');
@@ -841,13 +841,13 @@ fn assemble_falling(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgra
 /// Bind one template from the plan's role map: only its own holes.
 fn bind(name: &str, bindings: &BTreeMap<&'static str, String>) -> Result<String, String> {
     let template =
-        crate::template::get(name).ok_or_else(|| format!("no declared template `{name}`"))?;
+        rheo_reason::template::get(name).ok_or_else(|| format!("no declared template `{name}`"))?;
     let subset: BTreeMap<&str, String> = template
         .params
         .iter()
         .filter_map(|param| bindings.get(param).map(|value| (*param, value.clone())))
         .collect();
-    crate::template::instantiate(name, &subset)
+    rheo_reason::template::instantiate(name, &subset)
 }
 
 /// One derived function: a prose mechanism and the declared signature.
@@ -856,8 +856,8 @@ fn derived_function(
     signature: &str,
     derived: &mut Vec<String>,
 ) -> Result<String, String> {
-    let spec = crate::spec::project_prose("assembled", prose)?;
-    let made = crate::spec_rust::synth_with(&spec, Some(signature))?;
+    let spec = rheo_reason::spec::project_prose("assembled", prose)?;
+    let made = rheo_rust::synth_with(&spec, Some(signature))?;
     derived.push(made.name.clone());
     let mut source = made.source;
     source.push('\n');
@@ -886,10 +886,10 @@ fn binary_name(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::program_plan::ProgramComponent;
+    use rheo_reason::program_plan::ProgramComponent;
 
     fn snake_plan() -> ProgramPlan {
-        crate::program_plan::plan_program(
+        rheo_reason::program_plan::plan_program(
             "a 30x15 snake that wraps, eats food, grows, keeps score, wasd controls",
         )
         .expect("plan")

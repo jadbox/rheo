@@ -118,7 +118,7 @@ pub(crate) fn harmonize(sentence: &str) -> String {
     out
 }
 
-pub(crate) fn fence(text: &str) -> String {
+pub fn fence(text: &str) -> String {
     // A span that itself contains a backtick is double-fenced with a space on
     // each side, so the closing run is unambiguous to a reader.
     if text.contains('`') {
@@ -294,7 +294,7 @@ pub(crate) fn clause_separator_outside_fences(text: &str) -> bool {
 /// Split a quoted block into statements at `; ` outside a fence. A clause law,
 /// not an adapter's: the projector re-reads a block the same way whatever the
 /// language, because the block is a span of sentences, not of syntax.
-pub(crate) fn split_statements(text: &str) -> Vec<String> {
+pub fn split_statements(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut cursor = text;
     while let Some((part, tail)) = split_outside_fences(cursor, "; ") {

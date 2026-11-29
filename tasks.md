@@ -638,3 +638,20 @@ reverted rather than patched.
   its calls read `rheo_rust::…`. Workspace builds and tests green, corpus 3431
   fast, wrong 0. The implementation still lives in the engine because
   `assemble` calls it; that call is the last thing to move.
+
+- 2026-11-29 — **The last engine-side adapter caller is out of the engine.**
+  `assemble.rs` (981 lines: prose mechanisms → a whole Rust or TypeScript
+  program) moved to a new `crates/rheo-code`, which depends on the engine and
+  on `rheo-rust`. It emits both languages, so it was never an adapter and could
+  not live in one; the engine no longer names an adapter in production code.
+  CLI callers read `rheo_code::assemble::…`. Workspace green, corpus 3431,
+  wrong 0, authored 58.
+
+  Moving `spec_rust.rs` into `rheo-rust` was attempted and reverted: the
+  projector's own tests compose through the emitter (`use
+  crate::spec_rust::{…}`), and once the file leaves, `synth` resolves to the
+  engine's unrelated function and the test imports clash. The move needs those
+  40 test uses migrated to `rheo_rust` first — a test move, not a file move.
+  Engine helpers used by adapters were made `pub` (`place`, `compound_update`,
+  `block_statement`, `split_statements`, plus the spec helpers) — the adapter
+  contract, now explicit.

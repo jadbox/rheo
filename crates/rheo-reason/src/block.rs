@@ -641,7 +641,7 @@ fn step_of_stmt(stmt: &Stmt) -> Result<StateStep, String> {
 
 /// A place: a name, a deref, a field path, or an index chain — the target of
 /// an assignment. A call or a binary expression is not a place.
-pub(crate) fn place(text: &str) -> bool {
+pub fn place(text: &str) -> bool {
     let text = text.trim();
     if text.is_empty() || !crate::code_source::is_expression(text) {
         return false;
@@ -813,7 +813,7 @@ mod tests {
 /// A statement whose body is a block: no trailing `;` is required.
 /// `a = a + b` and `a += b` are one statement: the sentence does not carry
 /// the spelling, so the writer emits the compound form.
-pub(crate) fn compound_update(value: &str) -> Option<String> {
+pub fn compound_update(value: &str) -> Option<String> {
     let value = value.trim_end_matches(';').trim();
     let (left, right) = value.split_once(" = ")?;
     let left = left.trim();
@@ -855,6 +855,6 @@ pub(crate) fn control_head(text: &str) -> bool {
 }
 
 /// A statement whose body is a block: it needs no semicolon of its own.
-pub(crate) fn block_statement(text: &str) -> bool {
+pub fn block_statement(text: &str) -> bool {
     control_head(text) && text.trim_end().ends_with('}')
 }

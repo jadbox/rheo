@@ -1,0 +1,8 @@
+//! Program assembly: dispatch across the adapters.
+//!
+//! A program is assembled from prose mechanisms and declared signatures, and it
+//! may be Rust or TypeScript, so it belongs above the adapters — not in the
+//! engine and not in one language's crate. This is the first resident of the
+//! `rheo-code` layer the split planned.
+
+pub mod assemble;

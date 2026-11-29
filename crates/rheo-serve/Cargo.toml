@@ -11,6 +11,7 @@ name = "rheo-serve"
 path = "src/bin/rheo-serve.rs"
 
 [dependencies]
+rheo-rust = { path = "../rheo-rust" }
 plugin-bash = { path = "../plugin-bash" }
 plugin-lp = { path = "../plugin-lp" }
 rheo-build = { path = "../rheo-build" }

@@ -13,7 +13,6 @@
 //! It does not depend on `rheo-dzog`, `rheo-dzog-render`, or any GPU crate.
 
 pub mod aliases;
-pub mod assemble;
 pub mod block;
 pub mod candidates;
 pub mod canonical;
@@ -38,9 +37,10 @@ pub mod measure;
 pub mod optimize;
 mod overlay;
 pub mod plan;
+pub mod spec_rust;
 pub mod program_plan;
 pub mod proof;
-mod prose;
+pub mod prose;
 pub mod prose_plan;
 pub mod reader_cert;
 pub mod reader_seq;
@@ -53,7 +53,6 @@ pub mod sequence;
 pub mod signature;
 pub mod simplify;
 pub mod spec;
-pub mod spec_rust;
 pub mod support;
 pub mod syntax;
 pub mod synth_body;
