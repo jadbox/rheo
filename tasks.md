@@ -2021,3 +2021,9 @@ later item to dodge a failing earlier one.
   the largest class. Flat emission gains 19; one braced fixture becomes a form
   miss and its test now states the canonical form. A braced flag on the IR is
   the follow-up if braced sources prove common. Rust 3404, wrong 0; gate 44 s.
+
+- 2026-11-29 — **Authored-source scan (63 functions, 26 exact); a quoted block
+  arm is not flat.** The old scan measured dist bundles. `scripts/scan-ts.py`
+  measures authored sources; the first class from its sample is an `if` whose
+  arm is a quoted for-block, now emitted braced. Dist scan 161 → 162, authored
+  25 → 26, Rust 3404 wrong 0, gate 46 s.

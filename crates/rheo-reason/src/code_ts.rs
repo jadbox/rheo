@@ -2644,8 +2644,15 @@ fn ts_sequence_with_tail(
                 }
                 // A guard whose arm is one plain statement is the flat
                 // clause's form, and the source writes it without braces.
+                // A quoted block is not a one-statement arm: an if whose arm
+                // is a for block would drop the braces the source had.
+                let quoted_block = matches!(
+                    &then[0],
+                    Stmt::Store { value } if crate::block::block_statement(value)
+                );
                 let flat = otherwise.is_empty()
                     && then.len() == 1
+                    && !quoted_block
                     && !matches!(
                         then[0],
                         Stmt::When { .. }
