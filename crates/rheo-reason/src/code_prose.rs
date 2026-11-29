@@ -234,13 +234,15 @@ fn explain_after_bindings(name: &str, body: &str) -> Result<String, String> {
         return chain;
     }
     match if_else(body) {
-        Ok((condition, then, after, otherwise)) => {
-            let text = match &after {
-                Some(after) => {
-                    crate::prose::guard_block_sentence(name, &condition, &then, after, &otherwise)
-                }
-                None => crate::prose::guard_sentence(name, &condition, &then, &otherwise),
-            };
+        Ok((condition, then, after, otherwise, else_after)) => {
+            let text = crate::prose::guard_block_sentence(
+                name,
+                &condition,
+                &then,
+                after.as_deref(),
+                &otherwise,
+                else_after.as_deref(),
+            );
             trace_sentence("if_else", &text);
             Ok(text)
         }
@@ -1393,7 +1395,7 @@ fn if_chain(name: &str, body: &str) -> Option<Result<String, String>> {
     }
 }
 
-fn if_else(body: &str) -> Result<(String, String, Option<String>, String), String> {
+fn if_else(body: &str) -> Result<(String, String, Option<String>, String, Option<String>), String> {
     let rest = body.strip_prefix("if ").ok_or("not a single conditional")?;
     let open = rest.find('{').ok_or("no then block")?;
     let condition = rest[..open]
@@ -1423,6 +1425,7 @@ fn if_else(body: &str) -> Result<(String, String, Option<String>, String), Strin
             crate::prose::flatten(returned),
             None,
             crate::prose::flatten(otherwise),
+            None,
         ));
     }
     let (then, then_leading) = outcome_parts(&rest[open + 1..close])?;
@@ -1433,14 +1436,12 @@ fn if_else(body: &str) -> Result<(String, String, Option<String>, String), Strin
     }
     let close = matching(after, open)?;
     let (otherwise, else_leading) = outcome_parts(&after[open + 1..close])?;
-    if !else_leading.is_empty() {
-        return Err("an else block with statements is not the shape".to_string());
-    }
     if !after[close + 1..].trim().is_empty() {
         return Err("trailing steps".to_string());
     }
     let after = (!then_leading.is_empty()).then(|| then_leading.join("; "));
-    Ok((condition, then, after, otherwise))
+    let else_after = (!else_leading.is_empty()).then(|| else_leading.join("; "));
+    Ok((condition, then, after, otherwise, else_after))
 }
 
 /// A block statement followed by a tail: `if <c> { <steps> } [else { <steps> }]
@@ -1627,6 +1628,14 @@ fn outcome_parts(text: &str) -> Result<(String, Vec<String>), String> {
     // statements is a value only when the block does not end in `;`.
     if !leading.is_empty() && terminated {
         return Err("not one outcome expression".to_string());
+    }
+    // A binding arm has its own composition law (binds ...; returns ...);
+    // this clause is for plain statements before a value.
+    if leading
+        .iter()
+        .any(|part| part.trim_start().starts_with("let "))
+    {
+        return Err("a binding arm has its own law".to_string());
     }
     let leading: Vec<String> = leading.iter().map(|part| part.to_string()).collect();
     let value = last.trim_end_matches(';').trim();

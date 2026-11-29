@@ -1509,7 +1509,7 @@ pub fn synthesize_spec(spec: &crate::spec::Spec, header: &str) -> Result<Generat
     if spec
         .effects
         .iter()
-        .any(|effect| effect.kind == "if_value_block")
+        .any(|effect| matches!(effect.kind, "if_value_block" | "if_default_block"))
     {
         return Err("an arm block is not declared for TypeScript".to_string());
     }

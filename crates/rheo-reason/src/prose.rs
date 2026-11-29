@@ -169,17 +169,25 @@ pub(crate) fn guard_block_sentence(
     name: &str,
     condition: &str,
     then: &str,
-    after: &str,
+    then_after: Option<&str>,
     otherwise: &str,
+    else_after: Option<&str>,
 ) -> String {
-    format!(
-        "{} returns {} when {} after {}; otherwise {}.",
+    let mut text = format!(
+        "{} returns {} when {}",
         fence(name),
         fence(then),
-        fence(condition),
-        fence(after),
-        fence(otherwise)
-    )
+        fence(condition)
+    );
+    if let Some(after) = then_after {
+        text.push_str(&format!(" after {}", fence(after)));
+    }
+    text.push_str(&format!("; otherwise {}", fence(otherwise)));
+    if let Some(after) = else_after {
+        text.push_str(&format!(" after {}", fence(after)));
+    }
+    text.push('.');
+    text
 }
 
 pub(crate) fn guard_sentence(name: &str, condition: &str, then: &str, otherwise: &str) -> String {

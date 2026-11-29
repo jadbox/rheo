@@ -645,11 +645,15 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                 span: span.clone(),
             })
             .collect();
-        if let Some(value) = chain.default {
+        if let Some((value, after)) = chain.default {
             effects.push(Effect {
-                kind: default,
+                kind: if after.is_some() {
+                    "if_default_block"
+                } else {
+                    default
+                },
                 subject: String::new(),
-                relation: "otherwise".to_string(),
+                relation: after.unwrap_or_else(|| "otherwise".to_string()),
                 object: value,
                 span,
             });
@@ -1332,7 +1336,24 @@ struct ExpressionChain {
     slot: String,
     /// (condition, value, statements before the value)
     arms: Vec<(String, String, Option<String>)>,
-    default: Option<String>,
+    /// (value, statements before the value)
+    default: Option<(String, Option<String>)>,
+}
+
+/// An `otherwise` arm: its value and the statements that run before it.
+fn default_arm(text: &str) -> Option<(String, Option<String>)> {
+    let (value, after) = match crate::prose::split_outside_fences(text, " after ") {
+        Some((value, statements)) => (
+            value,
+            Some(statements.trim().trim_matches('`').trim().to_string()),
+        ),
+        None => (text, None),
+    };
+    let value = value.trim().trim_matches('`').trim();
+    if !crate::code_source::is_expression(value) {
+        return None;
+    }
+    Some((value.to_string(), after))
 }
 
 fn expression_chain(text: &str) -> Option<ExpressionChain> {
@@ -1343,13 +1364,10 @@ fn expression_chain(text: &str) -> Option<ExpressionChain> {
         .trim();
     // Arms are separated by '; ' or, when the sentence has no semicolon, by a
     // comma outside a span: `returns A when C, B when D, otherwise E`.
-    let (default, arms_text): (Option<String>, Vec<String>) =
+    let (default, arms_text): (Option<(String, Option<String>)>, Vec<String>) =
         if !rest.contains("; ") && rest.matches(" when ").count() > 1 {
             let (head, otherwise) = rest.split_once(" otherwise ")?;
-            let default = otherwise.trim_matches('`').trim();
-            if !crate::code_source::is_expression(default) {
-                return None;
-            }
+            let default = default_arm(otherwise)?;
             // The comma before 'otherwise' belongs to the separator.
             let head = head.trim().trim_end_matches(',').trim();
             let mut parts: Vec<String> = Vec::new();
@@ -1359,7 +1377,7 @@ fn expression_chain(text: &str) -> Option<ExpressionChain> {
                 cursor = tail;
             }
             parts.push(cursor.trim().to_string());
-            (Some(default.to_string()), parts)
+            (Some(default), parts)
         } else {
             // Arms are separated by `; ` outside a span: an arm block's
             // statements may themselves contain `; `.
@@ -1372,16 +1390,10 @@ fn expression_chain(text: &str) -> Option<ExpressionChain> {
             clauses.push(cursor);
             let (last, arms_text) = clauses.split_last()?;
             match last.trim().strip_prefix("otherwise ") {
-                Some(default) => {
-                    let default = default.trim_matches('`').trim();
-                    if !crate::code_source::is_expression(default) {
-                        return None;
-                    }
-                    (
-                        Some(default.to_string()),
-                        arms_text.iter().map(|arm| arm.to_string()).collect(),
-                    )
-                }
+                Some(default) => (
+                    Some(default_arm(default)?),
+                    arms_text.iter().map(|arm| arm.to_string()).collect(),
+                ),
                 None => (None, clauses.iter().map(|arm| arm.to_string()).collect()),
             }
         };
@@ -4877,7 +4889,7 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
         let default = spec
             .effects
             .iter()
-            .find(|effect| effect.kind == "if_default")
+            .find(|effect| matches!(effect.kind, "if_default" | "if_default_block"))
             .ok_or("a predicate chain needs an `otherwise`")?;
         let mut body = String::new();
         for (at, effect) in spec
@@ -4902,7 +4914,15 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
                 ));
             }
         }
-        body.push_str(&format!(" else {{\n    {}\n}}", default.object));
+        if default.kind == "if_default_block" {
+            body.push_str(" else {\n");
+            for statement in split_statements(&default.relation) {
+                body.push_str(&format!("    {statement};\n"));
+            }
+            body.push_str(&format!("    {}\n}}", default.object));
+        } else {
+            body.push_str(&format!(" else {{\n    {}\n}}", default.object));
+        }
         let source = function_source(signature, &body);
         return Ok(Generated {
             source,
@@ -6047,6 +6067,16 @@ mod tests {
             made.body
         );
         assert!(made.body.contains("Ok(())"), "{}", made.body);
+    }
+
+    #[test]
+    fn an_else_arm_block_runs_statements_before_its_value() {
+        let prose = "`describe` returns `format!(\"small: {n}\")` when `n >= 0`; otherwise `format!(\"big: {n}\")` after `n = -n`.";
+        let spec = project_prose("t", prose).expect("else block");
+        assert_eq!(spec.effects[1].kind, "if_default_block");
+        let made = synth_with(&spec, Some("pub fn describe(mut n: i64) -> String")).expect("synth");
+        assert!(made.body.contains("n = -n;"), "{}", made.body);
+        assert!(made.body.contains("format!"), "{}", made.body);
     }
 
     #[test]

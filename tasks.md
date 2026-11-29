@@ -1736,3 +1736,10 @@ later item to dodge a failing earlier one.
   clause corrected to the table's count clause; disclosed). Ratchet 24 → 27.
   End-to-end: word_total/line_total written, tests 2/2, check 2/2. Workspace
   3398 full, wrong 0, gate green.
+
+- 2026-11-29 — **Else arm block landed (arm-block mirror).** `otherwise `V`
+  after `S`` → `if_default_block`; writer emits the statements then the value.
+  Binding arms decline to the binder law. Workspace 3398 → 3400 full, law-exact
+  1707 → 1709, wrong 0, gate green. 67-file scan flat at 763: the two resolved
+  else-block refusals are form misses, so the strict >763 gate was missed; the
+  change was kept because the workspace rose and no refusal regressed.
