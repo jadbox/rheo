@@ -1932,3 +1932,10 @@ later item to dodge a failing earlier one.
   semicolon-free leading bindings, and `i--` in a loop condition requiring
   `let`. Scan 274 functions / 99 exact / 36 refused; Rust 3397/3402 wrong 0;
   gate 65 s.
+
+- 2026-11-29 — **A wrong regenerated body is now a refusal.** `split_statements`
+  split on `;` only; semicolon-free nanoid made an `if` block one statement,
+  which `is_expression` then accepted, and the writer dropped all but the first
+  line. Splitting by the language terminator fixes the class. Scan 99 → 100
+  exact, 0 lost; nanoid 2/8 with no silently wrong body; Rust 3397/3402 wrong 0;
+  gate 46 s.

@@ -106,19 +106,24 @@ fn explain_body(name: &str, body: &str) -> Result<String, String> {
     explain_after(name, rest)
 }
 
-/// Split a block's statements on top-level `;`.
+/// Split a block's statements at the language's own terminators: `;` or, in
+/// semicolon-free code, a top-level newline.
 fn split_statements(block: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut rest = block.trim();
-    while let Some(semi) = top_level(rest, ';') {
-        let part = rest[..semi].trim();
+    while !rest.is_empty() {
+        let Some((end, next)) = statement_end(rest) else {
+            out.push(rest.trim().to_string());
+            break;
+        };
+        let part = rest[..end].trim();
         if !part.is_empty() {
             out.push(part.to_string());
         }
-        rest = rest[semi + 1..].trim_start();
-    }
-    if !rest.trim().is_empty() {
-        out.push(rest.trim().to_string());
+        if next == 0 || next >= rest.len() {
+            break;
+        }
+        rest = rest[next..].trim_start();
     }
     out
 }
