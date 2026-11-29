@@ -786,7 +786,9 @@ fn state_body(spec: &Spec) -> Result<Body, String> {
                 let value = effect.object.trim().to_string();
                 match relation {
                     StateRelation::InsertFront | StateRelation::Append => {
-                        if !identifier(&value) {
+                        // The inserted value is an expression, not a name:
+                        // `byte as char`, a call, a literal.
+                        if !crate::code_source::is_expression(&value) {
                             return Err("an insert needs one value".to_string());
                         }
                     }

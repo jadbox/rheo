@@ -314,7 +314,14 @@ pub fn is_expression(text: &str) -> bool {
             _ => {}
         }
     }
-    depth == 0 && quote.is_none() && (single || evidence)
+    // A cast is an expression: `byte as char`, `raw as f64`. Both sides are
+    // values; the keyword is the only non-operator token.
+    let cast = text.split_once(" as ").is_some_and(|(left, right)| {
+        !left.trim().is_empty()
+            && !right.trim().is_empty()
+            && !right.trim().contains([';', '{', '}'])
+    });
+    depth == 0 && quote.is_none() && (single || evidence || cast)
 }
 
 #[cfg(test)]
