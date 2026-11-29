@@ -1497,3 +1497,19 @@ later item to dodge a failing earlier one.
   value in …` shadowing `first word`. Corpus 3376, wrong 0, gate green.
   Remaining refusals: early-exit index, min/max tuple, doubles-every,
   joins-the-names, sum-of-even, whether-name-is-empty.
+
+- 2026-11-29 — **`optimize` rewrote a real loop (first verified improvement).**
+  New program `tmpagent/opt-sum`: a manual accumulator `for value in values {
+  sum += *value; } sum`. The fold law required the element to be the loop
+  variable, so a deref refused and the reader quoted the loop; `optimize` then
+  certified the quote. Now the element is the variable or one deref away: the
+  reader states the fold and the writer emits `values.iter().copied().sum()`.
+  Measured: `optimize` 1 rewritten / 0 refused, crate test 1/1 green, body
+  actually changed. Test `optimize_contract::a_manual_accumulator_is_rewritten_
+  and_the_crate_stays_green`. Corpus 3376 fast / 3381 full, wrong 0, gate
+  green. The workspace has no such loop, so the witness is the program.
+- 2026-11-29 — **Optimize ceiling named.** The verb rewrites only when the
+  reader states a law whose emitter is canonical, so the reachable set is the
+  fold/guard families. A loop whose body is a quoted block stays a copy and
+  is reported canonical or refused; expanding the rewrite set means expanding
+  the reader's shapes (the same frontier as the `mut` drop).
