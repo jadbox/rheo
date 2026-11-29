@@ -4643,6 +4643,40 @@ fn clause_separator_outside_fences(text: &str) -> bool {
 }
 
 fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String> {
+    // A render: a map and a join over the same set. The joined value is the
+    // tail; the separator is semantic or a quoted span.
+    if let (Some(map), Some(join)) = (
+        spec.effects.iter().find(|effect| effect.kind == "map"),
+        spec.effects.iter().find(|effect| effect.kind == "join"),
+    ) {
+        let signature = signature.ok_or("a render needs the declared signature of the function")?;
+        let (name, _, ret) = signature_parts(signature)
+            .ok_or("the signature has no function name, parameter, and return")?;
+        if ret != "String" {
+            return Err(format!("the signature returns `{ret}`, not `String`"));
+        }
+        let separator = match join.object.as_str() {
+            "newline" => "\"\\n\"",
+            "comma" => "\", \"",
+            "space" => "\" \"",
+            "empty" => "\"\"",
+            other => other,
+        };
+        let body = format!(
+            "{}.iter().map(|{}| {}).collect::<Vec<_>>().join({separator})",
+            unfence(&map.subject),
+            unfence(&map.relation),
+            unfence(&map.object)
+        );
+        return Ok(Generated {
+            source: format!("{signature} {{\n    {body}\n}}\n"),
+            name,
+            body,
+            params: Vec::new(),
+            sample: Vec::new(),
+            expected: false,
+        });
+    }
     // A descriptive predicate is a claim, not a program.
     if spec.effects.iter().all(|effect| effect.kind == "predicate") {
         return Err("a predicate is a claim, not a program".to_string());

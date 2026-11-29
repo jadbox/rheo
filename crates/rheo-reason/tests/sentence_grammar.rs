@@ -107,6 +107,13 @@ fn the_sentence_grammar_conforms_except_the_named_rows() {
             fragment: "for x in xs",
             ts: false,
         },
+        Row {
+            label: "render_rust",
+            sentence: r#"`join_names` maps each `name` in `names` to `` `name.clone()` ``, then joins the results with `", "`."#,
+            signature: "pub fn join_names(names: &[String]) -> String",
+            fragment: ".join(\", \")",
+            ts: false,
+        },
     ];
     let failing: Vec<&str> = rows
         .iter()

@@ -1150,6 +1150,16 @@ fn slice_transform(name: &str, flat: &str) -> Option<String> {
     let close = paren_close(flat, open)?;
     let (param, value) = closure_text(&flat[open + 1..close])?;
     let after = flat[close + 1..].trim();
+    // A map, a collect, then a join is the render sentence.
+    if let Some(separator) = join_tail(after) {
+        return Some(crate::prose::render_sentence(
+            name,
+            std::slice::from_ref(&param),
+            base,
+            &value,
+            separator,
+        ));
+    }
     if !collect_tail(after) {
         return None;
     }
@@ -1219,6 +1229,17 @@ fn closure_text(text: &str) -> Option<(String, String)> {
         .map(|rest| format!("{param}{rest}"))
         .unwrap_or_else(|| body.to_string());
     Some((param.to_string(), flat(&body)))
+}
+
+/// `.collect::<Vec<_>>().join(sep)`: the separator of a render.
+fn join_tail(after: &str) -> Option<&str> {
+    let rest = after.strip_prefix(".collect")?;
+    let open = rest.find('(')?;
+    let close = open + rest[open..].find(')')?;
+    let tail = rest[close + 1..].trim();
+    tail.strip_prefix(".join(")?
+        .strip_suffix(')')
+        .map(str::trim)
 }
 
 fn collect_tail(after: &str) -> bool {
