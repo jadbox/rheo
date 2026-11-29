@@ -768,6 +768,23 @@ fn guard_chain(name: &str, body: &str) -> Option<Result<String, String>> {
     while rest.starts_with("if ") {
         let open = rest.find('{')?;
         if std::env::var_os("RHEO_TRACE_MATCHING").is_some() {
+            let mask = crate::code_source::code_mask(rest);
+            let mut start = open;
+            while start > 0 && !mask[start - 1] {
+                start -= 1;
+            }
+            eprintln!("window: {:?}", &rest[380..open.min(rest.len())]);
+            for at in 405..open.min(rest.len()) {
+                if rest.is_char_boundary(at) {
+                    eprintln!("mask {at} {} {:?}", mask[at], rest[at..].chars().next());
+                }
+            }
+            eprintln!(
+                "masked-run at {start}: {:?}",
+                rest[start.saturating_sub(30)..open]
+                    .chars()
+                    .collect::<String>()
+            );
             eprintln!(
                 "pre-match: open={open} len={} masked={} rest={:?}",
                 rest.len(),
