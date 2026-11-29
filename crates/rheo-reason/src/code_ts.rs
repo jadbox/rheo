@@ -1270,7 +1270,7 @@ fn guard_chain(name: &str, body: &str) -> Option<String> {
             .trim()
             .trim_end_matches(';')
             .trim();
-        arms.push((flat(&condition), flat(returned)));
+        arms.push((flat(&condition), soft_flat(returned)));
         rest = block[close + 1..].trim_start();
         if !rest.starts_with("if ") {
             break;
@@ -1286,7 +1286,7 @@ fn guard_chain(name: &str, body: &str) -> Option<String> {
             name,
             &arms[0].0,
             &arms[0].1,
-            &flat(otherwise),
+            &soft_flat(otherwise),
         ));
     }
     let clauses = arms
@@ -1296,7 +1296,7 @@ fn guard_chain(name: &str, body: &str) -> Option<String> {
         .join("; ");
     Some(format!(
         "`{name}` {clauses}; otherwise {}.",
-        fence(&flat(otherwise))
+        fence(&soft_flat(otherwise))
     ))
 }
 
@@ -1415,8 +1415,8 @@ fn guard(name: &str, body: &str) -> Result<String, String> {
         return Ok(crate::prose::guard_sentence(
             name,
             &flat(&condition),
-            &flat(returned),
-            &flat(otherwise),
+            &soft_flat(returned),
+            &soft_flat(otherwise),
         ));
     }
     let inner: Vec<String> = statements
@@ -1424,7 +1424,7 @@ fn guard(name: &str, body: &str) -> Result<String, String> {
         .map(|statement| format!("then {}", crate::prose::fence(statement)))
         .chain(std::iter::once(format!(
             "returns {}",
-            crate::prose::fence(&flat(returned))
+            crate::prose::fence(&soft_flat(returned))
         )))
         .collect();
     Ok(format!(
@@ -1432,7 +1432,7 @@ fn guard(name: &str, body: &str) -> Result<String, String> {
         crate::prose::fence(name),
         crate::prose::fence(&flat(&condition)),
         inner.join("; "),
-        crate::prose::fence(&flat(otherwise))
+        crate::prose::fence(&soft_flat(otherwise))
     ))
 }
 
@@ -1449,7 +1449,18 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
             &flat(otherwise),
         ));
     }
-    let expr = flat(expr);
+    // A multi-line value is a span, not a line: flattening it would join two
+    // statements of a closure body into invalid source. Only single-line values
+    // are normalized.
+    let multiline = expr.contains('\n');
+    let normalized;
+    let expr = if multiline {
+        normalized = expr.trim().to_string();
+        normalized.as_str()
+    } else {
+        normalized = flat(expr);
+        normalized.as_str()
+    };
     if let Some((base, op, init)) = reduction(&expr) {
         let noun = match op.as_str() {
             "+" if init == "0" => "sum",
@@ -1712,6 +1723,16 @@ fn simple(text: &str) -> bool {
             .chars()
             .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
         && !text.chars().next().is_some_and(|ch| ch.is_ascii_digit())
+}
+
+/// Collapse whitespace, but keep a multi-line span's lines: flattening a
+/// closure body joins its statements into invalid source.
+fn soft_flat(text: &str) -> String {
+    if text.contains('\n') {
+        text.trim().to_string()
+    } else {
+        flat(text)
+    }
 }
 
 fn flat(text: &str) -> String {
@@ -2392,7 +2413,7 @@ fn ts_sequence(stmts: &[crate::block::Stmt], indent: usize) -> Result<String, St
                 if value.trim().is_empty() {
                     out.push_str(&format!("{pad}return;\n"));
                 } else {
-                    out.push_str(&format!("{pad}return {value};\n"));
+                    out.push_str(&format!("{pad}return {};\n", reindent(value, &pad)));
                 }
             }
             Stmt::Match { scrutinee, arms } => {
