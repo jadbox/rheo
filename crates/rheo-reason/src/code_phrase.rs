@@ -340,6 +340,26 @@ fn translate_rust(text: &str) -> Result<String, String> {
         }
         return Ok(format!("returns `{slot}.is_empty()`."));
     }
+    // turns <owner> into lowercase / uppercase: the case conversion a user
+    // asks for, named by its target.
+    if let Some(rest) = text.strip_prefix("turns ")
+        && let Some((owner, target)) = rest.split_once(" into ")
+    {
+        let owner = owner.trim().trim_matches(char::from(96)).trim();
+        if !owner.is_empty()
+            && owner
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        {
+            let method = match target.trim() {
+                "lowercase" => "to_lowercase",
+                "uppercase" => "to_uppercase",
+                other => return Err(format!("an unmapped conversion: {other}")),
+            };
+            return Ok(format!("returns `{owner}.{method}()`."));
+        }
+    }
+
     // returns how many <class> <owner> has: the count classes in the phrasing
     // a user writes. A collection class takes .count(); a filtered class is
     // already a count expression.

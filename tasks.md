@@ -1743,3 +1743,12 @@ later item to dodge a failing earlier one.
   1707 → 1709, wrong 0, gate green. 67-file scan flat at 763: the two resolved
   else-block refusals are form misses, so the strict >763 gate was missed; the
   change was kept because the workspace rose and no refusal regressed.
+
+- 2026-11-29 — **Translator: case conversion (28/39).** `turns <owner> into
+  lowercase/uppercase` maps to the method; ratchet 27 → 28. End-to-end: `lower`
+  written, crate test 1/1, check 1/1. **Nested `when` attempt stopped:** the
+  projector takes a bracket-when but not an outer `otherwise` after it, and the
+  reader has no nested-arm rendering; the parser experiment did not project and
+  was reverted. Nested arms remain the family to build with a reader+projector+
+  frame design, not a one-line parser change. Workspace 3395 fast, wrong 0,
+  gate green.

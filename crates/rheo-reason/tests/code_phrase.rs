@@ -140,3 +140,17 @@ fn how_many_uses_the_count_classes() {
     let error = translate(Language::Rust, "returns how many vowels `text` has").unwrap_err();
     assert!(error.contains("unmapped count class"), "{error}");
 }
+
+#[test]
+fn a_conversion_names_its_target() {
+    assert_eq!(
+        translate(Language::Rust, "turns `text` into lowercase").unwrap(),
+        "returns `text.to_lowercase()`."
+    );
+    assert_eq!(
+        translate(Language::Rust, "turns `text` into uppercase").unwrap(),
+        "returns `text.to_uppercase()`."
+    );
+    let error = translate(Language::Rust, "turns `text` into titlecase").unwrap_err();
+    assert!(error.contains("unmapped conversion"), "{error}");
+}
