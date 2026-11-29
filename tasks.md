@@ -1057,3 +1057,13 @@ later item to dodge a failing earlier one.
   edit reverted 277 ms, 3/3 green. Out-of-sample unchanged (itoa 6/6, TS 5/6,
   rust-tools 4/5). Remaining synth is flat: 3 mutation, 3 loop `premises,`, 2
   `byte as char`, 2 sentence (now the true leaks), and single bodies.
+
+- 2026-11-28 — **Cast as expression; the mutation bucket was not one law.**
+  `byte as char` was refused because `as` carries no operator character; a
+  cast is now an expression, and the append/insert value check takes any
+  expression instead of a bare name. scoped 3356 -> 3361 (full 3361 -> 3366),
+  synth 73 -> 68, wrong 0, gate green. The `mutation needs a collection name`
+  bucket (3) produced no law: a diagnostic message showed three different
+  multi-line clause splits (`Build {`, `Loop {`, `apply".to_string());`) — a
+  clause-boundary problem, not a target-shape problem. The probe was reverted;
+  the finding is recorded here so it is not re-tried as a target rule.
