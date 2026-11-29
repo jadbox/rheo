@@ -154,6 +154,10 @@ def main() -> int:
         )
         target = work / project.name / relative
         target.write_text(original[: start + 1] + generated + original[end:])
+        # The test phase needs the project's dependencies; link, do not copy.
+        modules = project / "node_modules"
+        if modules.exists():
+            (work / project.name / "node_modules").symlink_to(modules)
         tests = subprocess.run(
             options.test,
             shell=True,

@@ -1986,3 +1986,9 @@ later item to dodge a failing earlier one.
   now reads quoted spans and the sequence tail for assignments; over-marking is
   safe, under-marking is a runtime error. nanoid dogfood 7/8 → 8/8; TS scan 100
   → 107 exact; corpus 3403/3398, wrong 0; gate 64 s.
+
+- 2026-11-29 — **Second real package (tinyglobby): 14/16.** Two general fixes:
+  a statement continues when the next line starts with an operator/`.`/`?`/`:`
+  (ternaries and chains were split), and mutability compares the binding name,
+  not the annotated declaration. nanoid stays 8/8; scan 107 exact; corpus
+  3403/3398 wrong 0; gate 71 s. Remaining: `getCrawler`, `getPartialMatcher`.

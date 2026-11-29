@@ -767,10 +767,15 @@ fn statement_end(text: &str) -> Option<(usize, usize)> {
             ';' if depth == 0 => return Some((index, index + 1)),
             '\n' if depth == 0 => {
                 let line = text[..index].trim_end();
-                // A line that ends in an operator continues on the next one.
+                // A line that ends in an operator continues on the next one,
+                // and so does a line whose next line starts with one: a ternary
+                // or a chained call is written that way.
                 let continues = line.ends_with([
                     ',', '+', '-', '*', '/', '&', '|', '=', '?', ':', '(', '[', '{',
-                ]) || line.ends_with("=>");
+                ]) || line.ends_with("=>")
+                    || text[index + 1..].trim_start().starts_with([
+                        '?', ':', '.', ')', ']', ',', '+', '-', '*', '/', '&', '|', '=',
+                    ]);
                 if !continues {
                     return Some((index, index));
                 }
@@ -2477,18 +2482,23 @@ fn ts_sequence_with_tail(
             // not `const`.
             // A quoted span may assign a captured binding (a closure mutating
             // its outer variable): the binding then needs `let`.
-            crate::block::Stmt::Store { value } | crate::block::Stmt::Return { value } => {
+            crate::block::Stmt::Store { value } => {
                 for name in assigned_here(value) {
                     if !mutated.contains(&name) {
                         mutated.push(name);
                     }
                 }
-            }
-            crate::block::Stmt::Store { value } => {
                 if let Some((left, _)) = value.split_once(" = ") {
                     let left = left.trim();
-                    if crate::block::place(left) {
+                    if crate::block::place(left) && !mutated.iter().any(|name| name == left) {
                         mutated.push(left.to_string());
+                    }
+                }
+            }
+            crate::block::Stmt::Return { value } => {
+                for name in assigned_here(value) {
+                    if !mutated.contains(&name) {
+                        mutated.push(name);
                     }
                 }
             }
@@ -2534,7 +2544,10 @@ fn ts_sequence_with_tail(
                 value: Expr::Text(text),
             } => {
                 let decl = decl.trim_start_matches("mut ").trim();
-                out.push_str(&format!("{pad}{} {decl} = {text};\n", keyword(decl)));
+                // The annotation stays on the declaration; the mutation scan
+                // names the binding, not its type.
+                let binding = decl.split(':').next().unwrap_or(decl).trim();
+                out.push_str(&format!("{pad}{} {decl} = {text};\n", keyword(binding)));
             }
             Stmt::Let { .. } => return Err("a sequence binding is a quoted value".to_string()),
             Stmt::Store { value } => {
