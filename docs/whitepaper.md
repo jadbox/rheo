@@ -1132,6 +1132,12 @@ though a sentence reaches both: mixing them leaves an engine that cannot be
 split into crates without a design change, and a crate boundary discovered at
 build time is a boundary found too late.
 
+**A guard is a condition, not only a slot.** `if (filters.every((f) => f(name)))
+{ push(name) }` guards a mutation exactly as `if (flag) { push(name) }` does;
+the guard law asks whether the condition is a value, not whether it is a bare
+name. The mutation it guards is what the body is about, and a call that answers
+true or false is as good a condition as a flag.
+
 **A conditional expression is a value, stated as one.** `c ? a : b` and
 `if (c) return a; return b;` are equal statements but different forms, and a
 sentence that reads both as one guard chain cannot tell the writer which to

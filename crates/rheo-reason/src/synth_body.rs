@@ -855,7 +855,11 @@ fn state_body(spec: &Spec) -> Result<Body, String> {
     for effect in &spec.effects {
         match effect.kind {
             "guard" => {
-                if !identifier(&effect.subject) {
+                // A guard is a condition, not necessarily a bare slot: a call
+                // that answers true or false guards the same mutation.
+                if !identifier(&effect.subject)
+                    && !crate::code_source::is_expression(&effect.subject)
+                {
                     return Err("a state guard needs a plain condition".to_string());
                 }
                 let negated = match effect.relation.as_str() {

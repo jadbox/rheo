@@ -532,3 +532,14 @@ reverted rather than patched.
   through the same gate. Reverted under the ≥3427 rule. The gate needs to admit
   the flat guard *by its arm* (an append or a set, which only the TS reader
   emits here), not by its head, so Rust is untouched.
+
+- 2026-11-29 — **A guard is a condition, not a slot; a lone flat guard is a
+  unit body by its arm.** Two shared gates widened, each with its evidence:
+  `sequence_spec` admits `when c, then appends/sets …` as a unit body by
+  looking at the *arm* (a mutation only the TS reader emits here, so Rust is
+  untouched), and both state-guard validators (`synth_body`, `block`) now
+  accept any expression as the condition, not only a bare identifier. Measured:
+  dist refusals **14 → 13** (`pushFileFilter` reads), exact unchanged at 240,
+  Rust corpus **3427 → 3434 full / 3429 fast**, wrong 0, workspace green, gate
+  36 s. The dist exact bar (>241) was not met on this axis; the gain is a
+  whole-body loss turned into a read plus two corpus bodies.

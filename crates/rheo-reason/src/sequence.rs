@@ -25,8 +25,19 @@ pub fn sequence_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
         let lone_statement = (trimmed.starts_with("then `") && trimmed.ends_with('`'))
             || trimmed.starts_with("sets ")
             || trimmed.starts_with("appends ");
+        // A lone flat guard is a unit body when its arm is a mutation: the
+        // shape only the TypeScript reader emits, so Rust is untouched.
+        let flat_mutation = only
+            .split_once(", then ")
+            .map(|(_, arm)| arm.trim())
+            .is_some_and(|arm| {
+                ["appends ", "sets ", "writes "]
+                    .iter()
+                    .any(|cue| arm.starts_with(cue))
+            });
         if !(only.starts_with("loop [")
             || (only.starts_with("when ") && only.contains('['))
+            || (only.starts_with("when ") && flat_mutation)
             || lone_statement)
         {
             return None;

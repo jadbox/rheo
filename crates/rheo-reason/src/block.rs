@@ -553,6 +553,7 @@ impl Block {
                     }
                     if let Some(guard) = guard
                         && !identifier(&guard.text)
+                        && !crate::code_source::is_expression(&guard.text)
                     {
                         return Err("a state guard needs a condition name".to_string());
                     }
