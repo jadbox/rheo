@@ -318,6 +318,29 @@ is exactly where a span per clause is required.
 source without re-parsing the prose — then the patch needs the writer's parse,
 and the law is weaker than stated.
 
+## The test loop (measured 2026-11-29)
+
+The gate is ~50 s and 200+ test binaries; running it after every edit is what
+made testing feel like the work. Three suites dominate it, all of them spawning
+`cargo` inside their cases: `cli` 46 s, `live` 33 s, `code_apply` 26 s.
+
+`scripts/check.sh` splits the loop by the risk of the change:
+
+| tier | what it runs | warm time |
+| --- | --- | --- |
+| `fast` | library tests of the crates `git status` says you touched | **0.6 s** |
+| `corpus` | the Rust round-trip corpus, `RHEO_FAST` | **1.3 s** |
+| `gate` | the whole workspace in parallel (`test-parallel.sh`) | **48 s** |
+| `all` | the three above | ~50 s |
+
+Rule of thumb: `fast` on every edit, `corpus` after a reader/writer change,
+`gate` before a commit. A change that only touches a template or a script needs
+`fast` plus the one test it affects, not the gate.
+
+**Next lever if the gate is still too slow:** merge the per-case cargo runs in
+`optimize_contract` (three fixtures, three `cargo test`s) into one crate with one
+run — the same treatment `build.rs` already uses for its cases.
+
 ## Task tracking
 
 Every program item carries a **Status:** line, updated in the same commit as

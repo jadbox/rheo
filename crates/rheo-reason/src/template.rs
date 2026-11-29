@@ -331,6 +331,20 @@ pub const TEMPLATES: &[Template] = &[
         source: include_str!("../templates/lines_test.rs"),
     },
     Template {
+        name: "words_main",
+        effect: EffectKind::Read,
+        params: &[],
+        fields: &[],
+        source: include_str!("../templates/words_main.rs"),
+    },
+    Template {
+        name: "words_test",
+        effect: EffectKind::Write,
+        params: &["binary", "sample", "expected"],
+        fields: &[],
+        source: include_str!("../templates/lines_test.rs"),
+    },
+    Template {
         name: "marks_ts_test",
         effect: EffectKind::Write,
         params: &[],
