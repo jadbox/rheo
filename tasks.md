@@ -1036,3 +1036,14 @@ later item to dodge a failing earlier one.
   3295 -> 3301), synth 150 -> 147, spec 61 -> 60, wrong 0, gate green. Next
   buckets: 4 `guard: a returned value must be an integer or a boolean`, 4
   `quote: a quoted value needs the declared signature`.
+
+- 2026-11-28 — **`?` is an expression; templates are not bodies.** The `quote`
+  bucket was four functions under `crates/rheo-reason/templates/` whose params
+  and bodies carry holes; they are generated text, and the reader states them
+  wrongly (`returns `state``). The corpus excludes that directory: a
+  denominator correction that removes 9 artifact-exact bodies. The `best?`
+  bucket was the try operator not counting as an expression; admitting it
+  drained 26 synth refusals. scoped 3300 -> 3312 (full 3305 -> 3317), synth
+  143 -> 117, wrong 0, gate green. The synth histogram is now flat (max 3 per
+  bucket): next is 3 `mutation needs a collection name`, 3 `body is a
+  sentence`, 3 `premises, is not a statement expression`.
