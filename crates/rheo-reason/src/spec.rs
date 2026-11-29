@@ -285,9 +285,11 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             ],
         });
     }
-    // A rendered collection: `renders each x and i in xs as E and joins with
-    // S`. One map and one join over the same set.
-    if let Some((iter, vars, expr, separator)) = render_join(&lowered) {
+    // A rendered collection: `maps each (x, i) in xs to E, then joins the
+    // results with S`. One map and one join over the same set.
+    // The raw sentence: `normalize_prose` flattens the tuple's parentheses
+    // and its comma, and both carry meaning here.
+    if let Some((iter, vars, expr, separator)) = render_join(text) {
         return Ok(Spec {
             claim: lowered.trim().to_string(),
             effects: vec![
@@ -1465,17 +1467,22 @@ fn filter_map(lowered: &str) -> Option<(String, String, String, String, String)>
 /// `maps each x in xs to x * 2`.
 /// `keeps the xs when x > 0 and maps each x to x * 2 and returns the sum of
 /// them`: filter, map, reduce in one pass over the same set.
-/// A rendered collection: `renders each x and i in xs as E and joins with S`.
-/// The fence may be longer than one backtick, so the outer run is stripped
-/// exactly and the span keeps any backticks inside it.
+/// A rendered collection: `maps each (x, i) in xs to E, then joins the
+/// results with S`. The params are one tuple, so `and` never means two sets;
+/// the join is a second clause over the mapped results.
 fn render_join(text: &str) -> Option<(String, String, String, String)> {
     let lowered = strip_owner(text);
-    let rest = lowered.strip_prefix("renders each ")?;
-    let (vars, rest) = rest.split_once(" in ")?;
-    let (iter, after) = rest.split_once(" as ")?;
-    let (expr, separator) = after.split_once(" and joins with ")?;
+    let rest = lowered.strip_prefix("maps each ")?;
+    let (vars, rest) = rest.split_once(") in ")?;
+    let vars = vars.strip_prefix('(')?;
+    let (iter, after) = rest.split_once(" to ")?;
+    // `normalize_prose` turns the comma into a space, so the marker is the
+    // words, not the punctuation.
+    let (expr, separator) = after
+        .split_once(", then joins the results with ")
+        .or_else(|| after.split_once(" then joins the results with "))?;
     let mut params = Vec::new();
-    for var in vars.split(" and ") {
+    for var in vars.split(',') {
         let name = unfence_span(var);
         if name.is_empty()
             || !name
@@ -1781,12 +1788,19 @@ struct Dispatch {
 }
 
 fn dispatch(text: &str) -> Option<Dispatch> {
-    let at = text.find(" returns ")?;
-    let name = text[..at].trim().trim_matches('`').trim().to_string();
-    let rest = text[at + " returns ".len()..]
-        .trim()
-        .trim_end_matches('.')
-        .trim();
+    // An imperative sentence has no owner: `returns A when x is 1; …`. Without
+    // this, `find(" returns ")` lands on the *second* arm and the first is
+    // silently lost.
+    let (name, rest) = if let Some(rest) = text.trim_start().strip_prefix("returns ") {
+        (String::new(), rest.trim())
+    } else {
+        let at = text.find(" returns ")?;
+        (
+            text[..at].trim().trim_matches('`').trim().to_string(),
+            text[at + " returns ".len()..].trim(),
+        )
+    };
+    let rest = rest.trim_end_matches('.').trim();
     let clauses: Vec<&str> = rest.split("; ").collect();
     let (last, arms_text) = clauses.split_last()?;
     let default = last.trim().strip_prefix("otherwise ")?.trim();
@@ -5821,6 +5835,23 @@ mod tests {
         let spec = project_prose("t", prose).expect("unit return");
         let made = synth_with(&spec, Some("fn spin()")).expect("unit return");
         assert!(made.source.contains("return;"), "{}", made.source);
+    }
+
+    #[test]
+    fn an_imperative_dispatch_keeps_its_first_arm() {
+        // `returns A when x is 1; …` has no owner; the first arm must survive.
+        let spec = project_prose(
+            "t",
+            "returns `\"A\"` when `score` is `1`; returns `\"B\"` when `score` is `2`; otherwise `\"F\"`",
+        )
+        .expect("dispatch");
+        let keys: Vec<&str> = spec
+            .effects
+            .iter()
+            .filter(|effect| effect.kind == "case")
+            .map(|effect| effect.subject.as_str())
+            .collect();
+        assert_eq!(keys, ["1", "2"], "{spec:?}");
     }
 
     #[test]

@@ -2114,10 +2114,13 @@ export function unstyledTokens(length: number): number[] {
         );
         assert!(text.contains("otherwise `undefined`"), "{text}");
         let text = explain_function(REAL, "colorRules").expect("render");
+        // The params are one tuple and the join is a second clause: "and" must
+        // never read as two collections or as a per-element join.
         assert!(
-            text.contains("renders each `color` and `index` in `colorMap`"),
+            text.contains("maps each (`color`, `index`) in `colorMap` to"),
             "{text}"
         );
+        assert!(text.contains("then joins the results with"), "{text}");
         let text = explain_function(REAL, "unstyledTokens").expect("ternary");
         assert!(text.contains("when `length > 0`; otherwise `[]`"), "{text}");
     }

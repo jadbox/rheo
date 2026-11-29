@@ -119,7 +119,9 @@ pub(crate) fn composition_sentence(
     )
 }
 
-/// `xs.map(...).join(sep)`: each item rendered and the results joined.
+/// `xs.map(...).join(sep)`: each element mapped, then the results joined.
+/// The params are one tuple: `each (`color`, `index`)`. The join is a second
+/// clause over the results, never a second verb under `each`.
 pub(crate) fn render_sentence(
     name: &str,
     params: &[String],
@@ -131,9 +133,9 @@ pub(crate) fn render_sentence(
         .iter()
         .map(|param| fence(param))
         .collect::<Vec<_>>()
-        .join(" and ");
+        .join(", ");
     format!(
-        "{} renders each {params} in {} as {} and joins with {}.",
+        "{} maps each ({params}) in {} to {}, then joins the results with {}.",
         fence(name),
         fence(collection),
         fence(value),
