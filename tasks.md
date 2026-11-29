@@ -1610,3 +1610,25 @@ later item to dodge a failing earlier one.
   phrase with no TS spelling refuses by name. `write_ts` tries it first, like
   `write_rust`. End-to-end: `is_empty` written from prose, node tests pass,
   check 1/1. Corpus 3386 fast, wrong 0, gate green.
+
+- 2026-11-29 — **Real-dependency scan (52 files, 8 crates): 797 functions, 657
+  exact, 60 not exact, 80 refused.** Crates: ryu, base64, heck, memchr,
+  smallvec, bytes, indexmap, unicode-segmentation, aho-corasick. The largest
+  refusal family in the raw map histogram was not a reader law: ~50 of 80 lines
+  were `no function X in the file`, a declaration with no body (trait method,
+  `declare function`) that `map` enumerated and then failed to locate. Fixed in
+  `code_reader::audit`: a body-less declaration is skipped, not a refusal.
+  either-1.18.0 map refusals dropped from ~32 to 2; the histogram now has no
+  `no function` entries.
+- 2026-11-29 — **The remaining refusal families are conditional form, and the
+  form is a decided trade.** `not a single conditional` 9, `a nested control
+  branch` 7, `not one outcome expression` 7, `else-if is not the shape` 5. A
+  fixture with `if c { return A; } else if c2 { return B; } else { return C; }`
+  is already read as the chain sentence; the writer emits the value form
+  (`{ A }`) by decision 0146, so the round trip is a form-only miss. Changing
+  the chain emitter to the return form would trade back the value bodies 0146
+  measured; not reopened without a new zero-sum measurement.
+- 2026-11-29 — **Known divergence.** `map` and `check` still enumerate names
+  differently (dedup and first-occurrence of an impl method), so their counts
+  can differ on a file with repeated names. The audit fix removes the
+  spurious `no function` refusals; the enumeration parity is not yet a law.
