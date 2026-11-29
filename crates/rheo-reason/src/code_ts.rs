@@ -1419,7 +1419,9 @@ fn ts_statements(body: &crate::synth_body::Body) -> Option<String> {
 "
                 ));
             }
-            let mut out = ts_sequence(stmts, 0).ok()?;
+            // The function body sits one level in, as the block variants
+            // already assume (their lines start at two spaces).
+            let mut out = ts_sequence(stmts, 1).ok()?;
             if let Some(tail) = tail {
                 out.push_str(&format!("  return {tail};\n"));
             }

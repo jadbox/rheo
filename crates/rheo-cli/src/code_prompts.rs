@@ -456,11 +456,19 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                 .ok_or("a write needs `write <path>:<fn>`")?;
             let sentence =
                 sentence.map(|sentence| sentence.trim().trim_matches(['"', '\'']).trim());
-            let report = rheo_host::update::write_rust(
-                std::path::Path::new(path.trim()),
-                name.trim(),
-                sentence,
-            )?;
+            // The verb is one; the adapter is chosen by the file. A
+            // TypeScript write uses the same sentence law, with the package's
+            // own `node --test` in place of `cargo test`.
+            let path = std::path::Path::new(path.trim());
+            let typescript = matches!(
+                path.extension().and_then(|ext| ext.to_str()),
+                Some("ts" | "js" | "mts" | "cts")
+            );
+            let report = if typescript {
+                rheo_host::update::write_ts(path, name.trim(), sentence)?
+            } else {
+                rheo_host::update::write_rust(path, name.trim(), sentence)?
+            };
             println!("wrote {}; backup {}", report.name, report.backup.display());
             if !report.preexisting.is_empty() {
                 println!(

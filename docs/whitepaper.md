@@ -1352,6 +1352,15 @@ is kept, and a failure (or a clause that refuses) writes nothing. Measured: a
 TypeScript snake's `wrap`, `advance`, and `scoreFor` generated from three
 sentences in one prompt, suite 3/3.
 
+**`write` is one verb over adapters.** `rheo ask "write <path>:<name> from
+"<sentence>""` chooses the adapter by the file's extension: Rust splices
+`synth_with` and runs `cargo test`; TypeScript splices `code_ts::synthesize_spec`
+and runs the package's `node --test`. Both keep a numbered backup and revert on
+a *new* failing test, and both accept a missing sentence as the function's own
+explanation. Measured on `tmpagent/ts-loops`: the reader's `skipSpaces`
+sentence writes the loop, the package suite passes 3/3, and `check` stays 3/3
+exact; a body that fails the package test restores the file.
+
 **A whole file refactors in one test run.** `rheo ask "optimize <file.ts>"`
 explains every function, re-emits each from its sentence with its own header,
 splices all the rewrites, and runs `node --test` once; a failure restores the

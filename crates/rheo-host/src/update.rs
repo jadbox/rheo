@@ -1077,6 +1077,75 @@ pub fn write_rust(file: &Path, name: &str, sentence: Option<&str>) -> Result<Wri
     }
 }
 
+/// `write <path>:<fn> from "<sentence>"` for TypeScript: the same sentence
+/// law and the same splice as `edit_ts`, with the package's `node --test` as
+/// the oracle. A new failure restores the file from the backup.
+pub fn write_ts(file: &Path, name: &str, sentence: Option<&str>) -> Result<WriteReport, String> {
+    let source =
+        std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
+    let package = package_root(file)?;
+    let (start, end) = rheo_reason::code_ts::function_range(&source, name)
+        .ok_or_else(|| format!("`{name}` is not a function in {}", file.display()))?;
+    let slice = &source[start..end];
+    let header = rheo_reason::code_ts::function_header(slice)
+        .ok_or_else(|| format!("`{name}` has no body"))?;
+    // No sentence given: the function's own explanation is the sentence. This
+    // is the dogfood path, as in the Rust write.
+    let owned;
+    let sentence = match sentence {
+        Some(sentence) => sentence,
+        None => {
+            owned = rheo_reason::code_ts::explain_function(&source, name)?;
+            &owned
+        }
+    };
+    let spec = rheo_reason::spec::project_prose("write", sentence)
+        .map_err(|reason| format!("{name}: {reason}"))?;
+    let made = rheo_reason::code_ts::synthesize_spec(&spec, &header)
+        .map_err(|reason| format!("{name}: {reason}"))?;
+    let mut spliced = source.clone();
+    spliced.replace_range(start..end, made.source.trim_end_matches('\n'));
+    let backup = backup_path(file);
+    std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
+    std::fs::write(file, &spliced).map_err(|error| format!("{}: {error}", file.display()))?;
+    // The same gate as the Rust write: a test that was already failing is not
+    // this write's defect, so only a *new* failure reverts it.
+    let report = |preexisting: Vec<String>| WriteReport {
+        name: name.to_string(),
+        backup: backup.clone(),
+        unchanged: false,
+        preexisting,
+    };
+    match node_test_failures(&package) {
+        Ok(failures) if failures.is_empty() => Ok(report(Vec::new())),
+        Ok(failures) => {
+            std::fs::write(file, &source)
+                .map_err(|error| format!("{}: {error}", file.display()))?;
+            let baseline = node_test_failures(&package).unwrap_or_default();
+            std::fs::write(file, &spliced)
+                .map_err(|error| format!("{}: {error}", file.display()))?;
+            let new_failures: Vec<String> = failures
+                .iter()
+                .filter(|name| !baseline.contains(*name))
+                .cloned()
+                .collect();
+            if new_failures.is_empty() {
+                Ok(report(failures.into_iter().collect()))
+            } else {
+                let _ = std::fs::copy(&backup, file);
+                Err(format!(
+                    "write reverted: new failing tests: {}",
+                    new_failures.join(", ")
+                ))
+            }
+        }
+        Err(reason) => {
+            let _ = std::fs::copy(&backup, file);
+            Err(format!("write reverted: {reason}"))
+        }
+    }
+}
+
 /// The crate directory of a Rust file.
 fn crate_dir(file: &Path) -> Result<&Path, String> {
     let mut dir = file.parent().ok_or("the file has no directory")?;
