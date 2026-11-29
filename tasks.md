@@ -494,3 +494,14 @@ reverted rather than patched.
   route the flat else through the same arm builder as the bracketed form, not
   to add an emitter branch. Two attempts, both reverted; the emitter and the
   reader changes are in the ledger, not the tree.
+
+- 2026-11-29 — **The flat pair works on TS and disturbs Rust: within one body,
+  reverted.** Third attempt, with the projector fix first: the flat-pair arms
+  are built by `block_effects` (the bracketed arm's builder), the `when` effect
+  states `object: "flat"` so the emitter keeps the form, and only a restated
+  statement arm (`then `x``) takes the flat spelling. Result: dist **240 → 241**
+  exact, 19 not exact, **14 refused** (within the bar); authored 58, 0 refused.
+  But the shared clause change moved a Rust sentence — `code_prose`'s guarded
+  block now reads flat — so one test failed and the corpus fell 3427 → 3425
+  (wrong 0). Reverted: the flat pair must carry the form in the Rust reader too,
+  or be made unambiguous for a two-clause arm, before it can land.
