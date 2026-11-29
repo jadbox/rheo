@@ -18,16 +18,6 @@ thread_local! {
 
 /// Compose the sentence for a multi-statement body, or `None` when a
 /// statement is outside the clause set.
-/// Where a clause sits: a return is a statement in a sequence, a value in an
-/// arm or a tail.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Place {
-    Sequence,
-    Arm,
-    LoopBody,
-    Tail,
-}
-
 /// A body that is one `if` without an `else` and whose block ends in a
 /// terminated statement has type `()`: it is one guarded clause, not a value.
 pub fn lone_guarded(name: &str, body: &str) -> Option<String> {

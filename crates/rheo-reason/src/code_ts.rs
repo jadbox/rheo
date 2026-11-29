@@ -119,6 +119,71 @@ fn split_statements(block: &str) -> Vec<String> {
     out
 }
 
+/// One statement, one clause. The whole statement grammar projects through
+/// this function: a top-level sequence and a loop body differ in their
+/// delimiters, not in their statements.
+fn statement_clause(statement: &TsStatement<'_>) -> Result<Vec<String>, String> {
+    // A declaration with a type is two clauses: the annotation is a fact about
+    // the name, the binding is the value.
+    if let TsStatement::Binding(binding, value, Some(annotation)) = statement {
+        return Ok(vec![
+            format!("declares {} to be {}", fence(binding), fence(annotation)),
+            format!("binds {} to {}", fence(binding), fence(value)),
+        ]);
+    }
+    let clause = match statement {
+        TsStatement::Binding(binding, value, _) => {
+            format!("binds {} to {}", fence(binding), fence(value))
+        }
+        TsStatement::GuardedAppend(condition, target, value) => {
+            // The guarded clause has one spelling across adapters:
+            // `when c, then <clause>`.
+            format!(
+                "when {}, then {}",
+                fence(condition),
+                crate::prose::loop_clause("appends", target, value)
+            )
+        }
+        TsStatement::GuardedStatement(condition, statement) => {
+            format!("when {}, then `{}`", fence(condition), statement)
+        }
+        TsStatement::GuardedReturn(condition, value) => {
+            // The guarded-return clause has one spelling across adapters:
+            // `when c, then `return v``. The clause law already reads it.
+            format!(
+                "when {}, then `return {}`",
+                fence(condition),
+                crate::prose::flatten(value)
+            )
+        }
+        TsStatement::Append(target, value) => {
+            format!("appends {} to {}", fence(value), fence(target))
+        }
+        TsStatement::Sets(target, value) => {
+            // The shared clause spelling: `x += v` is `x = x + v`.
+            format!("sets {} to {}", fence(target), fence(value))
+        }
+        TsStatement::GuardedSets(condition, target, value) => {
+            format!(
+                "when {}, then sets {} to {}",
+                fence(condition),
+                fence(target),
+                fence(value)
+            )
+        }
+        TsStatement::Statement(statement) => format!("then {}", fence(statement)),
+        TsStatement::GuardedBlock(condition, statements) => {
+            let inner: Vec<String> = statements
+                .iter()
+                .map(|statement| format!("then {}", fence(statement)))
+                .collect();
+            format!("when {} [{}]", fence(condition), inner.join("; "))
+        }
+        TsStatement::Tail(_) => return Err("a returned tail is not a clause".to_string()),
+    };
+    Ok(vec![clause])
+}
+
 fn explain_after(name: &str, body: &str) -> Result<String, String> {
     // A state body and a guard chain are shared laws; check them before the
     // single-conditional shape, which would otherwise claim the first arm.
@@ -209,52 +274,6 @@ fn explain_bound(
     loop {
         let (statement, next) = next_statement(cursor)?;
         match statement {
-            TsStatement::Binding(binding, value) => {
-                clauses.push(format!("binds {} to {}", fence(&binding), fence(&value)));
-            }
-            TsStatement::GuardedAppend(condition, target, value) => {
-                // The guarded clause has one spelling across adapters:
-                // `when c, then <clause>`.
-                clauses.push(format!(
-                    "when {}, then {}",
-                    fence(&condition),
-                    crate::prose::loop_clause("appends", target, value)
-                ));
-            }
-            TsStatement::GuardedStatement(condition, statement) => {
-                clauses.push(format!("when {}, then `{}`", fence(&condition), statement));
-            }
-            TsStatement::GuardedReturn(condition, value) => {
-                // The guarded-return clause has one spelling across adapters:
-                // `when c, then `return v``. The clause law already reads it.
-                clauses.push(format!(
-                    "when {}, then `return {}`",
-                    fence(&condition),
-                    crate::prose::flatten(value)
-                ));
-            }
-            TsStatement::Sets(target, value) => {
-                // The shared clause spelling: `x += v` is `x = x + v`.
-                clauses.push(format!("sets {} to {}", fence(&target), fence(&value)));
-            }
-            TsStatement::GuardedSets(condition, target, value) => {
-                clauses.push(format!(
-                    "when {}, then sets {} to {}",
-                    fence(&condition),
-                    fence(&target),
-                    fence(&value)
-                ));
-            }
-            TsStatement::Statement(statement) => {
-                clauses.push(format!("then {}", fence(&statement)));
-            }
-            TsStatement::GuardedBlock(condition, statements) => {
-                let inner: Vec<String> = statements
-                    .iter()
-                    .map(|statement| format!("then {}", fence(statement)))
-                    .collect();
-                clauses.push(format!("when {} [{}]", fence(&condition), inner.join("; ")));
-            }
             TsStatement::Tail(expr) => {
                 // A tail that denotes a value the laws do not name (a spread,
                 // an object literal) is still read: it is quoted, and its
@@ -273,6 +292,7 @@ fn explain_bound(
                 clauses.push(strip_lead(name, &text)?.trim_end_matches('.').to_string());
                 break;
             }
+            other => clauses.extend(statement_clause(&other)?),
         }
         cursor = next.trim_start();
         if cursor.is_empty() {
@@ -314,73 +334,14 @@ fn while_body(name: &str, prefix: &str, body: &str) -> Result<String, String> {
         // break inside it cannot be recovered. Blocks are re-rendered from
         // their clauses; their inner text must still be one line.
         let one_line = |piece: &str| piece.trim().lines().count() <= 1;
-        match statement {
-            TsStatement::Sets(target, value) => {
-                if !one_line(&target) || !one_line(&value) {
-                    return Err("a loop statement spans lines; the loop stays quoted".to_string());
-                }
-                clauses.push(format!("sets {} to {}", fence(&target), fence(&value)));
-            }
-            TsStatement::GuardedStatement(condition, statement) => {
-                if !one_line(&condition) || !one_line(statement) {
-                    return Err("a loop statement spans lines; the loop stays quoted".to_string());
-                }
-                clauses.push(format!("when {}, then `{}`", fence(&condition), statement));
-            }
-            TsStatement::GuardedAppend(condition, target, value) => {
-                if !one_line(&condition) || !one_line(value) {
-                    return Err("a loop statement spans lines; the loop stays quoted".to_string());
-                }
-                clauses.push(format!(
-                    "when {}, then {}",
-                    fence(&condition),
-                    crate::prose::loop_clause("appends", target, value)
-                ));
-            }
-            TsStatement::GuardedReturn(condition, value) => {
-                if !one_line(&condition) || !one_line(value) {
-                    return Err("a loop statement spans lines; the loop stays quoted".to_string());
-                }
-                clauses.push(format!(
-                    "when {}, then `return {}`",
-                    fence(&condition),
-                    crate::prose::flatten(value)
-                ));
-            }
-            TsStatement::GuardedSets(condition, target, value) => {
-                if !one_line(&condition) || !one_line(&value) {
-                    return Err("a loop statement spans lines; the loop stays quoted".to_string());
-                }
-                clauses.push(format!(
-                    "when {}, then sets {} to {}",
-                    fence(&condition),
-                    fence(&target),
-                    fence(&value)
-                ));
-            }
-            TsStatement::Binding(binding, value) => {
-                if !one_line(&binding) || !one_line(&value) {
-                    return Err("a loop statement spans lines; the loop stays quoted".to_string());
-                }
-                clauses.push(format!("binds {} to {}", fence(&binding), fence(&value)));
-            }
-            TsStatement::Statement(statement) => {
-                if !one_line(&statement) {
-                    return Err("a loop statement spans lines; the loop stays quoted".to_string());
-                }
-                clauses.push(format!("then {}", fence(&statement)));
-            }
-            TsStatement::GuardedBlock(condition, statements) => {
-                let inner: Vec<String> = statements
-                    .iter()
-                    .map(|statement| format!("then {}", fence(statement)))
-                    .collect();
-                clauses.push(format!("when {} [{}]", fence(&condition), inner.join("; ")));
-            }
-            TsStatement::Tail(_) => {
-                return Err("a loop body has no returned tail".to_string());
-            }
+        if matches!(statement, TsStatement::Tail(_)) {
+            return Err("a loop body has no returned tail".to_string());
         }
+        let made = statement_clause(&statement)?;
+        if made.iter().any(|clause| !one_line(clause)) {
+            return Err("a loop statement spans lines; the loop stays quoted".to_string());
+        }
+        clauses.extend(made);
         cursor = next.trim();
     }
     if clauses.is_empty() {
@@ -404,11 +365,13 @@ fn while_body(name: &str, prefix: &str, body: &str) -> Result<String, String> {
 }
 
 enum TsStatement<'a> {
-    Binding(String, String),
+    Binding(String, String, Option<String>),
     GuardedAppend(String, &'a str, &'a str),
     GuardedReturn(String, &'a str),
     /// A guarded single statement: `if (c) { break; }`.
     GuardedStatement(String, &'a str),
+    /// An append: `xs.push(v)`.
+    Append(String, String),
     /// An assignment or compound assignment: `index += 1`.
     Sets(String, String),
     /// A guarded assignment: `if (c) { count += 1; }`.
@@ -511,10 +474,14 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
         let eq = after.find(" = ").ok_or("a binding has no `=`")?;
         let head = after[..eq].trim();
         let name = head.split(':').next().unwrap_or(head).trim();
+        let annotation = head
+            .split_once(':')
+            .map(|(_, ty)| ty.trim().to_string())
+            .filter(|ty| !ty.is_empty());
         let tail = &after[eq + 3..];
         let semi = top_level(tail, ';').ok_or("a binding has no `;`")?;
         return Ok((
-            TsStatement::Binding(name.to_string(), flat(tail[..semi].trim())),
+            TsStatement::Binding(name.to_string(), flat(tail[..semi].trim()), annotation),
             &tail[semi + 1..],
         ));
     }
@@ -527,6 +494,12 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
     if let Some((target, value, next)) = assignment(text) {
         return Ok((TsStatement::Sets(target, value), next));
     }
+    // `xs.push(v);` is the append law, not an anonymous statement.
+    if let Some(semi) = top_level(text, ';')
+        && let Some((target, value)) = push_of(text[..semi].trim())
+    {
+        return Ok((TsStatement::Append(target, value), &text[semi + 1..]));
+    }
     // A call done for effect (`emitter.emit(…);`) is a restated statement.
     if let Some(semi) = top_level(text, ';') {
         let statement = text[..semi].trim();
@@ -538,6 +511,25 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
         }
     }
     Err("a TypeScript statement is outside the declared shapes".to_string())
+}
+
+/// `target.push(value)` → `(target, value)` when the target is a name.
+fn push_of(statement: &str) -> Option<(String, String)> {
+    let statement = statement.trim().trim_end_matches(';').trim();
+    let (target, after) = statement.rsplit_once(".push(")?;
+    let target = target.trim();
+    if target.is_empty()
+        || !target
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    {
+        return None;
+    }
+    let close = matching(&format!("({after}"), 0, '(', ')')?.saturating_sub(1);
+    if !after[close + 1..].trim().is_empty() {
+        return None;
+    }
+    Some((target.to_string(), flat(after[..close].trim())))
 }
 
 fn fence(text: &str) -> String {
@@ -637,7 +629,11 @@ fn loop_tail(name: &str, prefix: &str, body: &str) -> Result<String, String> {
     // structured (a nested guard, a local binding, several pushes) is the
     // delimited body form.
     let statement = block.trim().trim_end_matches(';').trim();
-    if !block.contains(['{', '}'])
+    // The flat sentence is for a body that is exactly one statement; a body
+    // with a second statement is a bracketed block.
+    let single = top_level(statement, ';').is_none();
+    if single
+        && !block.contains(['{', '}'])
         && let Ok((verb, target, value)) = loop_statement(statement)
     {
         // The loop may hand its value to a continuation: bindings, then a
@@ -697,14 +693,18 @@ fn loop_tail(name: &str, prefix: &str, body: &str) -> Result<String, String> {
             ));
         }
         clauses.push(format!("returns {}", crate::prose::fence(&flat(ret))));
-        return Ok(format!("{}.", clauses.join("; ")));
+        // The name is not a clause: it glues to the first one, so the sentence
+        // has no empty clause after it.
+        let glue = if prefix.is_empty() { " " } else { "; " };
+        let head = format!("{}{glue}{}", clauses[0], clauses[1]);
+        let rest = clauses[2..].join("; ");
+        return Ok(format!("{head}; {rest}."));
     }
     loop_block(name, prefix, &pattern, &iter, block, tail)
 }
 
 /// A loop body that is a block: `[` clause; clause `]` delimits it, so the
-/// prose stays injective. Each clause is a push, optionally guarded, or a
-/// local binding.
+/// prose stays injective. Its statements are the sequence's statements.
 fn loop_block(
     name: &str,
     prefix: &str,
@@ -719,109 +719,33 @@ fn loop_block(
         .trim()
         .trim_end_matches(';')
         .trim();
+    // The body is the same statement grammar as any other sequence; only the
+    // delimiters differ. A loop body has no returned tail.
     let mut clauses = Vec::new();
     let mut rest = block.trim();
     while !rest.is_empty() {
-        rest = rest.trim_start();
-        if let Some(after) = rest.strip_prefix("if ") {
-            let (condition, after) = parens(after.trim_start())?;
-            let after = after.trim_start();
-            let close = matching(after, 0, '{', '}').ok_or("an unbalanced guard")?;
-            let inner = after[1..close].trim();
-            let plain = inner.trim_end_matches(';').trim();
-            if matches!(plain, "break" | "continue") {
-                // A loop exit under a guard is a guarded statement, not an
-                // append: `when c, then `break``.
-                clauses.push(format!(
-                    "when {}, then `{plain}`",
-                    crate::prose::fence(&flat(&condition))
-                ));
-            } else {
-                let (target, value) = push_of(inner)?;
-                clauses.push(format!(
-                    "appends {} to {} when {}",
-                    crate::prose::fence(&value),
-                    crate::prose::fence(&target),
-                    crate::prose::fence(&flat(&condition))
-                ));
-            }
-            rest = after[close + 1..].trim_start();
-        } else if let Some(after) = rest
-            .strip_prefix("const ")
-            .or_else(|| rest.strip_prefix("let "))
-        {
-            let semi = top_level(after, ';').ok_or("a binding has no `;`")?;
-            let (decl, value) = after[..semi]
-                .split_once(" = ")
-                .ok_or("a binding has no `=`")?;
-            let name = decl.split(':').next().unwrap_or(decl).trim();
-            if let Some((_, ty)) = decl.split_once(':') {
-                clauses.push(format!(
-                    "declares {} to be {}",
-                    crate::prose::fence(name),
-                    crate::prose::fence(ty.trim())
-                ));
-            }
-            clauses.push(format!(
-                "binds {} to {}",
-                crate::prose::fence(name),
-                crate::prose::fence(&flat(value.trim()))
-            ));
-            rest = &after[semi + 1..];
-        } else {
-            let semi = top_level(rest, ';').ok_or("a loop statement has no `;`")?;
-            let (target, value) = push_of(rest[..semi].trim())?;
-            clauses.push(format!(
-                "appends {} to {}",
-                crate::prose::fence(&value),
-                crate::prose::fence(&target)
-            ));
-            rest = &rest[semi + 1..];
+        let (statement, next) = next_statement(rest)?;
+        if matches!(statement, TsStatement::Tail(_)) {
+            return Err("a loop body returns; the loop's tail is outside it".to_string());
         }
-        if let Some(after) = rest.trim_start().strip_prefix(';') {
-            rest = after;
-        }
+        clauses.extend(statement_clause(&statement)?);
+        rest = next.trim_start();
     }
     if clauses.is_empty() {
         return Err("an empty loop body".to_string());
     }
-    let lead = if prefix.is_empty() {
-        crate::prose::fence(name)
+    let (lead, glue) = if prefix.is_empty() {
+        (crate::prose::fence(name), " ")
     } else {
-        format!("{} {prefix}", crate::prose::fence(name))
+        (format!("{} {prefix}", crate::prose::fence(name)), "; ")
     };
     Ok(format!(
-        "{lead}; for each {} in {} [{}]; returns {}.",
+        "{lead}{glue}for each {} in {} [{}]; returns {}.",
         crate::prose::fence(pattern),
         crate::prose::fence(iter),
         clauses.join("; "),
         crate::prose::fence(&flat(ret))
     ))
-}
-
-/// `target.push(value);` → `(target, value)`.
-fn push_of(statement: &str) -> Result<(String, String), String> {
-    let statement = statement.trim().trim_end_matches(';').trim();
-    let open = statement
-        .find(".push(")
-        .ok_or("a guarded branch is not a push")?;
-    let target = statement[..open].trim();
-    let after = &statement[open + ".push(".len()..];
-    // The opening parenthesis was consumed by `.push(`; scan with depth one.
-    let close = matching(&format!("({after}"), 0, '(', ')')
-        .ok_or("unbalanced push")?
-        .saturating_sub(1);
-    if !after[close + 1..].trim().is_empty() {
-        return Err("a push has trailing code".to_string());
-    }
-    if target.is_empty()
-        || !target
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
-    {
-        return Err("a push needs a collection name".to_string());
-    }
-    Ok((target.to_string(), flat(after[..close].trim())))
 }
 
 /// `let i = 0; i < xs.length; i++` → `("i", "0..xs.length")`; `<=` keeps its
@@ -837,6 +761,22 @@ fn index_header(header: &str) -> Option<(String, String)> {
         .or_else(|| init.strip_prefix("var "))?;
     let (var, start) = init.split_once(" = ")?;
     let var = var.trim();
+    // A descending count is the same range reversed: `i = hi - 1; i >= lo;
+    // i--` is `(lo..hi).rev()`. The iterator keeps the law; no new effect.
+    if let Some((left, lo)) = test.split_once(" >= ")
+        && left.trim() == var
+        && let Some(hi) = flat(start.trim()).strip_suffix(" - 1")
+    {
+        let decrements = step == format!("{var}--")
+            || step == format!("--{var}")
+            || step == format!("{var} -= 1");
+        if decrements {
+            return Some((
+                var.to_string(),
+                format!("({}..{}).rev()", flat(lo.trim()), hi.trim()),
+            ));
+        }
+    }
     let (test_var, bound) = test
         .split_once(" < ")
         .map(|(left, right)| (left.trim(), (right.trim(), false)))
@@ -876,9 +816,8 @@ fn loop_statement(statement: &str) -> Result<(&'static str, String, String), Str
     {
         return Ok(("appends", target.trim().to_string(), flat(value.trim())));
     }
-    if let Some((target, value)) = statement.split_once(" = ") {
-        return Ok(("sets", target.trim().to_string(), flat(value.trim())));
-    }
+    // A set is not an accumulator: it has no fold sentence, and the flat
+    // loop clause would print its arguments in the append order.
     Err("a loop statement is not an accumulator update".to_string())
 }
 
@@ -1914,6 +1853,22 @@ fn ts_case(pattern: &str) -> bool {
 /// A range as a counted loop: 1..=15 becomes let i = 1; i <= 15; i++. A Rust
 /// range is not a JavaScript iterable.
 fn count_header(pattern: &str, iter: &str) -> Option<String> {
+    // A reversed range counts down from one below its exclusive end.
+    if let Some(bounds) = iter
+        .trim()
+        .strip_suffix(".rev()")
+        .and_then(|inner| inner.strip_prefix('('))
+        .and_then(|inner| inner.strip_suffix(')'))
+        && let Some((from, to)) = bounds.split_once("..")
+    {
+        let (from, to) = (from.trim(), to.trim());
+        if from.is_empty() || to.is_empty() || bounds.contains("..=") {
+            return None;
+        }
+        return Some(format!(
+            "for (let {pattern} = {to} - 1; {pattern} >= {from}; {pattern}--)"
+        ));
+    }
     let (from, to, inclusive) = match iter.split_once("..=") {
         Some((from, to)) => (from, to, true),
         None => {
@@ -2262,7 +2217,7 @@ mod tests {
         let text = explain_function(source, "rules").expect("block body");
         assert_eq!(
             text,
-            "`rules` declares `out` to be `string[]`; binds `out` to `[]`; for each `i` in `1..=3` [appends `'odd'` to `out` when `i & 1`; appends `'row'` to `out`]; returns `out.join('\\n')`."
+            "`rules` declares `out` to be `string[]`; binds `out` to `[]`; for each `i` in `1..=3` [when `i & 1`, then appends `'odd'` to `out`; appends `'row'` to `out`]; returns `out.join('\\n')`."
         );
     }
 
@@ -2447,6 +2402,25 @@ mod tests {
         )
         .expect("emit");
         assert!(made.body.contains("} while (n > 0);"), "{}", made.body);
+    }
+
+    #[test]
+    fn a_descending_index_loop_is_a_reversed_range() {
+        let source = "export function mirror(xs: number[]): number[] {\n  for (let i = xs.length - 1; i >= 0; i--) {\n    const p = xs[i];\n    xs[i] = p * 2;\n  }\n  return xs;\n}\n";
+        let sentence = explain_function(source, "mirror").expect("descending loop");
+        assert_eq!(
+            sentence,
+            "`mirror` for each `i` in `(0..xs.length).rev()` [binds `p` to `xs[i]`; sets `xs[i]` to `p * 2`]; returns `xs`."
+        );
+        let spec = crate::spec::project_prose("t", &sentence).expect("spec");
+        let made =
+            synthesize_spec(&spec, "export function mirror(xs: number[]): number[]").expect("emit");
+        assert!(
+            made.body
+                .contains("for (let i = xs.length - 1; i >= 0; i--)"),
+            "{}",
+            made.body
+        );
     }
 
     #[test]

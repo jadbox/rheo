@@ -1855,3 +1855,19 @@ later item to dodge a failing earlier one.
   and a do-while is a restated block statement. TS scan 72 → 76 exact, refusals
   50 → 44; Rust 3397 fast / 3402 full, wrong 0, gate green. End-to-end
   `countdown` written, node 1/1, check 1/1.
+
+- 2026-11-29 — **One statement grammar (0154); loop bodies share it.** The TS
+  adapter had three statement parsers and eight commits of net addition
+  (+40-70 lines each). `next_statement` + `statement_clause` now serve the
+  top-level sequence, the `while` body and the `for` body; `loop_block`'s
+  private parser and its copy of the clause match are gone
+  (`code_ts.rs` 176 insertions / 205 deletions). A descending index loop is the
+  range reversed — `(0..n).rev()` — so the header needs no new effect and no IR
+  flag. TS scan 76 → 80 exact, refusals 44 → 38 (for-header family 5 → 3); Rust
+  3397 fast / 3402 full, wrong 0. End to end `mirror` written byte-identically.
+
+- 2026-11-29 — **Gate thread budget.** `scripts/test-parallel.sh` now takes a
+  hard `GATE_THREADS` ceiling (default 16) instead of `jobs * 2` threads: the
+  machine is a workstation and a gate that eats every core makes the desktop
+  stutter. Heavy suites run longest-first, two threads each, within the budget;
+  light suites run one test each with the same budget.

@@ -2140,6 +2140,14 @@ fn tail_term(tail: &str, acc: &str) -> bool {
 /// `0..xs.length` with `xs[i]` is the collection `xs`; `0..=n` is not a whole
 /// collection and refuses.
 fn index_range(iter: &str, var: &str, value: &str) -> Option<String> {
+    // A reversed index range is the same whole collection: a sum or product
+    // does not depend on the order it adds in.
+    let iter = iter
+        .trim()
+        .strip_suffix(".rev()")
+        .and_then(|inner| inner.strip_prefix('('))
+        .and_then(|inner| inner.strip_suffix(')'))
+        .unwrap_or(iter);
     let (start, rest) = iter.split_once("..")?;
     if start.trim() != "0" || rest.trim_start().starts_with('=') {
         return None;

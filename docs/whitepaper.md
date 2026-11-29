@@ -1073,6 +1073,24 @@ laws refuses by name. Measured on `tmpagent/ts`: 5 of 6 functions explain
 split/length expression) refuses. Rust and TypeScript give the same sentence
 for the same shape (`positives` in both: ``keeps the `values` when ...``).
 
+**A body is one statement grammar.** The statements of a sequence, a `while`
+body and a `for` body are the same productions: a guarded return, a guarded
+append, a guarded statement, a guarded block, a binding, a set, an append, a
+restated statement, a returned tail. Only the delimiters differ — a loop body
+is a bracketed clause run. A guard has one spelling in every position,
+``when `c`, then <clause>``; it does not move behind the clause in a loop.
+A statement outside the named productions is restated (``then `X```), which
+keeps its span and emits verbatim, so an unknown statement is still read rather
+than quoted whole.
+
+**A descending index loop is the range reversed.** ``for (let i = n - 1; i >= 0;
+i--)`` is ``for each `i` in `(0..n).rev()```. The header is a spelling of the
+iterator, not a new effect and not a flag through the block IR; the emitter
+recognizes the suffix and counts down. The projector peels a `.rev()` when it
+folds an index loop, because a sum or product does not depend on its order. A
+header whose step advances a different name, or that has no step, is not this
+loop and refuses by name.
+
 An **else-if chain** (`if a { x } else if b { y } else { z }`) is one
 conditional law: "returns `x` when `a`; returns `y` when `b`; otherwise `z`." A
 `switch` over one-expression cases is the same law in TypeScript, read as
