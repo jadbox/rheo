@@ -677,6 +677,14 @@ wrong).
 
 Corpus 3884 exact, lossy 5, refused_spec 0, wrong 0.
 
+**Tail attempt reverted (2026-11-30).** Converting a restated control tail
+to `returns` changed the tail but not the row: the first mismatch now sits at
+an early return whose source carries comments (`// The agent is not part of a
+transform …`), which no sentence can carry. `render_prose` cannot be exact
+while the comparison includes comment text; the tail law needs a
+comment-blind comparison and the declared unit flag. Reverted; corpus 3884,
+lossy 5.
+
 **A body's final expression is its value (2026-11-30).** `render_prose`
 (spec.rs) rebuilds as `… Ok(sentence); }` where the source is `… Ok(sentence) }`:
 the reader restated the function's final expression as a quoted `then`
