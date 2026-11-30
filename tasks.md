@@ -321,6 +321,16 @@ The first projection is the **tail chain after leading binds** (`relation`),
 using the existing `Body::Sequence { stmts, tail }`. Falsifier: exactness
 moves, the audited body still refuses, or `lossy` moves into a nested body.
 
+**Tail chain, first projection: the wrong form (2026-11-30).** The scoped
+tail (leading binds + chain) fires and normalizes every condition
+(`op == "<="`), but `relation`'s source is `match op { "==" => … }`, not an
+`if`. The condition grammar's third projection is **pattern membership**: arms
+`S is K` that share a subject are one dispatch, not equalities. As an `if`
+chain the tail measured 3792/20 (exact/lossy), so it is reverted; the dispatch
+tail is the next piece. Two findings are kept for it: a quoted object needs its
+own `literal_after` (`noun_after` skips `"=="`), and the `<=`/`>=` refusal must
+be string-aware (an operator inside `"<="` is data, not a compound comparison).
+
 ## Real-world prose→code: the cat server (2026-11-30)
 
 Prompt, through the OpenAI-compatible service:
