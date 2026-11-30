@@ -33,7 +33,7 @@ The previous ledger is archived at
 | Prose plan merge | merge + named blocker | `rheo ask "simplify …"` |
 | TS request door | **6/6 construct · 6/6 byte-exact read-back** | `tmpagent/rheo-ts-request-demo`, bun 6/6 |
 | Translator | 40/41 held-out sentences (1 honest refusal) | `code_phrase_holdout` |
-| Dogfood packages | **app-cat-server 4/4 `check`, 2/2 tests, live 2→4** · nanoid **19/20 exact** · cookie **7/7** · tinyglobby · pathe · escape-html · rheo-ts-dogfood 14 functions (TS) · rheo-log-report 17 functions across 3 modules (TS) · rheo-tic-tac-toe 7 functions / 3 tests (Rust) · rheo-snake 256-line state/branching game / 8 tests (Rust) · rheo-wordcount 41-word file/stream CLI (Rust) · rheo-report-cli 3 modules / 9 functions / 10 tests (TS) · rheo-task-cli 4 modules / 14 functions / 6 tests (TS) — **23/23 byte-exact `check`, simplify 0 refused** — itoa · adler2 · rheo-marks10 · rheo-retry (Rust) | read + write; the retry program is generated, test-passing, and byte-identical on read-back; optimize gated by each suite |
+| Dogfood packages | **tinyglobby 20/20 `check`, 130/130 tests** · **app-cat-server 4/4 `check`, 2/2 tests, live 2→4** · nanoid **19/20 exact** · cookie **7/7** · tinyglobby · pathe · escape-html · rheo-ts-dogfood 14 functions (TS) · rheo-log-report 17 functions across 3 modules (TS) · rheo-tic-tac-toe 7 functions / 3 tests (Rust) · rheo-snake 256-line state/branching game / 8 tests (Rust) · rheo-wordcount 41-word file/stream CLI (Rust) · rheo-report-cli 3 modules / 9 functions / 10 tests (TS) · rheo-task-cli 4 modules / 14 functions / 6 tests (TS) — **23/23 byte-exact `check`, simplify 0 refused** — itoa · adler2 · rheo-marks10 · rheo-retry (Rust) | read + write; the retry program is generated, test-passing, and byte-identical on read-back; optimize gated by each suite |
 
 ## The self-corpus write direction (measured 2026-11-30)
 
@@ -262,6 +262,25 @@ The read side describes the generated control flow, including `main`'s
 `for` + `when let` loop. The optimizer finds nothing because the generated
 body is already canonical — the same coverage/shape boundary as the pristine
 packages, not a defect.
+
+## Real-world TypeScript: tinyglobby (2026-11-30)
+
+`tmpagent/tinyglobby` is the pristine npm package (`tinyglobby 0.2.17`,
+`src/*.ts`), not generated.
+
+| check | result |
+| --- | --- |
+| `node --test "test/**/*.ts"` | **130/130 pass** |
+| `rheo audit src` | **20/20 explained**, 0 refused |
+| `rheo check` | **20/20 identical** |
+| `rheo optimize` (pristine copy) | **0 rewritten, 19 unchanged, 1 no test, 0 refused, 0 failed** |
+| tests after | 130/130 |
+
+The one no-test body is `getOptions`: the law fires but no `.test` names it, so
+the covering-test gate refuses — the measured coverage limit, not a grammar
+defect. The read side is exact on every function, including the overload-heavy
+`glob`/`globSync` (overload signatures are declarations, not bodies). This is
+the session's TypeScript counterpart to the Rust cat server.
 
 ## Next task (2026-11-30): close the composer/projector grammar
 
