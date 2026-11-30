@@ -545,6 +545,25 @@ later item to dodge a failing earlier one.
    cross-file callee stays `Unknown`, and loop trips remain stated, not
    implemented.
 
+   **The class map crosses files (2026-11-30).** A file reads its own
+   declarations and, in TypeScript, names imported from a **relative** path;
+   a bare import stays `Unknown`, and Rust remains local until a `use`
+   resolver lands. A closed body with no call, member access, index,
+   arithmetic, mutation, allocation, or async/exception operator is pure by
+   construction. A name declared twice is `Unknown`. Measured: `tmpagent/effects-multi` removes both
+   discarded `isPositive` calls in `countPositive` (**1 rewritten**, second
+   pass **0**, `node --test` 2/2) while the arithmetic `double(x);` and the
+   call-bearing `twice(x);` are **kept** — the boundary is in the same package.
+   Pristine `pathe` stays **2 rewritten** (`join`, both dist variants) and
+   `tinyglobby` **0**, suites 1 and 130 green. Inference adds no applied
+   rewrite on those packages: no discarded call targets an inferred helper.
+   The bounded-claim falsifier is a body whose comparison coerces and throws.
+   The resolution falsifier is `tmpagent/effects-shadow`: `main.ts` imports
+   `basename` from `node:path` (bare) while a local `basename` is pure; the
+   discarded call is **kept** (**0 rewritten**), suite green. A same-name
+   declaration in the package never authorizes an import the engine cannot
+   see.
+
    **A read moves by position, not purity (2026-11-30).** A single-read binding
    may now carry a call when the header evaluates it exactly once at the
    binding's point: an `if`/`while` condition or a `for … of` iterable. A read

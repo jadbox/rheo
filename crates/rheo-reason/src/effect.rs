@@ -77,6 +77,46 @@ pub enum Liveness {
     Unknown,
 }
 
+/// Whether a closed body is pure by construction: it returns a value built
+/// from parameters, literals, comparisons, logical operators, `typeof`, and a
+/// ternary, with no call, member access, index, arithmetic, mutation, macro,
+/// allocation, or async/exception operator.
+///
+/// This is a bounded claim, not a proof. A coercion that throws (`x > 0` on an
+/// object whose `valueOf` throws) or a debug overflow is the falsifier; the
+/// covering test is the oracle, and an unannotated body that does not pass
+/// this test stays `Unknown`.
+pub fn closed_body_is_pure(body: &str) -> bool {
+    let text = body.trim().trim_end_matches(';').trim();
+    if text.is_empty() {
+        return false;
+    }
+    for cue in [
+        "await ", "yield ", "throw ", "new ", "async ", "=>", "++", "--", ".", "[", " + ", " - ",
+        " * ", " / ", " % ", " += ", " -= ", " = ",
+    ] {
+        if text.contains(cue) {
+            return false;
+        }
+    }
+    for (at, ch) in text.char_indices() {
+        if ch == '(' {
+            let before = text[..at].trim_end();
+            if before
+                .chars()
+                .last()
+                .is_some_and(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | ')' | ']'))
+            {
+                return false;
+            }
+        }
+        if ch == '!' && matches!(text[at + 1..].chars().next(), Some('(' | '[')) {
+            return false;
+        }
+    }
+    true
+}
+
 /// The class a callee declares, supplied by the adapter that read the source.
 pub trait CalleeClass {
     fn class(&self, callee: &str) -> Class;
@@ -126,6 +166,21 @@ mod tests {
         });
         assert_eq!(observable.join(Class::PURE), observable);
         assert!(!observable.is_pure());
+    }
+
+    #[test]
+    fn a_closed_body_is_pure_only_when_nothing_can_observe_it() {
+        assert!(closed_body_is_pure("x > 0"));
+        assert!(closed_body_is_pure("typeof value === \"string\""));
+        assert!(closed_body_is_pure("return x < 0 ? -1 : 1;"));
+        // A call, a member read, an index, arithmetic, or a mutation keeps the
+        // body Unknown: each can observe or fail.
+        assert!(!closed_body_is_pure("Math.abs(x)"));
+        assert!(!closed_body_is_pure("x.length"));
+        assert!(!closed_body_is_pure("xs[0]"));
+        assert!(!closed_body_is_pure("x * 2"));
+        assert!(!closed_body_is_pure("x += 1"));
+        assert!(!closed_body_is_pure("println!(x)"));
     }
 
     #[test]

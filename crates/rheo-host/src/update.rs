@@ -617,20 +617,157 @@ fn declared_rust_classes(source: &str) -> rheo_reason::effect::Declared {
         let Some(at) = source.find(slice) else {
             continue;
         };
-        if doc_block_marks(&source[..at], "# effects: pure") {
+        let is_pure = doc_block_marks(&source[..at], "# effects: pure")
+            || body_of_rust(slice).is_some_and(rheo_reason::effect::closed_body_is_pure);
+        if is_pure {
             classes.insert(name, rheo_reason::effect::Class::PURE);
         }
     }
     classes
 }
 
-fn declared_ts_classes(source: &str) -> rheo_reason::effect::Declared {
-    let mut classes = rheo_reason::effect::Declared::new();
-    for name in rheo_ts::function_names(source) {
-        let Some((start, _)) = rheo_ts::function_range(source, &name) else {
+fn body_of_rust(slice: &str) -> Option<&str> {
+    let open = slice.find('{')?;
+    let close = slice.rfind('}')?;
+    (close > open).then(|| &slice[open + 1..close])
+}
+
+fn declared_package_classes_ts(package: &Path) -> rheo_reason::effect::Declared {
+    let mut files = Vec::new();
+    collect_package_ts(package, &mut files);
+    let mut seen: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    let mut pure: std::collections::BTreeMap<String, bool> = std::collections::BTreeMap::new();
+    for file in files {
+        let Ok(source) = std::fs::read_to_string(&file) else {
             continue;
         };
-        if doc_block_marks(&source[..start], "@pure") {
+        for name in rheo_ts::function_names(&source) {
+            let Some((start, end)) = rheo_ts::function_range(&source, &name) else {
+                continue;
+            };
+            let slice = &source[start..end];
+            let is_pure = doc_block_marks(&source[..start], "@pure")
+                || body_of_ts(slice).is_some_and(rheo_reason::effect::closed_body_is_pure);
+            *seen.entry(name.clone()).or_default() += 1;
+            pure.insert(name, is_pure);
+        }
+    }
+    known_classes(seen, pure)
+}
+
+/// The classes one TypeScript file may rely on: its own pure declarations,
+/// plus names it imports from a **relative** path. A bare import comes from a
+/// dependency whose body this engine cannot see, so it stays `Unknown`; that
+/// is the difference between a local proof and a name coincidence.
+fn file_classes_ts(
+    source: &str,
+    package: &rheo_reason::effect::Declared,
+) -> rheo_reason::effect::Declared {
+    use rheo_reason::effect::{CalleeClass, Class};
+    let mut classes = rheo_reason::effect::Declared::new();
+    let mut local: std::collections::BTreeMap<String, bool> = std::collections::BTreeMap::new();
+    for name in rheo_ts::function_names(source) {
+        let Some((start, end)) = rheo_ts::function_range(source, &name) else {
+            continue;
+        };
+        let slice = &source[start..end];
+        let is_pure = doc_block_marks(&source[..start], "@pure")
+            || body_of_ts(slice).is_some_and(rheo_reason::effect::closed_body_is_pure);
+        // A duplicate local name is not a class: two declarations share it.
+        let entry = local.entry(name).or_insert(is_pure);
+        if !is_pure {
+            *entry = false;
+        }
+    }
+    for (name, is_pure) in &local {
+        if *is_pure {
+            classes.insert(name, Class::PURE);
+        }
+    }
+    for line in source.lines() {
+        let text = line.trim();
+        if !text.starts_with("import ") {
+            continue;
+        }
+        let Some((names, from)) = text.split_once(" from ") else {
+            continue;
+        };
+        let spec = from
+            .trim()
+            .trim_end_matches(';')
+            .trim_matches(|ch| ch == '"' || ch == '\'');
+        if !(spec.starts_with("./") || spec.starts_with("../")) {
+            continue;
+        }
+        let inner = names
+            .trim_start_matches("import ")
+            .trim()
+            .trim_start_matches('{')
+            .trim_end_matches('}');
+        for part in inner.split(',') {
+            let mut words = part.trim().split_whitespace();
+            let original = words.next().unwrap_or("");
+            let local_name = if part.contains(" as ") {
+                words.last().unwrap_or(original)
+            } else {
+                original
+            };
+            if local.contains_key(local_name) {
+                continue;
+            }
+            if package.class(original).is_pure() {
+                classes.insert(local_name, Class::PURE);
+            }
+        }
+    }
+    classes
+}
+
+/// A package walk that skips dependencies and build output but keeps `dist`:
+/// a call in one generated file may target a helper in another.
+fn collect_package_ts(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("");
+        if name.starts_with('.') || matches!(name, "node_modules" | "target") {
+            continue;
+        }
+        if path.is_dir() {
+            collect_package_ts(&path, out);
+        } else if matches!(
+            path.extension().and_then(|ext| ext.to_str()),
+            Some("ts" | "tsx" | "js" | "mjs" | "cjs")
+        ) {
+            out.push(path);
+        }
+    }
+}
+
+fn body_of_ts(slice: &str) -> Option<&str> {
+    if slice.contains("function ") {
+        let open = slice.find('{')?;
+        let close = slice.rfind('}')?;
+        return (close > open).then(|| &slice[open + 1..close]);
+    }
+    let arrow = slice.find("=>")?;
+    Some(slice[arrow + 2..].trim().trim_end_matches(';'))
+}
+
+/// A name declared once and pure is pure. A second declaration makes the name
+/// `Unknown`: two functions may share a name and only one be pure.
+fn known_classes(
+    seen: std::collections::BTreeMap<String, usize>,
+    pure: std::collections::BTreeMap<String, bool>,
+) -> rheo_reason::effect::Declared {
+    let mut classes = rheo_reason::effect::Declared::new();
+    for (name, count) in seen {
+        if count == 1 && pure.get(&name).copied().unwrap_or(false) {
             classes.insert(name, rheo_reason::effect::Class::PURE);
         }
     }
@@ -1355,7 +1492,8 @@ fn optimize_ts_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport, S
         refused: Vec::new(),
         backup: None,
     };
-    let classes = declared_ts_classes(&source);
+    let package_classes = declared_package_classes_ts(&package);
+    let classes = file_classes_ts(&source, &package_classes);
     let mut candidates: Vec<(usize, usize, String, String)> = Vec::new();
     let mut seen = false;
     for name in rheo_ts::function_names(&source) {

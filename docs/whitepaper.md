@@ -1162,8 +1162,17 @@ absorbs and is the default; absence is never purity. The adapter supplies the
 declaration (`@pure` in TypeScript, `# Effects: pure` in Rust), never a name in
 the engine. A statement that is one discarded call is dead by definition;
 it is removable only when the callee is pure. An unannotated call is kept, as
-is a call whose value is read. The covering test still gates the rewrite. Loop
-trips and a named failure identity are the same law's next projections.
+is a call whose value is read. A file may rely on its own declarations and on
+names it imports from a relative path; a bare import, or an unrelated
+same-name declaration elsewhere, stays `Unknown`. A closed body is pure by
+construction when it
+is built from parameters, literals, comparisons, logical operators, `typeof`,
+and a ternary, with no call, member access, index, arithmetic, mutation,
+allocation, or async/exception operator; a name declared twice is `Unknown`.
+That inference is a bounded claim: a coercion that throws is its falsifier, and
+the covering test remains the oracle. The covering test still gates the
+rewrite. Loop trips and a named failure identity are the same law's next
+projections.
 
 **A read moves by its position, not its purity.** A single-read binding may
 carry a call when the header evaluates it exactly once at the binding's own
