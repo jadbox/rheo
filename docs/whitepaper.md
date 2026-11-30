@@ -1196,6 +1196,15 @@ cannot escape it, so a statement arm need not end in `;`. The clause is
 with a flat body is not yet a body, because a composed loop body is emitted
 without brackets and its `;` would read as a top-level separator.
 
+**The value law owns a final branch only when it reads a value.** A sequence
+whose last statement is an `if/else` is a value chain when the chain law can
+read every arm; when it cannot, the block is a statement and the clause
+grammar reads it. The value law has priority, and its refusal is not a licence
+to drop the branch. A bare block at statement level (`{ … } expr`) is a
+statement too: its closing brace ends it, exactly as a control statement's
+does. Both are one law — a statement sequence is a sequence of statements —
+projected onto the two shapes the composer used to refuse.
+
 **A finite loop repeats by class, not by shape.** `repeat(S, 0)` is the empty
 set, so a literal zero-trip loop is removed whatever its body. `repeat(S, n)`
 is `S` only when the body's class is pure or idempotent: an observable body is

@@ -143,17 +143,17 @@ pub fn explain_sequence(name: &str, body: &str) -> Option<String> {
             returned = true;
             continue;
         }
-        // A final `if`/`else` is the function's value, not a statement: the
-        // block form would drop the arm values.
+        // A final `if`/`else` may be the function's value. The value law owns
+        // it when it can read a chain; when it cannot, the block is a
+        // statement and the clause grammar reads it. A value law that returns
+        // `Some` is never overridden here.
         if at + 1 == statements.len()
             && statement.starts_with("if ")
             && statement.contains(" else ")
+            && let Some(Ok(chain)) = crate::code_prose::if_chain_clause(statement)
         {
-            if let Some(Ok(chain)) = crate::code_prose::if_chain_clause(statement) {
-                clauses.push(chain);
-                continue;
-            }
-            return None;
+            clauses.push(chain);
+            continue;
         }
         // A trailing `return v;` is the tail; a mid-body one is unreachable
         // code, not a clause.
@@ -981,9 +981,12 @@ fn statements(body: &str) -> Vec<(String, bool)> {
                 // (`let x = if c { … } else { … };`) does not end there.
                 if depth == 0 && ch == '}' {
                     let segment = body[start..=at].trim();
+                    // A control statement ends at its brace; a bare block
+                    // (`{ … } expr`) is a statement too, and its brace ends it.
                     let control = ["if ", "for ", "while ", "match ", "loop "]
                         .iter()
                         .any(|cue| segment.starts_with(cue))
+                        || segment.starts_with('{')
                         || labelled_control(&segment);
                     // An `if let` pattern may carry a brace of its own. Before
                     // the pattern's `=` there is no block, so a `}` there

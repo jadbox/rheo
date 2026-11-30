@@ -73,6 +73,18 @@ bracket changes the form the older law writes, so many bodies stop
 round-tripping. Reverted. The closure needs the composer to emit the same
 sequence the projector reads, not a different bracket around it.
 
+**A final branch with no value chain is a statement (2026-11-30).** A
+sequence ending in `if/else` was refused whenever the value-chain law
+declined, so a unit body ending in a branch (`write_mantissa`) refused `not a
+single conditional`. The value law keeps priority; when it declines, the block
+is a statement and the clause grammar reads it. A bare block at statement
+level is also a statement (`owned_drop_impl`). Measured: corpus **3768 → 3771**
+exact, `refused_spec 0`, `wrong 0`; `ryu 1.0.20` **100 → 101/101**;
+`bytes 1.11.1` **604 → 605/606** (1.12.1: 579 → 580/581); `rayon 1.11.0`
+**1311 → 1312/1315**; prose holdout 46/46. The remaining `not a single
+conditional` refusals are a block-shaped return value (`vtable`) and the
+loop-body composer (`map_triples`); `put` is the else-if gap.
+
 ## Recommended order (2026-11-29)
 
 1. **TypeScript short-circuit assignment restatement.** `&&=`, `||=`, and
