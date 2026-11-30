@@ -907,6 +907,25 @@ by-ref/by-value form, a separate law).
 
 Corpus 3957 exact, lossy 3, refused_spec 0, wrong 0.
 
+**The filter's element form is signature-aware (2026-11-30).** A predicate
+filter emitted `|&word|` even when the element was already a reference
+(`&[&str]`). `rust_chain` now reads the collection's declared type from the
+signature: an element that starts `&[&` binds `|word|`, a value element keeps
+`|&word|`. The binder itself comes from the sentence (previous fix).
+
+**TypeScript dogfood (2026-11-30).** Two typed functions generated into new
+files under `tmpagent/expenses`:
+
+```text
+toolItems(expenses: Expense[]): Expense[]
+  → import { Expense } from "./expenses"; tsc 0; reads back identical
+foodLabels(expenses: Expense[]): string[]   (filter + map)
+  → import { Expense } from "./expenses"; tsc 0; reads back identical
+```
+
+Corpus 3962 exact, lossy 3, refused_spec 0, wrong 0 (concurrent work keeps
+adding bodies).
+
 ## Real-world prose→code: the cat server (2026-11-30)
 
 Prompt, through the OpenAI-compatible service:

@@ -654,7 +654,7 @@ pub(crate) fn synth_rust_body(
             );
             // The function's declared return type fixes the collection type, so
             // the source writes a plain `.collect()`.
-            let body = format!("{}.collect()", rust_chain(transform, copied)?);
+            let body = format!("{}.collect()", rust_chain(transform, copied, signature)?);
             let mut source = format!("{signature_text} {{\n    {body}\n}}\n");
             if let Some(test) = derived_test(&name, &iter, &body, &[&[-1, 2, 3], &[1, 2, 3]]) {
                 source.push_str(&test);
@@ -728,7 +728,7 @@ pub(crate) fn synth_rust_body(
             // with `?` inside the function's own `Ok`. The error type is
             // inferred from the return.
             let body = if transform.fallible {
-                let chain = rust_chain(transform, false)?;
+                let chain = rust_chain(transform, false, signature)?;
                 let suffix = match reduction {
                     Reduction::Sum => format!(".sum::<Result<{expected}, _>>()"),
                     Reduction::Product => format!(".product::<Result<{expected}, _>>()"),
@@ -736,12 +736,12 @@ pub(crate) fn synth_rust_body(
                 };
                 format!("Ok({chain}{suffix}?)")
             } else if matches!(reduction, Reduction::Average) {
-                let chain = rust_chain(transform, copied)?;
+                let chain = rust_chain(transform, copied, signature)?;
                 format!(
                     "if {chain}.count() == 0 {{ {identity} as f64 }} else {{ {chain}.sum::<i64>() as f64 / {chain}.count() as f64 }}"
                 )
             } else {
-                format!("{}{tail}", rust_chain(transform, copied)?)
+                format!("{}{tail}", rust_chain(transform, copied, signature)?)
             };
             let mut source = format!("{signature_text} {{\n    {body}\n}}\n");
             let testable = !transform.fallible
@@ -776,7 +776,24 @@ fn result_ok(ret: &str) -> Option<String> {
 }
 
 /// `xs.iter()[.copied()][.filter(...)][.map(...)]`.
-fn rust_chain(transform: &rheo_reason::adapter::Transform, copied: bool) -> Result<String, String> {
+/// The declared type of a parameter, from the signature string.
+fn param_type<'a>(signature: &'a str, name: &str) -> Option<&'a str> {
+    let open = signature.find('(')?;
+    let close = signature[open..].find(')')? + open;
+    for param in signature[open + 1..close].split(',') {
+        let (param_name, ty) = param.split_once(':')?;
+        if param_name.trim() == name {
+            return Some(ty.trim());
+        }
+    }
+    None
+}
+
+fn rust_chain(
+    transform: &rheo_reason::adapter::Transform,
+    copied: bool,
+    signature: Option<&str>,
+) -> Result<String, String> {
     let mut out = if rheo_reason::adapter::place(&transform.collection)
         && !transform.collection.contains('(')
     {
@@ -793,10 +810,16 @@ fn rust_chain(transform: &rheo_reason::adapter::Transform, copied: bool) -> Resu
             // destructure even after `.copied()`. A field/method receiver
             // keeps the reference (`|flow| flow.dimension`), exactly as the
             // source wrote it; a value use destructures (`|&value|`).
-            let by_value = filter
-                .predicate()
-                .is_some_and(|text| text.trim_start().starts_with('*'))
-                || !filter.by_ref();
+            // An element that is already a reference (`&[&str]`) binds
+            // `|word|`; a value element (`&[i64]`) destructures `|&word|`.
+            let element_ref = signature
+                .and_then(|signature| param_type(signature, &transform.collection))
+                .is_some_and(|ty| ty.starts_with("&[&"));
+            let by_value = !element_ref
+                && (filter
+                    .predicate()
+                    .is_some_and(|text| text.trim_start().starts_with('*'))
+                    || !filter.by_ref());
             match filter.variable() {
                 Some(var) if by_value => out.push_str(&format!(".filter(|&{var}| {predicate})")),
                 Some(var) => out.push_str(&format!(".filter(|{var}| {predicate})")),
