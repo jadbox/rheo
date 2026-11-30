@@ -278,9 +278,12 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
             && let Some((condition, inner)) = bracket(guarded)
             && !inner.is_empty()
         {
+            // The body may follow a comma (`when c, [ … ]`, the reader's
+            // form) or a space; the comma is not part of the condition.
+            let condition = fenced(condition.trim().trim_end_matches(',').trim())?;
             effects.push(effect(
                 "when",
-                &crate::prose::flatten(&fenced(condition)?),
+                &crate::prose::flatten(&condition),
                 "",
                 "",
                 span,
@@ -785,6 +788,33 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
             // The flat form is still a loop: its frame closes here.
             effects.push(effect("endloop", "", "", "", span));
         }
+        return Some(());
+    }
+    // An accumulation is a rebinding: `adds v to a` is `sets a to a + v`, and
+    // the writer spells the rebinding as `a += v`. The clause appears inside a
+    // loop body, so the fold law (top-level only) cannot own it.
+    if let Some(rest) = clause.strip_prefix("adds ") {
+        let (value, target) = rest.split_once(" to ")?;
+        let (target, value) = (fenced(target)?, fenced(value)?);
+        effects.push(effect(
+            "state",
+            &target,
+            "set",
+            &format!("{target} + {value}"),
+            span,
+        ));
+        return Some(());
+    }
+    if let Some(rest) = clause.strip_prefix("multiplies ") {
+        let (target, value) = rest.split_once(" by ")?;
+        let (target, value) = (fenced(target)?, fenced(value)?);
+        effects.push(effect(
+            "state",
+            &target,
+            "set",
+            &format!("{target} * {value}"),
+            span,
+        ));
         return Some(());
     }
     if let Some(assigned) = clause.strip_prefix("sets ") {

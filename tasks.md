@@ -705,6 +705,25 @@ restated tail to `returns`. Recorded here as the next law; the corpus
 differential does not execute these bodies, so `wrong` stays 0 while the
 printed body is wrong.
 
+**A bracketed guard body may follow a comma (2026-11-30).** The reader emits
+`when c, [ … ]`; the projector's bracketed branch left the comma on the
+condition, so `fenced` refused it. The condition is trimmed before the fence.
+Together with accepting `adds V to A` as a rebinding clause, this closes two
+bodies (the accumulation-inside-a-loop shape still needs the emitter's
+value-tail; admitting it alone raised `refused_synth`, so the flat-loop
+branch keeps `appends` only).
+
+Corpus 3884 → **3913** exact, lossy **6**, refused_spec 0, wrong 0: the
+concurrent `rheo-probability` crate added ~27 bodies (and one new lossy,
+`meaningful<'a>`), so the baseline moved with it. A missing fourth argument
+in that crate's `event::parse` call sites blocked compilation and was fixed
+to run the corpus; its own feature tests (`reads_counts_sum_and_doubles`,
+`reads_comparisons_and_suffix_ranges`) still fail, so the **full gate is
+blocked by that in-progress crate**, not by this change. Targeted suites
+(projector 48, spec_synthesis 12, compiler_oracle 3, reason lib 328) and the
+corpus are green.
+
+
 ## Real-world prose→code: the cat server (2026-11-30)
 
 Prompt, through the OpenAI-compatible service:
