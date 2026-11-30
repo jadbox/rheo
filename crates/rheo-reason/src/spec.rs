@@ -3023,9 +3023,8 @@ fn fold_spec(text: &str) -> Option<Fold> {
         // states the loop (`when C, sets acc to acc + v`), and the writer may
         // fold it. Taking the guard as part of the iterator emitted a fold over
         // a name like `values, when x > 0`.
-        let guarded = |text: &str| text.contains(", when ");
         if let Some(comma) = after_in.find(", adds ") {
-            if guarded(&after_in[..comma]) {
+            if after_in[..comma].contains(", when ") {
                 return None;
             }
             let after = after_in.get(comma + ", adds ".len()..)?;
@@ -3038,7 +3037,7 @@ fn fold_spec(text: &str) -> Option<Fold> {
             ));
         }
         let comma = after_in.find(", multiplies ")?;
-        if guarded(&after_in[..comma]) {
+        if after_in[..comma].contains(", when ") {
             return None;
         }
         let after = after_in.get(comma + ", multiplies ".len()..)?;

@@ -1069,6 +1069,15 @@ impl Server {
                 "no tool call could be derived; send {\"program\":\"...\",\"query\":\"...\"} or a tool name".to_string(),
             ));
         }
+        // A deterministic pragmatic turn is answered exactly as the CLI
+        // answers it: calculation, unit conversion, and a code-file audit.
+        // Everything else still falls to the exact-only boundary below.
+        if let Some(outcome) = self.pragmatic(&user) {
+            return Ok(match outcome {
+                Ok(text) => Intent::Observed(text),
+                Err(reason) => Intent::Refuse(reason),
+            });
+        }
         // A feasibility/trade-off prompt is a constraint notebook, not a
         // document question: it compiles to the same exact LP and explains the
         // plan, the slack, or the conflict.
@@ -1226,6 +1235,91 @@ impl Server {
              {\"program\":\"...\",\"query\":\"...\"} request or enable a rheo tool."
                 .to_string(),
         ))
+    }
+
+    /// Deterministic pragmatic answers shared with the CLI. A profile
+    /// question wins first (as the CLI's personality pre-plugin does); an
+    /// exact calculation follows; a code
+    /// path under the workspace answers with the same audit report. Anything
+    /// else returns `None`, so the exact-only boundary still owns the rest.
+    fn pragmatic(&self, user: &str) -> Option<Result<String, String>> {
+        // A profile question about Rheo is answered before any document or
+        // calculation, as the CLI's personality pre-plugin does. Without this
+        // the reader treats `what is your name?` as a definition lookup.
+        if let Some(answer) = profile_answer(user) {
+            return Some(Ok(answer));
+        }
+        match plugin_calc::parse(user) {
+            Ok(Some(calc)) => return Some(Ok(format!("= {}\n{}", calc.exact, calc.proof))),
+            Ok(None) => {}
+            Err(reason) => return Some(Err(reason)),
+        }
+        let text = user.trim();
+        let lower = text.to_ascii_lowercase();
+        for verb in [
+            "audit ",
+            "review ",
+            "code review ",
+            "explain ",
+            "describe ",
+            "summarize ",
+            "summarise ",
+        ] {
+            let Some(_) = lower.strip_prefix(verb) else {
+                continue;
+            };
+            let target = text[verb.len()..].trim().trim_matches('"').trim();
+            if target.is_empty() {
+                continue;
+            }
+            // `describe main in a.rs`: the function form resolves to its file,
+            // then answers that one sentence.
+            let (name, target) = match target.split_once(" in ") {
+                Some((name, path))
+                    if !name.is_empty()
+                        && name
+                            .chars()
+                            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_') =>
+                {
+                    (Some(name.trim()), path.trim())
+                }
+                _ => (None, target),
+            };
+            let path = Path::new(target);
+            let path = if path.is_absolute() {
+                path.to_path_buf()
+            } else {
+                self.host.root().join(path)
+            };
+            if !path.is_file() || !rheo_code::code_reader::is_code_path(&path) {
+                continue;
+            }
+            let Ok(root) = self.host.root().canonicalize() else {
+                return Some(Err("the workspace root is unavailable".to_string()));
+            };
+            let Ok(path) = path.canonicalize() else {
+                continue;
+            };
+            if !path.starts_with(&root) {
+                return Some(Err(format!("refused: `{target}` is outside the workspace")));
+            }
+            if let Some(name) = name {
+                let source = match fs::read_to_string(&path) {
+                    Ok(source) => source,
+                    Err(error) => return Some(Err(error.to_string())),
+                };
+                return Some(
+                    rheo_code::code_reader::explain(
+                        rheo_code::code_reader::language_of(&path),
+                        &source,
+                        name,
+                    )
+                    .map(|prose| format!("{name}: {prose}\n")),
+                );
+            }
+            return Some(rheo_code::code_reader::audit_report(&path));
+        }
+        None
     }
 
     fn detect_tool(
@@ -3422,9 +3516,34 @@ fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
     Ok(output)
 }
 
+/// A profile question about Rheo, answered from the declared persona.
+fn profile_answer(user: &str) -> Option<String> {
+    personality_plugin::respond(user).map(|answer| answer.text)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn profile_questions_answer_before_any_document() {
+        for (question, expected) in [
+            ("What is your name?", "Rheo"),
+            ("who are you?", "reasoning engine"),
+            ("What do you like?", "well-formed proof"),
+            ("hello", "Hello"),
+            ("what can you do?", "claims"),
+        ] {
+            let text = profile_answer(question).unwrap_or_else(|| panic!("{question}"));
+            assert!(text.contains(expected), "{question}: {text}");
+        }
+        // A document question is not a profile question.
+        assert_eq!(profile_answer("what is a widget?"), None);
+        assert_eq!(
+            profile_answer("does this document contradict itself?"),
+            None
+        );
+    }
 
     #[test]
     fn tools_list_has_the_engine_tools() {
@@ -3525,6 +3644,62 @@ mod tests {
         assert_eq!(parsed["report"]["agree"][0]["term"], "retry budget");
         assert_eq!(parsed["report"]["contradict"][0]["term"], "request timeout");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_pragmatic_turn_is_answered_like_the_cli() {
+        let dir = std::env::temp_dir().join(format!("rheo-serve-pragmatic-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("a.rs"), "fn main() {\n    println!(\"hi\");\n}\n").unwrap();
+        let service = Server {
+            host: Host::new(HostOptions {
+                root: dir.clone(),
+                cache_dir: dir.join("cache"),
+                pdf_script: dir.join("pdf.sh"),
+                library: false,
+            }),
+            reader: None,
+            plain: false,
+            reader_lock: Mutex::new(()),
+            last_documents: Mutex::new(Vec::new()),
+            counter: AtomicU64::new(1),
+        };
+        let chat = |prompt: &str| -> String {
+            let body = json!({
+                "model": "rheo",
+                "messages": [{"role": "user", "content": prompt}]
+            });
+            let req = Request {
+                method: "POST".to_string(),
+                path: "/v1/chat/completions".to_string(),
+                body: serde_json::to_vec(&body).unwrap(),
+            };
+            let Reply::Json(200, reply) = service.chat(&req) else {
+                panic!("expected 200 json");
+            };
+            reply["choices"][0]["message"]["content"]
+                .as_str()
+                .expect("content")
+                .to_string()
+        };
+        assert_eq!(chat("what is 2+2?"), "= 4\n2+2 = 4");
+        let audit = chat("explain a.rs");
+        assert!(
+            audit.contains("1 functions, 1 explained, 0 refused"),
+            "{audit}"
+        );
+        assert!(audit.contains("main"), "{audit}");
+        assert_eq!(
+            chat("describe main in a.rs"),
+            "main: `main` then `println!(\"hi\")`.\n"
+        );
+        // The boundary is unchanged: general knowledge still refuses.
+        assert!(
+            chat("what is the capital of France").contains("exact engine"),
+            "a general question must not become an answer"
+        );
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

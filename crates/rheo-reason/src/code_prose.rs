@@ -1152,7 +1152,17 @@ fn match_body(name: &str, body: &str) -> Result<String, String> {
     if let Some(otherwise) = otherwise {
         clauses.push(format!("otherwise `{otherwise}`"));
     }
-    Ok(format!("`{name}` {}.", clauses.join("; ")))
+    let text = format!("`{name}` {}.", clauses.join("; "));
+    // The reader guarantees a sentence that projects. A shape the value laws
+    // decline (a literal dispatch with an expression arm) is quoted whole
+    // instead of claiming a mechanism the projector cannot read.
+    if crate::spec::project_prose("match", &text).is_ok() {
+        return Ok(text);
+    }
+    Ok(format!(
+        "`{name}` returns {}.",
+        crate::prose::fence(&flat(body))
+    ))
 }
 
 /// Split match arms at top-level commas (not inside calls, lists, or strings).

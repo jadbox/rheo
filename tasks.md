@@ -35,6 +35,31 @@ The previous ledger is archived at
 | Translator | 40/41 held-out sentences (1 honest refusal) | `code_phrase_holdout` |
 | Dogfood packages | **tinyglobby 20/20 `check`, 130/130 tests** · **app-cat-server 4/4 `check`, 2/2 tests, live 2→4** · nanoid **19/20 exact** · cookie **7/7** · tinyglobby · pathe · escape-html · rheo-ts-dogfood 14 functions (TS) · rheo-log-report 17 functions across 3 modules (TS) · rheo-tic-tac-toe 7 functions / 3 tests (Rust) · rheo-snake 256-line state/branching game / 8 tests (Rust) · rheo-wordcount 41-word file/stream CLI (Rust) · rheo-report-cli 3 modules / 9 functions / 10 tests (TS) · rheo-task-cli 4 modules / 14 functions / 6 tests (TS) — **23/23 byte-exact `check`, simplify 0 refused** — itoa · adler2 · rheo-marks10 · rheo-retry (Rust) | read + write; the retry program is generated, test-passing, and byte-identical on read-back; optimize gated by each suite |
 
+## Probability and rolls (measured 2026-11-30)
+
+`rheo-probability` is a new crate and `pre` plugin, registered before `calc`. A
+probability is an **exact count** over a declared finite space; a roll is a
+**seeded sample** labelled `sample, not an observation`. No sampling for a
+probability, no unseeded roll.
+
+| prompt | answer |
+| --- | --- |
+| `What is the probability that a coin of two sides flips one side?` | `1/2 (50%)`, `1 of 2` |
+| `What is the chance a six sided die roles a 1 or 2` | `1/3 (33.33%)`, `2 of 6` |
+| `What is the probability of rolling a sum of 7 with 2d6?` | `1/6`, `6 of 36` |
+| `What is the probability that two dice show at least one 6?` | `11/36` |
+| `What is the chance two dice are doubles?` | `1/6` |
+| `What is the probability that two coins both land heads?` | `1/4` |
+| `roll 2d6 seed 42` | reproducible faces, seed printed |
+
+The grammar is closed: coin/die nouns, `NdM`, number words, parity, comparison
+cues, lists, sum/total, doubles, and one/any/all scopes. An unmapped phrase
+falls through; an ambiguous event (`two dice show a 1 or 2` without a scope) or
+a literal outside the space (`a 9 on a d6`) refuses by name. The exact
+enumeration cap is **1,000,000** outcomes; above it the question refuses. Tests:
+`crates/rheo-probability/tests/gold.rs` (5), the crate's unit tests (16), and
+`crates/rheo-cli/tests/probability.rs` (4). Decision `0161`.
+
 ## The self-corpus write direction (measured 2026-11-30)
 
 A Gödel-machine audit of every function in `crates/` (4711) separates the two
@@ -514,6 +539,24 @@ Two laws, both general:
 
 The comprehension binder is bound (`keeps each value in values when …`) —
 the earlier free-variable class stays closed. Corpus 3813, wrong 0.
+
+**The service answered profile questions from the document ledger
+(2026-11-30).** `What is your name?` through `POST /v1/chat/completions`
+returned a definition lookup from the books and `who are you?` returned
+`no: no witness`. The CLI's personality pre-plugin was never wired into
+`rheo-serve`: its `pragmatic` path began at calc and its registry is local to
+the bin crate. `rheo-serve` now calls `personality_plugin::respond` first
+(the same precedence as the CLI: formality, profile, then calculation and
+documents). Re-measured on the live endpoint: name, identity, likes, greeting,
+and purpose all answer from the persona; `what is a widget?` still goes to the
+reader. A unit test pins the precedence and the non-profile boundary.
+
+Two corpus closures surfaced by the expanded reader and fixed in the same
+work: `fold_spec`'s local `guarded` closure is inlined (a nested closure body
+is not a projectable sentence), and `match_body` emits a dispatch only when
+that sentence projects — a match over literal keys with an expression arm
+(`"two-sided".to_string()`) is quoted whole instead. `refused_spec` returns
+to 0 and the projector's `Self::String(value)` dispatch stays a dispatch.
 
 ## Real-world prose→code: the cat server (2026-11-30)
 
