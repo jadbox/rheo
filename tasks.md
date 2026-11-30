@@ -22,7 +22,7 @@ The previous ledger is archived at
 | --- | --- | --- |
 | Authored TS (authored corpus) | 63/63 exact · 63 token-equal · 0 refused | `scripts/scan-ts.py` |
 | Published TS (local packages) | 233/233 exact · 233 token-equal · 0 not exact · 0 refused | `scripts/scan-published-ts.sh`; 32 files hash-locked, 14 packages. The old 421/455 corpus is retired |
-| Rust corpus | 3560 fast · wrong 0 (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
+| Rust corpus | 3573 fast · wrong 0 (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
 | Gate | ~50 s, 211 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
 | Optimizer | 6 laws; condition inline gated on pxfm/kurbo/tract-linalg; call inline gated on pxfm/memchr/base64 | sole-slot gated on 10 crates; coverage is the filter |
 | Prose plan merge | merge + named blocker | `rheo ask "simplify …"` |
@@ -193,9 +193,21 @@ The audit suite is 8/8.
 **External read-back (2026-11-30).** Four real crates were checked over their
 whole `src` trees: `memchr` 2.7.6 (326 functions, 321 exact, 0 not exact, 5
 refused), `either` 1.19.0 (119, 118 exact, 1 refused), `itoa` 1.0.15 (6, 6
-exact), `ryu` 1.0.20 (44, 30 exact, 3 not exact, 11 refused). Total **495
-functions, 475 exact (96.0%), 3 not exact, 17 refused**. The largest refusal
-class is now clause grammar (4), then `u64` return (3) and else-if (2).
+exact), `ryu` 1.0.20 (44, 33 exact, 3 not exact, 8 refused). Total **495
+functions, 478 exact (96.6%), 3 not exact, 14 refused**. The largest refusal
+class is clause grammar (4), then else-if (2). The `u64` class is closed: a
+compute body keeps its declared width, so ryu `d2s_intrinsics` is 8/8 exact
+(was 5/8). **Status: the `u64` change is uncommitted.** Its first gate failed
+because the new docs router stole existing document questions
+(`ask doc.md "does this document contradict itself?"`) and JSON prompts. The
+router now leaves JSON and "this document/itself" questions to the reader and
+only resolves paths named in the question; the three failing suites are
+rerunning. Commit after green.
+
+**Where the doc side request stands.** Committed `f31c429`: prose
+`optimize`/`simplify`, two-document compare, internal logic, and bounded
+library scope, with 3/3 docs tests. The routing refinement above is
+uncommitted and is the last piece of that side request.
 
 **The nested-control restatement law (2026-11-30).** A body whose clause
 grammar cannot compose a nested branch is restated as one quoted span:
