@@ -85,6 +85,17 @@ exact, `refused_spec 0`, `wrong 0`; `ryu 1.0.20` **100 → 101/101**;
 conditional` refusals are a block-shaped return value (`vtable`) and the
 loop-body composer (`map_triples`); `put` is the else-if gap.
 
+**Loser: else-if as a nested `otherwise` (2026-11-30).** Reading `else if` as
+`otherwise [when …]` in `if_else_clause` closed `bytes::put` (**606/606**
+explained) but dropped the corpus **3771 → 3696** (inconclusive 21 → 96); also
+accepting a lone `if/else` body in `explain_sequence` reached **3668**. The
+nested form re-emits `else { if … }`, not `else if`, so it is not the source
+form — the same failure as the branch-bracket loser above. Reverted. The chain
+needs the writer's **chain grammar to carry bracketed arms**: a run of
+`when c [ … ]` closed by `otherwise [ … ]` must become one chained `When` list
+(a `chained` flag), and the emitter collapses a sole chained arm to
+`} else if`. That is the next foundation task, not a reader bracket.
+
 ## Recommended order (2026-11-29)
 
 1. **TypeScript short-circuit assignment restatement.** `&&=`, `||=`, and
