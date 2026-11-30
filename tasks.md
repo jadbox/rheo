@@ -302,6 +302,25 @@ Narrowing of 0131: a pronoun-only follow-up (`summarize it`) loses the cached
 document; a conversation-scoped cache waits for a client conversation id.
 Tests: 16 unit + 21 integration.
 
+## One condition grammar: decision 0160 (2026-11-30)
+
+Six measured attempts — v1 wrap (3781/31), v2 `clauses_of` (3747/3/60),
+v3a/v3c loop bracket (3783/22), v4 one loop producer (3744/2/58), `tail_chain`
+(3788/20), fence-only (no change) — reduce to one contract, now recorded in
+[`docs/decisions/0160-condition-and-loop-grammar.md`](./docs/decisions/0160-condition-and-loop-grammar.md):
+
+1. a body is a clause list with a **value tail**; a guarded-return run at the
+   end is `if_value`/`if_default`, not a raw return;
+2. a chain condition is a grammar — code expression | prose comparison |
+   pattern membership — normalized once (`unfence_code` + `arm_condition`);
+3. a loop body uses the same clause producer; flat only for one append;
+4. the writer form is part of the law: a bracketed chain/loop must re-read to
+   the same sentence (`chained`/`else when` is the precedent).
+
+The first projection is the **tail chain after leading binds** (`relation`),
+using the existing `Body::Sequence { stmts, tail }`. Falsifier: exactness
+moves, the audited body still refuses, or `lossy` moves into a nested body.
+
 ## Real-world prose→code: the cat server (2026-11-30)
 
 Prompt, through the OpenAI-compatible service:
