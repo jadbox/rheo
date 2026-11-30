@@ -22,9 +22,9 @@ The previous ledger is archived at
 | --- | --- | --- |
 | Authored TS (authored corpus) | 60/63 exact · 60 token-equal · 0 refused | `scripts/scan-ts.py` |
 | Published TS dist scan | last recorded 421/455 exact · 32 not exact · 2 refused — **not reproducible here** | `scripts/ts_scan3.py` and the 20 dist sources are absent; restore before quoting. Authored scan is the current gate |
-| Rust corpus | 3512 fast · wrong 0 (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
+| Rust corpus | 3522 fast · wrong 0 (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
 | Gate | ~50 s, 211 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
-| Optimizer | 3 laws; one fires on `itoa` (1 rewritten / 6 unchanged) | inline a returned binding; drop a dead write; inline an adjacent sole-field constructor |
+| Optimizer | 3 laws; sole-field gated on 3 crates | `itoa` 1/6, `dtoa` 1/9, `rand` 1/92; suites green |
 | Prose plan merge | merge + named blocker | `rheo ask "simplify …"` |
 | Translator | 30/40 held-out sentences | `docs/decisions/0155` |
 | Dogfood packages | nanoid · tinyglobby · pathe · cookie · escape-html (TS), itoa · adler2 (Rust) | read + write on all; optimize gated by each suite |
@@ -108,9 +108,10 @@ later item to dodge a failing earlier one.
 2. **Refusals on published code.** Each family is traced to one general cause;
    a per-class count is not evidence. Acceptance: the family's bodies move to
    exact or to a restatement, and the reason names one cause.
-   **Status:** **421/455 exact · 32 not exact · 2 refused** across 20 files.
-   Methods joined the inventory, so the denominator grew from 274: on the
-   function-only slice (measured at 81b006b) **248/274 · 17 · 9**. Closed:
+   **Status:** **last recorded 421/455 exact · 32 not exact · 2 refused**
+   across 20 files — **not reproducible in this checkout**; see recommended
+   order 3. Methods joined the inventory, so the denominator grew from 274: on
+   the function-only slice (measured at 81b006b) **248/274 · 17 · 9**. Closed:
    regex literal as one value, the regex terminator, the fence inverse, the
    block-brace lexer, a lone loop as a body, `throw` as a statement head,
    restatement, and method bodies with a receiver.
@@ -154,9 +155,9 @@ later item to dodge a failing earlier one.
    `lsp-client-*` fixture); `simplify` over `itoa` is 0 rewritten / 8 unchanged
    and over `adler2` 0 / 14 / 1 refused. The mapped and fallible folds are
    therefore **recorded losers**: no published body needs them.
-   The two laws simplify a body the round trip *changed*; these crates round-trip
-   exactly, so nothing is left to remove. A third law needs a real redundancy.
-   Generic **single-use binding inlining** is not it: no published binding
+   The earlier laws simplify a body the round trip *changed*; these crates
+   round-trip exactly, so nothing is left to remove. The third law needed a real
+   redundancy. Generic **single-use binding inlining** is not it: no published binding
    satisfies the lexical purity test, and inlining needs type, effect, and borrow
    facts the IR does not have. The sound narrow form is the **adjacent sole-field
    constructor**: one evaluation, one read, one shorthand field, same point.
