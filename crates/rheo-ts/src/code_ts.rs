@@ -2022,7 +2022,7 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
                 &param,
                 &value,
             ),
-            None => rheo_reason::adapter::filter_sentence(name, &base, &transform.predicate),
+            None => rheo_reason::adapter::filter_sentence(name, &base, &transform.param, &transform.predicate),
         });
     }
     if let Some((base, params, value, separator)) = map_join(&expr) {
@@ -2158,6 +2158,8 @@ fn reduction(expr: &str) -> Option<(String, String, String)> {
 /// A filter, with an optional map, over one collection.
 struct Transform {
     base: String,
+    /// The element the filter binds; the sentence introduces it.
+    param: String,
     predicate: String,
     map: Option<(String, String)>,
 }
@@ -2190,6 +2192,7 @@ fn transforms(expr: &str) -> Option<Transform> {
     };
     Some(Transform {
         base: base.to_string(),
+        param: params,
         predicate: pred,
         map,
     })

@@ -67,7 +67,7 @@ fn typescript_functions_explain_with_the_shared_sentences() {
         ),
         (
             "explain positives",
-            "`positives` keeps the `values` when `value > 0`.",
+            "`positives` keeps each `value` in `values` when `value > 0`.",
         ),
         (
             "explain doubled",

@@ -393,9 +393,22 @@ Rust/TS/JS **127/127 explained, 0 refused**; Python 8 refused of 40. All
 remaining refusals are Python shapes (unittest call runs, a bare builtin call,
 a method-chain expression). A manual diff found a **wrong** Python explanation:
 `` `kept` keeps the `values` when `x > 0` and maps each `x` to `x * 2` `` names
-the comprehension binder as a free variable. The Python adapter owes a
-binder-scoped sentence; this is the next correctness target because `wrong`
-outranks reach.
+the comprehension binder as a free variable.
+
+**A sentence introduces its binder (2026-11-30).** The filter and composition
+sentences now name the element, and the binder is stored on the effect so the
+writer reproduces it (`filter_condition` no longer hard-codes `x`):
+
+| before | after |
+| --- | --- |
+| `keeps the values when x > 0 and maps each x to x * 2` | `maps each x in values to x * 2 when x > 0` |
+| `keeps the values when value > 0` | `keeps each value in values when value > 0` |
+
+Both forms project: `keeps each P in X when C` and `maps each P in X to V when
+C`; the legacy `keeps the X when C` is kept as a request cue. A plain `map`
+law now declines a `when` tail so the binder-first law owns it. The Python
+audit sentence is correct for every comprehension; corpus stays **3807** exact,
+lossy 9, `refused_spec 0`, `wrong 0`.
 
 ## Real-world prose→code: the cat server (2026-11-30)
 

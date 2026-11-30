@@ -558,13 +558,15 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             }],
         });
     }
-    // A filter: `keeps the xs when x > 0`.
-    if let Some((iter, relation, threshold)) = filter_clause(&lowered) {
+    // A filter: `keeps each x in xs when x > 0`.
+    if let Some((iter, relation, threshold, binder)) = filter_clause(&lowered) {
         return Ok(Spec {
             claim: lowered.trim().to_string(),
             effects: vec![Effect {
                 form: String::new(),
-                declaration: String::new(),
+                // The binder the sentence introduced; empty for the legacy
+                // `keeps the xs when …` request, whose emitter derives it.
+                declaration: binder,
                 kind: "filter",
                 subject: ident(&iter),
                 relation,
@@ -2123,13 +2125,18 @@ fn return_conditional(lowered: &str) -> Option<(String, String, String, String)>
 /// `keeps the xs when x > 0 and maps each x to x * 2`: filter then map over
 /// the same set, with no reduction. The three-stage form is not this law.
 fn filter_map(lowered: &str) -> Option<(String, String, String, String, String)> {
+    // `maps each x in xs to x * 2 when x > 0`: the binder comes first, so the
+    // predicate never names a free variable.
+    if let Some(bound) = map_when(lowered) {
+        return Some(bound);
+    }
     let (filter_text, map_text) = lowered.split_once(" and maps each ")?;
     if map_text.contains(" and returns ") {
         return None;
     }
-    let (iter, relation, threshold) = filter_clause(filter_text).or_else(|| {
+    let (iter, relation, threshold, _binder) = filter_clause(filter_text).or_else(|| {
         predicate_filter_clause(filter_text)
-            .map(|(iter, predicate)| (iter, "predicate".to_string(), predicate))
+            .map(|(iter, predicate)| (iter, "predicate".to_string(), predicate, String::new()))
     })?;
     let (var, expr) = map_text.split_once(" to ")?;
     let var = var.trim().trim_matches('`').trim();
@@ -2154,6 +2161,34 @@ fn filter_map(lowered: &str) -> Option<(String, String, String, String, String)>
         );
     }
     Some((iter, relation, threshold, var.to_string(), expr.to_string()))
+}
+
+/// `maps each x in xs to x * 2 when x > 0`: a map and a filter, binder first.
+fn map_when(lowered: &str) -> Option<(String, String, String, String, String)> {
+    let lowered = strip_owner(lowered).trim_end_matches('.').trim();
+    let rest = lowered.strip_prefix("maps each ")?;
+    let (var, rest) = rest.split_once(" in ")?;
+    let (iter, rest) = rest.split_once(" to ")?;
+    let (expr, predicate) = rest.split_once(" when ")?;
+    if predicate.contains(" and returns ") {
+        return None;
+    }
+    let var = unfence(var);
+    let iter = unfence(iter);
+    let expr = unfence(expr);
+    let predicate = unfence(predicate);
+    if var.is_empty() || iter.is_empty() || expr.is_empty() || predicate.is_empty() {
+        return None;
+    }
+    let (relation, threshold) = match condition(&predicate) {
+        Some((subject, relation, object))
+            if matches!(relation.as_str(), "lt" | "gt") && subject.trim() == var =>
+        {
+            (relation, unfence(&object))
+        }
+        _ => ("predicate".to_string(), predicate),
+    };
+    Some((iter, relation, threshold, var, expr))
 }
 
 /// `maps each x in xs to x * 2`.
@@ -2288,9 +2323,9 @@ fn filter_map_reduce(text: &str) -> Option<(String, String, String, String, Stri
     let lowered = strip_owner(text);
     let (left, right) = lowered.split_once(" and returns ")?;
     let (filter_text, map_text) = left.split_once(" and maps each ")?;
-    let (iter, relation, threshold) = filter_clause(filter_text).or_else(|| {
+    let (iter, relation, threshold, _binder) = filter_clause(filter_text).or_else(|| {
         predicate_filter_clause(filter_text)
-            .map(|(iter, predicate)| (iter, "predicate".to_string(), predicate))
+            .map(|(iter, predicate)| (iter, "predicate".to_string(), predicate, String::new()))
     })?;
     // The set is the filtered `iter`, so the map names only its variable:
     // `maps each x to x * 2`.
@@ -2363,6 +2398,15 @@ fn map_clause(lowered: &str) -> Option<(String, String, String)> {
     let var = var.trim().trim_matches('`').trim();
     let iter = iter.trim().trim_matches('`').trim();
     let expr = expr.trim().trim_matches('`').trim();
+    // A `when` tail is a filter, not part of the mapped expression: the
+    // binder-first filter+map law owns it.
+    if expr
+        .split_once(" when ")
+        .is_some_and(|(_, tail)| !tail.trim().is_empty())
+        && !expr.starts_with("if ")
+    {
+        return None;
+    }
     if var.is_empty() || iter.is_empty() || expr.is_empty() {
         return None;
     }
@@ -2396,9 +2440,9 @@ fn average_clause(text: &str) -> Option<(String, String)> {
 fn filter_reduce(text: &str) -> Option<(String, String, String, String)> {
     let lowered = strip_owner(text);
     let (left, right) = lowered.split_once(" and returns ")?;
-    let (iter, relation, threshold) = filter_clause(left).or_else(|| {
+    let (iter, relation, threshold, _binder) = filter_clause(left).or_else(|| {
         predicate_filter_clause(left)
-            .map(|(iter, predicate)| (iter, "predicate".to_string(), predicate))
+            .map(|(iter, predicate)| (iter, "predicate".to_string(), predicate, String::new()))
     })?;
     let right = right.trim().strip_prefix("the ").unwrap_or(right.trim());
     let op = ["sum", "product", "largest", "smallest", "count"]
@@ -2471,7 +2515,11 @@ fn predicate_filter_clause(lowered: &str) -> Option<(String, String)> {
     let rest = lowered
         .strip_prefix("keeps ")
         .or_else(|| lowered.strip_prefix("keep "))?;
-    let rest = rest.strip_prefix("the ").unwrap_or(rest);
+    // `keeps each x in xs when `pred`` binds the element.
+    let rest = match rest.strip_prefix("each ") {
+        Some(bound) => bound.split_once(" in ")?.1,
+        None => rest.strip_prefix("the ").unwrap_or(rest),
+    };
     let (iter, condition) = rest.split_once(" when ")?;
     let condition = condition.split(" to ").next().unwrap_or(condition).trim();
     // A three-stage sentence (`… and maps each … and returns …`) is the
@@ -2489,12 +2537,20 @@ fn predicate_filter_clause(lowered: &str) -> Option<(String, String)> {
     Some((unfence(iter.trim()), predicate.to_string()))
 }
 
-fn filter_clause(lowered: &str) -> Option<(String, String, String)> {
+fn filter_clause(lowered: &str) -> Option<(String, String, String, String)> {
     let lowered = strip_owner(lowered);
     let rest = lowered
         .strip_prefix("keeps ")
         .or_else(|| lowered.strip_prefix("keep "))?;
-    let rest = rest.strip_prefix("the ").unwrap_or(rest);
+    // `keeps each x in xs when c` binds the element; `keeps the xs when c`
+    // is the legacy request form, whose binder the emitter derives.
+    let (binder, rest) = match rest.strip_prefix("each ") {
+        Some(bound) => {
+            let (binder, rest) = bound.split_once(" in ")?;
+            (unfence(binder), rest)
+        }
+        None => (String::new(), rest.strip_prefix("the ").unwrap_or(rest)),
+    };
     let (iter, condition_text) = rest.split_once(" when ")?;
     // A request ends with the target file.
     let condition_text = condition_text
@@ -2505,7 +2561,7 @@ fn filter_clause(lowered: &str) -> Option<(String, String, String)> {
     if subject.trim().is_empty() || !matches!(relation.as_str(), "lt" | "gt") {
         return None;
     }
-    Some((unfence(iter.trim()), relation, unfence(&object)))
+    Some((unfence(iter.trim()), relation, unfence(&object), binder))
 }
 
 /// `returns the product of xs` / `sum` / `largest` / `smallest` / `count`.
@@ -3315,9 +3371,15 @@ pub fn normalize_mechanism(text: &str) -> String {
 /// refuses rather than guessing.
 /// A filter's condition as prose: a threshold relation or a predicate span.
 fn filter_condition(filter: &Effect) -> Result<String, String> {
+    // The binder is the sentence's, not a hard-coded `x`.
+    let binder = if filter.declaration.is_empty() {
+        "x"
+    } else {
+        filter.declaration.as_str()
+    };
     Ok(match filter.relation.as_str() {
-        "lt" => format!("x < {}", filter.object),
-        "gt" => format!("x > {}", filter.object),
+        "lt" => format!("{binder} < {}", filter.object),
+        "gt" => format!("{binder} > {}", filter.object),
         "predicate" => filter.object.clone(),
         other => return Err(format!("no prose cue for filter `{other}`")),
     })
@@ -3412,8 +3474,8 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
             other => return Err(format!("no prose cue for reduction `{other}`")),
         };
         return Ok(format!(
-            "keeps the {} when {} and maps each {} to {} and returns the {} of them.",
-            filter.subject, condition, map.relation, map.object, name
+            "maps each {} in {} to {} when {} and returns the {} of them.",
+            map.relation, filter.subject, map.object, condition, name
         ));
     }
     // A filter then a reduction: `keeps the xs when x > 0 and returns the sum
@@ -3470,10 +3532,16 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
         // one method name, and underscores are not word separators.
         return Ok(format!("returns the {name} of `{}`.", reduce.subject));
     }
-    // A filter: `keeps the xs when x > 0`.
+    // A filter: `keeps each x in xs when x > 0`.
     if let Some(filter) = spec.effects.iter().find(|effect| effect.kind == "filter") {
         let condition = filter_condition(filter)?;
-        return Ok(format!("keeps the {} when {}.", filter.subject, condition));
+        if filter.declaration.is_empty() {
+            return Ok(format!("keeps the {} when {}.", filter.subject, condition));
+        }
+        return Ok(format!(
+            "keeps each {} in {} when {}.",
+            filter.declaration, filter.subject, condition
+        ));
     }
     // A reduction: `returns the product of xs`.
     if let Some(reduce) = spec.effects.iter().find(|effect| effect.kind == "reduce") {

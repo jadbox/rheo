@@ -1472,7 +1472,7 @@ fn slice_transform(name: &str, flat: &str) -> Option<String> {
             Some((param, value)) => {
                 crate::prose::composition_sentence(name, base, &predicate, &param, &value)
             }
-            None => crate::prose::filter_sentence(name, base, &predicate),
+            None => crate::prose::filter_sentence(name, base, &param, &predicate),
         });
     }
     let at = flat.find(".map(")?;
@@ -2360,7 +2360,7 @@ mod tests {
         .expect("composition");
         assert_eq!(
             text,
-            "`doubled_positives` keeps the `values` when `x > 0` and maps each x to `x * 2`."
+            "`doubled_positives` maps each x in `values` to `x * 2` when `x > 0`."
         );
     }
 

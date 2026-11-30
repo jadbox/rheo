@@ -417,7 +417,7 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
         let inner = inner.trim();
         if let Some((value, var, iter, pred)) = comprehension_parts(inner) {
             return Ok(match pred {
-                Some(pred) if value == var => crate::prose::filter_sentence(name, iter, pred),
+                Some(pred) if value == var => crate::prose::filter_sentence(name, iter, var, pred),
                 Some(pred) => crate::prose::composition_sentence(name, iter, pred, var, value),
                 None => crate::prose::map_sentence(name, iter, var, value),
             });
@@ -428,7 +428,7 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
     }
     if let Some((value, var, iter, pred)) = comprehension(expr) {
         return Ok(match pred {
-            Some(pred) if value == var => crate::prose::filter_sentence(name, iter, pred),
+            Some(pred) if value == var => crate::prose::filter_sentence(name, iter, var, pred),
             Some(pred) => crate::prose::composition_sentence(name, iter, pred, var, value),
             None => crate::prose::map_sentence(name, iter, var, value),
         });
@@ -893,7 +893,7 @@ def sign(x):
     fn a_python_comprehension_explains() {
         assert_eq!(
             explain_function(SAMPLE, "positives").expect("filter"),
-            "`positives` keeps the `values` when `value > 0`."
+            "`positives` keeps each `value` in `values` when `value > 0`."
         );
         assert_eq!(
             explain_function(SAMPLE, "doubled").expect("map"),
@@ -901,7 +901,7 @@ def sign(x):
         );
         assert_eq!(
             explain_function(SAMPLE, "kept").expect("composition"),
-            "`kept` keeps the `values` when `value > 0` and maps each `value` to `value * 2`."
+            "`kept` maps each `value` in `values` to `value * 2` when `value > 0`."
         );
     }
 }

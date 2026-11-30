@@ -246,10 +246,13 @@ pub fn threshold_sentence(
     )
 }
 
-pub fn filter_sentence(name: &str, collection: &str, predicate: &str) -> String {
+pub fn filter_sentence(name: &str, collection: &str, param: &str, predicate: &str) -> String {
+    // The binder comes first: `keeps each p in xs when c`. A predicate before
+    // the binder names a free variable.
     format!(
-        "{} keeps the {} when {}.",
+        "{} keeps each {} in {} when {}.",
         fence(name),
+        fence(param),
         fence(collection),
         fence(predicate)
     )
@@ -341,13 +344,15 @@ pub fn composition_sentence(
     param: &str,
     value: &str,
 ) -> String {
+    // The binder comes first: `maps each p in xs to v when c`. A predicate
+    // before the binder names a free variable.
     format!(
-        "{} keeps the {} when {} and maps each {} to {}.",
+        "{} maps each {} in {} to {} when {}.",
         fence(name),
-        fence(collection),
-        fence(predicate),
         fence(param),
-        fence(value)
+        fence(collection),
+        fence(value),
+        fence(predicate)
     )
 }
 
