@@ -65,10 +65,7 @@ mod tests {
 
     #[test]
     fn a_rust_sole_field_is_inlined() {
-        let (text, n) = inline_sole_field(
-            "    let bytes = [0; 4];\n    Buffer { bytes }",
-            &RUST,
-        );
+        let (text, n) = inline_sole_field("    let bytes = [0; 4];\n    Buffer { bytes }", &RUST);
         assert_eq!(text, "    Buffer { bytes: [0; 4] }");
         assert_eq!(n, 1);
     }

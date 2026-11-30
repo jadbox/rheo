@@ -578,19 +578,19 @@ fn py_source(
     use crate::synth_body::{Body, Reduction};
     match body {
         crate::synth_body::Body::ValueDispatch { .. } => {
-            return Err("a value dispatch is not declared for Python".to_string())
+            return Err("a value dispatch is not declared for Python".to_string());
         }
         crate::synth_body::Body::ValueReturn { .. } => {
-            return Err("a value return is not declared for Python".to_string())
+            return Err("a value return is not declared for Python".to_string());
         }
         crate::synth_body::Body::Fold { .. } => {
-            return Err("a fold is not declared for Python".to_string())
+            return Err("a fold is not declared for Python".to_string());
         }
         crate::synth_body::Body::First { .. } => {
-            return Err("a first-match is not declared for Python".to_string())
+            return Err("a first-match is not declared for Python".to_string());
         }
         crate::synth_body::Body::FirstIndex { .. } => {
-            return Err("a first-index is not declared for Python".to_string())
+            return Err("a first-index is not declared for Python".to_string());
         }
         Body::Render { .. } => {
             return Err("a render is not declared for Python".to_string());

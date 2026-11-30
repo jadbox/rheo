@@ -120,7 +120,14 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "grid_contract_tests",
         effect: EffectKind::Turn,
-        params: &["width", "height", "score_step", "spawn_fn", "wrap", "edge_left"],
+        params: &[
+            "width",
+            "height",
+            "score_step",
+            "spawn_fn",
+            "wrap",
+            "edge_left",
+        ],
         fields: &[],
         source: include_str!("../templates/grid_contract_tests.rs"),
     },

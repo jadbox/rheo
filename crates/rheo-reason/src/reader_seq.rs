@@ -92,9 +92,7 @@ pub fn explain_sequence(name: &str, body: &str) -> Option<String> {
                 let copied = statement.contains(".iter().copied()")
                     || statement.contains(".iter().position(")
                     || statement.trim_end_matches(';').trim().ends_with(".count()");
-                if copied
-                    && let Some(text) = crate::code_prose::expression(name, statement)
-                {
+                if copied && let Some(text) = crate::code_prose::expression(name, statement) {
                     return Some(text);
                 }
                 return Some(format!("`{name}` returns {}.", fence(&flat(statement))));
@@ -958,8 +956,8 @@ fn statements(body: &str) -> Vec<(String, bool)> {
                     // An `if let` pattern may carry a brace of its own. Before
                     // the pattern's `=` there is no block, so a `}` there
                     // closes the pattern, not the statement.
-                    let let_control = segment.starts_with("if let ")
-                        || segment.starts_with("while let ");
+                    let let_control =
+                        segment.starts_with("if let ") || segment.starts_with("while let ");
                     let pattern_brace = let_control && {
                         let prefix = if segment.starts_with("if ") { 3 } else { 6 };
                         let rest = &segment[prefix..];

@@ -235,10 +235,7 @@ fn plural(word: &str) -> String {
     {
         return format!("{stem}ies");
     }
-    if word.ends_with(['s', 'x', 'z'])
-        || word.ends_with("ch")
-        || word.ends_with("sh")
-    {
+    if word.ends_with(['s', 'x', 'z']) || word.ends_with("ch") || word.ends_with("sh") {
         return format!("{word}es");
     }
     format!("{word}s")
@@ -334,9 +331,7 @@ pub fn translate_ts(text: &str) -> Result<String, String> {
         {
             return Err(format!("the collection is not a name: {collection}"));
         }
-        return Ok(format!(
-            "keeps the `{collection}` when `{predicate}`."
-        ));
+        return Ok(format!("keeps the `{collection}` when `{predicate}`."));
     }
     const PREDICATES_TS: [(&str, &str, bool); 4] = [
         (" is empty", "{owner}.length === 0", false),
@@ -716,7 +711,9 @@ fn translate_rust(text: &str) -> Result<String, String> {
     if let Some(owner) = text.strip_prefix("reverses ")
         && let Some(owner) = name_only(owner)
     {
-        return Ok(format!("returns `{owner}.chars().rev().collect::<String>()`."));
+        return Ok(format!(
+            "returns `{owner}.chars().rev().collect::<String>()`."
+        ));
     }
     // returns <owner> in lowercase / uppercase: the same conversion, phrased
     // as the returned state rather than the verb.

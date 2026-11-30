@@ -47,10 +47,9 @@ fn a_request_builds_only_when_its_body_re_projects() {
     assert_eq!(built, BUILT.len(), "the request door lost a row");
     for (request, expected) in REFUSED {
         match rheo_rust::request_loop(request) {
-            Ok((generated, _, _)) => panic!(
-                "{request}: built but should refuse: {}",
-                generated.source
-            ),
+            Ok((generated, _, _)) => {
+                panic!("{request}: built but should refuse: {}", generated.source)
+            }
             Err(reason) => assert!(
                 reason.contains(expected),
                 "{request}: refused for the wrong reason: {reason}"
@@ -78,9 +77,11 @@ fn the_filter_stage_survives_synthesis() {
 
 #[test]
 fn an_expression_collection_needs_a_signature() {
-    let reason = rheo_rust::request_loop(
-        "add a function named count_words that counts the words in text",
-    )
-    .expect_err("an expression collection cannot infer a parameter");
-    assert!(reason.contains("declare the function signature"), "{reason}");
+    let reason =
+        rheo_rust::request_loop("add a function named count_words that counts the words in text")
+            .expect_err("an expression collection cannot infer a parameter");
+    assert!(
+        reason.contains("declare the function signature"),
+        "{reason}"
+    );
 }

@@ -344,7 +344,11 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
             default: effect.object.clone(),
         });
     }
-    if let Some(effect) = spec.effects.iter().find(|effect| effect.kind == "first_index") {
+    if let Some(effect) = spec
+        .effects
+        .iter()
+        .find(|effect| effect.kind == "first_index")
+    {
         return Ok(Body::FirstIndex {
             item: effect.form.clone(),
             collection: effect.subject.clone(),
@@ -819,7 +823,13 @@ fn fold_body(spec: &Spec) -> Result<Body, String> {
         ),
         None => None,
     };
-    Ok(Body::Fold { iter, method, init, acc, tail })
+    Ok(Body::Fold {
+        iter,
+        method,
+        init,
+        acc,
+        tail,
+    })
 }
 
 fn value_dispatch_body(spec: &Spec) -> Result<Body, String> {
@@ -834,7 +844,7 @@ fn value_dispatch_body(spec: &Spec) -> Result<Body, String> {
                 match &scrutinee {
                     None => scrutinee = Some(effect.relation.clone()),
                     Some(seen) if *seen != effect.relation => {
-                        return Err("a dispatch has one scrutinee".to_string())
+                        return Err("a dispatch has one scrutinee".to_string());
                     }
                     _ => {}
                 }

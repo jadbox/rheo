@@ -307,12 +307,7 @@ pub fn first_index_sentence(
     )
 }
 
-pub fn filter_reduce_sentence(
-    name: &str,
-    collection: &str,
-    predicate: &str,
-    noun: &str,
-) -> String {
+pub fn filter_reduce_sentence(name: &str, collection: &str, predicate: &str, noun: &str) -> String {
     format!(
         "{} keeps the {} when {} and returns the {noun} of them.",
         fence(name),

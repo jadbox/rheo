@@ -183,7 +183,8 @@ fn an_average_refuses_with_its_reason() {
 
 #[test]
 fn joins_maps_the_element_and_joins_in_both_adapters() {
-    let expected = "maps each `name` in `names` to `name.clone()`, then joins the results with `\", \"`.";
+    let expected =
+        "maps each `name` in `names` to `name.clone()`, then joins the results with `\", \"`.";
     assert_eq!(
         translate(Language::Rust, "joins the names with a comma").unwrap(),
         expected
@@ -215,7 +216,11 @@ fn even_sum_maps_to_filter_then_sum_in_both_adapters() {
         expected
     );
     assert_eq!(
-        translate(Language::TypeScript, "returns the sum of the even values in `xs`").unwrap(),
+        translate(
+            Language::TypeScript,
+            "returns the sum of the even values in `xs`"
+        )
+        .unwrap(),
         expected
     );
     let spec = rheo_reason::spec::project_prose("body", expected).expect("spec");
@@ -226,7 +231,8 @@ fn even_sum_maps_to_filter_then_sum_in_both_adapters() {
 
 #[test]
 fn first_negative_and_its_index_map_in_both_adapters() {
-    let first = "returns the first `value` in `values` when `value < 0`, or `None` when there is none.";
+    let first =
+        "returns the first `value` in `values` when `value < 0`, or `None` when there is none.";
     let index = "for each `(index, value)` in `values.iter().enumerate()` [when `*value < 0`, then `return Some(index)`]; returns `None`.";
     for language in [Language::Rust, Language::TypeScript] {
         assert_eq!(
@@ -253,11 +259,7 @@ fn smallest_and_largest_is_one_two_accumulator_law() {
     let expected = "binds `mut min` to `xs[0]`; binds `mut max` to `xs[0]`; for each x in `xs` [when `*x < min`, then sets `min` to `*x`; when `*x > max`, then sets `max` to `*x`]; returns `(min, max)`.";
     for language in [Language::Rust, Language::TypeScript] {
         assert_eq!(
-            translate(
-                language,
-                "returns the smallest and largest values in `xs`"
-            )
-            .unwrap(),
+            translate(language, "returns the smallest and largest values in `xs`").unwrap(),
             expected
         );
     }

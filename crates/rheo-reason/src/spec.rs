@@ -640,7 +640,11 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             effects.push(Effect {
                 form: String::new(),
                 declaration: String::new(),
-                kind: if op == "sum" { "loop_sum" } else { "loop_product" },
+                kind: if op == "sum" {
+                    "loop_sum"
+                } else {
+                    "loop_product"
+                },
                 subject: ident(&var),
                 relation: iter.clone(),
                 object: value,
@@ -1572,9 +1576,24 @@ pub fn request_clause_declared(clause: &str) -> bool {
     clause.contains('`')
         || clause.contains(" when ")
         || [
-            "returns ", "keeps ", "keep ", "maps ", "binds ", "sets ", "counts ", "skips ",
-            "opens ", "closes ", "starts ", "stops ", "runs ", "evicts ", "reports ",
-            "for each ", "when ", "does nothing",
+            "returns ",
+            "keeps ",
+            "keep ",
+            "maps ",
+            "binds ",
+            "sets ",
+            "counts ",
+            "skips ",
+            "opens ",
+            "closes ",
+            "starts ",
+            "stops ",
+            "runs ",
+            "evicts ",
+            "reports ",
+            "for each ",
+            "when ",
+            "does nothing",
         ]
         .iter()
         .any(|cue| clause.starts_with(cue))
@@ -1705,8 +1724,18 @@ pub fn certify_mechanism(wanted: &Spec, back: &Spec) -> Result<(), String> {
             object,
         )
     };
-    let wanted: Vec<_> = wanted.effects.iter().filter(|e| is_mechanism(e)).map(key).collect();
-    let back: Vec<_> = back.effects.iter().filter(|e| is_mechanism(e)).map(key).collect();
+    let wanted: Vec<_> = wanted
+        .effects
+        .iter()
+        .filter(|e| is_mechanism(e))
+        .map(key)
+        .collect();
+    let back: Vec<_> = back
+        .effects
+        .iter()
+        .filter(|e| is_mechanism(e))
+        .map(key)
+        .collect();
     if wanted == back {
         Ok(())
     } else {
@@ -1740,7 +1769,11 @@ fn request_parts<'a>(
         let start = offset + "named ".len();
         let head = source.get(start..start + head.len()).unwrap_or(head).trim();
         let (name, signature) = split_signature(head);
-        return Ok((clean_name(name)?, signature, original(clause, lowered, source)));
+        return Ok((
+            clean_name(name)?,
+            signature,
+            original(clause, lowered, source),
+        ));
     }
     if let Some(clause) = rest.strip_prefix("that ") {
         return Ok((String::new(), None, original(clause, lowered, source)));
@@ -1753,7 +1786,11 @@ fn request_parts<'a>(
         .unwrap_or(head)
         .trim();
     let (name, signature) = split_signature(head);
-    Ok((clean_name(name)?, signature, original(clause, lowered, source)))
+    Ok((
+        clean_name(name)?,
+        signature,
+        original(clause, lowered, source),
+    ))
 }
 
 /// `is_empty(text: &str) -> bool` -> (`is_empty`, `fn is_empty(text: &str) -> bool`).
@@ -1965,9 +2002,16 @@ fn expression_chain(text: &str) -> Option<ExpressionChain> {
             // closure is a value only where the combinator is one the engine
             // models (`any`, `all`, `filter`, `map`, `find`, `position`); any
             // other closure leaves the predicate opaque and refuses.
-            let quantified = ["any(|", "all(|", "filter(|", "map(|", "find(|", "position(|"]
-                .iter()
-                .any(|combinator| condition.contains(combinator));
+            let quantified = [
+                "any(|",
+                "all(|",
+                "filter(|",
+                "map(|",
+                "find(|",
+                "position(|",
+            ]
+            .iter()
+            .any(|combinator| condition.contains(combinator));
             // `matches!(x, "a" | "b")` carries a pattern alternation, not a
             // closure; a closure in any other call is not a modeled predicate.
             let patterned = condition.contains("matches!(");
@@ -2072,11 +2116,10 @@ fn filter_map(lowered: &str) -> Option<(String, String, String, String, String)>
     if map_text.contains(" and returns ") {
         return None;
     }
-    let (iter, relation, threshold) = filter_clause(filter_text)
-        .or_else(|| {
-            predicate_filter_clause(filter_text)
-                .map(|(iter, predicate)| (iter, "predicate".to_string(), predicate))
-        })?;
+    let (iter, relation, threshold) = filter_clause(filter_text).or_else(|| {
+        predicate_filter_clause(filter_text)
+            .map(|(iter, predicate)| (iter, "predicate".to_string(), predicate))
+    })?;
     let (var, expr) = map_text.split_once(" to ")?;
     let var = var.trim().trim_matches('`').trim();
     let expr = expr
@@ -2275,10 +2318,7 @@ fn average_clause(text: &str) -> Option<(String, String)> {
         .trim();
     let collection = unfence(collection.trim());
     let default = unfence(default);
-    if collection.is_empty()
-        || default.is_empty()
-        || !crate::code_source::is_expression(&default)
-    {
+    if collection.is_empty() || default.is_empty() || !crate::code_source::is_expression(&default) {
         return None;
     }
     Some((collection, default))
@@ -3314,7 +3354,11 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
         ));
     }
     // The index of the first element: the inverse of the index law.
-    if let Some(first) = spec.effects.iter().find(|effect| effect.kind == "first_index") {
+    if let Some(first) = spec
+        .effects
+        .iter()
+        .find(|effect| effect.kind == "first_index")
+    {
         return Ok(format!(
             "returns the index of the first `{}` in `{}` when `{}`, or `{}` when there is none.",
             first.form, first.subject, first.relation, first.object
@@ -4458,8 +4502,3 @@ pub fn state_name(relation: &str, positive: bool) -> String {
         other => ident(other.split_whitespace().next().unwrap_or(other)),
     }
 }
-
-
-
-
-

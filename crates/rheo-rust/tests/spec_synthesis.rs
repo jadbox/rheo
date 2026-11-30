@@ -411,7 +411,9 @@ fn a_commutative_term_synthesizes_a_different_but_equal_body() {
 #[test]
 fn a_compute_keeps_every_declared_integer_width() {
     let spec = project_prose("p", "`add` returns `a + b`.").expect("compute");
-    for ty in ["i8", "i16", "i32", "i64", "isize", "u8", "u16", "u32", "u64", "usize"] {
+    for ty in [
+        "i8", "i16", "i32", "i64", "isize", "u8", "u16", "u32", "u64", "usize",
+    ] {
         let signature = format!("pub fn add(a: {ty}, b: {ty}) -> {ty}");
         let made = synth_with(&spec, Some(&signature)).unwrap_or_else(|reason| {
             panic!("{ty}: {reason}");
@@ -440,8 +442,11 @@ fn a_predicate_filter_is_a_borrowed_closure() {
         "keeps the `values` when `*value < 0` and returns the sum of them.",
     )
     .expect("spec");
-    let made = synth_with(&negative, Some("pub fn negative_total(values: &[i64]) -> i64"))
-        .expect("synth");
+    let made = synth_with(
+        &negative,
+        Some("pub fn negative_total(values: &[i64]) -> i64"),
+    )
+    .expect("synth");
     assert!(
         made.body.contains(".filter(|&value| value < 0)"),
         "{}",
@@ -458,12 +463,14 @@ fn a_stated_average_is_a_total_reduction() {
     .expect("average");
     let made = synth_with(&spec, Some("pub fn avg(values: &[i64]) -> f64")).expect("synth");
     assert!(
-        made.body.contains("if values.iter().copied().count() == 0 { 0 as f64 }"),
+        made.body
+            .contains("if values.iter().copied().count() == 0 { 0 as f64 }"),
         "{}",
         made.body
     );
     assert!(
-        made.body.contains("/ values.iter().copied().count() as f64"),
+        made.body
+            .contains("/ values.iter().copied().count() as f64"),
         "{}",
         made.body
     );

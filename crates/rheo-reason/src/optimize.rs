@@ -85,9 +85,11 @@ fn call_reads_once(line: &str, name: &str) -> bool {
         return false;
     }
     let after = trimmed.strip_prefix(name).unwrap_or("");
-    if [" =", " +=", " -=", " *=", " /=", " %=", " &=", " |=", " ^=", " <<=", " >>=", "++", "--"]
-        .iter()
-        .any(|op| after.starts_with(op))
+    if [
+        " =", " +=", " -=", " *=", " /=", " %=", " &=", " |=", " ^=", " <<=", " >>=", "++", "--",
+    ]
+    .iter()
+    .any(|op| after.starts_with(op))
     {
         return false;
     }
@@ -139,8 +141,7 @@ pub fn inline_condition_binding(text: &str) -> (String, usize) {
 /// Whether the line is an `if`/`while` condition that names `name` exactly once.
 fn condition_reads_once(line: &str, name: &str) -> bool {
     let trimmed = line.trim_start();
-    (trimmed.starts_with("if ") || trimmed.starts_with("while "))
-        && word_count(trimmed, name) == 1
+    (trimmed.starts_with("if ") || trimmed.starts_with("while ")) && word_count(trimmed, name) == 1
 }
 
 /// Count a name as a whole word.
@@ -165,12 +166,12 @@ fn replace_word(text: &str, name: &str, value: &str) -> Option<String> {
         let after =
             found + name.len() == bytes.len() || !is_word(bytes[found + name.len()] as char);
         if before && after && !property {
-            let insert = if primary(value) || whole_condition(text, name) || sole_argument(text, name)
-            {
-                value.to_string()
-            } else {
-                format!("({value})")
-            };
+            let insert =
+                if primary(value) || whole_condition(text, name) || sole_argument(text, name) {
+                    value.to_string()
+                } else {
+                    format!("({value})")
+                };
             let mut out = String::with_capacity(text.len() + insert.len());
             out.push_str(&text[..found]);
             out.push_str(&insert);
@@ -191,8 +192,7 @@ fn effect_free(value: &str) -> bool {
         return false;
     }
     if [
-        " = ", " += ", " -= ", " *= ", " /= ", " %=", "++", "--", "new ", "await ", "yield ",
-        "=>",
+        " = ", " += ", " -= ", " *= ", " /= ", " %=", "++", "--", "new ", "await ", "yield ", "=>",
     ]
     .iter()
     .any(|cue| value.contains(cue))
@@ -223,8 +223,7 @@ fn effect_free_in_call(value: &str, next: &str, name: &str) -> bool {
         return true;
     }
     if [
-        " = ", " += ", " -= ", " *= ", " /= ", " %=", "++", "--", "new ", "await ", "yield ",
-        "=>",
+        " = ", " += ", " -= ", " *= ", " /= ", " %=", "++", "--", "new ", "await ", "yield ", "=>",
     ]
     .iter()
     .any(|cue| value.contains(cue))
@@ -257,9 +256,9 @@ fn effect_free_in_call(value: &str, next: &str, name: &str) -> bool {
                 && !argument.contains(')')
                 && !argument.contains('=')
                 && !argument.contains(' ')
-                    || argument
-                        .split_whitespace()
-                        .all(|word| !word.contains(['(', ')', '=']))
+                || argument
+                    .split_whitespace()
+                    .all(|word| !word.contains(['(', ')', '=']))
         })
 }
 
@@ -611,7 +610,8 @@ mod tests {
 
     #[test]
     fn a_binding_built_into_its_only_field_is_inlined() {
-        let (text, n) = inline_sole_field("    let bytes = [0; 4];\n    Buffer { bytes }", &TestLex);
+        let (text, n) =
+            inline_sole_field("    let bytes = [0; 4];\n    Buffer { bytes }", &TestLex);
         assert_eq!(text, "    Buffer { bytes: [0; 4] }");
         assert_eq!(n, 1);
     }
@@ -645,7 +645,10 @@ mod tests {
 
     #[test]
     fn a_second_read_keeps_the_binding() {
-        let (_, n) = inline_sole_field("  let bytes = [0; 4];\n  log(bytes);\n  Buffer { bytes }", &TestLex);
+        let (_, n) = inline_sole_field(
+            "  let bytes = [0; 4];\n  log(bytes);\n  Buffer { bytes }",
+            &TestLex,
+        );
         assert_eq!(n, 0);
     }
 
@@ -657,7 +660,8 @@ mod tests {
 
     #[test]
     fn a_named_field_keeps_the_binding() {
-        let (_, n) = inline_sole_field("  let bytes = [0; 4];\n  Buffer { bytes: other }", &TestLex);
+        let (_, n) =
+            inline_sole_field("  let bytes = [0; 4];\n  Buffer { bytes: other }", &TestLex);
         assert_eq!(n, 0);
     }
 
@@ -701,7 +705,12 @@ mod tests {
         println!("reads_once={}", call_reads_once(next, &nm));
         println!("n={n}");
         assert_eq!(n, 1);
-        assert!(text.contains("cmp::min(input.len() - (input.len() % MIN_ENCODE_CHUNK_SIZE), max_input_len)"), "{text}");
+        assert!(
+            text.contains(
+                "cmp::min(input.len() - (input.len() % MIN_ENCODE_CHUNK_SIZE), max_input_len)"
+            ),
+            "{text}"
+        );
         // Another argument that is a call is an order change: keep the binding.
         let (_, n) = inline_call_argument("  let x = a();\n  g(x, b());");
         assert_eq!(n, 0);
