@@ -359,6 +359,28 @@ language whose laws are not line-local.
 source without re-parsing the prose — then the patch needs the writer's parse,
 and the law is weaker than stated.
 
+## Generation families (measured 2026-11-29)
+
+The prose→code corpus (`scripts/prose2code.tsv`, `scan-gen.py`) is **3 built /
+3 exact of 8** sentences. The five refusals are not routing bugs; each names a
+family the assembler does not have:
+
+| sentence | refusal | what it would need |
+| --- | --- | --- |
+| a 10x10 grid game that places marks and checks rows | motion missing, then a 3×3 draw law | a board game with a stated win length and no draw — a *different* family from tic-tac-toe |
+| a 30x15 snake | motion missing | the plain "moves one cell per turn" motion (the grid assembler only knows the wrap law) |
+| a 5x5 grid that counts neighbours | motion missing | a cellular automaton: count, then replace the board |
+| a tic tac toe game | no grid stated | honest: the sentence omits the board size |
+| a program that connects to a server and retries | no grid | a network family |
+
+**Measured loser:** making `is_marks` a schema and reading the stated size —
+it fails at the generated tests because a 10×10 two-symbol board cannot be a
+draw at run 3; the family's draw law has no meaning at that size.
+
+The candidates in order of cost: the **plain grid motion** (a second motion
+realisation in an existing family), then the **cellular automaton** (one new
+family, no win condition), then the **network/retry** family.
+
 ## The test loop (measured 2026-11-29)
 
 The gate is ~50 s and 200+ test binaries; running it after every edit is what
