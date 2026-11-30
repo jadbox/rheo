@@ -2826,13 +2826,39 @@ fn assigned_here(text: &str) -> Vec<String> {
     let chars: Vec<char> = text.chars().collect();
     let mut out = Vec::new();
     let mut at = 0usize;
+    let mut quote: Option<char> = None;
     while at < chars.len() {
-        if chars[at].is_alphabetic() || chars[at] == '_' {
+        let ch = chars[at];
+        if let Some(open) = quote {
+            // A quoted span is data: `'a = b'` assigns nothing.
+            if ch == '\\' {
+                at += 2;
+                continue;
+            }
+            if ch == open {
+                quote = None;
+            }
+            at += 1;
+            continue;
+        }
+        if matches!(ch, '"' | '\'' | '`') {
+            quote = Some(ch);
+            at += 1;
+            continue;
+        }
+        if ch.is_alphabetic() || ch == '_' {
             let start = at;
             while at < chars.len() && (chars[at].is_alphanumeric() || chars[at] == '_') {
                 at += 1;
             }
             let name: String = chars[start..at].iter().collect();
+            // `state.globstar = true` writes the object's field; it does not
+            // rebind a local named `globstar`.
+            let property = chars[..start]
+                .iter()
+                .rev()
+                .find(|ch| !ch.is_whitespace())
+                == Some(&'.');
             let mut next = at;
             while next < chars.len() && chars[next].is_whitespace() {
                 next += 1;
@@ -2844,7 +2870,7 @@ fn assigned_here(text: &str) -> Vec<String> {
                 .chain(SHORT_CIRCUIT_ASSIGNMENTS)
                 .any(|op| rest.starts_with(*op))
                 || (rest.starts_with('=') && !rest.starts_with("==") && !rest.starts_with("=>"));
-            if assigns {
+            if assigns && !property {
                 out.push(name);
             }
             continue;
@@ -4318,6 +4344,13 @@ mod loop_form_tests {
         synthesize_spec(&spec, "export function f(xs: string[]): void")
             .expect("emit")
             .source
+    }
+
+    #[test]
+    fn a_property_write_is_not_a_local_rebinding() {
+        assert!(assigned_here("state.globstar = true").is_empty());
+        assert!(assigned_here("'a = b'").is_empty());
+        assert_eq!(assigned_here("x = 1"), vec!["x"]);
     }
 
     #[test]
