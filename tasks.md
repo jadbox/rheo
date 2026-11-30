@@ -472,6 +472,32 @@ Two CLI defects fell out and are fixed:
 A fenced predicate now carries its binder too (`keeps each amount in amounts
 when `amount < 10``), so the claim and the reader agree. Corpus 3808 → **3809**.
 
+**Prose judgment gold expanded (2026-11-30).** The judgment gate grew from
+one 3-case question to **5 tests / 13 authored cases**, each verdict derived
+from the text and the declared lexicon:
+
+1. **Polarity.** `does this document contradict itself?` is the same judgment
+   asked yes/no: `yes` with the cited pair, `no` with no rows, `unknown` when
+   there are no formalizable claims. A new `ConsistencyKind::Contradicts`
+   carries the polarity; a list request stays a list.
+2. **Multi-claim.** One complementary pair (`pure`/`impure`) among three
+   claims is a contradiction; `open` then `closed` is a **contrary** state
+   change, not one. The gold loads the declared states lexicon, so the law is
+   lexical, not guessed from WordNet's conflated antonym pointer.
+3. **Registers.** `what is X?`, `define X`, `what does X mean?`, and `X means`
+   are one definition question: **6/6 exact**, same cited claim. A mention
+   (`The gadget fell.`) is `unknown` and prints no definition row.
+4. **Abstention.** `who wrote this document?` is `unknown` with no rows; the
+   ledger indexes content, not authorship.
+5. **A markdown heading is not a sentence.** Dogfooding
+   `tmpagent/notes/field-notes.md` found `define valve` returning two rows,
+   the first claiming the whole page. A `#`-marked heading is now its own
+   unit, so one definition is one row.
+
+The grammar laws are `definition_question` (one term across registers) and the
+polarity cue in `consistency_question`; no per-document phrase table. Corpus
+3809 → **3813** (four of the new functions are read by the self-corpus).
+
 ## Real-world prose→code: the cat server (2026-11-30)
 
 Prompt, through the OpenAI-compatible service:

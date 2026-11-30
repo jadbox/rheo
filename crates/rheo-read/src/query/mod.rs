@@ -194,7 +194,8 @@ pub fn reply_with_plugins(
         || check_lower.starts_with("tell me about ")
         || check_lower.contains(" say about ")
         || strip_how_to_prefix(&check_lower).is_some()
-        || what_noun_are(&check_lower).is_some();
+        || what_noun_are(&check_lower).is_some()
+        || definition_question(&check_lower).is_some();
     if !term_question
         && let Some(entity) = clause::unknown_entity(check, index, graph, wordnet)
         && clause::candidate_entity(index, &entity).is_none()
@@ -799,7 +800,7 @@ fn classify(lower: &str, tokens: &[String]) -> Shape {
     {
         return Shape::About;
     }
-    if lower.starts_with("what is ") || lower.starts_with("what are ") {
+    if definition_question(lower).is_some() {
         return Shape::Definition;
     }
     if strip_how_to_prefix(lower).is_some() {
@@ -1293,6 +1294,11 @@ pub fn reader_shape(question: &str) -> Option<ReaderShape> {
     if consistency_question(&lower).is_some() {
         return Some(ReaderShape::Consistency);
     }
+    // A definition register is a definition, whatever verb it uses: `what is
+    // X`, `define X`, `what does X mean`, `X means`.
+    if definition_question_term(&lower).is_some() {
+        return Some(ReaderShape::Definition);
+    }
     if copula_terms(&lower).is_some() {
         return Some(ReaderShape::Copula);
     }
@@ -1302,11 +1308,54 @@ pub fn reader_shape(question: &str) -> Option<ReaderShape> {
     if comparison_terms(&lower).is_some() {
         return Some(ReaderShape::Comparison);
     }
-    let text = lower.trim_end_matches(['?', '.', '!']).trim();
-    if text.starts_with("what is ") || text.starts_with("what are ") {
-        return Some(ReaderShape::Definition);
-    }
     None
+}
+
+/// The term a definition question asks about, across its registers. `None`
+/// when the question is not a definition.
+fn definition_question_term(lower: &str) -> Option<&str> {
+    let text = lower.trim().trim_end_matches(['?', '.', '!']).trim();
+    if let Some(rest) = text
+        .strip_prefix("what is ")
+        .or_else(|| text.strip_prefix("what are "))
+        .or_else(|| text.strip_prefix("define "))
+    {
+        return Some(rest);
+    }
+    if let Some(rest) = text
+        .strip_prefix("what does ")
+        .and_then(|rest| rest.strip_suffix(" mean"))
+        .or_else(|| {
+            text.strip_prefix("what do ")
+                .and_then(|rest| rest.strip_suffix(" mean"))
+        })
+    {
+        return Some(rest);
+    }
+    text.strip_suffix(" means")
+}
+
+/// The term a definition question asks about, with articles and property cues
+/// removed. `None` when the question is not a definition.
+pub fn definition_question(question: &str) -> Option<String> {
+    let lower = question.to_lowercase();
+    let term = definition_question_term(&lower)?;
+    let term = term
+        .trim_matches(|ch: char| !ch.is_alphanumeric() && ch != ' ')
+        .trim();
+    let term = ["a ", "an ", "the "]
+        .iter()
+        .find_map(|article| term.strip_prefix(article))
+        .unwrap_or(term);
+    let term = PROPERTY_CUES
+        .iter()
+        .find_map(|cue| term.strip_prefix(cue))
+        .unwrap_or(term);
+    let term = ["a ", "an ", "the "]
+        .iter()
+        .find_map(|article| term.strip_prefix(article))
+        .unwrap_or(term);
+    Some(term.to_string())
 }
 
 /// A document-level consistency question. The shapes are explicit; this is not
@@ -1332,6 +1381,16 @@ fn consistency_question(lower: &str) -> Option<ConsistencyKind> {
         || text.starts_with("is the ");
     if text.contains("illogical") && document_level {
         return Some(ConsistencyKind::Illogical);
+    }
+    // A yes/no polarity question is the same judgment, not a list request.
+    if text.contains("contradict itself")
+        || text.contains("self-contradict")
+        || text.starts_with("are there any contradictions")
+        || text.starts_with("are there contradictions")
+        || text.starts_with("does this document contradict")
+        || text.starts_with("does the document contradict")
+    {
+        return Some(ConsistencyKind::Contradicts);
     }
     // `does this file have contradictions?` is the same question as
     // `does this document contain a contradiction?`.
@@ -3461,28 +3520,7 @@ fn definiendum(subject: &str, term: &str) -> bool {
 
 /// The term a `what is` question asks about, articles stripped.
 fn definition_term(question: &str) -> String {
-    let lower = question.to_lowercase();
-    let term = lower
-        .strip_prefix("what is ")
-        .or_else(|| lower.strip_prefix("what are "))
-        .unwrap_or_default()
-        .trim_matches(|ch: char| !ch.is_alphanumeric() && ch != ' ')
-        .trim();
-    let term = ["a ", "an ", "the "]
-        .iter()
-        .find_map(|article| term.strip_prefix(article))
-        .unwrap_or(term);
-    // `what are the qualities of X?` asks about X, not about the phrase
-    // `qualities of X`. The cue is grammar, not a domain term.
-    let term = PROPERTY_CUES
-        .iter()
-        .find_map(|cue| term.strip_prefix(cue))
-        .unwrap_or(term);
-    let term = ["a ", "an ", "the "]
-        .iter()
-        .find_map(|article| term.strip_prefix(article))
-        .unwrap_or(term);
-    term.to_string()
+    definition_question(question).unwrap_or_default()
 }
 
 /// No definition claim, but the document says something: show the passages.
@@ -3801,7 +3839,9 @@ fn definition_requirements(term: &str) -> Vec<String> {
 /// glued to the sentence below it: `Macros` + `Fundamentally, macros are ...`
 /// is two units, and the second starts with its own subject.
 fn definition_heading_line(line: &str) -> bool {
-    let line = line.trim();
+    // A markdown heading marker is syntax, not the first word: `# Field notes`
+    // is a heading, and a heading always ends the preceding block.
+    let line = line.trim().trim_start_matches('#').trim_start();
     let words = line.split_whitespace().count();
     if words == 0 || words > 12 {
         return false;
@@ -5264,8 +5304,17 @@ mod tests {
 
     #[test]
     fn a_document_contradict_itself_question_is_recognized() {
+        // A self-contradiction question is a yes/no polarity, not a list.
         assert_eq!(
             consistency_question("does this document contradict itself?"),
+            Some(ConsistencyKind::Contradicts)
+        );
+        assert_eq!(
+            consistency_question("are there contradictions in this document?"),
+            Some(ConsistencyKind::Contradicts)
+        );
+        assert_eq!(
+            consistency_question("what contradictions are in this document?"),
             Some(ConsistencyKind::List)
         );
     }

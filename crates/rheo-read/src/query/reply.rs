@@ -545,6 +545,9 @@ pub enum ConsistencyKind {
     Illogical,
     /// `What logical inconsistencies are in this?`
     List,
+    /// `Does this document contradict itself?`: the same judgment, asked for a
+    /// yes/no rather than a list.
+    Contradicts,
 }
 
 /// One explicit positive/negative claim pair.
@@ -1122,6 +1125,12 @@ impl fmt::Display for Verdict {
                     }
                     (ConsistencyKind::List, _) => {
                         format!("{hard} inconsistency(ies) in {checked} attested claims")
+                    }
+                    (ConsistencyKind::Contradicts, 0) => {
+                        format!("no: no explicit contradiction in {checked} attested claims")
+                    }
+                    (ConsistencyKind::Contradicts, _) => {
+                        format!("yes: {hard} inconsistency(ies) in {checked} attested claims")
                     }
                 };
                 writeln!(formatter, "{lead}")?;
