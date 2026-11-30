@@ -36,9 +36,9 @@ pub fn audit(language: Language, source: &str) -> Vec<FunctionAudit> {
     let names = match language {
         // The same enumeration `check` uses: library functions, not test
         // modules or macro templates, so the two verbs count one file alike.
-        Language::Rust => crate::code_source::library_function_names(source),
-        Language::TypeScript => crate::code_ts::function_names(source),
-        Language::Python => crate::code_py::function_names(source),
+        Language::Rust => rheo_reason::adapter::library_function_names(source),
+        Language::TypeScript => rheo_ts::function_names(source),
+        Language::Python => rheo_reason::code_py::function_names(source),
     };
     names
         .into_iter()
@@ -56,8 +56,8 @@ pub fn audit(language: Language, source: &str) -> Vec<FunctionAudit> {
 /// Whether the file has a definition with a body under this name.
 fn defined(language: Language, source: &str, name: &str) -> bool {
     match language {
-        Language::Rust => crate::code_source::function_slice(source, name).is_some(),
-        Language::TypeScript => crate::code_ts::function_range(source, name).is_some(),
+        Language::Rust => rheo_reason::adapter::function_slice(source, name).is_some(),
+        Language::TypeScript => rheo_ts::function_range(source, name).is_some(),
         Language::Python => true,
     }
 }
@@ -65,11 +65,11 @@ fn defined(language: Language, source: &str, name: &str) -> bool {
 /// Explain the function `name` in `source` with the language's adapter.
 pub fn explain(language: Language, source: &str, name: &str) -> Result<String, String> {
     match language {
-        Language::Rust => crate::code_source::function_slice(source, name)
+        Language::Rust => rheo_reason::adapter::function_slice(source, name)
             .ok_or_else(|| format!("no function `{name}` in the file"))
-            .and_then(crate::code_prose::explain_function),
-        Language::TypeScript => crate::code_ts::explain_function(source, name),
-        Language::Python => crate::code_py::explain_function(source, name),
+            .and_then(rheo_reason::code_prose::explain_function),
+        Language::TypeScript => rheo_ts::explain_function(source, name),
+        Language::Python => rheo_reason::code_py::explain_function(source, name),
     }
 }
 

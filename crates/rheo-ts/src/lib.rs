@@ -6,4 +6,6 @@
 //! of every call site. `tests/adapter_ratchet.rs` in the engine asserts the door
 //! is the only entrance.
 
-pub use rheo_reason::code_ts::*;
+pub mod code_ts;
+
+pub use code_ts::*;

@@ -6,3 +6,4 @@
 //! `rheo-code` layer the split planned.
 
 pub mod assemble;
+pub mod code_reader;

@@ -204,12 +204,16 @@ later item to dodge a failing earlier one.
    `split_outside_fences`, `Spec`/`Effect`/`project_prose`/`request_spec`, and the
    `Body` row vocabulary. Thirty items, seventeen promoted from `pub(crate)`.
 
-   **The physical move is blocked, and the block is the true order.** Moving
-   `code_ts.rs` fails because `code_reader.rs` — the language dispatch — lives in
-   the engine and names `crate::code_ts`; the engine would depend on the adapter it
-   declares. Reverted. **Correct order:** move `code_reader` to `rheo-code` (it is
-   the layer that names adapters, so it sits above them), then `code_ts.rs` moves
-   with no cycle.
+   **TS phase 1 done (2026-11-29): `code_ts.rs` lives in `crates/rheo-ts`.** The
+   order the inventory predicted held: `code_reader` (the dispatch, 88 lines) moved
+   to `rheo-code` first — the layer that names adapters sits above them — and then
+   `code_ts.rs` moved with no cycle, reaching the engine only through
+   `rheo_reason::adapter`. `rheo-ts` gained the tree-sitter dependencies and
+   edition 2024; the form ratchet reads the adapter from its own crate.
+
+   Every digit unchanged: corpus 3514 fast, authored 58/63, dist 421/455 · 32 · 2,
+   gate 48 s. Next: `code_prose` and `code_py` on the same pattern, then the door
+   ratchet tightens from "names `rheo_ts`" to "names only `rheo_reason::adapter`".
 
 8. **Tooling.** Implement the tooling proposal in `docs/plantools.md`.
    **Status:** **not started.** The document is deliberately unread: read it

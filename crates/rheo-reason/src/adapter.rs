@@ -8,7 +8,8 @@
 
 pub use crate::block::{block_statement, compound_update, place, Expr, Stmt};
 pub use crate::code_source::{
-    is_expression, opens_regex, skip_regex, strip_block_comments,
+    function_slice, is_expression, library_function_names, opens_regex, skip_regex,
+    strip_block_comments,
 };
 pub use crate::prose::{
     arithmetic_sentence, composition_sentence, fence, filter_sentence, flatten,

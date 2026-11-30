@@ -2,7 +2,7 @@
 //! it. A case marked `open` is a known divergence — it is printed, not failed,
 //! so the work list is visible without pretending the seam is finished.
 
-use rheo_reason::code_reader::{Language, explain};
+use rheo_code::code_reader::{Language, explain};
 
 struct Case {
     language: Language,

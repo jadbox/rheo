@@ -1,7 +1,10 @@
 [package]
 name = "rheo-ts"
 version = "0.1.0"
-edition = "2021"
+edition = "2024"
 
 [dependencies]
 rheo-reason = { path = "../rheo-reason" }
+tree-sitter = "0.25"
+tree-sitter-javascript = "0.23"
+tree-sitter-typescript = "0.23"

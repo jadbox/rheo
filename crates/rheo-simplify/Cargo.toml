@@ -7,6 +7,7 @@ license.workspace = true
 description = "Unified condense/simplify routing and ledger-gated persistence across prose, code, and .rhl logic."
 
 [dependencies]
+rheo-code = { path = "../rheo-code" }
 plugin-api = { path = "../plugin-api" }
 plugin-lsp = { path = "../plugin-lsp" }
 rheo-read = { path = "../rheo-read" }

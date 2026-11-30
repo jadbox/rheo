@@ -11,7 +11,19 @@ fn the_source_shape_has_one_carrier() {
         ("sequence.rs", include_str!("../src/sequence.rs")),
         ("spec.rs", include_str!("../src/spec.rs")),
         ("synth_body.rs", include_str!("../src/synth_body.rs")),
-        ("code_ts.rs", include_str!("../src/code_ts.rs")),
+        // The TypeScript adapter moved to its own crate; the ratchet reads it
+        // from there rather than pinning the file to the engine.
+        (
+            "code_ts.rs",
+            Box::leak(
+                std::fs::read_to_string(
+                    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join("../rheo-ts/src/code_ts.rs"),
+                )
+                .expect("the adapter source")
+                .into_boxed_str(),
+            ),
+        ),
     ];
     for (name, text) in sources {
         // The retired spellings. Each one was a carrier for the same fact.

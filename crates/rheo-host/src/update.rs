@@ -740,7 +740,7 @@ pub struct OptimizeReport {
 pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
     // The file-scope pass is declared for Rust: its splice, covering-test
     // rule, and `cargo test` oracle are Rust's. `review` covers every adapter.
-    if rheo_reason::code_reader::language_of(file) != rheo_reason::code_reader::Language::Rust {
+    if rheo_code::code_reader::language_of(file) != rheo_code::code_reader::Language::Rust {
         return Err(format!(
             "optimize is declared for Rust only; `review {}` explains the other adapters",
             file.display()

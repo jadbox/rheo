@@ -118,8 +118,8 @@ fn explain_target(prompt: &str) -> Option<String> {
 /// shapes is an engine refusal, not a routing refusal.
 fn explain_function(file: &Path, name: &str, json: bool) -> Result<ExitCode, String> {
     let source = fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
-    let answer = rheo_reason::code_reader::explain(
-        rheo_reason::code_reader::language_of(file),
+    let answer = rheo_code::code_reader::explain(
+        rheo_code::code_reader::language_of(file),
         &source,
         name,
     );

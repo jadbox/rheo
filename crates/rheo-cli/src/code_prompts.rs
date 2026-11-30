@@ -134,8 +134,8 @@ pub(crate) fn optimize_path(path: &str) -> Result<ExitCode, String> {
     }
     // One language decision for the whole tool: the extension names the
     // adapter, and `.mjs`/`.cjs` are TypeScript, not Rust.
-    let report = if rheo_reason::code_reader::language_of(file)
-        == rheo_reason::code_reader::Language::TypeScript
+    let report = if rheo_code::code_reader::language_of(file)
+        == rheo_code::code_reader::Language::TypeScript
     {
         rheo_host::update::optimize_ts(file)?
     } else {
@@ -170,8 +170,8 @@ pub(crate) fn optimize_path(path: &str) -> Result<ExitCode, String> {
 fn audit_file(path: &Path) -> Result<ExitCode, String> {
     let source =
         fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
-    let language = rheo_reason::code_reader::language_of(path);
-    let report = rheo_reason::code_reader::audit(language, &source);
+    let language = rheo_code::code_reader::language_of(path);
+    let report = rheo_code::code_reader::audit(language, &source);
     let explained = report
         .iter()
         .filter(|function| function.outcome.is_ok())
@@ -208,8 +208,8 @@ pub(crate) fn map_path(path: &str) -> Result<ExitCode, String> {
         let Ok(source) = fs::read_to_string(file) else {
             continue;
         };
-        let language = rheo_reason::code_reader::language_of(file);
-        for function in rheo_reason::code_reader::audit(language, &source) {
+        let language = rheo_code::code_reader::language_of(file);
+        for function in rheo_code::code_reader::audit(language, &source) {
             total += 1;
             match &function.outcome {
                 Ok(sentence) => {
@@ -236,8 +236,8 @@ fn audit_dir(dir: &Path) -> Result<ExitCode, String> {
         let Ok(source) = fs::read_to_string(file) else {
             continue;
         };
-        let language = rheo_reason::code_reader::language_of(file);
-        let report = rheo_reason::code_reader::audit(language, &source);
+        let language = rheo_code::code_reader::language_of(file);
+        let report = rheo_code::code_reader::audit(language, &source);
         if report.is_empty() {
             continue;
         }
@@ -497,8 +497,8 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
             // an extension to a language, and a second list here drifts
             // (`.mjs` was sent to the Rust writer).
             let typescript = matches!(
-                rheo_reason::code_reader::language_of(path),
-                rheo_reason::code_reader::Language::TypeScript
+                rheo_code::code_reader::language_of(path),
+                rheo_code::code_reader::Language::TypeScript
             );
             let report = if typescript {
                 rheo_host::update::write_ts(path, name.trim(), sentence)?
@@ -573,8 +573,8 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                 .ok_or("an edit needs `edit <path>:<fn> with '<old>' -> '<new>'`")?;
             let file = std::path::Path::new(path.trim());
             let report = if matches!(
-                rheo_reason::code_reader::language_of(file),
-                rheo_reason::code_reader::Language::TypeScript
+                rheo_code::code_reader::language_of(file),
+                rheo_code::code_reader::Language::TypeScript
             ) {
                 rheo_host::update::edit_ts(file, name.trim(), old, new)?
             } else {

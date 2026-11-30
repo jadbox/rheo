@@ -5,12 +5,12 @@
 //! reduction, filter, map, early return, and accumulator loop mean the same
 //! thing in `sumOf` and `sum_of`.
 
-use crate::code_source::{opens_regex, skip_regex};
+use rheo_reason::adapter::{opens_regex, skip_regex};
 
 /// Explain the free function `name` in `source` (a `.ts`/`.js` file).
 pub fn explain_function(source: &str, name: &str) -> Result<String, String> {
     let body = function_body(source, name)?;
-    let body = crate::code_source::strip_block_comments(&strip_line_comments(&body));
+    let body = rheo_reason::adapter::strip_block_comments(&strip_line_comments(&body));
     explain_body(name, &body)
 }
 
@@ -325,7 +325,7 @@ fn statement_clause(statement: &TsStatement<'_>) -> Result<Vec<String>, String> 
                     ("condition", fence(condition)),
                     (
                         "clause",
-                        crate::prose::loop_clause("appends", target, &value),
+                        rheo_reason::adapter::loop_clause("appends", target, &value),
                     ),
                 ],
             )?
@@ -341,7 +341,7 @@ fn statement_clause(statement: &TsStatement<'_>) -> Result<Vec<String>, String> 
             format!(
                 "when {}, then {}",
                 fence(condition),
-                fence(&format!("return {}", crate::prose::flatten(&value)))
+                fence(&format!("return {}", rheo_reason::adapter::flatten(&value)))
             )
         }
         TsStatement::Append(target, value) => render(
@@ -440,7 +440,7 @@ fn explain_after(name: &str, body: &str) -> Result<String, String> {
     // A do-while is a statement shape the adapter does not decompose: restate
     // it whole.
     if body.starts_with("do ") {
-        return Ok(format!("`{name}` then {}.", crate::prose::fence(body)));
+        return Ok(format!("`{name}` then {}.", rheo_reason::adapter::fence(body)));
     }
     if let Some(expr) = body.strip_prefix("return ") {
         return expression(name, expr.trim().trim_end_matches(';').trim());
@@ -506,7 +506,7 @@ fn explain_bound(
                 let text = match expression(name, expr) {
                     Ok(text) => text,
                     Err(reason) => {
-                        if crate::code_source::is_expression(expr) {
+                        if rheo_reason::adapter::is_expression(expr) {
                             format!("{} returns {}", fence(name), fence(expr))
                         } else {
                             return Err(reason);
@@ -734,7 +734,7 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
                 ));
             }
             // A call done for effect is named as a guarded statement.
-            if crate::code_source::is_expression(only.trim_end_matches(';').trim()) {
+            if rheo_reason::adapter::is_expression(only.trim_end_matches(';').trim()) {
                 return Ok((
                     TsStatement::GuardedStatement(
                         condition,
@@ -1072,7 +1072,7 @@ fn block_clauses(block: &str) -> Result<Vec<String>, String> {
         // nested loop or a shape without a clause still keeps its span.
         let Ok((statement, next)) = next_statement(cursor) else {
             // The last statement of an arm may be a bare expression.
-            if crate::code_source::is_expression(cursor.trim()) {
+            if rheo_reason::adapter::is_expression(cursor.trim()) {
                 clauses.push(format!("then {}", fence(cursor.trim())));
                 break;
             }
@@ -1212,7 +1212,7 @@ fn binding_node<'t>(
 }
 
 fn fence(text: &str) -> String {
-    crate::prose::fence(text)
+    rheo_reason::adapter::fence(text)
 }
 
 fn strip_lead<'a>(name: &str, text: &'a str) -> Result<&'a str, String> {
@@ -1272,7 +1272,7 @@ fn assignment(text: &str) -> Option<(String, String, &str)> {
         if let Some((target, value)) = statement.split_once(&format!(" {op} ")) {
             let target = target.trim();
             let value = value.trim();
-            if target.is_empty() || value.is_empty() || !crate::block::place(target) {
+            if target.is_empty() || value.is_empty() || !rheo_reason::adapter::place(target) {
                 return None;
             }
             let symbol = &op[..op.len() - 1];
@@ -1285,7 +1285,7 @@ fn assignment(text: &str) -> Option<(String, String, &str)> {
     }
     let (target, value) = statement.split_once(" = ")?;
     let target = target.trim();
-    if target.is_empty() || !crate::block::place(target) {
+    if target.is_empty() || !rheo_reason::adapter::place(target) {
         return None;
     }
     Some((target.to_string(), flat(value.trim()), next))
@@ -1357,7 +1357,7 @@ fn loop_tail(name: &str, prefix: &str, body: &str) -> Result<String, String> {
             .trim_end_matches(';')
             .trim();
         if steps.is_empty() {
-            return Ok(crate::prose::loop_sentence(crate::prose::Loop {
+            return Ok(rheo_reason::adapter::loop_sentence(rheo_reason::adapter::Loop {
                 name,
                 prefix,
                 pattern: &pattern,
@@ -1369,27 +1369,27 @@ fn loop_tail(name: &str, prefix: &str, body: &str) -> Result<String, String> {
             }));
         }
         let lead = if prefix.is_empty() {
-            crate::prose::fence(name)
+            rheo_reason::adapter::fence(name)
         } else {
-            format!("{} {prefix}", crate::prose::fence(name))
+            format!("{} {prefix}", rheo_reason::adapter::fence(name))
         };
         let mut clauses = vec![
             lead,
             format!(
                 "for each {} in {}, {}",
-                crate::prose::fence(&pattern),
-                crate::prose::fence(&iter),
-                crate::prose::loop_clause(verb, &target, &value)
+                rheo_reason::adapter::fence(&pattern),
+                rheo_reason::adapter::fence(&iter),
+                rheo_reason::adapter::loop_clause(verb, &target, &value)
             ),
         ];
         for (step, value) in &steps {
             clauses.push(format!(
                 "binds {} to {}",
-                crate::prose::fence(step),
-                crate::prose::fence(value)
+                rheo_reason::adapter::fence(step),
+                rheo_reason::adapter::fence(value)
             ));
         }
-        clauses.push(format!("returns {}", crate::prose::fence(&flat(ret))));
+        clauses.push(format!("returns {}", rheo_reason::adapter::fence(&flat(ret))));
         // The name is not a clause: it glues to the first one, so the sentence
         // has no empty clause after it.
         let glue = if prefix.is_empty() { " " } else { "; " };
@@ -1432,16 +1432,16 @@ fn loop_block(
         return Err("an empty loop body".to_string());
     }
     let (lead, glue) = if prefix.is_empty() {
-        (crate::prose::fence(name), " ")
+        (rheo_reason::adapter::fence(name), " ")
     } else {
-        (format!("{} {prefix}", crate::prose::fence(name)), "; ")
+        (format!("{} {prefix}", rheo_reason::adapter::fence(name)), "; ")
     };
     Ok(format!(
         "{lead}{glue}for each {} in {} [{}]; returns {}.",
-        crate::prose::fence(pattern),
-        crate::prose::fence(iter),
+        rheo_reason::adapter::fence(pattern),
+        rheo_reason::adapter::fence(iter),
         clauses.join("; "),
-        crate::prose::fence(&flat(ret))
+        rheo_reason::adapter::fence(&flat(ret))
     ))
 }
 
@@ -1533,14 +1533,14 @@ fn state_body(name: &str, body: &str) -> Option<String> {
             };
             clauses.push(format!(
                 "{} when {}",
-                crate::prose::state_clause(relation, &target, &value),
+                rheo_reason::adapter::state_clause(relation, &target, &value),
                 phrase
             ));
             rest = block[close + 1..].trim_start();
         } else {
             let semi = top_level(rest, ';')?;
             let (relation, target, value) = mutation(rest[..semi].trim())?;
-            clauses.push(crate::prose::state_clause(relation, &target, &value));
+            clauses.push(rheo_reason::adapter::state_clause(relation, &target, &value));
             rest = rest[semi + 1..].trim_start();
         }
         if let Some(after) = rest.strip_prefix(';') {
@@ -1598,7 +1598,7 @@ fn guard_chain(name: &str, body: &str) -> Option<String> {
         .trim_end_matches(';')
         .trim();
     if arms.len() == 1 {
-        return Some(crate::prose::guard_sentence(
+        return Some(rheo_reason::adapter::guard_sentence(
             name,
             &arms[0].0,
             &arms[0].1,
@@ -1729,7 +1729,7 @@ fn guard(name: &str, body: &str) -> Result<String, String> {
         .trim();
     if statements.is_empty() {
         // The arm's form is the source's: a brace-less arm is flat.
-        return Ok(crate::prose::guard_sentence_in(
+        return Ok(rheo_reason::adapter::guard_sentence_in(
             name,
             &flat(&condition),
             &soft_flat(returned),
@@ -1739,18 +1739,18 @@ fn guard(name: &str, body: &str) -> Result<String, String> {
     }
     let inner: Vec<String> = statements
         .iter()
-        .map(|statement| format!("then {}", crate::prose::fence(statement)))
+        .map(|statement| format!("then {}", rheo_reason::adapter::fence(statement)))
         .chain(std::iter::once(format!(
             "returns {}",
-            crate::prose::fence(&soft_flat(returned))
+            rheo_reason::adapter::fence(&soft_flat(returned))
         )))
         .collect();
     Ok(format!(
         "{} when {} [{}]; returns {}.",
-        crate::prose::fence(name),
-        crate::prose::fence(&flat(&condition)),
+        rheo_reason::adapter::fence(name),
+        rheo_reason::adapter::fence(&flat(&condition)),
         inner.join("; "),
-        crate::prose::fence(&soft_flat(otherwise))
+        rheo_reason::adapter::fence(&soft_flat(otherwise))
     ))
 }
 
@@ -1779,28 +1779,28 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
             "*" if init == "1" => "product",
             _ => return Err("a reduction is not a declared mechanism".to_string()),
         };
-        return Ok(crate::prose::reduce_sentence(name, noun, &base));
+        return Ok(rheo_reason::adapter::reduce_sentence(name, noun, &base));
     }
     if let Some(transform) = transforms(&expr) {
         let base = flat(&transform.base);
         return Ok(match transform.map {
-            Some((param, value)) => crate::prose::composition_sentence(
+            Some((param, value)) => rheo_reason::adapter::composition_sentence(
                 name,
                 &base,
                 &transform.predicate,
                 &param,
                 &value,
             ),
-            None => crate::prose::filter_sentence(name, &base, &transform.predicate),
+            None => rheo_reason::adapter::filter_sentence(name, &base, &transform.predicate),
         });
     }
     if let Some((base, params, value, separator)) = map_join(&expr) {
-        return Ok(crate::prose::render_sentence(
+        return Ok(rheo_reason::adapter::render_sentence(
             name, &params, &base, &value, &separator,
         ));
     }
     if let Some((base, param, value)) = map_only(&expr) {
-        return Ok(crate::prose::map_sentence(
+        return Ok(rheo_reason::adapter::map_sentence(
             name,
             &flat(&base),
             &param,
@@ -1808,7 +1808,7 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
         ));
     }
     if let Some(base) = expr.strip_suffix(".length").filter(|base| simple(base)) {
-        return Ok(crate::prose::reduce_sentence(name, "count", base));
+        return Ok(rheo_reason::adapter::reduce_sentence(name, "count", base));
     }
     let literal = |text: &str| !text.is_empty() && text.chars().all(|ch| ch.is_ascii_digit());
     if let [left, op, right] = expr.split(' ').collect::<Vec<_>>().as_slice()
@@ -1818,16 +1818,16 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
         && (simple(left) || simple(right))
         && left != right
     {
-        return Ok(crate::prose::arithmetic_sentence(name, left, op, right));
+        return Ok(rheo_reason::adapter::arithmetic_sentence(name, left, op, right));
     }
     // A value the laws do not name (a parameter, a literal, a spread) is still
     // read: it is quoted, so the provenance is the code span. Whether it can
     // be synthesized is the projection's decision.
-    if crate::code_source::is_expression(&expr) {
+    if rheo_reason::adapter::is_expression(&expr) {
         return Ok(format!(
             "{} returns {}.",
-            crate::prose::fence(name),
-            crate::prose::fence(&expr)
+            rheo_reason::adapter::fence(name),
+            rheo_reason::adapter::fence(&expr)
         ));
     }
     Err("a TypeScript expression is outside the declared mechanisms".to_string())
@@ -2216,9 +2216,9 @@ fn reindent_unit(text: &str, unit: &str) -> String {
 /// Synthesize a TypeScript function from a prose request. The mechanism is
 /// selected once by `synth_body::from_spec`; this module only sketches it.
 pub fn synthesize(request: &str) -> Result<GeneratedTs, String> {
-    let (name, spec) = crate::spec::request_spec(request)?;
-    let body = crate::synth_body::from_spec(&spec)?;
-    let signature = crate::synth_body::signature(&name, &body);
+    let (name, spec) = rheo_reason::adapter::request_spec(request)?;
+    let body = rheo_reason::adapter::from_spec(&spec)?;
+    let signature = rheo_reason::adapter::signature(&name, &body);
     let params = signature
         .params
         .iter()
@@ -2226,7 +2226,7 @@ pub fn synthesize(request: &str) -> Result<GeneratedTs, String> {
         .collect::<Vec<_>>()
         .join(", ");
     let ret = ts_type(signature.ret);
-    if matches!(body, crate::synth_body::Body::Restate { .. }) && signature.params.is_empty() {
+    if matches!(body, rheo_reason::adapter::Body::Restate { .. }) && signature.params.is_empty() {
         return Err("a binding body needs the declared signature of the function".to_string());
     }
     // A statement body is not an expression: the chain and the mutation
@@ -2251,8 +2251,8 @@ pub fn synthesize(request: &str) -> Result<GeneratedTs, String> {
 /// A dispatch, spelled as a statement switch. The row carries the scrutinee,
 /// the arms and the default; the adapter owns the label check, because a case
 /// label is a JavaScript value and a Rust pattern is not.
-fn ts_switch(body: &crate::synth_body::Body) -> Result<String, String> {
-    let crate::synth_body::Body::ValueDispatch {
+fn ts_switch(body: &rheo_reason::adapter::Body) -> Result<String, String> {
+    let rheo_reason::adapter::Body::ValueDispatch {
         scrutinee,
         arms,
         default,
@@ -2276,8 +2276,8 @@ fn ts_switch(body: &crate::synth_body::Body) -> Result<String, String> {
     Ok(out)
 }
 
-fn ts_statements(body: &crate::synth_body::Body) -> Option<String> {
-    use crate::synth_body::Body;
+fn ts_statements(body: &rheo_reason::adapter::Body) -> Option<String> {
+    use rheo_reason::adapter::Body;
     match body {
         Body::Guards { arms, otherwise } => {
             let mut out = String::new();
@@ -2292,7 +2292,7 @@ fn ts_statements(body: &crate::synth_body::Body) -> Option<String> {
         Body::Sequence { stmts, tail } => {
             // One early return and a tail is a conditional expression:
             // if (c) return a; return b;  ==  return c ? a : b;
-            if let ([crate::block::Stmt::ReturnIf { cond, value }], Some(tail)) =
+            if let ([rheo_reason::adapter::Stmt::ReturnIf { cond, value }], Some(tail)) =
                 (stmts.as_slice(), tail)
             {
                 return Some(format!(
@@ -2369,11 +2369,11 @@ fn ts_statements(body: &crate::synth_body::Body) -> Option<String> {
 /// One state relation as its TypeScript call. The sentence carries one form;
 /// the writer spells it the way a person does (`x += v`, not `x = x + v`).
 fn state_call(
-    relation: &crate::synth_body::StateRelation,
+    relation: &rheo_reason::adapter::StateRelation,
     collection: &str,
     value: &str,
 ) -> String {
-    use crate::synth_body::StateRelation;
+    use rheo_reason::adapter::StateRelation;
     match relation {
         StateRelation::InsertFront => format!("{collection}.unshift({value});"),
         StateRelation::Append => format!("{collection}.push({value});"),
@@ -2381,7 +2381,7 @@ fn state_call(
         StateRelation::DropFirst => format!("{collection}.shift();"),
         StateRelation::Set => {
             let text = format!("{collection} = {value}");
-            let text = crate::block::compound_update(&text).unwrap_or(text);
+            let text = rheo_reason::adapter::compound_update(&text).unwrap_or(text);
             format!("{text};")
         }
         StateRelation::AppendText => format!("{collection} += {value};"),
@@ -2412,14 +2412,14 @@ pub fn arrow_expression(slice: &str) -> bool {
 
 /// Emit a TypeScript function from a spec and its declared header. The header
 /// is reused verbatim, so a refactor keeps the signature it found.
-pub fn synthesize_spec(spec: &crate::spec::Spec, header: &str) -> Result<GeneratedTs, String> {
+pub fn synthesize_spec(spec: &rheo_reason::adapter::Spec, header: &str) -> Result<GeneratedTs, String> {
     synthesize_spec_in(spec, header, arrow_expression(header))
 }
 
 /// The emitter with the source's arrow form stated by the caller, which is the
 /// only place that can see it.
 pub fn synthesize_spec_in(
-    spec: &crate::spec::Spec,
+    spec: &rheo_reason::adapter::Spec,
     header: &str,
     expression_arrow: bool,
 ) -> Result<GeneratedTs, String> {
@@ -2444,7 +2444,7 @@ pub fn synthesize_spec_in(
     Ok(made)
 }
 
-fn synthesize_braced(spec: &crate::spec::Spec, header: &str) -> Result<GeneratedTs, String> {
+fn synthesize_braced(spec: &rheo_reason::adapter::Spec, header: &str) -> Result<GeneratedTs, String> {
     let name = header
         .split("function ")
         .nth(1)
@@ -2464,7 +2464,7 @@ fn synthesize_braced(spec: &crate::spec::Spec, header: &str) -> Result<Generated
     // A rendered collection: `iter.map((vars) => expr).join(separator)`.
     // The shape is the shared IR's; this adapter only spells the separator.
     if spec.effects.iter().any(|effect| effect.kind == "join") {
-        let body = crate::synth_body::from_spec(spec)?;
+        let body = rheo_reason::adapter::from_spec(spec)?;
         let expression = ts_expression(&body)?;
         return Ok(GeneratedTs {
             source: format!(
@@ -2479,7 +2479,7 @@ fn synthesize_braced(spec: &crate::spec::Spec, header: &str) -> Result<Generated
     if spec.effects.iter().any(|effect| effect.kind == "fold") {
         // The row, not a second law: the shared IR builds the fold and this
         // adapter spells it, so the TypeScript arm is the one under test.
-        let body = crate::synth_body::from_spec(spec)?;
+        let body = rheo_reason::adapter::from_spec(spec)?;
         let expression = ts_expression(&body)?;
         return Ok(GeneratedTs {
             source: format!(
@@ -2493,7 +2493,7 @@ fn synthesize_braced(spec: &crate::spec::Spec, header: &str) -> Result<Generated
     // A literal dispatch is a `switch` in TypeScript, an early-return chain in
     // Rust: one spec, two renderings. The shape is the shared row.
     if spec.effects.iter().any(|effect| effect.kind == "case") {
-        let body = ts_switch(&crate::synth_body::from_spec(spec)?)?;
+        let body = ts_switch(&rheo_reason::adapter::from_spec(spec)?)?;
         return Ok(GeneratedTs {
             source: format!("{header} {{
 {body}}}
@@ -2557,7 +2557,7 @@ fn synthesize_braced(spec: &crate::spec::Spec, header: &str) -> Result<Generated
         .iter()
         .any(|effect| effect.kind == "match_value")
     {
-        let body = ts_switch(&crate::synth_body::from_spec(spec)?)?;
+        let body = ts_switch(&rheo_reason::adapter::from_spec(spec)?)?;
         return Ok(GeneratedTs {
             source: format!("{header} {{
 {body}}}
@@ -2566,8 +2566,8 @@ fn synthesize_braced(spec: &crate::spec::Spec, header: &str) -> Result<Generated
             body: body.trim_end().to_string(),
         });
     }
-    let body = crate::synth_body::from_spec(spec)?;
-    if let crate::synth_body::Body::Quote { value } = &body {
+    let body = rheo_reason::adapter::from_spec(spec)?;
+    if let rheo_reason::adapter::Body::Quote { value } = &body {
         return Ok(GeneratedTs {
             source: format!("{header} {{\n  return {value};\n{}\n", close_for(header)),
             name,
@@ -2725,33 +2725,33 @@ fn declaration_word<'a>(decl: &'a str, mutated: bool) -> (&'a str, &'a str) {
     (if mutated { "let" } else { "const" }, decl.trim())
 }
 
-fn ts_sequence(stmts: &[crate::block::Stmt], indent: usize) -> Result<String, String> {
+fn ts_sequence(stmts: &[rheo_reason::adapter::Stmt], indent: usize) -> Result<String, String> {
     ts_sequence_with_tail(stmts, indent, None)
 }
 
 fn ts_sequence_with_tail(
-    stmts: &[crate::block::Stmt],
+    stmts: &[rheo_reason::adapter::Stmt],
     indent: usize,
     tail: Option<&str>,
 ) -> Result<String, String> {
-    use crate::block::{Expr, Stmt};
+    use rheo_reason::adapter::{Expr, Stmt};
     let pad = "  ".repeat(indent);
     let inner = "  ".repeat(indent + 1);
     // A binding no statement mutates is const in TypeScript; the spelling is
     // recovered from the body, not guessed per language.
     let mut mutated: Vec<String> = Vec::new();
-    let mut stack: Vec<&crate::block::Stmt> = stmts.iter().collect();
+    let mut stack: Vec<&rheo_reason::adapter::Stmt> = stmts.iter().collect();
     while let Some(stmt) = stack.pop() {
         match stmt {
             // const forbids rebinding, not a method that grows the collection:
             // only a Set is a rebinding.
-            crate::block::Stmt::Mutate {
+            rheo_reason::adapter::Stmt::Mutate {
                 collection,
-                op: crate::synth_body::StateRelation::Set,
+                op: rheo_reason::adapter::StateRelation::Set,
                 ..
             } => mutated.push(collection.clone()),
-            crate::block::Stmt::Loop { body, .. } => stack.extend(body.iter()),
-            crate::block::Stmt::While { cond, body } => {
+            rheo_reason::adapter::Stmt::Loop { body, .. } => stack.extend(body.iter()),
+            rheo_reason::adapter::Stmt::While { cond, body } => {
                 // `while (i--)` mutates `i` in the condition: the binding needs
                 // `let`, and the condition is not a statement the scan sees.
                 if let Some(name) = stepped_name(cond) {
@@ -2763,7 +2763,7 @@ fn ts_sequence_with_tail(
             // not `const`.
             // A quoted span may assign a captured binding (a closure mutating
             // its outer variable): the binding then needs `let`.
-            crate::block::Stmt::Store { value } => {
+            rheo_reason::adapter::Stmt::Store { value } => {
                 for name in assigned_here(value) {
                     if !mutated.contains(&name) {
                         mutated.push(name);
@@ -2771,25 +2771,25 @@ fn ts_sequence_with_tail(
                 }
                 if let Some((left, _)) = value.split_once(" = ") {
                     let left = left.trim();
-                    if crate::block::place(left) && !mutated.iter().any(|name| name == left) {
+                    if rheo_reason::adapter::place(left) && !mutated.iter().any(|name| name == left) {
                         mutated.push(left.to_string());
                     }
                 }
             }
-            crate::block::Stmt::Return { value } => {
+            rheo_reason::adapter::Stmt::Return { value } => {
                 for name in assigned_here(value) {
                     if !mutated.contains(&name) {
                         mutated.push(name);
                     }
                 }
             }
-            crate::block::Stmt::When {
+            rheo_reason::adapter::Stmt::When {
                 then, otherwise, ..
             } => {
                 stack.extend(then.iter());
                 stack.extend(otherwise.iter());
             }
-            crate::block::Stmt::Match { arms, .. } => {
+            rheo_reason::adapter::Stmt::Match { arms, .. } => {
                 for (_, body, _) in arms {
                     stack.extend(body.iter());
                 }
@@ -2833,9 +2833,9 @@ fn ts_sequence_with_tail(
             Stmt::Store { value } => {
                 // The same law as the Rust emitter: a block statement is not
                 // terminated by a semicolon.
-                let value = crate::block::compound_update(value).unwrap_or_else(|| value.clone());
+                let value = rheo_reason::adapter::compound_update(value).unwrap_or_else(|| value.clone());
                 let value = reindent(&value, &pad);
-                if crate::block::block_statement(&value) {
+                if rheo_reason::adapter::block_statement(&value) {
                     out.push_str(&format!("{pad}{value}\n"));
                 } else {
                     out.push_str(&format!("{pad}{value};\n"));
@@ -2911,7 +2911,7 @@ fn ts_sequence_with_tail(
                 // is a for block would drop the braces the source had.
                 let quoted_block = matches!(
                     &then[0],
-                    Stmt::Store { value } if crate::block::block_statement(value)
+                    Stmt::Store { value } if rheo_reason::adapter::block_statement(value)
                 );
                 // The form is the sentence's: a flat clause states one
                 // statement, a bracketed arm states a block.
@@ -2979,18 +2979,18 @@ fn ts_sequence_with_tail(
     Ok(out)
 }
 
-fn ts_type(ty: crate::synth_body::Type) -> &'static str {
+fn ts_type(ty: rheo_reason::adapter::Type) -> &'static str {
     match ty {
-        crate::synth_body::Type::Int => "number",
-        crate::synth_body::Type::IntSlice => "number[]",
-        crate::synth_body::Type::Bool => "boolean",
-        crate::synth_body::Type::String => "string",
-        crate::synth_body::Type::Unit => "void",
+        rheo_reason::adapter::Type::Int => "number",
+        rheo_reason::adapter::Type::IntSlice => "number[]",
+        rheo_reason::adapter::Type::Bool => "boolean",
+        rheo_reason::adapter::Type::String => "string",
+        rheo_reason::adapter::Type::Unit => "void",
     }
 }
 
-fn ts_expression(body: &crate::synth_body::Body) -> Result<String, String> {
-    use crate::synth_body::{Body, Reduction};
+fn ts_expression(body: &rheo_reason::adapter::Body) -> Result<String, String> {
+    use rheo_reason::adapter::{Body, Reduction};
     match body {
         // A map and a join, from the shared IR: the second emitter path the
         // seam needs, not a branch in the projector.
@@ -3078,7 +3078,7 @@ fn ts_expression(body: &crate::synth_body::Body) -> Result<String, String> {
     }
 }
 
-fn ts_chain(transform: &crate::synth_body::Transform) -> String {
+fn ts_chain(transform: &rheo_reason::adapter::Transform) -> String {
     let mut out = transform.collection.clone();
     if let Some(filter) = &transform.filter {
         out.push_str(&format!(
@@ -3183,7 +3183,7 @@ mod tests {
     #[test]
     fn a_loop_continuation_emits_from_its_spec() {
         let prose = "`makeSnapshot` binds `let total` to `0`; for each `token` in `tokens`, adds `token.length` to `total`; binds `range` to `OffsetRange.ofLength(total)`; returns `{ getTokens: () => ({ range, tokens }) }`.";
-        let spec = crate::spec::project_prose("t", prose).expect("spec");
+        let spec = rheo_reason::adapter::project_prose("t", prose).expect("spec");
         let made = synthesize_spec(
             &spec,
             "export function makeSnapshot(tokens: readonly IRenderToken[]): ISnapshot",
@@ -3232,7 +3232,7 @@ mod tests {
             sentence,
             "`reset` then `map.delete(key)`; returns `map.size`."
         );
-        let spec = crate::spec::project_prose("t", &sentence).expect("spec");
+        let spec = rheo_reason::adapter::project_prose("t", &sentence).expect("spec");
         let made = synthesize_spec(
             &spec,
             "export function reset(map: Map<string, number>, key: string): number",
@@ -3249,7 +3249,7 @@ mod tests {
             sentence,
             "`logAll` then `values.forEach((v) => sink(v))`; then `sink(values.length)`."
         );
-        let spec = crate::spec::project_prose("t", &sentence).expect("spec");
+        let spec = rheo_reason::adapter::project_prose("t", &sentence).expect("spec");
         let made = synthesize_spec(
             &spec,
             "export function logAll(values: number[], sink: (n: number) => void): void",
@@ -3266,7 +3266,7 @@ mod tests {
             sentence,
             "`warn` when `!(err instanceof Error)`, then `log(\"bad\")`; then `log(\"done\")`."
         );
-        let spec = crate::spec::project_prose("t", &sentence).expect("spec");
+        let spec = rheo_reason::adapter::project_prose("t", &sentence).expect("spec");
         let made = synthesize_spec(
             &spec,
             "export function warn(err: unknown, log: (m: string) => void): void",
@@ -3283,7 +3283,7 @@ mod tests {
             sentence,
             "`pick` then `const { x, y } = point`; returns `x + y`."
         );
-        let spec = crate::spec::project_prose("t", &sentence).expect("spec");
+        let spec = rheo_reason::adapter::project_prose("t", &sentence).expect("spec");
         let made = synthesize_spec(
             &spec,
             "export function pick(point: { x: number; y: number }): number",
@@ -3305,7 +3305,7 @@ mod tests {
             sentence,
             "`zero` then `let value`; sets `value` to `0`; returns `value`."
         );
-        let spec = crate::spec::project_prose("t", &sentence).expect("spec");
+        let spec = rheo_reason::adapter::project_prose("t", &sentence).expect("spec");
         let made = synthesize_spec(&spec, "export function zero(): number").expect("emit");
         assert!(made.body.contains("let value;"), "{}", made.body);
     }
@@ -3318,7 +3318,7 @@ mod tests {
             sentence.contains("[then `const prefix = root.slice(1)`; returns"),
             "{sentence}"
         );
-        let spec = crate::spec::project_prose("t", &sentence).expect("spec");
+        let spec = rheo_reason::adapter::project_prose("t", &sentence).expect("spec");
         let made = synthesize_spec(
             &spec,
             "export function f(cwd: string, root: string): (p: string) => string",
@@ -3339,7 +3339,7 @@ mod tests {
             sentence,
             "`remove` when `map.has(key)` [then `map.delete(key)`; then `map.set(\"seen\", 1)`]; returns `map.size`."
         );
-        let spec = crate::spec::project_prose("t", &sentence).expect("spec");
+        let spec = rheo_reason::adapter::project_prose("t", &sentence).expect("spec");
         let made = synthesize_spec(
             &spec,
             "export function remove(map: Map<string, number>, key: string): number",
@@ -3354,7 +3354,7 @@ mod tests {
         let source = "export function countdown(n: number, tick: (i: number) => void): void {\n  do {\n    tick(n);\n    n -= 1;\n  } while (n > 0);\n}\n";
         let sentence = explain_function(source, "countdown").expect("do-while");
         assert!(sentence.starts_with("`countdown` then `do {"), "{sentence}");
-        let spec = crate::spec::project_prose("t", &sentence).expect("spec");
+        let spec = rheo_reason::adapter::project_prose("t", &sentence).expect("spec");
         let made = synthesize_spec(
             &spec,
             "export function countdown(n: number, tick: (i: number) => void): void",
@@ -3366,10 +3366,10 @@ mod tests {
     #[test]
     fn a_render_body_comes_from_the_shared_ir() {
         let prose = "`render` maps each `x` in `parts` to `x.trim()` then joins the results with `newline`.";
-        let spec = crate::spec::project_prose("t", prose).expect("render sentence");
-        let body = crate::synth_body::from_spec(&spec).expect("shared body");
+        let spec = rheo_reason::adapter::project_prose("t", prose).expect("render sentence");
+        let body = rheo_reason::adapter::from_spec(&spec).expect("shared body");
         assert!(
-            matches!(body, crate::synth_body::Body::Render { .. }),
+            matches!(body, rheo_reason::adapter::Body::Render { .. }),
             "{body:?}"
         );
         let made = synthesize_spec(&spec, "export function render(parts: string[])").expect("emit");
@@ -3379,7 +3379,7 @@ mod tests {
     #[test]
     fn a_string_fold_starts_from_the_empty_literal() {
         let sentence = "`initials` binds `out` to `\"\"`; for each `w` in `words(t)`, adds `w[0]` to `out`; returns `out`.";
-        let spec = crate::spec::project_prose("t", sentence).expect("spec");
+        let spec = rheo_reason::adapter::project_prose("t", sentence).expect("spec");
         let made =
             synthesize_spec(&spec, "export function initials(t: string): string").expect("emit");
         assert!(made.body.contains("a + b, \"\")"), "{}", made.body);
@@ -3401,7 +3401,7 @@ mod tests {
             sentence.contains("for each `word` in `words` [appends `word` to `out`];"),
             "{sentence}"
         );
-        let spec = crate::spec::project_prose("t", &sentence).expect("spec");
+        let spec = rheo_reason::adapter::project_prose("t", &sentence).expect("spec");
         let made =
             synthesize_spec(&spec, "export function first(words: string[]): string").expect("emit");
         assert!(
@@ -3429,7 +3429,7 @@ mod tests {
             sentence.contains("[when `ch === char` [sets `quoted` to `!quoted`; then `continue`]]"),
             "{sentence}"
         );
-        let spec = crate::spec::project_prose("t", &sentence).expect("spec");
+        let spec = rheo_reason::adapter::project_prose("t", &sentence).expect("spec");
         let made =
             synthesize_spec(&spec, "export function toggle(line: string): boolean").expect("emit");
         assert!(made.body.contains("quoted = !quoted;"), "{}", made.body);
@@ -3444,7 +3444,7 @@ mod tests {
             sentence,
             "`baseName` binds `parts` to `split(path)`; when `parts.length === 0` [returns `\"\"`]; returns `parts[parts.length - 1]`."
         );
-        let spec = crate::spec::project_prose("t", &sentence).expect("spec");
+        let spec = rheo_reason::adapter::project_prose("t", &sentence).expect("spec");
         let made =
             synthesize_spec(&spec, "export function baseName(path: string): string").expect("emit");
         assert!(
@@ -3462,7 +3462,7 @@ mod tests {
             sentence,
             "`mirror` for each `i` in `(0..xs.length).rev()` [binds `p` to `xs[i]`; sets `xs[i]` to `p * 2`]; returns `xs`."
         );
-        let spec = crate::spec::project_prose("t", &sentence).expect("spec");
+        let spec = rheo_reason::adapter::project_prose("t", &sentence).expect("spec");
         let made =
             synthesize_spec(&spec, "export function mirror(xs: number[]): number[]").expect("emit");
         assert!(
@@ -3481,7 +3481,7 @@ mod tests {
             sentence,
             "`skipSpaces` binds `let index` to `0`; while `index < text.length` [when `!/\\s/.test(text[index])` [then `break`]; sets `index` to `index + 1`]; returns `index`."
         );
-        let spec = crate::spec::project_prose("t", &sentence).expect("spec");
+        let spec = rheo_reason::adapter::project_prose("t", &sentence).expect("spec");
         let made = synthesize_spec(&spec, "export function skipSpaces(text: string): number")
             .expect("emit");
         // The body is emitted at the function's own pad; `check` compares
@@ -3510,7 +3510,7 @@ mod tests {
     fn an_early_return_chain_round_trips() {
         let source = "export function wrap(value: number, limit: number): number {\n  if (value < 0) {\n    return limit - 1;\n  }\n  if (value >= limit) {\n    return 0;\n  }\n  return value;\n}\n";
         let explanation = explain_function(source, "wrap").expect("explain");
-        let spec = crate::spec::project_prose("t", &explanation).expect("project");
+        let spec = rheo_reason::adapter::project_prose("t", &explanation).expect("project");
         let made = synthesize_spec(
             &spec,
             "export function wrap(value: number, limit: number): number",
@@ -3531,12 +3531,12 @@ mod tests {
 }
 "#;
         let explanation = explain_function(source, "tag").expect("explain");
-        let spec = crate::spec::project_prose("t", &explanation).expect("project");
+        let spec = rheo_reason::adapter::project_prose("t", &explanation).expect("project");
         let made =
             synthesize_spec(&spec, "export function tag(kind: string): string").expect("emit");
         assert_eq!(made.source, source);
         // A Rust pattern is not a JavaScript value and refuses by name.
-        let spec = crate::spec::project_prose(
+        let spec = rheo_reason::adapter::project_prose(
             "t",
             "`tag` returns `1` when `x` is `Self::A`; otherwise `2`.",
         )
@@ -3578,7 +3578,7 @@ mod tests {
 }
 "#;
         let explanation = explain_function(source, "describe").expect("explain");
-        let spec = crate::spec::project_prose("t", &explanation).expect("project");
+        let spec = rheo_reason::adapter::project_prose("t", &explanation).expect("project");
         let made = synthesize_spec(&spec, "export function describe(a: boolean, b: boolean, x: number): string").expect("emit");
         assert!(made.source.contains("id"), "{}", made.source);
     }
@@ -3593,7 +3593,7 @@ mod tests {
 }
 "#;
         let explanation = explain_function(source, "fail").expect("explain");
-        let spec = crate::spec::project_prose("t", &explanation).expect("project");
+        let spec = rheo_reason::adapter::project_prose("t", &explanation).expect("project");
         let made = synthesize_spec(&spec, "export function fail(error: Error): void").expect("emit");
         assert!(made.source.contains("throw error;"), "{}", made.source);
     }
@@ -3605,7 +3605,7 @@ mod tests {
 }
 "#;
         let explanation = explain_function(source, "tag").expect("explain");
-        let spec = crate::spec::project_prose("t", &explanation).expect("project");
+        let spec = rheo_reason::adapter::project_prose("t", &explanation).expect("project");
         let made = synthesize_spec(&spec, "export function tag(x: string, c: number): string")
             .expect("emit");
         // The guard survives and the span keeps its closing backtick. The corpus
@@ -3623,7 +3623,7 @@ mod tests {
 }
 "#;
         let explanation = explain_function(source, "f").expect("explain");
-        let spec = crate::spec::project_prose("t", &explanation).expect("project");
+        let spec = rheo_reason::adapter::project_prose("t", &explanation).expect("project");
         let made = synthesize_spec(&spec, "export function f(s: string): string").expect("emit");
         assert_eq!(made.source, source);
     }
@@ -3645,7 +3645,7 @@ mod tests {
 "#;
         let explanation = explain_function(source, "p").expect("explain");
         assert!(explanation.contains("switch (kind)"), "{explanation}");
-        let spec = crate::spec::project_prose("t", &explanation).expect("project");
+        let spec = rheo_reason::adapter::project_prose("t", &explanation).expect("project");
         let made = synthesize_spec(&spec, "export function p(kind: string): void").expect("emit");
         assert_eq!(made.source, source);
     }
@@ -3662,7 +3662,7 @@ mod tests {
 "#;
         let explanation = explain_function(source, "origin").expect("explain");
         assert!(explanation.contains("[^(]+"), "{explanation}");
-        let spec = crate::spec::project_prose("t", &explanation).expect("project");
+        let spec = rheo_reason::adapter::project_prose("t", &explanation).expect("project");
         let made =
             synthesize_spec(&spec, "export function origin(text: string): string").expect("emit");
         assert_eq!(made.source, source);
@@ -3684,7 +3684,7 @@ mod tests {
 }
 "#;
         let explanation = explain_function(source, "m").expect("explain");
-        let spec = crate::spec::project_prose("t", &explanation).expect("project");
+        let spec = rheo_reason::adapter::project_prose("t", &explanation).expect("project");
         let made = synthesize_spec(&spec, "export function m(origin: string): string").expect("emit");
         assert_eq!(made.source, source);
     }
@@ -3694,14 +3694,14 @@ mod tests {
         // The seam's falsifier: a second emitter reproduces the row without
         // touching the shared IR. TypeScript spells a conditional value as an
         // early-return chain.
-        let spec = crate::spec::project_prose(
+        let spec = rheo_reason::adapter::project_prose(
             "body",
             "`pick` returns `Sense::Minimize` when `lower.is_empty()`; otherwise `Sense::Maximize`.",
         )
         .expect("project");
-        let body = crate::synth_body::from_spec(&spec).expect("body");
+        let body = rheo_reason::adapter::from_spec(&spec).expect("body");
         assert!(
-            matches!(body, crate::synth_body::Body::ValueReturn { .. }),
+            matches!(body, rheo_reason::adapter::Body::ValueReturn { .. }),
             "{body:?}"
         );
         let text = ts_expression(&body).expect("ts");
