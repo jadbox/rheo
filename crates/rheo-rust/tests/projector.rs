@@ -92,6 +92,20 @@
     }
 
     #[test]
+    fn a_value_return_is_a_row_both_emitters_spell() {
+        // The row exists so the law is shared: the spec carries the arms, each
+        // emitter spells them. Rust writes an if/else expression.
+        let spec = project_prose(
+            "body",
+            "`sign` returns `1` when `x > 0`; otherwise `-1`.",
+        )
+        .expect("project");
+        let made = synth_with(&spec, Some("fn sign(x: i64) -> i64")).expect("synth");
+        assert!(made.source.contains("if x > 0 {"), "{}", made.source);
+        assert!(made.source.contains("else {"), "{}", made.source);
+    }
+
+    #[test]
     fn an_update_honors_the_declared_signature() {
         let sign_source = "pub fn sign(n: i64) -> i64 { n + 1 }\n";
         let update = update_request(

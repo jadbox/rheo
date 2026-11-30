@@ -107,6 +107,14 @@ pub enum Body {
         /// The tail term over the accumulator, cleaned of its fence.
         tail: Option<String>,
     },
+    /// A value return: a conditional expression as the body's value. One row,
+    /// three spellings — an `if`/`else` expression, an early-return chain, or a
+    /// refusal where the language has neither.
+    ValueReturn {
+        /// `(condition, value)` in source order.
+        arms: Vec<(String, String)>,
+        default: String,
+    },
     ValueDispatch {
         scrutinee: String,
         arms: Vec<(String, String)>,
@@ -206,7 +214,10 @@ fn expression_shaped(spec: &Spec) -> bool {
     spec.effects.iter().any(|effect| {
         matches!(
             effect.kind,
-            "any" | "all" | "join" | "fold" | "match_value" | "case"
+            // A conditional chain is an expression node: the value-return row,
+            // not a statement block. Composed bodies (bindings and a chain) are
+            // built by the row's own sequence path.
+            "any" | "all" | "join" | "fold" | "match_value" | "case" | "if_value"
         )
     })
 }
@@ -331,6 +342,11 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
     }
     if spec.effects.iter().any(|effect| effect.kind == "bind") {
         return restate_body(spec);
+    }
+    // A value return is its own row: a conditional chain is a *value*, while a
+    // guard chain (`arm` … `otherwise`) is a statement run.
+    if kinds(&["if_value"]) {
+        return value_return_body(spec);
     }
     if spec.effects.iter().any(|effect| effect.kind == "arm") {
         return guards_body(spec);
@@ -545,6 +561,25 @@ fn restate_body(spec: &Spec) -> Result<Body, String> {
     Ok(Body::Restate { steps, tail })
 }
 
+/// A value return: one conditional chain as the body's value. The arms are
+/// `(condition, value)` in source order and the default closes them.
+fn value_return_body(spec: &Spec) -> Result<Body, String> {
+    let mut arms = Vec::new();
+    let mut default = None;
+    for effect in &spec.effects {
+        match effect.kind {
+            "if_value" => arms.push((effect.subject.clone(), effect.object.clone())),
+            "if_default" => default = Some(effect.object.clone()),
+            other => return Err(format!("a value return carries no `{other}`")),
+        }
+    }
+    let default = default.ok_or("a value return needs an `otherwise`")?;
+    if arms.is_empty() {
+        return Err("a value return needs one arm".to_string());
+    }
+    Ok(Body::ValueReturn { arms, default })
+}
+
 /// A guard chain: `arm` effects in order, then one `otherwise`. An arm after
 /// the otherwise, or a missing otherwise, refuses.
 fn guards_body(spec: &Spec) -> Result<Body, String> {
@@ -552,9 +587,7 @@ fn guards_body(spec: &Spec) -> Result<Body, String> {
     let mut otherwise: Option<String> = None;
     for effect in &spec.effects {
         match effect.kind {
-            // The projector's value chain and the reader's arm list are one
-            // shape: a guard law with two vocabularies.
-            "arm" | "if_value" => {
+            "arm" => {
                 if otherwise.is_some() {
                     return Err("a guard arm cannot follow `otherwise`".to_string());
                 }
@@ -570,7 +603,7 @@ fn guards_body(spec: &Spec) -> Result<Body, String> {
                 }
                 arms.push((condition.to_string(), outcome.to_string()));
             }
-            "otherwise" | "if_default" => {
+            "otherwise" => {
                 if otherwise.is_some() {
                     return Err("a guard chain has one `otherwise`".to_string());
                 }
@@ -711,6 +744,21 @@ fn sequence_body(spec: &Spec) -> Result<Body, String> {
             .all(|effect| matches!(effect.kind, "if_value" | "if_default"))
         && effects[at..].iter().any(|effect| effect.kind == "if_default")
     {
+        // A body that is only the chain is the value-return row itself, not a
+        // sequence with a tail.
+        if at == 0 {
+            let arms: Vec<(String, String)> = effects
+                .iter()
+                .filter(|effect| effect.kind == "if_value")
+                .map(|effect| (effect.subject.clone(), effect.object.clone()))
+                .collect();
+            let default = effects
+                .iter()
+                .find(|effect| effect.kind == "if_default")
+                .map(|effect| effect.object.clone())
+                .ok_or("a value return needs an `otherwise`")?;
+            return Ok(Body::ValueReturn { arms, default });
+        }
         let mut value = String::new();
         for effect in &effects[at..] {
             if effect.kind == "if_value" {
@@ -755,10 +803,12 @@ enum Frame {
     Arm {
         pattern: String,
         body: Vec<crate::block::Stmt>,
+        /// The source arm was unbraced: its body is one expression.
+        inline: bool,
     },
     Dispatch {
         scrutinee: String,
-        arms: Vec<(String, Vec<crate::block::Stmt>)>,
+        arms: Vec<(String, Vec<crate::block::Stmt>, bool)>,
     },
 }
 
@@ -918,12 +968,17 @@ fn build_sequence(
                 Some(Frame::Dispatch { .. }) => frames.push(Frame::Arm {
                     pattern: effect.subject.clone(),
                     body: Vec::new(),
+                    inline: effect.form == "expr",
                 }),
                 _ => return Err("an `arm` needs a `dispatch`".to_string()),
             },
             "endarm" => match frames.pop() {
-                Some(Frame::Arm { pattern, body }) => match frames.last_mut() {
-                    Some(Frame::Dispatch { arms, .. }) => arms.push((pattern, body)),
+                Some(Frame::Arm {
+                    pattern,
+                    body,
+                    inline,
+                }) => match frames.last_mut() {
+                    Some(Frame::Dispatch { arms, .. }) => arms.push((pattern, body, inline)),
                     _ => return Err("an `arm` needs a `dispatch`".to_string()),
                 },
                 _ => return Err("an `endarm` needs an `arm`".to_string()),
@@ -1075,6 +1130,11 @@ pub fn signature(name: &str, body: &Body) -> Signature {
         Body::Fold { iter, .. } => Signature {
             name: name.to_string(),
             params: vec![(iter.clone(), Type::IntSlice)],
+            ret: Type::Int,
+        },
+        Body::ValueReturn { .. } => Signature {
+            name: name.to_string(),
+            params: Vec::new(),
             ret: Type::Int,
         },
         Body::ValueDispatch { .. } => Signature {

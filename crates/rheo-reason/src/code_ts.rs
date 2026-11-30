@@ -2790,7 +2790,7 @@ fn ts_sequence_with_tail(
                 stack.extend(otherwise.iter());
             }
             crate::block::Stmt::Match { arms, .. } => {
-                for (_, body) in arms {
+                for (_, body, _) in arms {
                     stack.extend(body.iter());
                 }
             }
@@ -2850,7 +2850,7 @@ fn ts_sequence_with_tail(
             }
             Stmt::Match { scrutinee, arms } => {
                 out.push_str(&format!("{pad}switch ({scrutinee}) {{\n"));
-                for (pattern, body) in arms {
+                for (pattern, body, _) in arms {
                     let pattern = pattern.trim();
                     if pattern == "_" {
                         out.push_str(&format!("{pad}  default:\n"));
@@ -3023,6 +3023,16 @@ fn ts_expression(body: &crate::synth_body::Body) -> Result<String, String> {
         }
         // A pattern dispatch is not a switch of one-expression cases: the
         // pattern arms belong to Rust's `match`, and TypeScript refuses.
+        // A value return is TypeScript's early-return chain: the language
+        // spells a conditional value as statements.
+        Body::ValueReturn { arms, default } => {
+            let mut out = String::new();
+            for (condition, value) in arms {
+                out.push_str(&format!("  if ({condition}) return {value};\n"));
+            }
+            out.push_str(&format!("  return {default};\n"));
+            Ok(out)
+        }
         Body::ValueDispatch { .. } => {
             Err("a value dispatch is not declared for TypeScript".to_string())
         }
@@ -3677,6 +3687,26 @@ mod tests {
         let spec = crate::spec::project_prose("t", &explanation).expect("project");
         let made = synthesize_spec(&spec, "export function m(origin: string): string").expect("emit");
         assert_eq!(made.source, source);
+    }
+
+    #[test]
+    fn the_same_row_spells_a_chain_in_typescript() {
+        // The seam's falsifier: a second emitter reproduces the row without
+        // touching the shared IR. TypeScript spells a conditional value as an
+        // early-return chain.
+        let spec = crate::spec::project_prose(
+            "body",
+            "`pick` returns `Sense::Minimize` when `lower.is_empty()`; otherwise `Sense::Maximize`.",
+        )
+        .expect("project");
+        let body = crate::synth_body::from_spec(&spec).expect("body");
+        assert!(
+            matches!(body, crate::synth_body::Body::ValueReturn { .. }),
+            "{body:?}"
+        );
+        let text = ts_expression(&body).expect("ts");
+        assert!(text.contains("if (lower.is_empty()) return Sense::Minimize;"), "{text}");
+        assert!(text.contains("return Sense::Maximize;"), "{text}");
     }
 
     #[test]

@@ -110,8 +110,13 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
             effects.push(effect("dispatch", &fenced(scrutinee)?, "", "", span));
             for arm in split_clauses(inner) {
                 let (pattern, body) = arm.split_once(" => ")?;
-                effects.push(effect("arm", &fenced(pattern.trim())?, "", "", span));
                 let body = body.trim();
+                // An unbraced arm is an expression; a bracketed one is a block.
+                let mut arm_effect = effect("arm", &fenced(pattern.trim())?, "", "", span);
+                if bracketed(body).is_none() {
+                    arm_effect.form = "expr".to_string();
+                }
+                effects.push(arm_effect);
                 match bracketed(body) {
                     Some(inner) => block_effects(&split_clauses(inner), span, effects)?,
                     None => clause_effects(body, span, effects)?,

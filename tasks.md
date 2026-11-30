@@ -75,10 +75,15 @@ later item to dodge a failing earlier one.
 3. **The seam.** Acceptance: each law moves to a template row, so a language
    is two tables and two verbs. Falsifier: a second emitter (Python)
    reproduces the row without touching the shared IR.
-   **Status:** **3 of 6 rows** — `render`, `dispatch` (`cd87b83`, both
-   vocabularies in `acbb6fd`), `fold` (`e7bc87d`). Inline: predicate,
-   value-return, mutation. Value-return is measured blocked: routing it
-   without block arms and a tail dropped the Rust corpus 3433 → 3414.
+   **Status:** **4 of 6 rows** — `render`, `dispatch` (`cd87b83`, both
+   vocabularies in `acbb6fd`), `fold` (`e7bc87d`), and **value-return**
+   (2026-11-29): `Body::ValueReturn { arms, default }` with a builder that reads
+   `if_value`/`if_default`, a refusal in `from_body`, and one arm per emitter —
+   Rust spells the `if`/`else` expression, TypeScript the early-return chain,
+   Python refuses by name. Corpus 3512 → 3513; the earlier attempt failed
+   because the row did not exist and the chain was routed to `Body::Guards`.
+   Inline: predicate, mutation. Predicate is a *claim*, not a program, and may
+   need no row at all.
 4. **Optimization.** Laws are stated on the statement sequence and gated by the
    covering test. Acceptance: a third law with a measured real-file win; a law
    that never fires on real code is recorded as a loser.

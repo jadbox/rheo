@@ -347,6 +347,32 @@ pub(crate) fn synth_rust_body(
                 expected: false,
             })
         }
+        // A value return is an `if`/`else` expression: the language's spelling
+        // of a conditional value.
+        Body::ValueReturn { arms, default } => {
+            let signature = signature.ok_or("a value return needs the declared signature")?;
+            let name = signature
+                .split("fn ")
+                .nth(1)
+                .and_then(|rest| rest.split('(').next())
+                .map(|name| name.trim().to_string())
+                .ok_or("the signature has no function name")?;
+            let mut body = String::new();
+            for (at, (condition, value)) in arms.iter().enumerate() {
+                let branch = if at == 0 { "if" } else { " else if" };
+                body.push_str(&format!("{branch} {condition} {{\n    {value}\n}}"));
+            }
+            body.push_str(&format!(" else {{\n    {default}\n}}"));
+            let source = crate::function_source(signature, &body);
+            Ok(Generated {
+                source,
+                name,
+                body,
+                params: Vec::new(),
+                sample: Vec::new(),
+                expected: false,
+            })
+        }
         Body::ValueDispatch {
             scrutinee,
             arms,
@@ -687,7 +713,15 @@ fn rust_sequence(stmts: &[rheo_reason::block::Stmt], indent: usize) -> Result<St
             Stmt::Match { scrutinee, arms } => {
                 out.push_str(&format!("{pad}match {scrutinee} {{\n"));
                 let arm_pad = format!("{pad}    ");
-                for (pattern, body) in arms {
+                for (pattern, body, inline) in arms {
+                    // An unbraced arm is an expression: print its one
+                    // restated statement inline, as the source wrote it.
+                    if *inline
+                        && let [Stmt::Store { value }] = body.as_slice()
+                    {
+                        out.push_str(&format!("{arm_pad}{pattern} => {value},\n"));
+                        continue;
+                    }
                     out.push_str(&format!("{arm_pad}{pattern} => {{\n"));
                     out.push_str(&rust_sequence(body, indent + 2)?);
                     out.push_str(&format!("{arm_pad}}}\n"));

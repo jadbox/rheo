@@ -62,7 +62,9 @@ pub enum Stmt {
     /// pattern and body, in source order.
     Match {
         scrutinee: String,
-        arms: Vec<(String, Vec<Stmt>)>,
+        /// `(pattern, body, inline)`: `inline` is the source's unbraced arm,
+        /// an expression rather than a block.
+        arms: Vec<(String, Vec<Stmt>, bool)>,
     },
     /// A numeric fold over a collection into a seed.
     Fold {
@@ -135,6 +137,9 @@ impl Block {
             }
             Body::ValueDispatch { .. } => {
                 return Err("a value dispatch is emitted by its language".to_string());
+            }
+            Body::ValueReturn { .. } => {
+                return Err("a value return is emitted by its language".to_string());
             }
             // A fold is an expression its language spells; lowering it to a
             // loop would replace the reduction before the emitter can see it.
@@ -459,7 +464,7 @@ impl Block {
                     if !crate::code_source::is_expression(scrutinee) || arms.is_empty() {
                         return Err("a dispatch needs a scrutinee and an arm".to_string());
                     }
-                    for (pattern, body) in arms {
+                    for (pattern, body, _) in arms {
                         if pattern.trim().is_empty() || body.is_empty() {
                             return Err("an arm needs a pattern and a body".to_string());
                         }

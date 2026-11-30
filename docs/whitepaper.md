@@ -1102,11 +1102,31 @@ statement is validated by its head and terminated on the way out.
 
 **A rewrite may not drop what the sentence cannot carry.** A comment is
 documentation, not code: the reader strips it before any law, and the sentence
-has no slot for it. So a rewrite that would remove a comment from a body is
-refused rather than applied — the code may be the same, the file is not. For
-the same reason a terminator is not meaning: `x()` and `x();` are one statement,
+has no slot for it. So a rewrite that reprints a body and would remove a
+comment from it is refused rather than applied — the code may be the same, the
+file is not; the patch path keeps the comment instead. For the same reason a
+terminator is not meaning: `x()` and `x();` are one statement,
 and a body that differs only in punctuation is canonical already. Churn that
 changes nothing is a change the user did not ask for.
+
+**A rewrite may not change bytes without changing tokens.** The write path is a
+patch over the source, not a reprint: when the token stream is unchanged the
+source is written back as it stands — comments, layout, blank lines — and when
+the token stream changes only the law's lines are replaced. `update` takes the
+patch as the write, so a body the printer would reflow stays the source it was,
+and a commented body keeps its comment by construction. A rewrite still has to
+name the lines it changes: a path that reprints a body from a sentence is a
+mechanism change, not a reformat, and it may not reflow the lines the law did
+not touch.
+
+**The optimizer edits by law, not by print.** A rewrite is the diff of a
+declared law applied to the source text; the printed body is a comprehension
+gate, never the edit. The law names the statement it removes and the statement
+it writes, and the line splice is that diff. Splicing a printed body would
+apply the writer's choices — a binding it dropped, an arm it re-split — as if
+they were the law's, so a law that cannot state its diff is a synthesis, not an
+optimization, and it lowers through `synth_body` instead of `optimize`. A body
+no law names is returned unchanged.
 
 **A form the header cannot carry is read at the boundary that can.** An
 arrow's header ends at `=>` whether the body is `(x) => expr` or
@@ -1144,6 +1164,19 @@ sentence that reads both as one guard chain cannot tell the writer which to
 spell. The expression is therefore quoted as the value it is; the guard chain
 belongs to the statement form. Form that the sentence does not carry is form
 the writer will guess, and a guess is how a quote becomes a rewrite.
+
+**The reader states the form; the projection does not re-derive it.** A
+construct may have two spellings for one effect: a guard with a tail and a
+conditional value, a guarded run and a value chain, an unbraced match arm and a
+block. Only the reader sees the source, so only the reader can state which
+spelling it read; a projection that re-derives the form from the effect has to
+choose one spelling and loses the other, and the loss compiles. `code_prose`
+reads a value `if`/`else` as a conditional value and an early-return run as a
+guard chain, and `synth_body` carries them as distinct bodies (`ValueReturn`,
+`Guards`). The writer honours the form the sentence carries; comparison uses the
+effects, where the two are equal. A form the source does not distinguish is not
+invented, and a body whose form the reader cannot state refuses rather than
+taking the projection's default.
 
 **A declaration is a keyword and a name.** The keyword is the declaration's and
 the name is the binding's, so they are two facts with two homes — never one
@@ -1456,6 +1489,16 @@ so an existing sentence is never displaced; it declines a shape outside its
 clause set (a nested block, a `const`/`static` item, a control-valued binding,
 a block value), and the older refusal stands. Measured: explanations 1920 →
 1611, round trip exact 1282, wrong 0.
+
+**A chain is a whole-body form.** A law that parses `… returns …` must not
+swallow a preceding clause: in ``binds `x` to `v`; returns `y` `` the binding
+is not part of the chain, and a chain law that takes the tail alone loses the
+binding silently while the emitted body still compiles. The sequence law
+composes the clauses and the chain is its tail (`sequence`, `reader_seq`), so
+the binding keeps its effect and the return keeps its own provenance. A chain
+law claims a sentence only when nothing precedes the chain, or when the composer
+has already read what precedes it; a leading clause the sequence law cannot read
+refuses the whole sentence rather than being dropped.
 
 **A fence is a run of backticks.** A quoted span that itself contains a
 backtick (`format!("`{}`", x)`) is written `` ``…`` ``; the reader treats a run
