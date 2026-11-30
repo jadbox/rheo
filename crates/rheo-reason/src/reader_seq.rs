@@ -41,6 +41,12 @@ pub fn lone_guarded(name: &str, body: &str) -> Option<String> {
 }
 
 pub fn explain_sequence(name: &str, body: &str) -> Option<String> {
+    if std::env::var_os("RHEO_READ_TRACE").is_some() {
+        eprintln!(
+            "sequence: {}",
+            body.trim_start().chars().take(80).collect::<String>()
+        );
+    }
     // One memo per body: the same block is reached by more than one law.
     CLAUSE_MEMO.with(|memo| memo.borrow_mut().clear());
     let statements = statements(body);
@@ -440,7 +446,16 @@ fn block_after(text: &str) -> Option<(&str, &str)> {
 
 /// The first `{` at the top level: a closure's brace sits inside its call, so
 /// it is not the block.
-fn block_open(text: &str) -> Option<usize> {
+pub(crate) fn block_open(text: &str) -> Option<usize> {
+    // An `if let` / `while let` pattern may carry a brace
+    // (`Gate::Admitted { .. }`); the block is the first `{` after the
+    // pattern's `=`, not the pattern's brace.
+    if text.trim_start().starts_with("let ")
+        && let Some((_, after)) = split_equals(text)
+    {
+        let offset = after.as_ptr() as usize - text.as_ptr() as usize;
+        return block_open(after).map(|at| at + offset);
+    }
     let mut depth = 0i32;
     let mut quote: Option<char> = None;
     let mut escaped = false;

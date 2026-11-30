@@ -195,13 +195,36 @@ fn explain_body(name: &str, body: &str) -> Result<String, String> {
     // only when the sentence the older laws wrote does not project.
     let composed = || crate::reader_seq::explain_sequence(name, body);
     match parsed() {
-        Ok(text) if projects(&text) => Ok(text),
-        Ok(text) => Ok(composed().filter(|text| projects(text)).unwrap_or(text)),
-        Err(reason) => {
-            if let Some(text) = composed()
-                && projects(&text)
-            {
+        Ok(text) => {
+            if projects(&text) {
+                trace_sentence("parsed", &text);
                 return Ok(text);
+            }
+            trace_law("parsed: did not project");
+            match composed() {
+                Some(text) if projects(&text) => {
+                    trace_sentence("composed", &text);
+                    Ok(text)
+                }
+                Some(text) => {
+                    trace_sentence("composed: did not project", &text);
+                    Ok(text)
+                }
+                None => {
+                    trace_law("composed: none");
+                    Ok(text)
+                }
+            }
+        }
+        Err(reason) => {
+            trace_law(&format!("parsed refused: {reason}"));
+            match composed() {
+                Some(text) if projects(&text) => {
+                    trace_sentence("composed", &text);
+                    return Ok(text);
+                }
+                Some(text) => trace_sentence("composed: did not project", &text),
+                None => trace_law("composed: none"),
             }
             // A nested control branch is a shape the clause grammar cannot
             // compose. Restate the whole body as one quoted span: the source,
@@ -213,8 +236,10 @@ fn explain_body(name: &str, body: &str) -> Result<String, String> {
                     crate::prose::fence(body.trim())
                 );
                 if projects(&quoted) {
+                    trace_sentence("quoted", &quoted);
                     return Ok(quoted);
                 }
+                trace_law("quoted: did not project");
             }
             Err(reason)
         }
@@ -238,7 +263,7 @@ fn trace_sentence(law: &str, text: &str) {
     if std::env::var_os("RHEO_READ_TRACE").is_some() {
         eprintln!(
             "law+text: {law} :: {}",
-            text.chars().take(90).collect::<String>()
+            text.chars().take(240).collect::<String>()
         );
     }
 }
@@ -1562,7 +1587,7 @@ fn if_else(
     body: &str,
 ) -> Result<(String, String, Option<String>, String, Option<String>, bool), String> {
     let rest = body.strip_prefix("if ").ok_or("not a single conditional")?;
-    let open = rest.find('{').ok_or("no then block")?;
+    let open = crate::reader_seq::block_open(rest).ok_or("no then block")?;
     let condition = rest[..open]
         .split_whitespace()
         .collect::<Vec<_>>()
@@ -1617,7 +1642,7 @@ fn if_else(
 fn block_then_tail(name: &str, prefix: &str, body: &str) -> Result<Option<String>, String> {
     let body = body.trim();
     let (head, tail, composed) = if let Some(rest) = body.strip_prefix("if ") {
-        let open = rest.find('{').ok_or("no conditional block")?;
+        let open = crate::reader_seq::block_open(rest).ok_or("no conditional block")?;
         let condition = flat(&rest[..open]);
         let close = matching(rest, open)?;
         let then_composed = steps(&rest[open + 1..close]).is_err();
@@ -1991,6 +2016,19 @@ mod tests {
             text,
             "`help` returns `` r#\"use `rheo` to ask\"# ``."
         );
+    }
+
+    #[test]
+    fn an_if_let_pattern_brace_is_not_the_block() {
+        let text = explain_function(
+            "fn f(g: Gate) -> Vec<u32> { let mut out = Vec::new(); if let Gate::Admitted { at } = g { out.push(at); } out }",
+        )
+        .expect("if-let pattern brace");
+        assert!(
+            text.contains("when `let Gate::Admitted { at } = g`"),
+            "{text}"
+        );
+        assert!(text.contains("returns `out`"), "{text}");
     }
 
     #[test]
