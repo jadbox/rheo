@@ -133,6 +133,13 @@ The previous ledger is archived at
    also widened from fields to one-argument calls (`Some`, `Ok`, `Box::new`),
    with its own tests.
 
+10. **Dogfood the generated retry function.** The retry family built and
+    tested, but `map` omitted it because the locator required `fn name(`.
+    Acceptance: `map` includes it, `scripts/dogfood.py` regenerates it, and the
+    crate tests pass. Falsifier: a generic list or a where clause loses the
+    body. **Status:** **done** — the locator skips a balanced generic list;
+    `retry` maps and dogfood regenerates **1/1** with its tests green.
+
 **Not next:** the cellular automaton. `a 5x5 grid that counts neighbours` does
 not state the replacement rule, initial board, neighbourhood, or boundary, so a
 build would guess. It becomes a task only when the sentence states the update
@@ -147,6 +154,9 @@ later item to dodge a failing earlier one.
    token equality is the honest floor (comments and blank lines cannot
    round-trip). Acceptance: no form class regresses, `wrong = 0`.
    **Status:** **60/63 exact · 3 not exact · 0 refused** (`scripts/scan-ts.py`).
+   A generic `<…>` list between a function's name and its parameter list is now
+   part of the slice (`fn retry<T, F>(…)`), so generated generic functions map
+   and round-trip; the retry dogfood is 1/1.
    **Third-party dogfood:** `medeligo-web` (33 files, 16 with functions) is
    **39/39 exact, 0 refused** — it was 37/39 until the annotation law landed.
    **Self-dogfood:** rheo's own `crates/*/src/*.rs` is 163 files, **2887

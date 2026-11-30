@@ -117,8 +117,30 @@ fn find_code(text: &str, mask: &[bool], needle: &str, from: usize) -> Option<usi
     None
 }
 
+/// Skip a balanced `<…>` generic list at the start of `text`, returning what
+/// follows the closing `>`.
+fn skip_generics(text: &str) -> Option<&str> {
+    if !text.starts_with('<') {
+        return None;
+    }
+    let mut depth = 0usize;
+    for (at, ch) in text.char_indices() {
+        match ch {
+            '<' => depth += 1,
+            '>' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(&text[at + 1..]);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 pub fn function_slice<'a>(source: &'a str, name: &str) -> Option<&'a str> {
-    let needle = format!("fn {name}(");
+    let needle = format!("fn {name}");
     // A mention in a doc comment or a string is not the definition: the text
     // before `fn` on its own line is a declaration prefix, nothing else.
     let mut from = 0usize;
@@ -126,6 +148,17 @@ pub fn function_slice<'a>(source: &'a str, name: &str) -> Option<&'a str> {
     let (at, open) = loop {
         let found = from + source[from..].find(&needle)?;
         from = found + needle.len();
+        // A generic list sits between the name and the parameter list:
+        // `fn retry<T, F>(…)`. A name prefix (`fn retry_all`) is not this
+        // function.
+        let after_name = &source[found + needle.len()..];
+        let mut rest = after_name.trim_start();
+        if let Some(after_generic) = skip_generics(rest) {
+            rest = after_generic.trim_start();
+        }
+        if !rest.starts_with('(') {
+            continue;
+        }
         let line_start = source[..found]
             .rfind('\n')
             .map(|index| index + 1)
@@ -630,6 +663,18 @@ mod slice_tests {
         let slice = function_slice(source, "open").expect("slice");
         assert!(slice.contains("Some(brace)"), "{slice}");
         assert!(!slice.contains("fn next"), "{slice}");
+    }
+
+    #[test]
+    fn a_generic_function_is_a_slice() {
+        let source = "pub fn retry<T, F>(value: T) -> T {\n    value\n}\npub fn retry_all() {}\n";
+        let slice = function_slice(source, "retry").expect("slice");
+        assert!(slice.starts_with("fn retry<T, F>("), "{slice}");
+        assert!(!slice.contains("retry_all"), "{slice}");
+        assert_eq!(
+            library_function_names(source),
+            vec!["retry".to_string(), "retry_all".to_string()]
+        );
     }
 
     #[test]
