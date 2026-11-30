@@ -2,6 +2,10 @@
 //! statement sequence, not on a language: a binding immediately returned is
 //! the expression, and the name was only a detour.
 //!
+//! The recognizers here read Rust source (`let`, `for`, a struct literal).
+//! That is the Rust optimizer's lexicon; another adapter spells the same law
+//! in its own syntax, as `optimize_ts` already does for its own path.
+//!
 //! Both laws are one algebra: a write is dead when nothing between it and the
 //! next write reads the place. That is the prose plan's merge test
 //! (`prose_plan::simplify`) with one consumer here and one there.
@@ -33,6 +37,51 @@ pub fn inline_returns(text: &str) -> (String, usize) {
         at += 1;
     }
     (out.join("\n"), inlined)
+}
+
+/// `let x = value;` immediately followed by `Type { x }` becomes
+/// `Type { x: value }`. The value is evaluated once, at the same point, and
+/// moved into the constructor's only field, so no effect is reordered and no
+/// destructor is skipped. A second read, a second field, or a value that names
+/// its own binding keeps the source.
+pub fn inline_sole_field(text: &str) -> (String, usize) {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out: Vec<String> = Vec::new();
+    let mut inlined = 0usize;
+    let mut at = 0usize;
+    while at < lines.len() {
+        if let Some((name, value)) = binding(lines[at])
+            && let Some(next) = lines.get(at + 1)
+            && let Some(ty) = sole_field(next, &name)
+            && !uses_elsewhere(&lines, &name, at)
+            && !reads(&value, &name)
+        {
+            let indent = &lines[at][..lines[at].len() - lines[at].trim_start().len()];
+            out.push(format!("{indent}{ty} {{ {name}: {value} }}"));
+            inlined += 1;
+            at += 2;
+            continue;
+        }
+        out.push(lines[at].to_string());
+        at += 1;
+    }
+    (out.join("\n"), inlined)
+}
+
+/// A constructor with one shorthand field: `Type { name }`, and nothing else.
+fn sole_field(line: &str, name: &str) -> Option<String> {
+    let text = line.trim();
+    let (ty, rest) = text.split_once(" {")?;
+    let ty = ty.trim();
+    if ty.is_empty()
+        || !ty
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == ':')
+    {
+        return None;
+    }
+    let inner = rest.trim_start().strip_suffix('}')?.trim();
+    (inner == name).then(|| ty.to_string())
 }
 
 /// A binding whose value nothing reads before the name is bound again is dead:
@@ -245,6 +294,37 @@ mod tests {
     #[test]
     fn a_different_return_is_kept() {
         let (_, n) = inline_returns("  const x = f();\n  return y;");
+        assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn a_binding_built_into_its_only_field_is_inlined() {
+        let (text, n) = inline_sole_field("    let bytes = [0; 4];\n    Buffer { bytes }");
+        assert_eq!(text, "    Buffer { bytes: [0; 4] }");
+        assert_eq!(n, 1);
+    }
+
+    #[test]
+    fn a_second_read_keeps_the_binding() {
+        let (_, n) = inline_sole_field("  let bytes = [0; 4];\n  log(bytes);\n  Buffer { bytes }");
+        assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn a_second_field_keeps_the_binding() {
+        let (_, n) = inline_sole_field("  let bytes = [0; 4];\n  Buffer { bytes, len }");
+        assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn a_named_field_keeps_the_binding() {
+        let (_, n) = inline_sole_field("  let bytes = [0; 4];\n  Buffer { bytes: other }");
+        assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn a_value_that_names_its_binding_keeps_it() {
+        let (_, n) = inline_sole_field("  let bytes = bytes + 1;\n  Buffer { bytes }");
         assert_eq!(n, 0);
     }
 }

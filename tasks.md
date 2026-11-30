@@ -21,10 +21,10 @@ The previous ledger is archived at
 | surface | figure | note |
 | --- | --- | --- |
 | Authored TS (authored corpus) | 60/63 exact · 60 token-equal · 0 refused | `scripts/scan-ts.py` |
-| Published TS dist scan | 421/455 exact · 32 not exact · 2 refused | 20 files; methods counted. Function-only slice: 248/274 · 17 · 9 (`scripts/ts_scan3.py`) |
+| Published TS dist scan | last recorded 421/455 exact · 32 not exact · 2 refused — **not reproducible here** | `scripts/ts_scan3.py` and the 20 dist sources are absent; restore before quoting. Authored scan is the current gate |
 | Rust corpus | 3512 fast · wrong 0 (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
 | Gate | ~50 s, 211 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
-| Optimizer | 3 laws, none firing on published crates | inline a returned binding; drop a dead write; fold an accumulator loop |
+| Optimizer | 3 laws; one fires on `itoa` (1 rewritten / 6 unchanged) | inline a returned binding; drop a dead write; inline an adjacent sole-field constructor |
 | Prose plan merge | merge + named blocker | `rheo ask "simplify …"` |
 | Translator | 30/40 held-out sentences | `docs/decisions/0155` |
 | Dogfood packages | nanoid · tinyglobby · pathe · cookie · escape-html (TS), itoa · adler2 (Rust) | read + write on all; optimize gated by each suite |
@@ -53,14 +53,22 @@ The previous ledger is archived at
    to `1`, its own test stays green, and a registry sweep records whether the
    law is general or one body. Falsifier: a changed evaluation order, an extra
    evaluation, or a lost comment.
-   **Status:** queued.
+   **Status:** **done** — `itoa` `1 rewritten, 6 unchanged, 0 refused`;
+   `adler2` `0 rewritten, 13 unchanged`; the rewritten `itoa` crate passes
+   13/13 of its own tests. The raw shape occurs in 258 registry files, so it is
+   a general law, not a one-crate special case; only `itoa` is gated so far.
+   The recognizer is Rust syntax (`Type { field }`); the TypeScript adapter
+   needs its own spelling and falsifier, which is the seam's rule.
 
 3. **Restore the published TypeScript scan before quoting `421/455`.** The
    current tree has `scripts/scan-ts.py` but not the `scripts/ts_scan3.py` the
    status line cites, and the dist sources are absent. Acceptance: one command
    reproduces the 20-file count, or the status line is corrected to the
    authored scan only. Falsifier: a status number no command can regenerate.
-   **Status:** queued.
+   **Status:** **corrected** — the number is marked unreproducible in the status
+   table; the authored scan is the current gate. Restoring the 20 files and the
+   script is still open, but no status line may cite a command that does not
+   exist.
 
 **Not next:** the cellular automaton. `a 5x5 grid that counts neighbours` does
 not state the replacement rule, initial board, neighbourhood, or boundary, so a
@@ -125,15 +133,15 @@ later item to dodge a failing earlier one.
 4. **Optimization.** Laws are stated on the statement sequence and gated by the
    covering test. Acceptance: a third law with a measured real-file win; a law
    that never fires on real code is recorded as a loser.
-   **Status:** **2 laws** (inline a returned binding; drop a dead write).
-   The rewrite is now a **line splice**, not a whole-body re-emission: a body
-   with comments keeps every comment line, and only the code lines the law
-   changes are replaced. Measured: `itoa` 1.0.19 is **0 rewritten, 6 unchanged,
-   0 refused** (it was 3 refused for "comments would be lost"); the demo crate
+   **Status:** **3 laws** (inline a returned binding; drop a dead write; inline
+   an adjacent sole-field constructor). The rewrite is a **line splice**, not a
+   whole-body re-emission: a body with comments keeps every comment line, and
+   only the code lines the law changes are replaced. Measured: `itoa` 1.0.19 is
+   **1 rewritten, 6 unchanged, 0 refused** (the sole-field law rewrites
+   `Buffer::new`); `adler2` is **0 rewritten, 13 unchanged**. The demo crate
    `tmpagent/opt-demo` rewrites a commented dead store and keeps the comment.
-   The remaining gap is the law count, not the splice. Measured sweep of the
-   published and dogfood crates: `itoa` 6/6, `adler2` 9/9, `real-rust` 7/7,
-   `gen-cli` 1/1, `gen-linecount` 1/1 — **every body canonical, 0 candidates**.
+   The sole-field law's raw shape occurs in 258 registry files; only the `itoa`
+   body has been rewritten and gated by its own crate test.
 
    **Reach of the fold law (2026-11-29):** 827 matches in 827 files across
    `crates/` and `tmpagent/`, but **one distinct shape** (the same generated
@@ -141,11 +149,12 @@ later item to dodge a failing earlier one.
    and over `adler2` 0 / 14 / 1 refused. The mapped and fallible folds are
    therefore **recorded losers**: no published body needs them.
    The two laws simplify a body the round trip *changed*; these crates round-trip
-   exactly, so nothing is left to remove. A third law needs a real redundancy,
-   and the natural generalization is **single-use binding inlining** (pure,
-   exactly one read) — the same law as `inline_returns`, widened from the tail
-   to any single read. Falsifier: it must fire on a published crate, not on a
-   fixture written to fire.
+   exactly, so nothing is left to remove. A third law needs a real redundancy.
+   Generic **single-use binding inlining** is not it: no published binding
+   satisfies the lexical purity test, and inlining needs type, effect, and borrow
+   facts the IR does not have. The sound narrow form is the **adjacent sole-field
+   constructor**: one evaluation, one read, one shorthand field, same point.
+   Falsifier: a changed evaluation order, an extra evaluation, or a second read.
 5. **The translator.** Held-out sentences, closed lexicon, refusal by name.
    Acceptance: mapping rate rises with no wrong program.
    **Status:** **30/40** held-out sentences (`docs/decisions/0155`). Static.

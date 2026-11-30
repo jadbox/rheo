@@ -756,7 +756,7 @@ pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
         refused: Vec::new(),
         backup: None,
     };
-    let mut candidates: Vec<(usize, usize, String, String)> = Vec::new();
+    let mut candidates: Vec<(usize, usize, String, String, String)> = Vec::new();
     for name in rheo_reason::code_source::library_function_names(&source) {
         let Some(slice) = rheo_reason::code_source::function_slice(&source, &name) else {
             continue;
@@ -808,14 +808,17 @@ pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
         // body must explain and project before any law runs.
         let current = &source[open + 1..close];
         let (lawed, inlined) = rheo_reason::optimize::inline_returns(current);
+        let (lawed, built) = rheo_reason::optimize::inline_sole_field(&lawed);
         let (lawed, dropped) = rheo_reason::optimize::drop_dead_stores(&lawed);
         let (lawed, folded) = rheo_reason::optimize::fold_loops(&lawed);
-        if inlined + dropped + folded == 0 {
+        if inlined + built + dropped + folded == 0 {
             report.unchanged.push(name);
             continue;
         }
         if std::env::var_os("RHEO_OPT_DEBUG").is_some() {
-            eprintln!("{name}: {inlined} inlined, {dropped} dropped, {folded} folded\n--- lawed ---\n{lawed}\n---");
+            eprintln!(
+                "{name}: {inlined} inlined, {built} built, {dropped} dropped, {folded} folded\n--- lawed ---\n{lawed}\n---"
+            );
         }
         // Only the law's lines changed; every other line is the source's, so
         // comments and layout survive by construction.
@@ -832,13 +835,14 @@ pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
                 .push((name, "the rewrite would drop a comment".to_string()));
             continue;
         }
-        candidates.push((open + 1, close, name, rewritten_body));
+        let indent = body_indent(current);
+        candidates.push((open + 1, close, name, rewritten_body, indent));
     }
     if candidates.is_empty() {
         return Ok(report);
     }
     let mut ordered = candidates.clone();
-    ordered.sort_by_key(|(start, _, _, _)| *start);
+    ordered.sort_by_key(|(start, _, _, _, _)| *start);
     for pair in ordered.windows(2) {
         if pair[0].1 > pair[1].0 {
             return Err(format!(
@@ -848,16 +852,17 @@ pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
         }
     }
     let mut spliced = source.clone();
-    for (start, end, _, body) in candidates.iter().rev() {
-        // The body carries its own relative indentation; one level inside the
-        // braces puts it at the function's indent.
+    for (start, end, _, body, indent) in candidates.iter().rev() {
+        // The body carries its own relative indentation; the body's own first
+        // indent puts it back at the depth the source had. A method in an
+        // `impl` is two levels deep, not one.
         let indented = body
             .lines()
             .map(|line| {
                 if line.is_empty() {
                     String::new()
                 } else {
-                    format!("    {line}")
+                    format!("{indent}{line}")
                 }
             })
             .collect::<Vec<_>>()
@@ -871,7 +876,7 @@ pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
         Ok(()) => {
             report.rewritten = candidates
                 .iter()
-                .map(|(_, _, name, _)| name.clone())
+                .map(|(_, _, name, _, _)| name.clone())
                 .collect();
             report.backup = Some(backup);
             Ok(report)
@@ -1411,7 +1416,17 @@ fn patch_text(current: &str, generated: &str) -> Option<String> {
     matched.then(|| out.join("\n"))
 }
 
-/// Strip the common indent, so a body can be placed one level inside braces.
+/// The body's own leading whitespace, taken from its first non-empty line.
+/// A top-level function's body is four spaces deep; a method in an `impl` is
+/// eight, and the splice must not flatten them together.
+fn body_indent(body: &str) -> String {
+    body.lines()
+        .find(|line| !line.trim().is_empty())
+        .map(|line| line[..line.len() - line.trim_start().len()].to_string())
+        .unwrap_or_default()
+}
+
+/// Strip the common indent, so a body can be placed at the source's indent.
 fn dedent(body: &str) -> String {
     let indent = body
         .lines()

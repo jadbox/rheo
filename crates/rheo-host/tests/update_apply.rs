@@ -240,3 +240,15 @@ fn undo_restores_the_newest_backup() {
     assert_eq!(fs::read_to_string(&file).unwrap(), "fn second() {}\n");
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn optimize_builds_a_sole_field_at_the_impl_indent() {
+    let lib = "struct Buf {\n    bytes: [u8; 4],\n}\n\nimpl Buf {\n    pub fn new() -> Buf {\n        let bytes = [0; 4];\n        Buf { bytes }\n    }\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn makes() {\n        assert_eq!(Buf::new().bytes, [0; 4]);\n    }\n}\n";
+    let (root, file) = case("optimize-field", lib);
+    let report = optimize_file(&file).expect("optimize");
+    assert_eq!(report.rewritten, vec!["new".to_string()], "{report:?}");
+    let after = fs::read_to_string(&file).unwrap();
+    assert!(after.contains("        Buf { bytes: [0; 4] }"), "{after}");
+    assert!(!after.contains("let bytes = [0; 4];"), "{after}");
+    let _ = fs::remove_dir_all(&root);
+}
