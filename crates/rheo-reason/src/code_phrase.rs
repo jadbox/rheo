@@ -300,6 +300,14 @@ pub fn translate_ts(text: &str) -> Result<String, String> {
             return Ok(format!("returns `{owner}.{method}()`."));
         }
     }
+    if let Some(rest) = text.strip_prefix("returns the smallest and largest values in ")
+        && let Some(owner) = name_only(rest)
+    {
+        let element = singular(&owner);
+        return Ok(format!(
+            "binds `mut min` to `{owner}[0]`; binds `mut max` to `{owner}[0]`; for each {element} in `{owner}` [when `*{element} < min`, then sets `min` to `*{element}`; when `*{element} > max`, then sets `max` to `*{element}`]; returns `(min, max)`."
+        ));
+    }
     if let Some(rest) = text.strip_prefix("returns the sum of the ")
         && let Some((term, owner)) = rest.split_once(" values in ")
         && let Some(owner) = name_only(owner)
@@ -490,6 +498,17 @@ fn translate_rust(text: &str) -> Result<String, String> {
             return Err(format!("the collection is not a name: {collection}"));
         }
         return Ok(format!("keeps the `{collection}` when `{predicate}`."));
+    }
+    // `returns the smallest and largest values in `xs``: one pass, two
+    // accumulators. The empty case is not stated, so the clause starts from
+    // the first element.
+    if let Some(rest) = text.strip_prefix("returns the smallest and largest values in ")
+        && let Some(owner) = name_only(rest)
+    {
+        let element = singular(&owner);
+        return Ok(format!(
+            "binds `mut min` to `{owner}[0]`; binds `mut max` to `{owner}[0]`; for each {element} in `{owner}` [when `*{element} < min`, then sets `min` to `*{element}`; when `*{element} > max`, then sets `max` to `*{element}`]; returns `(min, max)`."
+        ));
     }
     // `returns the sum of the even values in `xs``: a filter then a sum.
     if let Some(rest) = text.strip_prefix("returns the sum of the ")

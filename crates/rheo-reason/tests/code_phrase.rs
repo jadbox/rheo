@@ -237,3 +237,18 @@ fn first_negative_and_its_index_map_in_both_adapters() {
         );
     }
 }
+
+#[test]
+fn smallest_and_largest_is_one_two_accumulator_law() {
+    let expected = "binds `mut min` to `xs[0]`; binds `mut max` to `xs[0]`; for each x in `xs` [when `*x < min`, then sets `min` to `*x`; when `*x > max`, then sets `max` to `*x`]; returns `(min, max)`.";
+    for language in [Language::Rust, Language::TypeScript] {
+        assert_eq!(
+            translate(
+                language,
+                "returns the smallest and largest values in `xs`"
+            )
+            .unwrap(),
+            expected
+        );
+    }
+}
