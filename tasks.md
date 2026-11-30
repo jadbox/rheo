@@ -87,9 +87,11 @@ The previous ledger is archived at
    **230/233 exact · 230 token-equal · 3 not exact · 0 refused** on 14
    packages; the first 203-function slice is structurally clean. `__toESM` was a separate locator bug:
    `body_open` took an object literal inside an arrow expression as the body.
-   The loop header now chooses `let` when its body rebinds the pattern. `parse`
-   is token-equal after `matching` skips block comments and the `do`
-   continuation keeps its `while`; its only difference is comments.
+   The loop header now chooses `let` when its body rebinds the pattern.
+   `braces::parse` is token-equal after `matching` skips block comments and the
+   `do` continuation keeps its `while`; its only difference is comments.
+   `picomatch::parse` is not: its emitted body loses code near a `"/**"`
+   string and is the next target.
 
 5. **Count-only grid generation.** `a 5x5 grid that counts neighbours` was a
    refusal because the grid assembler only knew motion families. It is a
@@ -184,22 +186,27 @@ later item to dodge a failing earlier one.
    a per-class count is not evidence. Acceptance: the family's bodies move to
    exact or to a restatement, and the reason names one cause.
    **Status:** **230/233 exact · 230 token-equal · 3 not exact · 0 refused**
-   on the expanded published corpus (`scripts/scan-published-ts.sh`, 25
-   hash-locked files, 11 packages). The old `421/455` corpus is retired as
+   on the expanded published corpus (`scripts/scan-published-ts.sh`, 32
+   hash-locked files, 14 packages). The old `421/455` corpus is retired as
    unreproducible. Closed on the old corpus: regex literal as one value, the
    regex terminator, the fence inverse, the block-brace lexer, a lone loop as a
    body, `throw` as a statement head, restatement, and method bodies with a
-   receiver.
+   receiver. The new slice closed two refusals with one lexer law and one range
+   law: a regex literal may carry a quote, and a range header with a compound
+   start is restated.
 
-   **The flat form carrier fixed five, the locator one, the loop declaration
-   one; only `parse` remains:**
+   **Three misses remain:**
 
    | cause | count | bodies |
    | --- | --- | --- |
-   | a function body is truncated at a nested `do` block | 1 | `parse` |
+   | a comment is not carried by the sentence | 1 | `braces::parse` |
+   | a restated body near a `"/**"` string loses code | 1 | `picomatch::parse` |
+   | a `let` for-of binding tightened to `const` | 1 | `micromatch` |
 
-   No new mechanism cue is missing: every body explains and projects. The next
-   reading gain is a body-span carrier, not a translator row.
+   `picomatch::parse` is the next writer target: its emitted body is shorter
+   than the source near the `"/**"` string, so this is lost code, not
+   commentary. No mechanism cue is missing; the next gain is a body-span
+   carrier, not a translator row.
 3. **The seam.** Acceptance: each law moves to a template row, so a language
    is two tables and two verbs. Falsifier: a second emitter (Python)
    reproduces the row without touching the shared IR.
