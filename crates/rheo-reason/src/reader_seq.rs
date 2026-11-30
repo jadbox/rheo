@@ -69,6 +69,11 @@ pub fn explain_sequence(name: &str, body: &str) -> Option<String> {
             {
                 return Some(format!("`{name}` {clause}."));
             }
+            // A bare block is a statement: its scope is the source's, and
+            // quoting it keeps the block.
+            if !terminated && statement.starts_with('{') && statement.ends_with('}') {
+                return Some(format!("`{name}` then {}.", fence(&flat(statement))));
+            }
             // A declaration or a return is a statement, even when it is the
             // only one: it is not the function's value.
             if !terminated
@@ -1131,8 +1136,12 @@ mod tests {
             explain_sequence("empty_game", body).expect("struct literal"),
             "`empty_game` returns `Game { width: 10, height: 20, score: 0, }`."
         );
-        // A block with an inner `;` is not one value.
-        assert!(explain_sequence("f", "{ step(); }").is_none());
+        // A block with an inner `;` is a statement, not one value: quoted
+        // whole so its scope survives.
+        assert_eq!(
+            explain_sequence("f", "{ step(); }").expect("bare block"),
+            "`f` then `{ step(); }`."
+        );
     }
 
     #[test]

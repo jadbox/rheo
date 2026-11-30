@@ -22,9 +22,9 @@ The previous ledger is archived at
 | --- | --- | --- |
 | Authored TS (authored corpus) | 63/63 exact · 63 token-equal · 0 refused | `scripts/scan-ts.py` |
 | Published TS (local packages) | 233/233 exact · 233 token-equal · 0 not exact · 0 refused | `scripts/scan-published-ts.sh`; 32 files hash-locked, 14 packages. The old 421/455 corpus is retired |
-| Rust corpus | **3711 fast · wrong 0** (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
+| Rust corpus | **3716 fast · wrong 0** (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
 | External Rust read-back | **493/495 exact (99.6%) · 0 not exact · 2 refused** | memchr 326/326, either 118/119, itoa 6/6, ryu 43/44 |
-| Broader external | **450/461 exact (97.6%) · 1 not exact · 10 refused** | anyhow 91/95, bytes 359/366 |
+| Broader external | **453/461 exact (98.3%) · 1 not exact · 7 refused** | anyhow 91/95, bytes 362/366 |
 | Gate | ~50 s, 213 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
 | Optimizer | 6 laws; condition inline gated on pxfm/kurbo/tract-linalg; call inline gated on pxfm/memchr/base64 | sole-slot gated on 10 crates; coverage is the filter |
 | Prose plan merge | merge + named blocker | `rheo ask "simplify …"` |
@@ -735,6 +735,25 @@ fix that skipped the expression block corrected the sentence but dropped the
 corpus 3697 → 3695 (explain 8 → 10): two bodies fell out of the round trip.
 Reverted. The misread is real; the fix needs the projector/writer to carry the
 condition form first, not the lexer alone.
+
+**A chain's tail, default, and block arms (2026-11-30).** Four general laws
+closed the last external `else-if`/block shapes. (1) A chain arm may be a
+statement run, and a chain with no final `else` right-nests its default as
+`otherwise [when …]`, so `if k == 0 { a(); } else if k == 1 { b(); }` stays a
+chain instead of two independent guards. (2) A value chain's default arm may
+bind before its value (`otherwise V after S`); the two older conditional laws
+decline the `after` form so the expression-chain law carries it. (3) A bare
+block body is a quoted statement, and a block statement needs no added
+semicolon. (4) A restated statement keeps its own terminator, and a fenced
+span is data: `fenced` no longer trims punctuation inside the fence.
+Corpus 3711 → 3716, spec refusals 5 → 4; bytes 359 → 362 exact, broader
+453/461, wrong 0.
+
+**Losers in the same round.** Refusing a mixed statement/value pair (a
+terminated then arm with a value else) cost 2 exact bodies and was reverted;
+quoting a mid-body bare block cost 6 and was reverted. The self-corpus is
+self-referential, so source edits move the count too; the stable gains are
+the spec refusal and the external bytes read-back.
 
 **A terminated branch pair is a guarded statement (2026-11-30).** `if c {
 f(); } else { g(); }` is not a value pair: both arms end in `;`, so it is

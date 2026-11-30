@@ -887,5 +887,6 @@ pub(crate) fn control_head(text: &str) -> bool {
 
 /// A statement whose body is a block: it needs no semicolon of its own.
 pub fn block_statement(text: &str) -> bool {
-    control_head(text) && text.trim_end().ends_with('}')
+    let text = text.trim();
+    (control_head(text) || text.starts_with('{')) && text.ends_with('}')
 }

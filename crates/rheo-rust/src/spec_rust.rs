@@ -803,7 +803,10 @@ fn rust_sequence(stmts: &[rheo_reason::adapter::Stmt], indent: usize) -> Result<
                 // terminated: a `;` after the brace is a separate empty
                 // statement, and the source does not carry one.
                 let value = rheo_reason::adapter::compound_update(value).unwrap_or_else(|| value.clone());
-                if rheo_reason::adapter::block_statement(&value) {
+                if value.trim_end().ends_with(';') {
+                    // A restated span carries its own terminator.
+                    out.push_str(&format!("{pad}{value}\n"));
+                } else if rheo_reason::adapter::block_statement(&value) {
                     out.push_str(&format!("{pad}{value}\n"));
                 } else {
                     out.push_str(&format!("{pad}{value};\n"));

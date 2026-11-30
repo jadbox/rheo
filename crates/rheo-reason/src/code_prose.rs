@@ -1537,76 +1537,160 @@ fn if_chain(name: &str, body: &str) -> Option<Result<String, String>> {
     }
 }
 
+/// One arm of a chain.
+struct ChainArm {
+    condition: String,
+    /// A value expression, or a `then …`/`otherwise …` clause when
+    /// `statements` is true.
+    value: String,
+    /// Statements that run before the value.
+    leading: Vec<String>,
+    terminated: bool,
+    statements: bool,
+}
+
+impl ChainArm {
+    /// A statement arm: a terminated run, or a block expression in statement
+    /// position (`unsafe { … }`, whose value is `()`).
+    fn is_statement(&self) -> bool {
+        self.statements
+            || (self.leading.is_empty()
+                && (self.terminated || self.value.trim_start().starts_with("unsafe {")))
+    }
+}
+
+/// One arm block. A value may carry statements before it (`after`); a
+/// terminated run of plain statements is one `then`/`otherwise` chain.
+fn chain_arm(
+    condition: String,
+    block: &str,
+    otherwise: bool,
+) -> Option<ChainArm> {
+    let terminated = block.trim_end().ends_with(';');
+    if let Ok((mut value, leading)) = outcome_parts(block) {
+        // A terminated block statement (`unsafe { … };`) keeps its own
+        // terminator; the writer omits one for a block statement.
+        if terminated && crate::block::block_statement(&value) {
+            value.push(';');
+        }
+        return Some(ChainArm {
+            condition,
+            value,
+            leading,
+            terminated,
+            statements: false,
+        });
+    }
+    let steps = steps(block).ok()?;
+    let value = if otherwise {
+        otherwise_chain(&steps)
+    } else {
+        then_chain(&steps)
+    };
+    Some(ChainArm {
+        condition,
+        value,
+        leading: Vec::new(),
+        terminated: true,
+        statements: true,
+    })
+}
+
 /// The chain clause without the function name, for a sequence tail.
 pub(crate) fn if_chain_clause(body: &str) -> Option<Result<String, String>> {
     let body = body.trim();
     let mut rest = body.strip_prefix("if ")?;
     // A chain is a value when its arms end in an expression, and a guarded
-    // statement when every arm ends in `;`. `if c { f(); } else { g(); }` is
-    // `when c, then f; otherwise g`; `if c { 1 } else { 2 }` is a value.
-    let mut arms: Vec<(String, String, Vec<String>, bool)> = Vec::new();
+    // statement when every arm is a statement run. `if c { f(); } else { g(); }`
+    // is `when c, then f; otherwise g`; `if c { 1 } else { 2 }` is a value.
+    // The chain may stop after an `else if` arm when every arm is a statement.
+    let mut arms: Vec<ChainArm> = Vec::new();
     loop {
         let open = rest.find('{')?;
         let condition = flat(&rest[..open]);
         let close = matching(rest, open).ok()?;
-        let block = &rest[open + 1..close];
-        let terminated = block.trim_end().ends_with(';');
-        let (value, leading) = match outcome_parts(block) {
-            Ok(parts) => parts,
-            Err(_) => return None,
-        };
-        arms.push((condition, value, leading, terminated));
+        arms.push(chain_arm(condition, &rest[open + 1..close], false)?);
         rest = rest[close + 1..].trim_start();
         if let Some(next) = rest.strip_prefix("else if ") {
             rest = next;
             continue;
         }
-        let next = rest.strip_prefix("else ")?;
-        let open = next.find('{')?;
-        let close = matching(next, open).ok()?;
-        let block = &next[open + 1..close];
-        let terminated = block.trim_end().ends_with(';');
-        let (otherwise, leading) = match outcome_parts(block) {
-            Ok(parts) => parts,
-            Err(_) => return None,
-        };
-        if !next[close + 1..].trim().is_empty() {
-            return Some(Err("trailing steps after the conditional".to_string()));
-        }
-        let statements = terminated
-            && leading.is_empty()
-            && arms
-                .iter()
-                .all(|(_, _, leading, terminated)| *terminated && leading.is_empty());
-        let mut clause = String::new();
-        if statements {
-            for (condition, value, ..) in &arms {
-                clause.push_str(&format!("when `{condition}`, then `{value}`; "));
+        let otherwise = if let Some(next) = rest.strip_prefix("else ") {
+            let open = next.find('{')?;
+            let close = matching(next, open).ok()?;
+            if !next[close + 1..].trim().is_empty() {
+                // Steps after the else are the body's tail: the block law
+                // composes the guard with them.
+                return None;
             }
-            clause.push_str(&format!("otherwise `{otherwise}`"));
-            return Some(Ok(clause));
+            Some(chain_arm(String::new(), &next[open + 1..close], true)?)
+        } else {
+            // A chain with no `otherwise` is a statement chain; a value chain
+            // needs its default, and the value laws own a missing one. Steps
+            // after the last arm are a tail, not part of the chain.
+            if !rest.is_empty() {
+                return None;
+            }
+            None
+        };
+        if arms.iter().all(ChainArm::is_statement)
+            && otherwise.as_ref().is_none_or(ChainArm::is_statement)
+        {
+            let step = |arm: &ChainArm| {
+                if arm.statements {
+                    format!("when `{}`, {}", arm.condition, arm.value)
+                } else {
+                    format!("when `{}`, then `{}`", arm.condition, arm.value)
+                }
+            };
+            let Some(otherwise) = &otherwise else {
+                // A chain with no default is right-nested: the else branch is
+                // itself a guarded statement. Without the nesting a run of
+                // `when` clauses would read as independent guards.
+                let mut clause = step(&arms[0]);
+                for arm in &arms[1..] {
+                    clause.push_str(&format!("; otherwise [{}]", step(arm)));
+                }
+                return Some(Ok(clause));
+            };
+            let mut parts: Vec<String> = arms.iter().map(step).collect();
+            parts.push(if otherwise.statements {
+                otherwise.value.clone()
+            } else {
+                format!("otherwise `{}`", otherwise.value)
+            });
+            return Some(Ok(parts.join("; ")));
         }
-        for (condition, value, leading, _) in &arms {
-            let arm = if leading.is_empty() {
-                format!("returns `{value}` when `{condition}`")
+        // A value chain: every arm is one expression, with statements before
+        // it written as `after`. A chain with no default is not a value.
+        let otherwise = otherwise?;
+        if arms.iter().any(|arm| arm.statements) || otherwise.statements {
+            return None;
+        }
+        let mut clause = String::new();
+        for arm in &arms {
+            let arm = if arm.leading.is_empty() {
+                format!("returns `{}` when `{}`", arm.value, arm.condition)
             } else {
                 format!(
-                    "returns `{value}` when `{condition}` after `{}`",
-                    crate::prose::fence(&leading.join("; "))
+                    "returns `{}` when `{}` after `{}`",
+                    arm.value,
+                    arm.condition,
+                    crate::prose::fence(&arm.leading.join("; "))
                 )
             };
             clause.push_str(&format!("{arm}; "));
         }
-        let otherwise = if leading.is_empty() {
-            format!("otherwise `{otherwise}`")
+        let otherwise = if otherwise.leading.is_empty() {
+            format!("otherwise `{}`", otherwise.value)
         } else {
             format!(
-                "otherwise `{otherwise}` after `{}`",
-                crate::prose::fence(&leading.join("; "))
+                "otherwise `{}` after `{}`",
+                otherwise.value,
+                crate::prose::fence(&otherwise.leading.join("; "))
             )
         };
-        clause.push_str(&otherwise);
-        return Some(Ok(clause));
+        return Some(Ok(format!("{clause}{otherwise}")));
     }
 }
 
@@ -2074,6 +2158,41 @@ mod tests {
     }
 
     #[test]
+    fn an_else_if_chain_without_a_default_keeps_its_chain() {
+        // `if c { a(); } else if d { b(); }` has no final `else`, so the
+        // sentence right-nests the else branch; the writer must keep `else if`.
+        let text = explain_function(
+            "fn f(k: u32) { if k == 0 { a(); } else if k == 1 { b(); } }",
+        )
+        .expect("chain without default");
+        assert!(text.contains("when `k == 0`"), "{text}");
+        assert!(text.contains("otherwise [when `k == 1`"), "{text}");
+        assert!(crate::spec::project_prose("p", &text).is_ok(), "{text}");
+    }
+
+    #[test]
+    fn a_default_arm_may_bind_before_its_value() {
+        // `if c { 0 } else { let s = …; value }` is a value chain whose
+        // default carries an `after` clause.
+        let text = explain_function(
+            "fn f(n: u64) -> i64 { if n == 0 { 0 } else { let s = (8 - n) * 8; (n << s) as i64 >> s } }",
+        )
+        .expect("default with a binding");
+        assert!(text.contains("otherwise") && text.contains(" after "), "{text}");
+        assert!(crate::spec::project_prose("p", &text).is_ok(), "{text}");
+    }
+
+    #[test]
+    fn a_bare_block_body_is_a_statement() {
+        let text = explain_function(
+            "fn f(owned: *mut ()) { { let ref_cnt = owned; let old_cnt = 1; if old_cnt != 1 { return; } release_shared(ref_cnt); } }",
+        )
+        .expect("bare block");
+        assert!(text.contains("then `{"), "{text}");
+        assert!(crate::spec::project_prose("p", &text).is_ok(), "{text}");
+    }
+
+    #[test]
     fn a_terminated_branch_pair_is_a_guarded_statement() {
         // `if c { f(); } else { g(); }` is a statement pair, not a value pair.
         let text = explain_function("fn f(ok: bool) { if ok { println!(\"a\"); } else { println!(\"b\"); } }")
@@ -2163,14 +2282,15 @@ mod tests {
             text.contains("returns `Some(unsafe { h(y) })` when `x > 0`"),
             "{text}"
         );
-        // A bare block is not an arm value.
-        assert!(
-            explain_function(
-                "fn f(x: bool) -> u32 { if x { { a(); b() } } else { 0 } }"
-            )
-            .is_err(),
-            "a bare block value must refuse"
-        );
+        // A bare block is a statement arm, never a value: the sentence says
+        // `then`, not `returns`.
+        let block = explain_function(
+            "fn f(x: bool) -> u32 { if x { { a(); b() } } else { 0 } }",
+        )
+        .expect("bare block arm");
+        assert!(block.contains("then `{ a(); b() }`"), "{block}");
+        assert!(!block.contains("returns `{ a(); b() }`"), "{block}");
+        assert!(crate::spec::project_prose("p", &block).is_ok(), "{block}");
     }
 
     #[test]

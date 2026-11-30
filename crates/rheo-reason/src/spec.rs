@@ -248,19 +248,14 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         });
     }
     // A restatement is a quote, not a sequence: bindings and the tail. Its IR
-    // body emits exactly the declarations it carries.
+    // body emits exactly the declarations it carries. A named bind and a `_`
+    // bind are equally faithful: a dead value is still what the source says,
+    // so the restatement law does not judge the value live.
     if let Some(effects) = crate::sequence::sequence_spec(text, &span)
         && effects
             .iter()
             .all(|effect| matches!(effect.kind, "bind" | "return" | "type_hint"))
         && effects.iter().any(|effect| effect.kind == "bind")
-        && (effects.iter().any(|effect| effect.kind == "return")
-            // A `_` binding is an effect: `let _ = self.child.kill();`. A
-            // named binding with no return is a dead value and refuses.
-            || effects
-                .iter()
-                .filter(|effect| effect.kind == "bind")
-                .all(|effect| effect.subject.trim() == "_"))
     {
         return Ok(Spec {
             claim: lowered.trim().to_string(),
@@ -1257,6 +1252,11 @@ fn fenced(text: &str) -> Option<String> {
 
 /// A guard chain, projected arm by arm.
 fn guard_arm_effects(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
+    // An arm that runs statements before its value (`after S`) is a block
+    // value: the expression-chain law carries the statements, not this one.
+    if crate::prose::split_outside_fences(lowered, " after ").is_some() {
+        return None;
+    }
     // The owner may be fenced or a bare one-character name.
     let rest = strip_owner(lowered.trim());
     let (head, otherwise) = rest.split_once(" otherwise ")?;
@@ -1783,6 +1783,11 @@ fn pattern_shaped(slot: &str, key: &str) -> bool {
 }
 
 fn return_conditional(lowered: &str) -> Option<(String, String, String, String)> {
+    // An arm that runs statements before its value (`after S`) is a block
+    // value: the expression-chain law carries the statements, not this one.
+    if crate::prose::split_outside_fences(lowered, " after ").is_some() {
+        return None;
+    }
     // An imperative request has no leading name: `return 1 when x > 0, …`.
     let (name, rest) = if let Some(rest) = lowered.trim_start().strip_prefix("returns ") {
         (String::new(), rest.trim())
