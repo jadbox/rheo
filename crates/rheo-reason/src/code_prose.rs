@@ -1014,11 +1014,12 @@ fn guard_chain(name: &str, body: &str) -> Option<Result<String, String>> {
         let open = rest.find('{')?;
         if std::env::var_os("RHEO_TRACE_MATCHING").is_some() {
             let mask = crate::code_source::code_mask(rest);
-            let mut start = open;
-            while start > 0 && !mask[start - 1] {
-                start -= 1;
+            // The window is diagnostic; a short body has no offset 380 and a
+            // trace line must never panic the reader.
+            let low = 380.min(open);
+            if low < open {
+                eprintln!("window: {:?}", &rest[low..open]);
             }
-            eprintln!("window: {:?}", &rest[380..open.min(rest.len())]);
             let mut cursor = 0;
             while cursor < rest.len() {
                 let value = mask[cursor];
@@ -1038,12 +1039,6 @@ fn guard_chain(name: &str, body: &str) -> Option<Result<String, String>> {
                     eprintln!("mask {at} {} {:?}", mask[at], rest[at..].chars().next());
                 }
             }
-            eprintln!(
-                "masked-run at {start}: {:?}",
-                rest[start.saturating_sub(30)..open]
-                    .chars()
-                    .collect::<String>()
-            );
             eprintln!(
                 "pre-match: open={open} len={} masked={} rest={:?}",
                 rest.len(),
@@ -2164,9 +2159,33 @@ fn block_clause(name: &str, text: &str) -> Result<String, String> {
     })
 }
 
+/// The byte offset of the last `; ` at bracket depth zero and outside a code
+/// span. The scan is over ASCII syntax; `;` is one byte.
+fn last_clause_separator(text: &str) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let mut depth = 0i32;
+    let mut fence = false;
+    let mut last = None;
+    for (at, byte) in bytes.iter().enumerate() {
+        match byte {
+            b'`' => fence = !fence,
+            b'(' | b'[' | b'{' if !fence => depth += 1,
+            b')' | b']' | b'}' if !fence => depth -= 1,
+            b';' if !fence && depth == 0 && bytes.get(at + 1) == Some(&b' ') => last = Some(at),
+            _ => {}
+        }
+    }
+    last
+}
+
 /// The last clause of an arm block is the value: `then X` becomes `returns X`.
+/// The split is at a *top-level* `; `: a separator inside a bracket or a code
+/// span belongs to its clause, and splicing there turned a loop body's step
+/// into a return (`for each … [binds loc; returns push_str]`).
 fn final_value(clause: String) -> String {
-    if let Some((head, last)) = clause.rsplit_once("; ") {
+    if let Some(at) = last_clause_separator(&clause) {
+        let (head, last) = clause.split_at(at);
+        let last = last.trim_start_matches("; ");
         if let Some(value) = last.strip_prefix("then ") {
             return format!("{head}; returns {value}");
         }

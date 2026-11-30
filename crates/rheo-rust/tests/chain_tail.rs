@@ -256,3 +256,35 @@ fn a_copied_filter_keeps_its_copied_form() {
     assert!(made.body.contains(".copied()"), "{}", made.body);
     assert!(made.body.contains(".filter(|word|"), "{}", made.body);
 }
+
+#[test]
+fn a_nested_loop_step_is_not_the_blocks_value() {
+    // The else body's last clause is the loop; `final_value` must not split at
+    // a `; ` inside the loop's bracket and turn its step into a return.
+    let source = r#"fn summary(&self) -> String {
+    let mut out = String::new();
+    if self.findings.is_empty() {
+        out.push_str("none\n");
+    } else {
+        out.push_str("some\n");
+        for w in &self.findings {
+            let loc = w.page;
+            out.push_str(&format!("  {loc} {}\n", w.kind));
+        }
+    }
+    out
+}"#;
+    let sentence = explain_function(source).expect("explain");
+    assert!(
+        sentence.contains("for each w in `&self.findings` [binds `loc` to `w.page`; then `out.push_str"),
+        "{sentence}"
+    );
+    assert!(!sentence.contains("; returns `out.push_str"), "{sentence}");
+    let spec = project_prose("test", &sentence).expect("project");
+    let made = synth_with(&spec, Some("fn summary(&self) -> String")).expect("synth");
+    let flat = |text: &str| text.split_whitespace().collect::<String>();
+    assert_eq!(
+        flat(&made.body),
+        flat(&source[source.find('{').unwrap() + 1..source.rfind('}').unwrap()])
+    );
+}
