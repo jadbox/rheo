@@ -22,7 +22,7 @@ The previous ledger is archived at
 | --- | --- | --- |
 | Authored TS (authored corpus) | 63/63 exact · 63 token-equal · 0 refused | `scripts/scan-ts.py` |
 | Published TS (local packages) | 233/233 exact · 233 token-equal · 0 not exact · 0 refused | `scripts/scan-published-ts.sh`; 32 files hash-locked, 14 packages. The old 421/455 corpus is retired |
-| Rust corpus | **3690 fast · wrong 0** (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
+| Rust corpus | **3697 fast · wrong 0** (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
 | External Rust read-back | **492/495 exact (99.4%) · 0 not exact · 3 refused** | memchr 325/326, either 118/119, itoa 6/6, ryu 43/44 |
 | Broader external | **450/461 exact (97.6%) · 1 not exact · 10 refused** | anyhow 91/95, bytes 359/366 |
 | Gate | ~50 s, 213 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
@@ -41,11 +41,12 @@ one grammar, two directions:
 explain_sequence(body) = Some(sentence)  ⇒  project_prose(sentence) = Ok(spec)
 ```
 
-Current counterexamples (external): `d2d` (`and binds` / a flat `when c,
-binds q; …`), `s2d`/`s2f` (a bracketed `when` whose binding value is an
-`unsafe`/shift expression), `freeze` (`when c, returns unsafe { … }`),
-`shared_v_to_mut` (`binds shared to &mut *shared`), `fallback` (an empty
-clause). The shapes are one or two rules, not per-function patches: a branch
+Current counterexamples (external): `write_mantissa`, `vtable`, `macros`
+(`not a single conditional`), memchr's labelled loop (`'outer: while …`),
+bytes `drop`/`put` (`else-if`), `advance_unchecked` (a comment inside a call),
+and the `unsafe { … }` writer semicolon that leaves `s2d`/`s2f` not
+byte-exact. The uninitialized-declaration law closed `d2d`, `s2d`, and `s2f`
+structurally. The shapes are one or two rules, not per-function patches: a branch
 with several statements needs one frame in the sentence and the same frame in
 the writer (the loser below shows bracketing alone changes the source form),
 and a `binds` value that is a Rust expression must be carried verbatim.
