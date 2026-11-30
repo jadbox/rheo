@@ -1209,8 +1209,10 @@ fn optimize_file_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport,
         let (lawed, dead) = rheo_reason::optimize::drop_dead_calls(&lawed, &classes);
         let (lawed, discarded) = rheo_reason::optimize::drop_dead_discards(&lawed, &classes);
         let (lawed, folded) = rheo_reason::optimize::fold_loops(&lawed);
+        let (lawed, searched) = rheo_reason::optimize::find_loops(&lawed);
         let lawed_changed =
-            inlined + guarded + called + built + dropped + collapsed + dead + discarded + folded;
+            inlined + guarded + called + built + dropped + collapsed + dead + discarded + folded
+                + searched;
         // When the line laws are silent, the sentence's own writer is the
         // rewrite: a closed round trip (`explain(synth) == explain(source)`)
         // proves the printed body is the same mechanism, not the writer's

@@ -1434,6 +1434,67 @@ mod tests {
     }
 }
 
+/// A search loop is the search it spells: `for x in xs { if c { return
+/// Some(x); } } None` is `xs.iter().find(|x| c)`. The returned element keeps
+/// the reference its own `Some(x)` names; only an explicit `Some(*x)` copies.
+/// The condition must mention no accumulator, and the function's tail is
+/// `None` (the search's identity).
+pub fn find_loops(text: &str) -> (String, usize) {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out: Vec<String> = Vec::new();
+    let mut at = 0usize;
+    let mut found = 0usize;
+    while at < lines.len() {
+        if let Some((consumed, line)) = find_loop(&lines[at..]) {
+            out.push(line);
+            found += 1;
+            at += consumed;
+            continue;
+        }
+        out.push(lines[at].to_string());
+        at += 1;
+    }
+    (out.join("\n"), found)
+}
+
+fn find_loop(window: &[&str]) -> Option<(usize, String)> {
+    let loop_rest = window.first()?.trim().strip_prefix("for ")?;
+    let (pattern, iter) = loop_rest.split_once(" in ")?;
+    let iter = iter.strip_suffix('{')?.trim();
+    let condition = window.get(1)?.trim().strip_prefix("if ")?.strip_suffix('{')?.trim();
+    let step = window.get(2)?.trim().strip_suffix(';')?.trim();
+    let pattern = pattern.trim();
+    let identifier = |name: &str| {
+        !name.is_empty() && name.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    };
+    if !identifier(pattern)
+        || condition.is_empty()
+        || window.get(3)?.trim() != "}"
+        || window.get(4)?.trim() != "}"
+        || window.get(5)?.trim() != "None"
+        || [condition, step]
+            .iter()
+            .any(|part| part.contains([';', '{', '}']))
+    {
+        return None;
+    }
+    // The returned element: `Some(x)` keeps the reference, `Some(*x)` copies.
+    let copied = if step == format!("return Some({pattern})") {
+        false
+    } else if step == format!("return Some(*{pattern})") {
+        true
+    } else {
+        return None;
+    };
+    let width = window[0].len() - window[0].trim_start().len();
+    let indent = &window[0][..width];
+    let copy = if copied { ".copied()" } else { "" };
+    Some((
+        6,
+        format!("{indent}{iter}.iter(){copy}.find(|{pattern}| {condition})"),
+    ))
+}
+
 #[cfg(test)]
 mod fold_tests {
     use super::fold_loops;
@@ -1471,6 +1532,30 @@ mod fold_tests {
         let source = "    let mut sum = 0;\n    for value in values {\n        sum += value;\n    }\n    sum\n";
         let (folded, _) = fold_loops(source);
         assert_eq!(folded, "    values.iter().copied().sum()");
+    }
+
+    #[test]
+    fn a_search_loop_is_the_search_it_spells() {
+        let source = "    for item in items {\n        if item.cents < 0 {\n            return Some(item);\n        }\n    }\n    None\n";
+        let (found, count) = super::find_loops(source);
+        assert_eq!(count, 1, "{found}");
+        assert_eq!(found, "    items.iter().find(|item| item.cents < 0)");
+    }
+
+    #[test]
+    fn a_copied_search_copies_the_element() {
+        let source = "    for value in values {\n        if *value > 2 {\n            return Some(*value);\n        }\n    }\n    None\n";
+        let (found, _) = super::find_loops(source);
+        assert_eq!(
+            found,
+            "    values.iter().copied().find(|value| *value > 2)"
+        );
+    }
+
+    #[test]
+    fn a_search_that_returns_a_different_value_is_not_the_law() {
+        let source = "    for item in items {\n        if item.cents < 0 {\n            return Some(item.cents);\n        }\n    }\n    None\n";
+        assert_eq!(super::find_loops(source).1, 0);
     }
 
     #[test]

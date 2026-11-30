@@ -94,8 +94,30 @@ mod tests {
 }
 "#;
 
-// The accumulator and its mapped form are laws (`optimize::fold_loops`): the
-// step may project the element, and the loop is still the reduction it spells.
+/// A search loop: the first match is the search it spells.
+const SEARCH: &str = r#"pub fn first_negative(values: &[i64]) -> Option<i64> {
+    for value in values {
+        if *value < 0 {
+            return Some(*value);
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn searches() {
+        assert_eq!(first_negative(&[2, -3]), Some(-3));
+        assert_eq!(first_negative(&[1]), None);
+    }
+}
+"#;
+
+// The accumulator and its mapped form are laws (`optimize::fold_loops`), and a
+// search loop is a law of its own: the loop is still the mechanism it spells.
 // A fallible fold is not a law yet, so it stays as written.
 #[test]
 fn a_manual_accumulator_is_rewritten_and_the_crate_stays_green() {
@@ -105,6 +127,11 @@ fn a_manual_accumulator_is_rewritten_and_the_crate_stays_green() {
             "projected",
             MAPPED,
             "items.iter().map(|item| item.abs()).sum()",
+        ),
+        (
+            "search",
+            SEARCH,
+            "values.iter().copied().find(|value| *value < 0)",
         ),
     ] {
         assert_rewritten(tag, source, needle);

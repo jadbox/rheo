@@ -1014,6 +1014,18 @@ it will live in — applied to Rust.
 `rheo-build` work adds a new refusal ("needs state the declared template",
 0 occurrences at HEAD). The scoped gate over the touched packages is green.
 
+**A search loop is the search it spells (2026-11-30).**
+`for x in xs { if c { return Some(x); } } None` is
+`xs.iter().find(|x| c)`; the returned element keeps the reference its own
+`Some(x)` names, and an explicit `Some(*x)` copies. The function tail must be
+`None` (the search's identity) and the step must return the element itself;
+`Some(x.field)` refuses. Dogfood: `first_negative` in `tmpagent/invoice`
+rewrote to `items.iter().find(...)`, crate green, reads back identical.
+
+Corpus 3972 → **3974** exact, lossy 2, refused_spec 0, wrong 0. Next candidate
+law: the loop that keeps a running best (`cheapest`, `Product | null`) is a
+`min_by`, but its seed and tie rule need a proof, not a guess.
+
 ## Real-world prose→code: the cat server (2026-11-30)
 
 Prompt, through the OpenAI-compatible service:
