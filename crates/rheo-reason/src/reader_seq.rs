@@ -501,11 +501,13 @@ fn block_after(text: &str) -> Option<(&str, &str)> {
 /// The first `{` at the top level: a closure's brace sits inside its call, so
 /// it is not the block.
 pub(crate) fn block_open(text: &str) -> Option<usize> {
-    // An `if let` / `while let` pattern may carry a brace
-    // (`Gate::Admitted { .. }`); the block is the first `{` after the
-    // pattern's `=`, not the pattern's brace.
-    if text.trim_start().starts_with("let ")
-        && let Some((_, after)) = split_equals(text)
+    // A `let` pattern may carry a brace (`Gate::Admitted { .. }`), and it may
+    // sit anywhere in the condition (`tier == t && let Support::Rule { .. } =
+    // &support`). The block is the first `{` after the pattern's `=`, not the
+    // pattern's brace.
+    if let Some(let_at) = let_position(text)
+        && !opens_before(text, let_at)
+        && let Some((_, after)) = split_equals(&text[let_at..])
     {
         let offset = after.as_ptr() as usize - text.as_ptr() as usize;
         return block_open(after).map(|at| at + offset);
@@ -532,6 +534,35 @@ pub(crate) fn block_open(text: &str) -> Option<usize> {
             '{' if depth == 0 => return Some(at),
             _ => {}
         }
+    }
+    None
+}
+
+/// Whether a code `{` opens before `at`: a `let` after a block's brace is
+/// inside the body, not in the condition.
+fn opens_before(text: &str, at: usize) -> bool {
+    let mask = crate::code_source::code_mask(text);
+    text[..at]
+        .char_indices()
+        .any(|(index, ch)| ch == '{' && mask.get(index).copied().unwrap_or(true))
+}
+
+/// The first `let ` keyword outside a string or comment, in any position.
+fn let_position(text: &str) -> Option<usize> {
+    let mask = crate::code_source::code_mask(text);
+    let bytes = text.as_bytes();
+    let mut from = 0usize;
+    while let Some(found) = text[from..].find("let ") {
+        let at = from + found;
+        let boundary = at == 0
+            || !matches!(
+                bytes[at - 1] as char,
+                'a'..='z' | 'A'..='Z' | '0'..='9' | '_'
+            );
+        if boundary && mask.get(at).copied().unwrap_or(true) {
+            return Some(at);
+        }
+        from = at + "let ".len();
     }
     None
 }
@@ -1106,6 +1137,13 @@ mod tests {
             explain_sequence("f", "let open = '{';\n    let close = '}';\n    open").is_some(),
             "a char literal must still be one value"
         );
+    }
+
+    #[test]
+    fn a_let_pattern_brace_anywhere_in_the_condition() {
+        let text = "node.tier == tier && let Support::Rule { span: existing, } = &node.support {";
+        let open = block_open(text).expect("block");
+        assert_eq!(&text[open..], "{", "the block is after the pattern's `=`");
     }
 
     #[test]

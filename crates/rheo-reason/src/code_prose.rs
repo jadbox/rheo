@@ -1136,7 +1136,9 @@ fn match_body(name: &str, body: &str) -> Result<String, String> {
                 crate::prose::fence(&flat(body))
             ));
         }
-        if matches!(pattern, "_" | "other" | "rest") {
+        // A named default (`other => panic!("{other}")`) is a real binding:
+        // dropping the name would make the value refer to nothing.
+        if matches!(pattern, "_" | "other" | "rest") && !mentions_ident(&value, pattern) {
             otherwise = Some(value);
         } else {
             arms.push((pattern.to_string(), value));
@@ -1163,6 +1165,31 @@ fn match_body(name: &str, body: &str) -> Result<String, String> {
         "`{name}` returns {}.",
         crate::prose::fence(&flat(body))
     ))
+}
+
+/// Whether a value mentions an identifier as a word.
+fn mentions_ident(value: &str, name: &str) -> bool {
+    let bytes = value.as_bytes();
+    let mut from = 0usize;
+    while let Some(found) = value[from..].find(name) {
+        let at = from + found;
+        let before_ok = at == 0
+            || !matches!(
+                bytes[at - 1] as char,
+                'a'..='z' | 'A'..='Z' | '0'..='9' | '_'
+            );
+        let end = at + name.len();
+        let after_ok = end == bytes.len()
+            || !matches!(
+                bytes[end] as char,
+                'a'..='z' | 'A'..='Z' | '0'..='9' | '_'
+            );
+        if before_ok && after_ok {
+            return true;
+        }
+        from = end;
+    }
+    false
 }
 
 /// Split match arms at top-level commas (not inside calls, lists, or strings).
@@ -2709,6 +2736,18 @@ mod tests {
         assert!(text.contains("binds y to `f(x)`"), "{text}");
         assert!(text.contains("then `g(y)`"), "{text}");
         assert!(text.contains("returns `h(y)`"), "{text}");
+    }
+
+    #[test]
+    fn a_named_match_default_that_its_value_uses_is_quoted() {
+        let source = "fn probability_of(question: &str) -> Probability {\n    match answer(question) {\n        Outcome::Probability(probability) => probability,\n        other => panic!(\"expected a probability, got {other:?}\"),\n    }\n}\n";
+        let text = explain_function(source).expect("match");
+        assert!(text.contains("returns `match answer(question)"), "{text}");
+        assert!(text.contains("other => panic!"), "{text}");
+        // A default whose value does not use its name stays `otherwise`.
+        let source = "fn f(x: u8) -> u8 {\n    match x {\n        1 => 10,\n        _ => 0,\n    }\n}\n";
+        let text = explain_function(source).expect("literal");
+        assert!(text.contains("otherwise `0`"), "{text}");
     }
 
     #[test]

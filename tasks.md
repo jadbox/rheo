@@ -578,6 +578,38 @@ append to expenses.ts (Expense in scope)    →  no self-import; tsc exit 0
 A unit test pins the three cases. A name no module exports stays as written
 and the compiler refuses it by name.
 
+**Lossy audit: the condition-pattern brace (2026-11-30).** The 11 non-exact
+bodies grouped into four shapes: a `let` pattern with a struct brace anywhere
+in the condition, a named match default (`other => panic!("{other}")`), a
+guarded statement sequence, and test-string fixtures. Two general laws closed
+four bodies:
+
+1. **`block_open` finds a `let` anywhere in the condition.** `tier == t && let
+   Support::Rule { .. } = &support { … }` was cut at the pattern's `{`, so the
+   condition was truncated and the body carried a stray `;`. The `let` is
+   located before any code `{` (so a `let` inside the block is not the
+   condition), and `split_equals` finds the pattern's `=`. `add_rule` in both
+   condition), and `split_equals` finds the pattern's `=`. This closes a
+   top-level guard. `proof.rs`'s `add_rule` keeps its `&& let` *inside* a
+   loop, where the statement splitter still ends at the pattern's `}`; that
+   nested case remains open (a `statements()` fix regressed eight bodies and
+   was reverted).
+2. **A named default that its value uses is a real arm.** `other =>
+   panic!("{other:?}")` lost its binding and rebuilt as `_ => panic!("{other:?}")`
+   — code that cannot compile. When the default's value mentions the name, the
+   match is a dispatch attempt that fails the projection check and is quoted
+   whole with its span. `probability` and `probability_of` are identical.
+
+**Losers.** Folding `; }` into `;}` in `flatten` made `merged_support` exact
+but `flatten` writes sentences (`Self { active }`), and eight reader tests
+failed; reverted, and the asymmetry belongs in a comparison normalization. A
+`statements()` fix for the same pattern inside a loop regressed eight bodies
+and was reverted too.
+
+Corpus 3874 → **3878**, lossy 11 → 9, refused_spec 0, wrong 0. The named
+default closes `probability` and `probability_of`; the condition law closes
+`render_to_emitted` and a sibling guard.
+
 ## Real-world prose→code: the cat server (2026-11-30)
 
 Prompt, through the OpenAI-compatible service:
