@@ -23,6 +23,23 @@ pub fn language_of(path: &Path) -> Language {
     }
 }
 
+/// Whether the engine has a code adapter for this path. The CLI walks with
+/// this predicate, so a new language is one arm here, not another list.
+pub fn is_code_path(path: &Path) -> bool {
+    matches!(
+        path.extension().and_then(|ext| ext.to_str()),
+        Some("rs" | "ts" | "tsx" | "js" | "mjs" | "cjs" | "py")
+    )
+}
+
+/// Whether the engine reads this path as prose.
+pub fn is_prose_path(path: &Path) -> bool {
+    matches!(
+        path.extension().and_then(|ext| ext.to_str()),
+        Some("md" | "markdown" | "txt")
+    )
+}
+
 /// One function and whether the explainer accepts it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FunctionAudit {
@@ -84,5 +101,19 @@ mod tests {
         let names: Vec<&str> = audit.iter().map(|entry| entry.name.as_str()).collect();
         assert_eq!(names, vec!["g"], "{names:?}");
         assert!(audit[0].outcome.is_ok(), "{:?}", audit[0].outcome);
+    }
+
+    #[test]
+    fn the_walk_predicates_name_every_adapter() {
+        use std::path::Path;
+        for path in ["a.rs", "a.ts", "a.tsx", "a.js", "a.mjs", "a.cjs", "a.py"] {
+            assert!(is_code_path(Path::new(path)), "{path} is code");
+            assert!(!is_prose_path(Path::new(path)), "{path} is not prose");
+        }
+        for path in ["a.md", "a.markdown", "a.txt"] {
+            assert!(is_prose_path(Path::new(path)), "{path} is prose");
+            assert!(!is_code_path(Path::new(path)), "{path} is not code");
+        }
+        assert!(!is_code_path(Path::new("a.json")));
     }
 }

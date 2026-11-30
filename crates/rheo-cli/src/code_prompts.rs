@@ -113,10 +113,9 @@ fn collect_code(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
                     continue;
                 }
                 stack.push(path);
-            } else if matches!(
-                path.extension().and_then(|ext| ext.to_str()),
-                Some("rs" | "ts" | "tsx" | "js" | "mjs" | "cjs" | "md" | "markdown" | "txt")
-            ) {
+            } else if rheo_code::code_reader::is_code_path(&path)
+                || rheo_code::code_reader::is_prose_path(&path)
+            {
                 out.push(path);
             }
         }
@@ -583,11 +582,7 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
                 continue;
             }
             collect(&path, out);
-        } else if path
-            .extension()
-            .and_then(|ext| ext.to_str())
-            .is_some_and(|ext| matches!(ext, "rs" | "ts" | "tsx" | "js" | "mjs" | "cjs" | "py"))
-        {
+        } else if rheo_code::code_reader::is_code_path(&path) {
             out.push(path);
         }
     }
@@ -1035,16 +1030,20 @@ fn simplify_target(target: &str) -> Result<ExitCode, String> {
 /// `rebuild <path>:<fn>`: explain the function, project the sentence, and
 /// synthesize it back. A report, never a rewrite: source is untouched.
 fn rebuild(file: &Path, name: &str) -> Result<ExitCode, String> {
+    if !rheo_code::code_reader::is_code_path(file) {
+        return Err(format!(
+            "rebuild is declared for source files; {} has no adapter",
+            file.display()
+        ));
+    }
     let source =
         fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
-    match file.extension().and_then(|ext| ext.to_str()) {
-        Some("rs") => {}
-        Some("ts" | "tsx" | "js" | "mjs" | "cjs") => {
-            return rebuild_ts(&source, name);
-        }
-        _ => {
+    match rheo_code::code_reader::language_of(file) {
+        rheo_code::code_reader::Language::Rust => {}
+        rheo_code::code_reader::Language::TypeScript => return rebuild_ts(&source, name),
+        rheo_code::code_reader::Language::Python => {
             return Err(format!(
-                "rebuild is declared for Rust and TypeScript; {} has no adapter",
+                "rebuild has no Python adapter yet; {} needs one",
                 file.display()
             ));
         }

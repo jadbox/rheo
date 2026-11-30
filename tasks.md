@@ -507,6 +507,16 @@ later item to dodge a failing earlier one.
    call-site win is recorded; the law remains Rust-gated on
    `pxfm`/`memchr`/`base64`.
 
+   **One predicate names the adapters (2026-11-30).** The CLI carried three
+   extension lists that had already drifted: the optimize walker omitted `.py`
+   while `map` and `rebuild` knew it. `rheo_code::code_reader` now owns
+   `is_code_path` and `is_prose_path`; the CLI walks with those and `rebuild`
+   dispatches on `language_of`. Measured: `simplify tmpagent/py` now names the
+   two Python files and refuses each by contract ("optimize is declared for
+   Rust only") instead of claiming the directory holds nothing; `map
+   tmpagent/py` explains 5 of 9 (4 named refusals). Adding a language is one
+   arm in the reader, not a list to update in four places.
+
    **A directory verb dispatches by adapter (2026-11-30).** `simplify <dir>`
    carried a second, stale walker that collected `.rs` only and called the Rust
    optimizer, so a TypeScript project was refused as "holds no `.rs` file"
