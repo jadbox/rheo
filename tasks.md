@@ -22,7 +22,9 @@ The previous ledger is archived at
 | --- | --- | --- |
 | Authored TS (authored corpus) | 63/63 exact · 63 token-equal · 0 refused | `scripts/scan-ts.py` |
 | Published TS (local packages) | 233/233 exact · 233 token-equal · 0 not exact · 0 refused | `scripts/scan-published-ts.sh`; 32 files hash-locked, 14 packages. The old 421/455 corpus is retired |
-| Rust corpus | **3736 fast · wrong 0 · refused_spec 0** (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
+| Rust corpus | **3775 fast · wrong 0 · refused_spec 0** (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
+| Self-corpus `check` | **4627/4711 exact (98.2%) · 22 not exact · 62 refused** | explain → project → synth; the write direction is the falsifier |
+| Self-corpus `audit` | 4699/4711 explained · 12 refused | read-only; hides 50 of the 62 write-direction defects |
 | External Rust read-back | **493/495 exact (99.6%) · 0 not exact · 2 refused** | memchr 326/326, either 118/119, itoa 6/6, ryu 43/44 |
 | Broader external | **453/461 exact (98.3%) · 1 not exact · 7 refused** | anyhow 91/95, bytes 362/366 |
 | Prose holdout | **46/46 exact (1.00) · 0 false-answer rows** | running head + sortal predicate + subject tier; Dune 27/30 |
@@ -32,6 +34,80 @@ The previous ledger is archived at
 | TS request door | **6/6 construct · 6/6 byte-exact read-back** | `tmpagent/rheo-ts-request-demo`, bun 6/6 |
 | Translator | 40/41 held-out sentences (1 honest refusal) | `code_phrase_holdout` |
 | Dogfood packages | nanoid **19/20 exact** · cookie **7/7** · tinyglobby · pathe · escape-html · rheo-ts-dogfood 14 functions (TS) · rheo-log-report 17 functions across 3 modules (TS) · rheo-tic-tac-toe 7 functions / 3 tests (Rust) · rheo-snake 256-line state/branching game / 8 tests (Rust) · rheo-wordcount 41-word file/stream CLI (Rust) · rheo-report-cli 3 modules / 9 functions / 10 tests (TS) · rheo-task-cli 4 modules / 14 functions / 6 tests (TS) — **23/23 byte-exact `check`, simplify 0 refused** — itoa · adler2 · rheo-marks10 · rheo-retry (Rust) | read + write; the retry program is generated, test-passing, and byte-identical on read-back; optimize gated by each suite |
+
+## The self-corpus write direction (measured 2026-11-30)
+
+A Gödel-machine audit of every function in `crates/` (4711) separates the two
+directions: `audit`/`map` stop at "explained", while `check` runs explain →
+project → synth and re-emits the body. The gap is large and one-sided — 50 of
+the 62 defects exist only in the write direction. `rheo-math` is 57/57
+explained but `interval` refuses and `convert` is not exact. A body re-emitted
+as `true`, `"skip"`, `render`, or `""` is not a near miss; it is silently
+wrong, and only `check` sees it.
+
+The laws below are inferred from the sentence, the exact refusal, and the
+source (counts are approximate, not instrumented). They are ordered by
+closures per law, then by whether the law is foundation or local.
+
+| # | law | closes | status |
+| --- | --- | ---: | --- |
+| 1 | **A control clause's body is one `Block`** — the composer and writer agree on the frame (the closure invariant) | 17 | open |
+| 2 | **A fence is presentation** — strip interior syntax backticks at projection; `fenced()` only unwraps a wholly fenced span today | 15 | open |
+| 3 | **`appends v to t` splits at the last ` to `** — the value is opaque, the target is a place | 5 | **done** |
+| 4 | **A keyed dispatch is `is <literal>` only** — `returns V when e == 0` is a guard, not a case keyed `0` | 5 | open |
+| 5 | **Leading clauses are not dropped** — a `returns`/`let` before a `binds` or tail is a statement | 4 | open |
+| 6 | **A zero-parameter signature is valid** — the map/render law needs a return type, not a parameter | 3 | open |
+| 7 | **A filter's closure parameter is its own value** — emit a fresh binding; never encode `&` into the name | 3 | open |
+| 8 | **A struct-pattern `let` names the pattern** | 2 | open |
+| 9 | **A boolean `\|\|`/`&&` is an expression**, not a predicate-chain cue | 2 | open |
+| 10 | **A block-valued binding is one expression** (`let x = { … };`) | 1 | open |
+| 11 | **A collection's declared type is its own** (`collect()` into `BTreeSet<String>`) | 1 | open |
+
+Out of fragment, not defects: `templates/` carries `{hole}` placeholders and is
+not compilable Rust; macro/closure test bodies are outside function-free v0.1.
+`check` should skip `templates/` instead of counting them.
+
+**Progress (2026-11-30).** Law 3 landed: `appends` now splits at the last
+` to ` in `sequence.rs` and `spec.rs`. Corpus **3771 → 3774** exact (3775
+with this turn's prose law as a new body), `refused_synth 31 → 28`,
+`refused_spec 0`, `wrong 0`; `check_structural` and the two TS append sites
+(`explain_bound`, `loop_tail`) now parse their target.
+
+## Prose register and judgment (measured 2026-11-30)
+
+The prose holdout is 46 **definitional lookups** (`What/Who is X`) over two
+technical documents. 46/46 means the sampler is saturated, not that the reader
+generalises. The engine already judges consistency (0129): on the Dzogchen
+text it checks **580 attested claims** and answers `yes` / `none`. That
+capability is not in the holdout at all.
+
+Measured pragmatic gap: an indirect question did not reduce. `Can you tell me
+…`, `Could you explain …`, and `I want to know …` fell to keyword passages
+because the CLI chose the profile/route before the reader's clause. Fixed with
+one law: **an indirect interrogative carries its complement**. The rule is
+structural (a matrix verb of saying/knowing, then a wh-clause; direct order
+restored from `wh <subject> be`), applied at `Options` construction and in
+`reply_with_plugins`, with unit tests. `What did the text say about what the
+basis is?` is correctly left alone — its own wh precedes the matrix verb.
+`Can you tell me what the Primordial Basis is?` now returns the p42 definition
+in both plain and `--json` output.
+
+Next prose tasks, in order:
+
+1. **A judgment gold.** Extend the holdout schema with `yes`/`no`/`unknown` for
+   consistency prompts; `no` cites both spans, `yes`/`unknown` require no rows.
+   Author a contradictory fixture and a control from the text, never from
+   rheo's output. Acceptance: `false_answers 0`, then promote to the gate only
+   when exact. Falsifier: a row that passes only on its authored wording.
+2. **Pragmatic register rows.** Paraphrase existing lookup gold
+   conversationally (`Can you tell me …`, `I'd like to know …`) and with
+   technical modals (`According to the text, what must …`). Held out; a row
+   that passes only because it was tuned is a loser.
+3. **Philosophical judgment.** Identity and necessity are not state
+   contradictions. `X is A` and `X is not A` for a non-state noun is the next
+   projection of 0129, with a named refusal when the predication is not
+   formalizable. Falsifier: a contradiction claimed from two different senses
+   of the same word.
 
 ## Next task (2026-11-30): close the composer/projector grammar
 

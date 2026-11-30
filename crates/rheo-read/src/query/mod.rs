@@ -109,6 +109,9 @@ pub fn reply_with_plugins(
     let registry = context.registry;
     let roster = context.roster;
     let normalized = registry.normalize(question);
+    // An indirect question carries one clause: its complement. The matrix
+    // clause is a frame (politeness, a speech act), not a second claim.
+    let normalized = embedded_question(&normalized).unwrap_or(normalized);
     let question = normalized.as_str();
     if let Some(mut reply) = registry.resolve_pre(&crate::plugin::PreContext { question, document })
     {
@@ -638,6 +641,70 @@ const PROPERTY_CUES: &[&str] = &[
 
 /// The last interrogative sentence of a multi-sentence prompt. A single
 /// sentence, or a prompt with no interrogative, keeps its whole text.
+/// The complement of an English indirect question. A matrix clause of saying
+/// or knowing (`can you tell me`, `I want to know`) frames a complement
+/// clause; the complement is the question. The subject-aux order of the
+/// embedded clause is restored (`wh <subject> be` -> `wh be <subject>`),
+/// because English un-inverts an embedded interrogative but the reader's
+/// clause grammar states the direct order.
+///
+/// The rule is structural, not a per-question table: a closed class of matrix
+/// verbs (lexical knowledge, like the cue data) and the wh-words. A question
+/// with its own wh-word before the matrix verb is a direct question and is
+/// left alone. Falsifier: a direct question whose main wh-word follows a
+/// matrix verb but is not its complement (`what did the text say about what
+/// the basis is?`).
+pub fn embedded_question(question: &str) -> Option<String> {
+    const MATRIX_VERBS: [&str; 7] = ["tell", "explain", "say", "show", "know", "ask", "wonder"];
+    const WH_WORDS: [&str; 10] = [
+        "what", "which", "who", "whom", "whose", "when", "where", "why", "how", "whether",
+    ];
+    let bare = |word: &str| {
+        word.trim_matches(|ch: char| !ch.is_ascii_alphabetic())
+            .to_string()
+    };
+    let lower = question.to_ascii_lowercase();
+    let words: Vec<&str> = lower.split_whitespace().collect();
+    // The frame is short: the matrix verb is within the first six words.
+    let verb_at = words
+        .iter()
+        .take(6)
+        .position(|word| MATRIX_VERBS.contains(&bare(word).as_str()))?;
+    // A wh-word before the matrix verb is the question's own; the complement
+    // is then not the subject of the sentence.
+    if words
+        .iter()
+        .take(verb_at)
+        .any(|word| WH_WORDS.contains(&bare(word).as_str()))
+    {
+        return None;
+    }
+    let wh_at = words
+        .iter()
+        .enumerate()
+        .skip(verb_at + 1)
+        .find_map(|(at, word)| WH_WORDS.contains(&bare(word).as_str()).then_some(at))?;
+    if wh_at + 1 >= words.len() {
+        return None;
+    }
+    let mut clause: Vec<String> = words[wh_at..]
+        .iter()
+        .map(|word| word.trim_end_matches(['?', '.', ',', ';']).to_string())
+        .filter(|word| !word.is_empty())
+        .collect();
+    // Restore direct order: `wh <subject> is` -> `wh is <subject>`.
+    if clause.len() >= 3
+        && ["is", "are", "was", "were"].contains(&clause.last().map(String::as_str).unwrap_or(""))
+    {
+        let be = clause.pop()?;
+        let wh = clause.remove(0);
+        let mut direct = vec![wh, be];
+        direct.extend(clause);
+        return Some(direct.join(" "));
+    }
+    (!clause.is_empty()).then(|| clause.join(" "))
+}
+
 fn last_interrogative(question: &str) -> Option<&str> {
     let mut sentences: Vec<&str> = Vec::new();
     let mut start = 0;
@@ -5421,5 +5488,50 @@ mod head_tests {
             "controls appear in the browser that supports the audio element",
             "element"
         ));
+    }
+}
+
+#[cfg(test)]
+mod embedded_question_tests {
+    use super::embedded_question;
+
+    #[test]
+    fn a_polite_frame_yields_its_complement_in_direct_order() {
+        assert_eq!(
+            embedded_question("Can you tell me what the Primordial Basis is?").as_deref(),
+            Some("what is the primordial basis")
+        );
+        assert_eq!(
+            embedded_question("Could you explain what the canvas element is?").as_deref(),
+            Some("what is the canvas element")
+        );
+        assert_eq!(
+            embedded_question("I want to know what the audio element is.").as_deref(),
+            Some("what is the audio element")
+        );
+    }
+
+    #[test]
+    fn a_direct_question_is_not_its_own_complement() {
+        assert_eq!(embedded_question("What is the canvas element?"), None);
+        // A wh-word before the matrix verb is the main question.
+        assert_eq!(
+            embedded_question("What did the text say about what the basis is?"),
+            None
+        );
+        // No complement interrogative.
+        assert_eq!(embedded_question("Can you tell me about the canvas?"), None);
+    }
+
+    #[test]
+    fn an_embedded_clause_without_inversion_is_kept() {
+        assert_eq!(
+            embedded_question("Please show me how the element works.").as_deref(),
+            Some("how the element works")
+        );
+        assert_eq!(
+            embedded_question("Do you know whether the basis is pure?").as_deref(),
+            Some("whether the basis is pure")
+        );
     }
 }

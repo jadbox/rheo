@@ -2474,6 +2474,14 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
     if query_atom.is_some() && questions.is_empty() {
         questions.push(query_atom.clone().unwrap_or_default());
     }
+    // One normalization point for routing: profile choice, scope cues, and
+    // discovery see the same clause the reader answers. An indirect question
+    // (`can you tell me …`) is its complement.
+    for question in &mut questions {
+        if let Some(clause) = rheo_read::query::embedded_question(question) {
+            *question = clause;
+        }
+    }
     Ok(Options {
         document,
         questions,
