@@ -74,9 +74,99 @@ pub fn sequence_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
     if chain {
         return None;
     }
+    // Decision 0160, first projection: a run of bindings followed by a value
+    // chain is a sequence with a tail. An `S is K` arm that shares a subject
+    // is a dispatch (the reader's `match` form); a code condition is an `if`.
+    if let Some(at) = clauses.iter().position(|clause| is_chain_arm(clause))
+        && at > 0
+        && clauses[..at]
+            .iter()
+            .all(|clause| clause.trim_start().starts_with("binds "))
+        && let Some(chain) = tail_chain(&clauses[at..], span)
+    {
+        let mut effects = Vec::new();
+        block_effects(&clauses[..at], span, &mut effects)?;
+        effects.extend(chain);
+        return Some(effects);
+    }
     let mut effects = Vec::new();
     block_effects(&clauses, span, &mut effects)?;
     (!effects.is_empty()).then_some(effects)
+}
+
+/// A chain arm: `returns V when C` or `when C, returns V`. An arm with
+/// statements before its value (`… when C after S`) is the arm-block law's,
+/// which carries the leading statements; the tail chain does not.
+fn is_chain_arm(clause: &str) -> bool {
+    let clause = clause.trim();
+    !clause.contains(" after ")
+        && ((clause.starts_with("returns ") && clause.contains(" when "))
+            || (clause.starts_with("when ") && clause.contains(", returns ")))
+}
+
+/// A guarded return run closed by `otherwise`: the value tail of a sequence.
+/// Pattern arms over one subject are a dispatch; code conditions are an `if`.
+fn tail_chain(clauses: &[String], span: &Span) -> Option<Vec<Effect>> {
+    let default_text = clauses.last()?.trim().trim_end_matches('.');
+    // An `after` block is the arm-block law's: it carries leading statements,
+    // and this tail chain does not.
+    if default_text.contains(" after ") {
+        return None;
+    }
+    let default = crate::spec::unfence_code(default_text.strip_prefix("otherwise ")?);
+    if default.is_empty() || !crate::code_source::is_expression(&default) {
+        return None;
+    }
+    let mut match_arms: Vec<(String, String, String)> = Vec::new();
+    let mut if_arms: Vec<(String, String)> = Vec::new();
+    for clause in &clauses[..clauses.len() - 1] {
+        let clause = clause.trim().trim_end_matches('.');
+        let (value, condition) = if let Some(rest) = clause.strip_prefix("returns ") {
+            rest.split_once(" when ")?
+        } else {
+            let (condition, value) = clause.strip_prefix("when ")?.split_once(", returns ")?;
+            (value, condition)
+        };
+        let value = crate::spec::unfence_code(value);
+        if value.is_empty() || !crate::code_source::is_expression(&value) {
+            return None;
+        }
+        if condition.contains(" after ") {
+            return None;
+        }
+        let condition = crate::spec::unfence_code(condition);
+        if let Some((subject, key)) = condition.split_once(" is ") {
+            let subject = subject.trim();
+            let key = key.trim();
+            if crate::spec::pattern_shaped(subject, key) {
+                match_arms.push((subject.to_string(), key.to_string(), value));
+                continue;
+            }
+        }
+        let condition = crate::spec::arm_condition(&condition)?;
+        if_arms.push((condition, value));
+    }
+    if !match_arms.is_empty() {
+        if !if_arms.is_empty() {
+            return None;
+        }
+        let subject = match_arms[0].0.clone();
+        if !match_arms.iter().all(|(seen, _, _)| *seen == subject) {
+            return None;
+        }
+        let mut effects = Vec::new();
+        for (_, key, value) in match_arms {
+            effects.push(effect("match_value", &key, &subject, &value, span));
+        }
+        effects.push(effect("match_default", "", "", &default, span));
+        return Some(effects);
+    }
+    let mut effects = Vec::new();
+    for (condition, value) in if_arms {
+        effects.push(effect("if_value", &condition, "", &value, span));
+    }
+    effects.push(effect("if_default", "", "otherwise", &default, span));
+    Some(effects)
 }
 
 /// A clause run at any depth. A branch and a loop are bodies of clauses, so

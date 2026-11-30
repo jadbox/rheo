@@ -321,15 +321,36 @@ The first projection is the **tail chain after leading binds** (`relation`),
 using the existing `Body::Sequence { stmts, tail }`. Falsifier: exactness
 moves, the audited body still refuses, or `lossy` moves into a nested body.
 
-**Tail chain, first projection: the wrong form (2026-11-30).** The scoped
-tail (leading binds + chain) fires and normalizes every condition
-(`op == "<="`), but `relation`'s source is `match op { "==" => … }`, not an
-`if`. The condition grammar's third projection is **pattern membership**: arms
-`S is K` that share a subject are one dispatch, not equalities. As an `if`
-chain the tail measured 3792/20 (exact/lossy), so it is reverted; the dispatch
-tail is the next piece. Two findings are kept for it: a quoted object needs its
-own `literal_after` (`noun_after` skips `"=="`), and the `<=`/`>=` refusal must
-be string-aware (an operator inside `"<="` is data, not a compound comparison).
+**Tail chain, first projection (2026-11-30).** A leading run of `binds`
+followed by a guarded value chain is a `Body::Sequence { stmts, tail }`. The
+chain's form is **classified from the arms**: `S is K` arms that share a
+subject are `match_value`/`match_default` (the reader's `match`); code
+conditions are `if_value`/`if_default`. An arm or default with `after S` is the
+arm-block law's and is excluded — it carries leading statements, which the tail
+does not.
+
+| attempt | exact | refused_spec | lossy |
+| --- | ---: | ---: | ---: |
+| baseline | 3790 | 0 | 15 |
+| as an `if` chain (no form) | 3792 | 0 | 20 |
+| classified tail, `after` arms claimed | 3796 | 0 | 18 |
+| classified tail, `after` excluded | **3798** | 0 | 15 |
+
+`relation` round-trips identical: its `match op { "==" => … }` is emitted as a
+match, not an if. `refused_synth` 30 → 27. Contract fixes in the same work:
+`project_prose` accepts a `match_value` tail, and a comparison inside a call or
+closure (`subject.ends_with(|c| c == 's')`) refuses again — a compound
+expression is not a simple term.
+
+Findings kept from the failed `if` variant: a quoted object needs
+`literal_after` (`noun_after` skips `"=="`), and the `<=`/`>=` refusal must be
+string-aware (an operator inside `"<="` is data).
+
+The remaining condition projections are **whole-body dispatch** (a body that is
+only a chain, no leading binds) and the **containment** distinction: the
+reader's `is` covers a match arm, an equality, and `lower.contains`, and the
+sentence does not carry which. The tail only classifies when a subject is
+pattern-shaped over ground keys.
 
 ## Real-world prose→code: the cat server (2026-11-30)
 

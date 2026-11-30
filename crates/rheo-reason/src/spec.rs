@@ -260,6 +260,8 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                         | "when"
                         | "if_value"
                         | "if_value_block"
+                        | "match_value"
+                        | "match_default"
                 )
             })
             // `state` is a statement too: a body that is one mutation
@@ -2074,7 +2076,7 @@ fn when_returns_chain(text: &str) -> Option<(String, String, String)> {
 
 /// A pattern is code: `_`, a tuple, a path with a payload, or a literal. The
 /// slot is a path, never prose.
-fn pattern_shaped(slot: &str, key: &str) -> bool {
+pub(crate) fn pattern_shaped(slot: &str, key: &str) -> bool {
     let slot_ok = crate::code_source::is_expression(slot);
     let key_ok = key == "_"
         || key.contains("::")
@@ -2218,6 +2220,55 @@ fn join_separator(text: &str) -> Option<String> {
         _ => return None,
     };
     Some(value.to_string())
+}
+
+/// Strip every syntax backtick from a code value. A double-fenced span keeps
+/// its inner backticks; a backtick inside a string or comment is data.
+pub(crate) fn unfence_code(text: &str) -> String {
+    let text = text.trim();
+    let ticks = text.chars().take_while(|ch| *ch == '`').count();
+    if ticks >= 2 && text.ends_with(&"`".repeat(ticks)) {
+        return unfence_span(text);
+    }
+    let mask = crate::code_source::code_mask(text);
+    text.char_indices()
+        .filter(|(at, ch)| !(*ch == '`' && mask.get(*at).copied().unwrap_or(true)))
+        .map(|(_, ch)| ch)
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
+/// A chain arm's condition: a code expression verbatim, or a prose
+/// comparison (`op is 0`) lowered to its code form.
+pub(crate) fn arm_condition(text: &str) -> Option<String> {
+    let text = unfence_code(text);
+    let prose = [
+        " is ",
+        " falls below",
+        " is below",
+        " is above",
+        " exceeds",
+        " equals",
+    ]
+    .iter()
+    .any(|cue| text.contains(cue));
+    if !prose && crate::code_source::is_expression(&text) {
+        return Some(text);
+    }
+    let (subject, relation, object) = condition(&text)?;
+    let op = match relation.as_str() {
+        "lt" => "<",
+        "gt" => ">",
+        "eq" => "==",
+        _ => return None,
+    };
+    let object = if literal_kind(&object).is_some() {
+        object
+    } else {
+        literal_or_ident(&object)
+    };
+    Some(format!("{} {op} {object}", ident(&subject)))
 }
 
 /// Strip the outer backtick run, keeping any backticks inside the span.
@@ -3858,9 +3909,20 @@ fn condition(clause: &str) -> Option<(String, String, String)> {
     if clause.contains('`') {
         return None;
     }
+    // A call or a closure is a compound expression; its inner comparison is
+    // not the sentence's simple terms (`subject.ends_with(|c| c == 's')`).
+    if clause.contains('(') || clause.contains('|') {
+        return None;
+    }
     // The symbolic form is what code→prose emits: `x < 0`. A compound
     // comparison has no declared relation and refuses.
-    if clause.contains("<=") || clause.contains(">=") {
+    let mask = crate::code_source::code_mask(clause);
+    let code_op = |needle: &str| {
+        clause
+            .match_indices(needle)
+            .any(|(at, _)| mask.get(at).copied().unwrap_or(false))
+    };
+    if code_op("<=") || code_op(">=") {
         return None;
     }
     // The symbolic form is written with spaces (`x < 0`); a bare `<` is a
@@ -3868,13 +3930,18 @@ fn condition(clause: &str) -> Option<(String, String, String)> {
     for (operator, relation) in [(" < ", "lt"), (" > ", "gt"), (" == ", "eq")] {
         if let Some(at) = clause.find(operator) {
             let subject = noun_before(&clause[..at])?;
-            let object = noun_after(&clause[at + operator.len()..])?;
+            let tail = &clause[at + operator.len()..];
+            let object = literal_after(tail).or_else(|| noun_after(tail))?;
             // The simple-comparison law names both terms (`ident`/`i64`). A
             // compound subject or a non-integer literal is carried verbatim
             // by the expression chain; naming it here would drop the
             // expression (`(value - value.round()).abs() < 1e-9` became
             // `value < v_1e_9`).
-            if !plain_ident(&subject) || !(plain_ident(&object) || object.parse::<i64>().is_ok()) {
+            if !plain_ident(&subject)
+                || !(plain_ident(&object)
+                    || object.parse::<i64>().is_ok()
+                    || literal_kind(&object).is_some())
+            {
                 return None;
             }
             return Some((subject, relation.to_string(), object));
@@ -3891,7 +3958,8 @@ fn condition(clause: &str) -> Option<(String, String, String)> {
     for (cue, relation) in relations {
         if let Some(at) = find_phrase(clause, cue) {
             let subject = noun_before(&clause[..at])?;
-            let object = noun_after(&clause[at + cue.len()..])?;
+            let tail = &clause[at + cue.len()..];
+            let object = literal_after(tail).or_else(|| noun_after(tail))?;
             return Some((subject, relation.to_string(), object));
         }
     }
@@ -4128,6 +4196,27 @@ fn noun_before(text: &str) -> Option<String> {
     }
     words.reverse();
     (!words.is_empty()).then(|| words.join(" "))
+}
+
+/// A quoted string literal at the head of `text`. `noun_after` skips
+/// punctuation, so a quoted object would otherwise take a later word.
+fn literal_after(text: &str) -> Option<String> {
+    let text = text.trim_start();
+    let quote = text.chars().next()?;
+    if !matches!(quote, '"' | '\'') {
+        return None;
+    }
+    let mut escaped = false;
+    for (at, ch) in text[1..].char_indices() {
+        if escaped {
+            escaped = false;
+        } else if ch == '\\' {
+            escaped = true;
+        } else if ch == quote {
+            return Some(text[..at + 2].to_string());
+        }
+    }
+    None
 }
 
 fn noun_after(text: &str) -> Option<String> {

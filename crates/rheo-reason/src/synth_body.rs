@@ -453,6 +453,9 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
     if kinds(&["fold"]) {
         return fold_body(spec);
     }
+    if kinds(&["bind"]) && kinds(&["match_value"]) {
+        return sequence_body(spec);
+    }
     if kinds(&["match_value"]) || kinds(&["case"]) {
         return value_dispatch_body(spec);
     }
@@ -907,12 +910,32 @@ fn value_dispatch_body(spec: &Spec) -> Result<Body, String> {
 fn chain_kind(kind: &str) -> bool {
     matches!(
         kind,
-        "if_value" | "if_value_block" | "if_default" | "if_default_block"
+        "if_value"
+            | "if_value_block"
+            | "if_default"
+            | "if_default_block"
+            | "match_value"
+            | "match_default"
     )
 }
 
 /// The chain as one expression: `if c { S; V } else if … else { T; W }`.
 fn chain_expression(effects: &[crate::spec::Effect]) -> String {
+    if let Some(subject) = effects
+        .iter()
+        .find(|effect| effect.kind == "match_value")
+        .map(|effect| effect.relation.as_str())
+    {
+        let mut value = format!("match {subject} {{\n");
+        for effect in effects.iter().filter(|effect| effect.kind == "match_value") {
+            value.push_str(&format!("    {} => {},\n", effect.subject, effect.object));
+        }
+        if let Some(default) = effects.iter().find(|effect| effect.kind == "match_default") {
+            value.push_str(&format!("    _ => {},\n", default.object));
+        }
+        value.push('}');
+        return value;
+    }
     let mut value = String::new();
     for effect in effects {
         if !matches!(effect.kind, "if_value" | "if_value_block") {
@@ -952,11 +975,14 @@ fn sequence_body(spec: &Spec) -> Result<Body, String> {
     let mut tail = None;
     if let Some(at) = effects
         .iter()
-        .position(|effect| matches!(effect.kind, "if_value" | "if_value_block"))
+        .position(|effect| matches!(effect.kind, "if_value" | "if_value_block" | "match_value"))
         && effects[at..].iter().all(|effect| chain_kind(effect.kind))
-        && effects[at..]
-            .iter()
-            .any(|effect| matches!(effect.kind, "if_default" | "if_default_block"))
+        && effects[at..].iter().any(|effect| {
+            matches!(
+                effect.kind,
+                "if_default" | "if_default_block" | "match_default"
+            )
+        })
     {
         // A body that is only a chain is the value-return row itself, unless an
         // arm runs statements: then the chain is the tail of an empty sequence.
