@@ -191,10 +191,13 @@ and `.git`); `check <dir>` is the read-only analogue. Measured on a fixture:
 The audit suite is 8/8.
 
 **External read-back (2026-11-30).** Four real crates were checked over their
-whole `src` trees: `memchr` 2.7.6 (326 functions, 322 exact, 0 not exact, 4
+whole `src` trees: `memchr` 2.7.6 (326 functions, 325 exact, 0 not exact, 1
 refused), `either` 1.19.0 (119, 118 exact, 1 refused), `itoa` 1.0.15 (6, 6
-exact), `ryu` 1.0.20 (44, 38 exact, 0 not exact, 6 refused). Total **495
-functions, 484 exact (97.8%), 0 not exact, 11 refused**. The chain-after-prefix
+exact), `ryu` 1.0.20 (44, 40 exact, 0 not exact, 4 refused). Total **495
+functions, 489 exact (98.8%), 0 not exact, 6 refused**. The nested-delimiter
+arm law (a struct literal or a call with an `unsafe { … }` is one value) closed
+most of the remaining class; the rest are else-if, destructuring, and clause
+grammar. The chain-after-prefix
 class is closed by the sequence law, not a new IR node: `Body::Sequence` already
 carries an expression tail, and the missing pieces were the projection and the
 body routing.
@@ -249,9 +252,9 @@ the answer path. Tests: audit 9/9, rebuild 3/3. **Status: committed; gate
 green.**
 
 **Broader external read-back (2026-11-30, not a gate).** Two more real crates
-were checked over `src`: `anyhow` 1.0.105 (95 functions, 88 exact, 1 not exact,
-6 refused) and `bytes` 1.12.1 (366, 355 exact, 0 not exact, 11 refused).
-Combined **443/461 exact (96.1%)**. The dominant refusals are the same classes:
+were checked over `src`: `anyhow` 1.0.105 (95 functions, 91 exact, 1 not exact,
+3 refused) and `bytes` 1.12.1 (366, 359 exact, 0 not exact, 7 refused).
+Combined **450/461 exact (97.6%)**, 1 not exact, 10 refused. The dominant refusals are the same classes:
 flat `when c, binds …` block boundaries, else-if, a nested `unsafe { … }` value,
 and functions that only call another function (no declared mechanism cue). This
 is coverage, not a claim: the external check measures exactness, not a
@@ -679,6 +682,14 @@ embedded in a larger span (a call argument), the enclosing span is widened to
 the wider fence too, so the sentence stays one span. The embedded `f` call is
 still not byte-exact because the writer omits the semicolon on a void call;
 that is a separate statement law.
+
+**A nested delimiter is part of an arm value (2026-11-30).** The arm splitter
+rejected any code brace, so a struct literal or a call containing an
+`unsafe { … }` was read as a nested block. It now allows nested delimiters in
+the value and refuses only a bare block or a control expression. Corpus 3684
+→ 3690, wrong 0, spec refusals 14 → 12. anyhow `object_downcast` now reads
+structurally; it is not byte-exact because its comments are stripped, which is
+the known comment/span boundary, not a misread.
 
 **A multi-line string is one value (2026-11-30).** `bind_clause` refused a
 binding whose string literal contained a newline, on the premise that the

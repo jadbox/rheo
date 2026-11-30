@@ -1806,9 +1806,6 @@ fn has_code_brace(text: &str) -> bool {
 /// emits `returns V when C after S`, and `if_value_block` carries `S`.
 fn outcome_parts(text: &str) -> Result<(String, Vec<String>), String> {
     let text = text.trim();
-    if has_code_brace(text) {
-        return Err("nested block".to_string());
-    }
     let terminated = text.trim_end().ends_with(';');
     let parts: Vec<&str> = split_top(text, ';')
         .into_iter()
@@ -1825,8 +1822,18 @@ fn outcome_parts(text: &str) -> Result<(String, Vec<String>), String> {
     }
     let leading: Vec<String> = leading.iter().map(|part| part.to_string()).collect();
     let value = last.trim_end_matches(';').trim();
-    if value.is_empty() {
+    // A nested delimiter is part of the value: a struct literal, a call with
+    // an `unsafe { … }`, a closure. A bare block or a control expression is
+    // not an arm value and keeps refusing.
+    if value.is_empty() || !single_value(value) {
         return Err("not one outcome expression".to_string());
+    }
+    if value.starts_with('{')
+        || ["if ", "match ", "for ", "while ", "loop "]
+            .iter()
+            .any(|cue| value.starts_with(cue))
+    {
+        return Err("nested block".to_string());
     }
     Ok((crate::prose::flatten(value), leading))
 }
@@ -2015,6 +2022,26 @@ mod tests {
         assert_eq!(
             text,
             "`help` returns `` r#\"use `rheo` to ask\"# ``."
+        );
+    }
+
+    #[test]
+    fn a_nested_delimiter_is_one_arm_value() {
+        let text = explain_function(
+            "fn f(x: u32) -> Option<u32> { if x > 0 { let y = g(x); Some(unsafe { h(y) }) } else { None } }",
+        )
+        .expect("nested delimiter value");
+        assert!(
+            text.contains("returns `Some(unsafe { h(y) })` when `x > 0`"),
+            "{text}"
+        );
+        // A bare block is not an arm value.
+        assert!(
+            explain_function(
+                "fn f(x: bool) -> u32 { if x { { a(); b() } } else { 0 } }"
+            )
+            .is_err(),
+            "a bare block value must refuse"
         );
     }
 
