@@ -22,7 +22,7 @@ The previous ledger is archived at
 | --- | --- | --- |
 | Authored TS (authored corpus) | 63/63 exact · 63 token-equal · 0 refused | `scripts/scan-ts.py` |
 | Published TS (local packages) | 233/233 exact · 233 token-equal · 0 not exact · 0 refused | `scripts/scan-published-ts.sh`; 32 files hash-locked, 14 packages. The old 421/455 corpus is retired |
-| Rust corpus | **3701 fast · wrong 0** (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
+| Rust corpus | **3702 fast · wrong 0** (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
 | External Rust read-back | **493/495 exact (99.6%) · 0 not exact · 2 refused** | memchr 326/326, either 118/119, itoa 6/6, ryu 43/44 |
 | Broader external | **450/461 exact (97.6%) · 1 not exact · 10 refused** | anyhow 91/95, bytes 359/366 |
 | Gate | ~50 s, 213 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
@@ -731,6 +731,14 @@ fix that skipped the expression block corrected the sentence but dropped the
 corpus 3697 → 3695 (explain 8 → 10): two bodies fell out of the round trip.
 Reverted. The misread is real; the fix needs the projector/writer to carry the
 condition form first, not the lexer alone.
+
+**A wildcard binding body is an effect (2026-11-30).** `let _ =
+self.child.kill();` discards a value; a body of such statements is a
+restatement, not a dead value. The restatement law now accepts a bind-only
+body when every bind is `_`, the effect form. Corpus 3701 → 3702, spec
+refusals 10 → 9; the `drop` shape is identical. A named bind-only body is a
+faithful restatement too (a dead value is still what the source says), not a
+false mechanism.
 
 **A pipe inside a call is not the condition connective (2026-11-30).** A
 single `|` in `matches!(x, "a" | "b")` was read as a closure/union, so the

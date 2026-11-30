@@ -2034,6 +2034,16 @@ mod tests {
     }
 
     #[test]
+    fn a_wildcard_binding_body_is_an_effect() {
+        let text = explain_function(
+            "fn f(c: &mut Child) { let _ = c.kill(); let _ = c.wait(); }",
+        )
+        .expect("wildcard effects");
+        assert!(text.contains("binds _ to"), "{text}");
+        assert!(crate::spec::project_prose("p", &text).is_ok(), "{text}");
+    }
+
+    #[test]
     fn a_predicate_chain_with_constructor_values_is_an_if_value() {
         let text = explain_function(
             "fn f(x: u32) -> Option<&'static str> { if x == 0 { Some(\"zero\") } else { None } }",

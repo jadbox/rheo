@@ -254,7 +254,13 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             .iter()
             .all(|effect| matches!(effect.kind, "bind" | "return" | "type_hint"))
         && effects.iter().any(|effect| effect.kind == "bind")
-        && effects.iter().any(|effect| effect.kind == "return")
+        && (effects.iter().any(|effect| effect.kind == "return")
+            // A `_` binding is an effect: `let _ = self.child.kill();`. A
+            // named binding with no return is a dead value and refuses.
+            || effects
+                .iter()
+                .filter(|effect| effect.kind == "bind")
+                .all(|effect| effect.subject.trim() == "_"))
     {
         return Ok(Spec {
             claim: lowered.trim().to_string(),
