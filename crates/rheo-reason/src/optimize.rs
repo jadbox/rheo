@@ -889,6 +889,9 @@ fn annotation_pins(value: &str) -> bool {
                 | "BTreeSet::new()"
         )
         || value.ends_with(".into()")
+        // A generic factory takes its target type from the annotation.
+        || value.contains(".collect()")
+        || value.contains(".parse()")
 }
 
 /// Whether the name appears anywhere except the binding line and its return.
@@ -1031,6 +1034,11 @@ mod tests {
         assert_eq!(n, 0);
         // An empty collection takes its element type from the annotation.
         let (_, n) = inline_returns("  const x: Vec<u8> = vec![];\n  return x;");
+        assert_eq!(n, 0);
+        // A generic factory's target type is the annotation's.
+        let (_, n) = inline_returns("  let x: Vec<u8> = values.collect();\n  return x;");
+        assert_eq!(n, 0);
+        let (_, n) = inline_returns("  let x: u64 = text.parse()?;\n  return x;");
         assert_eq!(n, 0);
     }
 
