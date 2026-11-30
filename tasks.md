@@ -909,14 +909,50 @@ instruction/adjective passage).
 holdout fell **43 → 41**. Reverted. The audio row needs the passage rank, not
 the bonus.
 
-**Proposed: effectful loop collapse (2026-11-30, not implemented).** A loop
-whose body is one **idempotent** effect with loop-invariant arguments and a
-proven non-empty finite trip count collapses to that effect once. `console.log`
-is not idempotent (N lines); a fallible `await` repeats its failure; a zero-trip
-loop does nothing. The IR has no idempotence kind and no trip-count fact, so the
-optimizer does not attempt it. The law needs an effect lattice
-(pure / idempotent write / observable output / fallible I/O) and a trip-count
-fact; the covering test alone would not catch N writes.
+**Proposed: effect classes, liveness, and dead calls (2026-11-30, not
+implemented).** The idempotence kind is not only a loop law. It is an **effect
+class** on every call and body:
+
+```text
+pure              no observable effect, deterministic
+idempotent        the same value/state, safe to repeat
+observable        output (log, print, network send)
+fallible          may fail; repetition changes the failure trace
+```
+
+A callee carries its class as its **declared contract**; a call's effect is the
+callee's effect set, so the law composes instead of naming functions. No
+hard-coded list: the adapter or declaration supplies the class (`#[must_use]`,
+a pure/IO contract), and the engine reasons over classes.
+
+**Liveness is separate from effect.** The LSP (and the engine's `reads`) can
+tell whether a return value is used. A value is live when it reaches the
+caller's returned value or an **effect argument**; a value passed to
+`console.log` or a file write is live even though it is not the caller's return.
+So:
+
+- unused return + **pure** callee → a dead call; removable (the single-
+  assignment case is `drop_dead_stores`).
+- unused return + **observable** or **fallible** callee → not removable
+  (`console.log` is the effect; a failed `await` repeats).
+- value only fed to an effect → live; removing it changes the effect argument.
+
+**Loops** use the same classes plus a **trip count**: one idempotent effect with
+loop-invariant arguments and a proven non-empty finite trip count collapses to
+one; a zero-trip loop does nothing; `console.log` is N lines; a fallible `await`
+repeats its failure.
+
+The IR has no effect class and no trip-count fact, so the optimizer does not
+attempt any of this. The proof is the covering test plus the declared effect
+trace; the test alone cannot catch N writes or a dropped log. Falsifiers: a
+removed `console.log`, a zero-trip loop that writes once, a dead pure call whose
+callee actually logs.
+
+**Loser: the textual unit-tail rewrite (2026-11-30).** Rewriting a unit
+function's final `returns match`/`returns println!` to `then …` in the sentence
+left `restore_originals` and `print_what_if` not identical and moved the corpus
+not at all (3736). The form lives in the emitter's block/return spelling, not
+in the sentence text. Reverted.
 
 **The closure invariant is closed at the projection level (2026-11-30).** A
 guard arm that binds then returns is bracketed (`when c, [binds …; returns …];
