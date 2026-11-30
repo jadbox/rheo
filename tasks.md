@@ -57,8 +57,10 @@ The previous ledger is archived at
    `adler2` `0 rewritten, 13 unchanged`; the rewritten `itoa` crate passes
    13/13 of its own tests. The raw shape occurs in 258 registry files, so it is
    a general law, not a one-crate special case; only `itoa` is gated so far.
-   The recognizer is Rust syntax (`Type { field }`); the TypeScript adapter
-   needs its own spelling and falsifier, which is the seam's rule.
+   `erased-serde` bounds it from the other side: two bodies build under the
+   law, but no test names them, so the covering gate rewrites neither. The
+   recognizer is Rust syntax (`Type { field }`); the TypeScript adapter needs
+   its own spelling and falsifier, which is the seam's rule.
 
 3. **Restore the published TypeScript scan before quoting `421/455`.** The
    current tree has `scripts/scan-ts.py` but not the `scripts/ts_scan3.py` the
