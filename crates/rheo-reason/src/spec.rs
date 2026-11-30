@@ -3868,8 +3868,17 @@ fn temporal_pronoun(before: &str) -> Option<String> {
 /// `X is <past participle>` -> (patient, state). The agent is suppressed.
 fn passive_transform(text: &str) -> Option<(String, String)> {
     let words: Vec<&str> = text.split_whitespace().collect();
+    let mut cursor = 0usize;
     for (index, word) in words.iter().enumerate() {
         if !matches!(*word, "is" | "are" | "was" | "were") {
+            continue;
+        }
+        // The word's own offset decides; a cue inside a fence is data.
+        let Some(offset) = text[cursor..].find(word).map(|at| cursor + at) else {
+            continue;
+        };
+        cursor = offset + word.len();
+        if inside_fence(text, offset) {
             continue;
         }
         let Some(state) = words.get(index + 1) else {
@@ -3974,12 +3983,20 @@ fn find_phrase(text: &str, phrase: &str) -> Option<usize> {
         let before = text[..start].chars().next_back();
         let after = text[end..].chars().next();
         let boundary = |ch: Option<char>| ch.is_none_or(|ch| !ch.is_alphanumeric());
-        if boundary(before) && boundary(after) {
+        // A cue inside a fenced code span is data: "a render is emitted by its
+        // language" is a quoted value, not a passive transform.
+        if boundary(before) && boundary(after) && !inside_fence(text, start) {
             return Some(start);
         }
         from = start + phrase.len().max(1);
     }
     None
+}
+
+/// Whether a byte offset sits inside a fenced span (an odd number of backticks
+/// before it).
+fn inside_fence(text: &str, at: usize) -> bool {
+    text[..at].chars().filter(|ch| *ch == '`').count() % 2 == 1
 }
 
 fn clause_after<'a>(text: &'a str, cues: &[&str]) -> Option<&'a str> {

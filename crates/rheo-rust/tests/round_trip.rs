@@ -749,16 +749,19 @@ fn workspace_bodies_round_trip_without_a_wrong() {
             // explains to the same sentence: a clause was dropped or moved.
             // A formatting difference that preserves the clause sequence
             // re-derives the same sentence.
-            let reexplained = explain_function(&made.body);
+            // Re-explain the whole function the writer produced, not the body
+            // alone: a body has no signature, and `explain_function` finds its
+            // name in one. The row is lossy when the written function states a
+            // different mechanism.
+            let reexplained = explain_function(&made.source);
             if !matches!(&reexplained, Ok(text) if text == &explanation) {
                 lossy += 1;
                 if std::env::var_os("RHEO_SAMPLE_LOSSY").is_some() && lossy <= 30 {
                     println!(
-                        "lossy: {}\n  file={}\n  offset={}\n  at={}\n  was={}\n  now={}\n  made={}",
+                        "lossy: {}\n  file={}\n  diverge={}\n  was={}\n  now={}\n  made={}",
                         made.name,
                         file.display(),
                         at,
-                        made.source,
                         explanation,
                         reexplained.as_deref().unwrap_or("<refused>"),
                         made.body.chars().take(160).collect::<String>()

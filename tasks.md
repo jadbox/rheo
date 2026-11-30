@@ -1026,6 +1026,26 @@ Corpus 3972 → **3974** exact, lossy 2, refused_spec 0, wrong 0. Next candidate
 law: the loop that keeps a running best (`cheapest`, `Product | null`) is a
 `min_by`, but its seed and tie rule need a proof, not a guess.
 
+**A cue inside a code span is data (2026-11-30).** `from_body`'s explanation
+quotes a `match` that contains the words "a render is emitted by its
+language". The passive-transform cue (`is …ed`) matched *inside the span*, so
+the projection became a transform `render → emitted` and the writer emitted
+`fn render_to_emitted(render: bool) -> bool { render }` — a wrong body counted
+as lossy. `find_phrase` and `passive_transform` now ignore a cue between
+backticks. The row is now an explicit explain refusal (the reader does not yet
+have a shape for a body that is one quoted `Ok(match …)`), not a wrong body.
+
+**The lossy measure is honest (2026-11-30).** It re-explained `made.body`
+(a body has no signature; the explainer found a name elsewhere) and printed
+`at`/`offset` for values that are not offsets. It now re-explains the whole
+written function (`made.source`) and prints `diverge` (the first differing
+character), `was`, `now`, `made`.
+
+Corpus **3975** exact, lossy **1**, refused_explain 8, refused_spec 0, wrong 0.
+The remaining row is the policy `format_text`: the written body re-explains
+with a clause composition that differs by 93 characters beyond indentation —
+a real residual in the writer's re-indentation of a quoted block.
+
 ## Real-world prose→code: the cat server (2026-11-30)
 
 Prompt, through the OpenAI-compatible service:
