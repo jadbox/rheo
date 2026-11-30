@@ -204,8 +204,11 @@ only runs on a body that **starts** with `if`; the ryu chains are tails after
 `debug_assert`, so the sequence reader still routes them to the refusing
 `if_else`. The real next step is sequence integration: the trace shows `if_chain` is never
 called — the statement sequence routes a tail `if` straight to
-`block_then_tail`. `if_chain` must be tried from that tail path (and its clause
-used without the function-name prefix), not from `explain_after_bindings`. The `u64` class is closed: a
+`block_then_tail`. Calling `if_chain` from the `block_then_tail` else-if branch
+also declines: the `body` there is the **outer** `if sign` body, not the tail
+chain, so `if_chain` sees the first `if` and returns None. The integration point
+is the sequence split: pass the **segmented tail** (the chain after
+`debug_assert`) to `if_chain`, not the outer body. The `u64` class is closed: a
 compute body keeps its declared width, so ryu `d2s_intrinsics` is 8/8 exact
 (was 5/8). **Status: committed; gate green.** Its first gate failed because the
 docs router stole existing document questions (`ask doc.md "does this document
