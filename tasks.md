@@ -604,7 +604,9 @@ tasks in a file` builds a genuinely multi-module Rust crate: `src/lib.rs`,
 (add/list/done/pending, `--file`, stdin title), and `tests/cli.rs`. Four
 templates, 0 derived; the generated suite passes and the CLI runs on a real
 state file. The corpus moves **7/8 → 8/9** built and exact; the gridless
-tic-tac-toe remains the one refusal.
+tic-tac-toe remains the one refusal. Read-back is clean: `store.rs` 6/6,
+`main.rs` 1/1, `tests/cli.rs` 1/1 byte-exact; `lib.rs` has no function;
+`audit` explains 8/8 with 0 refused. No reader/writer gap is exposed.
 
 **The count-only grid is the fifth family.** `a 5x5 grid that counts
 neighbours` now builds `fn neighbours(`, counts the eight neighbouring cells
