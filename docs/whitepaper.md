@@ -1147,6 +1147,14 @@ an `if`/`while` condition keeps the binding. The law is line-local and its
 oracle is the crate's own test suite; a candidate without a covering test is
 refused, not rewritten.
 
+**A value is parenthesized by its position, not its last byte.** A ternary or
+binary value in a member position is grouped: `a ? b : f()` ends in `)`, yet
+`a ? b : f().replace(…)` rebinds the access to the false branch. Inside a call
+argument the comma already delimits the expression, so the bare value stands —
+`cmp::min(a - b, c)` needs no parentheses. A name that is the target of a
+mutation (`i--`, `++i`, `i += 1`) is not a read and keeps its binding:
+substituting an expression there would write to a temporary.
+
 **A sole-field constructor is a projection, not a Rust rule.** A binding read
 exactly once by a constructor's sole shorthand slot, at the same point, is the
 slot's value: `let x = e; Type { x }` becomes `Type { x: e }`. The engine owns
@@ -2563,7 +2571,13 @@ when the full phrase and the name are unattested, the **head** (`process
 philosophy` -> `philosophy`) is searched, because a compound is defined under
 its head; a citation under a part is labelled as such, never presented as a
 definition of the whole. A purpose clause
-(`is for people`, `hopes to support`) is not a definition. A definition answer
+(`is for people`, `hopes to support`) is not a definition. A **verb clause**
+(`Web Sockets requires …`) and an **adverb + adjective** predicate (`still
+quite volatile`) are properties, not kinds, for every term. A **conditional**
+(`If the browser supports the audio element`) is a use, not a defining clause.
+Within a page, a passage whose first mention of the term is the subject of a
+finite or relative clause (`the protocol that Web Sockets use`) is preferred to
+a longer mention. A definition answer
 leads with its definition claims; other mentions are counted, not quoted as
 definitions. A term answer is a
 **quote, not a dump**: when a definition question has no attested definition, the answer says

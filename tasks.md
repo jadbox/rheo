@@ -25,7 +25,7 @@ The previous ledger is archived at
 | Rust corpus | **3736 fast · wrong 0 · refused_spec 0** (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
 | External Rust read-back | **493/495 exact (99.6%) · 0 not exact · 2 refused** | memchr 326/326, either 118/119, itoa 6/6, ryu 43/44 |
 | Broader external | **453/461 exact (98.3%) · 1 not exact · 7 refused** | anyhow 91/95, bytes 362/366 |
-| Prose holdout | **45/46 exact (0.98) · 0 false-answer rows** | running-head law; Dune 27/30 |
+| Prose holdout | **46/46 exact (1.00) · 0 false-answer rows** | running head + sortal predicate + subject tier; Dune 27/30 |
 | Gate | ~50 s, 213 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
 | Optimizer | 6 laws; condition inline gated on pxfm/kurbo/tract-linalg; call inline gated on pxfm/memchr/base64 **restored (2)** | sole-slot gated on 10 crates; coverage is the filter |
 | Prose plan merge | merge + named blocker | `rheo ask "simplify …"` |
@@ -519,6 +519,20 @@ later item to dodge a failing earlier one.
    `audit`/`map`/`optimize` on a path outside the predicate now refuses "no
    code adapter" instead of falling through `language_of`'s Rust default.
 
+   **The call law is gated on position, not on the last byte (2026-11-30).**
+   Two soundness holes found by the TypeScript reach study are closed.
+   `primary()` called a value primary when it merely ended in `)`, so
+   `a ? b : f()` in `n.replace(…)` emitted `a ? b : f().replace(…)` and the
+   member access bound to the false branch only; a top-level-operator scan now
+   refuses that, and a value inside a call argument (a comma delimits it) keeps
+   the bare form — the `base64` `cmp::min(len - …, max)` rewrite is unchanged.
+   The read predicates now refuse a mutation site (`i--`, `++i`, `i += 1`):
+   substituting `size | 0` there would write to a temporary. Falsifiers in
+   `optimize::tests` (ternary member, binary member, mutating condition).
+   Measured: the `tinyglobby::getOptions` miscompile is gone and the package
+   reports **0 rewritten, 19 unchanged, 0 failed**; the Rust call-law test and
+   its 233-test crate stay green.
+
    **A directory verb dispatches by adapter (2026-11-30).** `simplify <dir>`
    carried a second, stale walker that collected `.rs` only and called the Rust
    optimizer, so a TypeScript project was refused as "holds no `.rs` file"
@@ -985,6 +999,18 @@ claim and poisoned the definition. A page's first short unpunctuated line
 exactly the term is a labelled passage (`passages, not a definition`). Holdout
 **44 → 45/46 (0.98)**, `false_answers 0`; Dune 27/30, `roles`, `identity`,
 `definition_holdout` green. The remaining row is Web Sockets.
+
+**A use is not a definition (2026-11-30).** Three enforcement gaps closed the
+last row. (1) The `supports`/`includes` cue scored the term as a definition when
+it was the verb's **object**; that branch is removed. (2) `what_is` admitted
+any object, so `Web Sockets are still quite volatile` passed; a verb clause or
+a degree-adverb adjective is now a property, not a kind, for every term.
+(3) `rank_passages` prefers, within a page, a sentence whose first mention of
+the term is the subject of a finite or relative clause, so the gold
+`protocol that Web Sockets use …` survives; a conditional is not a defining
+clause. Holdout **45 → 46/46 (1.00)**, `false_answers 0`, floor **1.0**;
+`definition_holdout` 20/20, the audio row still cited (the falsifier), Dune
+27/30, `roles` and `identity` green.
 
 **Loser: the textual unit-tail rewrite (2026-11-30).** Rewriting a unit
 function's final `returns match`/`returns println!` to `then …` in the sentence

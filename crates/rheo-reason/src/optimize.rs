@@ -84,16 +84,41 @@ fn call_reads_once(line: &str, name: &str) -> bool {
     if trimmed.contains(&format!("&mut {name}")) {
         return false;
     }
-    let after = trimmed.strip_prefix(name).unwrap_or("");
-    if [
-        " =", " +=", " -=", " *=", " /=", " %=", " &=", " |=", " ^=", " <<=", " >>=", "++", "--",
-    ]
-    .iter()
-    .any(|op| after.starts_with(op))
-    {
-        return false;
+    !mutates(trimmed, name)
+}
+
+/// The occurrence is a mutation target (`i++`, `++i`, `i += 1`), not a read:
+/// substituting an expression there would write to it (`(size | 0)--`) or
+/// assign to it, which is not a value position.
+fn mutates(text: &str, name: &str) -> bool {
+    const COMPOUND: &[&str] = &[
+        "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=", ">>>=",
+    ];
+    let bytes = text.as_bytes();
+    let mut at = 0usize;
+    while at + name.len() <= text.len() {
+        let Some(found) = text[at..].find(name).map(|found| found + at) else {
+            return false;
+        };
+        let before_ok = found == 0 || !is_word(bytes[found - 1] as char);
+        let after_ok =
+            found + name.len() == bytes.len() || !is_word(bytes[found + name.len()] as char);
+        if before_ok && after_ok {
+            let before = text[..found].trim_end();
+            let after = text[found + name.len()..].trim_start();
+            let postfix = after.starts_with("++") || after.starts_with("--");
+            let prefix = before.ends_with("++") || before.ends_with("--");
+            // `=` alone is assignment; `==`, `===`, and `=>` are not.
+            let assign =
+                after.starts_with('=') && !after.starts_with("==") && !after.starts_with("=>");
+            let compound = COMPOUND.iter().any(|op| after.starts_with(op));
+            if postfix || prefix || assign || compound {
+                return true;
+            }
+        }
+        at = found + name.len();
     }
-    true
+    false
 }
 
 /// The constructor spelling an adapter supplies for the sole-field law.
@@ -141,7 +166,9 @@ pub fn inline_condition_binding(text: &str) -> (String, usize) {
 /// Whether the line is an `if`/`while` condition that names `name` exactly once.
 fn condition_reads_once(line: &str, name: &str) -> bool {
     let trimmed = line.trim_start();
-    (trimmed.starts_with("if ") || trimmed.starts_with("while ")) && word_count(trimmed, name) == 1
+    (trimmed.starts_with("if ") || trimmed.starts_with("while "))
+        && word_count(trimmed, name) == 1
+        && !mutates(trimmed, name)
 }
 
 /// Count a name as a whole word.
@@ -166,12 +193,15 @@ fn replace_word(text: &str, name: &str, value: &str) -> Option<String> {
         let after =
             found + name.len() == bytes.len() || !is_word(bytes[found + name.len()] as char);
         if before && after && !property {
-            let insert =
-                if primary(value) || whole_condition(text, name) || sole_argument(text, name) {
-                    value.to_string()
-                } else {
-                    format!("({value})")
-                };
+            let insert = if primary(value)
+                || whole_condition(text, name)
+                || sole_argument(text, name)
+                || argument_position(text, found, name)
+            {
+                value.to_string()
+            } else {
+                format!("({value})")
+            };
             let mut out = String::with_capacity(text.len() + insert.len());
             out.push_str(&text[..found]);
             out.push_str(&insert);
@@ -279,11 +309,50 @@ fn paren_close(text: &str, open: usize) -> Option<usize> {
     None
 }
 
+/// Whether an operator at depth zero binds looser than member access. A
+/// quote masks its contents; brackets mask their own levels.
+fn top_level_operator(value: &str) -> bool {
+    let mut depth = 0i32;
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    for ch in value.chars() {
+        if let Some(open) = quote {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == open {
+                quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '"' | '\'' | '`' => quote = Some(ch),
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            '?' | ':' | ',' | '+' | '-' | '*' | '/' | '%' | '<' | '>' | '=' | '!' | '&' | '|'
+            | '^'
+                if depth == 0 =>
+            {
+                return true;
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 /// A value that binds tighter than any operator: a name, a member chain, a
 /// literal, a call, an index, or a parenthesized group.
 fn primary(value: &str) -> bool {
     let value = value.trim();
     if value.is_empty() {
+        return false;
+    }
+    // Member access binds tighter than every binary and the ternary, so a
+    // value that carries a top-level operator must be parenthesized even when
+    // it ends in `)` (`a ? b : f()` is not a primary).
+    if top_level_operator(value) {
         return false;
     }
     if value
@@ -319,6 +388,17 @@ fn whole_condition(text: &str, name: &str) -> bool {
     };
     let condition = rest.split_once('{').map(|(head, _)| head).unwrap_or(rest);
     condition.trim() == name
+}
+
+/// Whether the occurrence sits between a call's `(` or a comma and the next
+/// `,` or `)`. The delimiter bounds the expression, so a non-primary value
+/// needs no parentheses there (`cmp::min(a - b, c)`).
+fn argument_position(text: &str, at: usize, name: &str) -> bool {
+    let before = text[..at].trim_end();
+    let after = text[at + name.len()..].trim_start();
+    let left = before.ends_with('(') || before.ends_with(',');
+    let right = after.starts_with(',') || after.starts_with(')');
+    left && right
 }
 
 /// Whether the occurrence is the sole argument of a call.
@@ -581,6 +661,34 @@ mod tests {
         let (text, n) = drop_dead_stores("  let x = 1;\n  let x = 2;\n  return x;");
         assert_eq!(text, "  let x = 2;\n  return x;");
         assert_eq!(n, 1);
+    }
+
+    #[test]
+    fn a_ternary_value_in_a_member_position_is_parenthesized() {
+        // `a ? b : f()` ends in `)`, but it is not a primary: without parens
+        // the member access binds to the false branch only.
+        let (text, n) = inline_call_argument("  const n = a ? b : f();\n  n.replace(/x/g, \"\");");
+        assert_eq!(n, 1, "{text}");
+        assert!(text.contains("(a ? b : f()).replace"), "{text}");
+    }
+
+    #[test]
+    fn a_binary_value_in_a_member_position_is_parenthesized() {
+        let (text, n) = inline_call_argument("  const n = a || f();\n  n.g();");
+        assert_eq!(n, 1, "{text}");
+        assert!(text.contains("(a || f()).g()"), "{text}");
+    }
+
+    #[test]
+    fn a_mutating_read_keeps_the_binding() {
+        // `i--` writes to the name; substituting `size | 0` would write to a
+        // temporary (`(size | 0)--`), which is not a value position.
+        let (text, n) = inline_condition_binding("  let i = size | 0;\n  while (i-- > 0) {");
+        assert_eq!(n, 0, "{text}");
+        let (text, n) = inline_condition_binding("  let i = 0;\n  while (++i < n) {");
+        assert_eq!(n, 0, "{text}");
+        let (text, n) = inline_condition_binding("  let i = 0;\n  while (i += 1 < n) {");
+        assert_eq!(n, 0, "{text}");
     }
 
     #[test]
