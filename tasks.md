@@ -133,10 +133,10 @@ later item to dodge a failing earlier one.
 
    | cause | count | bodies |
    | --- | --- | --- |
-   | a `do` statement drops its `while` and tail | 1 | `parse` |
+   | a function body is truncated at a nested `do` block | 1 | `parse` |
 
    No new mechanism cue is missing: every body explains and projects. The next
-   reading gain is a `do` statement carrier, not a translator row.
+   reading gain is a body-span carrier, not a translator row.
 3. **The seam.** Acceptance: each law moves to a template row, so a language
    is two tables and two verbs. Falsifier: a second emitter (Python)
    reproduces the row without touching the shared IR.

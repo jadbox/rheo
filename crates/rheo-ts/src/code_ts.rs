@@ -1031,9 +1031,13 @@ fn restated_block(text: &str) -> Option<(&str, &str)> {
     }
     // A brace-less control statement ends at its ';': for (…) await f(x);
     let mut end = own_end(text)?;
+    let do_while = text.trim_start().starts_with("do ");
     while let Some(rest) = text.get(end..) {
         let rest = rest.trim_start();
-        if !continues_statement(rest) {
+        // `while` continues a `do` block; after any other statement it starts
+        // a new loop.
+        let continues = continues_statement(rest) || (do_while && rest.starts_with("while"));
+        if !continues {
             break;
         }
         end = text.len() - rest.len() + own_end(rest)?;
@@ -4133,6 +4137,21 @@ mod locator_tests {
         let source = "const f = (x: number) => ({ value: x });\n";
         let prose = explain_function(source, "f").expect("explain");
         assert!(prose.contains("value: x"), "{prose}");
+    }
+}
+
+#[cfg(test)]
+mod do_form_tests {
+    use super::*;
+
+    #[test]
+    fn a_do_while_keeps_its_condition_and_tail() {
+        let source = "export function f(n: number): number {\n  let i = 0;\n  do {\n    i++;\n  } while (i < n);\n  return i;\n}\n";
+        let prose = explain_function(source, "f").expect("explain");
+        let spec = rheo_reason::adapter::project_prose("x", &prose).expect("project");
+        let made = synthesize_spec(&spec, "export function f(n: number): number").expect("emit");
+        assert!(made.source.contains("while (i < n)"), "{}", made.source);
+        assert!(made.source.contains("return i;"), "{}", made.source);
     }
 }
 

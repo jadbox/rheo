@@ -1654,11 +1654,11 @@ never updated silently.
 
 The flat form carrier closed five of the eight misses: a brace-less guard or
 branch now stays brace-less through `Sequence` and `Stmt::When`, and a flat
-state guard keeps its form through `Block`. One remains: `parse`, a `do` statement that drops its `while` and tail. The
+state guard keeps its form through `Block`. One remains: `parse`, whose function body is truncated at a nested `do` block. The
 `__toESM` miss was a locator bug (`body_open` took an object literal inside an
 arrow expression as the body), and the loop header now chooses `let` when its
 body rebinds the pattern. No mechanism cue is missing; the next gain is a
-`do` statement carrier.
+body-span carrier.
 
 ## What not to test yet
 
