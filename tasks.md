@@ -844,6 +844,17 @@ misses and the sequence sees a stray return. The mark must follow the arm
 frame (set at the arm's close, by the reader's structure), not the effect's
 position. Reverted to 3952/4; gate 113 was green on that state.
 
+**Arm tail at the arm effect: 3948/11 (2026-11-30).** The second design put
+the value on the `arm` effect's `declaration` (computed from the arm body's
+last `returns` clause), so `Frame::Arm.tail` takes it without any
+position-dependent mark; no new synth refusals (25). But exact fell to 3948
+and lossy rose to 11: the reader converts *every* unterminated arm tail to
+`returns`, and eleven arms whose rebuilt form was previously exact change
+shape. The reader's `returns` mark collapses the source's per-arm form
+(value vs statement) at the sentence level; the arm needs its own form flag
+carried from the source, like `else when` carries a chain. Reverted to
+3955/4.
+
 ## Real-world prose→code: the cat server (2026-11-30)
 
 Prompt, through the OpenAI-compatible service:
