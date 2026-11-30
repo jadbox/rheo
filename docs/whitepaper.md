@@ -1439,8 +1439,10 @@ composer delegates every top-level statement to the same clause classifier the
 blocks use, so the two paths cannot disagree. `x op= v` desugars for any pure
 place — a name, a field, a deref, an index — because the place is read twice
 and a call in it is not pure; a call is refused. `if let` is a guarded clause
-with a pattern condition (the TypeScript emitter refuses it by name). A call
-whose argument is a closure is one expression, braces and all. A control block
+with a pattern condition (the TypeScript emitter refuses it by name). A pattern
+may itself carry braces (`Gate::Admitted { .. }`), so a block delimiter is found
+by structure — the first brace after the pattern's `=` — never by the first
+`{`. A call whose argument is a closure is one expression, braces and all. A control block
 is a statement only when a `;` follows it; otherwise it is the function's
 value. A binding splits at the first standalone `=` at the top level, so a
 rustfmt line break after `=` is still one binding, and `==`, `=>`, `!=`, `<=`,
@@ -1448,8 +1450,8 @@ rustfmt line break after `=` is still one binding, and `==`, `=>`, `!=`, `<=`,
 quotes the match whole, so its arms are not clauses of the outer sequence and
 the binding is restated faithfully. A nested `const` or `static` item is
 restated whole too — it is a statement of the body, never a binding and never
-a value. A span flattens whitespace only outside a string: inside one it is
-data, and a line continuation keeps its newline. A `returns` clause must be the last of its block, and the projection
+a value. A span flattens whitespace only outside a string: inside one a newline
+is data, not a clause break, so the literal is one value and one span. A `returns` clause must be the last of its block, and the projection
 refuses one that is not — a mid-sequence tail would silently drop the code
 after it. Measured: explanations 1143 → 518, exact 1510 → 1583, wrong 0;
 snake 15/16 → 16/16 with `main` identical after synthesis, tetris 15/18 →
@@ -1458,10 +1460,12 @@ snake 15/16 → 16/16 with `main` identical after synthesis, tetris 15/18 →
 **A lone tail may be a struct literal; a char literal is quoted.** A body of
 one unterminated statement is the function's value when it is one expression —
 a struct literal (`Game { … }`) as much as a method chain — and an assignment
-or a bare block is not. The statement splitter treats a char literal (`'{'`,
-`'\n'`) as quoted and a lifetime (`'a`) as not, so a brace inside a char
-literal never changes the nesting. Measured: explanations 1136 → 1143, exact
-1504 → 1510, wrong 0.
+or a bare block is not. A `'` opens a character literal only when a closing
+`'` follows within a character's width or an escape; a brace inside one is
+data. Without that close the `'` is a lifetime (`'a`, `'_`), type syntax and
+not a quote: a scanner that opens on every `'` swallows the rest of the line.
+The lexer decides by the closing delimiter; Rust is the first adapter, not the
+law. Measured: explanations 1136 → 1143, exact 1504 → 1510, wrong 0.
 
 **A dispatch is a scope of arms.** ``dispatch `s` [ `pat` => clause; … ]`` is
 a third frame kind beside `when` and `loop`: the dispatch frame holds arms, an
