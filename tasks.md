@@ -680,6 +680,13 @@ the wider fence too, so the sentence stays one span. The embedded `f` call is
 still not byte-exact because the writer omits the semicolon on a void call;
 that is a separate statement law.
 
+**A multi-line string is one value (2026-11-30).** `bind_clause` refused a
+binding whose string literal contained a newline, on the premise that the
+span writer could not round-trip it. The premise was stale: a minimal
+multi-line binding and `write_patterns` both reproduce identically. The guard
+is removed. Corpus 3671 → 3684, wrong 0; explain refusals 14 → 12, spec
+refusals 24 → 14. The value is still one span; the newline is data inside it.
+
 **An `if let` pattern brace is not the block (2026-11-30).** `block_open`
 found the first `{`, which in `if let Gate::Admitted { .. } = gate(c)` is the
 pattern's brace. It now skips to the block after the pattern's `=`, and

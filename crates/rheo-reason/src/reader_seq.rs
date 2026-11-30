@@ -207,11 +207,6 @@ fn bind_clause(statement: &str) -> Option<String> {
     if value.starts_with('{') {
         return None;
     }
-    // A multi-line string is a lexical edge the span writer does not yet
-    // round-trip: refuse rather than emit a broken continuation.
-    if flat(value).contains('\n') {
-        return None;
-    }
     Some(format!(
         "binds {} to {}",
         fence(decl.trim()),
@@ -978,6 +973,13 @@ mod tests {
             explain_sequence("f", body).expect("guarded"),
             "`f` when `value < 0`, then `return None`; appends `value` to `out`; returns `out`."
         );
+    }
+
+    #[test]
+    fn a_multi_line_string_is_one_value() {
+        let body = "let mut out = String::from(\"# page\n\");\n    out.push_str(\"x\");\n    out";
+        let text = explain_sequence("f", body).expect("multi-line string");
+        assert!(text.contains("String::from(\"# page\n\")"), "{text}");
     }
 
     #[test]
