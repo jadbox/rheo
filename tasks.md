@@ -96,6 +96,20 @@ non-integer object; the expression chain carries the condition verbatim.
 law, and it was a wrong rewrite, not only formatting
 (`rheo-rust/tests/condition.rs`).
 
+**A filter's predicate is not its parameter (2026-11-30).** Two writer bugs
+made real filters unreadable: the emitter always added `&` (`|flow|` became
+`|&flow|`), and the filter+map law `literal_or_ident`ed the predicate, so
+`tok.kind == ...` became `tok_kind____...`. The emitter now keeps the source's
+by-value form (a leading `*` gets `&`), and the filter+map law carries a
+`predicate` verbatim. `agreed`, `identifiers_of`, `literals_of` are
+**identical**; corpus **3784 → 3789**, lossy **18 → 15**, `refused_spec 0`,
+`wrong 0` (`rheo-rust/tests/filter.rs`). The first draft removed `&`
+under `.copied()`; the compiler oracle showed `Iterator::filter` passes
+`&Item`, so a value predicate must destructure. The rule is the predicate's
+use: a field/method receiver keeps the reference (`|flow| flow.dimension`), a
+value use destructures (`|&value|`). That kept `agreed`/`identifiers_of`/
+`literals_of` exact and the compiler oracle green.
+
 Sentence preservation is stricter than `exact`. The 19 separate into three
 classes: **clause loss** (the frame law; `preview`, `ask_discover`,
 `merged_support`, `each_in_running` made `true`), **value-law writer form**

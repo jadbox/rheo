@@ -17,8 +17,7 @@ fn a_flat_chain_is_else_if() {
 
 #[test]
 fn a_bracketed_chain_is_else_if() {
-    let sentence =
-        "`f` when `a` [then `x()`]; else when `b` [then `y()`]; otherwise [then `z()`].";
+    let sentence = "`f` when `a` [then `x()`]; else when `b` [then `y()`]; otherwise [then `z()`].";
     let spec = project_prose("test", sentence).expect("spec");
     let made = synth_with(&spec, Some("fn f()")).expect("synth");
     assert!(

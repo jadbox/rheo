@@ -489,8 +489,12 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     declaration: String::new(),
                     kind: "filter",
                     subject: ident(&iter),
+                    object: if relation == "predicate" {
+                        threshold.clone()
+                    } else {
+                        literal_or_ident(&threshold)
+                    },
                     relation,
-                    object: literal_or_ident(&threshold),
                     span: span.clone(),
                 },
                 Effect {
@@ -2141,6 +2145,11 @@ fn filter_map(lowered: &str) -> Option<(String, String, String, String, String)>
             .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
     {
         return None;
+    }
+    if std::env::var_os("RHEO_SPEC_DEBUG").is_some() {
+        eprintln!(
+            "filter_map: iter={iter} relation={relation} threshold={threshold} var={var} expr={expr}"
+        );
     }
     Some((iter, relation, threshold, var.to_string(), expr.to_string()))
 }

@@ -64,20 +64,50 @@ impl Filter {
         })
     }
 
-    /// The element variable of a predicate: its first identifier.
+    /// Whether the source kept the element by reference: its first use is a
+    /// field, index, or method receiver (`flow.dimension`), so the closure
+    /// binds `&Item` directly. A value use (`value % 2`), a deref (`*value`),
+    /// or a negation destructures it instead.
+    pub fn by_ref(&self) -> bool {
+        let Some(predicate) = self.predicate() else {
+            return false;
+        };
+        let Some(var) = self.variable() else {
+            return false;
+        };
+        let Some(at) = predicate.find(var) else {
+            return false;
+        };
+        let before = predicate[..at].trim_end().chars().last();
+        let after = predicate[at + var.len()..].chars().next();
+        before != Some('*') && matches!(after, Some('.' | '['))
+    }
+
+    /// The element variable of a predicate: the first identifier that is
+    /// not a macro (`matches!`) or a call (`is_keyword(`). The macro or
+    /// function name is syntax, not the element.
     pub fn variable(&self) -> Option<&str> {
         let predicate = self.predicate()?;
-        let start = predicate
-            .char_indices()
-            .find(|(_, ch)| ch.is_ascii_alphabetic() || *ch == '_')
-            .map(|(at, _)| at)?;
-        let rest = &predicate[start..];
-        let end = rest
-            .char_indices()
-            .find(|(_, ch)| !(ch.is_ascii_alphanumeric() || *ch == '_'))
-            .map(|(at, _)| at)
-            .unwrap_or(rest.len());
-        Some(&rest[..end])
+        let mut at = 0usize;
+        while at < predicate.len() {
+            let ch = predicate[at..].chars().next()?;
+            if !(ch.is_ascii_alphabetic() || ch == '_') {
+                at += ch.len_utf8();
+                continue;
+            }
+            let rest = &predicate[at..];
+            let end = rest
+                .char_indices()
+                .find(|(_, ch)| !(ch.is_ascii_alphanumeric() || *ch == '_'))
+                .map(|(at, _)| at)
+                .unwrap_or(rest.len());
+            let after = rest[end..].trim_start();
+            if !after.starts_with('!') && !after.starts_with('(') {
+                return Some(&rest[..end]);
+            }
+            at += end;
+        }
+        None
     }
 }
 
@@ -559,6 +589,9 @@ fn reduce_body(spec: &Spec) -> Result<Body, String> {
         map_ref,
         fallible,
     };
+    if std::env::var_os("RHEO_SPEC_DEBUG").is_some() {
+        eprintln!("transform: {transform:?}");
+    }
     if let Some(reduce) = reduce {
         let reduction = match reduce.relation.as_str() {
             "sum" | "sum_result" => Reduction::Sum,

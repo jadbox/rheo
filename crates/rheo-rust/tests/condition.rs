@@ -9,8 +9,7 @@ fn a_compound_condition_is_carried_verbatim() {
     let spec = project_prose("test", sentence).expect("spec");
     let made = synth_with(&spec, Some("fn number(value: f64) -> String")).expect("synth");
     assert!(
-        made.body
-            .contains("(value - value.round()).abs() < 1e-9"),
+        made.body.contains("(value - value.round()).abs() < 1e-9"),
         "the compound condition is verbatim:\n{}",
         made.body
     );

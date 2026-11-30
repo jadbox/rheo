@@ -781,8 +781,17 @@ fn rust_chain(transform: &rheo_reason::adapter::Transform, copied: bool) -> Resu
     }
     if let Some(filter) = &transform.filter {
         if let Some(predicate) = filter.value_predicate() {
+            // `Iterator::filter` passes `&Item`, so a value predicate must
+            // destructure even after `.copied()`. A field/method receiver
+            // keeps the reference (`|flow| flow.dimension`), exactly as the
+            // source wrote it; a value use destructures (`|&value|`).
+            let by_value = filter
+                .predicate()
+                .is_some_and(|text| text.trim_start().starts_with('*'))
+                || !filter.by_ref();
             match filter.variable() {
-                Some(var) => out.push_str(&format!(".filter(|&{var}| {predicate})")),
+                Some(var) if by_value => out.push_str(&format!(".filter(|&{var}| {predicate})")),
+                Some(var) => out.push_str(&format!(".filter(|{var}| {predicate})")),
                 None => out.push_str(&format!(".filter(|_| {predicate})")),
             }
         } else {

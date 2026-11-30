@@ -425,7 +425,7 @@ fn a_compute_keeps_every_declared_integer_width() {
 }
 
 #[test]
-fn a_predicate_filter_is_a_borrowed_closure() {
+fn a_predicate_filter_binds_its_element() {
     let spec = project_prose(
         "body",
         "keeps the `values` when `value % 2 == 0` and returns the sum of them.",

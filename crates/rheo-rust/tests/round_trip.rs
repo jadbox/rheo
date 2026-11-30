@@ -749,14 +749,16 @@ fn workspace_bodies_round_trip_without_a_wrong() {
             // explains to the same sentence: a clause was dropped or moved.
             // A formatting difference that preserves the clause sequence
             // re-derives the same sentence.
-            if !matches!(explain_function(&made.body), Ok(text) if text == explanation) {
+            let reexplained = explain_function(&made.body);
+            if !matches!(&reexplained, Ok(text) if text == &explanation) {
                 lossy += 1;
                 if std::env::var_os("RHEO_SAMPLE_LOSSY").is_some() && lossy <= 30 {
                     println!(
-                        "lossy: {} :: {}\n  made={}",
+                        "lossy: {}\n  was={}\n  now={}\n  made={}",
                         made.name,
                         explanation,
-                        made.body.chars().take(200).collect::<String>()
+                        reexplained.as_deref().unwrap_or("<refused>"),
+                        made.body.chars().take(160).collect::<String>()
                     );
                 }
             }
@@ -941,8 +943,8 @@ fn workspace_bodies_round_trip_without_a_wrong() {
     // spec is Ok, the body is wrong. The ceiling is the measured baseline; a
     // law lowers it, a new shape may not raise it.
     assert!(
-        lossy <= 18,
-        "sentence preservation regressed: {lossy} bodies do not re-explain to their sentence (baseline 18)"
+        lossy <= 15,
+        "sentence preservation regressed: {lossy} bodies do not re-explain to their sentence (baseline 15)"
     );
     println!(
         "reading-class: law={} span={} quoted={} | exact-law={} exact-span={} exact-quoted={}",
