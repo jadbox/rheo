@@ -234,7 +234,11 @@ fn check_reads_typescript_and_refuses_other_languages() {
 fn undo_restores_the_newest_backup() {
     let (root, file) = case("undo", "fn one() {}\n");
     fs::write(file.with_file_name("lib.rs.rheo-backup"), "fn first() {}\n").unwrap();
-    fs::write(file.with_file_name("lib.rs.rheo-backup.1"), "fn second() {}\n").unwrap();
+    fs::write(
+        file.with_file_name("lib.rs.rheo-backup.1"),
+        "fn second() {}\n",
+    )
+    .unwrap();
     fs::write(&file, "fn current() {}\n").unwrap();
     let restored = undo_file(&file).expect("undo");
     assert!(restored.ends_with("lib.rs.rheo-backup.1"));
