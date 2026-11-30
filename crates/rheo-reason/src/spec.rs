@@ -2552,8 +2552,27 @@ fn quoted_return(text: &str) -> Option<String> {
         .strip_prefix('`')
         .and_then(|after| after.find('`').map(|close| after[close + 1..].trim_start()))
         .unwrap_or(text);
-    let value = rest.strip_prefix("returns ")?;
-    let value = unfence(value);
+    // A one-letter owner is written bare (`f returns …`): the name is the
+    // first token before ` returns `, fenced or not.
+    let rest = match rest.strip_prefix("returns ") {
+        Some(tail) => tail,
+        None => {
+            // A one-letter owner is written bare (`f returns …`). The name is
+            // one plain identifier; anything else before ` returns ` is a
+            // value that merely mentions the word (`x.strip_prefix("returns ")`).
+            let at = rest.find(" returns ")?;
+            let head = rest[..at].trim();
+            let named = !head.is_empty()
+                && head
+                    .chars()
+                    .all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '$');
+            if !named {
+                return None;
+            }
+            rest[at + " returns ".len()..].trim_start()
+        }
+    };
+    let value = unfence(rest);
     // A cue inside a string literal is data: a match whose arms say when is
     // still one value.
     let mask = crate::code_source::code_mask(&value);
@@ -3967,4 +3986,3 @@ pub fn state_name(relation: &str, positive: bool) -> String {
         other => ident(other.split_whitespace().next().unwrap_or(other)),
     }
 }
-

@@ -2045,6 +2045,19 @@ mod tests {
     }
 
     #[test]
+    fn a_one_letter_name_still_quotes_a_block_arm_match() {
+        // A one-letter owner is written bare (`f returns …`); the quote law
+        // must read the name before ` returns ` or the body refuses.
+        let text = explain_function(
+            "fn f(x: i32) -> bool { match x { 0 => false, 1 => { return false; } _ => true } }",
+        )
+        .expect("explain");
+        assert!(text.starts_with("f returns"), "{text}");
+        let spec = crate::spec::project_prose("p", &text).expect("project");
+        assert!(spec.effects.iter().any(|effect| effect.kind == "quote"), "{spec:?}");
+    }
+
+    #[test]
     fn a_guard_chain_explains() {
         let text = explain_function(
             "fn rank(x: i64) -> i64 { if x > 10 { return 3; } if x > 5 { return 2; } 1 }",
