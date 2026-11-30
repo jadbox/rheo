@@ -1261,6 +1261,12 @@ folds an index loop, because a sum or product does not depend on its order. A
 header whose step advances a different name, or that has no step, is not this
 loop and refuses by name.
 
+**A loop binding keeps its declaration.** A `let` or `var` for-of pattern is
+part of the source's form: the pattern carries the keyword through the clause
+and the writer reproduces it. A bare pattern is `const`; a body that rebinds
+the pattern forces `let`. The adapter neither tightens a mutable binding to
+immutable nor loosens an immutable one.
+
 An **else-if chain** (`if a { x } else if b { y } else { z }`) is one
 conditional law: "returns `x` when `a`; returns `y` when `b`; otherwise `z`." A
 `switch` over one-expression cases is the same law in TypeScript, read as

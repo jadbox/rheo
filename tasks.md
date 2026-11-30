@@ -21,7 +21,7 @@ The previous ledger is archived at
 | surface | figure | note |
 | --- | --- | --- |
 | Authored TS (authored corpus) | 60/63 exact · 60 token-equal · 0 refused | `scripts/scan-ts.py` |
-| Published TS (local packages) | 232/233 exact · 232 token-equal · 1 not exact · 0 refused | `scripts/scan-published-ts.sh`; 32 files hash-locked, 14 packages. The old 421/455 corpus is retired |
+| Published TS (local packages) | 233/233 exact · 233 token-equal · 0 not exact · 0 refused | `scripts/scan-published-ts.sh`; 32 files hash-locked, 14 packages. The old 421/455 corpus is retired |
 | Rust corpus | 3539 fast · wrong 0 (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
 | Gate | ~50 s, 211 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
 | Optimizer | 5 laws; condition inline gated on pxfm/kurbo/tract-linalg | sole-slot gated on 10 crates; coverage is the filter |
@@ -84,8 +84,8 @@ The previous ledger is archived at
    `StateGuard { braced }` carry it, and the TS writer honours both. The first
    corpus slice moved **120 → 127 exact**, **8 → 1 not exact**, **128
    token-equal**, **0 refused**, with no per-file loss. The expanded slice is
-   **232/233 exact · 232 token-equal · 1 not exact · 0 refused** on 14
-   packages; the first 203-function slice is structurally clean. `__toESM` was a separate locator bug:
+   **233/233 exact · 233 token-equal · 0 not exact · 0 refused** on 14
+   packages; the whole slice is structurally clean. `__toESM` was a separate locator bug:
    `body_open` took an object literal inside an arrow expression as the body.
    The loop header now chooses `let` when its body rebinds the pattern.
    Comment-only bodies are exact under the adapter's one-pass lexer; the only
@@ -191,7 +191,7 @@ later item to dodge a failing earlier one.
 2. **Refusals on published code.** Each family is traced to one general cause;
    a per-class count is not evidence. Acceptance: the family's bodies move to
    exact or to a restatement, and the reason names one cause.
-   **Status:** **232/233 exact · 232 token-equal · 1 not exact · 0 refused**
+   **Status:** **233/233 exact · 233 token-equal · 0 not exact · 0 refused**
    on the expanded published corpus (`scripts/scan-published-ts.sh`, 32
    hash-locked files, 14 packages). The old `421/455` corpus is retired as
    unreproducible. Closed on the old corpus: regex literal as one value, the
@@ -201,12 +201,9 @@ later item to dodge a failing earlier one.
    law: a regex literal may carry a quote, and a range header with a compound
    start is restated.
 
-   **One miss remains:**
-
-   | cause | count | bodies |
-   | --- | --- | --- |
-   | a `let` for-of binding tightened to `const` | 1 | `micromatch` |
-
+   **No miss remains.** The last one was a `let` for-of binding tightened to
+   `const`: the loop pattern now carries `let`/`var` when the source had one,
+   and the writer keeps it; `const` is still the default for a bare pattern.
    The earlier `picomatch::parse` "writer loss" was a comparison defect, not
    lost code: the shared stripper ran block comments before line comments, so
    the apostrophe in `// … don't …` opened a string and the next JSDoc was

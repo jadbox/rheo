@@ -1433,16 +1433,37 @@ fn loop_declaration(header: &str) -> Option<&'static str> {
 fn loop_header(header: &str) -> Option<(String, String)> {
     match header.split_once(" of ") {
         Some((pattern, iter)) => {
-            let pattern = pattern
-                .trim()
-                .strip_prefix("const ")
-                .or_else(|| pattern.trim().strip_prefix("let "))
-                .unwrap_or(pattern.trim())
-                .trim();
-            Some((pattern.to_string(), flat(iter.trim())))
+            let raw = pattern.trim();
+            let declaration = loop_declaration(raw);
+            let name = match declaration {
+                Some(declaration) => raw[declaration.len()..].trim_start(),
+                None => raw,
+            };
+            // `const` is the writer's default and carries no information; a
+            // `let`/`var` binding is the source's choice and must survive.
+            let pattern = match declaration {
+                Some("let") => format!("let {name}"),
+                Some("var") => format!("var {name}"),
+                _ => name.to_string(),
+            };
+            Some((pattern, flat(iter.trim())))
         }
         None => index_header(header),
     }
+}
+
+/// A loop pattern's declaration word, when it carries one: (`let`, `item`).
+fn declared_pattern(pattern: &str) -> (&str, &str) {
+    let pattern = pattern.trim();
+    for declaration in ["let", "const", "var"] {
+        if let Some(rest) = pattern
+            .strip_prefix(declaration)
+            .and_then(|rest| rest.strip_prefix(' '))
+        {
+            return (declaration, rest.trim());
+        }
+    }
+    ("", pattern)
 }
 
 fn loop_tail(name: &str, prefix: &str, body: &str) -> Result<String, String> {
@@ -3154,15 +3175,19 @@ fn ts_sequence_with_tail(
                 if pattern.trim().is_empty() && iter.trim().is_empty() {
                     out.push_str(&format!("{pad}for (;;) {{\n"));
                 } else {
-                    // A loop whose body rebinds the pattern needs `let`;
-                    // a source that only reads it can be `const`.
-                    let declaration = if mutated.iter().any(|name| name == pattern) {
+                    // A loop whose body rebinds the pattern needs `let`; a
+                    // source that only reads it keeps its own declaration,
+                    // or `const` when it had none.
+                    let (source, name) = declared_pattern(pattern);
+                    let declaration = if mutated.iter().any(|bound| bound == name) {
                         "let"
-                    } else {
+                    } else if source.is_empty() {
                         "const"
+                    } else {
+                        source
                     };
-                    let header = count_header(pattern, iter)
-                        .unwrap_or_else(|| format!("for ({declaration} {pattern} of {iter})"));
+                    let header = count_header(name, iter)
+                        .unwrap_or_else(|| format!("for ({declaration} {name} of {iter})"));
                     out.push_str(&format!("{pad}{header} {{\n"));
                 }
                 out.push_str(&ts_sequence(body, indent + 1)?);
@@ -3177,8 +3202,10 @@ fn ts_sequence_with_tail(
                 value: step,
             } => {
                 let op = if *sum { "+=" } else { "*=" };
+                let (source, name) = declared_pattern(pattern);
+                let declaration = if source.is_empty() { "const" } else { source };
                 out.push_str(&format!(
-                    "{pad}let {seed} = {init};\n{pad}for (const {pattern} of {iter}) {{\n{inner}{seed} {op} {step};\n{pad}}}\n"
+                    "{pad}let {seed} = {init};\n{pad}for ({declaration} {name} of {iter}) {{\n{inner}{seed} {op} {step};\n{pad}}}\n"
                 ));
             }
         }
@@ -4344,6 +4371,13 @@ mod loop_form_tests {
         assert!(assigned_here("state.globstar = true").is_empty());
         assert!(assigned_here("'a = b'").is_empty());
         assert_eq!(assigned_here("x = 1"), vec!["x"]);
+    }
+
+    #[test]
+    fn an_unmutated_let_for_of_keeps_its_declaration() {
+        let source = "export function f(xs: string[]): void {\n  for (let x of xs) {\n    use(x);\n  }\n}\n";
+        let made = round_trip(source);
+        assert!(made.contains("for (let x of xs)"), "{made}");
     }
 
     #[test]

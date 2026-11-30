@@ -1643,20 +1643,23 @@ figure is retired. The live corpus is local and hash-pinned:
 ```bash
 scripts/scan-published-ts.sh
 # published corpus: 32 files, hashes verified
-# 233 functions · 232 exact · 232 token-equal · 1 not exact · 0 refused
+# 233 functions · 233 exact · 233 token-equal · 0 not exact · 0 refused
 ```
 
 `scripts/published-ts.lock` names the files and their SHA-256. The packages are
-pathe 2.0.3, fdir 6.5.0, fast-glob 3.3.3, and braces 3.0.3, installed under
+pathe 2.0.3, fdir 6.5.0, fast-glob 3.3.3, braces 3.0.3, empathic 2.1.0, defu
+6.1.7, fastq 1.20.3, fill-range 7.1.1, hookable 6.1.2, is-glob 4.0.3, merge2
+1.4.1, picomatch 4.0.7, tinyexec 1.4.0, and micromatch 4.0.8, installed under
 `tmpagent/tinyglobby/node_modules` (or `tmpagent/pathe`). A missing file is a
 failure, and a changed hash is a new corpus that needs a new lock; the count is
 never updated silently.
 
 The flat form carrier closed five of the eight misses: a brace-less guard or
 branch now stays brace-less through `Sequence` and `Stmt::When`, and a flat
-state guard keeps its form through `Block`. All eight are closed structurally. `parse` is token-equal but not exact because
-the sentence carries no comments; `matching` now skips block comments and the
-`do` continuation keeps its `while`. No mechanism cue is missing.
+state guard keeps its form through `Block`. All eight are closed structurally, and the expanded 233-function slice is
+233/233 exact with 0 refusals. A `let`/`var` for-of binding keeps its
+declaration; `const` is the default for a bare pattern. No mechanism cue is
+missing.
 
 ## What not to test yet
 
