@@ -835,11 +835,15 @@ impl Server {
             Ok(documents) => documents,
             Err(error) => return json_error(400, &error),
         };
-        // A later turn may omit the attachment. Reuse the last explicit one so
-        // the question stays scoped to the same document; a new attachment
-        // replaces it.
+        // A later turn may omit the attachment. Reuse the last explicit one
+        // only when this turn names a document: an unmentioned upload is not
+        // in scope, and the service never invents an attachment for a request
+        // that carries none. A new attachment replaces the cached one.
         if documents.is_empty() {
-            if let Ok(last) = self.last_documents.lock() {
+            let prompt = last_user_content(raw_messages).unwrap_or_default();
+            if let Ok(last) = self.last_documents.lock()
+                && names_a_document(&prompt, &last)
+            {
                 documents = last.clone();
             }
         } else if let Ok(mut last) = self.last_documents.lock() {
@@ -1131,6 +1135,13 @@ impl Server {
             }
             return Ok(Intent::Direct(self.with_documents(value, documents)));
         }
+        // A document with no reader is a resource the client reads, not prose
+        // the engine reads: report it as the boundary. An action request is
+        // built or refused below by its own path; a resource note must never
+        // stand in for code.
+        if !documents.is_empty() && self.reader.is_none() && !rheo_build::code_request(&user) {
+            return Ok(Intent::Direct(self.document_report(documents)));
+        }
         if let Some(query) = research_request(&user)
             && let Some(name) = research_tool(tools)
         {
@@ -1415,9 +1426,6 @@ impl Server {
         }
         if let Some(path) = strip_prefix(user.trim(), &["check ", "verify "]) {
             return Some(self.check(&path).map(|_| json!({"status": "valid"})));
-        }
-        if !documents.is_empty() && self.reader.is_none() {
-            return Some(Ok(self.document_report(documents)));
         }
         None
     }
@@ -2965,6 +2973,38 @@ fn is_document_name(value: &str) -> bool {
         path.extension().and_then(|extension| extension.to_str()),
         Some("rhl" | "rheom" | "txt" | "md" | "pdf" | "json" | "tsv" | "lex")
     )
+}
+
+/// Whether a turn names a document. The cached last attachment is inherited
+/// only by a turn that says which document it means: a bare noun for a
+/// document, or the document's own name. A prompt that names nothing is
+/// answered on its own terms, never through an attachment it did not ask for.
+fn names_a_document(prompt: &str, documents: &[Document]) -> bool {
+    const NOUNS: [&str; 10] = [
+        "document",
+        "documents",
+        "attachment",
+        "attachments",
+        "attached",
+        "upload",
+        "uploads",
+        "uploaded",
+        "file",
+        "files",
+    ];
+    let lower = prompt.to_ascii_lowercase();
+    let words: Vec<&str> = lower
+        .split(|ch: char| !ch.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect();
+    if words.iter().any(|word| NOUNS.contains(word)) {
+        return true;
+    }
+    documents.iter().any(|document| {
+        let name = document.name.to_ascii_lowercase();
+        let stem = name.split('.').next().unwrap_or(&name);
+        stem.chars().count() >= 3 && words.iter().any(|word| *word == stem)
+    })
 }
 
 struct SimplifyOutcome {

@@ -38,10 +38,16 @@ text layer already carries the evidence needed for a general answer.
    `rheo-read --term` for the last content word of the question, matched as a
    whole word and quoted with its region and page. It says the term occurs; it
    never says the person knows it. Absence stays unknown.
-8. **Conversation attachments stay in scope.** `rheo-serve` collects files from
-   every message in the conversation, then dedupes by extracted text. Three
-   historical copies of one resume are one resume; a follow-up with no file of
-   its own still sees every distinct attachment in the conversation.
+8. **Conversation attachments stay in scope only when the turn names them.**
+   `rheo-serve` collects files from every message in the request, then dedupes
+   by extracted text. Three historical copies of one resume are one resume. A
+   follow-up that omits the file inherits the cached attachment only when it
+   names a document — a document noun, or the document's own name. An unnamed
+   turn is answered on its own terms: a process-wide cache must never put an
+   unrelated upload in scope. **Boundary:** a pronoun-only follow-up
+   (`summarize it`) no longer inherits; a conversation-scoped cache needs a
+   client conversation id. **Falsifier:** an unnamed prompt answered through a
+   cached attachment, or a named follow-up that no longer sees its document.
 
 ## Measurement
 
@@ -52,7 +58,7 @@ text layer already carries the evidence needed for a general answer.
 | `rheo-serve` attached PDF | returns the same `region: SKILLS` view |
 | `rheo-serve` attached-PDF test | fake PDF script + fake reader returns the region view |
 | term occurrence | `Does Jonathan know Azure?` → `term: azure — SKILLS p1`, not `no` |
-| attachment scope | all distinct conversation attachments stay in scope; a follow-up without a file still sees the resume; copies dedupe to one |
+| attachment scope | attachments from the request stay in scope; a follow-up inherits the cached one when it names a document; an unnamed turn never inherits; copies dedupe to one |
 | `rheo-read` layout tests | column isolation, wide line inside a column, spanning title across the gutter, title exclusion, abstention, term occurrence, absent term |
 | `rheo-host` layout cache | `-layout.txt` entry, separate from prose text |
 | strict workspace gate | `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` → exit 0 |

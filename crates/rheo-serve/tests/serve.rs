@@ -71,12 +71,38 @@ impl Service {
     }
 
     fn start_args_env(name: &str, extra: &[&str], env: &[(&str, &str)]) -> Self {
+        Self::start_seeded(name, extra, env, &[])
+    }
+
+    /// Start with a persisted last attachment, as a later turn finds it after
+    /// a restart: the client drops the file part but the service still holds
+    /// the cached document.
+    fn start_carrying(name: &str, documents: &[(&str, &str)]) -> Self {
+        Self::start_seeded(name, &[], &[], documents)
+    }
+
+    fn start_seeded(
+        name: &str,
+        extra: &[&str],
+        env: &[(&str, &str)],
+        documents: &[(&str, &str)],
+    ) -> Self {
         let _start = START_LOCK.lock().expect("serve start lock");
         let dir = root()
             .join("tmpagent")
             .join(format!("serve-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("state")).expect("state dir");
+        if !documents.is_empty() {
+            let cache = dir.join("state").join("cache");
+            fs::create_dir_all(&cache).expect("cache dir");
+            let items: Vec<Value> = documents
+                .iter()
+                .map(|(name, text)| json!({"name": name, "text": text, "mime": "text/markdown"}))
+                .collect();
+            fs::write(cache.join("last-documents.json"), json!(items).to_string())
+                .expect("last documents");
+        }
         let library = root()
             .join("tmpagent")
             .join(format!("serve-library-{name}-{}", std::process::id()));
@@ -927,4 +953,111 @@ fn a_soft_assertion_answers_a_novel_yes_no() {
         .as_str()
         .expect("content");
     assert!(content.contains("user asserted"), "{content}");
+}
+
+/// A cached attachment belongs only to a turn that names it. The exact report:
+/// the service restarted with `attached.md` still cached, and an unrelated code
+/// request was answered with a resource note that invented the attachment.
+#[test]
+fn a_code_request_does_not_inherit_a_stale_attachment() {
+    let service = Service::start_carrying(
+        "stale-code",
+        &[(
+            "attached.md",
+            "# Whitepaper\n\nThe engine reads one complex of facts and proofs.\n",
+        )],
+    );
+    wait_for_health(&service);
+    let prompt = "Code a rust web server that returns a hello cats on the page with \
+                  a number that is the number of times the page is rendered multiplied by two.";
+    let (status, answer) = service.request(
+        "POST",
+        "/v1/chat/completions",
+        Some(json!({
+            "model":"rheo",
+            "messages":[{"role":"user","content":prompt}]
+        })),
+    );
+    assert_eq!(status, 200, "{answer}");
+    let content = answer["choices"][0]["message"]["content"]
+        .as_str()
+        .expect("content");
+    assert!(
+        !content.contains("attached.md"),
+        "invented an attachment: {content}"
+    );
+    assert!(
+        !content.contains("\"resources\""),
+        "a code request was answered with a resource note: {content}"
+    );
+    assert!(
+        content.contains("use std::net") && content.contains("TcpListener"),
+        "expected the generated server: {content}"
+    );
+}
+
+/// A plain prose question with no reader keeps the honest boundary, and must
+/// not claim a document it never received.
+#[test]
+fn a_plain_question_does_not_inherit_a_stale_attachment() {
+    let service = Service::start_carrying(
+        "stale-question",
+        &[(
+            "attached.md",
+            "# Whitepaper\n\nThe engine reads one complex of facts and proofs.\n",
+        )],
+    );
+    wait_for_health(&service);
+    let (status, answer) = service.request(
+        "POST",
+        "/v1/chat/completions",
+        Some(json!({
+            "model":"rheo",
+            "messages":[{"role":"user","content":"What is the capital of France?"}]
+        })),
+    );
+    assert_eq!(status, 200, "{answer}");
+    let content = answer["choices"][0]["message"]["content"]
+        .as_str()
+        .expect("content");
+    assert!(
+        !content.contains("attached.md"),
+        "invented an attachment: {content}"
+    );
+    assert!(
+        !content.contains("\"resources\""),
+        "invented a resource report: {content}"
+    );
+}
+
+/// The cache still serves its purpose when the turn names the document.
+#[test]
+fn a_named_document_inherits_the_last_attachment() {
+    let service = Service::start_carrying(
+        "named-carry",
+        &[("resume.md", "# Resume\n\nA software developer in Lisbon.\n")],
+    );
+    wait_for_health(&service);
+    let (status, answer) = service.request(
+        "POST",
+        "/v1/chat/completions",
+        Some(json!({
+            "model":"rheo",
+            "messages":[{"role":"user","content":"What is in the attachment?"}]
+        })),
+    );
+    assert_eq!(status, 200, "{answer}");
+    let content = answer["choices"][0]["message"]["content"]
+        .as_str()
+        .expect("content");
+    let content: Value = serde_json::from_str(content).expect("resource report");
+    assert_eq!(content["status"], "resources", "{content}");
+    assert!(
+        content["documents"]
+            .as_array()
+            .expect("documents")
+            .iter()
+            .any(|document| document["name"] == "resume.md"),
+        "{content}"
+    );
 }

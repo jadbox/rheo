@@ -162,6 +162,27 @@ Next prose tasks, in order:
    formalizable. Falsifier: a contradiction claimed from two different senses
    of the same word.
 
+**Scheduled.** The prose judgment axis runs **after** the write-direction
+foundation (the frame law, the fence law, and the lossy counter) and **before**
+any new generation family. It is a separate gold file, never a widening of
+`prompt-holdout.tsv`; the 46 lookup rows stay the lookup ratchet. Trigger: the
+corpus holds `refused_spec 0`, `wrong 0`, and the judgment gold's
+`false_answers` is 0 before it is promoted to the gate.
+
+## Service: an unnamed turn has no attachment (fixed 2026-11-30)
+
+The chat cache was process-wide and the resource note preempted the action
+path, so a code request inherited a stale `attached.md` from an earlier
+upload. The cache is now inherited only when the turn **names** a document
+(a document noun or the document's own name); `rheo_build::code_request`
+falls through the resource note to the generator or its named refusal. Live:
+the exact prompt generates a Rust server (atomic view count, ×2, a test); a
+plain question without a reader no longer fabricates an attachment.
+
+Narrowing of 0131: a pronoun-only follow-up (`summarize it`) loses the cached
+document; a conversation-scoped cache waits for a client conversation id.
+Tests: 16 unit + 21 integration.
+
 ## Next task (2026-11-30): close the composer/projector grammar
 
 The largest remaining general defect is a **closure failure**: the sentence
@@ -527,6 +548,12 @@ sentence" variant was rejected: 479/495 and 3575 exact but **4 wrong** in the
 round trip (`2b4ae61`). Next main targets: `u64` return (3 ryu) or a bounded
 else-if law; the clause-grammar class needs a structural law, not a broad
 quote.
+
+11. **The prose judgment axis** — see "Prose register and judgment" and its
+    **Scheduled** note. It follows the write-direction frame and lossy counter
+    and precedes new generation families: a separate judgment gold
+    (`yes`/`no`/`unknown`) plus conversational/technical register rows, with
+    `false_answers 0` and no tuning of the 46 lookup rows.
 
 ## The program
 
