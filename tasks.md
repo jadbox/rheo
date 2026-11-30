@@ -24,7 +24,7 @@ The previous ledger is archived at
 | Published TS (local packages) | 120/128 exact · 8 not exact · 0 refused | `scripts/scan-published-ts.sh`; 14 files hash-locked: pathe 2.0.3, fdir 6.5.0, fast-glob 3.3.3, braces 3.0.3. The old 421/455 corpus is retired |
 | Rust corpus | 3522 fast · wrong 0 (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
 | Gate | ~50 s, 211 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
-| Optimizer | 4 laws; sole-field gated on 3 crates | `itoa` 1/6, `dtoa` 1/9, `rand` 1/92; suites green |
+| Optimizer | 4 laws; sole-field gated on 10 Rust crates + TS | one rewrite each; all suites green; coverage is the filter |
 | Prose plan merge | merge + named blocker | `rheo ask "simplify …"` |
 | Translator | 30/40 held-out sentences | `docs/decisions/0155` |
 | Dogfood packages | nanoid · tinyglobby · pathe · cookie · escape-html (TS), itoa · adler2 (Rust) | read + write on all; optimize gated by each suite |
@@ -53,13 +53,16 @@ The previous ledger is archived at
    to `1`, its own test stays green, and a registry sweep records whether the
    law is general or one body. Falsifier: a changed evaluation order, an extra
    evaluation, or a lost comment.
-   **Status:** **done and gated on three crates** — `itoa` `1 rewritten, 6
-   unchanged` (13/13 tests), `dtoa` `1 rewritten, 9 unchanged` (4/4 tests),
-   `rand` `1 rewritten, 92 unchanged` (115/115 tests). `adler2` is `0
-   rewritten, 13 unchanged`; `erased-serde` bounds the law from the other side:
-   two bodies build, but no test names them, so the covering gate rewrites
-   neither. The raw shape occurs in 258 registry files, so it is a general law,
-   not a one-crate special case. The engine owns the read and same-point
+   **Status:** **done and gated on ten crates** — `itoa`, `dtoa`, `rand`,
+   `ryu`, `rayon-core`, `roaring`, `memchr`, `oneshot`, `num-bigint`, `rayon`;
+   each rewrites one body and each crate's own suite stays green. `adler2` is
+   `0 rewritten, 13 unchanged`. The registry sweep found 201 raw two-line sites;
+   159 explain and project, but **coverage is the dominant filter**: most have
+   no test naming the function. `erased-serde`, `regex-automata`, and `memmap2`
+   bound the no-test side; `tower`, `chrono`, and `jiff` are baseline-red or
+   incomplete in isolation and are not counted. The raw shape occurs in 258
+   registry files, so it is a general law, not a one-crate special case. The
+   engine owns the read and same-point
    guards; the adapter owns the spelling: `rheo_rust::RUST` for `Type { field }`
    and `rheo_ts::TS` for `return { field }`. The TypeScript path is live:
    `optimize_ts` rewrites `const n = …; return { n };` and its host test stays
@@ -143,12 +146,14 @@ later item to dodge a failing earlier one.
    accumulator loop; inline an adjacent sole-field constructor). The rewrite is
    a **line splice**, not a
    whole-body re-emission: a body with comments keeps every comment line, and
-   only the code lines the law changes are replaced. Measured: `itoa` is **1
-   rewritten, 6 unchanged** (13/13 tests), `dtoa` **1 rewritten, 9 unchanged**
-   (4/4 tests), `rand` **1 rewritten, 92 unchanged** (115/115 tests); `adler2`
-   is **0 rewritten, 13 unchanged**. The demo crate `tmpagent/opt-demo`
-   rewrites a commented dead store and keeps the comment. The sole-field law's
-   raw shape occurs in 258 registry files; three covered crates now gate it.
+   only the code lines the law changes are replaced. The sole-field law is
+   gated on ten crates — `itoa`, `dtoa`, `rand`, `ryu`, `rayon-core`, `roaring`,
+   `memchr`, `oneshot`, `num-bigint`, `rayon` — each one rewrite, each own suite
+   green. `adler2` is **0 rewritten, 13 unchanged**. The demo crate
+   `tmpagent/opt-demo` rewrites a commented dead store and keeps the comment.
+   Of 201 raw registry sites, 159 explain and project; coverage, not the
+   recognizer, is the filter. The sole-field law's raw shape occurs in 258
+   registry files.
 
    **Reach of the fold law (2026-11-29):** 827 matches in 827 files across
    `crates/` and `tmpagent/`, but **one distinct shape** (the same generated
