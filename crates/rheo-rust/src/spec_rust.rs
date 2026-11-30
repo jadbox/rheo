@@ -776,13 +776,23 @@ fn rust_sequence(stmts: &[rheo_reason::adapter::Stmt], indent: usize) -> Result<
                 out.push_str(&format!("{pad}match {scrutinee} {{\n"));
                 let arm_pad = format!("{pad}    ");
                 for (pattern, body, inline) in arms {
-                    // An unbraced arm is an expression: print its one
-                    // restated statement inline, as the source wrote it.
-                    if *inline
-                        && let [Stmt::Store { value }] = body.as_slice()
-                    {
-                        out.push_str(&format!("{arm_pad}{pattern} => {value},\n"));
-                        continue;
+                    // An unbraced arm is one statement: the comma is its
+                    // separator, so it keeps the inline position. An
+                    // expression and an early return both survive there; a
+                    // block statement needs braces.
+                    if *inline {
+                        let text = match body.as_slice() {
+                            [Stmt::Store { value }] => Some(value.clone()),
+                            [Stmt::Return { value }] if value.trim().is_empty() => {
+                                Some("return".to_string())
+                            }
+                            [Stmt::Return { value }] => Some(format!("return {value}")),
+                            _ => None,
+                        };
+                        if let Some(text) = text {
+                            out.push_str(&format!("{arm_pad}{pattern} => {text},\n"));
+                            continue;
+                        }
                     }
                     out.push_str(&format!("{arm_pad}{pattern} => {{\n"));
                     out.push_str(&rust_sequence(body, indent + 2)?);

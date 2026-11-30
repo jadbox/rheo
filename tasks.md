@@ -218,6 +218,16 @@ whole `pretty/exponent.rs` is 2/2); memchr `count_byte_by_byte` and the f2s
 helpers also became exact. The Rust corpus moved 3573 → 3630 with wrong 0.
 **Status: committed; gate green.**
 
+**Dogfood: rheo generated a retry program (2026-11-30).**
+`build a program that connects to a TCP server and retries five times with
+doubling delay into /tmp/opencode/gen-retry` → 1 derived function, its test
+passes, and the demo prints `Ok(1) after 3 attempts`. Reading it back exposed a
+writer gap: an unbraced `match` arm whose body is `return Ok(value)` was
+re-emitted as `{return Ok(value);}`. The arm is unbraced and one statement; the
+comma is its separator, so a `Store` or a `Return` prints inline. After the fix
+`check retry in …/main.rs` reports **identical**; the Rust corpus moved 3630 →
+3637, wrong 0, inconclusive 36 → 29. **Status: committed; gate green.**
+
 **Broader external read-back (2026-11-30, not a gate).** Two more real crates
 were checked over `src`: `anyhow` 1.0.105 (95 functions, 88 exact, 1 not exact,
 6 refused) and `bytes` 1.12.1 (366, 355 exact, 0 not exact, 11 refused).
@@ -613,7 +623,7 @@ form is lost. Inventory over the self-dogfood corpus (2883 bodies):
 | `while` / `loop`+`break` / `for each` / `do-while` | yes (words) | `sequence.rs` |
 | `let` / `let mut` / `const` / `var` | yes (`declaration`) | `spec.rs` |
 | `match` value vs statement | yes (quoted vs restated) | `code_prose.rs` |
-| match arm: expression vs block | **yes** (2026-11-29) — the arm effect carries `form = "expr"` for an unbraced arm, and `Stmt::Match` arms are `(pattern, body, inline)` | `compaction.rs::match_atom`, corpus 3508 → 3512 |
+| match arm: expression vs block | **yes** (2026-11-29) — the arm effect carries `form = "expr"` for an unbraced arm, and `Stmt::Match` arms are `(pattern, body, inline)`. An unbraced arm is one statement: an expression *or* an early return prints inline; the comma is the separator (2026-11-30) | `compaction.rs::match_atom`, corpus 3508 → 3512; the return arm took 3630 → 3637 |
 | try/catch, do-while | yes, opaquely (restated whole) | `block.rs` |
 | method chain vs accumulator loop | **no** — the loop becomes `.sum()` | ≈0 outside fixtures |
 
