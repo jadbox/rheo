@@ -29,7 +29,7 @@ The previous ledger is archived at
 | Broader external | **453/461 exact (98.3%) · 1 not exact · 7 refused** | anyhow 91/95, bytes 362/366 |
 | Prose holdout | **46/46 exact (1.00) · 0 false-answer rows** | running head + sortal predicate + subject tier; Dune 27/30 |
 | Gate | ~50 s, 213 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
-| Optimizer | 6 laws; condition inline gated on pxfm/kurbo/tract-linalg; call inline gated on pxfm/memchr/base64 **restored (2)** | sole-slot gated on 10 crates; coverage is the filter |
+| Optimizer | 7 laws; **qualified declaration** (`var`, `let x: T`) live: cookie **0 → 2 rewrites** (1 function), 3/3 tests | condition/call/sole-slot gated on their crates; coverage then liveness is the filter |
 | Prose plan merge | merge + named blocker | `rheo ask "simplify …"` |
 | TS request door | **6/6 construct · 6/6 byte-exact read-back** | `tmpagent/rheo-ts-request-demo`, bun 6/6 |
 | Translator | 40/41 held-out sentences (1 honest refusal) | `code_phrase_holdout` |
@@ -72,6 +72,40 @@ not compilable Rust; macro/closure test bodies are outside function-free v0.1.
 with this turn's prose law as a new body), `refused_synth 31 → 28`,
 `refused_spec 0`, `wrong 0`; `check_structural` and the two TS append sites
 (`explain_bound`, `loop_tail`) now parse their target.
+
+## Optimizer reach (measured 2026-11-30)
+
+The bottleneck is not a missing law but the **declaration spelling** and test
+coverage. A `var` binding and a `let x: T = e` binding were invisible to every
+law. The declaration form is not a law: the same single-use move applies, and
+the form brings its own proof obligation.
+
+- **`var` is function-scoped.** A read before the declaration is hoisted, so
+  moving the value would change meaning. Refuse unless no earlier line reads
+  the name. `uses_elsewhere` deliberately starts at the binding, so this is a
+  new, mandatory guard.
+- **A type annotation is a check unless it pins the value's type by
+  inference.** A numeric literal, an empty collection, `Default::default()`,
+  or `.into()` takes its type from the annotation; dropping it can change
+  inference or monomorphization. Refuse those; a name, member, field, or call
+  with a concrete return keeps its value unchanged.
+
+Measured on a pristine `cookie 0.7.2` copy: **0 → 2 rewrites in one function**
+(`keyEndIdx`, `val`), 6 unchanged, 0 no-test, 0 refused; its own `node --test`
+is **3/3** after the rewrite. The shape is a live candidate in 224 library
+bindings across 89 of 400 sampled registry crates. The Rust half
+(`let x: T = e`) is textual, not yet run.
+
+Soundness fix from the same survey: `inline_condition_binding` treated a
+`while` header as a once-evaluated point. It repeats, so a call-bearing value
+must be effect-free: `const m = tick(n); while (j < m)` now keeps the binding.
+The covering test had caught the bad rewrite and reverted the batch, but the
+law was unsound without the guard; tests now cover while/if/pure.
+
+Boundary: `pathe` stays 2 applied (8 untested); `tinyglobby` has one live
+rewrite blocked only by no test naming `getOptions`; `nanoid` has 0 single-use
+bindings, so no law can fire. Coverage, then liveness, limits reach — not the
+grammar.
 
 ## Prose register and judgment (measured 2026-11-30)
 

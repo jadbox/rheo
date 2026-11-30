@@ -23,12 +23,13 @@ pub fn inline_returns(text: &str) -> (String, usize) {
         // The line's own leading whitespace: a tab-indented file keeps its
         // tabs, and rebuilding the indent as spaces would miss every binding.
         let indent = &line[..line.len() - line.trim_start().len()];
-        if let Some((name, value)) = binding(line)
+        if let Some(b) = binding(line)
             && let Some(next) = lines.get(at + 1)
-            && next.trim_end() == format!("{indent}return {name};")
-            && !uses_elsewhere(&lines, &name, at)
+            && next.trim_end() == format!("{indent}return {};", b.name)
+            && !uses_elsewhere(&lines, &b.name, at)
+            && form_allows(&lines, at, &b)
         {
-            out.push(format!("{indent}return {value};"));
+            out.push(format!("{indent}return {};", b.value));
             inlined += 1;
             at += 2;
             continue;
@@ -49,13 +50,14 @@ pub fn inline_call_argument(text: &str) -> (String, usize) {
     let mut inlined = 0usize;
     let mut at = 0usize;
     while at < lines.len() {
-        if let Some((name, value)) = binding(lines[at])
+        if let Some(b) = binding(lines[at])
             && let Some(next) = lines.get(at + 1)
-            && call_reads_once(next, &name)
-            && effect_free_in_call(&value, next, &name)
-            && !reads(&value, &name)
-            && !uses_elsewhere(&lines, &name, at)
-            && let Some(replaced) = replace_word(next, &name, &value)
+            && call_reads_once(next, &b.name)
+            && effect_free_in_call(&b.value, next, &b.name)
+            && !reads(&b.value, &b.name)
+            && !uses_elsewhere(&lines, &b.name, at)
+            && form_allows(&lines, at, &b)
+            && let Some(replaced) = replace_word(next, &b.name, &b.value)
         {
             out.push(replaced);
             inlined += 1;
@@ -144,17 +146,18 @@ pub fn inline_condition_binding(text: &str) -> (String, usize) {
     let mut inlined = 0usize;
     let mut at = 0usize;
     while at < lines.len() {
-        if let Some((name, value)) = binding(lines[at])
+        if let Some(b) = binding(lines[at])
             && let Some(next) = lines.get(at + 1)
-            && condition_reads_once(next, &name)
-            && (effect_free(&value)
+            && condition_reads_once(next, &b.name)
+            && (effect_free(&b.value)
                 || (header_runs_once(next)
-                    && no_mutation(&value)
-                    && same_point_read(next, &name)
-                    && pure_prior_arguments(next, &name)))
-            && !reads(&value, &name)
-            && !uses_elsewhere(&lines, &name, at)
-            && let Some(replaced) = replace_word(next, &name, &value)
+                    && no_mutation(&b.value)
+                    && same_point_read(next, &b.name)
+                    && pure_prior_arguments(next, &b.name)))
+            && !reads(&b.value, &b.name)
+            && !uses_elsewhere(&lines, &b.name, at)
+            && form_allows(&lines, at, &b)
+            && let Some(replaced) = replace_word(next, &b.name, &b.value)
         {
             out.push(replaced);
             inlined += 1;
@@ -497,14 +500,15 @@ pub fn inline_sole_field(text: &str, lex: &dyn Lexicon) -> (String, usize) {
     let mut inlined = 0usize;
     let mut at = 0usize;
     while at < lines.len() {
-        if let Some((name, value)) = binding(lines[at])
+        if let Some(b) = binding(lines[at])
             && let Some(next) = lines.get(at + 1)
-            && let Some(slot) = lex.sole_slot(next, &name)
-            && !uses_elsewhere(&lines, &name, at)
-            && !reads(&value, &name)
+            && let Some(slot) = lex.sole_slot(next, &b.name)
+            && !uses_elsewhere(&lines, &b.name, at)
+            && !reads(&b.value, &b.name)
+            && form_allows(&lines, at, &b)
         {
             let indent = &lines[at][..lines[at].len() - lines[at].trim_start().len()];
-            out.push(format!("{indent}{}", lex.build(&slot, &name, &value)));
+            out.push(format!("{indent}{}", lex.build(&slot, &b.name, &b.value)));
             inlined += 1;
             at += 2;
             continue;
@@ -807,15 +811,34 @@ fn reads(text: &str, name: &str) -> bool {
     crate::code_source::mentions(text, name)
 }
 
-/// `  let x = e;` or `  const x = e;` with a single-line value.
-fn binding(line: &str) -> Option<(String, String)> {
+/// A parsed binding: a single-line declaration and the form that declares it.
+struct Binding {
+    name: String,
+    value: String,
+    /// `let`, `const`, or `var`.
+    keyword: &'static str,
+    /// The declaration carries a type annotation (`x: T = e`).
+    annotation: bool,
+}
+
+/// `  let x = e;`, `  const x = e;`, `  var x = e;`, or an annotated
+/// declaration (`x: T = e`) with a single-line value.
+fn binding(line: &str) -> Option<Binding> {
     let trimmed = line.trim();
-    let rest = trimmed
+    let (rest, keyword) = trimmed
         .strip_prefix("let ")
-        .or_else(|| trimmed.strip_prefix("const "))?;
+        .map(|rest| (rest, "let"))
+        .or_else(|| trimmed.strip_prefix("const ").map(|rest| (rest, "const")))
+        .or_else(|| trimmed.strip_prefix("var ").map(|rest| (rest, "var")))?;
     let rest = rest.trim_end().strip_suffix(';')?;
-    let (name, value) = rest.split_once(" = ")?;
-    let name = name.trim();
+    let (left, value) = rest.split_once(" = ")?;
+    let (name, annotation) = match left.split_once(':') {
+        // An associated-type equality (`Ty<Item = T>`) puts an ` = ` before
+        // the assignment; refuse rather than split the type.
+        Some((name, ty)) if !ty.contains('=') => (name.trim(), true),
+        Some(_) => return None,
+        None => (left.trim(), false),
+    };
     let value = value.trim();
     if name.is_empty()
         || value.is_empty()
@@ -825,7 +848,47 @@ fn binding(line: &str) -> Option<(String, String)> {
     {
         return None;
     }
-    Some((name.to_string(), value.to_string()))
+    Some(Binding {
+        name: name.to_string(),
+        value: value.to_string(),
+        keyword,
+        annotation,
+    })
+}
+
+/// The declaration form's own obligations. `var` is function-scoped: a read
+/// before it is hoisted, so moving the value would change meaning. A type
+/// annotation may pin the value's type by inference; dropping it then changes
+/// the program. Every other form is the older law's.
+fn form_allows(lines: &[&str], at: usize, binding: &Binding) -> bool {
+    if binding.keyword == "var" && lines[..at].iter().any(|line| reads(line, &binding.name)) {
+        return false;
+    }
+    !(binding.annotation && annotation_pins(&binding.value))
+}
+
+/// A type annotation is a check unless the value's type comes from it: a
+/// numeric literal, an empty collection, or a factory whose element type is
+/// only in the annotation. Dropping that annotation can change inference.
+fn annotation_pins(value: &str) -> bool {
+    let value = value.trim();
+    value.parse::<f64>().is_ok()
+        || value.starts_with("0x")
+        || value.starts_with("0b")
+        || value.starts_with("0o")
+        || matches!(
+            value,
+            "[]" | "{}"
+                | "vec![]"
+                | "None"
+                | "Default::default()"
+                | "Vec::new()"
+                | "HashMap::new()"
+                | "BTreeMap::new()"
+                | "HashSet::new()"
+                | "BTreeSet::new()"
+        )
+        || value.ends_with(".into()")
 }
 
 /// Whether the name appears anywhere except the binding line and its return.
@@ -949,6 +1012,26 @@ mod tests {
         let (text, n) = inline_call_argument("  const n = a || f();\n  n.g();");
         assert_eq!(n, 1, "{text}");
         assert!(text.contains("(a || f()).g()"), "{text}");
+    }
+
+    #[test]
+    fn a_qualified_declaration_is_a_binding() {
+        // `var` moves when nothing reads the name before it.
+        let (text, n) = inline_returns("  var x = f();\n  return x;");
+        assert_eq!(n, 1);
+        assert_eq!(text, "  return f();");
+        // `var` is function-scoped: an earlier read is hoisted.
+        let (_, n) = inline_returns("  x = 1;\n  var x = f();\n  return x;");
+        assert_eq!(n, 0);
+        // A type annotation is a check when the value is already typed.
+        let (_, n) = inline_returns("  let x: u64 = value;\n  return x;");
+        assert_eq!(n, 1);
+        // A numeric literal takes its type from the annotation.
+        let (_, n) = inline_returns("  let x: u64 = 5;\n  return x;");
+        assert_eq!(n, 0);
+        // An empty collection takes its element type from the annotation.
+        let (_, n) = inline_returns("  const x: Vec<u8> = vec![];\n  return x;");
+        assert_eq!(n, 0);
     }
 
     #[test]
@@ -1224,9 +1307,12 @@ mod tests {
         let (text, n) = inline_call_argument(body);
         let first = body.lines().next().unwrap();
         let next = body.lines().nth(1).unwrap();
-        let (nm, val) = binding(first).unwrap();
-        println!("free_in_call={}", effect_free_in_call(&val, next, &nm));
-        println!("reads_once={}", call_reads_once(next, &nm));
+        let b = binding(first).unwrap();
+        println!(
+            "free_in_call={}",
+            effect_free_in_call(&b.value, next, &b.name)
+        );
+        println!("reads_once={}", call_reads_once(next, &b.name));
         println!("n={n}");
         assert_eq!(n, 1);
         assert!(
