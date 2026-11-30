@@ -1155,6 +1155,14 @@ argument the comma already delimits the expression, so the bare value stands —
 mutation (`i--`, `++i`, `i += 1`) is not a read and keeps its binding:
 substituting an expression there would write to a temporary.
 
+**A read moves by its position, not its purity.** A single-read binding may
+carry a call when the header evaluates it exactly once at the binding's own
+point: an `if`/`while` condition, or a `for … of` iterable evaluated before the
+first trip. A read behind `&&`, `||`, `??`, a ternary, or an arrow is lazy or
+deferred and keeps the binding; so does a read after an effectful earlier
+argument, which the move would reorder. Purity decides only a read that crosses
+a statement. The covering test still gates the rewrite.
+
 **A sole-field constructor is a projection, not a Rust rule.** A binding read
 exactly once by a constructor's sole shorthand slot, at the same point, is the
 slot's value: `let x = e; Type { x }` becomes `Type { x: e }`. The engine owns

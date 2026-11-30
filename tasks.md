@@ -533,6 +533,18 @@ later item to dodge a failing earlier one.
    reports **0 rewritten, 19 unchanged, 0 failed**; the Rust call-law test and
    its 233-test crate stay green.
 
+   **A read moves by position, not purity (2026-11-30).** A single-read binding
+   may now carry a call when the header evaluates it exactly once at the
+   binding's point: an `if`/`while` condition or a `for … of` iterable. A read
+   behind `&&`, `||`, `??`, a ternary, or an arrow is lazy/deferred and keeps
+   the binding, as does a read after an effectful earlier argument (the move
+   would reorder). Falsifiers: short-circuit, deferred arrow, reordered call,
+   plus the positive if/for-of. Measured on pristine `pathe`: `join` still
+   rewrites in both dist variants; `relative` is now recognized (**1 guarded**)
+   but no test names it, so the covering-test gate refuses it. `tinyglobby`
+   stays **0 rewritten, 19 unchanged**. Suites green (1 and 130 tests). No new
+   applied rewrite: the gate, not the law, is the binding constraint.
+
    **A directory verb dispatches by adapter (2026-11-30).** `simplify <dir>`
    carried a second, stale walker that collected `.rs` only and called the Rust
    optimizer, so a TypeScript project was refused as "holds no `.rs` file"

@@ -147,7 +147,10 @@ pub fn inline_condition_binding(text: &str) -> (String, usize) {
         if let Some((name, value)) = binding(lines[at])
             && let Some(next) = lines.get(at + 1)
             && condition_reads_once(next, &name)
-            && effect_free(&value)
+            && (effect_free(&value)
+                || (no_mutation(&value)
+                    && same_point_read(next, &name)
+                    && pure_prior_arguments(next, &name)))
             && !reads(&value, &name)
             && !uses_elsewhere(&lines, &name, at)
             && let Some(replaced) = replace_word(next, &name, &value)
@@ -166,9 +169,63 @@ pub fn inline_condition_binding(text: &str) -> (String, usize) {
 /// Whether the line is an `if`/`while` condition that names `name` exactly once.
 fn condition_reads_once(line: &str, name: &str) -> bool {
     let trimmed = line.trim_start();
-    (trimmed.starts_with("if ") || trimmed.starts_with("while "))
-        && word_count(trimmed, name) == 1
-        && !mutates(trimmed, name)
+    let header = trimmed.starts_with("if ")
+        || trimmed.starts_with("while ")
+        // A `for … of` iterable is evaluated once, before the first trip; a
+        // C-style `for` condition is evaluated every trip and is not a header.
+        || (trimmed.starts_with("for ") && trimmed.contains(" of "));
+    header && word_count(trimmed, name) == 1 && !mutates(trimmed, name)
+}
+
+/// The read is evaluated once, at the binding's original point: a header runs
+/// before its body. A read behind `&&`, `||`, `??`, a ternary, or an arrow is
+/// lazy or deferred and keeps the binding.
+fn same_point_read(line: &str, name: &str) -> bool {
+    let bytes = line.as_bytes();
+    let mut at = 0usize;
+    while at + name.len() <= line.len() {
+        let Some(found) = line[at..].find(name).map(|found| found + at) else {
+            return false;
+        };
+        let before_ok = found == 0 || !is_word(bytes[found - 1] as char);
+        let after_ok =
+            found + name.len() == bytes.len() || !is_word(bytes[found + name.len()] as char);
+        let property = found > 0 && matches!(bytes[found - 1], b'.' | b'#');
+        if before_ok && after_ok && !property {
+            let prefix = &line[..found];
+            return !["&&", "||", "??", "=>", " ? "]
+                .iter()
+                .any(|operator| prefix.contains(operator));
+        }
+        at = found + name.len();
+    }
+    false
+}
+
+/// Every argument before the read is a name or literal: moving a call-bearing
+/// value into an earlier argument keeps the evaluation order. A call or a
+/// comparison before the read could observe the move.
+fn pure_prior_arguments(line: &str, name: &str) -> bool {
+    let Some(found) = line.find(name) else {
+        return false;
+    };
+    // The innermost open call parentheses; its text before the read must hold
+    // no completed call and no assignment, or moving the value reorders them.
+    let mut open: Vec<usize> = Vec::new();
+    for (at, ch) in line[..found].char_indices() {
+        match ch {
+            '(' => open.push(at),
+            ')' => {
+                open.pop();
+            }
+            _ => {}
+        }
+    }
+    let Some(&call_open) = open.last() else {
+        return false;
+    };
+    let prior = line[call_open + 1..found].trim();
+    !prior.contains(['(', ')', '='])
 }
 
 /// Count a name as a whole word.
@@ -213,20 +270,25 @@ fn replace_word(text: &str, name: &str, value: &str) -> Option<String> {
     None
 }
 
+/// A value that writes nothing: no assignment, mutation, allocation, async,
+/// or arrow. Its calls are judged separately by the read's position.
+fn no_mutation(value: &str) -> bool {
+    let value = value.trim();
+    !value.is_empty()
+        && ![
+            " = ", " += ", " -= ", " *= ", " /= ", " %=", "++", "--", "new ", "await ", "yield ",
+            "=>",
+        ]
+        .iter()
+        .any(|cue| value.contains(cue))
+}
+
 /// A value whose evaluation has no effect: no call, assignment, mutation,
 /// allocation, or async/iterator operator. A ternary or comparison of such
 /// values is still effect-free; the law may move it within one evaluation.
 fn effect_free(value: &str) -> bool {
     let value = value.trim();
-    if value.is_empty() {
-        return false;
-    }
-    if [
-        " = ", " += ", " -= ", " *= ", " /= ", " %=", "++", "--", "new ", "await ", "yield ", "=>",
-    ]
-    .iter()
-    .any(|cue| value.contains(cue))
-    {
+    if !no_mutation(value) {
         return false;
     }
     // An identifier immediately before `(` is a call; a grouping `(` is not.
@@ -782,9 +844,23 @@ mod tests {
     }
 
     #[test]
-    fn a_call_is_not_moved_into_a_condition() {
-        let (_, n) = inline_condition_binding("  const n = f();\n  if (n) {");
+    fn a_call_moves_only_to_the_same_evaluation_point() {
+        // `const n = f(); if (n)` is `if (f())`: one evaluation, same point.
+        let (text, n) = inline_condition_binding("  const n = f();\n  if (n) {");
+        assert_eq!(n, 1, "{text}");
+        assert!(text.contains("if (f())"), "{text}");
+        // A short-circuit right side may not run at all.
+        let (_, n) = inline_condition_binding("  const n = f();\n  if (a && n) {");
         assert_eq!(n, 0);
+        // An arrow defers the read.
+        let (_, n) = inline_condition_binding("  const n = f();\n  if (xs.some(v => v > n)) {");
+        assert_eq!(n, 0);
+        // A call before the read would be reordered.
+        let (_, n) = inline_condition_binding("  const n = f();\n  if (g(h(), n)) {");
+        assert_eq!(n, 0);
+        // A `for … of` iterable is a header: evaluated once, before the loop.
+        let (_, n) = inline_condition_binding("  const xs = build();\n  for (const x of xs) {");
+        assert_eq!(n, 1);
     }
 
     #[test]
