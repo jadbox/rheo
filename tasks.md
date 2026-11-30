@@ -894,6 +894,21 @@ whole-arm bracket on `when `json_mode`, binds `view` to `|…| { … }; returns
 inside its span; the bracket reaches the bind law, but the arm still declines.
 The next probe is the closure-binding value, not the bracket.
 
+**Loser: head_is on the definition candidate bonus (2026-11-30).** The
+`exact` law does not transfer to `definition_candidate`'s `category_bonus`:
+`canvas element` lost its legitimate "This simple element allows…" claim and the
+holdout fell **43 → 41**. Reverted. The audio row needs the passage rank, not
+the bonus.
+
+**Proposed: effectful loop collapse (2026-11-30, not implemented).** A loop
+whose body is one **idempotent** effect with loop-invariant arguments and a
+proven non-empty finite trip count collapses to that effect once. `console.log`
+is not idempotent (N lines); a fallible `await` repeats its failure; a zero-trip
+loop does nothing. The IR has no idempotence kind and no trip-count fact, so the
+optimizer does not attempt it. The law needs an effect lattice
+(pure / idempotent write / observable output / fallible I/O) and a trip-count
+fact; the covering test alone would not catch N writes.
+
 **The closure invariant is closed at the projection level (2026-11-30).** A
 guard arm that binds then returns is bracketed (`when c, [binds …; returns …];
 otherwise …`), and a bracketed `when` owns its flat `otherwise`. `print_what_if`
