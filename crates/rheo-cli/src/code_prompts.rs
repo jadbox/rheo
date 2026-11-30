@@ -9,6 +9,119 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+/// A resolved action target. The surface is one question: a file, a directory,
+/// or one function inside a file. Every verb projects the same three shapes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Target {
+    File(PathBuf),
+    Dir(PathBuf),
+    Function { file: PathBuf, name: String },
+}
+
+fn unquote(text: &str) -> String {
+    text.trim()
+        .trim_matches('"')
+        .trim_matches('\'')
+        .trim()
+        .to_string()
+}
+
+fn is_function_name(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+}
+
+/// Resolve the many human forms to one target:
+///
+/// - `code.rs`, `./src`, `"code.rs"`
+/// - `myfunc in code.rs`, `function myfunc in code.rs`
+/// - `code.rs function myfunc`, `code.rs:myfunc`
+///
+/// A path decides first: the forms that name a function are tried only when
+/// their path is a real file, so a directory named `function` is not stolen.
+pub(crate) fn resolve_target(text: &str) -> Result<Target, String> {
+    let text = unquote(text);
+    let rest = text.strip_prefix("the ").unwrap_or(&text);
+    // `function <fn> in <path>`
+    if let Some(after) = rest.strip_prefix("function ")
+        && let Some((name, path)) = after.split_once(" in ")
+    {
+        let (name, path) = (unquote(name), unquote(path));
+        if is_function_name(&name) && Path::new(&path).is_file() {
+            return Ok(Target::Function {
+                file: PathBuf::from(path),
+                name,
+            });
+        }
+    }
+    // `<path> function <fn>`
+    if let Some((path, name)) = rest.split_once(" function ") {
+        let (path, name) = (unquote(path), unquote(name));
+        if is_function_name(&name) && Path::new(&path).is_file() {
+            return Ok(Target::Function {
+                file: PathBuf::from(path),
+                name,
+            });
+        }
+    }
+    // `<path>:<fn>` (the older rebuild spelling)
+    if let Some((path, name)) = rest.rsplit_once(':') {
+        let (path, name) = (unquote(path), unquote(name));
+        if is_function_name(&name) && Path::new(&path).is_file() {
+            return Ok(Target::Function {
+                file: PathBuf::from(path),
+                name,
+            });
+        }
+    }
+    // `<fn> in <path>`
+    if let Some((name, path)) = rest.split_once(" in ") {
+        let (name, path) = (unquote(name), unquote(path));
+        if is_function_name(&name) && Path::new(&path).is_file() {
+            return Ok(Target::Function {
+                file: PathBuf::from(path),
+                name,
+            });
+        }
+    }
+    let path = PathBuf::from(&text);
+    if path.is_file() {
+        return Ok(Target::File(path));
+    }
+    if path.is_dir() {
+        return Ok(Target::Dir(path));
+    }
+    Err(format!("{} is not a file or a directory", text))
+}
+
+/// Every code file under a directory, skipping build and dependency trees.
+fn collect_code(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(current) = stack.pop() {
+        let entries =
+            fs::read_dir(&current).map_err(|error| format!("{}: {error}", current.display()))?;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("");
+                if matches!(name, "target" | "node_modules" | ".git") || name.starts_with('.') {
+                    continue;
+                }
+                stack.push(path);
+            } else if matches!(
+                path.extension().and_then(|ext| ext.to_str()),
+                Some("rs" | "ts" | "tsx" | "js" | "mjs" | "cjs")
+            ) {
+                out.push(path);
+            }
+        }
+    }
+    out.sort();
+    Ok(())
+}
+
 /// `rheo ask "audit <path>"` (also `review`/`code review`): the inventory.
 pub(crate) fn audit_path(path: &str) -> Result<ExitCode, String> {
     let path = PathBuf::from(path);
@@ -73,6 +186,34 @@ pub(crate) fn check_path(path: &str, diff: bool) -> Result<ExitCode, String> {
     }
 }
 
+/// `check <dir>`: the read-only report for every code file under a directory.
+fn check_dir(dir: &Path, diff: bool) -> Result<ExitCode, String> {
+    let mut files = Vec::new();
+    collect_code(dir, &mut files)?;
+    if files.is_empty() {
+        return Err(format!("{} holds no code file to check", dir.display()));
+    }
+    let mut failed = false;
+    for file in &files {
+        match check_path(&file.to_string_lossy(), diff) {
+            Ok(code) => {
+                if code != ExitCode::SUCCESS {
+                    failed = true;
+                }
+            }
+            Err(reason) => {
+                println!("{}: {reason}", file.display());
+                failed = true;
+            }
+        }
+    }
+    Ok(if failed {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    })
+}
+
 /// The new-file line ranges of the working tree and index diffs for one path.
 fn changed_lines(file: &Path) -> Result<Vec<(usize, usize)>, String> {
     let dir = file.parent().unwrap_or_else(|| Path::new("."));
@@ -126,21 +267,8 @@ pub(crate) fn undo_path(path: &str) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// `rheo ask "optimize <path>"`: one pass over the file's canonical bodies.
-pub(crate) fn optimize_path(path: &str) -> Result<ExitCode, String> {
-    let file = Path::new(path);
-    if file.is_dir() {
-        return Err("optimize takes a file; audit a directory first".to_string());
-    }
-    // One language decision for the whole tool: the extension names the
-    // adapter, and `.mjs`/`.cjs` are TypeScript, not Rust.
-    let report = if rheo_code::code_reader::language_of(file)
-        == rheo_code::code_reader::Language::TypeScript
-    {
-        rheo_host::update::optimize_ts(file)?
-    } else {
-        rheo_host::update::optimize_file(file)?
-    };
+/// Print one optimize report; the file name is the report's header.
+fn print_optimize_report(file: &Path, report: &rheo_host::update::OptimizeReport) {
     println!(
         "{}: {} rewritten, {} unchanged, {} no test, {} refused",
         file.display(),
@@ -163,6 +291,82 @@ pub(crate) fn optimize_path(path: &str) -> Result<ExitCode, String> {
     }
     if let Some(backup) = &report.backup {
         println!("backup {}", backup.display());
+    }
+}
+
+fn optimize_code_file(file: &Path) -> Result<rheo_host::update::OptimizeReport, String> {
+    if rheo_code::code_reader::language_of(file) == rheo_code::code_reader::Language::TypeScript {
+        rheo_host::update::optimize_ts(file)
+    } else {
+        rheo_host::update::optimize_file(file)
+    }
+}
+
+/// `rheo ask "optimize <path>"`: one pass over the file's canonical bodies.
+pub(crate) fn optimize_path(path: &str) -> Result<ExitCode, String> {
+    let file = Path::new(path);
+    if file.is_dir() {
+        return optimize_dir(file);
+    }
+    let report = optimize_code_file(file)?;
+    print_optimize_report(file, &report);
+    Ok(ExitCode::SUCCESS)
+}
+
+/// The target decides the scope: one file, one function inside it, or every
+/// code file under a directory. The verb is the same.
+pub(crate) fn optimize_target(text: &str) -> Result<ExitCode, String> {
+    match resolve_target(text)? {
+        Target::File(file) => optimize_path(&file.to_string_lossy()),
+        Target::Dir(dir) => optimize_dir(&dir),
+        Target::Function { file, name } => {
+            let report = rheo_host::update::optimize_function(&file, &name)?;
+            print_optimize_report(&file, &report);
+            Ok(ExitCode::SUCCESS)
+        }
+    }
+}
+
+fn optimize_dir(dir: &Path) -> Result<ExitCode, String> {
+    let mut files = Vec::new();
+    collect_code(dir, &mut files)?;
+    if files.is_empty() {
+        return Err(format!(
+            "{} holds no Rust or TypeScript file to optimize",
+            dir.display()
+        ));
+    }
+    println!("optimize {} ({} files)", dir.display(), files.len());
+    let mut totals = (0usize, 0usize, 0usize, 0usize);
+    let mut failed = 0usize;
+    for file in &files {
+        match optimize_code_file(file) {
+            Ok(report) => {
+                totals.0 += report.rewritten.len();
+                totals.1 += report.unchanged.len();
+                totals.2 += report.no_test.len();
+                totals.3 += report.refused.len();
+                let shown = file.strip_prefix(dir).unwrap_or(file).display();
+                println!(
+                    "  {shown}: {} rewritten, {} unchanged, {} no test, {} refused",
+                    report.rewritten.len(),
+                    report.unchanged.len(),
+                    report.no_test.len(),
+                    report.refused.len()
+                );
+            }
+            Err(reason) => {
+                failed += 1;
+                println!("  {}: {reason}", file.display());
+            }
+        }
+    }
+    println!(
+        "total: {} rewritten, {} unchanged, {} no test, {} refused, {} failed",
+        totals.0, totals.1, totals.2, totals.3, failed
+    );
+    if failed == files.len() {
+        return Err(format!("no file under {} could be optimized", dir.display()));
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -604,16 +808,17 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                 None => (false, trimmed["check ".len()..].trim()),
             };
             if !path.is_empty() {
-                // `check <path>:<fn>` is the per-function probe; `rebuild` is
-                // its old name.
-                if let Some((file, name)) = path.rsplit_once(':')
-                    && std::path::Path::new(file).is_file()
-                    && !name.contains('/')
-                    && !name.is_empty()
-                {
-                    return Ok(Some(rebuild(Path::new(file), name)?));
+                match resolve_target(path)? {
+                    Target::Function { file, name } => {
+                        return Ok(Some(rebuild(&file, &name)?));
+                    }
+                    Target::File(file) => {
+                        return Ok(Some(check_path(&file.to_string_lossy(), diff)?));
+                    }
+                    Target::Dir(dir) => {
+                        return Ok(Some(check_dir(&dir, diff)?));
+                    }
                 }
-                return Ok(Some(check_path(path, diff)?));
             }
         }
         if lower.starts_with("undo ") {
@@ -622,10 +827,12 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                 return Ok(Some(undo_path(path)?));
             }
         }
-        if lower.starts_with("optimize ") {
-            let path = trimmed["optimize ".len()..].trim();
-            if !path.is_empty() {
-                return Ok(Some(optimize_path(path)?));
+        for verb in ["optimize ", "optimise ", "improve "] {
+            if lower.starts_with(verb) {
+                let target = trimmed[verb.len()..].trim();
+                if !target.is_empty() {
+                    return Ok(Some(optimize_target(target)?));
+                }
             }
         }
         // `simplify <path>` is the action; `simplify "<plan>"` is the prose
@@ -634,7 +841,7 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
         for verb in ["simplify ", "clean up ", "reduce ", "tidy ", "compact "] {
             if let Some(rest) = lower.strip_prefix(verb) {
                 let target = trimmed[verb.len()..].trim().trim_matches('"').trim();
-                if !target.is_empty() && std::path::Path::new(target).exists() {
+                if !target.is_empty() && resolve_target(target).is_ok() {
                     return Ok(Some(simplify_target(target)?));
                 }
                 if verb == "simplify " && !rest.trim().is_empty() && !target.is_empty() {
@@ -643,9 +850,16 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
             }
         }
         if lower.starts_with("map ") {
-            let path = trimmed["map ".len()..].trim();
-            if !path.is_empty() && std::path::Path::new(path).exists() {
-                return Ok(Some(map_path(path)?));
+            let text = trimmed["map ".len()..].trim();
+            if !text.is_empty()
+                && let Ok(target) = resolve_target(text)
+            {
+                return Ok(Some(match target {
+                    Target::File(file) | Target::Function { file, .. } => {
+                        map_path(&file.to_string_lossy())?
+                    }
+                    Target::Dir(dir) => map_path(&dir.to_string_lossy())?,
+                }));
             }
         }
         // `audit` is a strong cue and reports a missing path; `review` is
@@ -657,9 +871,20 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
             ("review ", false),
         ] {
             if lower.starts_with(prefix) {
-                let path = trimmed[prefix.len()..].trim();
-                if !path.is_empty() && (strong || std::path::Path::new(path).exists()) {
-                    return Ok(Some(audit_path(path)?));
+                let text = trimmed[prefix.len()..].trim();
+                if text.is_empty() {
+                    continue;
+                }
+                let resolved = resolve_target(text);
+                if strong || resolved.is_ok() {
+                    let path = match resolved {
+                        Ok(Target::File(file) | Target::Function { file, .. }) => {
+                            file.to_string_lossy().into_owned()
+                        }
+                        Ok(Target::Dir(dir)) => dir.to_string_lossy().into_owned(),
+                        Err(reason) => return Err(reason),
+                    };
+                    return Ok(Some(audit_path(&path)?));
                 }
             }
         }
@@ -687,10 +912,10 @@ fn simplify_plan(text: &str) -> Result<ExitCode, String> {
 /// (`simplify`, `clean up`, `reduce`, `tidy`, `compact`); a directory runs the
 /// same pass per file and reports the totals.
 fn simplify_target(target: &str) -> Result<ExitCode, String> {
-    let path = std::path::Path::new(target);
-    if path.is_file() {
-        return optimize_path(target);
+    if matches!(resolve_target(target)?, Target::File(_) | Target::Function { .. }) {
+        return optimize_target(target);
     }
+    let path = std::path::Path::new(target);
     if !path.is_dir() {
         return Err(format!("{target} is not a file or a directory"));
     }

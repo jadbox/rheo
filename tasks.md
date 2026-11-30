@@ -178,6 +178,18 @@ not state the replacement rule, initial board, neighbourhood, or boundary, so a
 build would guess. It becomes a task only when the sentence states the update
 law.
 
+**One target grammar for actions (2026-11-30).** `optimize`, `check`,
+`simplify`, `audit`, and `map` resolve the same three targets: a file, a
+directory, or one function inside a file. Accepted spellings are
+`<fn> in <path>`, `function <fn> in <path>`, `<path> function <fn>`,
+`<path>:<fn>`, and `improve <path>` as the optimize alias. A relative file
+walks up to `.` as its crate or package root. `optimize <dir>` runs the pass
+over every Rust/TypeScript file under it (skipping `target`, `node_modules`,
+and `.git`); `check <dir>` is the read-only analogue. Measured on a fixture:
+`draw` rewrites through all four spellings, the directory pass reports
+1 rewritten over 2 files, and `check draw in src/lib.rs` reads the function.
+The audit suite is 8/8.
+
 ## The program
 
 Ordered. Each item states its acceptance and its falsifier. Do not start a

@@ -199,3 +199,75 @@ export function opaque(text: string): number {
     assert!(stdout.contains("returns"), "{stdout}");
     let _ = fs::remove_dir_all(dir);
 }
+
+fn target_fixture(tag: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("rheo-target-{}-{tag}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).unwrap();
+    fs::create_dir_all(dir.join("tests")).unwrap();
+    fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"targetfix\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("src/lib.rs"),
+        "fn paint(_value: i64) {}\n\npub fn draw(width: i64) {\n    let w = width;\n    paint(w);\n}\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("tests/run.rs"),
+        "#[test]\nfn draw_runs() {\n    targetfix::draw(3);\n}\n",
+    )
+    .unwrap();
+    dir
+}
+
+#[test]
+fn optimize_accepts_function_file_and_directory_targets() {
+    let dir = target_fixture("forms");
+    let source = fs::read_to_string(dir.join("src/lib.rs")).unwrap();
+    for form in [
+        "optimize draw in src/lib.rs",
+        "optimize src/lib.rs function draw",
+        "optimize src/lib.rs",
+        "improve src/lib.rs",
+    ] {
+        fs::write(dir.join("src/lib.rs"), &source).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+            .arg("ask")
+            .arg(form)
+            .current_dir(&dir)
+            .output()
+            .expect("run");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(stdout.contains("1 rewritten"), "{form}: {stdout}");
+        let after = fs::read_to_string(dir.join("src/lib.rs")).unwrap();
+        assert!(after.contains("paint(width)"), "{form}: {after}");
+    }
+    fs::write(dir.join("src/lib.rs"), &source).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .arg("ask")
+        .arg("optimize .")
+        .current_dir(&dir)
+        .output()
+        .expect("run");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("1 rewritten"), "{stdout}");
+    assert!(stdout.contains("total:"), "{stdout}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn check_accepts_a_function_target() {
+    let dir = target_fixture("check");
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .arg("ask")
+        .arg("check draw in src/lib.rs")
+        .current_dir(&dir)
+        .output()
+        .expect("run");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("`draw`"), "{stdout}");
+    let _ = fs::remove_dir_all(&dir);
+}

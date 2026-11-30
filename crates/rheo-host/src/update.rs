@@ -738,6 +738,19 @@ pub struct OptimizeReport {
 /// canonical body, and apply the rewrites whose test covers them. The whole
 /// file is backed up once and `cargo test` runs once; a failure restores it.
 pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
+    optimize_file_with(file, None)
+}
+
+/// One named function in a Rust file. The report carries that function only.
+pub fn optimize_function(file: &Path, name: &str) -> Result<OptimizeReport, String> {
+    if rheo_code::code_reader::language_of(file) == rheo_code::code_reader::Language::TypeScript
+    {
+        return optimize_ts_with(file, Some(name));
+    }
+    optimize_file_with(file, Some(name))
+}
+
+fn optimize_file_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport, String> {
     // The file-scope pass is declared for Rust: its splice, covering-test
     // rule, and `cargo test` oracle are Rust's. `review` covers every adapter.
     if rheo_code::code_reader::language_of(file) != rheo_code::code_reader::Language::Rust {
@@ -757,7 +770,12 @@ pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
         backup: None,
     };
     let mut candidates: Vec<(usize, usize, String, String, String)> = Vec::new();
+    let mut seen = false;
     for name in rheo_reason::code_source::library_function_names(&source) {
+        if only.is_some_and(|wanted| wanted != name) {
+            continue;
+        }
+        seen = true;
         let Some(slice) = rheo_reason::code_source::function_slice(&source, &name) else {
             continue;
         };
@@ -839,6 +857,11 @@ pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
         }
         let indent = body_indent(current);
         candidates.push((open + 1, close, name, rewritten_body, indent));
+    }
+    if let Some(wanted) = only
+        && !seen
+    {
+        return Err(format!("`{wanted}` is not a function in {}", file.display()));
     }
     if candidates.is_empty() {
         return Ok(report);
@@ -1241,6 +1264,10 @@ fn cargo_test_failures(file: &Path) -> Result<std::collections::BTreeSet<String>
 /// sentence with its own header, splice every rewrite, and run the package's
 /// tests once. A failure restores the whole file.
 pub fn optimize_ts(file: &Path) -> Result<OptimizeReport, String> {
+    optimize_ts_with(file, None)
+}
+
+fn optimize_ts_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport, String> {
     let source =
         std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let package = package_root(file)?;
@@ -1252,7 +1279,12 @@ pub fn optimize_ts(file: &Path) -> Result<OptimizeReport, String> {
         backup: None,
     };
     let mut candidates: Vec<(usize, usize, String, String)> = Vec::new();
+    let mut seen = false;
     for name in rheo_ts::function_names(&source) {
+        if only.is_some_and(|wanted| wanted != name) {
+            continue;
+        }
+        seen = true;
         let Some((start, end)) = rheo_ts::function_range(&source, &name) else {
             continue;
         };
@@ -1339,6 +1371,11 @@ pub fn optimize_ts(file: &Path) -> Result<OptimizeReport, String> {
             continue;
         }
         candidates.push((start, end, name, candidate));
+    }
+    if let Some(wanted) = only
+        && !seen
+    {
+        return Err(format!("`{wanted}` is not a function in {}", file.display()));
     }
     if candidates.is_empty() {
         return Ok(report);
@@ -1505,7 +1542,11 @@ fn package_root(file: &Path) -> Result<PathBuf, String> {
     let mut dir = file.parent();
     while let Some(current) = dir {
         if current.join("package.json").is_file() {
-            return Ok(current.to_path_buf());
+            return Ok(if current.as_os_str().is_empty() {
+                PathBuf::from(".")
+            } else {
+                current.to_path_buf()
+            });
         }
         dir = current.parent();
     }
@@ -1563,7 +1604,13 @@ fn crate_root(file: &Path) -> Result<PathBuf, String> {
     let mut dir = file.parent();
     while let Some(current) = dir {
         if current.join("Cargo.toml").is_file() {
-            return Ok(current.to_path_buf());
+            // A relative file walks up to the empty path; `.` is the crate
+            // root, while `""` is not a valid working directory.
+            return Ok(if current.as_os_str().is_empty() {
+                PathBuf::from(".")
+            } else {
+                current.to_path_buf()
+            });
         }
         dir = current.parent();
     }
