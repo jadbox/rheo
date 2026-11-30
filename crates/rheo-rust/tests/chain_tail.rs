@@ -233,3 +233,26 @@ fn a_match_arm_value_keeps_its_form() {
         made.body
     );
 }
+
+#[test]
+fn a_copied_filter_keeps_its_copied_form() {
+    // The chain wrote `.copied()`: the sentence says so and the writer keeps
+    // it instead of deriving the copy form from the element type.
+    let source = r#"fn meaningful<'a>(words: &[&'a str]) -> Vec<&'a str> {
+    words
+        .iter()
+        .copied()
+        .filter(|word| !FILLER.contains(word))
+        .collect()
+}"#;
+    let sentence = explain_function(source).expect("explain");
+    assert!(sentence.contains("keeps each copied `word`"), "{sentence}");
+    let spec = project_prose("test", &sentence).expect("project");
+    let made = synth_with(
+        &spec,
+        Some("fn meaningful<'a>(words: &[&'a str]) -> Vec<&'a str>"),
+    )
+    .expect("synth");
+    assert!(made.body.contains(".copied()"), "{}", made.body);
+    assert!(made.body.contains(".filter(|word|"), "{}", made.body);
+}

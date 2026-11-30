@@ -1559,11 +1559,14 @@ fn slice_transform(name: &str, flat: &str) -> Option<String> {
         if !collect_tail(after) {
             return None;
         }
+        // The chain's copy form is the source's: `.iter().copied().filter(…)`
+        // is stated, not derived from the element type.
+        let copied = flat[..at].contains(".copied()");
         return Some(match map {
             Some((param, value)) => {
                 crate::prose::composition_sentence(name, base, &predicate, &param, &value)
             }
-            None => crate::prose::filter_sentence(name, base, &param, &predicate),
+            None => crate::prose::filter_sentence_of(name, base, &param, &predicate, copied),
         });
     }
     let at = flat.find(".map(")?;

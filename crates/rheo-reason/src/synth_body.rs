@@ -138,6 +138,9 @@ pub struct Transform {
     /// The mapped element may fail (`item.as_int()?`): the reduction collects
     /// a `Result` and the writer wraps it in `Ok(…?)`.
     pub fallible: bool,
+    /// The source chain wrote `.copied()`: an explicit form, not derived from
+    /// the type (a reference element may be iterated without copying too).
+    pub copied: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -559,6 +562,7 @@ fn reduce_body(spec: &Spec) -> Result<Body, String> {
     if reduce.is_some_and(|reduce| reduce.relation == "average") && !identifier(collection) {
         return Err("an average needs a named collection".to_string());
     }
+    let filter_copied = filter.is_some_and(|effect| effect.form == "copied");
     let filter = filter
         .map(|filter| {
             let threshold = filter.object.trim();
@@ -610,6 +614,7 @@ fn reduce_body(spec: &Spec) -> Result<Body, String> {
         map,
         map_ref,
         fallible,
+        copied: filter_copied,
     };
     if std::env::var_os("RHEO_SPEC_DEBUG").is_some() {
         eprintln!("transform: {transform:?}");
@@ -1607,6 +1612,7 @@ mod tests {
                     map: None,
                     map_ref: false,
                     fallible: false,
+                    copied: false,
                 },
                 identity: "0".to_string(),
             }

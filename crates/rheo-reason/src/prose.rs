@@ -247,10 +247,23 @@ pub fn threshold_sentence(
 }
 
 pub fn filter_sentence(name: &str, collection: &str, param: &str, predicate: &str) -> String {
+    filter_sentence_of(name, collection, param, predicate, false)
+}
+
+/// The same sentence with the source's copy form: `keeps each copied p in xs`
+/// when the chain wrote `.copied()`.
+pub fn filter_sentence_of(
+    name: &str,
+    collection: &str,
+    param: &str,
+    predicate: &str,
+    copied: bool,
+) -> String {
     // The binder comes first: `keeps each p in xs when c`. A predicate before
     // the binder names a free variable.
+    let copied = if copied { "copied " } else { "" };
     format!(
-        "{} keeps each {} in {} when {}.",
+        "{} keeps each {copied}{} in {} when {}.",
         fence(name),
         fence(param),
         fence(collection),

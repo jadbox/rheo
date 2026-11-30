@@ -635,7 +635,8 @@ pub(crate) fn synth_rust_body(
                     )
                 }
             };
-            let copied = matches!(
+            let copied = transform.copied
+                || matches!(
                 element.as_str(),
                 "i64"
                     | "u64"
