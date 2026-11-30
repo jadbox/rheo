@@ -794,6 +794,20 @@ body). `render_prose` is identical.
 Corpus 3940 → **3942**, lossy 5 → **4**, refused_spec 0, wrong 0. A regression
 test pins the tail (`a_tail_after_an_early_return_is_the_value`).
 
+**The residual `;` is a match-arm tail (2026-11-30).** `ask_discover`
+(site: `None => { eprintln!("…") }`) and one `format_text` row differ by one
+terminator: the source's arm block ends in a *unit call* with no `;` (the
+block's value), the rebuilt writes `;` (a statement). `final_value` already
+covers if/else arms; a match arm's block is composed by the dispatch law and
+does not go through it. Recursing into a trailing bracket in `final_value`
+changed nothing (the arm is not a `then` clause there). This is the arm-block
+tail — the last site of the value-tail law. It is a terminator difference in
+`()` position, not a wrong program; a comparison-level `;`-before-`}` rule is
+unsafe because it would hide the value-vs-statement bug just fixed.
+
+Corpus 3943 exact (the concurrent crate keeps adding bodies), lossy 4,
+refused_spec 0, wrong 0.
+
 ## Real-world prose→code: the cat server (2026-11-30)
 
 Prompt, through the OpenAI-compatible service:
