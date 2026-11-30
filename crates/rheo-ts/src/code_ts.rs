@@ -166,6 +166,18 @@ fn function_body(source: &str, name: &str) -> Result<String, String> {
 /// style; when the body is written on one line, the first brace after the
 /// parameters is the body.
 fn body_open(text: &str) -> Option<usize> {
+    // A single-parameter arrow has no parentheses: `x => { … }`. Looking for
+    // the first `(` would find a call inside the body and slice from there.
+    let first_brace = text.find('{');
+    if let Some(arrow) = text.find("=>")
+        && first_brace.is_none_or(|brace| arrow < brace)
+        && !text[..arrow].contains('(')
+    {
+        let after = text[arrow + 2..].trim_start();
+        return after
+            .starts_with('{')
+            .then(|| text.len() - after.len());
+    }
     let params = text.find('(')?;
     let close = matching(text, params, '(', ')')?;
     let mut first = None;
@@ -1893,6 +1905,15 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
     // read: it is quoted, so the provenance is the code span. Whether it can
     // be synthesized is the projection's decision.
     if rheo_reason::adapter::is_expression(&expr) {
+        return Ok(format!(
+            "{} returns {}.",
+            rheo_reason::adapter::fence(name),
+            rheo_reason::adapter::fence(&expr)
+        ));
+    }
+    // A returned closure is one value, even when its own body is a ternary:
+    // quoting it keeps the arrow and its form. A closure is not a statement.
+    if expr.contains("=>") {
         return Ok(format!(
             "{} returns {}.",
             rheo_reason::adapter::fence(name),
@@ -4158,6 +4179,18 @@ export function unstyledTokens(length: number): number[] {
         let spec = rheo_reason::adapter::project_prose("t", &explanation).expect("project");
         let made = synthesize_spec(&spec, "export function rebind(opts: any): void").expect("emit");
         assert_eq!(made.source, source);
+    }
+}
+
+#[cfg(test)]
+mod closure_tests {
+    use super::*;
+
+    #[test]
+    fn a_returned_closure_is_quoted() {
+        let source = "const transform = toNumber => {\n  return value => toNumber === true ? Number(value) : String(value);\n};\n";
+        let prose = explain_function(source, "transform").expect("explain");
+        assert!(prose.contains("value =>"), "{prose}");
     }
 }
 

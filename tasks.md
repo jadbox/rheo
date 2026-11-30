@@ -21,7 +21,7 @@ The previous ledger is archived at
 | surface | figure | note |
 | --- | --- | --- |
 | Authored TS (authored corpus) | 60/63 exact · 60 token-equal · 0 refused | `scripts/scan-ts.py` |
-| Published TS (local packages) | 196/203 exact · 197 token-equal · 6 not exact · 1 refused | `scripts/scan-published-ts.sh`; 25 files hash-locked, 11 packages. The old 421/455 corpus is retired |
+| Published TS (local packages) | 199/203 exact · 200 token-equal · 4 not exact · 0 refused | `scripts/scan-published-ts.sh`; 25 files hash-locked, 11 packages. The old 421/455 corpus is retired |
 | Rust corpus | 3522 fast · wrong 0 (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
 | Gate | ~50 s, 211 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
 | Optimizer | 4 laws; sole-field gated on 10 Rust crates + TS | one rewrite each; all suites green; coverage is the filter |
@@ -83,7 +83,8 @@ The previous ledger is archived at
    `when` and a flat state guard, `Stmt::When { braced }` and
    `StateGuard { braced }` carry it, and the TS writer honours both. The first
    corpus slice moved **120 → 127 exact**, **8 → 1 not exact**, **128
-   token-equal**, **0 refused**, with no per-file loss. `__toESM` was a separate locator bug:
+   token-equal**, **0 refused**, with no per-file loss. The expanded slice is
+   **199/203 exact · 200 token-equal · 4 not exact · 0 refused**. `__toESM` was a separate locator bug:
    `body_open` took an object literal inside an arrow expression as the body.
    The loop header now chooses `let` when its body rebinds the pattern. `parse`
    is token-equal after `matching` skips block comments and the `do`
@@ -121,7 +122,7 @@ later item to dodge a failing earlier one.
 2. **Refusals on published code.** Each family is traced to one general cause;
    a per-class count is not evidence. Acceptance: the family's bodies move to
    exact or to a restatement, and the reason names one cause.
-   **Status:** **196/203 exact · 197 token-equal · 6 not exact · 1 refused**
+   **Status:** **199/203 exact · 200 token-equal · 4 not exact · 0 refused**
    on the expanded published corpus (`scripts/scan-published-ts.sh`, 25
    hash-locked files, 11 packages). The old `421/455` corpus is retired as
    unreproducible. Closed on the old corpus: regex literal as one value, the
