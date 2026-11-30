@@ -610,6 +610,23 @@ Corpus 3874 → **3880**, lossy 11 → 7, refused_spec 0, wrong 0. The named
 default closes `probability` and `probability_of`; the condition law closes
 both `add_rule` bodies and `render_to_emitted`.
 
+**A returned string is a value chain (2026-11-30).** `copula` is a real
+function (`if c { "are" } else { "is" }`) whose sentence is the value chain
+`returns "are" when c; otherwise "is"`. A dedicated `string_return` law emitted
+`guard`/`return`/`return`, so the writer rebuilt a statement chain. It now
+emits `if_value`/`if_default`: the source form. The reader's own sentence and
+the writer agree again.
+
+Also: `function_slice` rejects a `fn` inside a string or comment (`mask[found]`),
+and `library_function_names` drops a name with no slice. The old `copula`
+fixture in a test string was never a body; the real `copula` was the lossy
+row.
+
+Corpus 3880 → **3884**, lossy 7 → 6, refused_spec 0, wrong 0. The remaining six:
+`ask_discover`, `format_text`, `merged_support`, `render_prose`,
+`render_to_emitted`, and one corpus-harness misattribution (`aliases_if_running`,
+whose `was` is `find_entity`'s sentence) recorded, not chased.
+
 ## Real-world prose→code: the cat server (2026-11-30)
 
 Prompt, through the OpenAI-compatible service:

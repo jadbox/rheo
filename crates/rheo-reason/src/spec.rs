@@ -787,35 +787,28 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     // the quoted values keep their quotes:
     // `` `copula` returns `"are"` when `subject.ends_with('s')`; otherwise
     // `"is"`. ``
-    if let Some((slot, then, predicate, otherwise)) = string_return(text) {
+    if let Some((_slot, then, predicate, otherwise)) = string_return(text) {
+        // A returned string under a predicate is a *value* chain: the source
+        // form is `if c { a } else { b }`, not a run of guarded returns.
         return Ok(Spec {
             claim: text.trim().to_string(),
             effects: vec![
                 Effect {
                     form: String::new(),
                     declaration: String::new(),
-                    kind: "guard",
-                    subject: slot,
-                    relation: "str_cond".to_string(),
-                    object: predicate,
+                    kind: "if_value",
+                    subject: predicate,
+                    relation: String::new(),
+                    object: then,
                     span: span.clone(),
                 },
                 Effect {
                     form: String::new(),
                     declaration: String::new(),
-                    kind: "return",
-                    subject: ident(name_of(text)),
-                    relation: then,
-                    object: "then".to_string(),
-                    span: span.clone(),
-                },
-                Effect {
-                    form: String::new(),
-                    declaration: String::new(),
-                    kind: "return",
-                    subject: ident(name_of(text)),
-                    relation: otherwise,
-                    object: "otherwise".to_string(),
+                    kind: "if_default",
+                    subject: String::new(),
+                    relation: "otherwise".to_string(),
+                    object: otherwise,
                     span,
                 },
             ],
@@ -2569,11 +2562,6 @@ fn filter_clause(lowered: &str) -> Option<(String, String, String, String)> {
 
 /// `returns the product of xs` / `sum` / `largest` / `smallest` / `count`.
 /// `returns `<callee>(<args>)`.` with one balanced call. A conditional or a
-/// The leading name of an observed sentence: `` `copula` returns … ``.
-fn name_of(text: &str) -> &str {
-    let head = text.split(" returns ").next().unwrap_or("").trim();
-    head.trim_matches('`').trim()
-}
 
 /// A two-value return: an integer/boolean guard (`x < 0`) or a closed string
 /// predicate (`subject.ends_with('s')`). `None` when the condition is outside

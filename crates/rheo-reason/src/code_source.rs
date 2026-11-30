@@ -45,6 +45,7 @@ pub fn library_function_names(source: &str) -> Vec<String> {
     let templates = block_ranges(source, "macro_rules!");
     function_names(source)
         .into_iter()
+        .filter(|name| function_slice(source, name).is_some())
         .filter(|name| {
             // The definition, not a mention in a comment: the same law as
             // `function_slice`.
@@ -148,6 +149,12 @@ pub fn function_slice<'a>(source: &'a str, name: &str) -> Option<&'a str> {
     let (at, open) = loop {
         let found = from + source[from..].find(&needle)?;
         from = found + needle.len();
+        // A `fn` inside a string or a comment is data, not a definition: a
+        // multi-line fixture in a test string starts at column zero and would
+        // otherwise pass the declaration test.
+        if !mask[found] {
+            continue;
+        }
         // A generic list sits between the name and the parameter list:
         // `fn retry<T, F>(…)`. A name prefix (`fn retry_all`) is not this
         // function.
