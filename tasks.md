@@ -22,7 +22,7 @@ The previous ledger is archived at
 | --- | --- | --- |
 | Authored TS (authored corpus) | 63/63 exact · 63 token-equal · 0 refused | `scripts/scan-ts.py` |
 | Published TS (local packages) | 233/233 exact · 233 token-equal · 0 not exact · 0 refused | `scripts/scan-published-ts.sh`; 32 files hash-locked, 14 packages. The old 421/455 corpus is retired |
-| Rust corpus | 3609 fast · wrong 0 (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
+| Rust corpus | 3630 fast · wrong 0 (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
 | Gate | ~50 s, 211 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
 | Optimizer | 6 laws; condition inline gated on pxfm/kurbo/tract-linalg; call inline gated on pxfm/memchr/base64 | sole-slot gated on 10 crates; coverage is the filter |
 | Prose plan merge | merge + named blocker | `rheo ask "simplify …"` |
@@ -193,8 +193,8 @@ The audit suite is 8/8.
 **External read-back (2026-11-30).** Four real crates were checked over their
 whole `src` trees: `memchr` 2.7.6 (326 functions, 322 exact, 0 not exact, 4
 refused), `either` 1.19.0 (119, 118 exact, 1 refused), `itoa` 1.0.15 (6, 6
-exact), `ryu` 1.0.20 (44, 37 exact, 0 not exact, 7 refused). Total **495
-functions, 483 exact (97.6%), 0 not exact, 12 refused**. The chain-after-prefix
+exact), `ryu` 1.0.20 (44, 38 exact, 0 not exact, 6 refused). Total **495
+functions, 484 exact (97.8%), 0 not exact, 11 refused**. The chain-after-prefix
 class is closed by the sequence law, not a new IR node: `Body::Sequence` already
 carries an expression tail, and the missing pieces were the projection and the
 body routing.
@@ -213,18 +213,19 @@ The chain law is now:
 - `spec_rust` makes `if_value`/`if_value_block` body-required kinds and only
   takes the whole-body chain shortcut when the chain is the entire spec.
 
-Measured: ryu `write_exponent3` is byte-exact (it was the else-if target);
-memchr `count_byte_by_byte` and the f2s helpers also became exact. The Rust
-corpus moved 3573 → 3609 with wrong 0. **Status: committed; gate green.**
+Measured: ryu `write_exponent3` and `write_exponent2` are byte-exact (the
+whole `pretty/exponent.rs` is 2/2); memchr `count_byte_by_byte` and the f2s
+helpers also became exact. The Rust corpus moved 3573 → 3630 with wrong 0.
+**Status: committed; gate green.**
+
+The plain `if/else` now joins the same law. `if_chain_clause` no longer
+requires an `else if`, and an arm may bind before its value: the reader writes
+`returns V when C after S` for one arm as it already did for many. The spec
+then emits `if_value_block`/`if_default_block`, and `sequence_body` builds the
+chain as the tail. This closed `write_exponent2` without a new parser.
 
 Still refused, with the named next boundaries:
 
-- `write_exponent2` — a simple `if/else` whose then block is `let d; ptr;
-  value` and whose else block is two statements. The reader flattens it to
-  `when c, binds d…; then ptr…; returns value; otherwise A, otherwise B`, so
-  the block boundaries are lost. The clean fix is to give the simple
-  `if/else` the same value-chain form the multi-arm chain now uses
-  (`returns V when C after S`), not another clause splitter.
 - `format64` — destructuring binding.
 - `format32` — a long mixed shape; the reader still declines at
   `else-if is not the shape` after a partial `block_then_tail` sentence.

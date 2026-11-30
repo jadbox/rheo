@@ -1452,9 +1452,10 @@ fn bare_expression(name: &str, body: &str) -> Option<String> {
     Some(format!("`{name}` returns `{flat}`."))
 }
 
-/// A chain of conditionals:
-/// `if a { x } else if b { y } else { z }` -> "returns x when a; returns y
-/// when b; otherwise z." A simple `if/else` is left to `if_else`.
+/// A chain of conditionals: a plain `if/else` is a one-arm chain;
+/// `if a { x } else if b { y } else { z }` adds arms. Every arm may run
+/// statements before its value, so the clause is
+/// "returns x when a after s; …; otherwise z after t".
 fn if_chain(name: &str, body: &str) -> Option<Result<String, String>> {
     match if_chain_clause(body)? {
         Ok(clause) => Some(Ok(format!("`{name}` {clause}."))),
@@ -1467,12 +1468,11 @@ pub(crate) fn if_chain_clause(body: &str) -> Option<Result<String, String>> {
     let body = body.trim();
     let mut rest = body.strip_prefix("if ")?;
     let mut arms: Vec<String> = Vec::new();
-    let mut else_if = false;
     loop {
         let open = rest.find('{')?;
         let condition = flat(&rest[..open]);
         let close = matching(rest, open).ok()?;
-        let (value, leading) = match outcome_parts_with(&rest[open + 1..close], true) {
+        let (value, leading) = match outcome_parts(&rest[open + 1..close]) {
             Ok(parts) => parts,
             Err(_) => return None,
         };
@@ -1487,22 +1487,18 @@ pub(crate) fn if_chain_clause(body: &str) -> Option<Result<String, String>> {
         arms.push(arm);
         rest = rest[close + 1..].trim_start();
         if let Some(next) = rest.strip_prefix("else if ") {
-            else_if = true;
             rest = next;
             continue;
         }
         let next = rest.strip_prefix("else ")?;
         let open = next.find('{')?;
         let close = matching(next, open).ok()?;
-        let (otherwise, leading) = match outcome_parts_with(&next[open + 1..close], true) {
+        let (otherwise, leading) = match outcome_parts(&next[open + 1..close]) {
             Ok(parts) => parts,
             Err(_) => return None,
         };
         if !next[close + 1..].trim().is_empty() {
             return Some(Err("trailing steps after the conditional".to_string()));
-        }
-        if !else_if {
-            return None;
         }
         let otherwise = if leading.is_empty() {
             format!("otherwise `{otherwise}`")
@@ -1739,14 +1735,10 @@ fn has_code_brace(text: &str) -> bool {
         .any(|(at, byte)| matches!(byte, b'{' | b'}') && mask[at])
 }
 
-/// An arm block: the statements before the value, and the value.
+/// An arm block: the statements before the value, and the value. A binding
+/// before the value is the arm's `after` clause, not a second law: the reader
+/// emits `returns V when C after S`, and `if_value_block` carries `S`.
 fn outcome_parts(text: &str) -> Result<(String, Vec<String>), String> {
-    outcome_parts_with(text, false)
-}
-
-/// A chain arm may bind before its value; `if_value_block` carries those
-/// statements. A simple branch keeps the stricter law.
-fn outcome_parts_with(text: &str, allow_bindings: bool) -> Result<(String, Vec<String>), String> {
     let text = text.trim();
     if has_code_brace(text) {
         return Err("nested block".to_string());
@@ -1764,15 +1756,6 @@ fn outcome_parts_with(text: &str, allow_bindings: bool) -> Result<(String, Vec<S
     // statements is a value only when the block does not end in `;`.
     if !leading.is_empty() && terminated {
         return Err("not one outcome expression".to_string());
-    }
-    // A binding arm has its own composition law (binds ...; returns ...);
-    // this clause is for plain statements before a value.
-    if !allow_bindings
-        && leading
-            .iter()
-            .any(|part| part.trim_start().starts_with("let "))
-    {
-        return Err("a binding arm has its own law".to_string());
     }
     let leading: Vec<String> = leading.iter().map(|part| part.to_string()).collect();
     let value = last.trim_end_matches(';').trim();
@@ -1957,15 +1940,14 @@ mod tests {
             "fn truncate(text: &str) -> String { if text.chars().count() <= 100 { text.to_string() } else { let mut out: String = text.chars().take(99).collect(); out.push('x'); out } }",
         )
         .expect("block body");
+        // A conditional value is one chain: the else arm's binding and its
+        // steps are the `after` clause, not a second kind of branch sentence.
         assert!(
-            text.contains("when `text.chars().count() <= 100`, then `text.to_string()`"),
+            text.contains("returns `text.to_string()` when `text.chars().count() <= 100`"),
             "{text}"
         );
-        assert!(
-            text.contains("otherwise binds `mut out: String` to"),
-            "{text}"
-        );
-        assert!(text.contains("returns `out`"), "{text}");
+        assert!(text.contains("otherwise `out` after"), "{text}");
+        assert!(text.contains("let mut out: String = "), "{text}");
     }
 
     #[test]
