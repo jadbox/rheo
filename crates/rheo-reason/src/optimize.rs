@@ -148,7 +148,8 @@ pub fn inline_condition_binding(text: &str) -> (String, usize) {
             && let Some(next) = lines.get(at + 1)
             && condition_reads_once(next, &name)
             && (effect_free(&value)
-                || (no_mutation(&value)
+                || (header_runs_once(next)
+                    && no_mutation(&value)
                     && same_point_read(next, &name)
                     && pure_prior_arguments(next, &name)))
             && !reads(&value, &name)
@@ -175,6 +176,13 @@ fn condition_reads_once(line: &str, name: &str) -> bool {
         // C-style `for` condition is evaluated every trip and is not a header.
         || (trimmed.starts_with("for ") && trimmed.contains(" of "));
     header && word_count(trimmed, name) == 1 && !mutates(trimmed, name)
+}
+
+/// A `while` header is evaluated every trip, so a call-bearing value may not
+/// move into it: its effects would repeat. An `if` or `for … of` header runs
+/// once, at the binding's point. A pure value is safe in either.
+fn header_runs_once(line: &str) -> bool {
+    !line.trim_start().starts_with("while ")
 }
 
 /// The read is evaluated once, at the binding's original point: a header runs
@@ -941,6 +949,19 @@ mod tests {
         let (text, n) = inline_call_argument("  const n = a || f();\n  n.g();");
         assert_eq!(n, 1, "{text}");
         assert!(text.contains("(a || f()).g()"), "{text}");
+    }
+
+    #[test]
+    fn a_call_in_a_while_header_keeps_the_binding() {
+        // The header runs every trip: moving `tick(n)` in would repeat it.
+        let (_, n) = inline_condition_binding("  const m = tick(n);\n  while (j < m) {");
+        assert_eq!(n, 0);
+        // A pure value is safe in either header.
+        let (_, n) = inline_condition_binding("  const m = n + 1;\n  while (j < m) {");
+        assert_eq!(n, 1);
+        // An `if` header runs once, so the call may move there.
+        let (_, n) = inline_condition_binding("  const m = tick(n);\n  if (j < m) {");
+        assert_eq!(n, 1);
     }
 
     #[test]
