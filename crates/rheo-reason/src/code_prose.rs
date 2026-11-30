@@ -798,6 +798,19 @@ fn loop_then_tail(name: &str, prefix: &str, rest: &str) -> Result<String, String
             return Err("a multi-statement branch is not the shape".to_string());
         }
         let (verb, target, value) = loop_statement(statement)?;
+        // A guarded identity accumulation is a filter over the collection and
+        // a reduction of it: `keeps each x in xs when c and returns the sum of
+        // them`. The seed is the reduction's identity, not a restatement.
+        let element = value.trim().trim_start_matches('*').trim();
+        if element == pattern.trim()
+            && target.trim() == tail.trim()
+            && matches!(verb, "adds" | "multiplies")
+        {
+            let noun = if verb == "adds" { "sum" } else { "product" };
+            return Ok(format!(
+                "`{name}` keeps each `{pattern}` in `{iter}` when `{condition}` and returns the {noun} of them."
+            ));
+        }
         let clause = crate::prose::loop_clause(verb, &target, &value);
         return Ok(format!(
             "`{name}` {prefix}; for each `{pattern}` in `{iter}`, when `{condition}`, {clause}; returns `{tail}`."
@@ -1462,7 +1475,9 @@ fn slice_transform(name: &str, flat: &str) -> Option<String> {
                 Some((param, value)) => {
                     crate::prose::map_reduce_sentence(name, base, &param, &value, noun)
                 }
-                None => crate::prose::filter_reduce_sentence(name, base, &predicate, noun),
+                None => {
+                    crate::prose::filter_reduce_sentence(name, base, &param, &predicate, noun)
+                }
             });
         }
         if !collect_tail(after) {
@@ -2682,11 +2697,12 @@ mod tests {
             "fn positive(xs: &[i64]) -> i64 { let mut sum = 0; for x in xs { if x > 0 { sum += x; } } sum }",
         )
         .expect("branch");
+        // A guarded identity accumulation is a filter and a reduction: the
+        // seed is the reduction's identity, and the writer folds it.
         assert!(
-            text.contains("for each x in `xs`, when `x > 0`, adds x to `sum`"),
+            text.contains("keeps each x in `xs` when `x > 0` and returns the sum of them"),
             "{text}"
         );
-        assert!(text.contains("returns `sum`"), "{text}");
     }
 
     #[test]

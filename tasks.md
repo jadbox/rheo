@@ -410,6 +410,36 @@ law now declines a `when` tail so the binder-first law owns it. The Python
 audit sentence is correct for every comprehension; corpus stays **3807** exact,
 lossy 9, `refused_spec 0`, `wrong 0`.
 
+**Dogfood: `tmpagent/rate-log` (2026-11-30).** A hand-written daily crate
+(enum match, `split_once`, filter+count, loop+early return, flat_map, format).
+All **7/7 functions read back identical**; the crate compiles. Three defects
+fell out and are fixed:
+
+1. **Count-copy.** A filter+count over a non-`Copy` element emitted
+   `.iter().copied().filter(...)` — uncompilable. Count never needs owned
+   elements; copy only when a map or a value reduction reads `T` by value.
+2. **Request case loss.** `lsp_request` built its clause from a lowercased
+   copy, so `Level::Error` became `level::error` in generated code. The clause
+   keeps its case; only the cue match is case-insensitive.
+3. **Guarded fold.** `fold_spec` took `for each x in xs, when C, adds v to a`
+   and read `xs, when C` as the iterator — an uncompilable fold that dropped
+   the guard. A guarded *identity* accumulation is now stated as the mechanism
+   it is: `` keeps each `x` in `xs` when `C` and returns the sum of them ``,
+   which the writer folds to `.filter(...).sum()`. A guarded *computed*
+   accumulation keeps the loop sentence; `fold_spec` declines it rather than
+   guessing.
+
+Prose→code through the same engine added `warn_count(lines: &[Line]) -> usize`
+with the requested signature, preserved `Level::Warn`, compiled, and read back
+identical; `positive_total` (a hand-written guarded loop) now reads as a fold
+and rebuilds to a lawful `.filter().sum()`.
+
+**Optimizer reach (2026-11-30).** `optimize` still reports `positive_total`
+`already canonical`: its rewrite is the line-based `fold_loops`, not the
+synth. The lawful rewrite is the same round trip (`explain → project → synth`)
+the reader already proves; applying it behind the covering-test gate is the
+next reach target, and the falsifier is the crate's own `cargo test`.
+
 ## Real-world prose→code: the cat server (2026-11-30)
 
 Prompt, through the OpenAI-compatible service:

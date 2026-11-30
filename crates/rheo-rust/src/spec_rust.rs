@@ -714,8 +714,10 @@ pub(crate) fn synth_rust_body(
             // A fold's map is read through the loop variable's reference (the
             // source iterated `&T`); a request's map is written in values and
             // copies first. An identity reduction copies.
-            let copied = !transform.map_ref
-                && (!matches!(reduction, Reduction::Count) || transform.filter.is_some());
+            // Count never needs owned elements: a filter destructures the
+            // reference (`|&x|`) and a plain count ignores the element. Copy
+            // only when a map or a value reduction reads `T` by value.
+            let copied = !transform.map_ref && !matches!(reduction, Reduction::Count);
             // A fallible element sums into a `Result`; the writer unwraps it
             // with `?` inside the function's own `Ok`. The error type is
             // inferred from the return.
@@ -2315,18 +2317,16 @@ fn matching_brace(text: &str, open: usize) -> Option<usize> {
 /// source clause the LSP mutation already accepts. The test module is not
 /// inserted; the function body is the same checked synthesis.
 pub fn lsp_request(text: &str) -> Result<Option<String>, String> {
-    let lowered = text.trim().to_lowercase();
-    let Some((head, _)) = lowered.rsplit_once(" to ") else {
+    // The clause keeps its case: a code span (`Level::Error`) is data, and
+    // only the cue match is case-insensitive.
+    let trimmed = text.trim();
+    let Some((head, file)) = trimmed.rsplit_once(" to ") else {
         return Ok(None);
     };
-    if !head.contains(" that ") {
+    if !head.to_lowercase().contains(" that ") {
         return Ok(None);
     }
-    let file = text
-        .trim()
-        .rsplit_once(" to ")
-        .map(|(_, file)| file.trim())
-        .unwrap_or("");
+    let file = file.trim();
     if file.is_empty() || !file.ends_with(".rs") {
         return Ok(None);
     }

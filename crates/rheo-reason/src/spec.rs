@@ -514,13 +514,13 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     // A filter then a reduction: `keeps the xs when x > 0 and returns the
     // sum of them`. The anaphor `them` is the filtered set; the two effects
     // compose in order.
-    if let Some((iter, relation, threshold, op)) = filter_reduce(&lowered) {
+    if let Some((iter, relation, threshold, op, binder)) = filter_reduce(&lowered) {
         return Ok(Spec {
             claim: lowered.trim().to_string(),
             effects: vec![
                 Effect {
                     form: String::new(),
-                    declaration: String::new(),
+                    declaration: binder,
                     kind: "filter",
                     subject: ident(&iter),
                     object: if relation == "predicate" {
@@ -2437,10 +2437,10 @@ fn average_clause(text: &str) -> Option<(String, String)> {
 /// `keeps the xs when x > 0 and returns the sum of them`: a filter and a
 /// reduction of the filtered set. The anaphor is only `them`/`it`/`the values`/
 /// `the results`; another noun is a different set and refuses.
-fn filter_reduce(text: &str) -> Option<(String, String, String, String)> {
+fn filter_reduce(text: &str) -> Option<(String, String, String, String, String)> {
     let lowered = strip_owner(text);
     let (left, right) = lowered.split_once(" and returns ")?;
-    let (iter, relation, threshold, _binder) = filter_clause(left).or_else(|| {
+    let (iter, relation, threshold, binder) = filter_clause(left).or_else(|| {
         predicate_filter_clause(left)
             .map(|(iter, predicate)| (iter, "predicate".to_string(), predicate, String::new()))
     })?;
@@ -2457,7 +2457,7 @@ fn filter_reduce(text: &str) -> Option<(String, String, String, String)> {
         "smallest" => "min",
         other => other,
     };
-    Some((iter, relation, threshold, op.to_string()))
+    Some((iter, relation, threshold, op.to_string(), binder))
 }
 
 /// A code→prose sentence starts with its subject in backticks
@@ -3016,7 +3016,15 @@ fn fold_spec(text: &str) -> Option<Fold> {
     };
     let parts: Vec<&str> = text.split("; ").collect();
     let parse_clause = |after_in: &str| -> Option<(String, String, String, &'static str)> {
+        // A guard before the accumulation filters the elements: the clause law
+        // states the loop (`when C, sets acc to acc + v`), and the writer may
+        // fold it. Taking the guard as part of the iterator emitted a fold over
+        // a name like `values, when x > 0`.
+        let guarded = |text: &str| text.contains(", when ");
         if let Some(comma) = after_in.find(", adds ") {
+            if guarded(&after_in[..comma]) {
+                return None;
+            }
             let after = after_in.get(comma + ", adds ".len()..)?;
             let to = after.to_lowercase().find(" to ")?;
             return Some((
@@ -3027,6 +3035,9 @@ fn fold_spec(text: &str) -> Option<Fold> {
             ));
         }
         let comma = after_in.find(", multiplies ")?;
+        if guarded(&after_in[..comma]) {
+            return None;
+        }
         let after = after_in.get(comma + ", multiplies ".len()..)?;
         let by = after.to_lowercase().find(" by ")?;
         Some((
@@ -3493,9 +3504,15 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
             "count" => "count",
             other => return Err(format!("no prose cue for reduction `{other}`")),
         };
+        if filter.declaration.is_empty() {
+            return Ok(format!(
+                "keeps the {} when {} and returns the {} of them.",
+                filter.subject, condition, name
+            ));
+        }
         return Ok(format!(
-            "keeps the {} when {} and returns the {} of them.",
-            filter.subject, condition, name
+            "keeps each {} in {} when {} and returns the {} of them.",
+            filter.declaration, filter.subject, condition, name
         ));
     }
     // The index of the first element: the inverse of the index law.

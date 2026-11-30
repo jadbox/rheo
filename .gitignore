@@ -91,3 +91,4 @@ colmap/
 
 # Service uploads (user data)
 /uploads/
+/.rheo/

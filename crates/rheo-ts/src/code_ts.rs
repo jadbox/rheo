@@ -4320,7 +4320,7 @@ export function unstyledTokens(length: number): number[] {
     fn a_typescript_filter_and_guard_explain() {
         assert_eq!(
             explain_function(SAMPLE, "positives").expect("filter"),
-            "`positives` keeps the `values` when `value > 0`."
+            "`positives` keeps each `value` in `values` when `value > 0`."
         );
         assert_eq!(
             explain_function(SAMPLE, "sign").expect("guard"),
