@@ -291,8 +291,16 @@ later item to dodge a failing earlier one.
    with the suite at **141 + 24 tests passed, 0 failed**. A third independent
    crate, `base64` 0.22.1, rewrites **2 call sites** (`write::write` and a test
    helper), with **38 tests passed, 0 failed**; the production rewrite inlines
-   `input_complete_chunks_len` into `cmp::min`. The law is neutral and the
-   TypeScript optimizer applies it too.
+   `input_complete_chunks_len` into `cmp::min`.
+
+   **The TypeScript boundary (2026-11-30).** `optimize_ts` applies the same
+   law to the writer's generated source, not the source text. Across `nanoid`
+   (4 files), `tinyglobby` (4 src files), `pathe` (2 dist files), `reusify`,
+   `fastq`, and the authored `report`/`ts-metrics`, the call law rewrites
+   **0**. The only candidate, `tinyglobby::getOptions`, is skipped because no
+   test names it (the package test names `glob`). No independent TypeScript
+   call-site win is recorded; the law remains Rust-gated on
+   `pxfm`/`memchr`/`base64`.
 
    **Reach of the fold law (2026-11-29):** 827 matches in 827 files across
    `crates/` and `tmpagent/`, but **one distinct shape** (the same generated
