@@ -1,0 +1,96 @@
+//! A Rust construct is verified in the crate it will live in: a body that
+//! names the crate's own types must be checked against them, and a new file's
+//! construct must not go through the in-place mutation.
+
+use std::fs;
+use std::path::PathBuf;
+use std::process::Command;
+
+const LIB: &str = r#"pub struct Item {
+    pub label: String,
+    pub cents: i64,
+}
+
+pub fn total(items: &[Item]) -> i64 {
+    let mut sum = 0;
+    for item in items {
+        if item.cents > 0 {
+            sum += item.cents;
+        }
+    }
+    sum
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sums() {
+        let items = [Item { label: "a".to_string(), cents: 2 }];
+        assert_eq!(total(&items), 2);
+    }
+}
+"#;
+
+fn fixture(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("rheo-write-rs-{}-{tag}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).unwrap();
+    fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"probe\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    )
+    .unwrap();
+    fs::write(dir.join("src/lib.rs"), LIB).unwrap();
+    dir
+}
+
+#[test]
+fn a_new_rust_file_is_written_and_verified_against_the_crate() {
+    let dir = fixture("newfile");
+    let lib = dir.join("src/lib.rs");
+    let before = fs::read_to_string(&lib).unwrap();
+    let prompt = format!(
+        "add a function named total_negative(items: &[Item]) -> i64 that keeps each item in items when item.cents < 0 and maps each item to item.cents and returns the sum of them to {}",
+        dir.join("src/more.rs").display()
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .arg("-y")
+        .arg("--root")
+        .arg(&dir)
+        .arg("-p")
+        .arg(prompt)
+        .output()
+        .expect("run");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stdout:?} {stderr:?}");
+    let made = fs::read_to_string(dir.join("src/more.rs")).expect("new file");
+    assert!(
+        made.contains("items.iter().filter(|item| item.cents < 0).map(|item| item.cents).sum()"),
+        "{made}"
+    );
+    // The verification occurs in the crate's root module and puts it back.
+    assert_eq!(fs::read_to_string(&lib).unwrap(), before);
+    // The construct type-checks where it will live: declare the module and
+    // bring the crate's type into its scope, as the user would.
+    let mut declared = before.clone();
+    declared.push_str("\nmod more;\n");
+    fs::write(&lib, declared).unwrap();
+    let more = dir.join("src/more.rs");
+    let text = fs::read_to_string(&more).unwrap();
+    fs::write(&more, format!("use crate::Item;\n{text}")).unwrap();
+    let checked = Command::new(env!("CARGO"))
+        .arg("check")
+        .current_dir(&dir)
+        .output()
+        .expect("cargo check");
+    assert!(
+        checked.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&checked.stdout),
+        String::from_utf8_lossy(&checked.stderr)
+    );
+    let _ = fs::remove_dir_all(&dir);
+}

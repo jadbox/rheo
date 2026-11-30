@@ -35,6 +35,28 @@ The previous ledger is archived at
 | Translator | 40/41 held-out sentences (1 honest refusal) | `code_phrase_holdout` |
 | Dogfood packages | **tinyglobby 20/20 `check`, 130/130 tests** · **app-cat-server 4/4 `check`, 2/2 tests, live 2→4** · nanoid **19/20 exact** · cookie **7/7** · tinyglobby · pathe · escape-html · rheo-ts-dogfood 14 functions (TS) · rheo-log-report 17 functions across 3 modules (TS) · rheo-tic-tac-toe 7 functions / 3 tests (Rust) · rheo-snake 256-line state/branching game / 8 tests (Rust) · rheo-wordcount 41-word file/stream CLI (Rust) · rheo-report-cli 3 modules / 9 functions / 10 tests (TS) · rheo-task-cli 4 modules / 14 functions / 6 tests (TS) — **23/23 byte-exact `check`, simplify 0 refused** — itoa · adler2 · rheo-marks10 · rheo-retry (Rust) | read + write; the retry program is generated, test-passing, and byte-identical on read-back; optimize gated by each suite |
 
+## Status — the last two tasks (2026-11-30)
+
+1. **Composer form laws — done.** `final_value` split at the last `; ` anywhere,
+   including inside a loop bracket, so a nested else's loop step became
+   `returns …` and the writer emitted `return`. It now splits at depth zero
+   (and outside a code span). Corpus **3980 exact · lossy 0 · inconclusive 0 ·
+   refused_spec 0 · wrong 0**; regression
+   `a_nested_loop_step_is_not_the_blocks_value`. The `guard_chain` trace no
+   longer panics on a body shorter than 380 bytes.
+
+2. **A construct is verified where it lives — done (Rust).** A request naming a
+   new `.rs` file skipped the in-place mutation (which needs an existing file);
+   the body is now checked by `cargo check` inside the crate's root module,
+   which is restored whatever the outcome, and a failed check writes nothing.
+   `write_rs` pins it: the new file is written, `lib.rs` stays byte-identical,
+   the declared module compiles. Refusal path checked by hand: mapping to a
+   `String` in an `-> i64` sum refuses and leaves `lib.rs` unchanged.
+
+Remaining, in order: the 8 explain refusals (a block-shaped return value, the
+`put` else-if shape), prose-gate breadth, and the optimizer's unguarded
+min/max fold (its seed and tie rule need a proof).
+
 ## Probability and rolls (measured 2026-11-30)
 
 `rheo-probability` is a new crate and `pre` plugin, registered before `calc`. A

@@ -64,13 +64,16 @@ pub(crate) fn maybe_run_with_root(
         .ok()
         .map(|(_, _, explanation)| explanation);
     match rheo_rust::lsp_request(&request.prompt) {
-        Ok(Some(rewritten)) => {
+        // The quoted-source mutation edits a file in place, so it owns only a
+        // target that already exists. A new file is the construct path's, which
+        // writes and verifies it.
+        Ok(Some(rewritten)) if construct_target_exists(&request.prompt, request.root.as_deref()) => {
             request.prompt = rewritten;
             if let Some(explanation) = explanation {
                 println!("claim: {explanation}");
             }
         }
-        Ok(None) => {}
+        Ok(_) => {}
         Err(reason) => return Err(format!("refused: {reason}")),
     }
     let registry = CliRegistry::load();
@@ -133,7 +136,8 @@ pub(crate) fn maybe_run_with_root(
                 }
             }
             if let Ok((generated, _, explanation)) = rheo_rust::request_loop(&request.prompt) {
-                verify_rust(&generated.source)?;
+                let target = construct_target(&request.prompt);
+                verify_rust_in_crate(&generated.source, target.as_deref().map(Path::new))?;
                 write_construct(
                     &root,
                     "rs",
@@ -1295,6 +1299,88 @@ fn construct_target(prompt: &str) -> Option<String> {
     let file = file.trim();
     let last = file.split_whitespace().last().unwrap_or(file);
     (last.contains('.') || last.contains('/')).then(|| last.to_string())
+}
+
+/// The file a construct names, resolved beside the root when it is relative.
+fn construct_target_exists(prompt: &str, root: Option<&Path>) -> bool {
+    let Some(target) = construct_target(prompt) else {
+        return false;
+    };
+    let path = Path::new(&target);
+    if path.is_absolute() {
+        return path.is_file();
+    }
+    root.map(|root| root.join(&target)).unwrap_or_else(|| path.to_path_buf()).is_file()
+}
+
+/// A file put back the way it was, whatever the command did.
+struct Restore {
+    path: std::path::PathBuf,
+    original: String,
+}
+
+impl Drop for Restore {
+    fn drop(&mut self) {
+        let _ = std::fs::write(&self.path, &self.original);
+    }
+}
+
+/// Verify a Rust construct in the crate it will live in. A body may name the
+/// crate's own types, so an isolated `rustc` is not the authority: the
+/// construct is checked inside the crate's root module and that file is
+/// restored, whatever the outcome. A construct with no crate falls back to the
+/// isolated check.
+fn verify_rust_in_crate(source: &str, target: Option<&Path>) -> Result<(), String> {
+    let Some(root) = target
+        .and_then(|target| target.parent())
+        .and_then(crate_root)
+    else {
+        return verify_rust(source);
+    };
+    let Some(module) = ["src/lib.rs", "src/main.rs"]
+        .iter()
+        .map(|name| root.join(name))
+        .find(|path| path.is_file())
+    else {
+        return verify_rust(source);
+    };
+    let original = std::fs::read_to_string(&module)
+        .map_err(|error| format!("{}: {error}", module.display()))?;
+    let mut text = original.clone();
+    if !text.ends_with('\n') {
+        text.push('\n');
+    }
+    text.push('\n');
+    text.push_str(source);
+    std::fs::write(&module, &text).map_err(|error| format!("{}: {error}", module.display()))?;
+    let restored = Restore {
+        path: module.clone(),
+        original,
+    };
+    let checked = std::process::Command::new("cargo")
+        .args(["check", "--quiet"])
+        .current_dir(&root)
+        .output()
+        .map_err(|error| format!("a certified construct needs cargo: {error}"))?;
+    drop(restored);
+    if checked.status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "the generated function does not compile in {}: {}{}",
+            root.display(),
+            String::from_utf8_lossy(&checked.stdout),
+            String::from_utf8_lossy(&checked.stderr)
+        ))
+    }
+}
+
+/// The nearest directory above `start` that holds a `Cargo.toml`.
+fn crate_root(start: &Path) -> Option<std::path::PathBuf> {
+    start
+        .ancestors()
+        .find(|directory| directory.join("Cargo.toml").is_file())
+        .map(|directory| directory.to_path_buf())
 }
 
 /// TypeScript's compiler is the type authority for the TS construct. When the
