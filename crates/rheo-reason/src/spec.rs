@@ -1490,16 +1490,30 @@ fn normalize_prose(text: &str) -> String {
 /// <mechanism>`) onto a named mechanism spec. The wrapper is syntax; the
 /// mechanism is the same closed law.
 pub fn project_request(label: &str, text: &str) -> Result<(String, Spec), String> {
-    let lowered = text.trim().to_lowercase();
-    // The cue is matched lowercased; the identifier keeps the request's
-    // case (`sumOf` is not `sumof`).
-    let (name, clause) = request_parts(&lowered, text.trim())?;
-    let mechanism = imperative_mechanism(clause);
-    let spec = project_prose(label, &mechanism)?;
+    let (name, _, spec) = project_request_with_signature(label, text)?;
     Ok((name, spec))
 }
 
-fn request_parts<'a>(lowered: &'a str, source: &'a str) -> Result<(String, &'a str), String> {
+/// A request may state the function's signature:
+/// `add a function named is_empty(text: &str) -> bool that returns …`.
+/// The signature types a value body; without one, a quoted value refuses.
+pub fn project_request_with_signature(
+    label: &str,
+    text: &str,
+) -> Result<(String, Option<String>, Spec), String> {
+    let lowered = text.trim().to_lowercase();
+    // The cue is matched lowercased; the identifier keeps the request's
+    // case (`sumOf` is not `sumof`).
+    let (name, signature, clause) = request_parts(&lowered, text.trim())?;
+    let mechanism = imperative_mechanism(clause);
+    let spec = project_prose(label, &mechanism)?;
+    Ok((name, signature, spec))
+}
+
+fn request_parts<'a>(
+    lowered: &'a str,
+    source: &'a str,
+) -> Result<(String, Option<String>, &'a str), String> {
     const PREFIXES: [&str; 5] = [
         "add a function ",
         "create a function ",
@@ -1513,24 +1527,41 @@ fn request_parts<'a>(lowered: &'a str, source: &'a str) -> Result<(String, &'a s
         .ok_or("not a function request")?;
     let offset = prefix.len();
     if let Some(rest) = rest.strip_prefix("named ") {
-        let (name, clause) = rest
+        let (head, clause) = rest
             .split_once(" that ")
             .ok_or("a named request needs `that`")?;
         let start = offset + "named ".len();
-        let name = source.get(start..start + name.len()).unwrap_or(name).trim();
-        return Ok((clean_name(name)?, clause));
+        let head = source.get(start..start + head.len()).unwrap_or(head).trim();
+        let (name, signature) = split_signature(head);
+        return Ok((clean_name(name)?, signature, clause));
     }
     if let Some(clause) = rest.strip_prefix("that ") {
-        return Ok((String::new(), clause));
+        return Ok((String::new(), None, clause));
     }
-    let (name, clause) = rest
+    let (head, clause) = rest
         .split_once(" that ")
         .ok_or("a function request needs `that`")?;
-    let name = source
-        .get(offset..offset + name.len())
-        .unwrap_or(name)
+    let head = source
+        .get(offset..offset + head.len())
+        .unwrap_or(head)
         .trim();
-    Ok((clean_name(name)?, clause))
+    let (name, signature) = split_signature(head);
+    Ok((clean_name(name)?, signature, clause))
+}
+
+/// `is_empty(text: &str) -> bool` -> (`is_empty`, `fn is_empty(text: &str) -> bool`).
+/// A name without a parameter list has no signature.
+fn split_signature(head: &str) -> (&str, Option<String>) {
+    let Some(open) = head.find('(') else {
+        return (head, None);
+    };
+    let name = head[..open].trim();
+    let signature = head[open..].trim();
+    let complete = signature.ends_with(')') || signature.contains("->");
+    if name.is_empty() || !complete {
+        return (head, None);
+    }
+    (name, Some(format!("fn {name}{signature}")))
 }
 
 fn clean_name(text: &str) -> Result<String, String> {
@@ -2959,6 +2990,11 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
             .unwrap_or_default();
         return Ok(format!("{prefix}{}.", clauses.join("; ")));
     }
+    // A quoted returned value: `returns `text.is_empty()``. The span is the
+    // value; the synthesizer emits it verbatim, so the render is its inverse.
+    if let Some(quote) = spec.effects.iter().find(|effect| effect.kind == "quote") {
+        return Ok(format!("returns `{}`.", quote.object));
+    }
     // A binary arithmetic return: `returns a + b`.
     if let Some(compute) = spec.effects.iter().find(|effect| effect.kind == "compute") {
         return Ok(format!(
@@ -3039,6 +3075,20 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
             "keeps the {} when x {} {} and returns the {} of them.",
             filter.subject, operator, filter.object, name
         ));
+    }
+    // A lone reduction: `returns the largest of xs` / `returns the sum of
+    // values`. The render is the inverse of the reduce law.
+    if let Some(reduce) = spec.effects.iter().find(|effect| effect.kind == "reduce") {
+        let name = match reduce.relation.as_str() {
+            "sum" => "sum",
+            "product" => "product",
+            "max" => "largest",
+            "min" => "smallest",
+            "count" => "count",
+            "average" => "average",
+            other => return Err(format!("no prose cue for reduction `{other}`")),
+        };
+        return Ok(format!("returns the {name} of {}.", words(&reduce.subject)));
     }
     // A filter: `keeps the xs when x > 0`.
     if let Some(filter) = spec.effects.iter().find(|effect| effect.kind == "filter") {

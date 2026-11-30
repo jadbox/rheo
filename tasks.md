@@ -755,6 +755,38 @@ quoting a mid-body bare block cost 6 and was reverted. The self-corpus is
 self-referential, so source edits move the count too; the stable gains are
 the spec refusal and the external bytes read-back.
 
+**The request door (2026-11-30, measured, not yet sound).** Twelve realistic
+one-line requests (`add a function named X that …`) were run through
+`request_loop` in both adapters. After a request may declare its signature
+(`named is_empty(text: &str) -> bool that …`) and after `render_prose` learned
+the quoted-return and lone-reduce forms, Rust synthesizes **10/12** (1 honest
+refusal for a mechanism outside the grammar, 1 filter-only gap). That number is
+not a proof: three of the ten are wrong.
+
+- `biggest` on an un-fenced phrase (`returns the largest value in values`) is
+  read as a **quote** and the body is the prose sentence.
+- `count_words` with no signature infers `text.split_whitespace()` as a
+  parameter name, producing an unparseable signature.
+- `sum_even` drops the filter: the body sums every value.
+
+The cause is one: `request_spec` calls `project_prose` directly, so a natural
+phrase either lands in the quoted fallback or loses a stage. The next law is the
+construct certificate:
+
+```
+request --translate(language)--> clause --> project --> Spec --> synth --> body
+                                                              |
+                              explain(body) --> project --> Spec' == Spec
+```
+
+A generated body is accepted only when it re-projects to the requested spec;
+otherwise the request refuses by name. Natural phrases go through the
+translator (40/41 held-out), not the projector's quoted fallback. Acceptance:
+a 30-request held-out set in Rust and TypeScript, each producing a function
+whose own test passes and whose body re-projects to the requested spec, or a
+named refusal; `wrong = 0`. Falsifier: a body that re-projects to a different
+spec, or a prose sentence in a generated body.
+
 **A terminated branch pair is a guarded statement (2026-11-30).** `if c {
 f(); } else { g(); }` is not a value pair: both arms end in `;`, so it is
 `when c, then f; otherwise g`. A value pair (`if c { 1 } else { 2 }`) is

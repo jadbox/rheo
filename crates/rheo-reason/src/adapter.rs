@@ -20,8 +20,8 @@ pub use crate::prose::{
 };
 pub use crate::spec::{
     bridge_relation, declared_signature, ident, literal_kind, normalize_mechanism, plain_ident,
-    project_request, render_prose, slot_name, state_guard, state_name, type_kind, Generated,
-    project_prose, request_spec, Effect, Spec,
+    project_request, project_request_with_signature, render_prose, slot_name, state_guard,
+    state_name, type_kind, Generated, project_prose, request_spec, Effect, Spec,
 };
 pub use crate::term::SpannedTerm;
 pub use crate::synth_body::{

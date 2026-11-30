@@ -2089,8 +2089,9 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
 /// A request -> checked function and its prose explanation. The requested name
 /// wins; the synthesized name is the fallback.
 pub fn request_loop(text: &str) -> Result<(Generated, Spec, String), String> {
-    let (requested, spec) = project_request("request", text)?;
-    let mut generated = synth(&spec)?;
+    let (requested, signature, spec) =
+        rheo_reason::adapter::project_request_with_signature("request", text)?;
+    let mut generated = synth_with(&spec, signature.as_deref())?;
     let name = if requested.is_empty() {
         generated.name.clone()
     } else {
