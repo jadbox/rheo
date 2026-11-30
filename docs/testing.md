@@ -1643,7 +1643,7 @@ figure is retired. The live corpus is local and hash-pinned:
 ```bash
 scripts/scan-published-ts.sh
 # published corpus: 14 files, hashes verified
-# 128 functions · 125 exact · 125 token-equal · 3 not exact · 0 refused
+# 128 functions · 126 exact · 126 token-equal · 2 not exact · 0 refused
 ```
 
 `scripts/published-ts.lock` names the files and their SHA-256. The packages are
@@ -1654,10 +1654,10 @@ never updated silently.
 
 The flat form carrier closed five of the eight misses: a brace-less guard or
 branch now stays brace-less through `Sequence` and `Stmt::When`, and a flat
-state guard keeps its form through `Block`. Three remain: a quoted expression
-loses its closing tail (`__toESM`), one loop binding's `let` becomes `const`
-(`append`), and one `do`/comment body loses the comment (`parse`). No mechanism
-cue is missing; the next gains are a span carrier and a declaration carrier.
+state guard keeps its form through `Block`. Two remain: one loop binding's `let` becomes `const` (`append`), and one
+`do`/comment body loses the comment (`parse`). The `__toESM` miss was a locator
+bug: `body_open` took an object literal inside an arrow expression as the body.
+No mechanism cue is missing; the next gain is a declaration carrier.
 
 ## What not to test yet
 

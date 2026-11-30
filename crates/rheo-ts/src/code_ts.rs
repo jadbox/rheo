@@ -169,17 +169,26 @@ fn body_open(text: &str) -> Option<usize> {
     let params = text.find('(')?;
     let close = matching(text, params, '(', ')')?;
     let mut first = None;
-    let mut from = close;
-    while let Some(at) = text[from..].find('{').map(|offset| from + offset) {
-        first.get_or_insert(at);
-        let line_end = text[at..]
-            .find('\n')
-            .map(|offset| at + offset)
-            .unwrap_or(text.len());
-        if text[at + 1..line_end].trim().is_empty() {
-            return Some(at);
+    let mut depth = 0i32;
+    let mut index = close + 1;
+    let bytes = text.as_bytes();
+    while index < bytes.len() {
+        match bytes[index] {
+            b'(' | b'[' => depth += 1,
+            b')' | b']' => depth -= 1,
+            b'{' if depth == 0 => {
+                first.get_or_insert(index);
+                let line_end = text[index..]
+                    .find('\n')
+                    .map(|offset| index + offset)
+                    .unwrap_or(text.len());
+                if text[index + 1..line_end].trim().is_empty() {
+                    return Some(index);
+                }
+            }
+            _ => {}
         }
-        from = at + 1;
+        index += 1;
     }
     first
 }
@@ -2473,7 +2482,13 @@ pub fn synthesize_spec_in(
         .strip_prefix("return ")
         .map(|rest| rest.strip_suffix(';').unwrap_or(rest))
         .unwrap_or(body);
-    if !expression.contains('\n') && !expression.ends_with('}') && !expression.is_empty() {
+    // A multiline expression is an arrow expression when it is parenthesized:
+    // `=> (a, b)` is not a block, and the parentheses are the signal.
+    let parenthesized = expression.starts_with('(') && expression.ends_with(')');
+    if !expression.is_empty()
+        && !expression.ends_with('}')
+        && (!expression.contains('\n') || parenthesized)
+    {
         return Ok(GeneratedTs {
             source: format!("{header} {expression};\n"),
             name: made.name,
@@ -4099,6 +4114,18 @@ export function unstyledTokens(length: number): number[] {
         let spec = rheo_reason::adapter::project_prose("t", &explanation).expect("project");
         let made = synthesize_spec(&spec, "export function rebind(opts: any): void").expect("emit");
         assert_eq!(made.source, source);
+    }
+}
+
+#[cfg(test)]
+mod locator_tests {
+    use super::*;
+
+    #[test]
+    fn an_arrow_object_expression_is_not_a_block() {
+        let source = "const f = (x: number) => ({ value: x });\n";
+        let prose = explain_function(source, "f").expect("explain");
+        assert!(prose.contains("value: x"), "{prose}");
     }
 }
 
