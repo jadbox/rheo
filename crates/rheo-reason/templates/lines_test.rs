@@ -19,3 +19,19 @@ fn counts_the_sample() {
         "{expected}"
     );
 }
+
+#[test]
+fn counts_a_file_argument() {
+    use std::process::Command;
+    let path = std::env::temp_dir().join(format!("rheo-{binary}-{}.txt", std::process::id()));
+    std::fs::write(&path, b"{sample}").expect("write");
+    let out = Command::new(env!("CARGO_BIN_EXE_{binary}"))
+        .arg(&path)
+        .output()
+        .expect("run");
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "{expected}"
+    );
+}

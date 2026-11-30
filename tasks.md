@@ -27,7 +27,7 @@ The previous ledger is archived at
 | Optimizer | 5 laws; condition inline gated on pxfm/kurbo/tract-linalg | sole-slot gated on 10 crates; coverage is the filter |
 | Prose plan merge | merge + named blocker | `rheo ask "simplify …"` |
 | Translator | 40/41 held-out sentences (1 honest refusal) | `code_phrase_holdout` |
-| Dogfood packages | nanoid · tinyglobby · pathe · cookie · escape-html · rheo-ts-dogfood 14 functions (TS) · rheo-log-report 17 functions across 3 modules (TS) · rheo-tic-tac-toe 7 functions (Rust), itoa · adler2 · rheo-marks10 · rheo-retry (Rust) | read + write; generated projects pass their own tests; optimize gated by each suite |
+| Dogfood packages | nanoid · tinyglobby · pathe · cookie · escape-html · rheo-ts-dogfood 14 functions (TS) · rheo-log-report 17 functions across 3 modules (TS) · rheo-tic-tac-toe 7 functions (Rust) · rheo-wordcount 41-word file/stream CLI (Rust), itoa · adler2 · rheo-marks10 · rheo-retry (Rust) | read + write; generated projects pass their own tests; optimize gated by each suite |
 
 ## Recommended order (2026-11-29)
 
@@ -99,6 +99,10 @@ The previous ledger is archived at
    wrong. Falsifier: a guessed birth/survival rule or a board write.
    **Status:** **done** — `is_neighbour_count` selects the family, the crate
    test passes, and the corpus moves **4/8 → 5/8** built and exact, `wrong 0`.
+   The file/stream family now honours the sentence's source: a generated
+   counter reads its file arguments and falls back to stdin only when none is
+   given; its own test covers both. `tmpagent/rheo-wordcount` counts its README
+   at 41 words, matching `wc -w`, and the generation corpus stays 7/7 exact.
    The gridless tic-tac-toe refusal is information, not a missing family:
    `build a 3x3 tic tac toe game` writes a 115-line `main.rs`, its test passes,
    and `check` reads the result **7/7 byte-exact** (`tmpagent/rheo-tic-tac-toe`).

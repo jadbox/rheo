@@ -207,7 +207,7 @@ fn a_lines_cli_is_built_from_one_description() {
     assert!(ok, "{stdout}");
     assert!(stdout.contains("1 derived, 2 templated"), "{stdout}");
     assert!(stdout.contains("cli: 2"), "{stdout}");
-    assert!(stdout.contains("1 passed"), "{stdout}");
+    assert!(stdout.contains("2 passed"), "{stdout}");
     let dir = std::path::PathBuf::from(dir);
     let source = fs::read_to_string(dir.join("src/main.rs")).expect("main.rs");
     assert!(source.contains("!line.trim().is_empty()"), "{source}");
