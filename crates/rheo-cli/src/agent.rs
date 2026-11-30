@@ -108,7 +108,15 @@ pub(crate) fn maybe_run_with_root(
                     .replace("JavaScript function", "function")
                     .replace("javascript function", "function");
                 if let Ok((made, _, explanation)) = rheo_ts::request_loop(&prompt) {
-                    verify_ts(&made.source)?;
+                    let target = construct_target(&request.prompt).map(|target| {
+                        let path = Path::new(&target);
+                        if path.is_absolute() {
+                            path.to_path_buf()
+                        } else {
+                            root.join(path)
+                        }
+                    });
+                    verify_ts(&made.source, target.as_deref())?;
                     write_construct(
                         &root,
                         "ts",
@@ -1091,15 +1099,44 @@ fn write_construct(
         }
         None => root.join("src").join(format!("{name}.{extension}")),
     };
-    if path.exists() {
-        return Err(format!(
-            "{} already exists; a construct writes a new file",
-            path.display()
-        ));
-    }
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
             .map_err(|error| format!("{}: {error}", parent.display()))?;
+    }
+    // A named, existing file is the project context: append the function
+    // after a backup, so the file's own declarations stay in scope.
+    if path.exists() {
+        let existing = std::fs::read_to_string(&path)
+            .map_err(|error| format!("{}: {error}", path.display()))?;
+        let signature = if extension == "ts" {
+            format!("function {name}(")
+        } else {
+            format!("fn {name}(")
+        };
+        if existing.contains(&signature) {
+            return Err(format!(
+                "`{name}` is already in {}; refuse to duplicate it",
+                path.display()
+            ));
+        }
+        let backup = path.with_extension(format!(
+            "{}.rheo-backup",
+            path.extension()
+                .map(|ext| ext.to_string_lossy().to_string())
+                .unwrap_or_default()
+        ));
+        std::fs::write(&backup, &existing)
+            .map_err(|error| format!("{}: {error}", backup.display()))?;
+        let mut text = existing;
+        if !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text.push('\n');
+        text.push_str(source);
+        std::fs::write(&path, text).map_err(|error| format!("{}: {error}", path.display()))?;
+        println!("claim: {explanation}");
+        println!("appended to {} (backup {})", path.display(), backup.display());
+        return Ok(path);
     }
     std::fs::write(&path, source).map_err(|error| format!("{}: {error}", path.display()))?;
     println!("claim: {explanation}");
@@ -1116,11 +1153,32 @@ fn construct_target(prompt: &str) -> Option<String> {
     (last.contains('.') || last.contains('/')).then(|| last.to_string())
 }
 
-/// TypeScript's compiler is the type authority for the TS construct.
-fn verify_ts(source: &str) -> Result<(), String> {
+/// TypeScript's compiler is the type authority for the TS construct. When the
+/// request names an existing file, the function is verified *in* that file's
+/// context (a temporary copy beside it), so a type the project declares
+/// resolves; otherwise it is verified in isolation.
+fn verify_ts(source: &str, target: Option<&Path>) -> Result<(), String> {
     use std::process::Command;
-    let out = std::env::temp_dir().join(format!("rheo-verify-{}.ts", std::process::id()));
-    std::fs::write(&out, source).map_err(|error| format!("{}: {error}", out.display()))?;
+    let out = match target.filter(|target| target.is_file()) {
+        Some(target) => {
+            let name = target
+                .file_name()
+                .map(|name| name.to_string_lossy().to_string())
+                .unwrap_or_else(|| "target.ts".to_string());
+            let copy = target.with_file_name(format!(".{name}.rheo-verify-{}.ts", std::process::id()));
+            let mut text = std::fs::read_to_string(target)
+                .map_err(|error| format!("{}: {error}", target.display()))?;
+            text.push('\n');
+            text.push_str(source);
+            std::fs::write(&copy, text).map_err(|error| format!("{}: {error}", copy.display()))?;
+            copy
+        }
+        None => {
+            let out = std::env::temp_dir().join(format!("rheo-verify-{}.ts", std::process::id()));
+            std::fs::write(&out, source).map_err(|error| format!("{}: {error}", out.display()))?;
+            out
+        }
+    };
     let output = Command::new("tsc")
         .args(["--noEmit", "--skipLibCheck", "--target", "es2020"])
         .arg(&out)

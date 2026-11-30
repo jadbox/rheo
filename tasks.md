@@ -461,9 +461,13 @@ Two CLI defects fell out and are fixed:
 2. **The target is honored.** A construct wrote to `<root>/src/<name>.<ext>`
    even when the request named a file, silently landing elsewhere. It now
    writes the named path, and refuses an existing file rather than
-   overwriting. The isolated TS verification reports both compiler streams;
-   a function typed by a declaration from another file refuses by name —
-   verification is in isolation, not against the project.
+   overwriting. The isolated TS verification reports both compiler streams.
+3. **TS verification in the target's context.** When the request names an
+   existing file, the function is type-checked in a temporary copy of it (the
+   project's declarations resolve), then appended to the file after a backup.
+   `cheap(expenses: Expense[]): Expense[]` now writes, `tsc` passes in the
+   project, and the function reads back identical. A new target is still
+   verified in isolation.
 
 A fenced predicate now carries its binder too (`keeps each amount in amounts
 when `amount < 10``), so the claim and the reader agree. Corpus 3808 → **3809**.
