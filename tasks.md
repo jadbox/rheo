@@ -214,8 +214,12 @@ body and calls `block_then_tail`/`if_else` itself. The next diagnostic must
 instrument `reader_seq`, not `code_prose::sequence`. That was done: the chain
 clause now reaches the writer, which then refuses the sequence with "the body
 is a sentence, not code" (`write_exponent3`), while `format32` still declines
-before the chain. No exact gain; reverted. The next boundary is the **writer's
-sequence projection of a chain clause after prior clauses**, not the reader. The `u64` class is closed: a
+before the chain. No exact gain; reverted. The next boundary is the **IR**:
+`Body::Sequence` carries a single expression tail, while `Body::ValueReturn` /
+`Body::Guards` is whole-body. There is no “statements then a value chain” node,
+which is why `expression_chain` rejects a preceding `;` and the writer cannot
+project the clause. A new `Body` variant (or a sequence tail that can be a
+guard chain) is required; another parser tweak cannot land it. The `u64` class is closed: a
 compute body keeps its declared width, so ryu `d2s_intrinsics` is 8/8 exact
 (was 5/8). **Status: committed; gate green.** Its first gate failed because the
 docs router stole existing document questions (`ask doc.md "does this document
