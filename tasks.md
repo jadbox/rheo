@@ -16,18 +16,55 @@ Format by explicit `-p` crate list, never `cargo fmt --all`.
 The previous ledger is archived at
 [`docs/archive/tasks-2026-11-29.md`](./docs/archive/tasks-2026-11-29.md).
 
-## Where the fragment stands (measured 2026-11-29)
+## Where the fragment stands (measured 2026-11-30)
 
 | surface | figure | note |
 | --- | --- | --- |
 | Authored TS (authored corpus) | 63/63 exact · 63 token-equal · 0 refused | `scripts/scan-ts.py` |
 | Published TS (local packages) | 233/233 exact · 233 token-equal · 0 not exact · 0 refused | `scripts/scan-published-ts.sh`; 32 files hash-locked, 14 packages. The old 421/455 corpus is retired |
-| Rust corpus | 3630 fast · wrong 0 (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
-| Gate | ~50 s, 211 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
+| Rust corpus | **3690 fast · wrong 0** (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
+| External Rust read-back | **489/495 exact (98.8%) · 0 not exact · 6 refused** | memchr 325/326, either 118/119, itoa 6/6, ryu 40/44 |
+| Broader external | **450/461 exact (97.6%) · 1 not exact · 10 refused** | anyhow 91/95, bytes 359/366 |
+| Gate | ~50 s, 213 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
 | Optimizer | 6 laws; condition inline gated on pxfm/kurbo/tract-linalg; call inline gated on pxfm/memchr/base64 | sole-slot gated on 10 crates; coverage is the filter |
 | Prose plan merge | merge + named blocker | `rheo ask "simplify …"` |
 | Translator | 40/41 held-out sentences (1 honest refusal) | `code_phrase_holdout` |
-| Dogfood packages | nanoid · tinyglobby · pathe · cookie · escape-html · rheo-ts-dogfood 14 functions (TS) · rheo-log-report 17 functions across 3 modules (TS) · rheo-tic-tac-toe 7 functions / 3 tests (Rust) · rheo-snake 256-line state/branching game / 8 tests (Rust) · rheo-wordcount 41-word file/stream CLI (Rust) · rheo-report-cli 3 modules / 10 tests (TS) · rheo-task-cli 4 modules / 6 tests (TS), itoa · adler2 · rheo-marks10 · rheo-retry (Rust) | read + write; generated projects pass their own tests; optimize gated by each suite |
+| Dogfood packages | nanoid **19/20 exact** · cookie **7/7** · tinyglobby · pathe · escape-html · rheo-ts-dogfood 14 functions (TS) · rheo-log-report 17 functions across 3 modules (TS) · rheo-tic-tac-toe 7 functions / 3 tests (Rust) · rheo-snake 256-line state/branching game / 8 tests (Rust) · rheo-wordcount 41-word file/stream CLI (Rust) · rheo-report-cli 3 modules / 10 tests (TS) · rheo-task-cli 4 modules / 6 tests (TS), itoa · adler2 · rheo-marks10 · rheo-retry (Rust) | read + write; the retry program is generated, test-passing, and byte-identical on read-back; optimize gated by each suite |
+
+## Next task (2026-11-30): close the composer/projector grammar
+
+The largest remaining general defect is a **closure failure**: the sentence
+composer can emit a clause sequence the projector rejects. The invariant is
+one grammar, two directions:
+
+```text
+explain_sequence(body) = Some(sentence)  ⇒  project_prose(sentence) = Ok(spec)
+```
+
+Current counterexamples (external): `d2d` (`and binds` / a flat `when c,
+binds q; …`), `s2d`/`s2f` (a bracketed `when` whose binding value is an
+`unsafe`/shift expression), `freeze` (`when c, returns unsafe { … }`),
+`shared_v_to_mut` (`binds shared to &mut *shared`), `fallback` (an empty
+clause). The shapes are one or two rules, not per-function patches: a flat
+branch that holds several statements must be bracketed, and a `binds` value
+that is a rust expression must be carried verbatim.
+
+Acceptance: the corpus's `refused_spec` drops from 12 without an exact
+regression and `wrong` stays 0; a corpus test asserts the implication above
+for every composed sentence. Falsifier: a composer sentence that projects by
+losing a clause, or a bracket that changes the source form.
+
+This is a foundation invariant (the reader and writer must agree on the same
+grammar), so it ranks above generation families and the remaining singleton
+shapes. The `and` connective alone is a recorded loser; do not retry it
+without the block-boundary rule.
+
+**Loser: bracketing the branch in `block_then_tail` (2026-11-30).** Wrapping a
+composed then/else body as `when c [ … ]` moved spec refusals 12 → 9, but the
+Rust corpus dropped 3690 → 3620 exact and inconclusive rose 22 → 96. The
+bracket changes the form the older law writes, so many bodies stop
+round-tripping. Reverted. The closure needs the composer to emit the same
+sequence the projector reads, not a different bracket around it.
 
 ## Recommended order (2026-11-29)
 
