@@ -99,6 +99,23 @@ flat only for one append. **Never bracket a comma chain** — that is the
 recorded loser. Falsifier: a source flat arm gains braces, or `exact` falls.
 Target: `lossy` 19 → lower without lowering `exact` or raising `refused_spec`.
 
+**Frame law: two measured losers (2026-11-30).** The composer alone cannot land
+it.
+
+| attempt | exact | refused_spec | lossy |
+| --- | ---: | ---: | ---: |
+| wrap the existing value-composed string (`when C [clauses]`) | 3781 | 0 | **31** |
+| compose the block with `clauses_of`, then frame | 3747 | **3** | **60** |
+| baseline (reverted) | **3782** | **0** | **19** |
+
+The reason is the writer's form: the projector reads `when C [clauses]`, but
+the writer re-emits a bracketed arm as nested braces or a different chain, so
+the re-read sentence differs and a body that was exact under the comma chain
+regresses. The frame law needs the writer's **chain form in the same change**:
+a `chained` flag on `When`, emitted as the same bracket / `else if`, so a
+bracketed `when`/`for each` round-trips. That is the next foundation change;
+the composer patch alone is a recorded loser twice.
+
 **Progress (2026-11-30).** Law 3 landed: `appends` now splits at the last
 ` to ` in `sequence.rs` and `spec.rs`. Corpus **3771 → 3774** exact (3775
 with this turn's prose law as a new body), `refused_synth 31 → 28`,
