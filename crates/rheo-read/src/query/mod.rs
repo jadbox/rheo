@@ -2308,7 +2308,12 @@ fn passages(document: &str, term: &str) -> Vec<Row> {
             } else {
                 folded
             };
-            if !lower.contains(&needle) || !is_prose_passage(&sentence, &lower) {
+            if !lower.contains(&needle) {
+                continue;
+            }
+            // A running head that is exactly the term is a labelled passage,
+            // not a definition; the reply's note says so.
+            if !is_prose_passage(&sentence, &lower) && !heading_names(&sentence, &needle, single) {
                 continue;
             }
             let words = sentence.split_whitespace().count();
@@ -2348,6 +2353,30 @@ fn is_prose_passage(sentence: &str, folded_lower: &str) -> bool {
         .filter(|word| word.chars().next().is_some_and(|ch| ch.is_ascii_digit()))
         .count();
     words >= 6 && numbers < 3
+}
+
+/// A short line with no terminator whose words, minus a leading folio, are
+/// exactly the term. It names a section; the reply labels it a passage.
+fn heading_names(sentence: &str, needle: &str, single: bool) -> bool {
+    let trimmed = sentence.trim();
+    if trimmed.is_empty() || trimmed.contains(['.', '!', '?']) {
+        return false;
+    }
+    let mut words: Vec<&str> = trimmed.split_whitespace().collect();
+    if words.len() > 5 {
+        return false;
+    }
+    if words
+        .first()
+        .is_some_and(|word| word.chars().all(|ch| ch.is_ascii_digit()))
+    {
+        words.remove(0);
+    }
+    let mut label = fold_separators(&fold_apostrophes(&words.join(" ")));
+    if single {
+        label = label.to_lowercase();
+    }
+    label == needle
 }
 
 fn rank_passages(label: &str, found: Vec<(usize, String, usize)>) -> Vec<Row> {

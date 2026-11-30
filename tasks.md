@@ -25,7 +25,7 @@ The previous ledger is archived at
 | Rust corpus | **3736 fast · wrong 0 · refused_spec 0** (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
 | External Rust read-back | **493/495 exact (99.6%) · 0 not exact · 2 refused** | memchr 326/326, either 118/119, itoa 6/6, ryu 43/44 |
 | Broader external | **453/461 exact (98.3%) · 1 not exact · 7 refused** | anyhow 91/95, bytes 362/366 |
-| Prose holdout | **44/46 exact (0.96) · 0 false-answer rows** | kind-predicate + passage rank; Dune 27/30 |
+| Prose holdout | **45/46 exact (0.98) · 0 false-answer rows** | running-head law; Dune 27/30 |
 | Gate | ~50 s, 213 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
 | Optimizer | 6 laws; condition inline gated on pxfm/kurbo/tract-linalg; call inline gated on pxfm/memchr/base64 **restored (2)** | sole-slot gated on 10 crates; coverage is the filter |
 | Prose plan merge | merge + named blocker | `rheo ask "simplify …"` |
@@ -977,6 +977,15 @@ trace; the test alone cannot catch N writes or a dropped log. Falsifiers: a
 removed `console.log`, a zero-trip loop that writes once, a dead pure call whose
 callee actually logs.
 
+**A running head is not a clause (2026-11-30).** `dzogchen-atiyoga.txt` opens
+16 pages with `<folio> Buddha Mind`; with no terminator the reader glued the
+head to the next body text (`88 Buddha Mind Are the …`), which then read as a
+claim and poisoned the definition. A page's first short unpunctuated line
+(≤5 tokens) is now its own sentence, and a head whose words minus the folio are
+exactly the term is a labelled passage (`passages, not a definition`). Holdout
+**44 → 45/46 (0.98)**, `false_answers 0`; Dune 27/30, `roles`, `identity`,
+`definition_holdout` green. The remaining row is Web Sockets.
+
 **Loser: the textual unit-tail rewrite (2026-11-30).** Rewriting a unit
 function's final `returns match`/`returns println!` to `then …` in the sentence
 left `restore_originals` and `print_what_if` not identical and moved the corpus
@@ -991,6 +1000,14 @@ now read byte-exact. Corpus **3736 → 3739**. One test,
 declared `-> ()` is unit, which the writer's `!contains("->")` had missed.
 Corpus **3741**, `refused_spec 0`, `wrong 0`. A flat loop body keeps the
 pre-unit form: adding a `then` body there is the recorded loser (3719).
+
+**Loser: the tail `return` composer (2026-11-30).** A body that is one
+terminated `return e;` was read by stripping the keyword and re-reading `e`.
+It explains 21 real rayon/smallvec functions, but corpus exact fell **3743 →
+3741** (one more synth refusal, one more inconclusive) while the transfer set
+rose only twice. The corpus is the primary ratchet, so the law was reverted.
+The block-shaped values (`return unsafe {…}`, `return { let … }`) were already
+refused and stay refused; quoting them as literals was the falsifier.
 
 **The closure invariant is closed at the projection level (2026-11-30).** A
 guard arm that binds then returns is bracketed (`when c, [binds …; returns …];

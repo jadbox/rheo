@@ -130,10 +130,9 @@ fn holdout_prompt_gold_answers_or_refuses() {
         println!("  {miss}");
     }
     assert_eq!(false_answers, 0, "a non-answer printed rows");
-    // The two-per-page passage rank met the audio row at 44/46 (0.96).
-    // Keep 0.95 as the floor: the remaining rows (a running head, an
-    // instruction/adjective passage) are named, not hidden. Do not lower it
-    // without a recorded decision.
+    // The running-head law met Buddha Mind at 45/46 (0.98). Keep 0.95 as the
+    // floor: the remaining row (an instruction/adjective passage) is named,
+    // not hidden. Do not lower it without a recorded decision.
     assert!(
         exact as f64 / total as f64 >= 0.95,
         "held-out prompt accuracy regressed below the 0.95 floor"
