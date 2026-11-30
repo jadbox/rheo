@@ -725,6 +725,14 @@ the wider fence too, so the sentence stays one span. The embedded `f` call is
 still not byte-exact because the writer omits the semicolon on a void call;
 that is a separate statement law.
 
+**Loser: skipping a block expression in a condition (2026-11-30).** For
+`if unsafe { *p } == b'-' { … }`, `block_open` takes the `unsafe` block's
+brace as the control block, so the sentence reads `when unsafe, then *p`. A
+fix that skipped the expression block corrected the sentence but dropped the
+corpus 3697 → 3695 (explain 8 → 10): two bodies fell out of the round trip.
+Reverted. The misread is real; the fix needs the projector/writer to carry the
+condition form first, not the lexer alone.
+
 **An uninitialized declaration is a statement (2026-11-30).** A `let mut x:
 T;` with no initializer was read as a binding whose value was the *next*
 assignment (`binds `mut x: T; x` to 1`). `leading_bindings` now stops at the
