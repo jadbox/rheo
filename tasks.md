@@ -558,6 +558,26 @@ that sentence projects — a match over literal keys with an expression arm
 (`"two-sided".to_string()`) is quoted whole instead. `refused_spec` returns
 to 0 and the projector's `Self::String(value)` dispatch stays a dispatch.
 
+**A new TS target resolves project types (2026-11-30).** A construct writes a
+new file, so a type declared in a sibling module was unknown to `tsc` and the
+request refused. The CLI now resolves the names the function uses: a
+capitalized name the function neither declares nor that is a language builtin
+is looked up among the sibling modules' exports, and the nearest declaring
+module supplies the import. The new target is verified in its own directory
+(a hidden temporary), so the relative import resolves.
+
+Measured on `tmpagent/expenses`:
+
+```text
+cheapItems(expenses: Expense[]): Expense[]  →  import { Expense } from "./expenses";
+                                                tsc exit 0; reads back identical
+cheapAmounts2(amounts: number[]): number[]  →  no import
+append to expenses.ts (Expense in scope)    →  no self-import; tsc exit 0
+```
+
+A unit test pins the three cases. A name no module exports stays as written
+and the compiler refuses it by name.
+
 ## Real-world prose→code: the cat server (2026-11-30)
 
 Prompt, through the OpenAI-compatible service:

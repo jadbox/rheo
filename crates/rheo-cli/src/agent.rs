@@ -116,12 +116,16 @@ pub(crate) fn maybe_run_with_root(
                             root.join(path)
                         }
                     });
-                    verify_ts(&made.source, target.as_deref())?;
+                    // A type the function names may be declared and exported
+                    // by a sibling module; the construct carries the import so
+                    // the new file type-checks in the project.
+                    let source = ts_with_imports(&made.source, target.as_deref(), &root);
+                    verify_ts(&source, target.as_deref())?;
                     write_construct(
                         &root,
                         "ts",
                         &made.name,
-                        &made.source,
+                        &source,
                         &explanation,
                         construct_target(&request.prompt).as_deref(),
                     )?;
@@ -1135,13 +1139,136 @@ fn write_construct(
         text.push_str(source);
         std::fs::write(&path, text).map_err(|error| format!("{}: {error}", path.display()))?;
         println!("claim: {explanation}");
-        println!("appended to {} (backup {})", path.display(), backup.display());
+        println!(
+            "appended to {} (backup {})",
+            path.display(),
+            backup.display()
+        );
         return Ok(path);
     }
     std::fs::write(&path, source).map_err(|error| format!("{}: {error}", path.display()))?;
     println!("claim: {explanation}");
     println!("wrote {}", path.display());
     Ok(path)
+}
+
+/// Language builtins a generated function may name without an import.
+const TS_BUILTINS: &[&str] = &[
+    "Array", "Boolean", "Date", "Error", "Exclude", "Extract", "JSON", "Map", "Math", "NonNullable",
+    "Number", "Object", "Omit", "Partial", "Pick", "Promise", "Readonly", "Record", "Required",
+    "ReturnType", "Set", "String",
+];
+
+/// The capitalized names a source references or declares.
+fn ts_type_names(source: &str) -> Vec<String> {
+    let bytes = source.as_bytes();
+    let mut out = Vec::new();
+    let mut at = 0usize;
+    while at < bytes.len() {
+        let ch = bytes[at] as char;
+        if ch.is_ascii_uppercase() {
+            let mut end = at + 1;
+            while end < bytes.len()
+                && ((bytes[end] as char).is_ascii_alphanumeric() || bytes[end] == b'_')
+            {
+                end += 1;
+            }
+            let before = source[..at].chars().rev().find(|ch| !ch.is_whitespace());
+            if before != Some('.') {
+                let name = &source[at..end];
+                if !out.iter().any(|seen: &String| seen == name) {
+                    out.push(name.to_string());
+                }
+            }
+            at = end;
+        } else {
+            at += 1;
+        }
+    }
+    out
+}
+
+fn ts_declares(source: &str, name: &str) -> bool {
+    [
+        "type ", "interface ", "class ", "enum ", "const ", "let ", "var ", "function ", "import ",
+    ]
+    .iter()
+    .any(|cue| source.contains(&format!("{cue}{name}")))
+}
+
+fn ts_exports(source: &str, name: &str) -> bool {
+    [
+        format!("export type {name}"),
+        format!("export interface {name}"),
+        format!("export class {name}"),
+        format!("export enum {name}"),
+        format!("export const {name}"),
+        format!("export function {name}"),
+        format!("export {{ {name}"),
+        format!("export {{{name}"),
+        format!("export {{ {name},"),
+        format!("export {{ {name} }}"),
+        format!(" export {{ {name}"),
+    ]
+    .iter()
+    .any(|pattern| source.contains(pattern))
+}
+
+/// The generated source with the imports it needs to type-check in the
+/// project: a capitalized name that the function neither declares nor that is
+/// a builtin is looked up among the sibling modules' exports. The nearest
+/// declaring module wins; a name no module exports stays as written, and the
+/// compiler is the authority on whether that is valid.
+fn ts_with_imports(source: &str, target: Option<&Path>, root: &Path) -> String {
+    let directory = target
+        .and_then(|target| target.parent())
+        .filter(|directory| directory.is_dir())
+        .map(|directory| directory.to_path_buf())
+        .unwrap_or_else(|| root.join("src"));
+    let mut imports: Vec<(String, Vec<String>)> = Vec::new();
+    for name in ts_type_names(source) {
+        if ts_declares(source, &name) || TS_BUILTINS.contains(&name.as_str()) {
+            continue;
+        }
+        let Ok(entries) = std::fs::read_dir(&directory) else {
+            break;
+        };
+        let mut found = None;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|extension| extension.to_str()) != Some("ts") {
+                continue;
+            }
+            if target.is_some_and(|target| target == path) {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            if ts_exports(&text, &name) {
+                found = path
+                    .file_stem()
+                    .map(|stem| format!("./{}", stem.to_string_lossy()));
+                break;
+            }
+        }
+        if let Some(module) = found {
+            match imports.iter_mut().find(|(path, _)| *path == module) {
+                Some((_, names)) => names.push(name),
+                None => imports.push((module, vec![name])),
+            }
+        }
+    }
+    let mut text = source.to_string();
+    for (module, names) in imports {
+        text = format!(
+            "import {{ {} }} from \"{}\";\n{}",
+            names.join(", "),
+            module,
+            text
+        );
+    }
+    text
 }
 
 /// The file a request names after ` to `, when it has an extension (the
@@ -1165,7 +1292,8 @@ fn verify_ts(source: &str, target: Option<&Path>) -> Result<(), String> {
                 .file_name()
                 .map(|name| name.to_string_lossy().to_string())
                 .unwrap_or_else(|| "target.ts".to_string());
-            let copy = target.with_file_name(format!(".{name}.rheo-verify-{}.ts", std::process::id()));
+            let copy =
+                target.with_file_name(format!(".{name}.rheo-verify-{}.ts", std::process::id()));
             let mut text = std::fs::read_to_string(target)
                 .map_err(|error| format!("{}: {error}", target.display()))?;
             text.push('\n');
@@ -1174,7 +1302,15 @@ fn verify_ts(source: &str, target: Option<&Path>) -> Result<(), String> {
             copy
         }
         None => {
-            let out = std::env::temp_dir().join(format!("rheo-verify-{}.ts", std::process::id()));
+            // A new target is verified beside itself (a hidden temporary in
+            // its directory), so a relative import from a sibling module
+            // resolves; with no directory it falls back to the system temp.
+            let directory = target
+                .and_then(|target| target.parent())
+                .filter(|directory| directory.is_dir())
+                .map(|directory| directory.to_path_buf())
+                .unwrap_or_else(std::env::temp_dir);
+            let out = directory.join(format!(".rheo-verify-{}.ts", std::process::id()));
             std::fs::write(&out, source).map_err(|error| format!("{}: {error}", out.display()))?;
             out
         }
@@ -1235,5 +1371,35 @@ fn verify_rust(source: &str) -> Result<(), String> {
     } else {
         let stderr = String::from_utf8_lossy(&output.stderr);
         Err(format!("the generated function does not compile: {stderr}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_ts_target_imports_the_declaring_module() {
+        let dir = std::env::temp_dir().join(format!("rheo-ts-import-{}", std::process::id()));
+        let src = dir.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(
+            src.join("expenses.ts"),
+            "export type Expense = { amount: number };\n",
+        )
+        .unwrap();
+        let source = "export function cheap(expenses: Expense[]): Expense[] {\n  return expenses;\n}\n";
+        let with = ts_with_imports(source, None, &dir);
+        assert!(
+            with.contains("import { Expense } from \"./expenses\";"),
+            "{with}"
+        );
+        // A primitive-typed function needs no import.
+        let primitive = "export function f(n: number[]): number[] {\n  return n;\n}\n";
+        assert_eq!(ts_with_imports(primitive, None, &dir), primitive);
+        // An existing target is not imported from itself.
+        let target = src.join("expenses.ts");
+        assert_eq!(ts_with_imports(source, Some(&target), &dir), source);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
