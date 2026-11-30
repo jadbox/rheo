@@ -492,6 +492,22 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
     if kinds(&["match_value"]) || kinds(&["case"]) {
         return value_dispatch_body(spec);
     }
+    // A body that is one conditional loop (and the state it changes) is a
+    // sequence, not a state run. Narrow: a spec with a binding, an arm, or a
+    // dispatch keeps its own builder.
+    if kinds(&["while"])
+        && !kinds(&[
+            "bind",
+            "arm",
+            "match_value",
+            "if_value",
+            "dispatch",
+            "when",
+            "case",
+        ])
+    {
+        return sequence_body(spec);
+    }
     if kinds(&[
         "stmt",
         "loop",

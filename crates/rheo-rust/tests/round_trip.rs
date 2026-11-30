@@ -706,6 +706,9 @@ fn workspace_bodies_round_trip_without_a_wrong() {
             // from the spec alone. An equal body is therefore a closed loop
             // (idempotent recomposition), not a copy.
             if flat(&made.body) == flat(body) {
+                if std::env::var_os("RHEO_SAMPLE_EXACT").is_some() {
+                    println!("ok: {name}");
+                }
                 idempotent += 1;
                 exact += 1;
                 let class = reading_class(&explanation);

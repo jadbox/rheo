@@ -35,7 +35,39 @@ The previous ledger is archived at
 | Translator | 40/41 held-out sentences (1 honest refusal) | `code_phrase_holdout` |
 | Dogfood packages | **tinyglobby 20/20 `check`, 130/130 tests** · **app-cat-server 4/4 `check`, 2/2 tests, live 2→4** · nanoid **19/20 exact** · cookie **7/7** · tinyglobby · pathe · escape-html · rheo-ts-dogfood 14 functions (TS) · rheo-log-report 17 functions across 3 modules (TS) · rheo-tic-tac-toe 7 functions / 3 tests (Rust) · rheo-snake 256-line state/branching game / 8 tests (Rust) · rheo-wordcount 41-word file/stream CLI (Rust) · rheo-report-cli 3 modules / 9 functions / 10 tests (TS) · rheo-task-cli 4 modules / 14 functions / 6 tests (TS) — **23/23 byte-exact `check`, simplify 0 refused** — itoa · adler2 · rheo-marks10 · rheo-retry (Rust) | read + write; the retry program is generated, test-passing, and byte-identical on read-back; optimize gated by each suite |
 
-## Status — the last two tasks (2026-11-30)
+## Status — the next two tasks (2026-11-30)
+
+### 1. Explain refusals: 8 → 2
+
+Six bodies now read and round-trip exactly; the read direction is
+**3987 exact · lossy 0 · refused_spec 0 · wrong 0** (3980 before).
+
+| body | law |
+| --- | --- |
+| `whitespace`, `skip_space` | a body that is one conditional loop is a body (`reader_seq::lone_loop`, top-level only); a `while` effect routes to the sequence body, not the state run |
+| `restore_originals` | a loop followed by steps composes; the loop's extent is the loop's |
+| `from_body` | a quoted return's cue is a clause only at bracket depth 0 — `otherwise` as a field in a struct pattern is code |
+| `probability` | a block-valued binding (`let proof = { … }`) is restated whole, so the writer splices the block |
+| `ask_scope_branch` | a tail `return e` without `;` is the same answer as `return e;` |
+
+Two remain, both `trailing steps after the loop`: `ask_scope_branch` (a nested
+`for` whose body composes an inner `if` as `returns members.push(…)`) and
+`state_body`. Both need the nested clause grammar, not another single law.
+
+### 2. Prose judgment gold: `false_answers 0`
+
+`crates/rheo-read/tests/prompts_judgment.rs` now carries the metric: nine
+verdicts authored from the text, each judged `yes`/`no`/`unknown`, and citation
+discipline — a contradiction cites both sides in one row, every other verdict
+cites none. `RHEO_REQUIRE_INPUTS=1` makes a missing WordNet a failure, not a
+skip, so the gate cannot pass by running nothing.
+
+```text
+judgment gold: 9/9 verdicts exact · false_answers 0
+7 tests, strict inputs
+```
+
+## Status — the previous two tasks (2026-11-30)
 
 1. **Composer form laws — done.** `final_value` split at the last `; ` anywhere,
    including inside a loop bracket, so a nested else's loop step became

@@ -3214,23 +3214,36 @@ fn quoted_return(text: &str) -> Option<String> {
         }
     };
     let value = unfence(rest);
-    // A cue inside a string literal is data: a match whose arms say when is
-    // still one value.
-    let mask = crate::code_source::code_mask(&value);
-    let cue = |needle: &str| {
-        value
-            .match_indices(needle)
-            .any(|(at, _)| mask.get(at).copied().unwrap_or(false))
-    };
-    if cue(" when ") || cue(" otherwise ") || cue(" for each ") {
-        return None;
-    }
     // A flattened line continuation (`\` before whitespace) is not valid
     // code; quoting it would emit a body the compiler rejects.
     if value.contains("\\ ") || value.ends_with('\\') {
         return None;
     }
-    crate::code_source::is_expression(&value).then_some(value)
+    if !crate::code_source::is_expression(&value) {
+        return None;
+    }
+    // A cue inside a string literal is data: a match whose arms say when is
+    // still one value.
+    let mask = crate::code_source::code_mask(&value);
+    // A cue inside the value's own brackets is a name, not a clause: the
+    // field `otherwise` in a struct pattern is code. Only a cue at depth zero
+    // means the value is still prose.
+    let depth_at = |at: usize| {
+        value[..at].chars().fold(0i32, |depth, ch| match ch {
+            '(' | '[' | '{' => depth + 1,
+            ')' | ']' | '}' => depth - 1,
+            _ => depth,
+        })
+    };
+    let prose_cue = |needle: &str| {
+        value
+            .match_indices(needle)
+            .any(|(at, _)| mask.get(at).copied().unwrap_or(false) && depth_at(at) == 0)
+    };
+    if prose_cue(" when ") || prose_cue(" otherwise ") || prose_cue(" for each ") {
+        return None;
+    }
+    Some(value)
 }
 
 /// A binding sentence: the owner, each `(declaration, value)`, and the tail.

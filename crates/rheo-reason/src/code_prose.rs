@@ -212,7 +212,21 @@ pub fn strip_comments(body: &str) -> String {
 }
 
 /// A body (not a whole function): leading bindings, then the rest.
+thread_local! {
+    /// How many bodies the current explanation has opened. A law that only
+    /// holds for the function's own body (`lone_loop`) reads this; a nested
+    /// block keeps the restatement its parent composes.
+    static BODY_DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn explain_body(name: &str, body: &str) -> Result<String, String> {
+    BODY_DEPTH.with(|depth| depth.set(depth.get() + 1));
+    let made = explain_body_inner(name, body);
+    BODY_DEPTH.with(|depth| depth.set(depth.get().saturating_sub(1)));
+    made
+}
+
+fn explain_body_inner(name: &str, body: &str) -> Result<String, String> {
     // An empty body (comments are already stripped) is one clause: the
     // function does nothing.
     if body.trim().is_empty() {
@@ -284,6 +298,15 @@ fn explain_body(name: &str, body: &str) -> Result<String, String> {
                 }
                 trace_law("quoted: did not project");
             }
+            // A body that is one conditional loop, after every other law has
+            // declined it: the loop is the whole mechanism.
+            if BODY_DEPTH.with(|depth| depth.get()) == 1
+                && let Some(text) = crate::reader_seq::lone_loop(name, body)
+                && projects(&text)
+            {
+                trace_sentence("lone_loop", &text);
+                return Ok(text);
+            }
             Err(reason)
         }
     }
@@ -343,7 +366,10 @@ fn explain_after_bindings(name: &str, body: &str) -> Result<String, String> {
     // quoted, so the claim keeps its provenance even when no value law names
     // it. Projection decides whether that value can be synthesized.
     let expr = body.trim().trim_end_matches(';').trim();
-    if !expr.contains(';')
+    // A `;` inside the expression's own braces (`Ok(match … { …; … })`) is
+    // part of the value, not a second statement.
+    if split_top(expr, ';').len() == 1
+        && !expr.starts_with('{')
         && crate::code_source::is_expression(expr)
         && ![
             "if ", "for ", "while ", "match ", "let ", "return ", "use ", "static ", "type ",
@@ -2742,11 +2768,11 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("returns `step`"), "{text}");
-        // A block is not a value.
-        assert!(
-            explain_function("fn f() -> i64 { let x = { 1 }; x }").is_err(),
-            "a block must refuse"
-        );
+        // A block-valued binding is not one expression: it is restated whole,
+        // and the writer splices the block it was given.
+        let block = explain_function("fn f() -> i64 { let x = { 1 }; x }").expect("block binding");
+        assert!(block.contains("then `let x = { 1 }`"), "{block}");
+        assert!(crate::spec::project_prose("p", &block).is_ok(), "{block}");
     }
 
     #[test]
@@ -2948,8 +2974,12 @@ mod tests {
     }
 
     #[test]
-    fn a_loop_refuses_and_a_lone_guard_is_a_body() {
-        assert!(explain_function("fn f() { while x { y } }").is_err());
+    fn a_lone_loop_is_a_body_and_a_lone_guard_is_one_too() {
+        // A body that is one conditional loop is the loop it spells.
+        let text = explain_function("fn f(&mut self) { while self.running { self.n += 1; } }")
+            .expect("a lone loop is a body");
+        assert!(text.contains("while `self.running`"), "{text}");
+        assert!(crate::spec::project_prose("p", &text).is_ok(), "{text}");
         let nested = explain_function("fn f() { if x { if y { a } else { b } } else { c } }")
             .expect("a nested block is restated");
         assert!(nested.contains("then `"), "{nested}");

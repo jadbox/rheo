@@ -21,20 +21,27 @@ const DEFINITIONS: &str =
     "=== page 1 ===\nA widget is a small device.\nA widget is made of brass.\n";
 const MENTION_ONLY: &str = "=== page 1 ===\nThe gadget fell.\n";
 // A markdown heading is scaffolding, not the start of a sentence.
-const HEADED: &str =
-    "# Field notes\n\nA valve is a device that stops a flow.\nA pump is a machine that moves water.\n";
+const HEADED: &str = "# Field notes\n\nA valve is a device that stops a flow.\nA pump is a machine that moves water.\n";
 
 fn wordnet_dir() -> Option<PathBuf> {
     let path =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../training/lexicons/wordnet-3.1/dict");
-    path.is_dir().then_some(path)
+    if path.is_dir() {
+        return Some(path);
+    }
+    // A gate run is strict: a missing lexicon is a failure, not a skip.
+    assert!(
+        std::env::var_os("RHEO_REQUIRE_INPUTS").is_none(),
+        "WordNet is required for the judgment gold: {}",
+        path.display()
+    );
+    None
 }
 
 /// The declared state lexicon: whether two adjectives are complementary is a
 /// lexical fact, not an inference from WordNet's conflated antonym pointer.
 fn states_path() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../rheo-reason/tests/gold/consistency-states.tsv")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../rheo-reason/tests/gold/consistency-states.tsv")
 }
 
 fn wordnet_with_states(dir: &Path) -> WordNet {
@@ -120,14 +127,20 @@ fn a_polarity_judgment_is_yes_or_no() {
         "the yes cites the claim:\n{contradictory}"
     );
 
-    let consistent = answer(CONSISTENT, "does this document contradict itself?", &wordnet);
+    let consistent = answer(
+        CONSISTENT,
+        "does this document contradict itself?",
+        &wordnet,
+    );
     assert_eq!(
         verdict(&consistent),
         Some("no"),
         "no contradiction answers no:\n{consistent}"
     );
     assert!(
-        consistent.lines().all(|line| !line.trim_start().starts_with("- p")),
+        consistent
+            .lines()
+            .all(|line| !line.trim_start().starts_with("- p")),
         "a no answer cites nothing:\n{consistent}"
     );
 
@@ -160,7 +173,11 @@ fn a_multi_claim_judgment_weighs_every_claim() {
         "the pair is cited:\n{logical}"
     );
 
-    let polarity = answer(MULTI_CLAIM, "does this document contradict itself?", &wordnet);
+    let polarity = answer(
+        MULTI_CLAIM,
+        "does this document contradict itself?",
+        &wordnet,
+    );
     assert_eq!(
         verdict(&polarity),
         Some("yes"),
@@ -237,7 +254,8 @@ fn a_question_about_the_document_abstains() {
         "authorship is not in the ledger:\n{text}"
     );
     assert!(
-        text.lines().all(|line| !line.trim_start().starts_with("- p")),
+        text.lines()
+            .all(|line| !line.trim_start().starts_with("- p")),
         "an abstention cites nothing:\n{text}"
     );
 }
@@ -265,4 +283,110 @@ fn a_markdown_heading_is_not_a_sentence() {
         !text.contains("machine that moves water"),
         "the pump sentence is not part of the valve claim:\n{text}"
     );
+}
+
+/// The gold as one table: each row is a verdict the text entails, authored from
+/// the text. A false answer is a verdict that disagrees, or a `yes`/`unknown`
+/// that cites rows it does not have.
+#[test]
+fn the_judgment_gold_has_no_false_answers() {
+    let Some(dir) = wordnet_dir() else {
+        eprintln!("skip: WordNet not found");
+        return;
+    };
+    let wordnet = wordnet_with_states(&dir);
+    let change = "=== page 1 ===\nThe gate is open.\nThe gate is closed.\n";
+    let rows: [(&str, &str, &str, &str, bool); 9] = [
+        (
+            "logical: contradiction",
+            CONTRADICTION,
+            "is this document logical?",
+            "no",
+            true,
+        ),
+        (
+            "logical: consistent",
+            CONSISTENT,
+            "is this document logical?",
+            "yes",
+            false,
+        ),
+        (
+            "logical: no claims",
+            NO_CLAIMS,
+            "is this document logical?",
+            "unknown",
+            false,
+        ),
+        (
+            "polarity: contradiction",
+            CONTRADICTION,
+            "does this document contradict itself?",
+            "yes",
+            true,
+        ),
+        (
+            "polarity: consistent",
+            CONSISTENT,
+            "does this document contradict itself?",
+            "no",
+            false,
+        ),
+        (
+            "polarity: no claims",
+            NO_CLAIMS,
+            "does this document contradict itself?",
+            "unknown",
+            false,
+        ),
+        (
+            "logical: state change",
+            change,
+            "is this document logical?",
+            "yes",
+            false,
+        ),
+        (
+            "logical: one pair among three",
+            MULTI_CLAIM,
+            "is this document logical?",
+            "no",
+            true,
+        ),
+        (
+            "document: authorship",
+            CONSISTENT,
+            "who wrote this document?",
+            "unknown",
+            false,
+        ),
+    ];
+    let mut false_answers = 0usize;
+    for (row, text, question, expected, cites) in rows {
+        let reply = answer(text, question, &wordnet);
+        let actual = verdict(&reply);
+        let cited = reply
+            .lines()
+            .filter(|line| line.trim_start().starts_with("- p"))
+            .count();
+        // A contradiction cites *both* sides in one row; every other verdict
+        // cites none.
+        let cites_rows = if cites {
+            reply.contains(" contradicts ")
+        } else {
+            cited == 0
+        };
+        if actual != Some(expected) || !cites_rows {
+            false_answers += 1;
+            eprintln!(
+                "false answer [{row}]: expected {expected} (cites={cites}), got {actual:?} (cites={cites_rows})\n{reply}"
+            );
+        }
+    }
+    println!(
+        "judgment gold: {}/{} verdicts exact · false_answers {false_answers}",
+        rows.len() - false_answers,
+        rows.len()
+    );
+    assert_eq!(false_answers, 0, "a verdict disagreed with the text");
 }

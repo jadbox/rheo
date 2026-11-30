@@ -29,13 +29,18 @@ pub(crate) fn bare_owner(text: &str) -> Option<&str> {
     {
         return None;
     }
-    const CUES: [&str; 18] = [
+    const CUES: [&str; 21] = [
         "binds ",
         "returns ",
         "then ",
         "keeps ",
         "maps each ",
         "for each ",
+        // The loop, dispatch, and owner-less body cues: a one-letter owner
+        // (`f while …`) must strip exactly like a fenced one.
+        "while ",
+        "loop [",
+        "dispatch ",
         "when ",
         "turns ",
         "declares ",

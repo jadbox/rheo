@@ -39,6 +39,30 @@ pub fn lone_guarded(name: &str, body: &str) -> Option<String> {
     Some(format!("`{name}` {clause}."))
 }
 
+/// A body that is one conditional loop and nothing else: the loop is the
+/// whole mechanism, so the clause grammar states it. A tail would be the loop
+/// law's, and a binding before the loop makes it a sequence.
+pub fn lone_loop(name: &str, body: &str) -> Option<String> {
+    let body = body.trim();
+    let statements = statements(body);
+    let [(statement, terminated)] = statements.as_slice() else {
+        return None;
+    };
+    if *terminated {
+        return None;
+    }
+    let statement = statement.trim();
+    if !["while ", "for "]
+        .iter()
+        .any(|cue| statement.starts_with(cue))
+        || !statement.ends_with('}')
+    {
+        return None;
+    }
+    let clause = clause_of(statement, false)?;
+    Some(format!("`{name}` {clause}."))
+}
+
 pub fn explain_sequence(name: &str, body: &str) -> Option<String> {
     if std::env::var_os("RHEO_READ_TRACE").is_some() {
         eprintln!(
@@ -49,6 +73,15 @@ pub fn explain_sequence(name: &str, body: &str) -> Option<String> {
     // One memo per body: the same block is reached by more than one law.
     CLAUSE_MEMO.with(|memo| memo.borrow_mut().clear());
     let statements = statements(body);
+    if std::env::var_os("RHEO_READ_TRACE").is_some() {
+        eprintln!(
+            "sequence statements: {:?}",
+            statements
+                .iter()
+                .map(|(s, t)| (s.chars().take(24).collect::<String>(), *t))
+                .collect::<Vec<_>>()
+        );
+    }
     if statements.len() < 2 {
         if let [(statement, terminated)] = statements.as_slice() {
             // A body that is one eternal loop has no tail: the loop is the body.
@@ -107,7 +140,9 @@ pub fn explain_sequence(name: &str, body: &str) -> Option<String> {
         // stripped and `e` is read by the same laws. A block-shaped value
         // (`return unsafe {…}`, `return { let … }`) refuses rather than being
         // quoted as a literal.
-        if let [(statement, true)] = statements.as_slice()
+        // `return e;` and a tail `return e` are the same answer; the keyword is
+        // stripped and `e` is read by the same laws.
+        if let [(statement, _)] = statements.as_slice()
             && let Some(value) = statement.strip_prefix("return ")
         {
             let value = value.trim().trim_end_matches(';').trim();
@@ -580,12 +615,29 @@ fn while_clause(statement: &str) -> Option<String> {
     if !tail.trim().is_empty() {
         return None;
     }
-    let clauses = clauses_of(block)?;
+    let clauses = match clauses_of(block) {
+        Some(clauses) => clauses,
+        None => {
+            if std::env::var_os("RHEO_READ_TRACE").is_some() {
+                eprintln!(
+                    "while: no clauses for {:?}",
+                    block.trim().chars().take(60).collect::<String>()
+                );
+            }
+            return None;
+        }
+    };
     // A flat clause flattens its statement's whitespace, so a statement that
     // spans lines would lose its wrapping. A block clause is structural and
     // re-renders from its own clauses. State the loop only when nothing is
     // lost; otherwise the quoted block is the faithful form.
     if !lossless_block(block) {
+        if std::env::var_os("RHEO_READ_TRACE").is_some() {
+            eprintln!(
+                "while: not lossless {:?}",
+                block.trim().chars().take(60).collect::<String>()
+            );
+        }
         return None;
     }
     Some(format!(
@@ -865,6 +917,18 @@ fn clause_of_uncached(statement: &str, nested: bool) -> Option<String> {
     // is restated, not a binding and not the next assignment's value.
     if statement.starts_with("let ") {
         if !statement.contains(" = ") {
+            return Some(format!(
+                "then `{}`",
+                flat(statement.trim_end_matches(';').trim())
+            ));
+        }
+        // A binding whose value is a block (`let proof = { … };`) is not one
+        // expression: the statement is restated whole, so the writer splices
+        // the block it was given. A block is balanced code, not prose.
+        if statement
+            .split_once(" = ")
+            .is_some_and(|(_, value)| value.trim_start().starts_with('{'))
+        {
             return Some(format!(
                 "then `{}`",
                 flat(statement.trim_end_matches(';').trim())
