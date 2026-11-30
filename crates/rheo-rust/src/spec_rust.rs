@@ -42,6 +42,32 @@ pub(crate) fn synth_rust_body(
                 expected: false,
             })
         }
+        Body::FirstIndex {
+            item,
+            collection,
+            condition,
+            default,
+        } => {
+            let signature =
+                signature.ok_or("a first-index body needs the declared signature of the function")?;
+            let name = signature
+                .split("fn ")
+                .nth(1)
+                .and_then(|rest| rest.split('(').next())
+                .map(|name| name.trim().to_string())
+                .ok_or("the signature has no function name")?;
+            let body = format!(
+                "{collection}.iter().position(|&{item}| {condition}).map(|index| index as i64).unwrap_or({default})"
+            );
+            Ok(Generated {
+                source: function_source(signature, &body),
+                name,
+                body,
+                params: Vec::new(),
+                sample: Vec::new(),
+                expected: false,
+            })
+        }
         Body::First {
             item,
             collection,
@@ -1448,6 +1474,7 @@ pub(crate) const BODY_KINDS: &[&str] = &[
     "if_value_block",
     "if_default",
     "first",
+    "first_index",
     "if_default_block",
     "match_value",
     "match_default",
@@ -1476,6 +1503,7 @@ pub const BODY_REQUIRED: &[&str] = &[
     "any",
     "all",
     "first",
+    "first_index",
     "when",
     "dispatch",
     "arm",

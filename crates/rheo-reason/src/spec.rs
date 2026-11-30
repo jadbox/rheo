@@ -225,6 +225,22 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             }],
         });
     }
+    // The index of the first element satisfying a condition, with the
+    // stated integer default.
+    if let Some((item, collection, condition, default)) = first_index_clause(&lowered) {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects: vec![Effect {
+                form: item,
+                declaration: String::new(),
+                kind: "first_index",
+                subject: collection,
+                relation: condition,
+                object: default,
+                span,
+            }],
+        });
+    }
     // A run of clauses: bindings, restated statements, guarded statements,
     // loops with a body. It must carry a statement or a loop; a bind and a
     // return alone is the older restatement law.
@@ -1592,6 +1608,33 @@ fn first_clause(text: &str) -> Option<(String, String, String, String)> {
     Some((item, collection, condition, default))
 }
 
+/// `returns the index of the first `item` in `collection` when `condition`, or
+/// `default` when there is none`.
+fn first_index_clause(text: &str) -> Option<(String, String, String, String)> {
+    let lowered = strip_owner(text);
+    let rest = lowered.strip_prefix("returns the index of the first ")?;
+    let (item, rest) = rest.split_once(" in ")?;
+    let (collection, rest) = rest.split_once(" when ")?;
+    let (condition, rest) = rest.split_once(" or ")?;
+    let rest = rest.trim().trim_end_matches('.');
+    let default = rest
+        .strip_suffix(" when there is none")
+        .or_else(|| rest.strip_suffix(" when there is no match"))?
+        .trim();
+    let item = unfence(item.trim());
+    let collection = unfence(collection.trim());
+    let condition = unfence(condition.trim());
+    let default = unfence(default);
+    if item.is_empty()
+        || collection.is_empty()
+        || default.parse::<i64>().is_err()
+        || !crate::code_source::is_expression(&condition)
+    {
+        return None;
+    }
+    Some((item, collection, condition, default))
+}
+
 /// `x > 0` as (`gt`, `0`): the threshold the projector's filter law reads.
 fn threshold_of(predicate: &str) -> Option<(&'static str, &str)> {
     let tokens: Vec<&str> = predicate.split_whitespace().collect();
@@ -1622,6 +1665,8 @@ fn is_mechanism(effect: &Effect) -> bool {
     matches!(
         effect.kind,
         "reduce"
+            | "first"
+            | "first_index"
             | "map"
             | "map_ref"
             | "filter"
@@ -3268,6 +3313,13 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
             filter.subject, condition, name
         ));
     }
+    // The index of the first element: the inverse of the index law.
+    if let Some(first) = spec.effects.iter().find(|effect| effect.kind == "first_index") {
+        return Ok(format!(
+            "returns the index of the first `{}` in `{}` when `{}`, or `{}` when there is none.",
+            first.form, first.subject, first.relation, first.object
+        ));
+    }
     // The first element satisfying a condition: the inverse of the first law.
     if let Some(first) = spec.effects.iter().find(|effect| effect.kind == "first") {
         return Ok(format!(
@@ -4406,6 +4458,7 @@ pub fn state_name(relation: &str, positive: bool) -> String {
         other => ident(other.split_whitespace().next().unwrap_or(other)),
     }
 }
+
 
 
 

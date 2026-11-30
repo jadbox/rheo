@@ -400,6 +400,14 @@ pub fn translate_ts(text: &str) -> Result<String, String> {
             .ok_or_else(|| format!("an unmapped phrase: {text}"))?
             .trim()
             .trim_matches('`');
+        // A stated integer empty value is the neutral index row; `None` is
+        // the Rust Option spelling.
+        if default.parse::<i64>().is_ok() {
+            let predicate = predicate.strip_prefix('*').unwrap_or(&predicate);
+            return Ok(format!(
+                "returns the index of the first `{element}` in `{collection}` when `{predicate}`, or `{default}` when there is none."
+            ));
+        }
         return Ok(format!(
             "for each `(index, {element})` in `{collection}.iter().enumerate()` [when `{predicate}`, then `return Some(index)`]; returns `{default}`."
         ));
@@ -510,6 +518,14 @@ fn translate_rust(text: &str) -> Result<String, String> {
             .ok_or_else(|| format!("an unmapped phrase: {text}"))?
             .trim()
             .trim_matches('`');
+        // A stated integer empty value is the neutral index row; `None` is
+        // the Rust Option spelling.
+        if default.parse::<i64>().is_ok() {
+            let predicate = predicate.strip_prefix('*').unwrap_or(&predicate);
+            return Ok(format!(
+                "returns the index of the first `{element}` in `{collection}` when `{predicate}`, or `{default}` when there is none."
+            ));
+        }
         return Ok(format!(
             "for each `(index, {element})` in `{collection}.iter().enumerate()` [when `{predicate}`, then `return Some(index)`]; returns `{default}`."
         ));

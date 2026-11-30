@@ -1265,6 +1265,12 @@ pub(crate) fn expression(name: &str, body: &str) -> Option<String> {
     {
         return Some(crate::prose::arithmetic_sentence(name, left, op, right));
     }
+    // The index of the first matching element: the index row's Rust spelling.
+    if let Some((base, item, condition, default)) = find_index_value(flat) {
+        return Some(crate::prose::first_index_sentence(
+            name, item, base, condition, default,
+        ));
+    }
     // The first element satisfying a condition: the construct row's Rust
     // spelling, read back to the neutral sentence.
     if let Some((base, item, condition)) = find_value(flat) {
@@ -1321,6 +1327,25 @@ pub(crate) fn expression(name: &str, body: &str) -> Option<String> {
         return Some(format!("`{name}` returns `{flat}`."));
     }
     None
+}
+
+/// `values.iter().position(|&value| value < 0).map(|index| index as i64)
+/// .unwrap_or(-1)`: the index row.
+fn find_index_value(flat: &str) -> Option<(&str, &str, &str, &str)> {
+    let (head, default) = flat.rsplit_once(".map(|index| index as i64).unwrap_or(")?;
+    let default = default.strip_suffix(')')?;
+    let head = head.strip_suffix(')')?;
+    let (base, rest) = head.split_once(".iter().position(|&")?;
+    let (item, condition) = rest.split_once("| ")?;
+    let name = |text: &str| {
+        !text.is_empty()
+            && text
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+            && !text.chars().next().is_some_and(|ch| ch.is_ascii_digit())
+    };
+    (name(base) && name(item) && default.parse::<i64>().is_ok())
+        .then_some((base, item, condition, default))
 }
 
 /// `values.iter().copied().find(|&value| value < 0)`: the construct row.

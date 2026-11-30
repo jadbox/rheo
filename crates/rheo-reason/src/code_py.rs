@@ -589,6 +589,9 @@ fn py_source(
         crate::synth_body::Body::First { .. } => {
             return Err("a first-match is not declared for Python".to_string())
         }
+        crate::synth_body::Body::FirstIndex { .. } => {
+            return Err("a first-index is not declared for Python".to_string())
+        }
         Body::Render { .. } => {
             return Err("a render is not declared for Python".to_string());
         }

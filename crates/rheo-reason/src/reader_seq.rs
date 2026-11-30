@@ -90,6 +90,7 @@ pub fn explain_sequence(name: &str, body: &str) -> Option<String> {
                 // form the sentence does not carry, so naming the mechanism
                 // would not re-emit the source.
                 let copied = statement.contains(".iter().copied()")
+                    || statement.contains(".iter().position(")
                     || statement.trim_end_matches(';').trim().ends_with(".count()");
                 if copied
                     && let Some(text) = crate::code_prose::expression(name, statement)

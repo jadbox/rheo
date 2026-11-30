@@ -151,6 +151,9 @@ impl Block {
             Body::First { .. } => {
                 return Err("a first-match is emitted by its language".to_string());
             }
+            Body::FirstIndex { .. } => {
+                return Err("a first-index is emitted by its language".to_string());
+            }
             Body::Quantify {
                 any,
                 pattern,

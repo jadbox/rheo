@@ -7,6 +7,7 @@ const BUILT: &[&str] = &[
     "add a function named doubled that doubles every value",
     "add a function named total that adds up the values",
     "add a function named first_negative(values: number[]): number | undefined that returns the first `value` in `values` when `value < 0`, or `None` when there is none",
+    "add a function named first_negative_index(values: number[]): number that returns the index of the first `value` in `values` when `value < 0`, or `-1` when there is none",
 ];
 
 #[test]

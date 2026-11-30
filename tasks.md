@@ -22,14 +22,14 @@ The previous ledger is archived at
 | --- | --- | --- |
 | Authored TS (authored corpus) | 63/63 exact · 63 token-equal · 0 refused | `scripts/scan-ts.py` |
 | Published TS (local packages) | 233/233 exact · 233 token-equal · 0 not exact · 0 refused | `scripts/scan-published-ts.sh`; 32 files hash-locked, 14 packages. The old 421/455 corpus is retired |
-| Rust corpus | **3736 fast · wrong 0** (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
+| Rust corpus | **3738 fast · wrong 0** (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
 | External Rust read-back | **493/495 exact (99.6%) · 0 not exact · 2 refused** | memchr 326/326, either 118/119, itoa 6/6, ryu 43/44 |
 | Broader external | **453/461 exact (98.3%) · 1 not exact · 7 refused** | anyhow 91/95, bytes 362/366 |
 | Prose holdout | **43/46 exact (0.93) · 0 false-answer rows** | kind-predicate law; Dune 27/30 |
 | Gate | ~50 s, 213 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
 | Optimizer | 6 laws; condition inline gated on pxfm/kurbo/tract-linalg; call inline gated on pxfm/memchr/base64 **restored (2)** | sole-slot gated on 10 crates; coverage is the filter |
 | Prose plan merge | merge + named blocker | `rheo ask "simplify …"` |
-| TS request door | **5/5 construct · 5/5 byte-exact read-back** | `tmpagent/rheo-ts-request-demo`, bun 5/5 |
+| TS request door | **6/6 construct · 6/6 byte-exact read-back** | `tmpagent/rheo-ts-request-demo`, bun 6/6 |
 | Translator | 40/41 held-out sentences (1 honest refusal) | `code_phrase_holdout` |
 | Dogfood packages | nanoid **19/20 exact** · cookie **7/7** · tinyglobby · pathe · escape-html · rheo-ts-dogfood 14 functions (TS) · rheo-log-report 17 functions across 3 modules (TS) · rheo-tic-tac-toe 7 functions / 3 tests (Rust) · rheo-snake 256-line state/branching game / 8 tests (Rust) · rheo-wordcount 41-word file/stream CLI (Rust) · rheo-report-cli 3 modules / 10 tests (TS) · rheo-task-cli 4 modules / 6 tests (TS), itoa · adler2 · rheo-marks10 · rheo-retry (Rust) | read + write; the retry program is generated, test-passing, and byte-identical on read-back; optimize gated by each suite |
 
@@ -822,6 +822,20 @@ produces a `first` effect, `Body::First` carries it, Rust spells
 emit the same clause, so the certificate closes. The old Rust-idiom gap is
 gone: the TS door now constructs `first_negative` with the neutral row. Corpus
 3729 → 3732; the TS and Rust demos each gained the function.
+
+**The index of the first match is one clause (2026-11-30).** With a stated
+integer empty value, `returns the index of the first `value` in `values` when
+`value < 0`, or `-1` when there is none` is one mechanism: Rust spells
+`values.iter().position(|&value| value < 0).map(|index| index as i64)
+.unwrap_or(-1)`, TypeScript spells `values.findIndex((value) => value < 0)`.
+Both readers emit the same clause. The `None` phrase keeps the Rust `Option`
+loop; the TS adapter refuses it by name. Corpus 3736 → 3738; both demos gained
+`first_negative_index` (11 Rust, 6 TS), tests green, all byte-exact.
+
+**A certificate hole closed (2026-11-30).** `first` and `first_index` were not
+in `is_mechanism`, so the first-match certificate compared two empty mechanism
+lists and passed vacuously. Both are now mechanism kinds; the readers supply the
+matching effect, and the certificate is non-vacuous for both rows.
 
 **The Gödel probe (2026-11-30).** Guide: [`docs/godelself.md`](./docs/godelself.md).
 The self-rewrite loop is run on a copy, never

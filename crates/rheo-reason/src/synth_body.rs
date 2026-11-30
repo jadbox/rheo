@@ -140,6 +140,14 @@ pub enum Body {
         condition: String,
         default: String,
     },
+    /// The index of the first element satisfying a condition, with the
+    /// stated integer empty value. Rust `.position`, TypeScript `.findIndex`.
+    FirstIndex {
+        item: String,
+        collection: String,
+        condition: String,
+        default: String,
+    },
     /// A body that is one code-shaped expression.
     Quote {
         value: String,
@@ -275,6 +283,7 @@ fn expression_shaped(spec: &Spec) -> bool {
             "any"
                 | "all"
                 | "first"
+                | "first_index"
                 | "join"
                 | "fold"
                 | "match_value"
@@ -329,6 +338,14 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
     };
     if let Some(effect) = spec.effects.iter().find(|effect| effect.kind == "first") {
         return Ok(Body::First {
+            item: effect.form.clone(),
+            collection: effect.subject.clone(),
+            condition: effect.relation.clone(),
+            default: effect.object.clone(),
+        });
+    }
+    if let Some(effect) = spec.effects.iter().find(|effect| effect.kind == "first_index") {
+        return Ok(Body::FirstIndex {
             item: effect.form.clone(),
             collection: effect.subject.clone(),
             condition: effect.relation.clone(),
@@ -1300,6 +1317,11 @@ pub fn signature(name: &str, body: &Body) -> Signature {
             ret: Type::Int,
         },
         Body::First { collection, .. } => Signature {
+            name: name.to_string(),
+            params: vec![(collection.clone(), Type::IntSlice)],
+            ret: Type::Int,
+        },
+        Body::FirstIndex { collection, .. } => Signature {
             name: name.to_string(),
             params: vec![(collection.clone(), Type::IntSlice)],
             ret: Type::Int,

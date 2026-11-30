@@ -1994,6 +1994,11 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
         normalized = flat(expr);
         normalized.as_str()
     };
+    if let Some((base, item, condition)) = find_index_call(&expr) {
+        return Ok(rheo_reason::adapter::first_index_sentence(
+            name, &item, &base, &condition, "-1",
+        ));
+    }
     if let Some((base, item, condition)) = find_call(&expr) {
         return Ok(rheo_reason::adapter::first_sentence(
             name, &item, &base, &condition, "None",
@@ -2262,6 +2267,17 @@ fn closure(text: &str) -> Option<(String, String)> {
         .map(|rest| format!("{param}{rest}"))
         .unwrap_or_else(|| body.to_string());
     Some((param.to_string(), flat(&body)))
+}
+
+/// `values.findIndex((value) => value < 0)`: the index row.
+fn find_index_call(expr: &str) -> Option<(String, String, String)> {
+    let at = expr.find(".findIndex((")?;
+    let base = expr[..at].trim();
+    let rest = &expr[at + ".findIndex((".len()..];
+    let (item, rest) = rest.split_once(") => ")?;
+    let condition = rest.strip_suffix(')')?;
+    (simple(base) && simple(item) && !condition.contains('{'))
+        .then(|| (base.to_string(), item.to_string(), condition.to_string()))
 }
 
 /// `values.find((value) => value < 0)`: the construct row.
@@ -3376,6 +3392,19 @@ fn ts_expression(body: &rheo_reason::adapter::Body) -> Result<String, String> {
             return Ok(format!(
                 "{collection}.map(({param}) => {value}).join({separator})"
             ));
+        }
+        Body::FirstIndex {
+            item,
+            collection,
+            condition,
+            default,
+        } => {
+            if default != "-1" {
+                return Err(format!(
+                    "a TypeScript findIndex empty value is -1, not `{default}`"
+                ));
+            }
+            Ok(format!("{collection}.findIndex(({item}) => {condition})"))
         }
         Body::First {
             item,

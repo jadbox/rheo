@@ -287,6 +287,26 @@ pub fn first_sentence(
     )
 }
 
+/// The index of the first element satisfying a condition, or the stated
+/// default: `returns the index of the first value in values when value < 0,
+/// or -1 when there is none`.
+pub fn first_index_sentence(
+    name: &str,
+    item: &str,
+    collection: &str,
+    condition: &str,
+    default: &str,
+) -> String {
+    format!(
+        "{} returns the index of the first {} in {} when {}, or {} when there is none.",
+        fence(name),
+        fence(item),
+        fence(collection),
+        fence(condition),
+        fence(default)
+    )
+}
+
 pub fn filter_reduce_sentence(
     name: &str,
     collection: &str,
