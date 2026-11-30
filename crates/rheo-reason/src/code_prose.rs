@@ -1265,6 +1265,13 @@ pub(crate) fn expression(name: &str, body: &str) -> Option<String> {
     {
         return Some(crate::prose::arithmetic_sentence(name, left, op, right));
     }
+    // The first element satisfying a condition: the construct row's Rust
+    // spelling, read back to the neutral sentence.
+    if let Some((base, item, condition)) = find_value(flat) {
+        return Some(crate::prose::first_sentence(
+            name, item, base, condition, "None",
+        ));
+    }
     // A named reduction is more specific than a method call:
     // `xs.iter().copied().max().unwrap_or(0)` is the largest of `xs`, not a
     // call to `unwrap_or`.
@@ -1314,6 +1321,23 @@ pub(crate) fn expression(name: &str, body: &str) -> Option<String> {
         return Some(format!("`{name}` returns `{flat}`."));
     }
     None
+}
+
+/// `values.iter().copied().find(|&value| value < 0)`: the construct row.
+fn find_value(flat: &str) -> Option<(&str, &str, &str)> {
+    let at = flat.find(".iter().copied().find(|&")?;
+    let base = flat[..at].trim();
+    let rest = &flat[at + ".iter().copied().find(|&".len()..];
+    let rest = rest.strip_suffix(')')?;
+    let (item, condition) = rest.split_once("| ")?;
+    let name = |text: &str| {
+        !text.is_empty()
+            && text
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+            && !text.chars().next().is_some_and(|ch| ch.is_ascii_digit())
+    };
+    (name(base) && name(item)).then_some((base, item, condition))
 }
 
 /// `values.iter().copied().filter(|x| *x > 0).collect::<Vec<i64>>()` ->

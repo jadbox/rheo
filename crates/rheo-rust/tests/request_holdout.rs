@@ -12,6 +12,7 @@ const BUILT: &[&str] = &[
     "add a function named is_empty_text(text: &str) -> bool that returns whether text is empty",
     "add a function named first_word(text: &str) -> &str that returns the first word of text",
     "add a function named lower(text: &str) -> String that turns text into lowercase",
+    "add a function named first_negative(values: &[i64]) -> Option<i64> that returns the first `value` in `values` when `value < 0`, or `None` when there is none",
 ];
 
 const REFUSED: &[(&str, &str)] = &[

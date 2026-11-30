@@ -132,6 +132,14 @@ pub enum Body {
         iter: String,
         condition: String,
     },
+    /// The first element satisfying a condition, or the stated default. One
+    /// row, two spellings: a Rust `find`/loop, a TypeScript `.find`.
+    First {
+        item: String,
+        collection: String,
+        condition: String,
+        default: String,
+    },
     /// A body that is one code-shaped expression.
     Quote {
         value: String,
@@ -266,6 +274,7 @@ fn expression_shaped(spec: &Spec) -> bool {
             // built by the row's own sequence path.
             "any"
                 | "all"
+                | "first"
                 | "join"
                 | "fold"
                 | "match_value"
@@ -318,6 +327,14 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
     } else {
         spec
     };
+    if let Some(effect) = spec.effects.iter().find(|effect| effect.kind == "first") {
+        return Ok(Body::First {
+            item: effect.form.clone(),
+            collection: effect.subject.clone(),
+            condition: effect.relation.clone(),
+            default: effect.object.clone(),
+        });
+    }
     if let Some(effect) = spec
         .effects
         .iter()
@@ -1280,6 +1297,11 @@ pub fn signature(name: &str, body: &Body) -> Signature {
         Body::ValueDispatch { .. } => Signature {
             name: name.to_string(),
             params: Vec::new(),
+            ret: Type::Int,
+        },
+        Body::First { collection, .. } => Signature {
+            name: name.to_string(),
+            params: vec![(collection.clone(), Type::IntSlice)],
             ret: Type::Int,
         },
         Body::Quantify { iter, .. } => Signature {

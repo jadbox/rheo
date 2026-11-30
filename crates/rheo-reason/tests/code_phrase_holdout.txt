@@ -1,5 +1,5 @@
-returns the first even value in `xs`, or `None` when there is none ||| for each `x` in `xs` [when `x % 2 == 0`, then `return Some(*x)`]; returns `None`.
-returns the first odd value in `xs`, or `None` when there is none ||| for each `x` in `xs` [when `x % 2 != 0`, then `return Some(*x)`]; returns `None`.
+returns the first even value in `xs`, or `None` when there is none ||| returns the first `x` in `xs` when `x % 2 == 0`, or `None` when there is none.
+returns the first odd value in `xs`, or `None` when there is none ||| returns the first `x` in `xs` when `x % 2 != 0`, or `None` when there is none.
 adds up the values ||| returns the sum of `values`.
 counts the words in `text` ||| returns the count of `text.split_whitespace()`.
 keeps only the positive values ||| keeps the `values` when `x > 0`.
@@ -15,7 +15,7 @@ returns the length of `text` ||| returns `text.len()`.
 returns the last word of `text` ||| returns `text.split_whitespace().last().unwrap()`.
 returns the first word of `text` ||| returns `text.split_whitespace().next().unwrap()`.
 returns whether `name` is empty ||| returns `name.is_empty()`.
-returns the first negative value in `values`, or `None` when there is none ||| for each `value` in `values` [when `*value < 0`, then `return Some(*value)`]; returns `None`.
+returns the first negative value in `values`, or `None` when there is none ||| returns the first `value` in `values` when `value < 0`, or `None` when there is none.
 counts the digits in `text` ||| returns `text.chars().filter(|c| c.is_ascii_digit()).count()`.
 counts the letters in `text` ||| returns `text.chars().filter(|c| c.is_alphabetic()).count()`.
 counts the spaces in `text` ||| returns `text.chars().filter(|c| c.is_whitespace()).count()`.

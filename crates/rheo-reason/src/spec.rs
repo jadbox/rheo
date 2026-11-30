@@ -208,6 +208,23 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             }],
         });
     }
+    // The first element satisfying a condition, with the stated default:
+    // `returns the first `value` in `values` when `value < 0`, or `None` when
+    // there is none`. One mechanism; each adapter spells the search.
+    if let Some((item, collection, condition, default)) = first_clause(&lowered) {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects: vec![Effect {
+                form: item,
+                declaration: String::new(),
+                kind: "first",
+                subject: collection,
+                relation: condition,
+                object: default,
+                span,
+            }],
+        });
+    }
     // A run of clauses: bindings, restated statements, guarded statements,
     // loops with a body. It must carry a statement or a loop; a bind and a
     // return alone is the older restatement law.
@@ -1547,6 +1564,34 @@ pub fn request_clause_declared(clause: &str) -> bool {
         .any(|cue| clause.starts_with(cue))
 }
 
+/// `returns the first `item` in `collection` when `condition`, or `default`
+/// when there is none`.
+fn first_clause(text: &str) -> Option<(String, String, String, String)> {
+    let lowered = strip_owner(text);
+    let rest = lowered.strip_prefix("returns the first ")?;
+    let (item, rest) = rest.split_once(" in ")?;
+    let (collection, rest) = rest.split_once(" when ")?;
+    // `normalize_prose` drops the comma; the separator is the ` or `.
+    let (condition, rest) = rest.split_once(" or ")?;
+    let rest = rest.trim().trim_end_matches('.');
+    let default = rest
+        .strip_suffix(" when there is none")
+        .or_else(|| rest.strip_suffix(" when there is no match"))?
+        .trim();
+    let item = unfence(item.trim());
+    let collection = unfence(collection.trim());
+    let condition = unfence(condition.trim());
+    let default = unfence(default);
+    if item.is_empty()
+        || collection.is_empty()
+        || !crate::code_source::is_expression(&condition)
+        || !crate::code_source::is_expression(&default)
+    {
+        return None;
+    }
+    Some((item, collection, condition, default))
+}
+
 /// `x > 0` as (`gt`, `0`): the threshold the projector's filter law reads.
 fn threshold_of(predicate: &str) -> Option<(&'static str, &str)> {
     let tokens: Vec<&str> = predicate.split_whitespace().collect();
@@ -1650,10 +1695,10 @@ fn request_parts<'a>(
         let start = offset + "named ".len();
         let head = source.get(start..start + head.len()).unwrap_or(head).trim();
         let (name, signature) = split_signature(head);
-        return Ok((clean_name(name)?, signature, clause));
+        return Ok((clean_name(name)?, signature, original(clause, lowered, source)));
     }
     if let Some(clause) = rest.strip_prefix("that ") {
-        return Ok((String::new(), None, clause));
+        return Ok((String::new(), None, original(clause, lowered, source)));
     }
     let (head, clause) = rest
         .split_once(" that ")
@@ -1663,7 +1708,7 @@ fn request_parts<'a>(
         .unwrap_or(head)
         .trim();
     let (name, signature) = split_signature(head);
-    Ok((clean_name(name)?, signature, clause))
+    Ok((clean_name(name)?, signature, original(clause, lowered, source)))
 }
 
 /// `is_empty(text: &str) -> bool` -> (`is_empty`, `fn is_empty(text: &str) -> bool`).
@@ -1682,6 +1727,13 @@ fn split_signature(head: &str) -> (&str, Option<String>) {
     // the same, and the shared layer does not invent a Rust type from it.
     let complete = signature.ends_with(')') || signature.contains("->");
     (name, complete.then(|| format!("pub fn {name}{signature}")))
+}
+
+/// The clause at the request's case: a code span (`None`, `String`) is data,
+/// and the lowercased clause is only for matching.
+fn original<'a>(clause: &'a str, lowered: &str, source: &'a str) -> &'a str {
+    let at = clause.as_ptr() as usize - lowered.as_ptr() as usize;
+    source.get(at..at + clause.len()).unwrap_or(clause)
 }
 
 fn clean_name(text: &str) -> Result<String, String> {
@@ -3216,6 +3268,13 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
             filter.subject, condition, name
         ));
     }
+    // The first element satisfying a condition: the inverse of the first law.
+    if let Some(first) = spec.effects.iter().find(|effect| effect.kind == "first") {
+        return Ok(format!(
+            "returns the first `{}` in `{}` when `{}`, or `{}` when there is none.",
+            first.form, first.subject, first.relation, first.object
+        ));
+    }
     // A lone reduction: `returns the largest of xs` / `returns the sum of
     // values`. The render is the inverse of the reduce law.
     if let Some(reduce) = spec.effects.iter().find(|effect| effect.kind == "reduce") {
@@ -4347,5 +4406,7 @@ pub fn state_name(relation: &str, positive: bool) -> String {
         other => ident(other.split_whitespace().next().unwrap_or(other)),
     }
 }
+
+
 
 

@@ -267,6 +267,26 @@ pub fn map_sentence(name: &str, collection: &str, param: &str, value: &str) -> S
 
 /// A filter and a reduction of the filtered set: `keeps the xs when x > 0 and
 /// returns the sum of them`.
+/// The first element satisfying a condition, or the stated default:
+/// `returns the first value in values when value < 0, or None when there is
+/// none`.
+pub fn first_sentence(
+    name: &str,
+    item: &str,
+    collection: &str,
+    condition: &str,
+    default: &str,
+) -> String {
+    format!(
+        "{} returns the first {} in {} when {}, or {} when there is none.",
+        fence(name),
+        fence(item),
+        fence(collection),
+        fence(condition),
+        fence(default)
+    )
+}
+
 pub fn filter_reduce_sentence(
     name: &str,
     collection: &str,

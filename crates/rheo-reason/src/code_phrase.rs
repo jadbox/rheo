@@ -419,8 +419,9 @@ pub fn translate_ts(text: &str) -> Result<String, String> {
             .ok_or_else(|| format!("an unmapped phrase: {text}"))?
             .trim()
             .trim_matches('`');
+        let predicate = predicate.strip_prefix('*').unwrap_or(&predicate);
         return Ok(format!(
-            "for each `{element}` in `{collection}` [when `{predicate}`, then `return Some(*{element})`]; returns `{default}`."
+            "returns the first `{element}` in `{collection}` when `{predicate}`, or `{default}` when there is none."
         ));
     }
     for (word, clause) in [("largest", "largest"), ("smallest", "smallest")] {
@@ -539,8 +540,12 @@ fn translate_rust(text: &str) -> Result<String, String> {
         let element = singular(collection);
         let predicate = term_predicate(term, &element)
             .ok_or_else(|| format!("an unmapped term: {}", term.trim()))?;
+        // The neutral clause names the element, not the adapter's reference
+        // artifact: the Rust emitter binds the copied element, TypeScript its
+        // own value.
+        let predicate = predicate.strip_prefix('*').unwrap_or(&predicate);
         return Ok(format!(
-            "for each `{element}` in `{collection}` [when `{predicate}`, then `return Some(*{element})`]; returns `{default}`."
+            "returns the first `{element}` in `{collection}` when `{predicate}`, or `{default}` when there is none."
         ));
     }
     // `keeps only the positive values` is the filter mechanism's natural

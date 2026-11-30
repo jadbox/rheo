@@ -1994,6 +1994,11 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
         normalized = flat(expr);
         normalized.as_str()
     };
+    if let Some((base, item, condition)) = find_call(&expr) {
+        return Ok(rheo_reason::adapter::first_sentence(
+            name, &item, &base, &condition, "None",
+        ));
+    }
     if let Some((base, op, init)) = reduction(&expr) {
         let noun = match op.as_str() {
             "+" if init == "0" => "sum",
@@ -2257,6 +2262,17 @@ fn closure(text: &str) -> Option<(String, String)> {
         .map(|rest| format!("{param}{rest}"))
         .unwrap_or_else(|| body.to_string());
     Some((param.to_string(), flat(&body)))
+}
+
+/// `values.find((value) => value < 0)`: the construct row.
+fn find_call(expr: &str) -> Option<(String, String, String)> {
+    let at = expr.find(".find((")?;
+    let base = expr[..at].trim();
+    let rest = &expr[at + ".find((".len()..];
+    let (item, rest) = rest.split_once(") => ")?;
+    let condition = rest.strip_suffix(')')?;
+    (simple(base) && simple(item) && !condition.contains('{'))
+        .then(|| (base.to_string(), item.to_string(), condition.to_string()))
 }
 
 fn simple(text: &str) -> bool {
@@ -3360,6 +3376,22 @@ fn ts_expression(body: &rheo_reason::adapter::Body) -> Result<String, String> {
             return Ok(format!(
                 "{collection}.map(({param}) => {value}).join({separator})"
             ));
+        }
+        Body::First {
+            item,
+            collection,
+            condition,
+            default,
+        } => {
+            let found = format!("{collection}.find(({item}) => {condition})");
+            if default.eq_ignore_ascii_case("none")
+                || default.eq_ignore_ascii_case("undefined")
+                || default.is_empty()
+            {
+                Ok(found)
+            } else {
+                Ok(format!("{found} ?? {default}"))
+            }
         }
         Body::Quantify {
             any,

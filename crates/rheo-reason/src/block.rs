@@ -148,6 +148,9 @@ impl Block {
             Body::Fold { .. } => {
                 return Err("a fold is emitted by its language".to_string());
             }
+            Body::First { .. } => {
+                return Err("a first-match is emitted by its language".to_string());
+            }
             Body::Quantify {
                 any,
                 pattern,

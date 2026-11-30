@@ -15,8 +15,9 @@ pub use crate::code_source::{
 };
 pub use crate::prose::{
     arithmetic_sentence, composition_sentence, fence, filter_sentence, flatten,
-    guard_sentence, guard_sentence_in, loop_clause, loop_sentence, map_sentence,
-    reduce_sentence, render_sentence, split_outside_fences, split_statements, state_clause, Loop,
+    first_sentence, guard_sentence, guard_sentence_in, loop_clause, loop_sentence,
+    map_sentence, reduce_sentence, render_sentence, split_outside_fences, split_statements,
+    state_clause, Loop,
 };
 pub use crate::code_phrase::{translate, Language};
 pub use crate::code_prose::explain_function;

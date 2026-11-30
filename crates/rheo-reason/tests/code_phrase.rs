@@ -5,7 +5,7 @@ use rheo_reason::code_phrase::{Language, translate};
 
 const NATURAL: &str = "returns the first even value in `xs`, or `None` when there is none";
 const CLAUSE: &str =
-    "for each `x` in `xs` [when `x % 2 == 0`, then `return Some(*x)`]; returns `None`.";
+    "returns the first `x` in `xs` when `x % 2 == 0`, or `None` when there is none.";
 
 #[test]
 fn a_natural_phrase_maps_to_the_reader_clause() {
@@ -226,7 +226,7 @@ fn even_sum_maps_to_filter_then_sum_in_both_adapters() {
 
 #[test]
 fn first_negative_and_its_index_map_in_both_adapters() {
-    let first = "for each `value` in `values` [when `*value < 0`, then `return Some(*value)`]; returns `None`.";
+    let first = "returns the first `value` in `values` when `value < 0`, or `None` when there is none.";
     let index = "for each `(index, value)` in `values.iter().enumerate()` [when `*value < 0`, then `return Some(index)`]; returns `None`.";
     for language in [Language::Rust, Language::TypeScript] {
         assert_eq!(

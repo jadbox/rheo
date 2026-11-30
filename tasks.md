@@ -22,13 +22,13 @@ The previous ledger is archived at
 | --- | --- | --- |
 | Authored TS (authored corpus) | 63/63 exact · 63 token-equal · 0 refused | `scripts/scan-ts.py` |
 | Published TS (local packages) | 233/233 exact · 233 token-equal · 0 not exact · 0 refused | `scripts/scan-published-ts.sh`; 32 files hash-locked, 14 packages. The old 421/455 corpus is retired |
-| Rust corpus | **3729 fast · wrong 0** (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
+| Rust corpus | **3732 fast · wrong 0** (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
 | External Rust read-back | **493/495 exact (99.6%) · 0 not exact · 2 refused** | memchr 326/326, either 118/119, itoa 6/6, ryu 43/44 |
 | Broader external | **453/461 exact (98.3%) · 1 not exact · 7 refused** | anyhow 91/95, bytes 362/366 |
 | Gate | ~50 s, 213 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
 | Optimizer | 6 laws; condition inline gated on pxfm/kurbo/tract-linalg; call inline gated on pxfm/memchr/base64 **restored (2)** | sole-slot gated on 10 crates; coverage is the filter |
 | Prose plan merge | merge + named blocker | `rheo ask "simplify …"` |
-| TS request door | **4/5 construct · 4/4 byte-exact read-back** | `tmpagent/rheo-ts-request-demo`, bun 4/4 |
+| TS request door | **5/5 construct · 5/5 byte-exact read-back** | `tmpagent/rheo-ts-request-demo`, bun 5/5 |
 | Translator | 40/41 held-out sentences (1 honest refusal) | `code_phrase_holdout` |
 | Dogfood packages | nanoid **19/20 exact** · cookie **7/7** · tinyglobby · pathe · escape-html · rheo-ts-dogfood 14 functions (TS) · rheo-log-report 17 functions across 3 modules (TS) · rheo-tic-tac-toe 7 functions / 3 tests (Rust) · rheo-snake 256-line state/branching game / 8 tests (Rust) · rheo-wordcount 41-word file/stream CLI (Rust) · rheo-report-cli 3 modules / 10 tests (TS) · rheo-task-cli 4 modules / 6 tests (TS), itoa · adler2 · rheo-marks10 · rheo-retry (Rust) | read + write; the retry program is generated, test-passing, and byte-identical on read-back; optimize gated by each suite |
 
@@ -792,11 +792,11 @@ action, so the certificate refuses it. That is a named boundary, not a lost
 feature: the old test asserted the predicate as if it were the action and was
 changed to a certified construct.
 
-Measured: **9/10** held-out requests construct (1 derived-average refusal —
-the guard has no reader inverse yet; 1 out-of-grammar refusal). The demo
-`tmpagent/rheo-request-demo` holds 9 generated functions, its tests pass, and
-`check` reads all 9 **byte-exact**. Corpus 3718 → 3722, spec refusals 4,
-external unchanged (four-crate 493/495, bytes 362/366).
+Measured: **10 held-out requests construct**; 2 refuse by name (a derived
+average whose guard has no reader inverse yet, and an out-of-grammar phrase).
+The demo `tmpagent/rheo-request-demo` holds 10 generated functions, its tests
+pass, and `check` reads all 10 **byte-exact**. Corpus 3718 → 3722, spec
+refusals 4, external unchanged (four-crate 493/495, bytes 362/366).
 
 **The TypeScript request door (2026-11-30).** The same certificate runs in
 `rheo_ts::request_loop`: a declared TS signature (`named f(x: string): boolean
@@ -808,19 +808,30 @@ names the mechanism and the adapter spells the expression. The CLI detects
 "TypeScript function" and writes `src/<name>.ts` only under `--root`, after
 `tsc --noEmit`.
 
-Measured: **4/5** requests construct; `tmpagent/rheo-ts-request-demo` has four
-generated functions, `bun test` is **4/4**, `tsc` over `src` is clean, and
-`check` reads all four **byte-exact**. The refusal is `first_negative`: the
-translator emits the Rust idiom (`.iter().enumerate()`, `Some`) that the TS
-emitter cannot spell. That is the next translator seam — a language-neutral
-clause, not a per-language special case — and it is recorded, not papered over.
+Measured: **5/5** requests construct; `tmpagent/rheo-ts-request-demo` has five
+generated functions, `bun test` is **5/5**, `tsc` over `src` is clean, and
+`check` reads all five **byte-exact**.
 
-**The Gödel probe (2026-11-30).** The self-rewrite loop is run on a copy, never
+**A first-match is one clause (2026-11-30).** `returns the first `value` in
+`values` when `value < 0`, or `None` when there is none` is one mechanism. The
+translator emits it in both languages (no `*value`, no `Some`), the projector
+produces a `first` effect, `Body::First` carries it, Rust spells
+`values.iter().copied().find(|&value| value < 0)`, and TypeScript spells
+`values.find((value) => value < 0)`. Both readers recognize their spelling and
+emit the same clause, so the certificate closes. The old Rust-idiom gap is
+gone: the TS door now constructs `first_negative` with the neutral row. Corpus
+3729 → 3732; the TS and Rust demos each gained the function.
+
+**The Gödel probe (2026-11-30).** Guide: [`docs/godelself.md`](./docs/godelself.md).
+The self-rewrite loop is run on a copy, never
+the source tree, and accepts a rewrite only when the spec is unchanged, the
+covering test and the crate suite pass, the compiler accepts, and the corpus
+does not fall. Measured: The self-rewrite loop is run on a copy, never
 the source tree, and accepts a rewrite only when the spec is unchanged, the
 covering test and the crate suite pass, the compiler accepts, and the corpus
 does not fall. Measured:
 
-- the 13 generated functions (Rust and TS demos) are **0 rewritten**: already
+- the 15 generated functions (10 Rust, 5 TS) are **0 rewritten**: already
   canonical under the six laws.
 - a `memchr` 2.7.6 copy is **0 rewritten**; its call-law sites are `no test` in
   isolation, the recorded coverage boundary.

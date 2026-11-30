@@ -6,6 +6,7 @@ const BUILT: &[&str] = &[
     "add a function named positives that keeps only the positive values",
     "add a function named doubled that doubles every value",
     "add a function named total that adds up the values",
+    "add a function named first_negative(values: number[]): number | undefined that returns the first `value` in `values` when `value < 0`, or `None` when there is none",
 ];
 
 #[test]
@@ -39,10 +40,14 @@ fn a_declared_ts_signature_types_the_body() {
 }
 
 #[test]
-fn the_rust_idiom_row_refuses_by_name() {
-    let reason = rheo_ts::request_loop(
-        "add a function named first_negative that returns the first negative value in values, or None when there is none",
+fn the_first_match_row_is_one_clause_in_both_languages() {
+    let (made, _, _) = rheo_ts::request_loop(
+        "add a function named first_negative(values: number[]): number | undefined that returns the first `value` in `values` when `value < 0`, or `None` when there is none",
     )
-    .expect_err("a Rust-only clause is not TypeScript");
-    assert!(reason.contains("does not read back"), "{reason}");
+    .expect("the neutral first-match clause");
+    assert!(
+        made.source.contains("values.find((value) => value < 0)"),
+        "{}",
+        made.source
+    );
 }
