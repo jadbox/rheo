@@ -2351,23 +2351,23 @@ fn is_prose_passage(sentence: &str, folded_lower: &str) -> bool {
 }
 
 fn rank_passages(label: &str, found: Vec<(usize, String, usize)>) -> Vec<Row> {
-    let mut best: BTreeMap<usize, (String, usize)> = BTreeMap::new();
+    // Two sentences per page, not one: a page may carry the defining bullet
+    // and a longer usage sentence; keeping only the longest loses the
+    // definition (audio p107). The top ten are ranked by length, then page.
+    let mut best: BTreeMap<usize, Vec<(String, usize)>> = BTreeMap::new();
     for (page, sentence, words) in found {
-        best.entry(page)
-            .and_modify(|(current, current_words)| {
-                if words > *current_words {
-                    *current = sentence.clone();
-                    *current_words = words;
-                }
-            })
-            .or_insert((sentence, words));
+        best.entry(page).or_default().push((sentence, words));
     }
     let mut ranked: Vec<(usize, String, usize)> = best
         .into_iter()
-        .map(|(page, (sentence, words))| (page, sentence, words))
+        .flat_map(|(page, mut list)| {
+            list.sort_by(|left, right| right.1.cmp(&left.1));
+            list.truncate(2);
+            list.into_iter().map(move |(sentence, words)| (page, sentence, words))
+        })
         .collect();
     ranked.sort_by(|left, right| right.2.cmp(&left.2).then(left.0.cmp(&right.0)));
-    ranked.truncate(5);
+    ranked.truncate(10);
     ranked.sort_by_key(|(page, _, _)| *page);
     ranked
         .into_iter()

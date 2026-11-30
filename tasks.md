@@ -25,7 +25,7 @@ The previous ledger is archived at
 | Rust corpus | **3736 fast · wrong 0 · refused_spec 0** (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
 | External Rust read-back | **493/495 exact (99.6%) · 0 not exact · 2 refused** | memchr 326/326, either 118/119, itoa 6/6, ryu 43/44 |
 | Broader external | **453/461 exact (98.3%) · 1 not exact · 7 refused** | anyhow 91/95, bytes 362/366 |
-| Prose holdout | **43/46 exact (0.93) · 0 false-answer rows** | kind-predicate law; Dune 27/30 |
+| Prose holdout | **44/46 exact (0.96) · 0 false-answer rows** | kind-predicate + passage rank; Dune 27/30 |
 | Gate | ~50 s, 213 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
 | Optimizer | 6 laws; condition inline gated on pxfm/kurbo/tract-linalg; call inline gated on pxfm/memchr/base64 **restored (2)** | sole-slot gated on 10 crates; coverage is the filter |
 | Prose plan merge | merge + named blocker | `rheo ask "simplify …"` |
@@ -893,6 +893,15 @@ whole-arm bracket on `when `json_mode`, binds `view` to `|…| { … }; returns
 3736. Reverted. The arm's value is a closure whose body carries `{}` and `;`
 inside its span; the bracket reaches the bind law, but the arm still declines.
 The next probe is the closure-binding value, not the bracket.
+
+**Two passages per page (2026-11-30).** `rank_passages` kept only the longest
+sentence per page and the top five, so the audio definition (p107, a short
+bullet) was dropped before the definition filter saw it. The rank now keeps
+**two** per page and the top ten, still ordered by length then page. Holdout
+**43 → 44/46 (0.96)**, `false_answers 0`; the audio row is fixed; Dune 27/30,
+`roles`, `identity`, and `definition_holdout` green. The floor is 0.95. The
+remaining two are Buddha Mind (a running head) and Web Sockets (an
+instruction/adjective passage).
 
 **Loser: head_is on the definition candidate bonus (2026-11-30).** The
 `exact` law does not transfer to `definition_candidate`'s `category_bonus`:

@@ -130,13 +130,13 @@ fn holdout_prompt_gold_answers_or_refuses() {
         println!("  {miss}");
     }
     assert_eq!(false_answers, 0, "a non-answer printed rows");
-    // The target was 0.90; the kind-predicate law met it at 43/46 (0.93).
-    // Keep the target as the floor now: the remaining rows (a running head, a
-    // ranked passage, an adjective predicate) are named, not hidden by a lower
-    // floor. Do not lower it without a recorded decision.
+    // The two-per-page passage rank met the audio row at 44/46 (0.96).
+    // Keep 0.95 as the floor: the remaining rows (a running head, an
+    // instruction/adjective passage) are named, not hidden. Do not lower it
+    // without a recorded decision.
     assert!(
-        exact as f64 / total as f64 >= 0.90,
-        "held-out prompt accuracy regressed below the 0.90 floor"
+        exact as f64 / total as f64 >= 0.95,
+        "held-out prompt accuracy regressed below the 0.95 floor"
     );
 }
 
