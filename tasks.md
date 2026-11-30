@@ -133,7 +133,8 @@ it.
 | compose the block with `clauses_of`, then frame | 3747 | **3** | **60** |
 | bracket **only a composed loop body** | 3777 | 0 | **25** |
 | loop body via `clauses_of` (single append flat) | 3738 | **2** | **61** |
-| baseline (reverted) | **3784** | **0** | **18** |
+| bracket a composed loop body, with the filter fixes (v3a/v3c) | 3783 | 0 | **22** |
+| baseline (reverted) | **3790** | **0** | **15** |
 
 The reason is the writer's form: the projector reads `when C [clauses]`, but
 the writer re-emits a bracketed arm as nested braces or a different chain, so
@@ -149,11 +150,15 @@ plus an `if/else`. Grouping it on the bare `when` cue dropped the corpus
 
 ****The loop body is the blocker (2026-11-30).** Even the narrow version — one
 site, a composed loop body — is a loser, with or without the reference
-producer. The writer emits `for … { … }`, but the re-reader chooses
-`explain_sequence`/`loop_clause`, whose sentence differs from the composer's
-bracket. The frame needs the loop writer and the re-reader to agree on the
-canonical body **first**; the `chained` IR and the `else when` cue do not
-change that. The next prose step is the judgment gold, independent of this.
+producer. With the filter fixes in place, v3a/v3c **fixed 5** loop bodies
+(`preview`, `each_in_running`, `aliases_if_running`, `cue_tokens_if_running`,
+`digest_edits`) and **broke 12** (`collect`, `parse`, `search`, `permutations`,
+`finest_unit`, `from_knowledge`, `canonicalize_rules`, …); the single-guard
+refinement changed nothing. The broken bodies are loops whose composed body is
+a nested control; the re-reader's canonical clause form differs from the
+composer's bracket. The loop producer must be `explain_sequence`/`clauses_of`
+for **both** sides, not a `block_then_tail` bracket. The `chained` IR and the
+`else when` cue do not change that.
 
 **The cue is implemented; the producer waits for the frame (2026-11-30).**
 `sequence.rs` now reads an explicit chain (`when c [A]; else when d [B]; …;
