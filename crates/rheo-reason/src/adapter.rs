@@ -10,8 +10,8 @@ pub use crate::block::{block_statement, compound_update, place, Expr, Stmt};
 pub use crate::optimize::Lexicon;
 pub use crate::code_eval::{evaluate, Value};
 pub use crate::code_source::{
-    code_mask, function_slice, is_expression, library_function_names, opens_regex, skip_regex,
-    strip_block_comments,
+    code_mask, function_slice, is_expression, library_function_names, normalize_code, opens_regex,
+    skip_regex, strip_block_comments,
 };
 pub use crate::prose::{
     arithmetic_sentence, composition_sentence, fence, filter_sentence, flatten,

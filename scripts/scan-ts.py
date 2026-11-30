@@ -27,26 +27,58 @@ root = Path(__file__).resolve().parent.parent
 rheo = root / "target" / "debug" / "rheo"
 
 
-def strip_comments(text: str) -> str:
+REGEX_PREFIX = set("([{,;:=!&|?+-*%<>~")
+REGEX_WORDS = {
+    "return", "typeof", "case", "in", "of", "new", "delete", "void",
+    "await", "yield", "instanceof", "do", "else", "throw",
+}
+
+
+def opens_regex(text: str, at: int) -> bool:
+    before = text[:at].rstrip()
+    word = re.split(r"[^\w$]", before)[-1] if before else ""
+    if word in REGEX_WORDS:
+        return True
+    return not before or before[-1] in REGEX_PREFIX
+
+
+def tokens(text: str) -> list:
+    # Program words, not punctuation: a brace, a semicolon or a line break is
+    # form, not comprehension. Strings, templates, and regex literals are one
+    # value each; a quote inside a regex is data, not a string delimiter.
     out = []
     at = 0
-    quote = None
     while at < len(text):
         ch = text[at]
-        if quote:
-            out.append(ch)
-            if ch == "\\" and at + 1 < len(text):
-                out.append(text[at + 1])
-                at += 2
-                continue
-            if ch == quote:
-                quote = None
+        if ch.isspace():
             at += 1
             continue
-        if ch in "\"'`":
+        if ch in "\"'":
+            start = at
             quote = ch
-            out.append(ch)
             at += 1
+            while at < len(text):
+                if text[at] == "\\":
+                    at += 2
+                    continue
+                if text[at] == quote:
+                    at += 1
+                    break
+                at += 1
+            out.append(text[start:at])
+            continue
+        if ch == "`":
+            start = at
+            at += 1
+            while at < len(text):
+                if text[at] == "\\":
+                    at += 2
+                    continue
+                if text[at] == "`":
+                    at += 1
+                    break
+                at += 1
+            out.append(text[start:at])
             continue
         if text.startswith("//", at):
             end = text.find("\n", at)
@@ -56,19 +88,34 @@ def strip_comments(text: str) -> str:
             end = text.find("*/", at + 2)
             at = len(text) if end < 0 else end + 2
             continue
-        out.append(ch)
+        if ch == "/" and opens_regex(text, at):
+            start = at
+            at += 1
+            class_ = False
+            while at < len(text):
+                if text[at] == "\\":
+                    at += 2
+                    continue
+                if text[at] == "[":
+                    class_ = True
+                elif text[at] == "]":
+                    class_ = False
+                elif text[at] == "/" and not class_:
+                    at += 1
+                    break
+                elif text[at] == "\n":
+                    break
+                at += 1
+            out.append(text[start:at])
+            continue
+        if ch.isalnum() or ch in "_$":
+            start = at
+            while at < len(text) and (text[at].isalnum() or text[at] in "_$"):
+                at += 1
+            out.append(text[start:at])
+            continue
         at += 1
-    return "".join(out)
-
-
-def tokens(text: str) -> list:
-    # Program words, not punctuation: a brace, a semicolon or a line break is
-    # form, not comprehension. Strings and numbers count as words. A quote
-    # inside a string is data, so the literal pattern carries escapes; without
-    # that, one `"` in a regex or message splits a string and invents a token
-    # difference the program does not have.
-    pattern = r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|`(?:\\.|[^`\\])*`|[\w$]+'
-    return re.findall(pattern, strip_comments(text))
+    return out
 
 
 def sentences(source: Path) -> dict:

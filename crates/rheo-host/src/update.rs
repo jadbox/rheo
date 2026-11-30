@@ -247,10 +247,10 @@ fn check_ts(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRepor
             // The whole function is the comparison: a TypeScript body may be
             // a bare expression while the source keeps its `return`.
             Ok((made, _)) => {
-                if normalize_body(&made.source) == normalize_body(slice) {
+                if rheo_ts::normalize_body(&made.source) == rheo_ts::normalize_body(slice) {
                     if patch_text(slice.trim(), made.source.trim()).as_deref() == Some(slice.trim()) {
                         report.byte_exact += 1;
-                    } else if squeezed(slice) == squeezed(&made.source) {
+                    } else if rheo_ts::squeeze(slice) == rheo_ts::squeeze(&made.source) {
                         report.layout_only += 1;
                     } else {
                         report.structural += 1;
@@ -262,8 +262,8 @@ fn check_ts(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRepor
                             "{name}
  current: {}
  emitted: {}",
-                            normalize_body(slice),
-                            normalize_body(&made.source)
+                            rheo_ts::normalize_body(slice),
+                            rheo_ts::normalize_body(&made.source)
                         );
                     }
                     report.not_exact.push(name);
@@ -1474,8 +1474,12 @@ fn normalize_body(body: &str) -> String {
     let body = rheo_reason::code_source::normalize_code(&body);
     // A terminator is the emitter's, not the meaning's: `x()` and `x();` are
     // the same statement, so a body that differs only there needs no rewrite.
-    // The reader drops terminators, and so must the comparison.
-    body.replace(';', "")
+    // A `;` inside `';'` is data, so only code positions lose it.
+    let mask = rheo_reason::code_source::code_mask(&body);
+    body.char_indices()
+        .filter(|(at, ch)| !(*ch == ';' && mask.get(*at).copied().unwrap_or(true)))
+        .map(|(_, ch)| ch)
+        .collect()
 }
 
 fn package_root(file: &Path) -> Result<PathBuf, String> {

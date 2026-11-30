@@ -14,6 +14,7 @@
 # the machine; running only the touched crate's library tests catches most
 # mistakes in seconds.
 set -u
+set -o pipefail
 CARGO="${CARGO:-$HOME/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/cargo}"
 tier="${1:-fast}"
 
@@ -34,7 +35,7 @@ run_fast() {
   args=()
   for c in ${(f)crates}; do args+=(-p "$c"); done
   echo "fast: ${args[*]} (library tests only)"
-  $CARGO test -q "${args[@]}" --lib 2>&1 | grep -E 'test result:|error|FAILED' | head -20
+  $CARGO test -q "${args[@]}" --lib 2>&1 | grep -E 'test result:|error|FAILED' | sed -n '1,20p'
 }
 
 run_corpus() {

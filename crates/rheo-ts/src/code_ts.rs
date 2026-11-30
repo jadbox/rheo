@@ -13,67 +13,39 @@ pub fn explain_function(source: &str, name: &str) -> Result<String, String> {
     // A block comment is documentation; strip it before any law. The scanner
     // must know every JavaScript literal because a regex may carry a quote
     // (`/(^[*!]|[/()[\]{}"])/`), and the shared stripper does not see regex.
-    let body = strip_line_comments(&strip_block_comments(&body));
+    let body = strip_comments(&body);
     explain_body(name, &body)
 }
 
-/// Remove `/* … */` outside strings, templates, and regex literals.
-fn strip_block_comments(body: &str) -> String {
-    let bytes = body.as_bytes();
-    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
-    let mut at = 0usize;
-    while at < bytes.len() {
-        let ch = bytes[at];
-        if ch == b'"' || ch == b'\'' || ch == b'`' {
-            let quote = ch;
-            out.push(ch);
-            at += 1;
-            while at < bytes.len() {
-                out.push(bytes[at]);
-                if bytes[at] == b'\\' {
-                    at += 1;
-                    if at < bytes.len() {
-                        out.push(bytes[at]);
-                    }
-                } else if bytes[at] == quote {
-                    at += 1;
-                    break;
-                }
-                at += 1;
-            }
-            continue;
-        }
-        if ch == b'/' && bytes.get(at + 1) == Some(&b'*') {
-            at += 2;
-            while at < bytes.len() {
-                if bytes[at] == b'*' && bytes.get(at + 1) == Some(&b'/') {
-                    at += 2;
-                    break;
-                }
-                if bytes[at] == b'\n' {
-                    out.push(b'\n');
-                }
-                at += 1;
-            }
-            continue;
-        }
-        if ch == b'/' && opens_regex(body, at) {
-            let close = skip_regex(bytes, at);
-            let end = (close + 1).min(bytes.len());
-            out.extend_from_slice(&bytes[at..end]);
-            at = end;
-            continue;
-        }
-        out.push(ch);
-        at += 1;
-    }
-    String::from_utf8(out).unwrap_or_else(|_| body.to_string())
+/// The comparison form of a body: the adapter's comment lexer, collapsed
+/// whitespace, and terminators removed only where they are punctuation. A
+/// `;` inside `';'` is data; the shared normalizer would delete it.
+pub fn normalize_body(body: &str) -> String {
+    let body = strip_comments(body);
+    let body = rheo_reason::adapter::normalize_code(&body);
+    strip_terminators(&body)
 }
 
-/// Remove `// …` outside strings and regex literals, keeping newlines. The
-/// adapter owns this lexer because a regex literal is the one form Rust does
-/// not have: `/\/esm?\//` is a value, not a comment and a slash.
-fn strip_line_comments(body: &str) -> String {
+/// `normalize_body` with whitespace gone: the token stream's text.
+pub fn squeeze(body: &str) -> String {
+    normalize_body(body)
+        .chars()
+        .filter(|ch| !ch.is_whitespace())
+        .collect()
+}
+
+fn strip_terminators(body: &str) -> String {
+    let mask = rheo_reason::adapter::code_mask(body);
+    body.char_indices()
+        .filter(|(at, ch)| !(*ch == ';' && mask.get(*at).copied().unwrap_or(true)))
+        .map(|(_, ch)| ch)
+        .collect()
+}
+
+/// Remove `// …` and `/* … */` outside strings, templates, and regex
+/// literals. One pass, because a line comment is not code: an apostrophe in
+/// `// … don't …` must not open a string for the block comment that follows.
+fn strip_comments(body: &str) -> String {
     let bytes = body.as_bytes();
     let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
     let mut at = 0usize;
@@ -104,6 +76,20 @@ fn strip_line_comments(body: &str) -> String {
             }
             continue;
         }
+        if ch == b'/' && bytes.get(at + 1) == Some(&b'*') {
+            at += 2;
+            while at < bytes.len() {
+                if bytes[at] == b'*' && bytes.get(at + 1) == Some(&b'/') {
+                    at += 2;
+                    break;
+                }
+                if bytes[at] == b'\n' {
+                    out.push(b'\n');
+                }
+                at += 1;
+            }
+            continue;
+        }
         if ch == b'/' && opens_regex(body, at) {
             let close = skip_regex(bytes, at);
             let end = (close + 1).min(bytes.len());
@@ -114,7 +100,7 @@ fn strip_line_comments(body: &str) -> String {
         out.push(ch);
         at += 1;
     }
-    String::from_utf8_lossy(&out).into_owned()
+    String::from_utf8(out).unwrap_or_else(|_| body.to_string())
 }
 
 /// Every `function <name>` item, once, in source order.
@@ -4358,6 +4344,18 @@ mod loop_form_tests {
         let source = "export function f(xs: string[]): void {\n  for (let x of xs) {\n    x = x + '!';\n  }\n}\n";
         let made = round_trip(source);
         assert!(made.contains("for (let x of xs)"), "{made}");
+    }
+
+    #[test]
+    fn an_apostrophe_in_a_line_comment_does_not_open_a_string() {
+        let source = "export function f(xs: string[]): number {\n  // don't stop here\n  /**\n   * doc\n   */\n  while (xs.length > 0) {\n    return 1;\n  }\n  return 2;\n}\n";
+        let prose = explain_function(source, "f").expect("explain");
+        assert!(prose.contains("while"), "{prose}");
+    }
+
+    #[test]
+    fn a_semicolon_in_a_string_is_not_a_terminator() {
+        assert!(normalize_body("if (next === ';') { continue; }").contains("';'"));
     }
 
     #[test]
