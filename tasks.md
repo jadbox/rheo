@@ -52,7 +52,7 @@ closures per law, then by whether the law is foundation or local.
 | # | law | closes | status |
 | --- | --- | ---: | --- |
 | 1 | **A control clause's body is one `Block`** — the composer and writer agree on the frame (the closure invariant) | 17 | open |
-| 2 | **A fence is presentation** — strip interior syntax backticks at projection; `fenced()` only unwraps a wholly fenced span today | 15 | open |
+| 2 | **A fence is presentation** — strip interior syntax backticks at projection; `fenced()` only unwraps a wholly fenced span today | 15 | **blocked: the backticks are a symptom** |
 | 3 | **`appends v to t` splits at the last ` to `** — the value is opaque, the target is a place | 5 | **done** |
 | 4 | **A keyed dispatch is `is <literal>` only** — `returns V when e == 0` is a guard, not a case keyed `0` | 5 | open |
 | 5 | **Leading clauses are not dropped** — a `returns`/`let` before a `binds` or tail is a statement | 4 | open |
@@ -219,6 +219,17 @@ Boundary: `pathe` stays 2 applied (8 untested); `tinyglobby` has one live
 rewrite blocked only by no test naming `getOptions`; `nanoid` has 0 single-use
 bindings, so no law can fire. Coverage, then liveness, limits reach — not the
 grammar.
+
+**Fence law: the backticks are a symptom (2026-11-30).** The audited bodies
+are not `then` statements with stray fences. They are value/guard chains whose
+conditions are prose (`op is "=="`), pattern alternations (`"chapters" |
+"sections"`), or code expressions, stored verbatim; the writer emits them as
+Rust. A code-mask-aware `unfence_code` alone leaves `relation`, `interval`, and
+`source_cue` refusing: the condition is still prose. The chain's condition
+needs **one grammar** — code expression | prose comparison | pattern
+membership — which is the same unification the loop needs. The presentation
+strip is necessary but not sufficient; no partial strip is landed because it
+would change exactness without closing the class.
 
 ## Prose register and judgment (measured 2026-11-30)
 
