@@ -44,8 +44,12 @@ explain_sequence(body) = Some(sentence)  ⇒  project_prose(sentence) = Ok(spec)
 Current counterexamples (external): `write_mantissa`, `vtable`, `macros`
 (`not a single conditional`), bytes `drop`/`put` (`else-if`),
 `advance_unchecked` (a comment inside a call), and the `unsafe { … }` writer
-semicolon that leaves `s2d`/`s2f` not byte-exact. The uninitialized-declaration law closed `d2d`, `s2d`, and `s2f`
-structurally. The shapes are one or two rules, not per-function patches: a branch
+semicolon that leaves `s2d`/`s2f` not byte-exact. In the self-corpus: `print`
+(a flat guard chain with unit `return`), `collect_fixes_from_spans` (a
+`for each` whose plain body is a let-else plus a statement), and
+`signature`/`body`/`bind_parameter` (a `match` value returned whole). The
+uninitialized-declaration, labelled-loop, `matches!`, and wildcard-binding
+laws closed `d2d`, `s2d`, `s2f`, `drop`, and the labelled memchr loop. The shapes are one or two rules, not per-function patches: a branch
 with several statements needs one frame in the sentence and the same frame in
 the writer (the loser below shows bracketing alone changes the source form),
 and a `binds` value that is a Rust expression must be carried verbatim.
