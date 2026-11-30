@@ -117,7 +117,9 @@ it.
 | --- | ---: | ---: | ---: |
 | wrap the existing value-composed string (`when C [clauses]`) | 3781 | 0 | **31** |
 | compose the block with `clauses_of`, then frame | 3747 | **3** | **60** |
-| baseline (reverted) | **3782** | **0** | **19** |
+| bracket **only a composed loop body** | 3777 | 0 | **25** |
+| loop body via `clauses_of` (single append flat) | 3738 | **2** | **61** |
+| baseline (reverted) | **3784** | **0** | **18** |
 
 The reason is the writer's form: the projector reads `when C [clauses]`, but
 the writer re-emits a bracketed arm as nested braces or a different chain, so
@@ -130,6 +132,14 @@ IR now carries `chained`, set by the flat chain, and a flat chain still emits
 ambiguous: `when c1 [A]; when c2 [B]; otherwise [C]` can be a chain or an `if`
 plus an `if/else`. Grouping it on the bare `when` cue dropped the corpus
 **3782 → 3768** (lossy 34), so the detector was reverted.
+
+****The loop body is the blocker (2026-11-30).** Even the narrow version — one
+site, a composed loop body — is a loser, with or without the reference
+producer. The writer emits `for … { … }`, but the re-reader chooses
+`explain_sequence`/`loop_clause`, whose sentence differs from the composer's
+bracket. The frame needs the loop writer and the re-reader to agree on the
+canonical body **first**; the `chained` IR and the `else when` cue do not
+change that. The next prose step is the judgment gold, independent of this.
 
 **The cue is implemented; the producer waits for the frame (2026-11-30).**
 `sequence.rs` now reads an explicit chain (`when c [A]; else when d [B]; …;
