@@ -887,6 +887,13 @@ refusals **3 → 1**; `wrong 0`; external unchanged (memchr 326/326, bytes
 self-referential and the one edit is the new `fenced` body, so this is a
 recorded trade, not hidden.
 
+**Loser: bracket the guard arm with a bind and return (2026-11-30).** The same
+whole-arm bracket on `when `json_mode`, binds `view` to `|…| { … }; returns
+`println!(…)`` did not project the closure binding and dropped the corpus 3737 →
+3736. Reverted. The arm's value is a closure whose body carries `{}` and `;`
+inside its span; the bracket reaches the bind law, but the arm still declines.
+The next probe is the closure-binding value, not the bracket.
+
 **Remaining closure shape: a guard arm with a closure binding.** `print_what_if`
 is `when `json_mode`, binds `view` to `|…| { … }; returns `println!(…)``: the
 arm is a clause run, not a `then` statement, and the flat guard has no bracket.
