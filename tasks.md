@@ -196,8 +196,9 @@ refused), `either` 1.19.0 (119, 118 exact, 1 refused), `itoa` 1.0.15 (6, 6
 exact), `ryu` 1.0.20 (44, 33 exact, 3 not exact, 8 refused). Total **495
 functions, 478 exact (96.6%), 3 not exact, 14 refused**. The largest refusal
 class is clause grammar (4), then else-if (2). The else-if restatement was
-attempted and rejected: it moved the reader's refusal to the writer's "body is
-a sentence, not code", with no exact gain; reverted. The `u64` class is closed: a
+attempted twice and rejected: the whole-body quote and the single-if quote both
+moved the reader's refusal to the writer's "body is a sentence, not code", with
+no exact gain; reverted. A real arm-flattening law is still needed. The `u64` class is closed: a
 compute body keeps its declared width, so ryu `d2s_intrinsics` is 8/8 exact
 (was 5/8). **Status: committed; gate green.** Its first gate failed because the
 docs router stole existing document questions (`ask doc.md "does this document
