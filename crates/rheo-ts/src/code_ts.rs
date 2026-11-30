@@ -812,21 +812,13 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
             return restate_block(text);
         };
         let rest = rest.trim_start();
-        // A block belongs to the header only when it is the first token after
-        // it: a `{` past the header's own `;` opens a later statement, and a
-        // brace-less body is one statement, not a block. `find('{')` would
-        // take a brace from an arrow body several statements later.
-        let open = block_open(rest);
-        let braced = match (open, top_level(rest, ';')) {
-            (Some(open), Some(semi)) => open < semi,
-            (Some(_), None) => true,
-            (None, _) => false,
-        };
-        let Some(open) = open.filter(|_| braced) else {
+        // A loop body is a block only when it starts with `{`. A brace-less
+        // body (`for (…) try { … }`) has no loop clause; restate the loop.
+        if !rest.starts_with('{') {
             return restate_block(text);
-        };
-        let close = matching(rest, open, '{', '}').ok_or("unbalanced loop body")?;
-        let body = rest[open + 1..close].trim();
+        }
+        let close = matching(rest, 0, '{', '}').ok_or("unbalanced loop body")?;
+        let body = rest[1..close].trim();
         let mut clauses = Vec::new();
         let mut cursor = body;
         while !cursor.is_empty() {
@@ -1537,6 +1529,11 @@ fn index_header(header: &str) -> Option<(String, String)> {
     let init = init
         .strip_prefix("let ")
         .or_else(|| init.strip_prefix("var "))?;
+    // `let i = 0, len = …` is not one index range: the second binding is a
+    // local the range cannot carry. Restate the loop instead.
+    if init.contains(',') {
+        return None;
+    }
     let (var, start) = init.split_once(" = ")?;
     let var = var.trim();
     // A descending count is the same range reversed: `i = hi - 1; i >= lo;
@@ -4245,6 +4242,21 @@ mod loop_form_tests {
         let source = "export function f(xs: string[]): void {\n  for (let x of xs) {\n    x = x + '!';\n  }\n}\n";
         let made = round_trip(source);
         assert!(made.contains("for (let x of xs)"), "{made}");
+    }
+
+    #[test]
+    fn a_multi_declaration_index_loop_is_restated() {
+        let source = "export function f(xs: string[]): void {\n  for (let i = 0, len = xs.length; i < len; i++) {\n    use(xs[i]);\n  }\n}\n";
+        let prose = explain_function(source, "f").expect("explain");
+        assert!(prose.contains("for (let i = 0, len = xs.length"), "{prose}");
+    }
+
+    #[test]
+    fn a_brace_less_try_body_is_restated() {
+        let source = "export function f(xs: string[]): void {\n  for (let i = 0; i < xs.length; i++) try {\n    use(xs[i]);\n  } catch (error) {\n    log(error);\n  }\n}\n";
+        let prose = explain_function(source, "f").expect("explain");
+        assert!(prose.contains("try {"), "{prose}");
+        assert!(prose.contains("catch (error)"), "{prose}");
     }
 
     #[test]
