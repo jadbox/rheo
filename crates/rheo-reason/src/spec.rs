@@ -553,6 +553,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     if let Some((name, acc, iter, var, value, op, tail, fallible, identity_text)) = fold_spec(text)
     {
         let identity = !fallible && value.trim_start_matches('*').trim() == var;
+        let mut looped = false;
         let mut effects = vec![Effect {
             form: String::new(),
             declaration: String::new(),
@@ -574,9 +575,32 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                 object: op,
                 span: span.clone(),
             });
+        } else if !fallible {
+            // A computed element is still the sentence's loop: `for each row
+            // in rows, adds V to sum` emits the loop the sentence states, not
+            // a map/reduce chain that hides it.
+            looped = true;
+            effects.push(Effect {
+                form: String::new(),
+                declaration: String::new(),
+                kind: if op == "sum" { "loop_sum" } else { "loop_product" },
+                subject: ident(&var),
+                relation: iter.clone(),
+                object: value,
+                span: span.clone(),
+            });
+            effects.push(Effect {
+                form: String::new(),
+                declaration: String::new(),
+                kind: "return",
+                subject: ident(&name),
+                relation: tail.clone(),
+                object: "then".to_string(),
+                span: span.clone(),
+            });
         } else {
-            // A computed element is the same loop with a map: the reduce
-            // owns the collection, the map names the element.
+            // A fallible computed element keeps the reduction writer, which
+            // owns the `?`.
             effects.push(Effect {
                 form: String::new(),
                 declaration: String::new(),
@@ -591,17 +615,15 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                 declaration: String::new(),
                 kind: "reduce",
                 subject: iter,
-                relation: if fallible { format!("{op}_result") } else { op },
-                // The identity travels with the reduction: 0, 1, or an empty
-                // string literal for a concatenation.
+                relation: format!("{op}_result"),
                 object: identity_text.clone(),
                 span: span.clone(),
             });
         }
         // A tail over the accumulator is the loop's continuation, not its
-        // identity; only a tail that names something else is recorded. A
-        // fallible fold's `Ok(…?)` is the reduction's own writer.
-        if tail != acc && !(fallible && tail == format!("Ok({acc})")) {
+        // identity; a loop body already carries the return, and a fallible
+        // fold's `Ok(…?)` is the reduction's own writer.
+        if !looped && tail != acc && !(fallible && tail == format!("Ok({acc})")) {
             effects.push(Effect {
                 form: String::new(),
                 declaration: String::new(),

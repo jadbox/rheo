@@ -266,13 +266,16 @@
     }
 
     #[test]
-    fn a_computed_fold_is_a_map_and_a_reduce() {
+    fn a_computed_fold_is_the_loop_it_states() {
         let prose = "`mag` binds `total` to `0`; for each `item` in `items`, adds `item.abs()` to `total`; returns `total`.";
         let spec = project_prose("t", prose).expect("fold");
         let kinds: Vec<&str> = spec.effects.iter().map(|effect| effect.kind).collect();
-        assert_eq!(kinds, vec!["bind", "map_ref", "reduce"]);
+        assert_eq!(kinds, vec!["bind", "loop_sum", "return"]);
         let made = synth_with(&spec, Some("fn mag(items: &[i64]) -> i64")).expect("synth");
-        assert_eq!(made.body, "items.iter().map(|item| item.abs()).sum()");
+        assert_eq!(
+            made.body,
+            "let mut total = 0;\nfor item in items.iter() {\n    total += item.abs();\n}\ntotal"
+        );
         // The identity fold keeps the copied chain; no map is declared.
         let prose = "`sum_all` binds `sum` to `0`; for each `x` in `xs`, adds `*x` to `sum`; returns `sum`.";
         let spec = project_prose("t", prose).expect("identity");

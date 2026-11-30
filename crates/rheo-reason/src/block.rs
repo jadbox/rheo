@@ -528,7 +528,9 @@ impl Block {
                     value,
                     guard,
                 } => {
-                    if *op == StateRelation::Set {
+                    if matches!(*op, StateRelation::Set | StateRelation::AppendText) {
+                        // `x = v` and `x += v` both write a place; `obj.field`
+                        // and `xs[i]` are places just as a name is.
                         if !place(collection) {
                             return Err("an assignment needs a place".to_string());
                         }

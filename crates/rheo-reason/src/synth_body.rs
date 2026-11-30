@@ -677,6 +677,7 @@ fn guards_body(spec: &Spec) -> Result<Body, String> {
 
 /// A loop continuation: seed bind, the accumulation, post-loop binds, return.
 fn loop_then_body(spec: &Spec) -> Result<Body, String> {
+    let clean = |text: &str| text.trim().trim_matches('`').trim().to_string();
     let mut seed = None;
     let mut accumulate = None;
     let mut steps = Vec::new();
@@ -684,18 +685,18 @@ fn loop_then_body(spec: &Spec) -> Result<Body, String> {
     for effect in &spec.effects {
         match effect.kind {
             "bind" => match seed {
-                None => seed = Some((declared(effect), effect.relation.clone())),
-                Some(_) => steps.push((declared(effect), effect.relation.clone())),
+                None => seed = Some((declared(effect), clean(&effect.relation))),
+                Some(_) => steps.push((declared(effect), clean(&effect.relation))),
             },
             "loop_sum" | "loop_product" => {
                 accumulate = Some((
-                    effect.subject.clone(),
-                    effect.relation.clone(),
+                    clean(&effect.subject),
+                    clean(&effect.relation),
                     effect.kind == "loop_sum",
-                    effect.object.clone(),
+                    clean(&effect.object),
                 ));
             }
-            "return" => tail = Some(effect.relation.clone()),
+            "return" => tail = Some(clean(&effect.relation)),
             other => return Err(format!("a loop continuation carries no `{other}`")),
         }
     }

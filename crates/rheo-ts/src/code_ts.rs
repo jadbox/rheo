@@ -311,8 +311,16 @@ const PRODUCTIONS: &[Production] = &[
         template: "sets {target} to {value}",
     },
     Production {
+        tag: "writes",
+        template: "writes {value} to {target}",
+    },
+    Production {
         tag: "guarded_sets",
         template: "when {condition}, then sets {target} to {value}",
+    },
+    Production {
+        tag: "guarded_adds",
+        template: "when {condition}, then writes {value} to {target}",
     },
     Production {
         // The append half stays the shared loop clause; the row spells only
@@ -411,13 +419,22 @@ fn statement_clause(statement: &TsStatement<'_>) -> Result<Vec<String>, String> 
             "append",
             &[("value", fence(value)), ("target", fence(target))],
         )?,
-        TsStatement::Sets(target, value) => {
-            // The shared clause spelling: `x += v` is `x = x + v`.
-            render(
-                "sets",
-                &[("target", fence(target)), ("value", fence(value))],
-            )?
-        }
+        TsStatement::Sets(target, value) => render(
+            "sets",
+            &[("target", fence(target)), ("value", fence(value))],
+        )?,
+        TsStatement::Adds(target, value) => render(
+            "writes",
+            &[("value", fence(value)), ("target", fence(target))],
+        )?,
+        TsStatement::GuardedAdds(condition, target, value) => render(
+            "guarded_adds",
+            &[
+                ("condition", fence(condition)),
+                ("value", fence(value)),
+                ("target", fence(target)),
+            ],
+        )?,
         TsStatement::GuardedSets(condition, target, value) => render(
             "guarded_sets",
             &[
@@ -681,10 +698,14 @@ enum TsStatement<'a> {
     GuardedStatement(String, String),
     /// An append: `xs.push(v)`.
     Append(String, String),
-    /// An assignment or compound assignment: `index += 1`.
+    /// An assignment: `index = 1`.
     Sets(String, String),
-    /// A guarded assignment: `if (c) { count += 1; }`.
+    /// A text accumulation: `out += v`.
+    Adds(String, String),
+    /// A guarded assignment: `if (c) { index = 1; }`.
     GuardedSets(String, String, String),
+    /// A guarded text accumulation: `if (c) { out += v; }`.
+    GuardedAdds(String, String, String),
     /// A guarded block of clauses: `if (c) { a(); b(); }`.
     GuardedBlock(String, Vec<String>),
     /// A branch with two arms: `if (c) { a(); } else { b(); }`. The two
@@ -804,10 +825,17 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
                     next,
                 ));
             }
-            if let Some((target, value, rest)) = assignment(only)
+            if let Some((target, value, rest, plus)) = assignment(only)
                 && rest.trim().is_empty()
             {
-                return Ok((TsStatement::GuardedSets(condition, target, value), next));
+                return Ok((
+                    if plus {
+                        TsStatement::GuardedAdds(condition, target, value)
+                    } else {
+                        TsStatement::GuardedSets(condition, target, value)
+                    },
+                    next,
+                ));
             }
             // A statement keyword the adapter does not decompose is restated.
             if ["throw ", "delete ", "void ", "debugger"]
@@ -932,8 +960,15 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
             "",
         ));
     }
-    if let Some((target, value, next)) = assignment(text) {
-        return Ok((TsStatement::Sets(target, value), next));
+    if let Some((target, value, next, plus)) = assignment(text) {
+        return Ok((
+            if plus {
+                TsStatement::Adds(target, value)
+            } else {
+                TsStatement::Sets(target, value)
+            },
+            next,
+        ));
     }
     // `xs.push(v);` is the append law, not an anonymous statement.
     if let Some(semi) = top_level(text, ';')
@@ -1384,13 +1419,14 @@ const ASSIGNMENT_OPERATORS: &[&str] = &[
 /// statement instead of claiming a `sets`.
 const SHORT_CIRCUIT_ASSIGNMENTS: &[&str] = &["??=", "&&=", "||="];
 
-/// `x += v;` or `x = v;` — a `sets` clause, in the shared spelling:
-/// `x += v` is `x = x + v` (one evaluation of the name).
-fn assignment(text: &str) -> Option<(String, String, &str)> {
+/// `x += v;` is a text accumulation; `x = v;` is a set. Any other compound
+/// assignment (`|=`, `-=`, …) is restated whole: its operator is form, and
+/// the shared `sets` clause cannot carry it.
+fn assignment(text: &str) -> Option<(String, String, &str, bool)> {
     let (end, next) = statement_end(text)?;
     let statement = text[..end].trim();
     let next = &text[next..];
-    for &op in ASSIGNMENT_OPERATORS {
+    for &op in &["+="] {
         if let Some((target, value)) = statement.split_once(&format!(" {op} ")) {
             let target = target.trim();
             let value = value.trim();
@@ -1398,10 +1434,22 @@ fn assignment(text: &str) -> Option<(String, String, &str)> {
                 return None;
             }
             let symbol = &op[..op.len() - 1];
+            // A bare name is the text-accumulation law (`out += v`); a place
+            // keeps the shared `sets` clause, whose writer may spell the
+            // compound for a field or index.
+            let plus = op == "+="
+                && target
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '$');
             return Some((
                 target.to_string(),
-                format!("{target} {symbol} {value}"),
+                if plus {
+                    value.to_string()
+                } else {
+                    format!("{target} {symbol} {value}")
+                },
                 next,
+                plus,
             ));
         }
     }
@@ -1410,7 +1458,7 @@ fn assignment(text: &str) -> Option<(String, String, &str)> {
     if target.is_empty() || !rheo_reason::adapter::place(target) {
         return None;
     }
-    Some((target.to_string(), flat(value.trim()), next))
+    Some((target.to_string(), flat(value.trim()), next, false))
 }
 
 /// The declaration word of a for-of header, when it has one.
@@ -2574,8 +2622,12 @@ fn state_call(
         StateRelation::DropFirst => format!("{collection}.shift();"),
         StateRelation::Set => {
             let text = format!("{collection} = {value}");
-            let text = rheo_reason::adapter::compound_update(&text).unwrap_or(text);
-            format!("{text};")
+            if collection.contains(['.', '[']) {
+                let text = rheo_reason::adapter::compound_update(&text).unwrap_or(text);
+                format!("{text};")
+            } else {
+                format!("{text};")
+            }
         }
         StateRelation::AppendText => format!("{collection} += {value};"),
     }
@@ -2974,7 +3026,8 @@ fn ts_sequence_with_tail(
             // only a Set is a rebinding.
             rheo_reason::adapter::Stmt::Mutate {
                 collection,
-                op: rheo_reason::adapter::StateRelation::Set,
+                op: rheo_reason::adapter::StateRelation::Set
+                | rheo_reason::adapter::StateRelation::AppendText,
                 ..
             } => mutated.push(collection.clone()),
             rheo_reason::adapter::Stmt::Loop { body, .. } => stack.extend(body.iter()),
@@ -3058,9 +3111,16 @@ fn ts_sequence_with_tail(
             }
             Stmt::Let { .. } => return Err("a sequence binding is a quoted value".to_string()),
             Stmt::Store { value } => {
-                // The same law as the Rust emitter: a block statement is not
-                // terminated by a semicolon.
-                let value = rheo_reason::adapter::compound_update(value).unwrap_or_else(|| value.clone());
+                // A bare name keeps the source's own assignment spelling;
+                // a field or index place may spell the compound.
+                let value = if value
+                    .split_once(" = ")
+                    .is_some_and(|(left, _)| left.trim().contains(['.', '[']))
+                {
+                    rheo_reason::adapter::compound_update(value).unwrap_or_else(|| value.clone())
+                } else {
+                    value.clone()
+                };
                 let value = reindent(&value, &pad);
                 if rheo_reason::adapter::block_statement(&value) {
                     out.push_str(&format!("{pad}{value}\n"));
@@ -3623,7 +3683,9 @@ mod tests {
         let spec = rheo_reason::adapter::project_prose("t", sentence).expect("spec");
         let made =
             synthesize_spec(&spec, "export function initials(t: string): string").expect("emit");
-        assert!(made.body.contains("a + b, \"\")"), "{}", made.body);
+        assert!(made.body.contains("let out = \"\""), "{}", made.body);
+        assert!(made.body.contains("for (const w of words(t))"), "{}", made.body);
+        assert!(made.body.contains("out += w[0]"), "{}", made.body);
     }
 
     #[test]
@@ -3720,7 +3782,7 @@ mod tests {
         let sentence = explain_function(source, "skipSpaces").expect("while loop");
         assert_eq!(
             sentence,
-            "`skipSpaces` binds `let index` to `0`; while `index < text.length` [when `!/\\s/.test(text[index])` [then `break`]; sets `index` to `index + 1`]; returns `index`."
+            "`skipSpaces` binds `let index` to `0`; while `index < text.length` [when `!/\\s/.test(text[index])` [then `break`]; writes `1` to `index`]; returns `index`."
         );
         let spec = rheo_reason::adapter::project_prose("t", &sentence).expect("spec");
         let made = synthesize_spec(&spec, "export function skipSpaces(text: string): number")
@@ -4149,10 +4211,16 @@ export function unstyledTokens(length: number): number[] {
         let cases = [
             ("append", "xs.push(v);", "appends `v` to `xs`"),
             ("sets", "count = 0;", "sets `count` to `0`"),
+            ("writes", "out += v;", "writes `v` to `out`"),
             (
                 "guarded_sets",
-                "if (c) count += 1;",
+                "if (c) count = count + 1;",
                 "when `c`, then sets `count` to `count + 1`",
+            ),
+            (
+                "guarded_adds",
+                "if (c) out += v;",
+                "when `c`, then writes `v` to `out`",
             ),
             (
                 "guarded_append",
@@ -4371,6 +4439,22 @@ mod loop_form_tests {
         assert!(assigned_here("state.globstar = true").is_empty());
         assert!(assigned_here("'a = b'").is_empty());
         assert_eq!(assigned_here("x = 1"), vec!["x"]);
+    }
+
+    #[test]
+    fn a_computed_accumulator_keeps_the_loop_form() {
+        let source = "export function f(rows: string[][], index: number): number {\n  let sum = 0;\n  for (const row of rows) {\n    sum += Number(row[index] ?? 0);\n  }\n  return sum;\n}\n";
+        let made = round_trip(source);
+        assert!(made.contains("for (const row of rows)"), "{made}");
+        assert!(!made.contains(".reduce("), "{made}");
+    }
+
+    #[test]
+    fn an_assignment_keeps_its_operator() {
+        let plain = "export function f(n: number): number {\n  let x = 0;\n  if (n > 0) {\n    x = x + n;\n  }\n  return x;\n}\n";
+        assert!(round_trip(plain).contains("x = x + n"));
+        let plus = "export function f(n: number): number {\n  let x = 0;\n  if (n > 0) {\n    x += n;\n  }\n  return x;\n}\n";
+        assert!(round_trip(plus).contains("x += n"));
     }
 
     #[test]

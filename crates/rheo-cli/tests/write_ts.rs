@@ -38,7 +38,7 @@ fn a_typescript_function_is_written_from_its_sentence() {
         return;
     }
     let dir = fixture("write");
-    let sentence = r#"`skipSpaces` binds `index` to `0`; while `index < text.length` [when `!/\s/.test(text[index])`, then `break`; sets `index` to `index + 1`]; returns `index`."#;
+    let sentence = r#"`skipSpaces` binds `index` to `0`; while `index < text.length` [when `!/\s/.test(text[index])`, then `break`; writes `1` to `index`]; returns `index`."#;
     let prompt = format!(
         "write {}:skipSpaces from \"{sentence}\"",
         dir.join("src/lib.ts").display()

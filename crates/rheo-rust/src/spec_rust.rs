@@ -90,11 +90,56 @@ pub(crate) fn synth_rust_body(
                 expected: false,
             })
         }
-        // The loop continuation's tail is the source language's code; only
-        // that language's adapter may emit it.
-        Body::LoopThen { .. } => Err(
-            "a loop continuation has a quoted tail; the Rust emitter is not declared".to_string(),
-        ),
+        Body::LoopThen {
+            seed,
+            init,
+            pattern,
+            iter,
+            sum,
+            value,
+            steps,
+            tail,
+        } => {
+            let signature = signature
+                .ok_or("a loop continuation needs the declared signature of the function")?;
+            let name = signature
+                .split("fn ")
+                .nth(1)
+                .and_then(|rest| rest.split('(').next())
+                .map(|name| name.trim().to_string())
+                .ok_or("the signature has no function name")?;
+            let collection = if rheo_reason::adapter::place(iter) && !iter.contains('(') {
+                format!("{iter}.iter()")
+            } else {
+                iter.clone()
+            };
+            let op = if *sum { "+=" } else { "*=" };
+            let mut text = format!("let mut {seed} = {init};\n");
+            text.push_str(&format!(
+                "for {pattern} in {collection} {{\n    {seed} {op} {value};\n}}\n"
+            ));
+            for (decl, value) in steps {
+                text.push_str(&format!("{decl} = {value};\n"));
+            }
+            // The tail is the source's expression; Rust emits only a closed
+            // term, so a TypeScript object literal refuses by name.
+            let tail = rheo_reason::adapter::SpannedTerm::parse(tail)
+                .ok_or("a loop continuation tail is not a closed term")?
+                .emit_rust();
+            let unit = !signature.contains("->");
+            text.push_str(&tail);
+            if unit && !tail.trim_end().ends_with([';', '}']) {
+                text.push(';');
+            }
+            Ok(Generated {
+                source: function_source(signature, &text),
+                name,
+                body: text,
+                params: Vec::new(),
+                sample: Vec::new(),
+                expected: false,
+            })
+        }
         Body::Restate { steps, tail } => {
             let signature =
                 signature.ok_or("a binding body needs the declared signature of the function")?;

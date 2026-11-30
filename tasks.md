@@ -20,7 +20,7 @@ The previous ledger is archived at
 
 | surface | figure | note |
 | --- | --- | --- |
-| Authored TS (authored corpus) | 60/63 exact · 60 token-equal · 0 refused | `scripts/scan-ts.py` |
+| Authored TS (authored corpus) | 63/63 exact · 63 token-equal · 0 refused | `scripts/scan-ts.py` |
 | Published TS (local packages) | 233/233 exact · 233 token-equal · 0 not exact · 0 refused | `scripts/scan-published-ts.sh`; 32 files hash-locked, 14 packages. The old 421/455 corpus is retired |
 | Rust corpus | 3539 fast · wrong 0 (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
 | Gate | ~50 s, 211 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
@@ -169,7 +169,14 @@ later item to dodge a failing earlier one.
 1. **Reading authored code.** Exactness on `tmpagent/*/src` is the falsifier;
    token equality is the honest floor (comments and blank lines cannot
    round-trip). Acceptance: no form class regresses, `wrong = 0`.
-   **Status:** **60/63 exact · 3 not exact · 0 refused** (`scripts/scan-ts.py`).
+   **Status:** **63/63 exact · 0 not exact · 0 refused** (`scripts/scan-ts.py`).
+   The last three form losses were one law each: a computed accumulator is
+   the sentence's loop, not a map/reduce chain (`total`, `initials`); a plain
+   assignment keeps `=` and a text accumulation keeps `+=` (`wrap`, `slug`);
+   and a `let` for-of keeps its declaration. The `+=` target may be a place,
+   so `state.index += 1` is admitted. A computed accumulator is the loop in
+   both emitters: Rust spells the `let mut`/`for`/`+=` body, and a tail that is
+   not a closed term refuses by name.
    A generic `<…>` list between a function's name and its parameter list is now
    part of the slice (`fn retry<T, F>(…)`), so generated generic functions map
    and round-trip; the retry dogfood is 1/1.
