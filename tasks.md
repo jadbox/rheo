@@ -33,7 +33,7 @@ The previous ledger is archived at
 | Prose plan merge | merge + named blocker | `rheo ask "simplify …"` |
 | TS request door | **6/6 construct · 6/6 byte-exact read-back** | `tmpagent/rheo-ts-request-demo`, bun 6/6 |
 | Translator | 40/41 held-out sentences (1 honest refusal) | `code_phrase_holdout` |
-| Dogfood packages | nanoid **19/20 exact** · cookie **7/7** · tinyglobby · pathe · escape-html · rheo-ts-dogfood 14 functions (TS) · rheo-log-report 17 functions across 3 modules (TS) · rheo-tic-tac-toe 7 functions / 3 tests (Rust) · rheo-snake 256-line state/branching game / 8 tests (Rust) · rheo-wordcount 41-word file/stream CLI (Rust) · rheo-report-cli 3 modules / 9 functions / 10 tests (TS) · rheo-task-cli 4 modules / 14 functions / 6 tests (TS) — **23/23 byte-exact `check`, simplify 0 refused** — itoa · adler2 · rheo-marks10 · rheo-retry (Rust) | read + write; the retry program is generated, test-passing, and byte-identical on read-back; optimize gated by each suite |
+| Dogfood packages | **app-cat-server 4/4 `check`, 2/2 tests, live 2→4** · nanoid **19/20 exact** · cookie **7/7** · tinyglobby · pathe · escape-html · rheo-ts-dogfood 14 functions (TS) · rheo-log-report 17 functions across 3 modules (TS) · rheo-tic-tac-toe 7 functions / 3 tests (Rust) · rheo-snake 256-line state/branching game / 8 tests (Rust) · rheo-wordcount 41-word file/stream CLI (Rust) · rheo-report-cli 3 modules / 9 functions / 10 tests (TS) · rheo-task-cli 4 modules / 14 functions / 6 tests (TS) — **23/23 byte-exact `check`, simplify 0 refused** — itoa · adler2 · rheo-marks10 · rheo-retry (Rust) | read + write; the retry program is generated, test-passing, and byte-identical on read-back; optimize gated by each suite |
 
 ## The self-corpus write direction (measured 2026-11-30)
 
@@ -226,6 +226,31 @@ plain question without a reader no longer fabricates an attachment.
 Narrowing of 0131: a pronoun-only follow-up (`summarize it`) loses the cached
 document; a conversation-scoped cache waits for a client conversation id.
 Tests: 16 unit + 21 integration.
+
+## Real-world prose→code: the cat server (2026-11-30)
+
+Prompt, through the OpenAI-compatible service:
+
+> Code a rust web server that returns a hello cats on the page with a number
+> that is the number of times the page is rendered multiplied by two.
+
+The service generated a **79-line** `src/main.rs`; the agent read it and wrote
+it to `tmpagent/app-cat-server` (rheo never writes project files). This is the
+first complete prose→code→read→run loop on a prompt outside the earlier
+assembler demos.
+
+| check | result |
+| --- | --- |
+| `cargo test` | **2/2 pass** |
+| `rheo audit` | **4/4 explained**, 0 refused |
+| `rheo check` | **4/4 identical** (`page`, `response`, `serve`, `main`) |
+| live server | first request `Page rendered 2 times`, second `4 times` |
+| `rheo optimize` | **0 rewritten, 4 unchanged, 0 no test, 0 refused** |
+
+The read side describes the generated control flow, including `main`'s
+`for` + `when let` loop. The optimizer finds nothing because the generated
+body is already canonical — the same coverage/shape boundary as the pristine
+packages, not a defect.
 
 ## Next task (2026-11-30): close the composer/projector grammar
 
