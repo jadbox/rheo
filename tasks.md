@@ -683,9 +683,14 @@ raw body, so a comment alone could report `not identical`. It now strips them
 like the corpus. With that fixed, `render_prose` shows its true mismatch:
 `Ok(sentence)` vs `Ok(sentence);` **inside the final else block**. The
 sequence tail is not the site; the block arm turns the value into a statement
-(`statement_position`) and the writer adds `;`. The fix needs the declared
-unit flag threaded to `block_otherwise`/`block_clause`. The sequence-tail
-experiment changed nothing and was reverted.
+(`statement_position`) and the writer adds `;`. Threading the declared unit flag through
+`explain_body`/`block_clause`/`block_otherwise` was built and reverted: the
+`;` is not in `then_chain`'s arm but in `otherwise_chain`'s flat chain
+(`otherwise A, otherwise B`), and the projection grammar has no
+value-tail form for a bracket body. The tail law must change both sides at
+once (reader `then_chain`/`otherwise_chain` → `returns` on the final step;
+projector accepts `…; returns X` inside `[ ]`). That is the next design step,
+not a branch.
 
 Corpus 3884, lossy 5, refused_spec 0, wrong 0.
 
