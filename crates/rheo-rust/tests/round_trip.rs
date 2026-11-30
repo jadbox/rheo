@@ -754,8 +754,9 @@ fn workspace_bodies_round_trip_without_a_wrong() {
                 lossy += 1;
                 if std::env::var_os("RHEO_SAMPLE_LOSSY").is_some() && lossy <= 30 {
                     println!(
-                        "lossy: {}\n  was={}\n  now={}\n  made={}",
+                        "lossy: {}\n  at={}\n  was={}\n  now={}\n  made={}",
                         made.name,
+                        made.source,
                         explanation,
                         reexplained.as_deref().unwrap_or("<refused>"),
                         made.body.chars().take(160).collect::<String>()

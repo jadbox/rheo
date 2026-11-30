@@ -352,6 +352,51 @@ reader's `is` covers a match arm, an equality, and `lower.contains`, and the
 sentence does not carry which. The tail only classifies when a subject is
 pattern-shaped over ground keys.
 
+**Body = clause list + value tail; the reader keeps the form (2026-11-30).**
+Two reader laws closed the loop/as-prefix class and one of them fixed a
+*wrong* explanation:
+
+1. **A lone guard with a value tail is a body.** `if c { return v; } w` now
+   reads as ``when `c`, then `return v`; returns `w` `` — the sentence the
+   writer already emitted. `guard_chain` required two guards, so it refused
+   its own writer's body.
+2. **A control block after another clause stays in its loop.** `block_then_tail`
+   spliced a composed loop body after `, `, so `{ push; for … }` read as two
+   sibling loops — an explanation that changes scope. It now declines and the
+   clause composer writes `for each P in IT [ … ]`. `preview` (plugin-api)
+   round-trips exactly instead of being flattened.
+3. The tail's prefix is any clause run (`binds`, guarded statements, loops),
+   not only `binds`; the block law projects it.
+
+| attempt | exact | refused_explain | lossy |
+| --- | ---: | ---: | ---: |
+| tail projection committed | 3798 | 5 | 15 |
+| + lone guard with a tail | 3801 | 5 | 13 |
+| + loop body keeps its scope | **3806** | 6 | 9 |
+
+No new lossy bodies; `preview`, `digest_edits`, `convert`,
+`parse_render_counter` are exact. `refused_synth` 30 → 24. The one extra
+`refused_explain` is honest: the body that used to flatten a nested loop now
+refuses a sentence that would lie.
+
+**The lossy counter was degenerate (2026-11-30).** `round_trip` re-explained
+`made.body`, which has no `fn `, so `explain_function` always returned
+`no function`: every lossy row printed `now=<refused>`, making `lossy` a
+duplicate of `not exact`. Re-reading `made.source` measured 11 with 2
+formatting-only bodies, but sample rows (`each_in_running`) showed an
+`explanation` that did not match its own body, so the harness needs an audit
+before that number is ratcheted. The committed counter is left as-is; this is
+a named, measured follow-up.
+
+**Dogfood audit (2026-11-30).** `rheo ask "audit <dir>"` over `tmpagent/`:
+Rust/TS/JS **127/127 explained, 0 refused**; Python 8 refused of 40. All
+remaining refusals are Python shapes (unittest call runs, a bare builtin call,
+a method-chain expression). A manual diff found a **wrong** Python explanation:
+`` `kept` keeps the `values` when `x > 0` and maps each `x` to `x * 2` `` names
+the comprehension binder as a free variable. The Python adapter owes a
+binder-scoped sentence; this is the next correctness target because `wrong`
+outranks reach.
+
 ## Real-world prose→code: the cat server (2026-11-30)
 
 Prompt, through the OpenAI-compatible service:

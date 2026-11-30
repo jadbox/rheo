@@ -1059,7 +1059,12 @@ fn guard_chain(name: &str, body: &str) -> Option<Result<String, String>> {
         ));
         rest = rest[close + 1..].trim_start();
     }
-    if guards.len() < 2 {
+    if guards.is_empty() {
+        return None;
+    }
+    // A lone guard with no tail is a plain early return; another law owns it.
+    // With a value tail it is a body: `if c { return v; } w`.
+    if guards.len() == 1 && rest.is_empty() {
         return None;
     }
     if rest.is_empty() || rest.contains(';') || rest.contains(['{', '}']) {
@@ -1972,8 +1977,19 @@ fn block_then_tail(name: &str, prefix: &str, body: &str) -> Result<Option<String
         let open = iter_and.find('{').ok_or("no loop body")?;
         let iter = flat(&iter_and[..open]);
         let close = matching(iter_and, open)?;
-        let then_composed = steps(&iter_and[open + 1..close]).is_err();
-        let then = block_clause(name, &iter_and[open + 1..close])?;
+        let inner = &iter_and[open + 1..close];
+        // A control block after another clause is not a flat loop body: this
+        // law cannot state its scope, so the clause composer writes the
+        // bracketed form.
+        if split_top(inner, ';').iter().skip(1).any(|statement| {
+            ["if ", "for ", "while ", "match ", "loop "]
+                .iter()
+                .any(|cue| statement.trim_start().starts_with(cue))
+        }) {
+            return Ok(None);
+        }
+        let then_composed = steps(inner).is_err();
+        let then = block_clause(name, inner)?;
         let tail = iter_and[close + 1..].trim().to_string();
         // A loop body is a statement position: its value is the step `then X`,
         // and a step that is not an append is bracketed so the loop survives

@@ -19,6 +19,9 @@ what is the smallest contract that makes them land?
 | loop body bracketed (v3a/v3c) | 3783 | 0 | 22 (5 fixed, 12 broken) |
 | loop body via `clauses_of`, both sides (v4) | 3744 | 2 | 58 (10 fixed, 25 broken) |
 | binding + guarded-return tail (`tail_chain`) | 3788 | 0 | 20 (relation still refuses) |
+| classified tail, `after` excluded | 3798 | 0 | 15 |
+| + lone guard with a value tail (reader) | 3801 | 0 | 13 |
+| + nested control keeps its loop (reader) | **3806** | 0 | 9 |
 
 The three audited bodies are one class:
 
@@ -36,6 +39,15 @@ backticks are a symptom.
 The loop bodies are the same shape at another scale: a body is a **clause
 list**, but the composer (`block_then_tail`/`block_clause`) and the re-reader
 (`explain_sequence`/`clauses_of`) spell different clauses for the same body.
+
+The landing was read-side, not a composer patch. A lone guard with a value
+tail (`if c { return v; } w`) is a body the writer already emits; requiring two
+guards refused it. A control block after another clause in a loop body cannot
+be stated flat — splicing it after `, ` changes its scope — so the narrow law
+**declines** and the clause composer writes the bracket. The writer never
+chooses the bracket: the reader does, and the writer reproduces the same
+clause list. This is why v3a/v3c failed (the composer bracketed what the
+re-reader stated flat) and the read-side rule does not.
 
 ## Voices
 
@@ -74,6 +86,7 @@ clause  ::= binds D to V | sets T to V | appends V to T | returns V
           | for each P in IT block | dispatch S [arms] | then `stmt`
 tail    ::= chain
 chain   ::= if_value (condition, value)+ if_default (default)
+prefix  ::= clause*          (any clause run the block law projects)
 condition ::= code expression
             | prose comparison   X is V   →  X == V
             | pattern membership X is "a" | "b"  →  dispatch X [{ "a" | "b" => … }]

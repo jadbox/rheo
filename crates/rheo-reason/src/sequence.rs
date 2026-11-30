@@ -74,20 +74,20 @@ pub fn sequence_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
     if chain {
         return None;
     }
-    // Decision 0160, first projection: a run of bindings followed by a value
-    // chain is a sequence with a tail. An `S is K` arm that shares a subject
-    // is a dispatch (the reader's `match` form); a code condition is an `if`.
+    // Decision 0160: a body is a clause list with a value tail. The prefix
+    // is any clause the block law projects — bindings, guarded statements,
+    // loops — and the tail is the chain. An `S is K` arm that shares a
+    // subject is a dispatch (the reader's `match` form); a code condition is
+    // an `if`.
     if let Some(at) = clauses.iter().position(|clause| is_chain_arm(clause))
         && at > 0
-        && clauses[..at]
-            .iter()
-            .all(|clause| clause.trim_start().starts_with("binds "))
         && let Some(chain) = tail_chain(&clauses[at..], span)
     {
         let mut effects = Vec::new();
-        block_effects(&clauses[..at], span, &mut effects)?;
-        effects.extend(chain);
-        return Some(effects);
+        if block_effects(&clauses[..at], span, &mut effects).is_some() {
+            effects.extend(chain);
+            return Some(effects);
+        }
     }
     let mut effects = Vec::new();
     block_effects(&clauses, span, &mut effects)?;

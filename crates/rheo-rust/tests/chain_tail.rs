@@ -1,6 +1,8 @@
-//! Decision 0160, first projection: a binding run then a value chain is a
-//! sequence tail. A shared-subject `is` arm is a match, not an equality.
+//! Decision 0160: a body is a clause list with a value tail. A shared-subject
+//! `is` arm is a match, not an equality; a nested control block keeps its
+//! scope; a guard with a tail is a statement.
 
+use rheo_reason::code_prose::explain_function;
 use rheo_reason::spec::project_prose;
 use rheo_rust::synth_with;
 
@@ -29,4 +31,74 @@ fn a_binding_then_a_code_chain_is_an_if_tail() {
     let made = synth_with(&spec, Some("fn f(values: &[i64]) -> Option<usize>")).expect("synth");
     assert!(made.body.contains("if count > 0"), "{}", made.body);
     assert!(made.body.contains("else {"), "{}", made.body);
+}
+
+#[test]
+fn a_whole_body_dispatch_over_literals_is_a_match() {
+    // `match kind { 1 => "file", … _ => "symbol" }`: a ground literal key is
+    // a pattern, even with no leading binding.
+    let sentence = r#"`kind_name` returns `"file"` when `kind` is `1`; returns `"module"` when `kind` is `2`; otherwise `"symbol"`."#;
+    let spec = project_prose("test", sentence).expect("spec");
+    let made = synth_with(&spec, Some("fn kind_name(kind: u32) -> &'static str")).expect("synth");
+    assert!(made.body.contains("match kind {"), "{}", made.body);
+    assert!(made.body.contains(r#"1 => "file","#), "{}", made.body);
+    assert!(made.body.contains("_ => \"symbol\","), "{}", made.body);
+}
+
+#[test]
+fn a_guard_with_a_value_tail_round_trips() {
+    // `if c { return v; } w` is a statement guard plus a tail. The reader
+    // must read its own writer's body back.
+    let source = "fn copula(subject: &str) -> &'static str { if subject.ends_with('s') && !subject.ends_with(\"ss\") { return \"are\"; } \"is\" }";
+    let sentence = explain_function(source).expect("explain");
+    let spec = project_prose("test", &sentence).expect("spec");
+    let made = synth_with(&spec, Some("fn copula(subject: &str) -> &'static str")).expect("synth");
+    assert!(made.body.contains("return \"are\";"), "{}", made.body);
+    assert!(!made.body.contains("else"), "{}", made.body);
+    assert_eq!(explain_function(&made.source).expect("re-read"), sentence);
+}
+
+#[test]
+fn a_guarded_return_before_a_value_chain_keeps_its_form() {
+    // `if lo > hi { return Err(..); } if lo == hi { .. } else { .. }`: the
+    // first clause is an early return, not an arm of the value chain.
+    let sentence = r#"`interval` when `lo > hi`, returns `Err(SpecError::InvalidInterval { lo: format_exact(&lo), hi: format_exact(&hi), })`; returns `Ok(Self::Exact(lo))` when `lo == hi`; otherwise `Ok(Self::Interval { lo, hi })`."#;
+    let spec = project_prose("test", sentence).expect("spec");
+    let kinds: Vec<&str> = spec.effects.iter().map(|effect| effect.kind).collect();
+    assert_eq!(kinds.first().copied(), Some("guard"), "{kinds:?}");
+}
+
+#[test]
+fn a_nested_loop_keeps_its_scope_and_round_trips() {
+    // A second control block in a loop body is not a sibling clause: the
+    // reader states the bracket and the writer rebuilds the nesting.
+    let source = r#"fn preview(&self) -> Vec<String> {
+        let mut lines = Vec::new();
+        for step in &self.steps {
+            lines.push(step.title.clone());
+            for line in step.preview().into_iter().skip(1) {
+                lines.push(format!("  {line}"));
+            }
+        }
+        lines
+    }"#;
+    let sentence = explain_function(source).expect("explain");
+    assert!(
+        sentence.contains("for each `step` in `&self.steps` [appends")
+            && sentence.contains("for each `line` in `step.preview()"),
+        "{sentence}"
+    );
+    let spec = project_prose("test", &sentence).expect("spec");
+    let made = synth_with(&spec, Some("fn preview(&self) -> Vec<String>")).expect("synth");
+    let inner = made
+        .body
+        .find("for step in &self.steps {")
+        .expect("outer loop");
+    let nested = made
+        .body
+        .find("for line in step.preview()")
+        .expect("inner loop");
+    let close = made.body.rfind('}').expect("close");
+    assert!(inner < nested && nested < close, "{}", made.body);
+    assert_eq!(explain_function(&made.source).expect("re-read"), sentence);
 }
