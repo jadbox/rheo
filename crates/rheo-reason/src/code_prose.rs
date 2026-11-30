@@ -1244,7 +1244,7 @@ fn render_call(call: &(String, String)) -> String {
 
 /// A body that is one expression: a two-slot arithmetic term or a slice
 /// reduction. The name is a label; the body's syntax is the claim.
-fn expression(name: &str, body: &str) -> Option<String> {
+pub(crate) fn expression(name: &str, body: &str) -> Option<String> {
     let flat = crate::prose::flatten(body);
     let flat = flat.trim().trim_end_matches(';').trim();
     let identifier = |text: &str| {
@@ -1265,17 +1265,9 @@ fn expression(name: &str, body: &str) -> Option<String> {
     {
         return Some(crate::prose::arithmetic_sentence(name, left, op, right));
     }
-    // A single call: `g(a)` / `self.g(a)` / `T::f(a)`. A call that mutates
-    // its receiver is a statement, not the function's value.
-    if let Some(call) = call_expression(flat) {
-        if is_effect_call(&call) {
-            return Some(format!(
-                "`{name}` then {}.",
-                crate::prose::fence(&render_call(&call))
-            ));
-        }
-        return Some(format!("`{name}` returns `{}`.", render_call(&call)));
-    }
+    // A named reduction is more specific than a method call:
+    // `xs.iter().copied().max().unwrap_or(0)` is the largest of `xs`, not a
+    // call to `unwrap_or`.
     for (suffix, op) in [
         (".iter().copied().sum()", "sum"),
         (".iter().copied().product()", "product"),
@@ -1289,10 +1281,32 @@ fn expression(name: &str, body: &str) -> Option<String> {
             return Some(crate::prose::reduce_sentence(name, op, iter));
         }
     }
+    // A count over an iterator expression: `text.split_whitespace().count()`
+    // is the count of that expression, not a method chain.
+    if let Some(iter) = flat.strip_suffix(".count()") {
+        let iter = iter.trim();
+        // A plain call chain is one collection (`text.split_whitespace()`);
+        // a filter or map chain is a composition with its own law, and a
+        // signature cannot be inferred from it here.
+        if !iter.is_empty() && !iter.contains(".filter(") && !iter.contains(".map(") {
+            return Some(crate::prose::reduce_sentence(name, "count", iter));
+        }
+    }
     // A filter or a map over a slice: the same sentence the TypeScript
     // adapter produces, whatever the collection syntax.
     if let Some(text) = slice_transform(name, flat) {
         return Some(text);
+    }
+    // A single call: `g(a)` / `self.g(a)` / `T::f(a)`. A call that mutates
+    // its receiver is a statement, not the function's value.
+    if let Some(call) = call_expression(flat) {
+        if is_effect_call(&call) {
+            return Some(format!(
+                "`{name}` then {}.",
+                crate::prose::fence(&render_call(&call))
+            ));
+        }
+        return Some(format!("`{name}` returns `{}`.", render_call(&call)));
     }
     // A method chain, only after the specific reductions: `xs.iter().copied()
     // .sum()` is "the sum of xs", not a chain.
@@ -1324,6 +1338,24 @@ fn slice_transform(name: &str, flat: &str) -> Option<String> {
             map = Some((map_param, value));
             after = flat[mclose + 1..].trim();
         }
+        // The copied-slice convention pins the element: `|&x| x > 0` is the
+        // threshold clause the projector reads, not an opaque predicate.
+        if map.is_none()
+            && flat.contains(".iter().copied()")
+            && let Some((subject, operator, object)) = comparison(&predicate)
+        {
+            return Some(crate::prose::threshold_sentence(
+                name, base, subject, operator, object,
+            ));
+        }
+        if let Some(noun) = reduce_noun(after) {
+            return Some(match map {
+                Some((param, value)) => {
+                    crate::prose::map_reduce_sentence(name, base, &param, &value, noun)
+                }
+                None => crate::prose::filter_reduce_sentence(name, base, &predicate, noun),
+            });
+        }
         if !collect_tail(after) {
             return None;
         }
@@ -1354,6 +1386,44 @@ fn slice_transform(name: &str, flat: &str) -> Option<String> {
         return None;
     }
     Some(crate::prose::map_sentence(name, base, &param, &value))
+}
+
+/// `x > 0` as (subject, operator, object) when it is one comparison of a
+/// name against a literal or a name.
+fn comparison(predicate: &str) -> Option<(&str, &str, &str)> {
+    let tokens: Vec<&str> = predicate.split_whitespace().collect();
+    let [subject, operator, object] = tokens.as_slice() else {
+        return None;
+    };
+    if !matches!(*operator, "<" | "<=" | ">" | ">=" | "==" | "!=") {
+        return None;
+    }
+    let name = |text: &str| {
+        !text.is_empty()
+            && text
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+            && !text.chars().next().is_some_and(|ch| ch.is_ascii_digit())
+    };
+    let literal = |text: &str| {
+        !text.is_empty()
+            && (text.parse::<i64>().is_ok() || text.starts_with('"') || text.starts_with('\''))
+    };
+    (name(subject) && (literal(object) || name(object))).then_some((subject, operator, object))
+}
+
+/// A reduction tail of a transform: `.sum()` / `.max().unwrap_or(0)`.
+fn reduce_noun(text: &str) -> Option<&'static str> {
+    let text = text.trim();
+    [
+        (".sum()", "sum"),
+        (".product()", "product"),
+        (".count()", "count"),
+        (".max().unwrap_or(0)", "largest"),
+        (".min().unwrap_or(0)", "smallest"),
+    ]
+    .into_iter()
+    .find_map(|(suffix, noun)| (text == suffix).then_some(noun))
 }
 
 /// The receiver of a transform, without an `iter().copied()` adapter.
@@ -2100,7 +2170,16 @@ mod tests {
             "fn positives(values: &[i64]) -> Vec<i64> { values.iter().copied().filter(|x| *x > 0).collect::<Vec<i64>>() }",
         )
         .expect("filter");
-        assert_eq!(text, "`positives` keeps the `values` when `x > 0`.");
+        // The copied-slice element is pinned, so the sentence states the
+        // threshold the projector reads, not an opaque predicate.
+        assert_eq!(text, "`positives` keeps the `values` when x > 0.");
+        let spec = crate::spec::project_prose("p", &text).expect("project");
+        assert!(
+            spec.effects
+                .iter()
+                .any(|effect| effect.kind == "filter" && effect.relation == "gt"),
+            "{text}"
+        );
         let text = explain_function(
             "fn doubled(values: &[i64]) -> Vec<i64> { values.iter().copied().map(|x| x * 2).collect::<Vec<i64>>() }",
         )

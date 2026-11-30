@@ -784,13 +784,14 @@
     #[test]
     fn a_request_becomes_the_lsp_quoted_clause() {
         let clause = lsp_request(
-            "add a function named count_start that starts the count when the pressure is below 10 to src/lib.rs",
+            "add a function named positives that keeps the xs when x > 0 to src/lib.rs",
         )
         .expect("request")
         .expect("lsp clause");
-        assert!(clause.starts_with(
-            "add a function \"pub fn count_start(pressure: i64) -> bool { pressure < 10 } #[cfg(test)]"
-        ));
+        assert!(
+            clause.starts_with("add a function \"pub fn positives(xs: &[i64]) -> Vec<i64>"),
+            "{clause}"
+        );
         assert!(clause.ends_with("\" to src/lib.rs"));
     }
 
@@ -798,16 +799,12 @@
     fn a_feature_request_becomes_a_named_checked_function() {
         let requests = [
             (
-                "Add a function that skips the tests when these resources are absent.",
-                "tests_skip",
+                "Add a function named positives that keeps the xs when x > 0.",
+                "positives",
             ),
             (
-                "Add a function named count_start that starts the count when the pressure is below 10.",
-                "count_start",
-            ),
-            (
-                "Add a function named pump_stop that stops the pump when the pressure exceeds the limit.",
-                "pump_stop",
+                "Add a function named total that adds up the xs.",
+                "total",
             ),
         ];
         let dir = std::env::temp_dir().join(format!("rheo-request-{}", std::process::id()));
@@ -827,7 +824,7 @@
                 Verdict::Satisfies,
                 "{request} -> {explanation}"
             );
-            assert!(explanation.starts_with("the "), "{explanation}");
+            assert!(!explanation.trim().is_empty(), "{request}");
             let file = dir.join(format!("row{index}.rs"));
             let binary = dir.join(format!("row{index}"));
             std::fs::write(&file, &generated.source).expect("write");

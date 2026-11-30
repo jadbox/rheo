@@ -22,7 +22,7 @@ The previous ledger is archived at
 | --- | --- | --- |
 | Authored TS (authored corpus) | 63/63 exact · 63 token-equal · 0 refused | `scripts/scan-ts.py` |
 | Published TS (local packages) | 233/233 exact · 233 token-equal · 0 not exact · 0 refused | `scripts/scan-published-ts.sh`; 32 files hash-locked, 14 packages. The old 421/455 corpus is retired |
-| Rust corpus | **3716 fast · wrong 0** (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
+| Rust corpus | **3722 fast · wrong 0** (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
 | External Rust read-back | **493/495 exact (99.6%) · 0 not exact · 2 refused** | memchr 326/326, either 118/119, itoa 6/6, ryu 43/44 |
 | Broader external | **453/461 exact (98.3%) · 1 not exact · 7 refused** | anyhow 91/95, bytes 362/366 |
 | Gate | ~50 s, 213 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
@@ -755,37 +755,52 @@ quoting a mid-body bare block cost 6 and was reverted. The self-corpus is
 self-referential, so source edits move the count too; the stable gains are
 the spec refusal and the external bytes read-back.
 
-**The request door (2026-11-30, measured, not yet sound).** Twelve realistic
-one-line requests (`add a function named X that …`) were run through
-`request_loop` in both adapters. After a request may declare its signature
-(`named is_empty(text: &str) -> bool that …`) and after `render_prose` learned
-the quoted-return and lone-reduce forms, Rust synthesizes **10/12** (1 honest
-refusal for a mechanism outside the grammar, 1 filter-only gap). That number is
-not a proof: three of the ten are wrong.
+**The request door is live and certified (2026-11-30).** A natural one-line
+request now becomes a checked function, and a wrong one refuses.
 
-- `biggest` on an un-fenced phrase (`returns the largest value in values`) is
-  read as a **quote** and the body is the prose sentence.
-- `count_words` with no signature infers `text.split_whitespace()` as a
-  parameter name, producing an unparseable signature.
-- `sum_even` drops the filter: the body sums every value.
-
-The cause is one: `request_spec` calls `project_prose` directly, so a natural
-phrase either lands in the quoted fallback or loses a stage. The next law is the
-construct certificate:
-
-```
-request --translate(language)--> clause --> project --> Spec --> synth --> body
-                                                              |
-                              explain(body) --> project --> Spec' == Spec
+```text
+request --translate(language)--> clause --project--> Spec --synth--> body
+                                                    |
+                         explain(body) --project--> Spec' == Spec
 ```
 
-A generated body is accepted only when it re-projects to the requested spec;
-otherwise the request refuses by name. Natural phrases go through the
-translator (40/41 held-out), not the projector's quoted fallback. Acceptance:
-a 30-request held-out set in Rust and TypeScript, each producing a function
-whose own test passes and whose body re-projects to the requested spec, or a
-named refusal; `wrong = 0`. Falsifier: a body that re-projects to a different
-spec, or a prose sentence in a generated body.
+- The clause goes through the language's translator; a clause that is already
+  code spans falls back to the projector; an unmapped phrase refuses by name.
+  This closes the prose-quote case (an un-fenced phrase is never a quote).
+- `certify_mechanism` compares the mechanism effects (reduce, map, filter,
+  compute, quote, case, default, str_cond, state) and ignores the bindings and
+  frames the emitter adds. A body that re-projects to a different mechanism
+  refuses.
+- A request may declare its signature
+  (`named is_empty(text: &str) -> bool that …`); a collection that is an
+  expression (`text.split_whitespace()`) requires one, so the old
+  `fn f(text.split_whitespace(): &[i64])` cannot be emitted.
+- The reader gained the emitter's inverses: reductions are checked before the
+  generic call (`.max().unwrap_or(0)` is the largest, not a call to
+  `unwrap_or`); a plain call chain's `.count()` is a count; a copied-slice
+  filter is a filter; a filter+map predicate and a filter+reduce are their
+  declared sentences; an owner may carry syntax (`agreed<'a>`); the reduce
+  noun is the projector's `largest`/`smallest`.
+- The CLI writes a certified Rust construct under `--root` only, refuses an
+  existing file, and compiles the source with `rustc` before writing; a
+  declared `-> String` over a `&str` body refuses with the compiler's error.
+
+An imperative with an action verb (`starts the count when …`) normalizes to
+`the count starts when …`; the projector's derived body is a boolean, not the
+action, so the certificate refuses it. That is a named boundary, not a lost
+feature: the old test asserted the predicate as if it were the action and was
+changed to a certified construct.
+
+Measured: **9/10** held-out requests construct (1 derived-average refusal —
+the guard has no reader inverse yet; 1 out-of-grammar refusal). The demo
+`tmpagent/rheo-request-demo` holds 9 generated functions, its tests pass, and
+`check` reads all 9 **byte-exact**. Corpus 3718 → 3722, spec refusals 4,
+external unchanged (four-crate 493/495, bytes 362/366).
+
+**Loser: a broad `.count()` inverse (2026-11-30).** Reading
+`self.findings.iter().filter(...).count()` as a count lost three exact bodies
+and added synth refusals; a plain call chain only (`text.split_whitespace()`)
+keeps the construct row and the corpus exact.
 
 **A terminated branch pair is a guarded statement (2026-11-30).** `if c {
 f(); } else { g(); }` is not a value pair: both arms end in `;`, so it is

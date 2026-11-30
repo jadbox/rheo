@@ -18,10 +18,13 @@ pub use crate::prose::{
     guard_sentence, guard_sentence_in, loop_clause, loop_sentence, map_sentence,
     reduce_sentence, render_sentence, split_outside_fences, split_statements, state_clause, Loop,
 };
+pub use crate::code_phrase::{translate, Language};
+pub use crate::code_prose::explain_function;
 pub use crate::spec::{
-    bridge_relation, declared_signature, ident, literal_kind, normalize_mechanism, plain_ident,
-    project_request, project_request_with_signature, render_prose, slot_name, state_guard,
-    state_name, type_kind, Generated, project_prose, request_spec, Effect, Spec,
+    bridge_relation, certify_mechanism, declared_signature, ident, literal_kind,
+    normalize_mechanism, plain_ident, project_request, project_request_with_signature,
+    render_prose, request_clause, slot_name, state_guard, state_name, type_kind, Generated,
+    project_prose, request_spec, Effect, Spec,
 };
 pub use crate::term::SpannedTerm;
 pub use crate::synth_body::{

@@ -216,8 +216,31 @@ pub fn guard_sentence_in(
 }
 
 pub fn reduce_sentence(name: &str, noun: &str, collection: &str) -> String {
+    // The reader's internal op is `max`/`min`; the projector's noun is
+    // `largest`/`smallest`. One spelling, so the sentence reads back.
+    let noun = match noun {
+        "max" => "largest",
+        "min" => "smallest",
+        other => other,
+    };
     format!(
         "{} returns the {noun} of {}.",
+        fence(name),
+        fence(collection)
+    )
+}
+
+/// A pinned-element comparison: `keeps the xs when x > 0`. The condition is
+/// unfenced, so the projector reads the threshold relation, not a predicate.
+pub fn threshold_sentence(
+    name: &str,
+    collection: &str,
+    subject: &str,
+    operator: &str,
+    object: &str,
+) -> String {
+    format!(
+        "{} keeps the {} when {subject} {operator} {object}.",
         fence(name),
         fence(collection)
     )
@@ -235,6 +258,40 @@ pub fn filter_sentence(name: &str, collection: &str, predicate: &str) -> String 
 pub fn map_sentence(name: &str, collection: &str, param: &str, value: &str) -> String {
     format!(
         "{} maps each {} in {} to {}.",
+        fence(name),
+        fence(param),
+        fence(collection),
+        fence(value)
+    )
+}
+
+/// A filter and a reduction of the filtered set: `keeps the xs when x > 0 and
+/// returns the sum of them`.
+pub fn filter_reduce_sentence(
+    name: &str,
+    collection: &str,
+    predicate: &str,
+    noun: &str,
+) -> String {
+    format!(
+        "{} keeps the {} when {} and returns the {noun} of them.",
+        fence(name),
+        fence(collection),
+        fence(predicate)
+    )
+}
+
+/// A map and a reduction of the mapped set: `maps each x in xs to x * 2 and
+/// returns the sum of them`.
+pub fn map_reduce_sentence(
+    name: &str,
+    collection: &str,
+    param: &str,
+    value: &str,
+    noun: &str,
+) -> String {
+    format!(
+        "{} maps each {} in {} to {} and returns the {noun} of them.",
         fence(name),
         fence(param),
         fence(collection),

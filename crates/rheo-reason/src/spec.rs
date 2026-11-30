@@ -1510,6 +1510,96 @@ pub fn project_request_with_signature(
     Ok((name, signature, spec))
 }
 
+/// The name, the optional signature, and the mechanism clause of a request.
+/// The adapter routes the clause through its language's translator.
+pub fn request_clause(text: &str) -> Result<(String, Option<String>, String), String> {
+    let lowered = text.trim().to_lowercase();
+    let (name, signature, clause) = request_parts(&lowered, text.trim())?;
+    // `<verb> the <object> when <condition>` is the declarative mechanism the
+    // law reads: `the object <cue> when <condition>`.
+    Ok((name, signature, imperative_mechanism(clause)))
+}
+
+/// `x > 0` as (`gt`, `0`): the threshold the projector's filter law reads.
+fn threshold_of(predicate: &str) -> Option<(&'static str, &str)> {
+    let tokens: Vec<&str> = predicate.split_whitespace().collect();
+    let [subject, operator, object] = tokens.as_slice() else {
+        return None;
+    };
+    let name = |text: &str| {
+        !text.is_empty()
+            && text
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+            && !text.chars().next().is_some_and(|ch| ch.is_ascii_digit())
+    };
+    if !name(subject) || !name(object) && object.parse::<i64>().is_err() {
+        return None;
+    }
+    let relation = match *operator {
+        "<" => "lt",
+        ">" => "gt",
+        _ => return None,
+    };
+    Some((relation, object))
+}
+
+/// The mechanism effects a certificate compares: the laws of a body, not the
+/// bindings and frames the emitter adds around them.
+fn is_mechanism(effect: &Effect) -> bool {
+    matches!(
+        effect.kind,
+        "reduce"
+            | "map"
+            | "map_ref"
+            | "filter"
+            | "compute"
+            | "quote"
+            | "case"
+            | "default"
+            | "str_cond"
+            | "action"
+            | "append"
+            | "insert_front"
+            | "state"
+            | "transform"
+    )
+}
+
+/// The construct certificate: the body a synthesizer emits must re-project to
+/// the mechanism that was requested. Structural effects (bindings, returns,
+/// frames) are the emitter's, not the claim's.
+pub fn certify_mechanism(wanted: &Spec, back: &Spec) -> Result<(), String> {
+    // A filter stated as a predicate (`x > 0`) and one stated as a threshold
+    // (`gt 0`) are the same filter; the projector chooses one spelling.
+    let key = |effect: &Effect| {
+        let (relation, object) = if effect.kind == "filter" && effect.relation == "predicate" {
+            match threshold_of(&effect.object) {
+                Some((relation, threshold)) => (relation.to_string(), threshold.to_string()),
+                None => (effect.relation.clone(), effect.object.clone()),
+            }
+        } else {
+            (effect.relation.clone(), effect.object.clone())
+        };
+        (
+            effect.kind.to_string(),
+            relation,
+            effect.subject.clone(),
+            object,
+        )
+    };
+    let wanted: Vec<_> = wanted.effects.iter().filter(|e| is_mechanism(e)).map(key).collect();
+    let back: Vec<_> = back.effects.iter().filter(|e| is_mechanism(e)).map(key).collect();
+    if wanted == back {
+        Ok(())
+    } else {
+        Err(format!(
+            "the generated body re-projects to the mechanism {back:?}, not {wanted:?}"
+        ))
+    }
+}
+
+/// The name, the optional signature, and the mechanism clause of a request.
 fn request_parts<'a>(
     lowered: &'a str,
     source: &'a str,
@@ -1561,7 +1651,7 @@ fn split_signature(head: &str) -> (&str, Option<String>) {
     if name.is_empty() || !complete {
         return (head, None);
     }
-    (name, Some(format!("fn {name}{signature}")))
+    (name, Some(format!("pub fn {name}{signature}")))
 }
 
 fn clean_name(text: &str) -> Result<String, String> {
@@ -1855,7 +1945,11 @@ fn filter_map(lowered: &str) -> Option<(String, String, String, String, String)>
     if map_text.contains(" and returns ") {
         return None;
     }
-    let (iter, relation, threshold) = filter_clause(filter_text)?;
+    let (iter, relation, threshold) = filter_clause(filter_text)
+        .or_else(|| {
+            predicate_filter_clause(filter_text)
+                .map(|(iter, predicate)| (iter, "predicate".to_string(), predicate))
+        })?;
     let (var, expr) = map_text.split_once(" to ")?;
     let var = var.trim().trim_matches('`').trim();
     let expr = expr
@@ -2112,12 +2206,26 @@ fn strip_owner(text: &str) -> &str {
     let Some(close) = after.find('`') else {
         return text;
     };
-    let name = &after[..close];
-    if name
-        .chars()
-        .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
-    {
-        after[close + 1..].trim_start()
+    // The first fenced span is the owner when a clause cue follows it. The
+    // owner may carry syntax (`agreed<'a>`), so the name is not a bare
+    // identifier.
+    let rest = after[close + 1..].trim_start();
+    const CUES: [&str; 12] = [
+        "returns ",
+        "keeps ",
+        "keep ",
+        "binds ",
+        "sets ",
+        "appends ",
+        "maps ",
+        "for each ",
+        "then ",
+        "when ",
+        "otherwise ",
+        "does nothing",
+    ];
+    if CUES.iter().any(|cue| rest.starts_with(cue)) {
+        rest
     } else {
         text
     }
@@ -2955,6 +3063,16 @@ pub fn normalize_mechanism(text: &str) -> String {
 /// Render a mechanism `Spec` back to one declarative sentence: the inverse of
 /// `project_prose` for the declared effects. A relation without a prose cue
 /// refuses rather than guessing.
+/// A filter's condition as prose: a threshold relation or a predicate span.
+fn filter_condition(filter: &Effect) -> Result<String, String> {
+    Ok(match filter.relation.as_str() {
+        "lt" => format!("x < {}", filter.object),
+        "gt" => format!("x > {}", filter.object),
+        "predicate" => filter.object.clone(),
+        other => return Err(format!("no prose cue for filter `{other}`")),
+    })
+}
+
 pub fn render_prose(spec: &Spec) -> Result<String, String> {
     let words = |text: &str| text.replace('_', " ");
     if let Some(transform) = spec
@@ -3034,11 +3152,7 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
         spec.effects.iter().find(|effect| effect.kind == "map"),
         spec.effects.iter().find(|effect| effect.kind == "reduce"),
     ) {
-        let operator = match filter.relation.as_str() {
-            "lt" => "<",
-            "gt" => ">",
-            other => return Err(format!("no prose cue for filter `{other}`")),
-        };
+        let condition = filter_condition(filter)?;
         let name = match reduce.relation.as_str() {
             "sum" => "sum",
             "product" => "product",
@@ -3048,8 +3162,8 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
             other => return Err(format!("no prose cue for reduction `{other}`")),
         };
         return Ok(format!(
-            "keeps the {} when x {} {} and maps each {} to {} and returns the {} of them.",
-            filter.subject, operator, filter.object, map.relation, map.object, name
+            "keeps the {} when {} and maps each {} to {} and returns the {} of them.",
+            filter.subject, condition, map.relation, map.object, name
         ));
     }
     // A filter then a reduction: `keeps the xs when x > 0 and returns the sum
@@ -3058,11 +3172,7 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
         spec.effects.iter().find(|effect| effect.kind == "filter"),
         spec.effects.iter().find(|effect| effect.kind == "reduce"),
     ) {
-        let operator = match filter.relation.as_str() {
-            "lt" => "<",
-            "gt" => ">",
-            other => return Err(format!("no prose cue for filter `{other}`")),
-        };
+        let condition = filter_condition(filter)?;
         let name = match reduce.relation.as_str() {
             "sum" => "sum",
             "product" => "product",
@@ -3072,8 +3182,8 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
             other => return Err(format!("no prose cue for reduction `{other}`")),
         };
         return Ok(format!(
-            "keeps the {} when x {} {} and returns the {} of them.",
-            filter.subject, operator, filter.object, name
+            "keeps the {} when {} and returns the {} of them.",
+            filter.subject, condition, name
         ));
     }
     // A lone reduction: `returns the largest of xs` / `returns the sum of
@@ -3088,19 +3198,14 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
             "average" => "average",
             other => return Err(format!("no prose cue for reduction `{other}`")),
         };
-        return Ok(format!("returns the {name} of {}.", words(&reduce.subject)));
+        // The subject is code, not a prose identifier: `split_whitespace` is
+        // one method name, and underscores are not word separators.
+        return Ok(format!("returns the {name} of `{}`.", reduce.subject));
     }
     // A filter: `keeps the xs when x > 0`.
     if let Some(filter) = spec.effects.iter().find(|effect| effect.kind == "filter") {
-        let operator = match filter.relation.as_str() {
-            "lt" => "<",
-            "gt" => ">",
-            other => return Err(format!("no prose cue for filter `{other}`")),
-        };
-        return Ok(format!(
-            "keeps the {} when x {} {}.",
-            filter.subject, operator, filter.object
-        ));
+        let condition = filter_condition(filter)?;
+        return Ok(format!("keeps the {} when {}.", filter.subject, condition));
     }
     // A reduction: `returns the product of xs`.
     if let Some(reduce) = spec.effects.iter().find(|effect| effect.kind == "reduce") {
@@ -4212,3 +4317,5 @@ pub fn state_name(relation: &str, positive: bool) -> String {
         other => ident(other.split_whitespace().next().unwrap_or(other)),
     }
 }
+
+

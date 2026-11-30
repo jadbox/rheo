@@ -77,6 +77,34 @@ pub(crate) fn maybe_run_with_root(
     match route::classify(&request.prompt).intent() {
         Intent::Question | Intent::Repair => return Ok(None),
         Intent::Unsupported => {
+            // A certified construct: the request projects to a spec, the
+            // emitted body re-projects to that spec, and the function is
+            // written whole. A request outside the declared grammar refuses.
+            if let Ok((generated, _, explanation)) = rheo_rust::request_loop(&request.prompt) {
+                let Some(root) = request.root.clone() else {
+                    return Err(
+                        "a certified request needs --root <dir>; no file is written                          without one"
+                            .to_string(),
+                    );
+                };
+                let path = root.join("src").join(format!("{}.rs", generated.name));
+                if path.exists() {
+                    return Err(format!(
+                        "{} already exists; refuse to overwrite",
+                        path.display()
+                    ));
+                }
+                verify_rust(&generated.source)?;
+                if let Some(parent) = path.parent() {
+                    std::fs::create_dir_all(parent)
+                        .map_err(|error| format!("{}: {error}", parent.display()))?;
+                }
+                std::fs::write(&path, &generated.source)
+                    .map_err(|error| format!("{}: {error}", path.display()))?;
+                println!("claim: {explanation}");
+                println!("wrote {}", path.display());
+                return Ok(Some(ExitCode::SUCCESS));
+            }
             return Err(format!(
                 "refused: no attested code plan for `{}`; name a file and an attested source",
                 request.prompt
@@ -1011,5 +1039,46 @@ fn verify_and_repair(
         outcome.repairs.push(fix);
         outcome.rounds += 1;
         outcome.diagnostics = check.diagnostics;
+    }
+}
+
+/// The compiler is the type authority the engine does not have: a declared
+/// signature and a quoted body can disagree (`-> String` over `&str`). A
+/// construct is written only when it compiles.
+fn verify_rust(source: &str) -> Result<(), String> {
+    use std::process::{Command, Stdio};
+    let out = std::env::temp_dir().join(format!("rheo-verify-{}.rmeta", std::process::id()));
+    let out_text = out.to_string_lossy().to_string();
+    let mut child = Command::new("rustc")
+        .args([
+            "--edition",
+            "2021",
+            "--crate-type",
+            "lib",
+            "--emit=metadata",
+            "-o",
+            &out_text,
+            "-",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("a certified construct needs rustc: {error}"))?;
+    child
+        .stdin
+        .take()
+        .ok_or("rustc did not take stdin")?
+        .write_all(source.as_bytes())
+        .map_err(|error| format!("rustc stdin: {error}"))?;
+    let output = child
+        .wait_with_output()
+        .map_err(|error| format!("rustc: {error}"))?;
+    let _ = std::fs::remove_file(&out);
+    if output.status.success() {
+        Ok(())
+    } else {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        Err(format!("the generated function does not compile: {stderr}"))
     }
 }
