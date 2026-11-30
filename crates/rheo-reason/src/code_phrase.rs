@@ -217,6 +217,24 @@ fn name_only(text: &str) -> Option<String> {
         .map(str::to_string)
 }
 
+/// A plain English plural for a single noun: `value` → `values`,
+/// `body` → `bodies`, `class` → `classes`. The phrase names one element; the
+/// collection is its regular plural.
+fn plural(word: &str) -> String {
+    if let Some(stem) = word.strip_suffix('y')
+        && !stem.ends_with(['a', 'e', 'i', 'o', 'u'])
+    {
+        return format!("{stem}ies");
+    }
+    if word.ends_with(['s', 'x', 'z'])
+        || word.ends_with("ch")
+        || word.ends_with("sh")
+    {
+        return format!("{word}es");
+    }
+    format!("{word}s")
+}
+
 /// The TypeScript spellings of the same phrases. The phrase is the interface;
 /// the method name is the adapter's. A phrase with no TypeScript spelling
 /// refuses by name rather than emitting a Rust call.
@@ -246,6 +264,14 @@ pub fn translate_ts(text: &str) -> Result<String, String> {
             return Ok(format!("returns `{owner}.{method}()`."));
         }
     }
+    if let Some(singular) = text.strip_prefix("doubles every ")
+        && let Some(singular) = name_only(singular)
+    {
+        let collection = plural(&singular);
+        return Ok(format!(
+            "maps each `{singular}` in `{collection}` to `{singular} * 2`."
+        ));
+    }
     if let Some(rest) = text.strip_prefix("returns whether ") {
         for (cue, shape, takes_arg) in PREDICATES_TS {
             if takes_arg {
@@ -267,6 +293,15 @@ pub fn translate_ts(text: &str) -> Result<String, String> {
 
 fn translate_rust(text: &str) -> Result<String, String> {
     let text = text.trim().trim_end_matches('.').trim();
+    // `doubles every value`: a map over the element's regular plural.
+    if let Some(singular) = text.strip_prefix("doubles every ")
+        && let Some(singular) = name_only(singular)
+    {
+        let collection = plural(&singular);
+        return Ok(format!(
+            "maps each `{singular}` in `{collection}` to `{singular} * 2`."
+        ));
+    }
     // `returns the first even value in `xs`, or `None` when there is none`
     if let Some(rest) = text.strip_prefix("returns the first ")
         && let Some((term, rest)) = rest.split_once(" value in ")

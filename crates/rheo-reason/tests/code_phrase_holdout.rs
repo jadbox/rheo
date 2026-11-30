@@ -35,5 +35,5 @@ fn the_held_out_set_is_measured_not_fitted() {
     );
     // The ratchet: only the measured rows map. Growing the lexicon beyond
     // this number means a held-out row started working, which is the point.
-    assert_eq!(mapped.len(), 32, "the held-out mapping count changed");
+    assert_eq!(mapped.len(), 33, "the held-out mapping count changed");
 }
