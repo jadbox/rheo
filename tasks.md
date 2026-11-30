@@ -115,6 +115,14 @@ The previous ledger is archived at
    replaces the 3×3 draw fixture, and the corpus moves **5/8 → 6/8** built and
    exact, `wrong 0`.
 
+8. **The network/retry family.** A complete sentence states the connection, the
+   attempts, and the delay law. Acceptance: the generated crate tests retry
+   success and exhaustion without a network, and the corpus has no wrong.
+   Falsifier: a test that depends on a live server, or a guessed attempt count.
+   **Status:** **done** — `is_retry` selects it, the crate has two
+   deterministic tests, the demo simulates two refusals, and the corpus moves
+   **6/8 → 7/8** built and exact, `wrong 0`.
+
 **Not next:** the cellular automaton. `a 5x5 grid that counts neighbours` does
 not state the replacement rule, initial board, neighbourhood, or boundary, so a
 build would guess. It becomes a task only when the sentence states the update
@@ -459,14 +467,13 @@ and the law is weaker than stated.
 
 ## Generation families (measured 2026-11-29)
 
-The prose→code corpus (`scripts/prose2code.tsv`, `scan-gen.py`) is **6 built /
-6 exact of 8** sentences, `wrong 0`. The two refusals are not routing bugs;
-each names a family the assembler does not have:
+The prose→code corpus (`scripts/prose2code.tsv`, `scan-gen.py`) is **7 built /
+7 exact of 8** sentences, `wrong 0`. The one refusal is honest, not a missing
+family:
 
 | sentence | refusal | what it would need |
 | --- | --- | --- |
-| a tic tac toe game | no grid stated | honest: the sentence omits the board size |
-| a program that connects to a server and retries | no grid | a network family |
+| a tic tac toe game | no grid stated | the sentence omits the board size |
 
 **The count-only grid is the fifth family.** `a 5x5 grid that counts
 neighbours` now builds `fn neighbours(`, counts the eight neighbouring cells
@@ -480,6 +487,12 @@ marks and checks rows, first to five wins` builds a 10×10 board with a run of
 five, a generic line test, and no 3×3 draw fixture. The earlier schema attempt
 failed because it kept the 3×3 draw test; the family now reads both the grid
 and the win length.
+
+**The network/retry family is the seventh.** `a program that connects to a TCP
+server and retries five times with doubling delay` builds a generic `retry`
+that doubles the delay, a deterministic two-test suite, and a demo that
+simulates two refusals. The real `TcpStream` lives only in `main`; the tests
+never touch the network.
 
 **The plain motion is a realisation, not a family.** `motion()` now declares
 two edge laws: *wrap* (the head re-enters the far side) and *clamp* (a move into
@@ -499,8 +512,9 @@ wall-less grid that passed its own tests — silent wrong output.
 it fails at the generated tests because a 10×10 two-symbol board cannot be a
 draw at run 3; the family's draw law has no meaning at that size.
 
-The remaining candidates in order of cost: the **network/retry** family, then a
-**cellular automaton** once a sentence states its birth/survival rule.
+The only remaining refusal is the gridless tic-tac-toe: the sentence omits the
+board size, so it is honest. A cellular automaton remains a separate family
+once a sentence states its birth/survival rule.
 
 ## The test loop (measured 2026-11-29)
 

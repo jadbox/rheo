@@ -4,5 +4,5 @@ a command line tool that counts words in files	built	fn main(
 a 10x10 grid game that places marks and checks rows, first to five wins	built	fn has_winner(
 a 30x15 snake	built	fn clamp(
 a 5x5 grid that counts neighbours	built	fn neighbours(
-a program that connects to a server and retries	refused	
+a program that connects to a TCP server and retries five times with doubling delay	built	fn retry<
 a tic tac toe game	refused	
