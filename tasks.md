@@ -208,7 +208,10 @@ called — the statement sequence routes a tail `if` straight to
 also declines: the `body` there is the **outer** `if sign` body, not the tail
 chain, so `if_chain` sees the first `if` and returns None. The integration point
 is the sequence split: pass the **segmented tail** (the chain after
-`debug_assert`) to `if_chain`, not the outer body. The `u64` class is closed: a
+`debug_assert`) to `if_chain`, not the outer body. That was tried too: the
+`sequence` tail path is not reached, because the composed `reader_seq` owns the
+body and calls `block_then_tail`/`if_else` itself. The next diagnostic must
+instrument `reader_seq`, not `code_prose::sequence`. The `u64` class is closed: a
 compute body keeps its declared width, so ryu `d2s_intrinsics` is 8/8 exact
 (was 5/8). **Status: committed; gate green.** Its first gate failed because the
 docs router stole existing document questions (`ask doc.md "does this document
