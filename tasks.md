@@ -59,9 +59,12 @@ The previous ledger is archived at
    rewritten, 13 unchanged`; `erased-serde` bounds the law from the other side:
    two bodies build, but no test names them, so the covering gate rewrites
    neither. The raw shape occurs in 258 registry files, so it is a general law,
-   not a one-crate special case. The recognizer is Rust syntax (`Type { field
-   }`); the TypeScript adapter needs its own spelling and falsifier, which is
-   the seam's rule.
+   not a one-crate special case. The engine owns the read and same-point
+   guards; the adapter owns the spelling: `rheo_rust::RUST` for `Type { field }`
+   and `rheo_ts::TS` for `return { field }`. The TypeScript path is live:
+   `optimize_ts` rewrites `const n = …; return { n };` and its host test stays
+   green. The law was not widened to generic purity; an initializer with
+   effects is still the adapter's to read.
 
 3. **Restore the published TypeScript scan before quoting `421/455`.** The
    current tree has `scripts/scan-ts.py` but not the `scripts/ts_scan3.py` the

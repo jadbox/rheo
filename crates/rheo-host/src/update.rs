@@ -808,7 +808,7 @@ pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
         // body must explain and project before any law runs.
         let current = &source[open + 1..close];
         let (lawed, inlined) = rheo_reason::optimize::inline_returns(current);
-        let (lawed, built) = rheo_reason::optimize::inline_sole_field(&lawed);
+        let (lawed, built) = rheo_reason::optimize::inline_sole_field(&lawed, &rheo_rust::RUST);
         let (lawed, dropped) = rheo_reason::optimize::drop_dead_stores(&lawed);
         let (lawed, folded) = rheo_reason::optimize::fold_loops(&lawed);
         if inlined + built + dropped + folded == 0 {
@@ -1282,9 +1282,16 @@ pub fn optimize_ts(file: &Path) -> Result<OptimizeReport, String> {
         // The optimizer's own law: a binding immediately returned is the
         // expression. Applied before the comparison, so a body that only
         // needed that becomes a candidate.
-        let (generated_source, _inlined) = rheo_reason::optimize::inline_returns(&generated.source);
-        let (generated_source, _dropped) =
+        let (generated_source, inlined) = rheo_reason::optimize::inline_returns(&generated.source);
+        let (generated_source, built) =
+            rheo_reason::optimize::inline_sole_field(&generated_source, &rheo_ts::TS);
+        let (generated_source, dropped) =
             rheo_reason::optimize::drop_dead_stores(&generated_source);
+        if std::env::var_os("RHEO_OPT_DEBUG").is_some() {
+            eprintln!(
+                "{name}: {inlined} inlined, {built} built, {dropped} dropped\n--- generated ---\n{generated_source}\n--- source ---\n{slice}\n---"
+            );
+        }
         if normalize_body(slice) == normalize_body(&generated_source) {
             report.unchanged.push(name);
             continue;

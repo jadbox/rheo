@@ -2,5 +2,7 @@
 //!
 //! The projector is the engine's; this crate spells the body it is handed.
 
+pub mod lexicon;
 pub mod spec_rust;
+pub use lexicon::*;
 pub use spec_rust::*;

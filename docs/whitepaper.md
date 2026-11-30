@@ -1128,6 +1128,15 @@ they were the law's, so a law that cannot state its diff is a synthesis, not an
 optimization, and it lowers through `synth_body` instead of `optimize`. A body
 no law names is returned unchanged.
 
+**A sole-field constructor is a projection, not a Rust rule.** A binding read
+exactly once by a constructor's sole shorthand slot, at the same point, is the
+slot's value: `let x = e; Type { x }` becomes `Type { x: e }`. The engine owns
+the read test, the same-point order, and the guards (one read, one slot, no
+self-reference); the adapter supplies the slot's spelling — Rust's
+`Type { field }`, TypeScript's `return { field }`. A second read, a second slot,
+or a value that names its own binding keeps the source. The law is not widened
+to generic purity: an initializer with effects is still the adapter's to read.
+
 **A form the header cannot carry is read at the boundary that can.** An
 arrow's header ends at `=>` whether the body is `(x) => expr` or
 `(x) => { return expr; }`; the header alone cannot tell them apart, and a

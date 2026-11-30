@@ -1,7 +1,7 @@
 //! The guarded update: splice, run the test, revert on failure.
 
 use rheo_host::update::{
-    Mode, apply_update, check_file, check_file_lines, optimize_file, undo_file,
+    Mode, apply_update, check_file, check_file_lines, optimize_file, optimize_ts, undo_file,
 };
 use std::fs;
 use std::path::PathBuf;
@@ -253,5 +253,29 @@ fn optimize_builds_a_sole_field_at_the_impl_indent() {
         "{after}"
     );
     assert!(!after.contains("let bytes = [0; 4];"), "{after}");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn optimize_ts_builds_a_sole_object_field() {
+    let root = std::env::temp_dir().join(format!("rheo-ts-opt-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(root.join("package.json"), "{\"type\":\"module\"}\n").unwrap();
+    let file = root.join("src/a.ts");
+    fs::write(
+        &file,
+        "export function count(xs: string[]): number {\n  return xs.length;\n}\n\nexport function build(xs: string[]): { n: number } {\n  const n = count(xs);\n  return { n };\n}\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/a.test.ts"),
+        "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { build } from './a.ts';\ntest('build', () => { assert.deepEqual(build(['a', 'b']), { n: 2 }); });\n",
+    )
+    .unwrap();
+    let report = optimize_ts(&file).expect("optimize ts");
+    assert_eq!(report.rewritten, vec!["build".to_string()], "{report:?}");
+    let after = fs::read_to_string(&file).unwrap();
+    assert!(after.contains("return { n: count(xs) };"), "{after}");
     let _ = fs::remove_dir_all(&root);
 }

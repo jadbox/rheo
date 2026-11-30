@@ -1,11 +1,11 @@
-//! The TypeScript adapter.
+//! The TypeScript adapter: parse, clause projection, emitter, and the
+//! TypeScript sole-field lexicon.
 //!
-//! Phase 0 of the crate split: the module still lives in `rheo-reason`, and this
-//! crate is its one public door. Callers name `rheo_ts`, never
-//! `rheo_reason::code_ts`, so the physical move is a file move and not a change
-//! of every call site. `tests/adapter_ratchet.rs` in the engine asserts the door
-//! is the only entrance.
+//! It reaches the engine only through `rheo_reason::adapter`;
+//! `tests/adapter_ratchet.rs` enforces that boundary.
 
 pub mod code_ts;
+pub mod lexicon;
 
 pub use code_ts::*;
+pub use lexicon::*;

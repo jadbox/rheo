@@ -39,12 +39,26 @@ pub fn inline_returns(text: &str) -> (String, usize) {
     (out.join("\n"), inlined)
 }
 
-/// `let x = value;` immediately followed by `Type { x }` becomes
-/// `Type { x: value }`. The value is evaluated once, at the same point, and
-/// moved into the constructor's only field, so no effect is reordered and no
-/// destructor is skipped. A second read, a second field, or a value that names
+/// The constructor spelling an adapter supplies for the sole-field law.
+///
+/// The law is neutral: a binding read once, by a sole shorthand slot, at the
+/// same point, with a value that does not name itself. Rust spells the slot as
+/// `Type { field }`; TypeScript spells it as `return { field }`. The adapter
+/// supplies only those two surface facts.
+pub trait Lexicon {
+    /// The slot a line offers for `name`, or `None` when the line is not a
+    /// sole shorthand slot for it.
+    fn sole_slot(&self, line: &str, name: &str) -> Option<String>;
+    /// The line that writes the slot with the value.
+    fn build(&self, slot: &str, name: &str, value: &str) -> String;
+}
+
+/// `let x = value;` immediately followed by a sole shorthand slot for `x`
+/// becomes the slot holding `value`. The value is evaluated once, at the same
+/// point, and moved into the only slot, so no effect is reordered and no
+/// destructor is skipped. A second read, a second slot, or a value that names
 /// its own binding keeps the source.
-pub fn inline_sole_field(text: &str) -> (String, usize) {
+pub fn inline_sole_field(text: &str, lex: &dyn Lexicon) -> (String, usize) {
     let lines: Vec<&str> = text.lines().collect();
     let mut out: Vec<String> = Vec::new();
     let mut inlined = 0usize;
@@ -52,12 +66,12 @@ pub fn inline_sole_field(text: &str) -> (String, usize) {
     while at < lines.len() {
         if let Some((name, value)) = binding(lines[at])
             && let Some(next) = lines.get(at + 1)
-            && let Some(ty) = sole_field(next, &name)
+            && let Some(slot) = lex.sole_slot(next, &name)
             && !uses_elsewhere(&lines, &name, at)
             && !reads(&value, &name)
         {
             let indent = &lines[at][..lines[at].len() - lines[at].trim_start().len()];
-            out.push(format!("{indent}{ty} {{ {name}: {value} }}"));
+            out.push(format!("{indent}{}", lex.build(&slot, &name, &value)));
             inlined += 1;
             at += 2;
             continue;
@@ -66,22 +80,6 @@ pub fn inline_sole_field(text: &str) -> (String, usize) {
         at += 1;
     }
     (out.join("\n"), inlined)
-}
-
-/// A constructor with one shorthand field: `Type { name }`, and nothing else.
-fn sole_field(line: &str, name: &str) -> Option<String> {
-    let text = line.trim();
-    let (ty, rest) = text.split_once(" {")?;
-    let ty = ty.trim();
-    if ty.is_empty()
-        || !ty
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == ':')
-    {
-        return None;
-    }
-    let inner = rest.trim_start().strip_suffix('}')?.trim();
-    (inner == name).then(|| ty.to_string())
 }
 
 /// A binding whose value nothing reads before the name is bound again is dead:
@@ -197,8 +195,13 @@ fn binding(line: &str) -> Option<(String, String)> {
 
 /// Whether the name appears anywhere except the binding line and its return.
 fn uses_elsewhere(lines: &[&str], name: &str, skip: usize) -> bool {
+    // A name cannot be read before its own binding: an earlier line with the
+    // same spelling is a different binding. Scanning from the binding onward
+    // also keeps a function header's return type (`{ n: number }`) out of the
+    // count.
     lines.iter().enumerate().any(|(at, line)| {
-        at != skip
+        at >= skip
+            && at != skip
             && at != skip + 1
             && line
                 .split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
@@ -251,6 +254,31 @@ pub fn fold_loops(text: &str) -> (String, usize) {
 mod tests {
     use super::*;
 
+    /// The Rust spelling, kept here so the driver's guards are tested without
+    /// making the engine depend on the adapter.
+    struct TestLex;
+
+    impl Lexicon for TestLex {
+        fn sole_slot(&self, line: &str, name: &str) -> Option<String> {
+            let text = line.trim();
+            let (ty, rest) = text.split_once(" {")?;
+            let ty = ty.trim();
+            if ty.is_empty()
+                || !ty
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == ':')
+            {
+                return None;
+            }
+            let inner = rest.trim_start().strip_suffix('}')?.trim();
+            (inner == name).then(|| ty.to_string())
+        }
+
+        fn build(&self, slot: &str, name: &str, value: &str) -> String {
+            format!("{slot} {{ {name}: {value} }}")
+        }
+    }
+
     #[test]
     fn an_intermediate_binding_is_inlined() {
         let (text, n) = inline_returns("  const x = f();\n  return x;");
@@ -299,32 +327,32 @@ mod tests {
 
     #[test]
     fn a_binding_built_into_its_only_field_is_inlined() {
-        let (text, n) = inline_sole_field("    let bytes = [0; 4];\n    Buffer { bytes }");
+        let (text, n) = inline_sole_field("    let bytes = [0; 4];\n    Buffer { bytes }", &TestLex);
         assert_eq!(text, "    Buffer { bytes: [0; 4] }");
         assert_eq!(n, 1);
     }
 
     #[test]
     fn a_second_read_keeps_the_binding() {
-        let (_, n) = inline_sole_field("  let bytes = [0; 4];\n  log(bytes);\n  Buffer { bytes }");
+        let (_, n) = inline_sole_field("  let bytes = [0; 4];\n  log(bytes);\n  Buffer { bytes }", &TestLex);
         assert_eq!(n, 0);
     }
 
     #[test]
     fn a_second_field_keeps_the_binding() {
-        let (_, n) = inline_sole_field("  let bytes = [0; 4];\n  Buffer { bytes, len }");
+        let (_, n) = inline_sole_field("  let bytes = [0; 4];\n  Buffer { bytes, len }", &TestLex);
         assert_eq!(n, 0);
     }
 
     #[test]
     fn a_named_field_keeps_the_binding() {
-        let (_, n) = inline_sole_field("  let bytes = [0; 4];\n  Buffer { bytes: other }");
+        let (_, n) = inline_sole_field("  let bytes = [0; 4];\n  Buffer { bytes: other }", &TestLex);
         assert_eq!(n, 0);
     }
 
     #[test]
     fn a_value_that_names_its_binding_keeps_it() {
-        let (_, n) = inline_sole_field("  let bytes = bytes + 1;\n  Buffer { bytes }");
+        let (_, n) = inline_sole_field("  let bytes = bytes + 1;\n  Buffer { bytes }", &TestLex);
         assert_eq!(n, 0);
     }
 }

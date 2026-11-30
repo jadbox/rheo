@@ -7,6 +7,7 @@
 //! boundary is a compiler check rather than a convention.
 
 pub use crate::block::{block_statement, compound_update, place, Expr, Stmt};
+pub use crate::optimize::Lexicon;
 pub use crate::code_eval::{evaluate, Value};
 pub use crate::code_source::{
     code_mask, function_slice, is_expression, library_function_names, opens_regex, skip_regex,
