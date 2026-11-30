@@ -134,6 +134,7 @@ it.
 | bracket **only a composed loop body** | 3777 | 0 | **25** |
 | loop body via `clauses_of` (single append flat) | 3738 | **2** | **61** |
 | bracket a composed loop body, with the filter fixes (v3a/v3c) | 3783 | 0 | **22** |
+| loop body via `clauses_of`, one producer (v4) | 3744 | **2** | **58** |
 | baseline (reverted) | **3790** | **0** | **15** |
 
 The reason is the writer's form: the projector reads `when C [clauses]`, but
@@ -159,6 +160,15 @@ a nested control; the re-reader's canonical clause form differs from the
 composer's bracket. The loop producer must be `explain_sequence`/`clauses_of`
 for **both** sides, not a `block_then_tail` bracket. The `chained` IR and the
 `else when` cue do not change that.
+
+**v4: one producer is still not enough (2026-11-30).** Routing the loop body
+through `clauses_of` for both sides **fixed 10** and **broke 25** — 3744
+exact, `refused_spec` **2**, lossy **58** (`collect`, `apply_many`, `page_cue`,
+`parse_name`, … were exact before). The sentence grammar's clause forms differ
+between the two producers, so the unification is not a routing change; it needs
+one clause grammar that both sides spell the same. Until then, the loop frame
+is blocked, and the independent next target is the **fence law** (15
+self-corpus closures) or the prose polarity.
 
 **The cue is implemented; the producer waits for the frame (2026-11-30).**
 `sequence.rs` now reads an explicit chain (`when c [A]; else when d [B]; …;
