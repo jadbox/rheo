@@ -179,7 +179,9 @@ pub(crate) fn check_path(path: &str, diff: bool) -> Result<ExitCode, String> {
             println!("  {name:<24} unread: {reason}");
         }
     }
-    if report.not_exact.is_empty() {
+    // A refusal is not a pass: the check could not read the body. A clean
+    // check means every body was read and all but none re-emitted differently.
+    if report.not_exact.is_empty() && report.refused.is_empty() {
         Ok(ExitCode::SUCCESS)
     } else {
         Ok(ExitCode::FAILURE)
@@ -194,12 +196,14 @@ fn check_dir(dir: &Path, diff: bool) -> Result<ExitCode, String> {
         return Err(format!("{} holds no code file to check", dir.display()));
     }
     let mut failed = false;
+    let mut checked = 0usize;
     for file in &files {
         // A prose doc is the doc side's, not the code adapter's: a directory
         // check reports code only and does not fail on a README.
         if is_prose_doc(file) {
             continue;
         }
+        checked += 1;
         match check_path(&file.to_string_lossy(), diff) {
             Ok(code) => {
                 if code != ExitCode::SUCCESS {
@@ -211,6 +215,12 @@ fn check_dir(dir: &Path, diff: bool) -> Result<ExitCode, String> {
                 failed = true;
             }
         }
+    }
+    if checked == 0 {
+        return Err(format!(
+            "{} holds no code file to check; the prose side is `audit`/`optimize`",
+            dir.display()
+        ));
     }
     Ok(if failed {
         ExitCode::FAILURE

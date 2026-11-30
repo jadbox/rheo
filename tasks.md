@@ -652,6 +652,24 @@ guard fix, and the discriminator is already in the sentence (`otherwise`). The
 fix is a precedence rule plus one `form` bit: a `returns … when …; otherwise …`
 run is a value chain and must not be claimed as `retif`.
 
+**A unit body's quoted call keeps its semicolon (2026-11-30).** A
+unit-return function whose quoted body is a call was written without the
+statement semicolon (`g(...)` instead of `g(...);`). `Body::Quote` now takes
+the same `unit` test as `Body::Sequence`, so the call is a statement. Rust
+corpus 3643 → 3650, inconclusive 30 → 23, wrong 0.
+
+**Compute keeps every integer width (2026-11-30).** The compute law accepted
+only `i64`/`u64`; `pub fn add(a: i32, b: i32) -> i32 { a + b }` refused. The
+signature parser and the return check now accept any integer width
+(`i8`…`i128`/`u8`…`u128`/`isize`/`usize`) and refuse a float. `check add in`
+is identical.
+
+**`check` fails on a refusal (2026-11-30).** The read-only check returned 0
+when a body was refused, so CI could not tell "clean" from "nothing read". A
+refusal or a not-exact body is now a failure; a prose-only directory is an
+error that names the doc side; prose files inside a code directory are skipped
+without failing.
+
 **A raw string with a backtick is data (2026-11-30).** The reader used to
 refuse `r#"use `rheo`"#` because the sentence delimits code with backticks.
 The literal is now masked, then restored with the wider fence
@@ -708,8 +726,16 @@ read, and `1 + 2` becomes `(1 + 2) * 3` under `*`. The survey also found that
 the six laws are mostly honest absences: `inline_returns` has no instance in
 the five packages, and `inline_condition_binding` rewrites `join` in two
 `pathe` dist artifacts. The surface gap is `binding()`: it misses `var`, type
-annotations, destructuring, and ASI, which is the next widening, not a
-soundness fix.
+annotations, destructuring, and ASI. A follow-up census of 406 declarations
+in the four packages found **0** functions where a widening would fire: `var`
+has 36 declarations but its 6 single-use bindings are call-valued and blocked
+by the correct `effect_free` guard; ASI has 2 raw candidates but 0 sound (the
+`i--` use is not a plain read); annotations and destructuring are not
+text-law safe (a dropped annotation can break the use site; a pattern needs
+per-slot projection). **Verdict: no `binding()` widening is justified by this
+survey.** The bottleneck is the effect-free guard, which is right; measure
+use-site forms (multi-line initializer, an unterminated `return`) next, not
+declaration prefixes.
 
 **Backups name their source (2026-11-30).** `backup_path` used
 `with_extension("rheo-backup")`, so `utils.mjs` and `utils.cjs` shared one

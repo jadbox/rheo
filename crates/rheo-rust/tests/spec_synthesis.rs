@@ -409,6 +409,20 @@ fn a_commutative_term_synthesizes_a_different_but_equal_body() {
 }
 
 #[test]
+fn a_compute_keeps_every_declared_integer_width() {
+    let spec = project_prose("p", "`add` returns `a + b`.").expect("compute");
+    for ty in ["i8", "i16", "i32", "i64", "isize", "u8", "u16", "u32", "u64", "usize"] {
+        let signature = format!("pub fn add(a: {ty}, b: {ty}) -> {ty}");
+        let made = synth_with(&spec, Some(&signature)).unwrap_or_else(|reason| {
+            panic!("{ty}: {reason}");
+        });
+        assert_eq!(made.body, "a + b", "{ty}");
+    }
+    // A float is not the integer compute law.
+    assert!(synth_with(&spec, Some("fn add(a: f32, b: f32) -> f32")).is_err());
+}
+
+#[test]
 fn a_predicate_filter_is_a_borrowed_closure() {
     let spec = project_prose(
         "body",

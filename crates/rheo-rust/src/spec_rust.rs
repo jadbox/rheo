@@ -51,10 +51,19 @@ pub(crate) fn synth_rust_body(
                 .and_then(|rest| rest.split('(').next())
                 .map(|name| name.trim().to_string())
                 .ok_or("the signature has no function name")?;
+            // A quoted call in a unit-return function is a statement, not the
+            // function's value: the source writes the semicolon.
+            let body = if !signature.contains("->")
+                && !value.trim_end().ends_with([';', '}'])
+            {
+                format!("{value};")
+            } else {
+                value.clone()
+            };
             Ok(Generated {
-                source: function_source(signature, value),
+                source: function_source(signature, &body),
                 name,
-                body: value.clone(),
+                body,
                 params: Vec::new(),
                 sample: Vec::new(),
                 expected: false,
@@ -477,9 +486,10 @@ pub(crate) fn synth_rust_body(
                         }
                     };
                     // The body is the source's own arithmetic; its declared
-                    // width is authoritative. `u64` is the same law.
-                    if !matches!(ret.as_str(), "i64" | "u64") {
-                        return Err(format!("the signature returns `{ret}`, not `i64`"));
+                    // width is authoritative. Any integer width is the same
+                    // law; a float or a non-numeric return refuses.
+                    if rheo_reason::adapter::type_kind(&ret) != Some("int") {
+                        return Err(format!("the signature returns `{ret}`, not an integer"));
                     }
                     (signature.to_string(), name, declared)
                 }
@@ -1290,7 +1300,7 @@ fn signature_two_params(signature: &str) -> Option<(String, Vec<String>, String)
     let mut names = Vec::new();
     for param in params.split(',') {
         let (name, ty) = param.trim().split_once(':')?;
-        if ty.trim() != "i64" {
+        if rheo_reason::adapter::type_kind(ty) != Some("int") {
             return None;
         }
         names.push(name.trim().trim_start_matches("mut ").to_string());

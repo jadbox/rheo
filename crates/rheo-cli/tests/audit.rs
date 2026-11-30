@@ -331,3 +331,33 @@ fn a_directory_optimize_keeps_prose_out_of_the_code_totals() {
     assert!(stdout.contains("total: 0 rewritten, 1 unchanged"), "{stdout}");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_check_fails_on_a_refusal_and_on_a_prose_only_directory() {
+    let dir = std::env::temp_dir().join(format!("rheo-check-refused-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).unwrap();
+    fs::write(
+        dir.join("src/lib.rs"),
+        "pub fn h() {\n    let _x = { a(); b() };\n}\n",
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .arg("ask")
+        .arg(format!("check {}", dir.join("src/lib.rs").display()))
+        .output()
+        .expect("run");
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let prose = dir.join("prose");
+    fs::create_dir_all(&prose).unwrap();
+    fs::write(prose.join("README.md"), "# notes\n").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .arg("ask")
+        .arg(format!("check {}", prose.display()))
+        .output()
+        .expect("run");
+    assert_ne!(output.status.code(), Some(0), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("no code file"), "{stderr:?}");
+    let _ = fs::remove_dir_all(&dir);
+}
