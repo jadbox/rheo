@@ -805,8 +805,14 @@ tail — the last site of the value-tail law. It is a terminator difference in
 `()` position, not a wrong program; a comparison-level `;`-before-`}` rule is
 unsafe because it would hide the value-vs-statement bug just fixed.
 
-Corpus 3943 exact (the concurrent crate keeps adding bodies), lossy 4,
-refused_spec 0, wrong 0.
+**Measured: the dispatch arm has no tail slot (2026-11-30).** Marking the arm
+block's final clause `returns` made `match_arms` emit it, but the dispatch
+body turns it into `return eprintln!(…);` inside the arm — a worse body
+(lossy 4 → 6, exact 3945 → 3943), so it was reverted. The dispatch `Body`/
+`Stmt` needs an arm tail slot across the emitters; until then the residual
+`;` in `ask_discover`/`format_text` is a recorded terminator boundary.
+
+Corpus 3945 exact, lossy 4, refused_spec 0, wrong 0.
 
 ## Real-world prose→code: the cat server (2026-11-30)
 
