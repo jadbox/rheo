@@ -652,6 +652,40 @@ guard fix, and the discriminator is already in the sentence (`otherwise`). The
 fix is a precedence rule plus one `form` bit: a `returns … when …; otherwise …`
 run is a value chain and must not be claimed as `retif`.
 
+**Refusal triage (2026-11-30).** The fast corpus has 97 refusals in 3727
+bodies (2.6%); every one is a fallback refusal (the specific law declined and
+the composer also failed or did not reproject). Ranked by functions recovered
+per general law:
+
+1. **Initializer is one value** — landed (3637 → 3642).
+2. **Recursive loop/sequence** — a loop is a prefix clause and the tail is the
+   same `explain_after_bindings` law, not one flat tail expression. 8 explain
+   members, plus a share of the 16 "sentence, not code" synth refusals.
+3. **Pattern bindings** — 9 synth + 3 explain; the same `let` splitter cuts at
+   an `=` inside a struct pattern. Full destructuring is genuinely hard.
+4. **Restatement closure** — bind-only effect bodies and a control expression
+   as a return value, ~5 recoverable of 13.
+5. **Clause grammar round-trip** — the composer emits clauses the projector
+   rejects (12, ~6 sub-shapes).
+6. **Raw-string lexer** — `r#"…"#` with a backtick is data; a cheap, safe
+   lexer fix (2).
+7. Singletons and `else-if` — leave.
+
+The 16 "sentence, not code" refusals are a work queue, not one law: each
+unclaimed shape (pattern alternation, a branch with leading statements, a loop
+sentence with a composed body) needs its own effect kind. Nested control flow,
+full destructuring, unsafe pointers, and macros remain hard boundaries.
+
+**A binding's initializer is one value (2026-11-30).** `leading_bindings`
+rejected any initializer containing `;`, even when the semicolon was inside a
+brace. It now rejects only a **top-level** `;`, so a `let ... else { … }`
+fallback, a closure body, and a struct literal are one value; a bare block
+(`let x = { a; b };`) still refuses. The minimal let-else form reads and
+rebuilds identically (`binds Some(_pid) to load(options)? else { … }; returns
+… when …; otherwise …`). Rust corpus 3637 → 3642, wrong 0, explain refusals
+32 → 27. The remaining let-else bodies in the corpus add a nested control
+binding (`let health = if …`), which is the next class, not this law.
+
 **Optimizer splice soundness (2026-11-30).** A TS survey found a real
 corruption: `inline_condition_binding` moved a ternary into a member access
 without parentheses, so `_alias.length` rebound to the ternary's else branch.

@@ -843,8 +843,11 @@ fn leading_bindings(mut rest: &str) -> Result<Bindings<'_>, String> {
         let value = tail[..semi].trim();
         // A control expression is one value even though it has braces and
         // inner `;`; its own law explains it, so the binding composes. A
-        // struct literal or a closure is one value too; a block is not.
-        if value.contains(';') || (value.contains(['{', '}']) && !single_value(value)) {
+        // struct literal, a closure, and a `let ... else` fallback are one
+        // value too; a bare block is not. Only a top-level `;` splits the
+        // value: a semicolon inside a brace belongs to the value.
+        let top_level_semicolon = split_top(value, ';').len() > 1;
+        if top_level_semicolon || (value.contains(['{', '}']) && !single_value(value)) {
             return Err("a binding body is not one expression".to_string());
         }
         bindings.push((label.to_string(), crate::prose::flatten(value)));
@@ -1931,6 +1934,24 @@ mod tests {
         assert_eq!(
             text,
             "`doubled_positives` keeps the `values` when `x > 0` and maps each x to `x * 2`."
+        );
+    }
+
+    #[test]
+    fn a_let_else_fallback_is_part_of_the_binding() {
+        let text = explain_function(
+            "fn f() -> u32 { let Some(x) = g() else { return 0; }; x }",
+        )
+        .expect("let-else body");
+        assert!(
+            text.contains("binds `Some(x)` to `g() else { return 0; }`"),
+            "{text}"
+        );
+        assert!(text.contains("returns x"), "{text}");
+        // A bare block is still not one value.
+        assert!(
+            explain_function("fn h() { let _x = { a(); b() }; }").is_err(),
+            "a block value must refuse"
         );
     }
 
