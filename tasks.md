@@ -624,6 +624,20 @@ later item to dodge a failing earlier one.
    are other shapes: an else-if chain, a binding body, two functions with more
    than one conditional, and a branch with no else.
 
+   **A lone guard without a terminator is a body (2026-11-30).** An `if` with
+   no `else` and no tail has type `()`: the arm's value cannot escape, so the
+   arm need not end in `;`. `lone_guarded` drops that requirement, closing the
+   `no else` refusal for `if i == PANIC { panic!("boom") }`. Measured:
+   `rayon 1.11.0` reading **1310 → 1311 of 1315 explained**; corpus **3768**
+   exact, `refused_spec 0`, `wrong 0`; prose holdout 46/46. Boundary: the
+   writer emits the arm's terminator, so `check` reports `not identical` when
+   the source omitted it (a writer form, 0146). Loser: closing `map_triples`
+   by accepting a lone loop body and a nested flat `for each` dropped the
+   corpus **3768 → 3745** — a composed body is unbracketed, so its `;` reads
+   as a top-level separator (`preview` split into two loops, `first_quoted`
+   gained a `return match`). Reverted; the missing law is *bracket a composed
+   block body*.
+
    **A read moves by position, not purity (2026-11-30).** A single-read binding
    may now carry a call when the header evaluates it exactly once at the
    binding's point: an `if`/`while` condition or a `for … of` iterable. A read

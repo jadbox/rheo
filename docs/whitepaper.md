@@ -1189,6 +1189,13 @@ only by declaration clauses; the writer groups declarations before the tail,
 so source order is a writer form, not part of the sentence, and read-back is
 not byte-exact for that ordering. A block-shaped return value refuses by name.
 
+**A lone guard with no `else` is a body, whatever its terminator.** A body
+that is one `if` with no `else` and no tail has type `()`: the arm's value
+cannot escape it, so a statement arm need not end in `;`. The clause is
+`when c [then …]`. An `else` or a tail is the branch law's; a `while` or `for`
+with a flat body is not yet a body, because a composed loop body is emitted
+without brackets and its `;` would read as a top-level separator.
+
 **A finite loop repeats by class, not by shape.** `repeat(S, 0)` is the empty
 set, so a literal zero-trip loop is removed whatever its body. `repeat(S, n)`
 is `S` only when the body's class is pure or idempotent: an observable body is

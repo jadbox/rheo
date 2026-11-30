@@ -2749,11 +2749,16 @@ mod tests {
     }
 
     #[test]
-    fn a_loop_refuses_and_a_nested_block_is_restated() {
+    fn a_loop_refuses_and_a_lone_guard_is_a_body() {
         assert!(explain_function("fn f() { while x { y } }").is_err());
         let nested = explain_function("fn f() { if x { if y { a } else { b } } else { c } }")
             .expect("a nested block is restated");
         assert!(nested.contains("then `"), "{nested}");
-        assert!(explain_function("fn f() { if x { a } }").is_err());
+        // No `else` and no tail: the arm's value cannot escape a unit body, so
+        // a statement arm need not end in `;`.
+        assert_eq!(
+            explain_function("fn f() { if x { a } }").expect("a lone guard is a body"),
+            "f when x [then a]."
+        );
     }
 }

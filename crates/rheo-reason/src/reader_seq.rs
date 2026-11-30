@@ -18,8 +18,9 @@ thread_local! {
 
 /// Compose the sentence for a multi-statement body, or `None` when a
 /// statement is outside the clause set.
-/// A body that is one `if` without an `else` and whose block ends in a
-/// terminated statement has type `()`: it is one guarded clause, not a value.
+/// A body that is one `if` without an `else` and no tail has type `()`: the
+/// arm's value cannot escape the body, so it is one guarded clause, not a
+/// value. A tail would be the branch law's; an `else` is the branch law's.
 pub fn lone_guarded(name: &str, body: &str) -> Option<String> {
     let body = body.trim();
     if !body.starts_with("if ") || body.contains(" else ") || !body.ends_with('}') {
@@ -31,9 +32,7 @@ pub fn lone_guarded(name: &str, body: &str) -> Option<String> {
     if !tail.trim().is_empty() {
         return None;
     }
-    let inner = inner.trim();
-    if !(inner.ends_with(';') || inner.ends_with('}')) {
-        // A value arm belongs to the branch law.
+    if inner.trim().is_empty() {
         return None;
     }
     let clause = clause_of(body, false)?;
@@ -1044,6 +1043,19 @@ mod tests {
             explain_sequence("preview", body).expect("sequence"),
             "`preview` binds `mut lines` to `vec![self.title.clone()]`; then `lines.extend(self.lines.iter().take(20).cloned())`; returns `lines`."
         );
+    }
+
+    #[test]
+    fn a_lone_guard_without_a_terminator_is_a_body() {
+        // A body that is one `if` with no `else` and no tail has type `()`: the
+        // arm's value cannot escape, so a statement need not end in `;`.
+        assert_eq!(
+            lone_guarded("check", "if i == PANIC { panic!(\"boom\") }").expect("lone guard"),
+            "`check` when `i == PANIC` [then `panic!(\"boom\")`]."
+        );
+        // An `else` or a tail is the branch law's, not this one.
+        assert!(lone_guarded("f", "if c { a } else { b }").is_none());
+        assert!(lone_guarded("f", "if c { a } b").is_none());
     }
 
     #[test]
