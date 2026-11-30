@@ -133,6 +133,13 @@ The previous ledger is archived at
    also widened from fields to one-argument calls (`Some`, `Ok`, `Box::new`),
    with its own tests.
 
+   **No fourth independent rewrite in the sample.** `liblzma` 2 condition
+   candidates, `egg` 1, `pprof` 1 sole-slot, and `turso_core` 1 all ended in
+   `no test`; `kiddo` 39 and `clifford` 36 produced no rewrite (5 and 7
+   no-test, 29 and 13 refused). `zerocopy`, `image`, and `safetensors` had no
+   candidate. The covering test, not the recognizer, is the boundary. `chrono`,
+   `jiff`, and `tower` are the baseline-red boundary recorded earlier.
+
 10. **Dogfood the generated retry function.** The retry family built and
     tested, but `map` omitted it because the locator required `fn name(`.
     Acceptance: `map` includes it, `scripts/dogfood.py` regenerates it, and the
