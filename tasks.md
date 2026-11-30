@@ -211,7 +211,11 @@ is the sequence split: pass the **segmented tail** (the chain after
 `debug_assert`) to `if_chain`, not the outer body. That was tried too: the
 `sequence` tail path is not reached, because the composed `reader_seq` owns the
 body and calls `block_then_tail`/`if_else` itself. The next diagnostic must
-instrument `reader_seq`, not `code_prose::sequence`. The `u64` class is closed: a
+instrument `reader_seq`, not `code_prose::sequence`. That was done: the chain
+clause now reaches the writer, which then refuses the sequence with "the body
+is a sentence, not code" (`write_exponent3`), while `format32` still declines
+before the chain. No exact gain; reverted. The next boundary is the **writer's
+sequence projection of a chain clause after prior clauses**, not the reader. The `u64` class is closed: a
 compute body keeps its declared width, so ryu `d2s_intrinsics` is 8/8 exact
 (was 5/8). **Status: committed; gate green.** Its first gate failed because the
 docs router stole existing document questions (`ask doc.md "does this document
