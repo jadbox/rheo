@@ -74,12 +74,48 @@ fn restore_raw(text: &str, literals: &[String]) -> String {
     let mut out = text.to_string();
     for (index, literal) in literals.iter().enumerate() {
         let token = format!("rheo_raw_{index}");
-        // A literal that itself contains a backtick needs the wider fence;
-        // the sentence must stay one span, not close at the literal's tick.
-        let fenced = crate::prose::fence(&token);
-        let replacement = crate::prose::fence(literal);
-        out = out.replace(&fenced, &replacement);
-        out = out.replace(&token, literal);
+        // A literal that itself contains a backtick needs the wider fence.
+        // When the token is the whole span, fence the literal; when it sits
+        // inside a larger span (a call argument), widen that span instead.
+        if out.contains(&crate::prose::fence(&token)) {
+            out = out.replace(&crate::prose::fence(&token), &crate::prose::fence(literal));
+            continue;
+        }
+        let Some(at) = out.find(&token) else {
+            continue;
+        };
+        let before = &out[..at];
+        let Some(open) = before.rfind('`') else {
+            out = out.replace(&token, literal);
+            continue;
+        };
+        let open_run = before[..=open]
+            .chars()
+            .rev()
+            .take_while(|ch| *ch == '`')
+            .count();
+        let after = &out[at + token.len()..];
+        let Some(close) = after.find('`') else {
+            out = out.replace(&token, literal);
+            continue;
+        };
+        let close_at = at + token.len() + close;
+        let close_run = out[close_at..].chars().take_while(|ch| *ch == '`').count();
+        if open_run != close_run || open_run == 0 {
+            out = out.replace(&token, literal);
+            continue;
+        }
+        if open_run > 1 {
+            // The span is already wide enough for the literal's tick.
+            out = out.replace(&token, literal);
+            continue;
+        }
+        let content = out[open + 1..close_at].replace(&token, literal);
+        let run_start = open + 1 - open_run;
+        out.replace_range(
+            run_start..close_at + close_run,
+            &format!("`` {content} ``"),
+        );
     }
     out
 }
@@ -1937,6 +1973,12 @@ mod tests {
             text,
             "`doubled_positives` keeps the `values` when `x > 0` and maps each x to `x * 2`."
         );
+    }
+
+    #[test]
+    fn an_embedded_raw_string_widens_its_span() {
+        let text = explain_function("fn f() { g(r#\"a`b\"#); }").expect("embedded raw");
+        assert!(text.contains("`` g(r#\"a`b\"#) ``"), "{text}");
     }
 
     #[test]
