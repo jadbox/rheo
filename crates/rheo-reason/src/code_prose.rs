@@ -569,7 +569,15 @@ fn sequence(name: &str, prefix: &str, body: &str) -> Result<Option<String>, Stri
                 .any(|cue| tail.starts_with(cue))
         {
             let text = explain_body(name, tail)?;
-            clauses.push(strip_lead(name, &text)?.trim_end_matches('.').to_string());
+            let clause = strip_lead(name, &text)?.trim_end_matches('.').to_string();
+            // This branch *is* the body's tail: a restated statement there is
+            // the function's value, so the writer must not append `;`.
+            clauses.push(
+                clause
+                    .strip_prefix("then ")
+                    .map(|value| format!("returns {value}"))
+                    .unwrap_or(clause),
+            );
         } else {
             let value = tail.strip_prefix("return ").unwrap_or(tail).trim();
             clauses.push(format!("returns {}", crate::prose::fence(value)));
@@ -2129,6 +2137,11 @@ fn block_clause(name: &str, text: &str) -> Result<String, String> {
     if let Ok(steps) = steps(text) {
         return Ok(then_chain(&steps));
     }
+    // A block whose last statement is not `;`-terminated ends in a value:
+    // `then X` is `returns X`, or the writer appends a semicolon and the
+    // block's value becomes a statement. A bare block arm is the exception:
+    // `{ a(); b() }` is a statement, not a value.
+    let value_tail = !text.trim_end().ends_with(';') && !text.trim().starts_with('{');
     let text = explain_body(name, text)?;
     let clause = strip_lead(name, &text)?.trim_end_matches('.').to_string();
     // A branch that is itself a conditional would nest "when"/"otherwise"
@@ -2141,7 +2154,24 @@ fn block_clause(name: &str, text: &str) -> Result<String, String> {
     {
         return Err("a nested control branch is not the shape".to_string());
     }
-    Ok(clause)
+    Ok(if value_tail {
+        final_value(clause)
+    } else {
+        clause
+    })
+}
+
+/// The last clause of an arm block is the value: `then X` becomes `returns X`.
+fn final_value(clause: String) -> String {
+    if let Some((head, last)) = clause.rsplit_once("; ") {
+        if let Some(value) = last.strip_prefix("then ") {
+            return format!("{head}; returns {value}");
+        }
+    }
+    clause
+        .strip_prefix("then ")
+        .map(|value| format!("returns {value}"))
+        .unwrap_or(clause)
 }
 
 /// A value in statement position is a statement: the final `returns X` clause
@@ -2187,7 +2217,7 @@ fn block_otherwise(name: &str, text: &str) -> Result<String, String> {
     let clause = block_clause(name, text)?;
     // A composed else body with more than one clause is bracketed: spliced
     // flat after `otherwise `, only its first clause stays in the else.
-    if clause.contains("; ") {
+    if clause.contains("; ") || clause.contains(" returns ") {
         return Ok(format!("otherwise [{clause}]"));
     }
     Ok(format!("otherwise {clause}"))

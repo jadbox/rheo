@@ -773,6 +773,16 @@ Corpus 3936 → **3938**, lossy 6 → 5, refused_spec 0, wrong 0. A regression
 test pins the else's scope. (The earlier split_clauses attempt regressed
 because it fired for bracketless `otherwise`; this one requires a bracket.)
 
+**A block arm's last statement is its value (2026-11-30).** `block_clause`
+restated a block's final expression as `then X` even when the block was an
+arm value (its last statement not `;`-terminated), so the writer appended `;`
+and the value became a statement. The final `then` is now `returns`. A bare
+block arm (`{ a(); b() }`) stays a statement, as its test requires.
+
+Corpus 3938 → **3940**, lossy 5, refused_spec 0, wrong 0. `render_prose`
+still rebuilds `Ok(sentence);`: its tail is a *quoted* block inside an older
+quoted composition, so the residual `;` is after the quote, not in this arm.
+
 ## Real-world prose→code: the cat server (2026-11-30)
 
 Prompt, through the OpenAI-compatible service:
