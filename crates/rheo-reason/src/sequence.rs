@@ -281,9 +281,11 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
         // The else of that pair: a bare statement clause belongs to it.
         let flat_pair = at > 0 && {
             // A flat branch arm may contain a code bracket (`vec![…]`); only
-            // the block form has no `, then ` split.
+            // the block form has no `, then ` split. A bracketed `when` also
+            // owns the following `otherwise`.
             let prev = clauses[at - 1].trim();
-            prev.starts_with("when ") && prev.contains(", then ")
+            (prev.starts_with("when ") && prev.contains(", then "))
+                || (prev.starts_with("when ") && prev.contains('['))
         };
         if flat_pair
             && let Some(tail) = clause.strip_prefix("otherwise ")

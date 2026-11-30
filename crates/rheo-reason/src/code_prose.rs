@@ -1888,6 +1888,11 @@ fn block_then_tail(name: &str, prefix: &str, body: &str) -> Result<Option<String
             let close = matching(after, open)?;
             let otherwise_composed = steps(&after[open + 1..close]).is_err();
             let otherwise = block_otherwise(name, &after[open + 1..close])?;
+            let then = if then_composed && then.starts_with("binds ") && then.contains("; returns ") {
+                format!("[{then}]")
+            } else {
+                then
+            };
             (
                 format!(
                     "when {}, {then}; {otherwise}",
@@ -1897,6 +1902,11 @@ fn block_then_tail(name: &str, prefix: &str, body: &str) -> Result<Option<String
                 then_composed || otherwise_composed,
             )
         } else {
+            let then = if then_composed && then.starts_with("binds ") && then.contains("; returns ") {
+                format!("[{then}]")
+            } else {
+                then
+            };
             (
                 format!("when {}, {then}", crate::prose::fence(&condition)),
                 after.trim().to_string(),

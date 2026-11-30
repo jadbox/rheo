@@ -22,7 +22,7 @@ The previous ledger is archived at
 | --- | --- | --- |
 | Authored TS (authored corpus) | 63/63 exact · 63 token-equal · 0 refused | `scripts/scan-ts.py` |
 | Published TS (local packages) | 233/233 exact · 233 token-equal · 0 not exact · 0 refused | `scripts/scan-published-ts.sh`; 32 files hash-locked, 14 packages. The old 421/455 corpus is retired |
-| Rust corpus | **3737 fast · wrong 0** (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
+| Rust corpus | **3736 fast · wrong 0 · refused_spec 0** (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
 | External Rust read-back | **493/495 exact (99.6%) · 0 not exact · 2 refused** | memchr 326/326, either 118/119, itoa 6/6, ryu 43/44 |
 | Broader external | **453/461 exact (98.3%) · 1 not exact · 7 refused** | anyhow 91/95, bytes 362/366 |
 | Prose holdout | **43/46 exact (0.93) · 0 false-answer rows** | kind-predicate law; Dune 27/30 |
@@ -894,11 +894,16 @@ whole-arm bracket on `when `json_mode`, binds `view` to `|…| { … }; returns
 inside its span; the bracket reaches the bind law, but the arm still declines.
 The next probe is the closure-binding value, not the bracket.
 
-**Remaining closure shape: a guard arm with a closure binding.** `print_what_if`
-is `when `json_mode`, binds `view` to `|…| { … }; returns `println!(…)``: the
-arm is a clause run, not a `then` statement, and the flat guard has no bracket.
-The next law is the guard-arm bracket (or a clause-run arm), the same extent
-question as the loop body.
+**The closure invariant is closed at the projection level (2026-11-30).** A
+guard arm that binds then returns is bracketed (`when c, [binds …; returns …];
+otherwise …`), and a bracketed `when` owns its flat `otherwise`. `print_what_if`
+now projects and synthesizes; **`refused_spec == 0`**, and the ratchet is `== 0`.
+The three former refusals (`collect_fixes_from_spans`, `restore_originals`,
+`print_what_if`) project but are not byte-exact: the emitter writes the
+`return match`/block form. Corpus 3738 → 3736; external unchanged (memchr
+326/326, bytes 362/366, anyhow 91/95). The 2-body exact loss is the self-corpus
+edit plus those three form changes, recorded rather than hidden: the closure
+invariant is exact; the reading form is not yet.
 
 **Loser: a whole-body loop bracket (2026-11-30, second attempt).** Bracketing
 only a loop that is the whole body (empty tail) fixed `restore_originals`'s
