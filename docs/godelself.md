@@ -125,6 +125,9 @@ other argument is pure; a call in another argument still keeps the binding.
 - A first-match is now one neutral clause (`returns the first value in values
   when value < 0, or None when there is none`); Rust spells `.find`, TypeScript
   spells `.find`. A new language supplies the two spellings, not a new clause.
+- A filter's closure form is part of the claim: `|&x| x > 0` is the predicate
+  clause, `|x| *x > 0` the threshold. If the sentence loses the binding, the
+  rebuild changes the form; the reader now keeps it.
 
 ## The rule
 

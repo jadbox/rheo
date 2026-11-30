@@ -1362,10 +1362,11 @@ fn slice_transform(name: &str, flat: &str) -> Option<String> {
             map = Some((map_param, value));
             after = flat[mclose + 1..].trim();
         }
-        // The copied-slice convention pins the element: `|&x| x > 0` is the
-        // threshold clause the projector reads, not an opaque predicate.
+        // A deref closure (`|x| *x > 0`) is the threshold clause; a
+        // by-value binding (`|&x| x > 0`) is the predicate clause. The
+        // sentence must carry the form the emitter will spell.
         if map.is_none()
-            && flat.contains(".iter().copied()")
+            && !param.starts_with('&')
             && let Some((subject, operator, object)) = comparison(&predicate)
         {
             return Some(crate::prose::threshold_sentence(
