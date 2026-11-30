@@ -23,7 +23,7 @@ The previous ledger is archived at
 | Authored TS (authored corpus) | 63/63 exact · 63 token-equal · 0 refused | `scripts/scan-ts.py` |
 | Published TS (local packages) | 233/233 exact · 233 token-equal · 0 not exact · 0 refused | `scripts/scan-published-ts.sh`; 32 files hash-locked, 14 packages. The old 421/455 corpus is retired |
 | Rust corpus | **3690 fast · wrong 0** (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
-| External Rust read-back | **489/495 exact (98.8%) · 0 not exact · 6 refused** | memchr 325/326, either 118/119, itoa 6/6, ryu 40/44 |
+| External Rust read-back | **492/495 exact (99.4%) · 0 not exact · 3 refused** | memchr 325/326, either 118/119, itoa 6/6, ryu 43/44 |
 | Broader external | **450/461 exact (97.6%) · 1 not exact · 10 refused** | anyhow 91/95, bytes 359/366 |
 | Gate | ~50 s, 213 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
 | Optimizer | 6 laws; condition inline gated on pxfm/kurbo/tract-linalg; call inline gated on pxfm/memchr/base64 | sole-slot gated on 10 crates; coverage is the filter |
@@ -231,11 +231,12 @@ The audit suite is 8/8.
 **External read-back (2026-11-30).** Four real crates were checked over their
 whole `src` trees: `memchr` 2.7.6 (326 functions, 325 exact, 0 not exact, 1
 refused), `either` 1.19.0 (119, 118 exact, 1 refused), `itoa` 1.0.15 (6, 6
-exact), `ryu` 1.0.20 (44, 40 exact, 0 not exact, 4 refused). Total **495
-functions, 489 exact (98.8%), 0 not exact, 6 refused**. The nested-delimiter
-arm law (a struct literal or a call with an `unsafe { … }` is one value) closed
-most of the remaining class; the rest are else-if, destructuring, and clause
-grammar. The chain-after-prefix
+exact), `ryu` 1.0.20 (44, 43 exact, 0 not exact, 1 refused). Total **495
+functions, 492 exact (99.4%), 0 not exact, 3 refused**. The nested-delimiter
+arm law (a struct literal or a call with an `unsafe { … }` is one value) and
+the uninitialized-declaration law closed most of the remaining class; the rest
+are `write_mantissa` (`not a single conditional`), bytes' drop/put/else-if
+shapes, and memchr's labelled loop. The chain-after-prefix
 class is closed by the sequence law, not a new IR node: `Body::Sequence` already
 carries an expression tail, and the missing pieces were the projection and the
 body routing.
@@ -722,6 +723,17 @@ embedded in a larger span (a call argument), the enclosing span is widened to
 the wider fence too, so the sentence stays one span. The embedded `f` call is
 still not byte-exact because the writer omits the semicolon on a void call;
 that is a separate statement law.
+
+**An uninitialized declaration is a statement (2026-11-30).** A `let mut x:
+T;` with no initializer was read as a binding whose value was the *next*
+assignment (`binds `mut x: T; x` to 1`). `leading_bindings` now stops at the
+first top-level `;` when no top-level `=` precedes it; the composer restates
+the declaration as a `then` clause, and its single-statement value branch
+refuses a bare `let`/`return`. `bare_owner` also recognizes `then`, so a
+one-letter function name harmonized bare still projects. Corpus 3690 → 3697,
+wrong 0, explain refusals 12 → 8. ryu `s2d`/`s2f` now read structurally; they
+are not byte-exact because the writer adds a `;` inside an `unsafe { … }`
+expression — a block-expression boundary, not a refusal.
 
 **A nested delimiter is part of an arm value (2026-11-30).** The arm splitter
 rejected any code brace, so a struct literal or a call containing an

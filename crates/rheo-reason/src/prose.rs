@@ -29,9 +29,10 @@ pub(crate) fn bare_owner(text: &str) -> Option<&str> {
     {
         return None;
     }
-    const CUES: [&str; 17] = [
+    const CUES: [&str; 18] = [
         "binds ",
         "returns ",
+        "then ",
         "keeps ",
         "maps each ",
         "for each ",

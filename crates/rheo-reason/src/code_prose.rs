@@ -863,7 +863,15 @@ fn leading_bindings(mut rest: &str) -> Result<Bindings<'_>, String> {
         // The declaration is quoted whole: `let mut chars = …` binds
         // `mut chars`, and its sentence says so. The plain name is for the
         // pattern checks; the label is what a reader (and a projection) sees.
-        let eq = after_let.find(" = ").ok_or("a binding has no `=`")?;
+        // A declaration without an initializer is a statement, not a binding:
+        // stop before the first top-level `;` if no top-level `=` precedes it.
+        let first = split_top(after_let, ';').first().copied().unwrap_or(after_let);
+        let Some(eq) = after_let.find(" = ") else {
+            break;
+        };
+        if !first.contains(" = ") {
+            break;
+        }
         let head = after_let[..eq].trim();
         let name = head
             .trim_start_matches("mut ")
@@ -2023,6 +2031,16 @@ mod tests {
             text,
             "`help` returns `` r#\"use `rheo` to ask\"# ``."
         );
+    }
+
+    #[test]
+    fn an_uninitialized_declaration_is_a_statement() {
+        let text = explain_function("fn f() -> u32 { let mut x: u32; x = 1; x }")
+            .expect("uninitialized declaration");
+        assert!(text.contains("then `let mut x: u32`"), "{text}");
+        assert!(text.contains("sets x to"), "{text}");
+        // The one-letter name is harmonized bare; `then` is a declared cue.
+        assert!(crate::spec::project_prose("p", &text).is_ok(), "{text}");
     }
 
     #[test]

@@ -69,8 +69,12 @@ pub fn explain_sequence(name: &str, body: &str) -> Option<String> {
             {
                 return Some(format!("`{name}` {clause}."));
             }
+            // A declaration or a return is a statement, even when it is the
+            // only one: it is not the function's value.
             if !terminated
                 && !statement.starts_with('{')
+                && !statement.starts_with("let ")
+                && !statement.starts_with("return ")
                 && !is_control(statement)
                 && assignment_clause(statement).is_none()
                 && crate::code_source::is_expression(&flat(statement))
@@ -762,8 +766,15 @@ fn clause_of_uncached(statement: &str, nested: bool) -> Option<String> {
     if let Some(clause) = bind_clause(statement) {
         return Some(clause);
     }
-    // A binding this law cannot state is not a restated statement.
+    // A declaration without an initializer is a statement: `let mut x: T;`
+    // is restated, not a binding and not the next assignment's value.
     if statement.starts_with("let ") {
+        if !statement.contains(" = ") {
+            return Some(format!(
+                "then `{}`",
+                flat(statement.trim_end_matches(';').trim())
+            ));
+        }
         return None;
     }
     if let Some(clause) = assignment_clause(statement) {
