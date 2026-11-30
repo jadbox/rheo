@@ -45,9 +45,10 @@ Current counterexamples (external): `d2d` (`and binds` / a flat `when c,
 binds q; …`), `s2d`/`s2f` (a bracketed `when` whose binding value is an
 `unsafe`/shift expression), `freeze` (`when c, returns unsafe { … }`),
 `shared_v_to_mut` (`binds shared to &mut *shared`), `fallback` (an empty
-clause). The shapes are one or two rules, not per-function patches: a flat
-branch that holds several statements must be bracketed, and a `binds` value
-that is a rust expression must be carried verbatim.
+clause). The shapes are one or two rules, not per-function patches: a branch
+with several statements needs one frame in the sentence and the same frame in
+the writer (the loser below shows bracketing alone changes the source form),
+and a `binds` value that is a Rust expression must be carried verbatim.
 
 Acceptance: the corpus's `refused_spec` drops from 12 without an exact
 regression and `wrong` stays 0; a corpus test asserts the implication above
