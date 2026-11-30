@@ -248,7 +248,10 @@ fn optimize_builds_a_sole_field_at_the_impl_indent() {
     let report = optimize_file(&file).expect("optimize");
     assert_eq!(report.rewritten, vec!["new".to_string()], "{report:?}");
     let after = fs::read_to_string(&file).unwrap();
-    assert!(after.contains("        Buf { bytes: [0; 4] }"), "{after}");
+    assert!(
+        after.contains("        Buf { bytes: [0; 4] }\n    }"),
+        "{after}"
+    );
     assert!(!after.contains("let bytes = [0; 4];"), "{after}");
     let _ = fs::remove_dir_all(&root);
 }

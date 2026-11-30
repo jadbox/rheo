@@ -53,14 +53,15 @@ The previous ledger is archived at
    to `1`, its own test stays green, and a registry sweep records whether the
    law is general or one body. Falsifier: a changed evaluation order, an extra
    evaluation, or a lost comment.
-   **Status:** **done** — `itoa` `1 rewritten, 6 unchanged, 0 refused`;
-   `adler2` `0 rewritten, 13 unchanged`; the rewritten `itoa` crate passes
-   13/13 of its own tests. The raw shape occurs in 258 registry files, so it is
-   a general law, not a one-crate special case; only `itoa` is gated so far.
-   `erased-serde` bounds it from the other side: two bodies build under the
-   law, but no test names them, so the covering gate rewrites neither. The
-   recognizer is Rust syntax (`Type { field }`); the TypeScript adapter needs
-   its own spelling and falsifier, which is the seam's rule.
+   **Status:** **done and gated on three crates** — `itoa` `1 rewritten, 6
+   unchanged` (13/13 tests), `dtoa` `1 rewritten, 9 unchanged` (4/4 tests),
+   `rand` `1 rewritten, 92 unchanged` (115/115 tests). `adler2` is `0
+   rewritten, 13 unchanged`; `erased-serde` bounds the law from the other side:
+   two bodies build, but no test names them, so the covering gate rewrites
+   neither. The raw shape occurs in 258 registry files, so it is a general law,
+   not a one-crate special case. The recognizer is Rust syntax (`Type { field
+   }`); the TypeScript adapter needs its own spelling and falsifier, which is
+   the seam's rule.
 
 3. **Restore the published TypeScript scan before quoting `421/455`.** The
    current tree has `scripts/scan-ts.py` but not the `scripts/ts_scan3.py` the
@@ -138,12 +139,12 @@ later item to dodge a failing earlier one.
    **Status:** **3 laws** (inline a returned binding; drop a dead write; inline
    an adjacent sole-field constructor). The rewrite is a **line splice**, not a
    whole-body re-emission: a body with comments keeps every comment line, and
-   only the code lines the law changes are replaced. Measured: `itoa` 1.0.19 is
-   **1 rewritten, 6 unchanged, 0 refused** (the sole-field law rewrites
-   `Buffer::new`); `adler2` is **0 rewritten, 13 unchanged**. The demo crate
-   `tmpagent/opt-demo` rewrites a commented dead store and keeps the comment.
-   The sole-field law's raw shape occurs in 258 registry files; only the `itoa`
-   body has been rewritten and gated by its own crate test.
+   only the code lines the law changes are replaced. Measured: `itoa` is **1
+   rewritten, 6 unchanged** (13/13 tests), `dtoa` **1 rewritten, 9 unchanged**
+   (4/4 tests), `rand` **1 rewritten, 92 unchanged** (115/115 tests); `adler2`
+   is **0 rewritten, 13 unchanged**. The demo crate `tmpagent/opt-demo`
+   rewrites a commented dead store and keeps the comment. The sole-field law's
+   raw shape occurs in 258 registry files; three covered crates now gate it.
 
    **Reach of the fold law (2026-11-29):** 827 matches in 827 files across
    `crates/` and `tmpagent/`, but **one distinct shape** (the same generated

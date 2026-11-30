@@ -867,7 +867,10 @@ pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
             })
             .collect::<Vec<_>>()
             .join("\n");
-        spliced.replace_range(*start..*end, &format!("\n{indented}\n"));
+        // The whitespace before the closing brace was inside the replaced
+        // range; put it back, or a method's `}` falls to column zero.
+        let close_indent = spliced[..*end].rsplit('\n').next().unwrap_or("");
+        spliced.replace_range(*start..*end, &format!("\n{indented}\n{close_indent}"));
     }
     let backup = backup_path(file);
     std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
