@@ -3004,8 +3004,15 @@ fn ts_sequence_with_tail(
                 if pattern.trim().is_empty() && iter.trim().is_empty() {
                     out.push_str(&format!("{pad}for (;;) {{\n"));
                 } else {
+                    // A loop whose body rebinds the pattern needs `let`;
+                    // a source that only reads it can be `const`.
+                    let declaration = if mutated.iter().any(|name| name == pattern) {
+                        "let"
+                    } else {
+                        "const"
+                    };
                     let header = count_header(pattern, iter)
-                        .unwrap_or_else(|| format!("for (const {pattern} of {iter})"));
+                        .unwrap_or_else(|| format!("for ({declaration} {pattern} of {iter})"));
                     out.push_str(&format!("{pad}{header} {{\n"));
                 }
                 out.push_str(&ts_sequence(body, indent + 1)?);
@@ -4126,6 +4133,33 @@ mod locator_tests {
         let source = "const f = (x: number) => ({ value: x });\n";
         let prose = explain_function(source, "f").expect("explain");
         assert!(prose.contains("value: x"), "{prose}");
+    }
+}
+
+#[cfg(test)]
+mod loop_form_tests {
+    use super::*;
+
+    fn round_trip(source: &str) -> String {
+        let prose = explain_function(source, "f").expect("explain");
+        let spec = rheo_reason::adapter::project_prose("x", &prose).expect("project");
+        synthesize_spec(&spec, "export function f(xs: string[]): void")
+            .expect("emit")
+            .source
+    }
+
+    #[test]
+    fn a_loop_that_rebinds_its_pattern_is_let() {
+        let source = "export function f(xs: string[]): void {\n  for (let x of xs) {\n    x = x + '!';\n  }\n}\n";
+        let made = round_trip(source);
+        assert!(made.contains("for (let x of xs)"), "{made}");
+    }
+
+    #[test]
+    fn a_loop_that_only_reads_its_pattern_is_const() {
+        let source = "export function f(xs: string[]): void {\n  for (const x of xs) {\n    use(x);\n  }\n}\n";
+        let made = round_trip(source);
+        assert!(made.contains("for (const x of xs)"), "{made}");
     }
 }
 

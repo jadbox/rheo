@@ -21,7 +21,7 @@ The previous ledger is archived at
 | surface | figure | note |
 | --- | --- | --- |
 | Authored TS (authored corpus) | 60/63 exact · 60 token-equal · 0 refused | `scripts/scan-ts.py` |
-| Published TS (local packages) | 126/128 exact · 2 not exact · 0 refused | `scripts/scan-published-ts.sh`; 14 files hash-locked: pathe 2.0.3, fdir 6.5.0, fast-glob 3.3.3, braces 3.0.3. The old 421/455 corpus is retired |
+| Published TS (local packages) | 127/128 exact · 1 not exact · 0 refused | `scripts/scan-published-ts.sh`; 14 files hash-locked: pathe 2.0.3, fdir 6.5.0, fast-glob 3.3.3, braces 3.0.3. The old 421/455 corpus is retired |
 | Rust corpus | 3522 fast · wrong 0 (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
 | Gate | ~50 s, 211 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
 | Optimizer | 4 laws; sole-field gated on 10 Rust crates + TS | one rewrite each; all suites green; coverage is the filter |
@@ -82,10 +82,11 @@ The previous ledger is archived at
    single exact regression. **Status:** **done** — `Sequence` now marks a flat
    `when` and a flat state guard, `Stmt::When { braced }` and
    `StateGuard { braced }` carry it, and the TS writer honours both. The corpus
-   moved **120 → 126 exact**, **8 → 2 not exact**, **0 refused**, with no
+   moved **120 → 127 exact**, **8 → 1 not exact**, **0 refused**, with no
    per-file loss. `__toESM` was a separate locator bug: `body_open` took an
-   object literal inside an arrow expression as the body. The two that remain
-   are a loop-binding `let`/`const` and a `do`/comment body.
+   object literal inside an arrow expression as the body. The loop header now
+   chooses `let` when its body rebinds the pattern. Only `parse` remains: a
+   `do` statement loses its `while` and tail.
 
 **Not next:** the cellular automaton. `a 5x5 grid that counts neighbours` does
 not state the replacement rule, initial board, neighbourhood, or boundary, so a
@@ -119,7 +120,7 @@ later item to dodge a failing earlier one.
 2. **Refusals on published code.** Each family is traced to one general cause;
    a per-class count is not evidence. Acceptance: the family's bodies move to
    exact or to a restatement, and the reason names one cause.
-   **Status:** **126/128 exact · 2 not exact · 0 refused** on the new
+   **Status:** **127/128 exact · 1 not exact · 0 refused** on the new
    published corpus (`scripts/scan-published-ts.sh`, 14 hash-locked files:
    pathe, fdir, fast-glob, braces). The old `421/455` corpus is retired as
    unreproducible. Closed on the old corpus: regex literal as one value, the
@@ -127,15 +128,15 @@ later item to dodge a failing earlier one.
    body, `throw` as a statement head, restatement, and method bodies with a
    receiver.
 
-   **The flat form carrier fixed five; the locator fixed one; two remain:**
+   **The flat form carrier fixed five, the locator one, the loop declaration
+   one; only `parse` remains:**
 
    | cause | count | bodies |
    | --- | --- | --- |
-   | a loop binding's `let` becomes `const` | 1 | `append` |
-   | a `do`/comment body loses the comment | 1 | `parse` |
+   | a `do` statement drops its `while` and tail | 1 | `parse` |
 
    No new mechanism cue is missing: every body explains and projects. The next
-   reading gain is a declaration carrier, not a translator row.
+   reading gain is a `do` statement carrier, not a translator row.
 3. **The seam.** Acceptance: each law moves to a template row, so a language
    is two tables and two verbs. Falsifier: a second emitter (Python)
    reproduces the row without touching the shared IR.
