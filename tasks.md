@@ -293,14 +293,18 @@ later item to dodge a failing earlier one.
    helper), with **38 tests passed, 0 failed**; the production rewrite inlines
    `input_complete_chunks_len` into `cmp::min`.
 
-   **The TypeScript boundary (2026-11-30).** `optimize_ts` applies the same
-   law to the writer's generated source, not the source text. Across `nanoid`
-   (4 files), `tinyglobby` (4 src files), `pathe` (2 dist files), `reusify`,
-   `fastq`, and the authored `report`/`ts-metrics`, the call law rewrites
-   **0**. The only candidate, `tinyglobby::getOptions`, is skipped because no
-   test names it (the package test names `glob`). No independent TypeScript
-   call-site win is recorded; the law remains Rust-gated on
-   `pxfm`/`memchr`/`base64`.
+   **The TypeScript boundary (2026-11-30).** `optimize_ts` now applies the
+   source-text laws (`inline_returns`, `inline_condition_binding`,
+   `inline_call_argument`, `inline_sole_field`, `drop_dead_stores`) to the
+   function slice before the writer's print; a source rewrite is the candidate.
+   Across `nanoid` (4 files), `tinyglobby` (4 src files), `pathe` (2 dist
+   files), `reusify`, `fastq`, and the authored `report`/`ts-metrics`, the call
+   law still rewrites **0**. The only candidate, `tinyglobby::getOptions`
+   (source 1 called, print 1 called), is skipped because no test names it (the
+   package test names `glob`). A fixture test (`draw`: `paint(w)` →
+   `paint(width)`) proves the source path rewrites a covered binding. No
+   independent TypeScript call-site win is recorded; the law remains
+   Rust-gated on `pxfm`/`memchr`/`base64`.
 
    **Reach of the fold law (2026-11-29):** 827 matches in 827 files across
    `crates/` and `tmpagent/`, but **one distinct shape** (the same generated

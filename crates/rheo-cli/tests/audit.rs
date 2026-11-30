@@ -92,6 +92,36 @@ fn optimize_routes_a_typescript_file_to_its_own_pass() {
 }
 
 #[test]
+fn optimize_rewrites_a_typescript_source_binding() {
+    let dir = std::env::temp_dir().join(format!("rheo-opt-ts-src-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("package.json"), "{\"type\":\"module\"}\n").unwrap();
+    let file = dir.join("lib.ts");
+    fs::write(
+        &file,
+        "function paint(_value: number): void {}\n\nexport function draw(width: number): void {\n  const w = width;\n  paint(w);\n}\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("lib.test.ts"),
+        "import test from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { draw } from \"./lib.ts\";\ntest(\"draw\", () => { assert.equal(draw(-3), undefined); });\n",
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .arg("ask")
+        .arg(format!("optimize {}", file.display()))
+        .output()
+        .expect("run");
+    assert!(output.status.success(), "{output:?}");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("1 rewritten"), "{stdout}");
+    let after = fs::read_to_string(&file).unwrap();
+    assert!(after.contains("paint(width)"), "{after}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn audit_of_a_directory_summarises_each_file_and_the_total() {
     let dir = std::env::temp_dir().join(format!("rheo-audit-dir-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);

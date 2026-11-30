@@ -1281,9 +1281,20 @@ pub fn optimize_ts(file: &Path) -> Result<OptimizeReport, String> {
                 continue;
             }
         };
-        // The optimizer's own law: a binding immediately returned is the
-        // expression. Applied before the comparison, so a body that only
-        // needed that becomes a candidate.
+        // The laws edit the source, not the print: a binding the source wrote
+        // plainly is inlined where it stands, so comments and layout survive.
+        let (source_lawed, source_inlined) = rheo_reason::optimize::inline_returns(slice);
+        let (source_lawed, source_guarded) =
+            rheo_reason::optimize::inline_condition_binding(&source_lawed);
+        let (source_lawed, source_called) =
+            rheo_reason::optimize::inline_call_argument(&source_lawed);
+        let (source_lawed, source_built) =
+            rheo_reason::optimize::inline_sole_field(&source_lawed, &rheo_ts::TS);
+        let (source_lawed, source_dropped) =
+            rheo_reason::optimize::drop_dead_stores(&source_lawed);
+        let source_laws =
+            source_inlined + source_guarded + source_called + source_built + source_dropped;
+        // The print is the canonical fallback for a body no source law fires on.
         let (generated_source, inlined) = rheo_reason::optimize::inline_returns(&generated.source);
         let (generated_source, called) =
             rheo_reason::optimize::inline_call_argument(&generated_source);
@@ -1293,10 +1304,15 @@ pub fn optimize_ts(file: &Path) -> Result<OptimizeReport, String> {
             rheo_reason::optimize::drop_dead_stores(&generated_source);
         if std::env::var_os("RHEO_OPT_DEBUG").is_some() {
             eprintln!(
-                "{name}: {inlined} inlined, {called} called, {built} built, {dropped} dropped\n--- generated ---\n{generated_source}\n--- source ---\n{slice}\n---"
+                "{name}: source {source_inlined} inlined, {source_guarded} guarded, {source_called} called, {source_built} built, {source_dropped} dropped; print {inlined} inlined, {called} called, {built} built, {dropped} dropped\n--- source lawed ---\n{source_lawed}\n--- generated ---\n{generated_source}\n--- source ---\n{slice}\n---"
             );
         }
-        if normalize_body(slice) == normalize_body(&generated_source) {
+        let candidate = if source_laws > 0 {
+            source_lawed
+        } else {
+            generated_source
+        };
+        if source_laws == 0 && normalize_body(slice) == normalize_body(&candidate) {
             report.unchanged.push(name);
             continue;
         }
@@ -1306,7 +1322,7 @@ pub fn optimize_ts(file: &Path) -> Result<OptimizeReport, String> {
         }
         // A comment is documentation the sentence cannot carry. A rewrite that
         // would drop one is refused, not applied.
-        if has_comment(slice) && !has_comment(&generated_source) {
+        if has_comment(slice) && !has_comment(&candidate) {
             report
                 .refused
                 .push((name, "the rewrite would drop a comment".to_string()));
@@ -1316,13 +1332,13 @@ pub fn optimize_ts(file: &Path) -> Result<OptimizeReport, String> {
         // and a guard plus a return state the same sentence, and the taller
         // form is a translation choice, not a simplification.
         let height = |body: &str| body.lines().filter(|line| !line.trim().is_empty()).count();
-        if height(&generated_source) > height(slice) {
+        if height(&candidate) > height(slice) {
             report
                 .refused
                 .push((name, "the canonical form is taller".to_string()));
             continue;
         }
-        candidates.push((start, end, name, generated_source));
+        candidates.push((start, end, name, candidate));
     }
     if candidates.is_empty() {
         return Ok(report);
