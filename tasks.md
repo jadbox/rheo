@@ -27,7 +27,7 @@ The previous ledger is archived at
 | Optimizer | 5 laws; condition inline gated on pxfm/kurbo/tract-linalg | sole-slot gated on 10 crates; coverage is the filter |
 | Prose plan merge | merge + named blocker | `rheo ask "simplify …"` |
 | Translator | 39/40 held-out sentences | `code_phrase_holdout` |
-| Dogfood packages | nanoid · tinyglobby · pathe · cookie · escape-html · rheo-ts-dogfood 14 functions (TS), itoa · adler2 · rheo-marks10 · rheo-retry (Rust) | read + write; generated projects pass their own tests; optimize gated by each suite |
+| Dogfood packages | nanoid · tinyglobby · pathe · cookie · escape-html · rheo-ts-dogfood 14 functions (TS) · rheo-log-report 16 functions across 3 modules (TS), itoa · adler2 · rheo-marks10 · rheo-retry (Rust) | read + write; generated projects pass their own tests; optimize gated by each suite |
 
 ## Recommended order (2026-11-29)
 
@@ -115,7 +115,12 @@ The previous ledger is archived at
    adapter that binds values. The dogfood module
    `tmpagent/rheo-ts-dogfood/src/stats.ts` is six generated functions from
    these clauses; its suite is 14/14 (8 text + 6 stats), and `check` is 6/6
-   byte-exact.
+   byte-exact. A larger generated package, `tmpagent/rheo-log-report`, is
+   three modules and 16 functions (`stats` 5, `text` 8, `checks` 3); Bun is
+   16/16 and every function is byte-exact. The three-stage
+   filter+map+reduce sentence (`keeps … and maps each … and returns the sum`)
+   is not consumable by `fill`: the predicate split at ` and maps each `, so
+   it was dropped from the package and is the next translator gap.
 
 7. **The 10×10 marks family.** A complete sentence states the grid and the win
    length: `first to five wins`. Acceptance: it builds a 10×10 board with a
