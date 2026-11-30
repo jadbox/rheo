@@ -22,9 +22,9 @@ The previous ledger is archived at
 | --- | --- | --- |
 | Authored TS (authored corpus) | 58/63 exact · 58 token-equal · 0 refused | `scripts/scan-ts.py` |
 | Published TS dist scan | 421/455 exact · 32 not exact · 2 refused | 20 files; methods counted. Function-only slice: 248/274 · 17 · 9 (`scripts/ts_scan3.py`) |
-| Rust corpus | 3440 full / 3435 fast · wrong 0 | `RHEO_REQUIRE_INPUTS=1` |
-| Gate | 51 s, 211 binaries | `scripts/test-parallel.sh` |
-| Optimizer | 2 laws, both dogfooded | inline a returned binding; drop a dead write |
+| Rust corpus | 3512 fast · wrong 0 (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
+| Gate | ~50 s, 211 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
+| Optimizer | 3 laws, none firing on published crates | inline a returned binding; drop a dead write; fold an accumulator loop |
 | Prose plan merge | merge + named blocker | `rheo ask "simplify …"` |
 | Translator | 30/40 held-out sentences | `docs/decisions/0155` |
 | Dogfood packages | nanoid · tinyglobby · pathe · cookie · escape-html (TS), itoa · adler2 (Rust) | read + write on all; optimize gated by each suite |
@@ -40,8 +40,8 @@ later item to dodge a failing earlier one.
    **Status:** **58/63 exact · 5 not exact · 0 refused** (`scripts/scan-ts.py`).
    **Third-party dogfood:** `medeligo-web` (33 files, 16 with functions) is
    **39/39 exact, 0 refused** — it was 37/39 until the annotation law landed.
-   **Self-dogfood:** rheo's own `crates/*/src/*.rs` is 163 files, **2883
-   functions · 2706 exact · 58 not exact · 119 refused**; the causes are
+   **Self-dogfood:** rheo's own `crates/*/src/*.rs` is 163 files, **2887
+   functions · 2744 exact · 25 not exact · 118 refused**; the causes are
    recorded in `log.md` (2026-11-29).
 
    **Both columns, one run.** `check` reports the byte-exact count beside the
@@ -70,8 +70,8 @@ later item to dodge a failing earlier one.
    | no declared mechanism cue (an empty projection) | 1 | `stripLiteral` |
    | a clause sequence dump | 1 | `stripLiteralFromToken` |
 
-   One is an empty projection (a body shape the sequence law declines), one is
-   a clause sequence dump.
+   Two left, one cause each: an empty projection (a body shape the sequence law
+   declines) and a clause sequence dump.
 3. **The seam.** Acceptance: each law moves to a template row, so a language
    is two tables and two verbs. Falsifier: a second emitter (Python)
    reproduces the row without touching the shared IR.
@@ -239,7 +239,7 @@ form is lost. Inventory over the self-dogfood corpus (2883 bodies):
 | `while` / `loop`+`break` / `for each` / `do-while` | yes (words) | `sequence.rs` |
 | `let` / `let mut` / `const` / `var` | yes (`declaration`) | `spec.rs` |
 | `match` value vs statement | yes (quoted vs restated) | `code_prose.rs` |
-| match arm: expression vs block | **no** when decomposed | 5 bodies |
+| match arm: expression vs block | **yes** (2026-11-29) — the arm effect carries `form = "expr"` for an unbraced arm, and `Stmt::Match` arms are `(pattern, body, inline)` | `compaction.rs::match_atom`, corpus 3508 → 3512 |
 | try/catch, do-while | yes, opaquely (restated whole) | `block.rs` |
 | method chain vs accumulator loop | **no** — the loop becomes `.sum()` | ≈0 outside fixtures |
 
@@ -248,16 +248,18 @@ guard fix, and the discriminator is already in the sentence (`otherwise`). The
 fix is a precedence rule plus one `form` bit: a `returns … when …; otherwise …`
 run is a value chain and must not be claimed as `retif`.
 
-## Open soundness risk in the optimizer (found 2026-11-29)
+## Optimizer soundness — resolved 2026-11-29
 
-The optimizer splices the **generated** body. Where the writer drops or
-restructures something (the 58 not-exact bodies: a leading binding before a
-match, a value-if, a match arm block), the splice would apply the writer's
-error, not the law's change — e.g. `translator.rs::split_keyword` loses its
-`let line = line.trim()` binding in the printed form. `cargo test` catches most
-of it (compilation), but not all. The law-level fix: apply the *law's* diff to
-the source text, never the writer's whole-body reconstruction, which is the edit
-law taken one step further (a diff computed from the laws, not from the print).
+The optimizer used to splice the **generated** body, so a body the writer
+re-expressed (a dropped binding, a re-split arm) would apply the writer's error
+rather than the law's change. It now runs the laws on the **source** body; the
+sentence only gates. Proved on `translator.rs::split_keyword`, whose printed form
+loses `let line = line.trim()`: `simplify` reports 66 unchanged, 0 rewritten, and
+the file is byte-identical.
+
+That change removed the flagship loop→sum rewrite, which had been the writer's
+craft; it is now a law (`optimize::fold_loops`). The mapped and fallible folds
+are recorded losers.
 
 ## One sentence, two needs (measured 2026-11-29)
 
@@ -271,15 +273,11 @@ consumers and cannot both win:
 | writing a tail conditional | quoted | decomposed arms re-emit as a guard and the source form is lost |
 | writing a whole-body conditional | decomposed | the writer builds the if-expression itself |
 
-Current rule: a conditional **after bindings** is quoted (the tail case), a
-**whole-body** conditional stays decomposed. Measured: the quoted form applied
-everywhere raised the corpus by 21 bodies but broke the contract-vs-body judge;
-this split keeps both.
-
-**Open design question:** a sentence should state the form (the guard fix did
-this for guard vs value) without preventing comparison. The candidate is one
-`form` field on the conditional effect, so the comparison looks at effects and
-the writer looks at the form — the same shape used for `braced`.
+**Resolved 2026-11-29** by stating the *source* form rather than the *output*
+form: a guarded run reads as guarded clauses, a value-if as a chain, and the
+writer follows. Comparison still sees decomposed effects (so the contract-vs-body
+judge keeps working), and the quoted form is now only what a genuinely
+unreadable value gets. See "The conditional's form — resolved".
 
 ## The edit law (edit, not reprint) — opened 2026-11-29
 
@@ -308,12 +306,15 @@ spec from a request  no spans (a feature sentence)
 - `simplify` on a commented TypeScript file becomes possible without inventing
   formatting rules.
 
-**First move — landed differently, and measured.** The byte range on `Span` is
-not needed to get the first half of the property: `check` now patches the source
-with the printed body and asks whether anything changed, so a body the laws do
-not alter is byte-exact by construction. Measured: **1 → 956** of 2694. What
-remains (1738 bodies) is where the writer reorders or re-splits lines, and that
-is exactly where a span per clause is required.
+**First half — landed and measured.** The byte range on `Span` was not needed
+for the property that matters first: `check` patches the source with the printed
+body and asks whether anything changed, and a rewrite may not change bytes
+without changing tokens. Measured: byte-exact went **1 → 956 → 2695 of 2695
+exact** — every body the laws do not alter is written back as it stands, while
+the printer's own text would have reflowed 2322 of them. What remains is the
+changed-body case: an edit must be the *law's* diff, which the optimizer now does
+by running the laws on the source. A span per clause is needed only for a
+language whose laws are not line-local.
 
 **Falsifier:** a body where a changed clause's span cannot be identified in the
 source without re-parsing the prose — then the patch needs the writer's parse,
@@ -350,21 +351,21 @@ the work it describes. A status names a measured figure and its corpus;
 track (a proposal, a migration, a corpus), it gets its own `##` section here
 and its own status line, so this list stays the single index of what moves.
 
-## The conditional's form (measured 2026-11-29)
+## The conditional's form — resolved 2026-11-29
 
-The guard half of the 38 is fixed: the reader now states `when c, then
-`return a`` (11 bodies), leaving the value-if half (21) as the open class:
+The class that consumed six attempts is closed. Three sentences now name three
+source forms, and the writer follows each:
 
-38 of the 69 self-dogfood not-exact bodies are one cause: a conditional's
-**form** is not carried. A value-if (`if c { a } else { b }` in value position)
-and a guard with a tail (`if c { return a } b`) read as the same sentence, so the
-writer prints one and the other loses — 21 bodies one way, 17 the other, plus 4
-where the writer introduces an early return with no source counterpart.
+| source form | sentence | effects |
+| --- | --- | --- |
+| guard + tail (`if c { return a } b`) | `when c, then return a; returns b` | `when` + `return` |
+| guarded run (`if c { return v }` ×n, tail) | `when c, then return v; …; returns w` | `when`/`retif` arms |
+| value-if (`if c { a } else { b }` as a value) | `returns a when c; otherwise b` | `if_value`/`if_default`, hoisted into the body tail |
 
-The fix is the form layer, not a new sentence: the reader sets `form` on the
-conditional (`else` in the source ⇒ value), and the writer honours it. Attempts
-of this shape have been reverted five times in this repository; the first step
-is to name the carrier and measure the two classes separately.
+The last piece was not a new effect field: the reader already knew the
+difference and stated only one form. Splitting the sentence was enough, and the
+bindings-precede special case in `explain_bound` is deleted. Corpus 3497 → 3512
+over the three steps; self-dogfood not-exact 34 → 25.
 
 ## The form layer (opened 2026-11-29)
 
@@ -484,8 +485,10 @@ The statement writers are already `&[Stmt]`-shaped (`rust_sequence`,
 
 ## Open defects (named, not fixed)
 
-- `mapEvalOrigin` (vite-node) still refuses: a statement shape outside the
-  grammar after the regex fix.
+- `stripLiteral` (strip-literal) refuses: two bindings before an accumulator
+  loop; the emitter reads the first bind as the seed, so the prelude needs a
+  typed binding before the row can land.
+- `stripLiteralFromToken` refuses: a clause sequence dump.
 - An expression-bodied arrow and a ternary chain keep the writer's form, not
   the source's; the clause grammar has no spelling for either.
 - `let`/`const` and loop-versus-fold are translation choices, not misses.
