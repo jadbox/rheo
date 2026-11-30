@@ -677,6 +677,17 @@ wrong).
 
 Corpus 3884 exact, lossy 5, refused_spec 0, wrong 0.
 
+**A body's final expression is its value (2026-11-30).** `render_prose`
+(spec.rs) rebuilds as `… Ok(sentence); }` where the source is `… Ok(sentence) }`:
+the reader restated the function's final expression as a quoted `then`
+statement, so the writer appends `;` and the function now returns `()` — a
+body that no longer means the same program. The tail is a value, not a
+statement; the fix belongs in the sequence law's tail branch, which must know
+whether the function declares a value (`declares_unit`) before converting a
+restated tail to `returns`. Recorded here as the next law; the corpus
+differential does not execute these bodies, so `wrong` stays 0 while the
+printed body is wrong.
+
 ## Real-world prose→code: the cat server (2026-11-30)
 
 Prompt, through the OpenAI-compatible service:
