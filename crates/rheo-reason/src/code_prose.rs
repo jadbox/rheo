@@ -53,10 +53,6 @@ fn mask_raw_strings(body: &str) -> Result<(String, Vec<String>), String> {
                 if let Some(found) = body[cursor + 1..].find(&close) {
                     let end = cursor + 1 + found + close.len();
                     let literal = &body[at..end];
-                    if literal.contains('\u{60}') {
-                        return Err("a raw string with a backtick is not the reader's shape yet"
-                            .to_string());
-                    }
                     out.push_str(&format!("rheo_raw_{}", literals.len()));
                     literals.push(literal.to_string());
                     at = end;
@@ -77,7 +73,13 @@ fn mask_raw_strings(body: &str) -> Result<(String, Vec<String>), String> {
 fn restore_raw(text: &str, literals: &[String]) -> String {
     let mut out = text.to_string();
     for (index, literal) in literals.iter().enumerate() {
-        out = out.replace(&format!("rheo_raw_{index}"), literal);
+        let token = format!("rheo_raw_{index}");
+        // A literal that itself contains a backtick needs the wider fence;
+        // the sentence must stay one span, not close at the literal's tick.
+        let fenced = crate::prose::fence(&token);
+        let replacement = crate::prose::fence(literal);
+        out = out.replace(&fenced, &replacement);
+        out = out.replace(&token, literal);
     }
     out
 }
@@ -1934,6 +1936,18 @@ mod tests {
         assert_eq!(
             text,
             "`doubled_positives` keeps the `values` when `x > 0` and maps each x to `x * 2`."
+        );
+    }
+
+    #[test]
+    fn a_raw_string_with_a_backtick_is_one_span() {
+        let text = explain_function(
+            "fn help() -> &'static str { r#\"use `rheo` to ask\"# }",
+        )
+        .expect("raw string");
+        assert_eq!(
+            text,
+            "`help` returns `` r#\"use `rheo` to ask\"# ``."
         );
     }
 

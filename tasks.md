@@ -652,6 +652,15 @@ guard fix, and the discriminator is already in the sentence (`otherwise`). The
 fix is a precedence rule plus one `form` bit: a `returns … when …; otherwise …`
 run is a value chain and must not be claimed as `retif`.
 
+**A raw string with a backtick is data (2026-11-30).** The reader used to
+refuse `r#"use `rheo`"#` because the sentence delimits code with backticks.
+The literal is now masked, then restored with the wider fence
+(`` `` r#"…"# `` ``), so `help`/`print_help` read and rebuild identically.
+Corpus 3642 → 3643, explain refusals 27 → 25. Boundary: when the literal is
+the whole value the wider fence is exact; when it is embedded in a larger span
+(a call argument), the enclosing span is still single-fenced, so the sentence
+reads but the span is ambiguous. Widening the enclosing span is the next step.
+
 **Refusal triage (2026-11-30).** The fast corpus has 97 refusals in 3727
 bodies (2.6%); every one is a fallback refusal (the specific law declined and
 the composer also failed or did not reproject). Ranked by functions recovered
