@@ -212,6 +212,10 @@ fn even_sum_maps_to_filter_then_sum_in_both_adapters() {
         translate(Language::TypeScript, "returns the sum of the even values in `xs`").unwrap(),
         expected
     );
+    let spec = rheo_reason::spec::project_prose("body", expected).expect("spec");
+    assert_eq!(spec.effects[0].kind, "filter");
+    assert_eq!(spec.effects[0].relation, "predicate");
+    assert_eq!(spec.effects[0].object, "x % 2 == 0");
 }
 
 #[test]

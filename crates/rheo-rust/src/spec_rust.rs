@@ -658,14 +658,21 @@ fn rust_chain(transform: &rheo_reason::adapter::Transform, copied: bool) -> Resu
         out.push_str(".copied()");
     }
     if let Some(filter) = &transform.filter {
-        let threshold = filter
-            .threshold()
-            .parse::<i64>()
-            .map_err(|_| "a filter threshold must be a literal".to_string())?;
-        out.push_str(&format!(
-            ".filter(|x| *x {} {threshold})",
-            filter.operator()
-        ));
+        if let Some(predicate) = filter.value_predicate() {
+            match filter.variable() {
+                Some(var) => out.push_str(&format!(".filter(|&{var}| {predicate})")),
+                None => out.push_str(&format!(".filter(|_| {predicate})")),
+            }
+        } else {
+            let threshold = filter
+                .threshold()
+                .parse::<i64>()
+                .map_err(|_| "a filter threshold must be a literal".to_string())?;
+            out.push_str(&format!(
+                ".filter(|x| *x {} {threshold})",
+                filter.operator()
+            ));
+        }
     }
     if let Some((param, value)) = &transform.map {
         out.push_str(&format!(".map(|{param}| {value})"));

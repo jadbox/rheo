@@ -1967,7 +1967,12 @@ them`) compose two effects in order: one pass,
 `iter().copied().filter(|x| *x > 0).sum()` or
 `iter().copied().map(|x| x * 2).sum()`, with the anaphor `them` bound to the
 set the first effect produces. The composition is declared, not inferred:
-another noun (`the sum of the scores`) refuses. A **filter** (`keeps the xs when x > 0`) is
+A filter predicate may be any code expression: a clause such as
+`` keeps the xs when `x % 2 == 0` `` binds the predicate's first identifier as the element and strips the source
+adapter's reference dereference. Rust emits `.filter(|&x| x % 2 == 0)`,
+TypeScript `.filter((x) => x % 2 == 0)`, and Python renames the predicate onto
+its comprehension variable. The predicate is a code span, not prose; an
+unfenced condition remains the closed `lt`/`gt` vocabulary. A **filter** (`keeps the xs when x > 0`) is
 `iter().copied().filter(|x| *x > 0).collect()`, and a **map**
 (`maps each x in xs to x * 2`) is `iter().copied().map(|x| x * 2).collect()`;
 both are typed `Vec<i64>` and proved on list samples. A **reduction request**

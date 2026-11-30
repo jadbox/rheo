@@ -393,8 +393,12 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     declaration: String::new(),
                     kind: "filter",
                     subject: ident(&iter),
+                    object: if relation == "predicate" {
+                        threshold.clone()
+                    } else {
+                        literal_or_ident(&threshold)
+                    },
                     relation,
-                    object: literal_or_ident(&threshold),
                     span: span.clone(),
                 },
                 Effect {
@@ -456,8 +460,12 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     declaration: String::new(),
                     kind: "filter",
                     subject: ident(&iter),
+                    object: if relation == "predicate" {
+                        threshold.clone()
+                    } else {
+                        literal_or_ident(&threshold)
+                    },
                     relation,
-                    object: literal_or_ident(&threshold),
                     span: span.clone(),
                 },
                 Effect {
@@ -470,6 +478,21 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     span,
                 },
             ],
+        });
+    }
+    // A predicate filter: `keeps the xs when `x % 2 == 0``.
+    if let Some((iter, predicate)) = predicate_filter_clause(&lowered) {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects: vec![Effect {
+                form: String::new(),
+                declaration: String::new(),
+                kind: "filter",
+                subject: ident(&iter),
+                relation: "predicate".to_string(),
+                object: predicate,
+                span,
+            }],
         });
     }
     // A filter: `keeps the xs when x > 0`.
@@ -1914,7 +1937,10 @@ fn map_clause(lowered: &str) -> Option<(String, String, String)> {
 fn filter_reduce(text: &str) -> Option<(String, String, String, String)> {
     let lowered = strip_owner(text);
     let (left, right) = lowered.split_once(" and returns ")?;
-    let (iter, relation, threshold) = filter_clause(left)?;
+    let (iter, relation, threshold) = filter_clause(left).or_else(|| {
+        predicate_filter_clause(left)
+            .map(|(iter, predicate)| (iter, "predicate".to_string(), predicate))
+    })?;
     let right = right.trim().strip_prefix("the ").unwrap_or(right.trim());
     let op = ["sum", "product", "largest", "smallest", "count"]
         .into_iter()
@@ -1962,6 +1988,27 @@ fn strip_owner(text: &str) -> &str {
     } else {
         text
     }
+}
+
+/// `keeps the xs when `x % 2 == 0``: the predicate is one code span, not a
+/// prose comparison. The span is an expression; the emitter binds its first
+/// identifier as the element.
+fn predicate_filter_clause(lowered: &str) -> Option<(String, String)> {
+    let lowered = strip_owner(lowered);
+    let rest = lowered
+        .strip_prefix("keeps ")
+        .or_else(|| lowered.strip_prefix("keep "))?;
+    let rest = rest.strip_prefix("the ").unwrap_or(rest);
+    let (iter, condition) = rest.split_once(" when ")?;
+    let condition = condition.split(" to ").next().unwrap_or(condition).trim();
+    if !(condition.starts_with('`') && condition.ends_with('`') && condition.len() > 2) {
+        return None;
+    }
+    let predicate = condition.trim_matches('`').trim();
+    if predicate.is_empty() || !crate::code_source::is_expression(predicate) {
+        return None;
+    }
+    Some((unfence(iter.trim()), predicate.to_string()))
 }
 
 fn filter_clause(lowered: &str) -> Option<(String, String, String)> {

@@ -3288,11 +3288,18 @@ fn ts_expression(body: &rheo_reason::adapter::Body) -> Result<String, String> {
 fn ts_chain(transform: &rheo_reason::adapter::Transform) -> String {
     let mut out = transform.collection.clone();
     if let Some(filter) = &transform.filter {
-        out.push_str(&format!(
-            ".filter((x) => x {} {})",
-            filter.operator(),
-            filter.threshold()
-        ));
+        if let Some(predicate) = filter.value_predicate() {
+            // A predicate with no element is constant; bind a discarded name
+            // rather than dropping the filter.
+            let var = filter.variable().unwrap_or("_");
+            out.push_str(&format!(".filter(({var}) => {predicate})"));
+        } else {
+            out.push_str(&format!(
+                ".filter((x) => x {} {})",
+                filter.operator(),
+                filter.threshold()
+            ));
+        }
     }
     if let Some((param, value)) = &transform.map {
         out.push_str(&format!(".map(({param}) => {value})"));
@@ -4344,6 +4351,36 @@ mod loop_form_tests {
         let source = "export function f(xs: string[]): void {\n  for (let x of xs) {\n    x = x + '!';\n  }\n}\n";
         let made = round_trip(source);
         assert!(made.contains("for (let x of xs)"), "{made}");
+    }
+
+    #[test]
+    fn a_predicate_filter_is_a_closure() {
+        let spec = rheo_reason::spec::project_prose(
+            "body",
+            "keeps the `values` when `value % 2 == 0` and returns the sum of them.",
+        )
+        .expect("spec");
+        let made = synthesize_spec(&spec, "export function f(values: number[]): number")
+            .expect("emit");
+        assert!(
+            made.source
+                .contains("values.filter((value) => value % 2 == 0).reduce((a, b) => a + b, 0)"),
+            "{}",
+            made.source
+        );
+        let negative = rheo_reason::spec::project_prose(
+            "body",
+            "keeps the `values` when `*value < 0` and returns the sum of them.",
+        )
+        .expect("spec");
+        let made = synthesize_spec(&negative, "export function f(values: number[]): number")
+            .expect("emit");
+        assert!(
+            made.source
+                .contains("values.filter((value) => value < 0).reduce((a, b) => a + b, 0)"),
+            "{}",
+            made.source
+        );
     }
 
     #[test]

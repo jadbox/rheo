@@ -407,3 +407,30 @@ fn a_commutative_term_synthesizes_a_different_but_equal_body() {
         assert_eq!(original, synthesized, "a = {value}");
     }
 }
+
+#[test]
+fn a_predicate_filter_is_a_borrowed_closure() {
+    let spec = project_prose(
+        "body",
+        "keeps the `values` when `value % 2 == 0` and returns the sum of them.",
+    )
+    .expect("spec");
+    let made = synth_with(&spec, Some("pub fn even_total(values: &[i64]) -> i64")).expect("synth");
+    assert!(
+        made.body.contains(".filter(|&value| value % 2 == 0)"),
+        "{}",
+        made.body
+    );
+    let negative = project_prose(
+        "body",
+        "keeps the `values` when `*value < 0` and returns the sum of them.",
+    )
+    .expect("spec");
+    let made = synth_with(&negative, Some("pub fn negative_total(values: &[i64]) -> i64"))
+        .expect("synth");
+    assert!(
+        made.body.contains(".filter(|&value| value < 0)"),
+        "{}",
+        made.body
+    );
+}

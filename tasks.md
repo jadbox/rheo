@@ -22,12 +22,12 @@ The previous ledger is archived at
 | --- | --- | --- |
 | Authored TS (authored corpus) | 60/63 exact · 60 token-equal · 0 refused | `scripts/scan-ts.py` |
 | Published TS (local packages) | 232/233 exact · 232 token-equal · 1 not exact · 0 refused | `scripts/scan-published-ts.sh`; 32 files hash-locked, 14 packages. The old 421/455 corpus is retired |
-| Rust corpus | 3522 fast · wrong 0 (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
+| Rust corpus | 3539 fast · wrong 0 (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
 | Gate | ~50 s, 211 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
 | Optimizer | 5 laws; condition inline gated on pxfm/kurbo/tract-linalg | sole-slot gated on 10 crates; coverage is the filter |
 | Prose plan merge | merge + named blocker | `rheo ask "simplify …"` |
 | Translator | 39/40 held-out sentences | `code_phrase_holdout` |
-| Dogfood packages | nanoid · tinyglobby · pathe · cookie · escape-html · rheo-ts-dogfood (TS), itoa · adler2 · rheo-marks10 · rheo-retry (Rust) | read + write; generated projects pass their own tests; optimize gated by each suite |
+| Dogfood packages | nanoid · tinyglobby · pathe · cookie · escape-html · rheo-ts-dogfood 14 functions (TS), itoa · adler2 · rheo-marks10 · rheo-retry (Rust) | read + write; generated projects pass their own tests; optimize gated by each suite |
 
 ## Recommended order (2026-11-29)
 
@@ -107,7 +107,15 @@ The previous ledger is archived at
    **Status:** **done for nine rows** — the phrase rows, the first-match law
    (value and index), and the two-accumulator `smallest and largest` law;
    held-out **30/40 → 39/40**, no wrong mappings. Only the honest `average`
-   refusal remains.
+   refusal remains. The even-sum row now synthesizes end to end: a filter
+   predicate is an arbitrary code expression, not just `lt`/`gt`. TypeScript
+   emits `values.filter((value) => value % 2 == 0).reduce((a, b) => a + b, 0)`;
+   Rust emits `.filter(|&value| value % 2 == 0).sum()`. A value predicate
+   strips the source's reference deref (`*value < 0` → `value < 0`) for the
+   adapter that binds values. The dogfood module
+   `tmpagent/rheo-ts-dogfood/src/stats.ts` is six generated functions from
+   these clauses; its suite is 14/14 (8 text + 6 stats), and `check` is 6/6
+   byte-exact.
 
 7. **The 10×10 marks family.** A complete sentence states the grid and the win
    length: `first to five wins`. Acceptance: it builds a 10×10 board with a

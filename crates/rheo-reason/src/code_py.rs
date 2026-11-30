@@ -733,7 +733,13 @@ fn py_guard(transform: &crate::synth_body::Transform) -> String {
     transform
         .filter
         .as_ref()
-        .map(|filter| format!(" if x {} {}", filter.operator(), filter.threshold()))
+        .map(|filter| match filter.value_predicate() {
+            Some(predicate) => {
+                let var = filter.variable().unwrap_or("x");
+                format!(" if {}", rename(&predicate, var, "x"))
+            }
+            None => format!(" if x {} {}", filter.operator(), filter.threshold()),
+        })
         .unwrap_or_default()
 }
 

@@ -21,6 +21,10 @@ pub enum Reduction {
 pub enum Filter {
     Lt(String),
     Gt(String),
+    /// An arbitrary code predicate over the element, e.g. `value % 2 == 0`.
+    /// The first identifier is the element binding; another free name is a
+    /// capture from the surrounding scope, not a second element.
+    Expr(String),
 }
 
 impl Filter {
@@ -28,13 +32,50 @@ impl Filter {
         match self {
             Filter::Lt(_) => "<",
             Filter::Gt(_) => ">",
+            Filter::Expr(_) => "",
         }
     }
 
     pub fn threshold(&self) -> &str {
         match self {
             Filter::Lt(threshold) | Filter::Gt(threshold) => threshold,
+            Filter::Expr(predicate) => predicate,
         }
+    }
+
+    pub fn predicate(&self) -> Option<&str> {
+        match self {
+            Filter::Expr(predicate) => Some(predicate),
+            _ => None,
+        }
+    }
+
+    /// The predicate over the element's value: a leading `*value` is the
+    /// source adapter's reference dereference, not part of the value.
+    pub fn value_predicate(&self) -> Option<String> {
+        let predicate = self.predicate()?;
+        let var = self.variable()?;
+        let deref = format!("*{var}");
+        Some(match predicate.strip_prefix(&deref) {
+            Some(rest) => format!("{var}{rest}"),
+            None => predicate.to_string(),
+        })
+    }
+
+    /// The element variable of a predicate: its first identifier.
+    pub fn variable(&self) -> Option<&str> {
+        let predicate = self.predicate()?;
+        let start = predicate
+            .char_indices()
+            .find(|(_, ch)| ch.is_ascii_alphabetic() || *ch == '_')
+            .map(|(at, _)| at)?;
+        let rest = &predicate[start..];
+        let end = rest
+            .char_indices()
+            .find(|(_, ch)| !(ch.is_ascii_alphanumeric() || *ch == '_'))
+            .map(|(at, _)| at)
+            .unwrap_or(rest.len());
+        Some(&rest[..end])
     }
 }
 
@@ -412,6 +453,12 @@ fn reduce_body(spec: &Spec) -> Result<Body, String> {
     let filter = filter
         .map(|filter| {
             let threshold = filter.object.trim();
+            if filter.relation == "predicate" {
+                if threshold.is_empty() || !crate::code_source::is_expression(threshold) {
+                    return Err("a filter predicate is not an expression".to_string());
+                }
+                return Ok(Filter::Expr(threshold.to_string()));
+            }
             if !threshold.is_empty()
                 && !threshold
                     .chars()
