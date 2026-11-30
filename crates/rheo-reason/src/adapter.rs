@@ -7,16 +7,22 @@
 //! boundary is a compiler check rather than a convention.
 
 pub use crate::block::{block_statement, compound_update, place, Expr, Stmt};
+pub use crate::code_eval::{evaluate, Value};
 pub use crate::code_source::{
-    function_slice, is_expression, library_function_names, opens_regex, skip_regex,
+    code_mask, function_slice, is_expression, library_function_names, opens_regex, skip_regex,
     strip_block_comments,
 };
 pub use crate::prose::{
     arithmetic_sentence, composition_sentence, fence, filter_sentence, flatten,
     guard_sentence, guard_sentence_in, loop_clause, loop_sentence, map_sentence,
-    reduce_sentence, render_sentence, state_clause, split_outside_fences, Loop,
+    reduce_sentence, render_sentence, split_outside_fences, split_statements, state_clause, Loop,
 };
-pub use crate::spec::{project_prose, request_spec, Effect, Spec};
+pub use crate::spec::{
+    bridge_relation, declared_signature, ident, literal_kind, normalize_mechanism, plain_ident,
+    project_request, render_prose, slot_name, state_guard, state_name, type_kind, Generated,
+    project_prose, request_spec, Effect, Spec,
+};
+pub use crate::term::SpannedTerm;
 pub use crate::synth_body::{
     from_spec, signature, Body, Reduction, StateRelation, Transform, Type,
 };

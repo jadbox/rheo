@@ -212,8 +212,19 @@ later item to dodge a failing earlier one.
    edition 2024; the form ratchet reads the adapter from its own crate.
 
    Every digit unchanged: corpus 3514 fast, authored 58/63, dist 421/455 · 32 · 2,
-   gate 48 s. Next: `code_prose` and `code_py` on the same pattern, then the door
-   ratchet tightens from "names `rheo_ts`" to "names only `rheo_reason::adapter`".
+   gate 48 s.
+
+   **The boundary is a compiler check now (2026-11-29).** The ratchet was
+   retargeted from "does not name `code_ts`" (vacuous once the module moved) to
+   the real rule: an adapter may touch the engine only through
+   `rheo_reason::adapter`. The Rust adapter obeyed it after one mechanical pass —
+   `spec_rust` now reads `adapter` for fourteen items (`code_eval`, `code_mask`,
+   `split_statements`, `SpannedTerm`, the spec helpers), so the API gained those
+   and both adapters are covered by `adapters_touch_only_the_adapter_api`.
+
+   Next: `code_prose` and `code_py` move on the same pattern. `code_prose` is the
+   Rust *reader* and the largest remaining adapter body; its dependencies on
+   `prose`, `reader_seq` and `block` must go through the API like the others.
 
 8. **Tooling.** Implement the tooling proposal in `docs/plantools.md`.
    **Status:** **not started.** The document is deliberately unread: read it
@@ -424,6 +435,31 @@ the guard stops reading `effect.form`.
    `round_trip.rs`). `crates/rheo-code` holds `assemble` (both languages).
    Next phase: `rheo-ts` (the TypeScript adapter) on the same pattern, then
    `code_prose`/`code_py`.
+
+## The adapter API (opened 2026-11-29)
+
+`rheo_reason::adapter` is the vocabulary an adapter may touch, and
+`adapters_touch_only_the_adapter_api` fails the build if an adapter reaches past
+it. That is the boundary the seam needs: an engine refactor no longer costs one
+edit per adapter.
+
+**Open design question — the API can grow into a dumping ground.** Today it is
+one flat re-export list of ~44 items, and the ratchet prevents reaching
+*around* it but not *into* it: an adapter may use every item, including ones
+meant for another role. The candidate structure is by role, not by module:
+
+```text
+adapter::span      Span and its text
+adapter::body      Stmt/Expr, the row vocabulary, from_spec, signature
+adapter::sentence  fence/flatten/split_outside_fences, the constructors
+adapter::spec      Spec/Effect, project_prose, request_spec
+adapter::eval      Value, evaluate          (only a test consumer today)
+```
+
+with the ratchet able to say "an adapter may use span, body and sentence, but
+`spec` only to project" — which is the difference between a door and a lobby.
+Not done: it is a naming exercise with no measured consumer yet, and the flat
+list is honest about what is actually shared.
 
 ## The crate split
 

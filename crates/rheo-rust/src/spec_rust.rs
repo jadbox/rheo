@@ -3,8 +3,8 @@
 //! Moved verbatim out of `spec.rs` so a language is a module, not a branch in
 //! the projector. The laws live in `synth_body`; this file only spells them.
 
-use rheo_reason::code_eval::Value;
-use rheo_reason::spec::{
+use rheo_reason::adapter::Value;
+use rheo_reason::adapter::{
     Effect, Generated, Spec, bridge_relation, declared_signature, ident, literal_kind,
     normalize_mechanism, plain_ident, project_prose, project_request, render_prose, slot_name,
     state_guard, state_name, type_kind,
@@ -12,10 +12,10 @@ use rheo_reason::spec::{
 use std::collections::BTreeMap;
 
 pub(crate) fn synth_rust_body(
-    body: &rheo_reason::synth_body::Body,
+    body: &rheo_reason::adapter::Body,
     signature: Option<&str>,
 ) -> Result<Generated, String> {
-    use rheo_reason::synth_body::{Body, Reduction};
+    use rheo_reason::adapter::{Body, Reduction};
     match body {
         Body::Quantify {
             any,
@@ -267,22 +267,22 @@ pub(crate) fn synth_rust_body(
             let mut lines = Vec::new();
             for step in steps {
                 let call = match step.relation {
-                    rheo_reason::synth_body::StateRelation::InsertFront => {
+                    rheo_reason::adapter::StateRelation::InsertFront => {
                         format!("{}.insert(0, {});", step.collection, step.value)
                     }
-                    rheo_reason::synth_body::StateRelation::Append => {
+                    rheo_reason::adapter::StateRelation::Append => {
                         format!("{}.push({});", step.collection, step.value)
                     }
-                    rheo_reason::synth_body::StateRelation::DropLast => {
+                    rheo_reason::adapter::StateRelation::DropLast => {
                         format!("{}.pop();", step.collection)
                     }
-                    rheo_reason::synth_body::StateRelation::DropFirst => {
+                    rheo_reason::adapter::StateRelation::DropFirst => {
                         format!("{}.remove(0);", step.collection)
                     }
-                    rheo_reason::synth_body::StateRelation::Set => {
+                    rheo_reason::adapter::StateRelation::Set => {
                         format!("{} = {};", step.collection, step.value)
                     }
-                    rheo_reason::synth_body::StateRelation::AppendText => {
+                    rheo_reason::adapter::StateRelation::AppendText => {
                         format!("{}.push({});", step.collection, step.value)
                     }
                 };
@@ -324,7 +324,7 @@ pub(crate) fn synth_rust_body(
                 .ok_or("the signature has no function name")?;
             let (body, source) = match (acc, tail) {
                 (Some(acc), Some(tail)) => {
-                    let term = rheo_reason::term::SpannedTerm::parse(tail)
+                    let term = rheo_reason::adapter::SpannedTerm::parse(tail)
                         .ok_or("a fold tail must be a closed term")?
                         .emit_rust();
                     let body =
@@ -461,7 +461,7 @@ pub(crate) fn synth_rust_body(
                     .cloned()
                     .unwrap_or_else(|| side.to_string())
             };
-            let term = rheo_reason::term::SpannedTerm::parse(&format!(
+            let term = rheo_reason::adapter::SpannedTerm::parse(&format!(
                 "{} {op} {}",
                 mapped(left),
                 mapped(right)
@@ -647,9 +647,9 @@ fn result_ok(ret: &str) -> Option<String> {
 }
 
 /// `xs.iter()[.copied()][.filter(...)][.map(...)]`.
-fn rust_chain(transform: &rheo_reason::synth_body::Transform, copied: bool) -> Result<String, String> {
+fn rust_chain(transform: &rheo_reason::adapter::Transform, copied: bool) -> Result<String, String> {
     let mut out =
-        if rheo_reason::block::place(&transform.collection) && !transform.collection.contains('(') {
+        if rheo_reason::adapter::place(&transform.collection) && !transform.collection.contains('(') {
             format!("{}.iter()", transform.collection)
         } else {
             transform.collection.clone()
@@ -673,9 +673,9 @@ fn rust_chain(transform: &rheo_reason::synth_body::Transform, copied: bool) -> R
     Ok(out)
 }
 
-fn rust_sequence(stmts: &[rheo_reason::block::Stmt], indent: usize) -> Result<String, String> {
-    use rheo_reason::block::{Expr, Stmt};
-    use rheo_reason::synth_body::StateRelation;
+fn rust_sequence(stmts: &[rheo_reason::adapter::Stmt], indent: usize) -> Result<String, String> {
+    use rheo_reason::adapter::{Expr, Stmt};
+    use rheo_reason::adapter::StateRelation;
     let pad = "    ".repeat(indent);
     let inner = "    ".repeat(indent + 1);
     let mut out = String::new();
@@ -696,8 +696,8 @@ fn rust_sequence(stmts: &[rheo_reason::block::Stmt], indent: usize) -> Result<St
                 // A block statement (`if`, `match`, `loop`, …) is not
                 // terminated: a `;` after the brace is a separate empty
                 // statement, and the source does not carry one.
-                let value = rheo_reason::block::compound_update(value).unwrap_or_else(|| value.clone());
-                if rheo_reason::block::block_statement(&value) {
+                let value = rheo_reason::adapter::compound_update(value).unwrap_or_else(|| value.clone());
+                if rheo_reason::adapter::block_statement(&value) {
                     out.push_str(&format!("{pad}{value}\n"));
                 } else {
                     out.push_str(&format!("{pad}{value};\n"));
@@ -753,7 +753,7 @@ fn rust_sequence(stmts: &[rheo_reason::block::Stmt], indent: usize) -> Result<St
                         let text = format!("{collection} = {}", value(mutated)?);
                         // The sentence carries one form; the writer spells it
                         // the way a person does: `x += v`.
-                        let text = rheo_reason::block::compound_update(&text).unwrap_or(text);
+                        let text = rheo_reason::adapter::compound_update(&text).unwrap_or(text);
                         format!("{text};")
                     }
                     StateRelation::AppendText => format!("{collection}.push({});", value(mutated)?),
@@ -846,7 +846,7 @@ fn chain_outcome_text(text: &str) -> Result<String, String> {
     if matches!(text, "true" | "false") {
         return Ok(text.to_string());
     }
-    rheo_reason::term::SpannedTerm::parse(text)
+    rheo_reason::adapter::SpannedTerm::parse(text)
         .map(|term| term.emit_rust())
         .ok_or_else(|| "a guard outcome must be a closed term".to_string())
 }
@@ -1000,12 +1000,12 @@ fn chain_value(text: &str) -> Option<String> {
     if matches!(text, "true" | "false") {
         return Some(text.to_string());
     }
-    let value = rheo_reason::code_eval::evaluate(text, &[], &std::collections::BTreeMap::new())
+    let value = rheo_reason::adapter::evaluate(text, &[], &std::collections::BTreeMap::new())
         .ok()?
         .value;
     match value {
-        rheo_reason::code_eval::Value::Int(number) => Some(number.to_string()),
-        rheo_reason::code_eval::Value::Bool(flag) => Some(flag.to_string()),
+        rheo_reason::adapter::Value::Int(number) => Some(number.to_string()),
+        rheo_reason::adapter::Value::Bool(flag) => Some(flag.to_string()),
         _ => None,
     }
 }
@@ -1107,7 +1107,7 @@ fn is_identifier(text: &str) -> bool {
 /// A derived test for one integer parameter: evaluate the body at 3.
 fn derived_unary_test(name: &str, param: &str, body: &str) -> Option<String> {
     let outcome =
-        rheo_reason::code_eval::evaluate(body, &[(param, Value::Int(3))], &BTreeMap::new()).ok()?;
+        rheo_reason::adapter::evaluate(body, &[(param, Value::Int(3))], &BTreeMap::new()).ok()?;
     let Value::Int(expected) = outcome.value else {
         return None;
     };
@@ -1142,23 +1142,23 @@ fn derived_test(name: &str, iter: &str, body: &str, samples: &[&[i64]]) -> Optio
     let consts = std::collections::BTreeMap::new();
     let mut lines = Vec::new();
     for sample in samples {
-        let value = rheo_reason::code_eval::Value::List(
+        let value = rheo_reason::adapter::Value::List(
             sample
                 .iter()
-                .map(|v| rheo_reason::code_eval::Value::Int(*v))
+                .map(|v| rheo_reason::adapter::Value::Int(*v))
                 .collect(),
         );
-        let out = rheo_reason::code_eval::evaluate(body, &[(iter, value)], &consts)
+        let out = rheo_reason::adapter::evaluate(body, &[(iter, value)], &consts)
             .ok()?
             .value;
         let expected = match &out {
-            rheo_reason::code_eval::Value::Int(number) => number.to_string(),
-            rheo_reason::code_eval::Value::List(items) => format!(
+            rheo_reason::adapter::Value::Int(number) => number.to_string(),
+            rheo_reason::adapter::Value::List(items) => format!(
                 "vec![{}]",
                 items
                     .iter()
                     .filter_map(|item| match item {
-                        rheo_reason::code_eval::Value::Int(number) => Some(number.to_string()),
+                        rheo_reason::adapter::Value::Int(number) => Some(number.to_string()),
                         _ => None,
                     })
                     .collect::<Vec<_>>()
@@ -1233,17 +1233,17 @@ fn derived_binary_test(name: &str, left: &str, right: &str, body: &str) -> Optio
     let consts = std::collections::BTreeMap::new();
     let mut lines = Vec::new();
     for (a, b) in [(6, 3), (-7, 2)] {
-        let out = rheo_reason::code_eval::evaluate(
+        let out = rheo_reason::adapter::evaluate(
             body,
             &[
-                (left, rheo_reason::code_eval::Value::Int(a)),
-                (right, rheo_reason::code_eval::Value::Int(b)),
+                (left, rheo_reason::adapter::Value::Int(a)),
+                (right, rheo_reason::adapter::Value::Int(b)),
             ],
             &consts,
         )
         .ok()?
         .value;
-        let rheo_reason::code_eval::Value::Int(expected) = out else {
+        let rheo_reason::adapter::Value::Int(expected) = out else {
             return None;
         };
         lines.push(format!("assert_eq!({name}({a}, {b}), {expected});"));
@@ -1383,7 +1383,7 @@ pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, Str
 /// string, a char literal, a raw string, or a comment is data. Only one that
 /// survives as syntax is a leaked prose sentence.
 fn leaked_at(text: &str) -> Option<usize> {
-    let mask = rheo_reason::code_source::code_mask(text);
+    let mask = rheo_reason::adapter::code_mask(text);
     text.char_indices()
         .find(|(at, ch)| *ch == '`' && mask.get(*at).copied().unwrap_or(false))
         .map(|(at, _)| at)
@@ -1403,11 +1403,11 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
     // kind and nothing outside the body kinds. A refusal from the shared IR is
     // that row's own refusal — the value laws below never see this spec.
     if body_shaped(spec) {
-        let body = rheo_reason::synth_body::from_spec(spec)?;
+        let body = rheo_reason::adapter::from_spec(spec)?;
         // A chain has no generic emitter signature: the cases are the source's
         // own parameters, so the signature is inferred from the claim and the
         // outcomes when the caller declares none.
-        if matches!(body, rheo_reason::synth_body::Body::Guards { .. }) && signature.is_none() {
+        if matches!(body, rheo_reason::adapter::Body::Guards { .. }) && signature.is_none() {
             let declared = crate::infer_chain_signature(spec)?;
             return crate::synth_rust_body(&body, Some(&declared));
         }
@@ -1448,7 +1448,7 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
                 // An arm that runs statements before its value:
                 // `if c { S1; S2; V } else { W }`.
                 body.push_str(&format!("{branch} {} {{\n", effect.subject));
-                for statement in rheo_reason::prose::split_statements(&effect.relation) {
+                for statement in rheo_reason::adapter::split_statements(&effect.relation) {
                     body.push_str(&format!("    {statement};\n"));
                 }
                 body.push_str(&format!("    {}\n}}", effect.object));
@@ -1461,7 +1461,7 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
         }
         if default.kind == "if_default_block" {
             body.push_str(" else {\n");
-            for statement in rheo_reason::prose::split_statements(&default.relation) {
+            for statement in rheo_reason::adapter::split_statements(&default.relation) {
                 body.push_str(&format!("    {statement};\n"));
             }
             body.push_str(&format!("    {}\n}}", default.object));
@@ -1633,7 +1633,7 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
                     .find(|effect| effect.kind == "bind")
                     .map(|effect| ident(&effect.subject))
                     .ok_or("a fold tail needs its accumulator binding")?;
-                let term = rheo_reason::term::SpannedTerm::parse(&tail)
+                let term = rheo_reason::adapter::SpannedTerm::parse(&tail)
                     .ok_or("a fold tail must be a closed term")?
                     .emit_rust();
                 // The binding needs the element type: `2 * sum` alone leaves
@@ -1760,8 +1760,8 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
             "if {subject} {operator} {threshold_text} {{ {shown_then} }} else {{ {shown_otherwise} }}"
         );
         if let Some(signature) = signature {
-            if !rheo_reason::code_source::is_expression(&shown_then)
-                || !rheo_reason::code_source::is_expression(&shown_otherwise)
+            if !rheo_reason::adapter::is_expression(&shown_then)
+                || !rheo_reason::adapter::is_expression(&shown_otherwise)
             {
                 return Err("a returned value is not an expression".to_string());
             }

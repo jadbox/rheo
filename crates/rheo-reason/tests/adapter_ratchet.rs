@@ -23,31 +23,42 @@ fn the_projector_never_names_an_adapter_in_production() {
     );
 }
 
-/// The TypeScript adapter has one public door: `crates/rheo-ts`. Production
-/// code in any other crate names `rheo_ts::…`, never `rheo_reason::code_ts::…`,
-/// so the physical move of the module is a file move and not a change of every
-/// call site. The module's own declaration and the door itself are the only
-/// allowed mentions.
+/// An adapter may touch the engine only through `rheo_reason::adapter`.
+///
+/// The API module exists so a second and third adapter cost the same as the
+/// first: one declared vocabulary, one compiler-checked boundary. The ratchet
+/// fails if any adapter source reaches past it — a direct `rheo_reason::prose::`
+/// or `rheo_reason::spec::` is the back door this test closes.
 #[test]
-fn the_typescript_adapter_has_one_door() {
+fn adapters_touch_only_the_adapter_api() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut offenders = Vec::new();
-    for entry in walk(&root.join("crates")) {
-        // Tests may ask any adapter anything; the door is about production.
-        if entry.to_string_lossy().contains("/tests/") {
+    for adapter in ["rheo-ts", "rheo-rust", "rheo-py"] {
+        let dir = root.join("crates").join(adapter).join("src");
+        if !dir.exists() {
             continue;
         }
-        let text = std::fs::read_to_string(&entry).unwrap_or_default();
-        let production = text.split("\nmod tests {").next().unwrap_or(&text);
-        if production.contains("rheo_reason::code_ts") {
-            let allowed = entry.ends_with("rheo-ts/src/lib.rs")
-                || entry.ends_with("rheo-reason/src/lib.rs");
-            if !allowed {
-                offenders.push(entry.display().to_string());
+        for file in walk(&dir) {
+            let text = std::fs::read_to_string(&file).unwrap_or_default();
+            let production = text.split("\nmod tests {").next().unwrap_or(&text);
+            for (at, _) in production.match_indices("rheo_reason::") {
+                let rest = &production[at + "rheo_reason::".len()..];
+                let module: String = rest
+                    .chars()
+                    .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
+                    .collect();
+                // The crate's own door may name its own module.
+                if module == "adapter" || (adapter == "rheo-ts" && module == "code_ts") {
+                    continue;
+                }
+                offenders.push(format!("{}: rheo_reason::{module}", file.display()));
             }
         }
     }
-    assert!(offenders.is_empty(), "the back door is open: {offenders:?}");
+    assert!(
+        offenders.is_empty(),
+        "an adapter reached past the API: {offenders:?}"
+    );
 }
 
 fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {

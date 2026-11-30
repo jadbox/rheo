@@ -1200,6 +1200,19 @@ bodies; the tables supply the rest. Everything in between — the clause grammar
 the projector, the mutability scan, block structure — is shared and
 language-neutral, so a second language is data.
 
+**An adapter touches the engine only through the declared adapter API.** The
+engine owns the IR, the clause grammar, the projector and the laws; an adapter
+owns one language's surface, how a body is read as clauses and how a body is
+spelled. The API module is that vocabulary and nothing else: spans, statements,
+the sentence constructors, the spec and effect types, the body rows. The
+boundary is a check, not a convention: an adapter that reaches past the API into
+the prose or spec module does not build. A second and a third language must cost
+the same as the first; an adapter that reads the engine's internals makes every
+engine refactor a per-adapter cost, and invites the adapter to encode a rule that
+belongs in the law. A rule that only makes sense for one language belongs in
+that adapter, with its own lexicon and falsifier — but it still reaches the
+engine only through the API.
+
 **A statement the pattern table cannot name is restated from its span**, never
 refused if it is a statement; refusal is reserved for what cannot be restated
 at all. A template hole with no text, or a hole the template never names, is a
