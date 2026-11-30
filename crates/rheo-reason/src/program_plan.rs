@@ -287,6 +287,23 @@ impl ProgramPlan {
     }
 }
 
+/// Whether the request names something that moves of its own accord. A grid
+/// with marks and no mover has no motion component at all.
+fn names_a_mover(lower: &str) -> bool {
+    ["snake", "head", "player", "moves", "wasd"]
+        .iter()
+        .any(|mover| lower.contains(mover))
+}
+
+/// Whether the request names an obstacle. A wall is not an edge: clamping a
+/// move to the board still walks through it, so the plain motion is not the
+/// whole law.
+fn names_an_obstacle(lower: &str) -> bool {
+    ["wall", "maze", "obstacle", "block"]
+        .iter()
+        .any(|obstacle| lower.contains(obstacle))
+}
+
 fn motion(lower: &str, falling: bool, adversary: bool) -> ProgramComponent {
     let (obligation, realization, params): (&str, Realization, Vec<&'static str>) = if adversary {
         (
@@ -310,6 +327,22 @@ fn motion(lower: &str, falling: bool, adversary: bool) -> ProgramComponent {
         (
             "the velocity reflects at an edge",
             Realization::Missing("reflect a velocity at an edge".to_string()),
+            Vec::new(),
+        )
+    } else if names_an_obstacle(lower) {
+        (
+            "the player moves one cell unless a wall blocks",
+            Realization::Missing("an obstacle law: a wall blocks the move".to_string()),
+            Vec::new(),
+        )
+    } else if names_a_mover(lower) {
+        // A plain one-cell motion needs one edge law: the head is clamped to
+        // the board, so a move into a wall is refused rather than wrapped. It
+        // is declared only when the request names a mover — a grid game that
+        // places marks has no motion at all.
+        (
+            "the head moves by one cell per turn and stays on the board",
+            Realization::Derived("clamp law"),
             Vec::new(),
         )
     } else {

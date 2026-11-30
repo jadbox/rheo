@@ -361,24 +361,36 @@ and the law is weaker than stated.
 
 ## Generation families (measured 2026-11-29)
 
-The prose→code corpus (`scripts/prose2code.tsv`, `scan-gen.py`) is **3 built /
-3 exact of 8** sentences. The five refusals are not routing bugs; each names a
-family the assembler does not have:
+The prose→code corpus (`scripts/prose2code.tsv`, `scan-gen.py`) is **4 built /
+4 exact of 8** sentences, `wrong 0`. The four refusals are not routing bugs;
+each names a family the assembler does not have:
 
 | sentence | refusal | what it would need |
 | --- | --- | --- |
-| a 10x10 grid game that places marks and checks rows | motion missing, then a 3×3 draw law | a board game with a stated win length and no draw — a *different* family from tic-tac-toe |
-| a 30x15 snake | motion missing | the plain "moves one cell per turn" motion (the grid assembler only knows the wrap law) |
-| a 5x5 grid that counts neighbours | motion missing | a cellular automaton: count, then replace the board |
+| a 10x10 grid game that places marks and checks rows | no motion mover, then a 3×3 draw law | a board game with a stated win length and no draw — a *different* family from tic-tac-toe |
+| a 5x5 grid that counts neighbours | no motion mover | a cellular automaton: count, then replace the board |
 | a tic tac toe game | no grid stated | honest: the sentence omits the board size |
 | a program that connects to a server and retries | no grid | a network family |
+
+**The plain motion is a realisation, not a family.** `motion()` now declares
+two edge laws: *wrap* (the head re-enters the far side) and *clamp* (a move into
+a wall stops at it). The law is the plan's; the grid assembler binds the edge
+function's name and the contract test's edge expectation from it, so
+`a 30x15 snake` builds `fn clamp(` and passes its own tests. A plain motion is
+declared only when the request names a mover (`snake`, `head`, `player`,
+`moves`, `wasd`) — a grid game that places marks has no motion, and saying it
+did put a false component in the plan (measured: 6 built / 2 wrong before the
+mover test). A request that names an **obstacle** (`wall`, `maze`, `block`,
+`obstacle`) declares a *missing* obstacle law instead: clamping walks through
+walls, so the plain motion is not the whole law. `a 20x10 maze where the player
+moves` therefore refuses by name, where the clamp branch alone built a
+wall-less grid that passed its own tests — silent wrong output.
 
 **Measured loser:** making `is_marks` a schema and reading the stated size —
 it fails at the generated tests because a 10×10 two-symbol board cannot be a
 draw at run 3; the family's draw law has no meaning at that size.
 
-The candidates in order of cost: the **plain grid motion** (a second motion
-realisation in an existing family), then the **cellular automaton** (one new
+The remaining candidates in order of cost: the **cellular automaton** (one new
 family, no win condition), then the **network/retry** family.
 
 ## The test loop (measured 2026-11-29)

@@ -3,22 +3,24 @@ mod contract {
     use super::*;
 
     #[test]
-    fn wrap_stays_on_the_board() {
+    fn an_edge_stays_on_the_board() {
         for value in -3..{width} + 3 {
-            let wrapped = wrap(value, {width});
+            let wrapped = {wrap}(value, {width});
             assert!(
                 (0..{width}).contains(&wrapped),
-                "wrap({value}) = {wrapped}"
+                "{wrap}({value}) = {wrapped}"
             );
         }
     }
 
     #[test]
-    fn a_step_moves_by_one_and_wraps() {
+    fn a_step_moves_by_one() {
         assert_eq!(step((0, 0), (1, 0), {width}, {height}), (1, 0));
+        // A move past the left edge follows the plan's edge law: it wraps to
+        // the far side, or it stops at the wall.
         assert_eq!(
             step((0, 0), (-1, 0), {width}, {height}),
-            ({width} - 1, 0)
+            ({edge_left}, 0)
         );
     }
 

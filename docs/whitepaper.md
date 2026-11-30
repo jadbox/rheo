@@ -1676,12 +1676,24 @@ into a program: the value parts come from the laws (`project_prose` +
 `synth_with`), the effect parts from declared templates bound by role, and the
 result is written as a crate. A component the assembler cannot discharge, or a
 family it does not build (a collision, say), refuses by name and writes nothing.
-The first family is *grid-body*: a board, a wrapping one-cell motion, a spawn
-kept off the body, growth, a key map, a score, a render, and a tick loop. Snake
-is an instance; another game needs new components and templates, not a new path.
+The first family is *grid-body*: a board, a one-cell motion with a declared
+edge law, a spawn kept off the body, growth, a key map, a score, a render, and a
+tick loop. Snake is an instance; another game needs new components and
+templates, not a new path.
 Measured: `build a 30x15 snake …, wasd controls into <dir>` produces a crate
 whose own tests pass and whose demo renders frames; three parts are the laws'
 output and seven are templates.
+
+**A motion is a law with an edge parameter, and it needs a mover.** The plan
+declares the edge law the sentence names: `wrap` (the head re-enters the far
+side) or `clamp` (a move into a wall stops at it). The assembler binds the edge
+function's *name* and the contract test's edge *expectation* from the plan, so
+the test asks the law the program implements. The component is declared only
+when the sentence names something that moves; a grid that places marks has no
+motion, and a plan that says otherwise carries a false component. A sentence
+that names an **obstacle** declares a missing obstacle law and refuses:
+clamping walks through walls, so an edge is not an obstacle, and a wall-less
+grid is not the maze that was asked for.
 
 **The effect vocabulary is declared data.** A terminal write, a tick sleep,
 and a key read are not derivable from the value laws, so they are `Template`

@@ -583,15 +583,27 @@ pub fn assemble(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgram, S
         .iter()
         .find(|component| component.kind == ComponentKind::Motion)
         .ok_or("the plan has no motion component")?;
-    if motion.realization != Realization::Derived("conditional chain") {
-        return Err(format!(
-            "the motion `{}` is not the declared wrap law",
-            motion.realization.label()
-        ));
-    }
+    // Two edge laws are declared: wrap (the head re-enters the far side) and
+    // clamp (a move stops at the wall). The law is the plan's; the assembler
+    // binds the name its template calls.
+    let clamping = match &motion.realization {
+        Realization::Derived("conditional chain") => false,
+        Realization::Derived("clamp law") => true,
+        other => {
+            return Err(format!(
+                "the motion `{}` is not a declared edge law",
+                other.label()
+            ));
+        }
+    };
 
     // 3. The roles every grid-body program binds.
     let mut bindings = BTreeMap::new();
+    let edge_left = if clamping {
+        "0".to_string()
+    } else {
+        format!("{} - 1", plan.width)
+    };
     let width = plan.width.to_string();
     let height = plan.height.to_string();
     for (hole, value) in [
@@ -606,7 +618,8 @@ pub fn assemble(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgram, S
         ("advance", "advance"),
         ("score", "score_for"),
         ("render", "render"),
-        ("wrap", "wrap"),
+        ("wrap", if clamping { "clamp" } else { "wrap" }),
+        ("edge_left", edge_left.as_str()),
         ("width", width.as_str()),
         ("height", height.as_str()),
         ("cx", &format!("{}", plan.width / 2)),
@@ -635,9 +648,19 @@ pub fn assemble(plan: &ProgramPlan, request: &str) -> Result<GeneratedProgram, S
     let mut main_source = bind("grid_state", &bindings)?;
     main_source.push_str("\n\n");
     let mut derived = Vec::new();
+    let edge_sentence = if clamping {
+        // Clamp: a move past an edge stops at it.
+        "returns `0` when `value < 0`; returns `limit - 1` when `value >= limit`; otherwise `value`."
+    } else {
+        "returns `limit - 1` when `value < 0`; returns `0` when `value >= limit`; otherwise `value`."
+    };
     main_source.push_str(&derived_function(
-        "returns `limit - 1` when `value < 0`; returns `0` when `value >= limit`; otherwise `value`.",
-        "fn wrap(value: i32, limit: i32) -> i32",
+        edge_sentence,
+        if clamping {
+            "fn clamp(value: i32, limit: i32) -> i32"
+        } else {
+            "fn wrap(value: i32, limit: i32) -> i32"
+        },
         &mut derived,
     )?);
     main_source.push_str(&derived_function(
