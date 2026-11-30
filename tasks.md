@@ -27,7 +27,7 @@ The previous ledger is archived at
 | Optimizer | 6 laws; condition inline gated on pxfm/kurbo/tract-linalg; call inline gated on pxfm/memchr/base64 | sole-slot gated on 10 crates; coverage is the filter |
 | Prose plan merge | merge + named blocker | `rheo ask "simplify …"` |
 | Translator | 40/41 held-out sentences (1 honest refusal) | `code_phrase_holdout` |
-| Dogfood packages | nanoid · tinyglobby · pathe · cookie · escape-html · rheo-ts-dogfood 14 functions (TS) · rheo-log-report 17 functions across 3 modules (TS) · rheo-tic-tac-toe 7 functions (Rust) · rheo-wordcount 41-word file/stream CLI (Rust) · rheo-report-cli 3 modules / 10 tests (TS) · rheo-task-cli 4 modules / 5 tests (TS), itoa · adler2 · rheo-marks10 · rheo-retry (Rust) | read + write; generated projects pass their own tests; optimize gated by each suite |
+| Dogfood packages | nanoid · tinyglobby · pathe · cookie · escape-html · rheo-ts-dogfood 14 functions (TS) · rheo-log-report 17 functions across 3 modules (TS) · rheo-tic-tac-toe 7 functions (Rust) · rheo-wordcount 41-word file/stream CLI (Rust) · rheo-report-cli 3 modules / 10 tests (TS) · rheo-task-cli 4 modules / 6 tests (TS), itoa · adler2 · rheo-marks10 · rheo-retry (Rust) | read + write; generated projects pass their own tests; optimize gated by each suite |
 
 ## Recommended order (2026-11-29)
 
@@ -302,9 +302,12 @@ later item to dodge a failing earlier one.
    law still rewrites **0**. The only candidate, `tinyglobby::getOptions`
    (source 1 called, print 1 called), is skipped because no test names it (the
    package test names `glob`). A fixture test (`draw`: `paint(w)` →
-   `paint(width)`) proves the source path rewrites a covered binding. No
-   independent TypeScript call-site win is recorded; the law remains
-   Rust-gated on `pxfm`/`memchr`/`base64`.
+   `paint(width)`) proves the source path rewrites a covered binding. The
+   authored packages whose tests *do* name their functions — `report`
+   (`parseRow`) and `ts-metrics` (`percent`, `clamp`) — have **0 source-law
+   candidates**; they are already canonical. No independent TypeScript
+   call-site win is recorded; the law remains Rust-gated on
+   `pxfm`/`memchr`/`base64`.
 
    **Reach of the fold law (2026-11-29):** 827 matches in 827 files across
    `crates/` and `tmpagent/`, but **one distinct shape** (the same generated
