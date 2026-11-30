@@ -967,6 +967,10 @@ loop-invariant arguments and a proven non-empty finite trip count collapses to
 one; a zero-trip loop does nothing; `console.log` is N lines; a fallible `await`
 repeats its failure.
 
+The design and its rulings are in `docs/decisions/0159-effect-classes.md`:
+totality folds into `Unknown` (a possibly-diverging body), and a `fallible`
+effect refuses collapse at `n > 1` until a proof must name the failing trip.
+
 The IR has no effect class and no trip-count fact, so the optimizer does not
 attempt any of this. The proof is the covering test plus the declared effect
 trace; the test alone cannot catch N writes or a dropped log. Falsifiers: a
