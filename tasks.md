@@ -875,6 +875,15 @@ spec refusal but dropped the corpus 3736 → 3611 (synth 42, inconclusive 134):
 the emitter does not spell that body for every loop. Reverted. `restore_originals`
 needs a dedicated body law, not a blanket one.
 
+**Loser: a narrow bracketed loop body (2026-11-30).** Bracketing a `for each`
+body that binds then returns a control value (`restore_originals`) fixed the
+projection but dropped the corpus **3738 → 3721** (synth 48): the same flat form
+is used by bodies whose `; returns` is the function tail, not the loop tail.
+Reverted. The flat sentence cannot distinguish a body tail from a function
+tail; a future law must carry that distinction without bracketing every composed
+body. The `; returns` is also split by `split_clauses` before the loop body
+law sees it, so the fix is in the sentence/splitter, not in `clause_effects`.
+
 **The kind-predicate law (2026-11-30).** A compound term's claim is admitted
 only when the predicate's **head** is the category: `subject_name == name ∧
 head(object) == category`, not `object.contains(category)`. A verb clause or an
