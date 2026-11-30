@@ -3444,6 +3444,32 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
             compute.subject, compute.relation, compute.object
         ));
     }
+    // A filter, a map, and a reduction: the reader's own sentence, so the
+    // claim and the explanation are the same text. The guard scopes the set.
+    if let (Some(filter), Some(map), Some(reduce)) = (
+        spec.effects.iter().find(|effect| effect.kind == "filter"),
+        spec.effects.iter().find(|effect| effect.kind == "map"),
+        spec.effects.iter().find(|effect| effect.kind == "reduce"),
+    ) {
+        let condition = filter_condition(filter)?;
+        let name = match reduce.relation.as_str() {
+            "sum" => "sum",
+            "product" => "product",
+            "max" => "largest",
+            "min" => "smallest",
+            "count" => "count",
+            other => return Err(format!("no prose cue for reduction `{other}`")),
+        };
+        let binder = if filter.declaration.is_empty() {
+            map.relation.clone()
+        } else {
+            filter.declaration.clone()
+        };
+        return Ok(format!(
+            "keeps each {} in {} when {} and maps each {} to {} and returns the {} of them.",
+            binder, filter.subject, condition, binder, map.object, name
+        ));
+    }
     // A map then a reduction: `maps each x in xs to x * 2 and returns the sum
     // of them`.
     if let (Some(map), Some(reduce)) = (
@@ -3468,26 +3494,6 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
         return Ok(format!(
             "maps each {} in {} to {}.",
             map.relation, map.subject, map.object
-        ));
-    }
-    // A filter, a map, and a reduction.
-    if let (Some(filter), Some(map), Some(reduce)) = (
-        spec.effects.iter().find(|effect| effect.kind == "filter"),
-        spec.effects.iter().find(|effect| effect.kind == "map"),
-        spec.effects.iter().find(|effect| effect.kind == "reduce"),
-    ) {
-        let condition = filter_condition(filter)?;
-        let name = match reduce.relation.as_str() {
-            "sum" => "sum",
-            "product" => "product",
-            "max" => "largest",
-            "min" => "smallest",
-            "count" => "count",
-            other => return Err(format!("no prose cue for reduction `{other}`")),
-        };
-        return Ok(format!(
-            "maps each {} in {} to {} when {} and returns the {} of them.",
-            map.relation, filter.subject, map.object, condition, name
         ));
     }
     // A filter then a reduction: `keeps the xs when x > 0 and returns the sum

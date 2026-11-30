@@ -2004,13 +2004,47 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
             name, &item, &base, &condition, "None",
         ));
     }
-    if let Some((base, op, init)) = reduction(&expr) {
-        let noun = match op.as_str() {
+    if let Some((base, op, init)) = reduction_parts(&expr) {
+        let noun = match op {
             "+" if init == "0" => "sum",
             "*" if init == "1" => "product",
             _ => return Err("a reduction is not a declared mechanism".to_string()),
         };
-        return Ok(rheo_reason::adapter::reduce_sentence(name, noun, &base));
+        // The base may itself be a chain: `xs.filter(c).map(f).reduce(…)` is a
+        // filter, a map and a reduction of the same set, not a reduce over a
+        // literal name.
+        if let Some(transform) = transforms(&base) {
+            let set = flat(&transform.base);
+            return Ok(match transform.map {
+                Some((param, value)) => rheo_reason::adapter::filter_map_reduce_sentence(
+                    name,
+                    &set,
+                    &param,
+                    &transform.predicate,
+                    &value,
+                    noun,
+                ),
+                None => rheo_reason::adapter::filter_reduce_sentence(
+                    name,
+                    &set,
+                    &transform.param,
+                    &transform.predicate,
+                    noun,
+                ),
+            });
+        }
+        if let Some((set, param, value)) = map_only(&base) {
+            return Ok(rheo_reason::adapter::map_reduce_sentence(
+                name,
+                &flat(&set),
+                &param,
+                &value,
+                noun,
+            ));
+        }
+        if simple(&base) {
+            return Ok(rheo_reason::adapter::reduce_sentence(name, noun, &base));
+        }
     }
     if let Some(transform) = transforms(&expr) {
         let base = flat(&transform.base);
@@ -2122,11 +2156,17 @@ fn ternary(expr: &str) -> Option<(&str, &str, &str)> {
 
 /// `base.reduce((a, b) => a + b, 0)`
 fn reduction(expr: &str) -> Option<(String, String, String)> {
-    let at = expr.find(".reduce(")?;
-    let base = expr[..at].trim();
-    if !simple(base) {
+    let (base, op, init) = reduction_parts(expr)?;
+    if !simple(&base) {
         return None;
     }
+    Some((base, op.to_string(), init.to_string()))
+}
+
+/// The `.reduce((a, b) => a + b, 0)` tail and whatever precedes it.
+fn reduction_parts(expr: &str) -> Option<(String, &'static str, String)> {
+    let at = expr.find(".reduce(")?;
+    let base = expr[..at].trim().to_string();
     let inside = group_at(expr, at + ".reduce".len())?;
     // The reduction must be the whole expression: `reduce(...) / n` is an
     // average, not a sum, and reading it as a sum would drop the division.
@@ -2152,7 +2192,8 @@ fn reduction(expr: &str) -> Option<(String, String, String)> {
     if a != left || b != right || !matches!(op, "+" | "*") {
         return None;
     }
-    Some((base.to_string(), op.to_string(), init.to_string()))
+    let op = if op == "+" { "+" } else { "*" };
+    Some((base, op, init.to_string()))
 }
 
 /// A filter, with an optional map, over one collection.
@@ -4750,5 +4791,30 @@ mod flat_form_tests {
         let made = synthesize_spec(&spec, "export function f(c: boolean): void").expect("emit");
         assert!(made.source.contains("if (c) a();"), "{}", made.source);
         assert!(made.source.contains("else b();"), "{}", made.source);
+    }
+}
+
+#[cfg(test)]
+mod reduce_chain_tests {
+    use super::*;
+
+    /// A generated filter→map→reduce must read back to the same mechanism, or
+    /// `request_loop`'s certificate fails. The clause may be written without
+    /// fences: the translator fences the declared grammar.
+    #[test]
+    fn a_filtered_mapped_reduction_reads_back_to_its_mechanism() {
+        let request = "add a function named totalItems(expenses: Expense[]): number that keeps each expense in expenses when expense.amount > 0 and maps each expense to expense.amount and returns the sum of them";
+        let (made, _, _) = request_loop(request).expect("generate");
+        assert!(
+            made.source
+                .contains("expenses.filter((expense) => expense.amount > 0).map((expense) => expense.amount).reduce((a, b) => a + b, 0)"),
+            "{}",
+            made.source
+        );
+        let prose = explain_function(&made.source, "totalItems").expect("read back");
+        assert!(
+            prose.contains("keeps each `expense` in `expenses` when `expense.amount > 0` and maps each `expense` to `expense.amount` and returns the sum of them"),
+            "{prose}"
+        );
     }
 }

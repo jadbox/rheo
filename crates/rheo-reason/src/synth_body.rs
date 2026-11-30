@@ -143,6 +143,21 @@ pub struct Transform {
     pub copied: bool,
 }
 
+impl Transform {
+    /// A map value that reads the element (`item.cents`, `item.label()`) borrows
+    /// it; a value that computes (`x * 2`) yields an owned element. Only the
+    /// computing form needs the element copied before the reduction.
+    pub fn map_borrows(&self) -> bool {
+        let Some((param, value)) = &self.map else {
+            return false;
+        };
+        let Some(rest) = value.trim_start().strip_prefix(param.as_str()) else {
+            return false;
+        };
+        rest.starts_with('.') || rest.starts_with('[')
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Body {
     Reduce {

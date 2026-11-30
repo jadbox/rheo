@@ -919,6 +919,16 @@ pub fn fold_loops(text: &str) -> (String, usize) {
     let mut at = 0usize;
     let mut folded = 0usize;
     while at < lines.len() {
+        // A guarded accumulation of a computed element is a filter, a map and
+        // a reduction: `for x in xs { if c { sum += f(x); } } sum` is
+        // `xs.iter().filter(c).map(f).sum()`. The guard and the projection are
+        // independent; either may be absent.
+        if let Some((consumed, line)) = fold_loop(&lines[at..]) {
+            out.push(line);
+            folded += 1;
+            at += consumed;
+            continue;
+        }
         if at + 4 < lines.len() {
             let first = lines[at].trim();
             let body_open = lines[at + 1].trim();
@@ -949,6 +959,89 @@ pub fn fold_loops(text: &str) -> (String, usize) {
         at += 1;
     }
     (out.join("\n"), folded)
+}
+
+/// An accumulator loop is the fold it spells. The step may be guarded and may
+/// compute its element: `let mut acc = identity; for x in xs { if c { acc +=
+/// f(x); } } acc` is `xs.iter()[.copied()][.filter(c)][.map(f)].sum()`. The
+/// operator fixes the identity (`0` for a sum, `1` for a product), and the
+/// accumulator must be written only by the step and read only as the tail.
+/// Returns the lines consumed and the emitted chain.
+fn fold_loop(window: &[&str]) -> Option<(usize, String)> {
+    let (acc, init) = window.first()?.trim().strip_prefix("let mut ")?.split_once(" = ")?;
+    let init = init.strip_suffix(';')?.trim();
+    let loop_rest = window.get(1)?.trim().strip_prefix("for ")?;
+    let (pattern, iter) = loop_rest.split_once(" in ")?;
+    let iter = iter.strip_suffix('{')?.trim();
+    // The guard is optional: `if c {` adds a line and closes with `}`.
+    let (guard, step_at) = match window.get(2)?.trim().strip_prefix("if ") {
+        Some(condition) => {
+            let condition = condition.strip_suffix('{')?.trim();
+            if window.get(4)?.trim() != "}" {
+                return None;
+            }
+            (Some(condition), 3)
+        }
+        None => (None, 2),
+    };
+    let step = window.get(step_at)?.trim().strip_suffix(';')?.trim();
+    let (op, value) = if let Some(rest) = step.strip_prefix(&format!("{acc} += ")) {
+        ("sum", rest.trim())
+    } else if let Some(rest) = step.strip_prefix(&format!("{acc} *= ")) {
+        ("product", rest.trim())
+    } else {
+        return None;
+    };
+    let identity = if op == "sum" { "0" } else { "1" };
+    let (pattern, acc, value) = (pattern.trim(), acc.trim(), value);
+    let identifier = |name: &str| {
+        !name.is_empty() && name.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    };
+    // A guard adds a closing brace; the loop's own brace and the tail follow.
+    let (close_at, tail_at, consumed) = if guard.is_some() {
+        (step_at + 2, step_at + 3, step_at + 4)
+    } else {
+        (step_at + 1, step_at + 2, step_at + 3)
+    };
+    if !identifier(pattern)
+        || !identifier(acc)
+        || init != identity
+        || window.get(step_at + 1)?.trim() != "}"
+        || window.get(close_at)?.trim() != "}"
+        || window.get(tail_at)?.trim() != acc
+        || value.is_empty()
+        // A multi-statement branch or a self-referential step is not a fold.
+        || guard.is_some_and(|condition| condition.is_empty())
+        || std::iter::once(value)
+            .chain(guard)
+            .any(|part| part.contains([';', '{', '}']))
+        || std::iter::once(value)
+            .chain(guard)
+            .any(|part| {
+                part.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
+                    .any(|word| word == acc)
+            })
+    {
+        return None;
+    }
+    let width = window[0].len() - window[0].trim_start().len();
+    let indent = &window[0][..width];
+    let reduce = if op == "sum" { "sum" } else { "product" };
+    let identity_value = value == pattern || value == format!("*{pattern}");
+    let mut chain = format!("{iter}.iter()");
+    if identity_value {
+        chain.push_str(".copied()");
+    }
+    if let Some(condition) = guard {
+        // The source's `*element` is the reference artifact, not the predicate.
+        let condition = condition.replace(&format!("*{pattern}"), pattern);
+        chain.push_str(&format!(".filter(|{pattern}| {condition})"));
+    }
+    if !identity_value {
+        chain.push_str(&format!(".map(|{pattern}| {value})"));
+    }
+    chain.push_str(&format!(".{reduce}()"));
+    Some((consumed, format!("{indent}{chain}")))
 }
 
 #[cfg(test)]
@@ -1338,5 +1431,57 @@ mod tests {
     fn a_value_that_names_its_binding_keeps_it() {
         let (_, n) = inline_sole_field("  let bytes = bytes + 1;\n  Buffer { bytes }", &TestLex);
         assert_eq!(n, 0);
+    }
+}
+
+#[cfg(test)]
+mod fold_tests {
+    use super::fold_loops;
+
+    #[test]
+    fn a_guarded_projected_accumulation_is_the_reduction_it_spells() {
+        let source = "    let mut sum = 0;\n    for item in items {\n        if item.cents > 0 {\n            sum += item.cents;\n        }\n    }\n    sum\n";
+        let (folded, count) = fold_loops(source);
+        assert_eq!(count, 1, "{folded}");
+        assert_eq!(
+            folded,
+            "    items.iter().filter(|item| item.cents > 0).map(|item| item.cents).sum()"
+        );
+    }
+
+    #[test]
+    fn a_guarded_copy_sum_keeps_the_copied_element() {
+        let source = "    let mut sum = 0;\n    for value in values {\n        if *value > 0 {\n            sum += value;\n        }\n    }\n    sum\n";
+        let (folded, _) = fold_loops(source);
+        assert_eq!(
+            folded,
+            "    values.iter().copied().filter(|value| value > 0).sum()"
+        );
+    }
+
+    #[test]
+    fn an_unguarded_projection_is_a_map_then_a_reduction() {
+        let source = "    let mut total = 0;\n    for item in items {\n        total += item.abs();\n    }\n    total\n";
+        let (folded, _) = fold_loops(source);
+        assert_eq!(folded, "    items.iter().map(|item| item.abs()).sum()");
+    }
+
+    #[test]
+    fn a_plain_accumulator_keeps_its_copied_form() {
+        let source = "    let mut sum = 0;\n    for value in values {\n        sum += value;\n    }\n    sum\n";
+        let (folded, _) = fold_loops(source);
+        assert_eq!(folded, "    values.iter().copied().sum()");
+    }
+
+    #[test]
+    fn a_seed_that_is_not_the_identity_is_not_a_fold() {
+        let source = "    let mut sum = 1;\n    for item in items {\n        if item.cents > 0 {\n            sum += item.cents;\n        }\n    }\n    sum\n";
+        assert_eq!(fold_loops(source).1, 0);
+    }
+
+    #[test]
+    fn a_step_that_reads_the_accumulator_is_not_a_fold() {
+        let source = "    let mut sum = 0;\n    for item in items {\n        if item.cents > 0 {\n            sum += item.cents + sum;\n        }\n    }\n    sum\n";
+        assert_eq!(fold_loops(source).1, 0);
     }
 }

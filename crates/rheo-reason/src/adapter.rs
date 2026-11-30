@@ -16,8 +16,9 @@ pub use crate::code_source::{
 };
 pub use crate::optimize::Lexicon;
 pub use crate::prose::{
-    Loop, arithmetic_sentence, composition_sentence, fence, filter_sentence, first_index_sentence,
-    first_sentence, flatten, guard_sentence, guard_sentence_in, loop_clause, loop_sentence,
+    Loop, arithmetic_sentence, composition_sentence, fence, filter_map_reduce_sentence,
+    filter_reduce_sentence, filter_sentence, first_index_sentence, first_sentence, flatten,
+    guard_sentence, guard_sentence_in, loop_clause, loop_sentence, map_reduce_sentence,
     map_sentence, reduce_sentence, render_sentence, split_outside_fences, split_statements,
     state_clause,
 };

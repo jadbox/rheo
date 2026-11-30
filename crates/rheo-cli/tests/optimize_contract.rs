@@ -94,13 +94,19 @@ mod tests {
 }
 "#;
 
-// Only the plain accumulator is a law (`optimize::fold_loops`). The mapped and
-// fallible folds used to be rewritten by the *writer*; since the optimizer now
-// edits the source with the laws only, they stay as written until each becomes a
-// law of its own. Recorded in log.md, not silently weakened.
+// The accumulator and its mapped form are laws (`optimize::fold_loops`): the
+// step may project the element, and the loop is still the reduction it spells.
+// A fallible fold is not a law yet, so it stays as written.
 #[test]
 fn a_manual_accumulator_is_rewritten_and_the_crate_stays_green() {
-    for (tag, source, needle) in [("accumulator", ACCUMULATOR, "values.iter().copied().sum()")] {
+    for (tag, source, needle) in [
+        ("accumulator", ACCUMULATOR, "values.iter().copied().sum()"),
+        (
+            "projected",
+            MAPPED,
+            "items.iter().map(|item| item.abs()).sum()",
+        ),
+    ] {
         assert_rewritten(tag, source, needle);
     }
 }

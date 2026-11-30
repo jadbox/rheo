@@ -723,7 +723,10 @@ pub(crate) fn synth_rust_body(
                 .filter
                 .as_ref()
                 .is_some_and(|filter| filter.predicate().is_none());
+            // A projection borrows the element; only a computed element is
+            // copied before the reduction.
             let copied = !transform.map_ref
+                && !transform.map_borrows()
                 && (!matches!(reduction, Reduction::Count) || copies_filter);
             // A fallible element sums into a `Result`; the writer unwraps it
             // with `?` inside the function's own `Ok`. The error type is

@@ -357,6 +357,28 @@ pub fn map_reduce_sentence(
     )
 }
 
+/// A filter, a map and a reduction of the same set: `keeps each x in xs when
+/// c and maps each x to f and returns the sum of them`. The guard is part of
+/// the mechanism, not a detached threshold.
+pub fn filter_map_reduce_sentence(
+    name: &str,
+    collection: &str,
+    param: &str,
+    predicate: &str,
+    value: &str,
+    noun: &str,
+) -> String {
+    format!(
+        "{} keeps each {} in {} when {} and maps each {} to {} and returns the {noun} of them.",
+        fence(name),
+        fence(param),
+        fence(collection),
+        fence(predicate),
+        fence(param),
+        fence(value)
+    )
+}
+
 pub fn composition_sentence(
     name: &str,
     collection: &str,

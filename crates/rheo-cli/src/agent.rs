@@ -1131,12 +1131,15 @@ fn write_construct(
         ));
         std::fs::write(&backup, &existing)
             .map_err(|error| format!("{}: {error}", backup.display()))?;
+        // An import the file already declares is not repeated: the construct's
+        // own import would shadow it and the compiler rejects the duplicate.
+        let source = without_duplicate_imports(source, &existing);
         let mut text = existing;
         if !text.ends_with('\n') {
             text.push('\n');
         }
         text.push('\n');
-        text.push_str(source);
+        text.push_str(&source);
         std::fs::write(&path, text).map_err(|error| format!("{}: {error}", path.display()))?;
         println!("claim: {explanation}");
         println!(
@@ -1271,6 +1274,20 @@ fn ts_with_imports(source: &str, target: Option<&Path>, root: &Path) -> String {
     text
 }
 
+/// A generated module's import lines whose exact spelling is already in the
+/// destination are dropped. A name imported twice is a compile error, and the
+/// project's own import is the one that stays.
+fn without_duplicate_imports(source: &str, existing: &str) -> String {
+    source
+        .lines()
+        .filter(|line| {
+            let line = line.trim();
+            !(line.starts_with("import ") && line.ends_with(';') && existing.contains(line))
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// The file a request names after ` to `, when it has an extension (the
 /// target file); a trailing clause without one is not a path.
 fn construct_target(prompt: &str) -> Option<String> {
@@ -1296,8 +1313,11 @@ fn verify_ts(source: &str, target: Option<&Path>) -> Result<(), String> {
                 target.with_file_name(format!(".{name}.rheo-verify-{}.ts", std::process::id()));
             let mut text = std::fs::read_to_string(target)
                 .map_err(|error| format!("{}: {error}", target.display()))?;
+            // The context file's own imports stay; the construct's duplicate
+            // would be a redeclaration, not a type error.
+            let source = without_duplicate_imports(source, &text);
             text.push('\n');
-            text.push_str(source);
+            text.push_str(&source);
             std::fs::write(&copy, text).map_err(|error| format!("{}: {error}", copy.display()))?;
             copy
         }

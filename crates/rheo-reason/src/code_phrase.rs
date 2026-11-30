@@ -208,10 +208,81 @@ fn term_predicate(term: &str, element: &str) -> Option<String> {
 }
 
 pub fn translate(language: Language, text: &str) -> Result<String, String> {
+    // The projector's own filter/map/reduce grammar may be written without
+    // fences. The words that delimit each code part are fixed, so fencing is a
+    // parse of the declared grammar, not a phrase table.
+    if !text.contains('`') && let Some(sentence) = fence_declared(text) {
+        return Ok(sentence);
+    }
     match language {
         Language::Rust => translate_rust(text),
         Language::TypeScript => translate_ts(text),
     }
+}
+
+/// `keeps each x in xs when c and maps each x to f and returns the sum of
+/// them` -> the fenced sentence the projector reads. Each optional stage is
+/// independent: filter+map+reduce, filter+map, filter+reduce, map+reduce, map.
+fn fence_declared(text: &str) -> Option<String> {
+    let text = text.trim().trim_end_matches('.').trim();
+    let (binder, rest) = if let Some(rest) = text.strip_prefix("keeps each ") {
+        rest.split_once(" in ")?
+    } else if let Some(rest) = text.strip_prefix("maps each ") {
+        rest.split_once(" in ")?
+    } else {
+        return None;
+    };
+    let binder = binder.trim();
+    // The rest begins at the collection: `<collection> when <condition>...` or
+    // `<collection> to <value>...`.
+    let fenced_set = |set: &str| format!("`{binder}` in `{set}`");
+    let sentence = if let Some((collection, after)) = rest.split_once(" when ") {
+        let set = fenced_set(collection.trim());
+        // The condition ends at the next declared stage, or the sentence does.
+        let (condition, tail) = match after.split_once(" and maps each ") {
+            Some((condition, tail)) => (condition.trim(), Some(tail)),
+            None => match after.split_once(" and returns the ") {
+                Some((condition, tail)) => {
+                    return Some(format!(
+                        "keeps each {set} when `{condition}` and returns the {tail}."
+                    ));
+                }
+                None => (after.trim(), None),
+            },
+        };
+        match tail {
+            Some(tail) => {
+                let (map_binder, tail) = tail.split_once(" to ")?;
+                if map_binder.trim() != binder {
+                    return None;
+                }
+                match tail.split_once(" and returns the ") {
+                    Some((value, op)) => format!(
+                        "keeps each {set} when `{condition}` and maps each `{binder}` to `{}` and returns the {op}.",
+                        value.trim()
+                    ),
+                    None => format!(
+                        "keeps each {set} when `{condition}` and maps each `{binder}` to `{}`.",
+                        tail.trim()
+                    ),
+                }
+            }
+            None => format!("keeps each {set} when `{condition}`."),
+        }
+    } else if let Some((collection, after)) = rest.split_once(" to ") {
+        let set = fenced_set(collection.trim());
+        match after.split_once(" and returns the ") {
+            Some((value, op)) => format!(
+                "maps each {set} to `{}` and returns the {op}.",
+                value.trim()
+            ),
+            None => format!("maps each {set} to `{}`.", after.trim()),
+        }
+    } else {
+        return None;
+    };
+    let _ = sentence;
+    Some(sentence)
 }
 
 /// A name: backticks stripped, alphanumeric or underscore only.
@@ -904,4 +975,43 @@ fn translate_rust(text: &str) -> Result<String, String> {
         return Ok(format!("returns `{expression}`."));
     }
     Err(format!("an unmapped phrase: {text}"))
+}
+
+#[cfg(test)]
+mod fence_tests {
+    use super::{Language, translate};
+
+    #[test]
+    fn a_declared_mechanism_without_fences_gets_its_code_parts_fenced() {
+        let sentence = translate(
+            Language::TypeScript,
+            "keeps each expense in expenses when expense.amount > 0 and maps each expense to expense.amount and returns the sum of them",
+        )
+        .expect("fence");
+        assert_eq!(
+            sentence,
+            "keeps each `expense` in `expenses` when `expense.amount > 0` and maps each `expense` to `expense.amount` and returns the sum of them."
+        );
+    }
+
+    #[test]
+    fn each_optional_stage_is_its_own_sentence() {
+        for (text, want) in [
+            (
+                "keeps each value in values when value > 2",
+                "keeps each `value` in `values` when `value > 2`.",
+            ),
+            (
+                "maps each value in values to value * 2",
+                "maps each `value` in `values` to `value * 2`.",
+            ),
+            (
+                "maps each value in values to value * 2 and returns the sum of them",
+                "maps each `value` in `values` to `value * 2` and returns the sum of them.",
+            ),
+        ] {
+            assert_eq!(translate(Language::Rust, text).expect(text), want);
+        }
+    }
+
 }

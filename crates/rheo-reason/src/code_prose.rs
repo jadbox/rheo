@@ -1537,9 +1537,9 @@ fn slice_transform(name: &str, flat: &str) -> Option<String> {
                 .map(|rest| format!("{param}{rest}"))
                 .unwrap_or_else(|| predicate.clone());
             return Some(match map {
-                Some((param, value)) => {
-                    crate::prose::map_reduce_sentence(name, base, &param, &value, noun)
-                }
+                Some((param, value)) => crate::prose::filter_map_reduce_sentence(
+                    name, base, &param, &predicate, &value, noun,
+                ),
                 None => {
                     crate::prose::filter_reduce_sentence(name, base, &param, &predicate, noun)
                 }
