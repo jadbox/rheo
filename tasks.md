@@ -647,13 +647,24 @@ projector to agree on the guard's extent first (one clause grammar), not
 another projection branch. `merged_support` and `print_what_if` stay the
 recorded boundary at 3883 exact, lossy 6.
 
-**Loser: bracketing a block guard with a nested control (2026-11-30).**
-`block_then_tail` spliced `when c, <assign>; for each …` so the loop escaped
-the guard in `merged_support`. Bracketing such a guard made `merged_support`
-identical, but the same law rewrote `print_what_if`'s guard into a sentence
-the projector refuses (`refused_spec` 1): its body binds a closure before the
-statements. The bracket needs the closure-binding clause grammar first.
-Reverted; `merged_support` stays the formatting/scope boundary.
+**Superseded loser: bracketing a block guard (2026-11-30).** The first bracket
+attempt dropped the existing `binds …; returns …` condition and changed the
+head form (a comma before the bracket), so `print_what_if` stopped projecting.
+Restoring both conditions and keeping the comma form (`bracket_guard_body`)
+makes `merged_support` identical without moving any other body.
+
+**A guard body keeps its scope (2026-11-30).** `merged_support` spliced
+`when c, <assign>; for each …`, so the loop escaped the guard. The reader now
+brackets a guard body when it carries a composed binding with a tail or a
+control after another clause: `when c [ … ]`. The bracket condition is one
+helper (`bracket_guard_body`) shared by both guard branches; the projector
+already reads the bracketed body, and the earlier failures came from a second
+head form (`guard_head` dropped the comma) and from dropping the existing
+`binds …; returns …` condition. Restored together, `merged_support` and
+`print_what_if` are both identical.
+
+Corpus 3883 → **3884**, lossy 6 → 5, refused_spec 0, wrong 0. A regression
+test pins the guard's scope (`a_guard_with_a_nested_loop_keeps_its_scope`).
 
 ## Real-world prose→code: the cat server (2026-11-30)
 

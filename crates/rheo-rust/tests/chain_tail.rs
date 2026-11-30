@@ -112,3 +112,41 @@ fn a_guarded_sum_sentence_closes() {
     let back = explain_function(&made.source).expect("re-read");
     assert_eq!(back, sentence, "body: {}", made.body);
 }
+
+#[test]
+fn a_guard_with_a_nested_loop_keeps_its_scope() {
+    // `if let Some(s) = ... { out.push(..); for item in .. { .. } }`: spliced
+    // flat, the loop escapes the guard. The reader brackets the guard body.
+    let source = r#"fn collect(support: &Support) -> Vec<i64> {
+    let mut out = Vec::new();
+    if let Some(s) = support.first() {
+        out.push(s.value);
+        for item in &s.items {
+            if !out.contains(item) {
+                out.push(*item);
+            }
+        }
+    }
+    out
+}"#;
+    let sentence = explain_function(source).expect("explain");
+    assert!(
+        sentence.contains("if let") || sentence.contains("let Some"),
+        "{sentence}"
+    );
+    let open = sentence.find('[').expect("guard bracket");
+    let loop_at = sentence.find("for item").expect("loop text");
+    let close = sentence.rfind(']').expect("guard close");
+    assert!(
+        open < loop_at && loop_at < close,
+        "the loop stays inside the guard bracket: {sentence}"
+    );
+    let spec = project_prose("test", &sentence).expect("project");
+    let made = synth_with(&spec, Some("fn collect(support: &Support) -> Vec<i64>")).expect("synth");
+    let inner = made.body.find("for item in &s.items").expect("inner loop");
+    let close = made.body.rfind('}').expect("close");
+    // The loop is inside the guard's block: the guard opens before it and
+    // closes after it.
+    let guard = made.body.find("if let Some(s)").expect("guard");
+    assert!(guard < inner && inner < close, "{}", made.body);
+}

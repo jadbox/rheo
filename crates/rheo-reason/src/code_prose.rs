@@ -1192,6 +1192,27 @@ fn mentions_ident(value: &str, name: &str) -> bool {
     false
 }
 
+/// A guard body is bracketed when it carries more than a statement run: a
+/// composed binding with a tail (`binds x to v; returns …`) or a control block
+/// after another clause. Spliced flat, either would escape the guard's scope.
+fn bracket_guard_body(then: String, then_composed: bool, inner: &str) -> String {
+    if then.starts_with('[') {
+        return then;
+    }
+    let tail_binding =
+        then_composed && then.starts_with("binds ") && then.contains("; returns ");
+    let nested = split_top(inner, ';').iter().skip(1).any(|statement| {
+        ["if ", "for ", "while ", "match ", "loop "]
+            .iter()
+            .any(|cue| statement.trim_start().starts_with(cue))
+    });
+    if tail_binding || nested {
+        format!("[{then}]")
+    } else {
+        then
+    }
+}
+
 /// Split match arms at top-level commas (not inside calls, lists, or strings).
 fn split_arms(content: &str) -> Vec<&str> {
     let mut out = Vec::new();
@@ -2005,12 +2026,7 @@ fn block_then_tail(name: &str, prefix: &str, body: &str) -> Result<Option<String
             let close = matching(after, open)?;
             let otherwise_composed = steps(&after[open + 1..close]).is_err();
             let otherwise = block_otherwise(name, &after[open + 1..close])?;
-            let then = if then_composed && then.starts_with("binds ") && then.contains("; returns ")
-            {
-                format!("[{then}]")
-            } else {
-                then
-            };
+            let then = bracket_guard_body(then, then_composed, &rest[open + 1..close]);
             (
                 format!(
                     "when {}, {then}; {otherwise}",
@@ -2020,12 +2036,7 @@ fn block_then_tail(name: &str, prefix: &str, body: &str) -> Result<Option<String
                 then_composed || otherwise_composed,
             )
         } else {
-            let then = if then_composed && then.starts_with("binds ") && then.contains("; returns ")
-            {
-                format!("[{then}]")
-            } else {
-                then
-            };
+            let then = bracket_guard_body(then, then_composed, &rest[open + 1..close]);
             (
                 format!("when {}, {then}", crate::prose::fence(&condition)),
                 after.trim().to_string(),
