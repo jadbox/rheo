@@ -1023,6 +1023,7 @@
                     guard: Some(rheo_reason::synth_body::StateGuard {
                         subject: "grow".to_string(),
                         negated: true,
+                        braced: true,
                     }),
                 },
             ])

@@ -114,6 +114,8 @@ pub enum Expr {
 pub struct Cond {
     pub text: String,
     pub negated: bool,
+    /// The guard's source form: a flat `when c, then x` is unbraced.
+    pub braced: bool,
 }
 
 impl Block {
@@ -203,6 +205,7 @@ impl Block {
                                 Cond {
                                     text: condition.clone(),
                                     negated: false,
+                                    braced: true,
                                 },
                                 value_block(outcome),
                             )
@@ -619,6 +622,7 @@ fn stmt_of_step(step: &StateStep) -> Stmt {
         guard: step.guard.as_ref().map(|guard| Cond {
             text: guard.subject.clone(),
             negated: guard.negated,
+            braced: guard.braced,
         }),
     }
 }
@@ -640,6 +644,7 @@ fn step_of_stmt(stmt: &Stmt) -> Result<StateStep, String> {
             guard: guard.as_ref().map(|guard| StateGuard {
                 subject: guard.text.clone(),
                 negated: guard.negated,
+                braced: guard.braced,
             }),
         }),
         Stmt::Let { .. } => Err("a state body carries mutations only".to_string()),
@@ -791,6 +796,7 @@ mod tests {
                     Cond {
                         text: "x".to_string(),
                         negated: false,
+                        braced: true,
                     },
                     Block {
                         stmts: Vec::new(),

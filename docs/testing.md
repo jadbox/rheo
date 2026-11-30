@@ -1643,7 +1643,7 @@ figure is retired. The live corpus is local and hash-pinned:
 ```bash
 scripts/scan-published-ts.sh
 # published corpus: 14 files, hashes verified
-# 128 functions · 120 exact · 125 token-equal · 8 not exact · 0 refused
+# 128 functions · 125 exact · 125 token-equal · 3 not exact · 0 refused
 ```
 
 `scripts/published-ts.lock` names the files and their SHA-256. The packages are
@@ -1652,10 +1652,12 @@ pathe 2.0.3, fdir 6.5.0, fast-glob 3.3.3, and braces 3.0.3, installed under
 failure, and a changed hash is a new corpus that needs a new lock; the count is
 never updated silently.
 
-The eight misses are writer form, not reader refusals: six flat
-guard/branch/loop bodies gain braces, one loop binding's `let` becomes `const`,
-and one `do`/comment body loses the comment. The next reading gain is a form
-carrier; no mechanism cue is missing.
+The flat form carrier closed five of the eight misses: a brace-less guard or
+branch now stays brace-less through `Sequence` and `Stmt::When`, and a flat
+state guard keeps its form through `Block`. Three remain: a quoted expression
+loses its closing tail (`__toESM`), one loop binding's `let` becomes `const`
+(`append`), and one `do`/comment body loses the comment (`parse`). No mechanism
+cue is missing; the next gains are a span carrier and a declaration carrier.
 
 ## What not to test yet
 

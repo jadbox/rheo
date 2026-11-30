@@ -372,12 +372,29 @@ fn statement_clause(statement: &TsStatement<'_>) -> Result<Vec<String>, String> 
         TsStatement::Statement(statement) => {
             render("statement", &[("statement", fence(statement))])?
         }
-        TsStatement::Branch(condition, then_arm, else_arm) => format!(
-            "when {} [{}]; otherwise [{}]",
-            fence(condition),
-            then_arm.join("; "),
-            else_arm.join("; ")
-        ),
+        TsStatement::Branch(condition, then_arm, else_arm, then_braced, else_braced) => {
+            if !then_braced
+                && !else_braced
+                && then_arm.len() == 1
+                && else_arm.len() == 1
+                && !then_arm[0].starts_with("returns ")
+                && !else_arm[0].starts_with("returns ")
+            {
+                format!(
+                    "when {}, then {}; otherwise {}",
+                    fence(condition),
+                    then_arm[0],
+                    else_arm[0]
+                )
+            } else {
+                format!(
+                    "when {} [{}]; otherwise [{}]",
+                    fence(condition),
+                    then_arm.join("; "),
+                    else_arm.join("; ")
+                )
+            }
+        }
         TsStatement::GuardedBlock(condition, clauses) => {
             format!("when {} [{}]", fence(condition), clauses.join("; "))
         }
@@ -607,8 +624,9 @@ enum TsStatement<'a> {
     GuardedSets(String, String, String),
     /// A guarded block of clauses: `if (c) { a(); b(); }`.
     GuardedBlock(String, Vec<String>),
-    /// A branch with two arms: `if (c) { a(); } else { b(); }`.
-    Branch(String, Vec<String>, Vec<String>),
+    /// A branch with two arms: `if (c) { a(); } else { b(); }`. The two
+    /// flags are the source's brace form for each arm.
+    Branch(String, Vec<String>, Vec<String>, bool, bool),
     /// A loop as a statement: it may sit in the middle of a sequence.
     Loop(String, String, Vec<String>),
     /// A bare statement the adapter does not name: a call done for effect.
@@ -665,12 +683,20 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
                         condition,
                         block_clauses(block)?,
                         block_clauses(else_block)?,
+                        braced,
+                        after_else.starts_with('{'),
                     ),
                     after.trim_start(),
                 ));
             }
             return Ok((
-                TsStatement::Branch(condition, block_clauses(block)?, block_clauses(else_block)?),
+                TsStatement::Branch(
+                    condition,
+                    block_clauses(block)?,
+                    block_clauses(else_block)?,
+                    braced,
+                    after_else.starts_with('{'),
+                ),
                 tail,
             ));
         }
@@ -2364,7 +2390,11 @@ fn ts_statements(body: &rheo_reason::adapter::Body) -> Option<String> {
                         } else {
                             guard.subject.clone()
                         };
-                        out.push_str(&format!("  if ({condition}) {{\n    {call}\n  }}\n"));
+                        if guard.braced {
+                            out.push_str(&format!("  if ({condition}) {{\n    {call}\n  }}\n"));
+                        } else {
+                            out.push_str(&format!("  if ({condition}) {call}\n"));
+                        }
                     }
                     None => out.push_str(&format!("  {call}\n")),
                 }
@@ -2901,7 +2931,11 @@ fn ts_sequence_with_tail(
                         } else {
                             guard.text.clone()
                         };
-                        out.push_str(&format!("{pad}if ({cond}) {{\n{inner}{call}\n{pad}}}\n"));
+                        if guard.braced {
+                            out.push_str(&format!("{pad}if ({cond}) {{\n{inner}{call}\n{pad}}}\n"));
+                        } else {
+                            out.push_str(&format!("{pad}if ({cond}) {call}\n"));
+                        }
                     }
                     None => out.push_str(&format!("{pad}{call}\n")),
                 }
@@ -2916,30 +2950,20 @@ fn ts_sequence_with_tail(
                 if cond.trim_start().starts_with("let ") {
                     return Err("TypeScript has no `if let`".to_string());
                 }
-                // A guard whose arm is one plain statement is the flat
-                // clause's form, and the source writes it without braces.
-                // A quoted block is not a one-statement arm: an if whose arm
-                // is a for block would drop the braces the source had.
-                let quoted_block = matches!(
-                    &then[0],
-                    Stmt::Store { value } if rheo_reason::adapter::block_statement(value)
-                );
                 // The form is the sentence's: a flat clause states one
-                // statement, a bracketed arm states a block.
+                // statement, a bracketed arm states a block. A quoted block
+                // after a flat `if (c)` is valid JavaScript; do not add
+                // braces the source did not have.
                 let flat = !braced
-                    && otherwise.is_empty()
                     && then.len() == 1
-                    && !quoted_block
-                    && !matches!(
-                        then[0],
-                        Stmt::When { .. }
-                            | Stmt::While { .. }
-                            | Stmt::Loop { .. }
-                            | Stmt::Match { .. }
-                    );
+                    && (otherwise.is_empty() || otherwise.len() == 1);
                 if flat {
                     let one = ts_sequence(then, indent)?;
-                    out.push_str(&format!("{pad}if ({cond}) {}\n", one.trim_start()));
+                    out.push_str(&format!("{pad}if ({cond}) {}\n", one.trim_start().trim_end()));
+                    if !otherwise.is_empty() {
+                        let two = ts_sequence(otherwise, indent)?;
+                        out.push_str(&format!("{pad}else {}\n", two.trim_start().trim_end()));
+                    }
                 } else {
                     out.push_str(&format!("{pad}if ({cond}) {{\n"));
                     out.push_str(&ts_sequence(then, indent + 1)?);
@@ -4075,5 +4099,29 @@ export function unstyledTokens(length: number): number[] {
         let spec = rheo_reason::adapter::project_prose("t", &explanation).expect("project");
         let made = synthesize_spec(&spec, "export function rebind(opts: any): void").expect("emit");
         assert_eq!(made.source, source);
+    }
+}
+
+#[cfg(test)]
+mod flat_form_tests {
+    use super::*;
+
+    #[test]
+    fn a_flat_guarded_append_stays_flat() {
+        let spec = rheo_reason::adapter::project_prose("x", "`f` when `c`, then appends `v` to `xs`.")
+            .expect("project");
+        let made = synthesize_spec(&spec, "export function f(xs: string[], c: boolean): void")
+            .expect("emit");
+        assert!(made.source.contains("if (c) xs.push(v);"), "{}", made.source);
+    }
+
+    #[test]
+    fn a_flat_guarded_branch_stays_flat() {
+        let source = "export function f(c: boolean): void {\n  if (c) a();\n  else b();\n}\n";
+        let prose = explain_function(source, "f").expect("explain");
+        let spec = rheo_reason::adapter::project_prose("x", &prose).expect("project");
+        let made = synthesize_spec(&spec, "export function f(c: boolean): void").expect("emit");
+        assert!(made.source.contains("if (c) a();"), "{}", made.source);
+        assert!(made.source.contains("else b();"), "{}", made.source);
     }
 }

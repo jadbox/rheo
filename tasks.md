@@ -21,7 +21,7 @@ The previous ledger is archived at
 | surface | figure | note |
 | --- | --- | --- |
 | Authored TS (authored corpus) | 60/63 exact · 60 token-equal · 0 refused | `scripts/scan-ts.py` |
-| Published TS (local packages) | 120/128 exact · 8 not exact · 0 refused | `scripts/scan-published-ts.sh`; 14 files hash-locked: pathe 2.0.3, fdir 6.5.0, fast-glob 3.3.3, braces 3.0.3. The old 421/455 corpus is retired |
+| Published TS (local packages) | 125/128 exact · 3 not exact · 0 refused | `scripts/scan-published-ts.sh`; 14 files hash-locked: pathe 2.0.3, fdir 6.5.0, fast-glob 3.3.3, braces 3.0.3. The old 421/455 corpus is retired |
 | Rust corpus | 3522 fast · wrong 0 (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
 | Gate | ~50 s, 211 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
 | Optimizer | 4 laws; sole-field gated on 10 Rust crates + TS | one rewrite each; all suites green; coverage is the filter |
@@ -74,8 +74,17 @@ The previous ledger is archived at
    every file by hash and prints exact/not-exact/refused; a changed package is
    a new corpus, not a silent number. Falsifier: a status number no command can
    regenerate. **Status:** **done** — `scripts/scan-published-ts.sh` reads
-   `scripts/published-ts.lock` (14 files, 4 packages) and reports **120/128
-   exact · 8 not exact · 0 refused**. The old number is retired.
+   `scripts/published-ts.lock` (14 files, 4 packages) and initially reported
+   **120/128 exact · 8 not exact · 0 refused**. The old number is retired.
+
+4. **Carry the flat guard/branch form.** A brace-less source arm must stay
+   brace-less through the IR. Acceptance: the published corpus moves without a
+   single exact regression. **Status:** **done** — `Sequence` now marks a flat
+   `when` and a flat state guard, `Stmt::When { braced }` and
+   `StateGuard { braced }` carry it, and the TS writer honours both. The corpus
+   moved **120 → 125 exact**, **8 → 3 not exact**, **0 refused**, with no
+   per-file loss. The three that remain are a quoted-expression tail, a
+   loop-binding `let`/`const`, and a `do`/comment body.
 
 **Not next:** the cellular automaton. `a 5x5 grid that counts neighbours` does
 not state the replacement rule, initial board, neighbourhood, or boundary, so a
@@ -109,7 +118,7 @@ later item to dodge a failing earlier one.
 2. **Refusals on published code.** Each family is traced to one general cause;
    a per-class count is not evidence. Acceptance: the family's bodies move to
    exact or to a restatement, and the reason names one cause.
-   **Status:** **120/128 exact · 8 not exact · 0 refused** on the new
+   **Status:** **125/128 exact · 3 not exact · 0 refused** on the new
    published corpus (`scripts/scan-published-ts.sh`, 14 hash-locked files:
    pathe, fdir, fast-glob, braces). The old `421/455` corpus is retired as
    unreproducible. Closed on the old corpus: regex literal as one value, the
@@ -117,16 +126,16 @@ later item to dodge a failing earlier one.
    body, `throw` as a statement head, restatement, and method bodies with a
    receiver.
 
-   **The eight misses are writer form, not reader refusals:**
+   **The flat form carrier fixed five of the eight; three remain:**
 
    | cause | count | bodies |
    | --- | --- | --- |
-   | a flat guard/branch/loop body gains braces | 6 | `pushFileFilter` ×2, `report` ×2, `__copyProps`, `__toESM` |
+   | a quoted expression loses its closing tail | 1 | `__toESM` |
    | a loop binding's `let` becomes `const` | 1 | `append` |
-   | a `do`/comment body is re-emitted without the comment | 1 | `parse` |
+   | a `do`/comment body loses the comment | 1 | `parse` |
 
    No new mechanism cue is missing: every body explains and projects. The next
-   reading gain is a form carrier, not a translator row.
+   reading gain is a span or declaration carrier, not a translator row.
 3. **The seam.** Acceptance: each law moves to a template row, so a language
    is two tables and two verbs. Falsifier: a second emitter (Python)
    reproduces the row without touching the shared IR.

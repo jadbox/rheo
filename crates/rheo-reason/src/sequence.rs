@@ -157,13 +157,15 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
                 .get(at + 1)
                 .is_some_and(|next| next.trim_start().starts_with("otherwise "))
         {
-            effects.push(effect(
+            let mut when = effect(
                 "when",
                 &crate::prose::flatten(&fenced(condition)?),
                 "",
                 "",
                 span,
-            ));
+            );
+            when.form = "flat".to_string();
+            effects.push(when);
             clause_effects(&fenced(then)?, span, effects)?;
             at += 1;
             continue;
@@ -338,8 +340,11 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
             effects.push(effect("retif", &condition, "then", value.trim(), span));
         } else {
             // The guard scopes whatever clause follows: a statement, a
-            // binding, a rebinding, or an append.
-            effects.push(effect("guard", &condition, "holds", "true", span));
+            // binding, a rebinding, or an append. The clause is flat: the
+            // source wrote it without brackets.
+            let mut guard_effect = effect("guard", &condition, "holds", "true", span);
+            guard_effect.form = "flat".to_string();
+            effects.push(guard_effect);
             if ["binds ", "sets ", "appends ", "writes "]
                 .iter()
                 .any(|cue| then.starts_with(cue))

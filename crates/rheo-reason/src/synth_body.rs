@@ -159,6 +159,8 @@ pub struct StateStep {
 pub struct StateGuard {
     pub subject: String,
     pub negated: bool,
+    /// The source wrote the guard without brackets (`when c, then x`).
+    pub braced: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -901,6 +903,7 @@ fn build_sequence(
                 guard = Some(Cond {
                     text: effect.subject.clone(),
                     negated: effect.relation == "negated",
+                    braced: effect.form != "flat",
                 });
             }
             "retif" => open(&mut frames, &mut stmts)?.push(Stmt::ReturnIf {
@@ -1057,6 +1060,7 @@ fn state_body(spec: &Spec) -> Result<Body, String> {
                 guard = Some(StateGuard {
                     subject: effect.subject.clone(),
                     negated,
+                    braced: effect.form != "flat",
                 });
             }
             "state" => {
