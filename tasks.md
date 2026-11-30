@@ -206,7 +206,10 @@ nested to a clause-grammar refusal. The Rust corpus moved **3543 → 3560**
 exact, refused_explain 59 → 50, wrong 0. A textual cue relaxation had already
 been measured and rejected; the fix is structural. The reader test now asserts
 the quote for a nested branch, and the optimizer treats such a body as
-canonical rather than refused.
+canonical rather than refused. A broader variant — quote **any** sentence that
+does not project — was measured and rejected: it reached 479/495 and Rust 3575
+but produced **4 wrong** in the round trip, so only the nested-control case is
+kept.
 
 ## The program
 
