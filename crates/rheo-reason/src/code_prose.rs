@@ -2034,6 +2034,29 @@ mod tests {
     }
 
     #[test]
+    fn every_explained_fixture_sentence_projects() {
+        let sources = [
+            // A returned match value.
+            "fn f(v: Value) -> u32 { match v { Value::A { x } => x, _ => 0 } }",
+            // A labelled loop.
+            "fn f(n: u32) -> u32 { let mut i = 0; 'outer: while i < n { i += 1; if i == 3 { continue 'outer; } } i }",
+            // An uninitialized declaration.
+            "fn f() -> u32 { let mut x: u32; x = 1; x }",
+            // Wildcard effects.
+            "fn f(c: &mut Child) { let _ = c.kill(); let _ = c.wait(); }",
+            // A nested delimiter in an arm value.
+            "fn f(x: u32) -> Option<u32> { if x > 0 { let y = g(x); Some(unsafe { h(y) }) } else { None } }",
+        ];
+        for source in sources {
+            let sentence = explain_function(source).unwrap_or_else(|reason| panic!("{source}: {reason}"));
+            assert!(
+                crate::spec::project_prose("p", &sentence).is_ok(),
+                "composer/projector closure: {sentence}"
+            );
+        }
+    }
+
+    #[test]
     fn a_wildcard_binding_body_is_an_effect() {
         let text = explain_function(
             "fn f(c: &mut Child) { let _ = c.kill(); let _ = c.wait(); }",

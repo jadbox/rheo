@@ -866,6 +866,23 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             ],
         });
     }
+    // A returned control expression is one quoted value: `returns match … { … }`
+    // (or `if …`, `loop …`, an `unsafe` block). Its arms are not clauses of the
+    // function; the span is the value.
+    if let Some(value) = returned_control_value(text) {
+        return Ok(Spec {
+            claim: text.trim().to_string(),
+            effects: vec![Effect {
+                form: String::new(),
+                declaration: String::new(),
+                kind: "quote",
+                subject: String::new(),
+                relation: String::new(),
+                object: value,
+                span,
+            }],
+        });
+    }
     if dispatch_shaped(text) {
         return Err("a dispatch needs ground-literal keys and values".to_string());
     }
@@ -2304,6 +2321,23 @@ fn dispatch(text: &str) -> Option<Dispatch> {
 /// The surface shape of a dispatch: a named function, at least two clauses,
 /// each `… when …`, and a final `otherwise …`. Whether the parts are ground
 /// literals is the parser's job; this only decides where a refusal belongs.
+/// A whole-body returned control expression: `returns match … { … }`.
+fn returned_control_value(text: &str) -> Option<String> {
+    let at = text.find(" returns ")?;
+    if text[..at].contains(';') {
+        return None;
+    }
+    let value = unfence(text[at + " returns ".len()..].trim().trim_end_matches('.'));
+    if !["match ", "if ", "loop ", "unsafe {", "const {", "async {"]
+        .iter()
+        .any(|cue| value.starts_with(cue))
+        || !crate::code_source::is_expression(&value)
+    {
+        return None;
+    }
+    Some(value)
+}
+
 fn dispatch_shaped(text: &str) -> bool {
     let Some(at) = text.find(" returns ") else {
         return false;

@@ -22,7 +22,7 @@ The previous ledger is archived at
 | --- | --- | --- |
 | Authored TS (authored corpus) | 63/63 exact · 63 token-equal · 0 refused | `scripts/scan-ts.py` |
 | Published TS (local packages) | 233/233 exact · 233 token-equal · 0 not exact · 0 refused | `scripts/scan-published-ts.sh`; 32 files hash-locked, 14 packages. The old 421/455 corpus is retired |
-| Rust corpus | **3702 fast · wrong 0** (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
+| Rust corpus | **3705 fast · wrong 0** (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
 | External Rust read-back | **493/495 exact (99.6%) · 0 not exact · 2 refused** | memchr 326/326, either 118/119, itoa 6/6, ryu 43/44 |
 | Broader external | **450/461 exact (97.6%) · 1 not exact · 10 refused** | anyhow 91/95, bytes 359/366 |
 | Gate | ~50 s, 213 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
@@ -735,6 +735,17 @@ fix that skipped the expression block corrected the sentence but dropped the
 corpus 3697 → 3695 (explain 8 → 10): two bodies fell out of the round trip.
 Reverted. The misread is real; the fix needs the projector/writer to carry the
 condition form first, not the lexer alone.
+
+**A returned control value is one quote (2026-11-30).** `returns match … { …
+}` is a value, not a chain of clauses: `returned_control_value` projects it as
+one `quote` effect, and the writer emits the span. `signature` and `body` read
+structurally (not byte-identical only because comments are stripped). Corpus
+3702 → 3705, spec refusals 9 → 6.
+
+**The closure invariant is tested (2026-11-30).** A fixture test asserts that
+every sentence `explain_function` returns from the five fixed shapes projects,
+and the corpus has a ratchet: `refused_spec <= 6`. A new shape may not raise
+it; a fix lowers it.
 
 **A wildcard binding body is an effect (2026-11-30).** `let _ =
 self.child.kill();` discards a value; a body of such statements is a

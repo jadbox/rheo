@@ -911,6 +911,13 @@ fn workspace_bodies_round_trip_without_a_wrong() {
     println!(
         "round-trip: exact={exact} idempotent={idempotent} compiled={compiled} refused_explain={refused_explain} refused_spec={refused_spec} refused_synth={refused_synth} inconclusive={inconclusive} wrong={wrong}"
     );
+    // The composer/projector closure ratchet: every sentence the reader emits
+    // must project. The current boundary is six; a fix lowers this number, a
+    // new shape may not raise it.
+    assert!(
+        refused_spec <= 6,
+        "composer/projector closure regressed: {refused_spec} sentences do not project"
+    );
     println!(
         "reading-class: law={} span={} quoted={} | exact-law={} exact-span={} exact-quoted={}",
         class_total[0],
