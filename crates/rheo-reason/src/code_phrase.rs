@@ -195,8 +195,17 @@ const PROPERTIES: [(&str, &str); 4] = [
     ("last word", "{owner}.split_whitespace().last().unwrap()"),
 ];
 
-/// The closed lexicon: a natural phrase and the predicate it names.
-const TERMS: [(&str, &str); 2] = [("even", "x % 2 == 0"), ("odd", "x % 2 != 0")];
+/// The first-match predicate over an element name: even and odd use the value,
+/// sign terms dereference the slice element.
+fn term_predicate(term: &str, element: &str) -> Option<String> {
+    match term.trim() {
+        "even" => Some(format!("{element} % 2 == 0")),
+        "odd" => Some(format!("{element} % 2 != 0")),
+        "positive" => Some(format!("*{element} > 0")),
+        "negative" => Some(format!("*{element} < 0")),
+        _ => None,
+    }
+}
 
 pub fn translate(language: Language, text: &str) -> Result<String, String> {
     match language {
@@ -306,6 +315,44 @@ pub fn translate_ts(text: &str) -> Result<String, String> {
             "keeps the `{owner}` when `{predicate}` and returns the sum of them."
         ));
     }
+    if let Some(rest) = text.strip_prefix("returns the index of the first ")
+        && let Some((term, rest)) = rest.split_once(" value in ")
+        && let Some((collection, default)) = rest.split_once(", or ")
+    {
+        let collection = name_only(collection)
+            .ok_or_else(|| format!("the collection is not a name: {collection}"))?;
+        let element = singular(&collection);
+        let predicate = term_predicate(term, &element)
+            .ok_or_else(|| format!("an unmapped term: {}", term.trim()))?;
+        let default = default
+            .trim()
+            .strip_suffix(" when there is none")
+            .ok_or_else(|| format!("an unmapped phrase: {text}"))?
+            .trim()
+            .trim_matches('`');
+        return Ok(format!(
+            "for each `(index, {element})` in `{collection}.iter().enumerate()` [when `{predicate}`, then `return Some(index)`]; returns `{default}`."
+        ));
+    }
+    if let Some(rest) = text.strip_prefix("returns the first ")
+        && let Some((term, rest)) = rest.split_once(" value in ")
+        && let Some((collection, default)) = rest.split_once(", or ")
+    {
+        let collection = name_only(collection)
+            .ok_or_else(|| format!("the collection is not a name: {collection}"))?;
+        let element = singular(&collection);
+        let predicate = term_predicate(term, &element)
+            .ok_or_else(|| format!("an unmapped term: {}", term.trim()))?;
+        let default = default
+            .trim()
+            .strip_suffix(" when there is none")
+            .ok_or_else(|| format!("an unmapped phrase: {text}"))?
+            .trim()
+            .trim_matches('`');
+        return Ok(format!(
+            "for each `{element}` in `{collection}` [when `{predicate}`, then `return Some(*{element})`]; returns `{default}`."
+        ));
+    }
     for (word, clause) in [("largest", "largest"), ("smallest", "smallest")] {
         if let Some(rest) = text.strip_prefix(&format!("returns the {word} value in "))
             && let Some(owner) = name_only(rest)
@@ -372,6 +419,27 @@ fn translate_rust(text: &str) -> Result<String, String> {
             "maps each `{singular}` in `{collection}` to `{singular} * 2`."
         ));
     }
+    // `returns the index of the first negative value in `values``: the same
+    // first-match law, carrying the index instead of the value.
+    if let Some(rest) = text.strip_prefix("returns the index of the first ")
+        && let Some((term, rest)) = rest.split_once(" value in ")
+        && let Some((collection, default)) = rest.split_once(", or ")
+    {
+        let collection = name_only(collection)
+            .ok_or_else(|| format!("the collection is not a name: {collection}"))?;
+        let element = singular(&collection);
+        let predicate = term_predicate(term, &element)
+            .ok_or_else(|| format!("an unmapped term: {}", term.trim()))?;
+        let default = default
+            .trim()
+            .strip_suffix(" when there is none")
+            .ok_or_else(|| format!("an unmapped phrase: {text}"))?
+            .trim()
+            .trim_matches('`');
+        return Ok(format!(
+            "for each `(index, {element})` in `{collection}.iter().enumerate()` [when `{predicate}`, then `return Some(index)`]; returns `{default}`."
+        ));
+    }
     // `returns the first even value in `xs`, or `None` when there is none`
     if let Some(rest) = text.strip_prefix("returns the first ")
         && let Some((term, rest)) = rest.split_once(" value in ")
@@ -386,11 +454,6 @@ fn translate_rust(text: &str) -> Result<String, String> {
             .strip_suffix(" when there is none")
             .ok_or_else(|| format!("an unmapped phrase: {text}"))?
             .trim();
-        let predicate = TERMS
-            .iter()
-            .find(|(word, _)| *word == term.trim())
-            .map(|(_, predicate)| *predicate)
-            .ok_or_else(|| format!("an unmapped term: {}", term.trim()))?;
         let collection = collection.trim().trim_matches('`').trim();
         let default = default.trim_matches('`').trim();
         if collection.is_empty()
@@ -400,8 +463,11 @@ fn translate_rust(text: &str) -> Result<String, String> {
         {
             return Err(format!("the collection is not a name: {collection}"));
         }
+        let element = singular(collection);
+        let predicate = term_predicate(term, &element)
+            .ok_or_else(|| format!("an unmapped term: {}", term.trim()))?;
         return Ok(format!(
-            "for each `x` in `{collection}` [when `{predicate}`, then `return Some(*x)`]; returns `{default}`."
+            "for each `{element}` in `{collection}` [when `{predicate}`, then `return Some(*{element})`]; returns `{default}`."
         ));
     }
     // `keeps only the positive values` is the filter mechanism's natural

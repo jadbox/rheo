@@ -213,3 +213,27 @@ fn even_sum_maps_to_filter_then_sum_in_both_adapters() {
         expected
     );
 }
+
+#[test]
+fn first_negative_and_its_index_map_in_both_adapters() {
+    let first = "for each `value` in `values` [when `*value < 0`, then `return Some(*value)`]; returns `None`.";
+    let index = "for each `(index, value)` in `values.iter().enumerate()` [when `*value < 0`, then `return Some(index)`]; returns `None`.";
+    for language in [Language::Rust, Language::TypeScript] {
+        assert_eq!(
+            translate(
+                language,
+                "returns the first negative value in `values`, or `None` when there is none"
+            )
+            .unwrap(),
+            first
+        );
+        assert_eq!(
+            translate(
+                language,
+                "returns the index of the first negative value in `values`, or `None` when there is none"
+            )
+            .unwrap(),
+            index
+        );
+    }
+}

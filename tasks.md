@@ -26,7 +26,7 @@ The previous ledger is archived at
 | Gate | ~50 s, 211 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
 | Optimizer | 5 laws; condition inline gated on pxfm/kurbo/tract-linalg | sole-slot gated on 10 crates; coverage is the filter |
 | Prose plan merge | merge + named blocker | `rheo ask "simplify …"` |
-| Translator | 36/40 held-out sentences | `code_phrase_holdout` |
+| Translator | 38/40 held-out sentences | `code_phrase_holdout` |
 | Dogfood packages | nanoid · tinyglobby · pathe · cookie · escape-html · rheo-ts-dogfood (TS), itoa · adler2 · rheo-marks10 · rheo-retry (Rust) | read + write; generated projects pass their own tests; optimize gated by each suite |
 
 ## Recommended order (2026-11-29)
@@ -104,11 +104,10 @@ The previous ledger is archived at
    Acceptance: a declared row maps on Rust and TypeScript without a wrong
    clause, and the ratchet moves. Falsifier: a row mapped by string similarity
    or an unmapped row silently accepted.
-   **Status:** **done for six rows** — `reverses <owner>`,
-   `returns <owner> in lowercase/uppercase`, `doubles every <noun>`,
-   `joins the <plural> with a <separator>`, `returns the largest/smallest value
-   in <owner>`, and `returns the sum of the <term> values in <owner>`; held-out
-   **30/40 → 36/40**, no wrong mappings. Four rows remain in the queue.
+   **Status:** **done for eight rows** — the six phrase rows plus the
+   first-match law (value and index) in Rust and TypeScript; held-out
+   **30/40 → 38/40**, no wrong mappings. Two rows remain: `smallest and
+   largest` and the honest `average` refusal.
 
 7. **The 10×10 marks family.** A complete sentence states the grid and the win
    length: `first to five wins`. Acceptance: it builds a 10×10 board with a
@@ -254,12 +253,11 @@ later item to dodge a failing earlier one.
    Falsifier: a changed evaluation order, an extra evaluation, or a second read.
 5. **The translator.** Held-out sentences, closed lexicon, refusal by name.
    Acceptance: mapping rate rises with no wrong program.
-   **Status:** **36/40** held-out sentences (`code_phrase_holdout`):
-   `reverses`, `returns … in lowercase/uppercase`, `doubles every <noun>`,
-   `joins the <plural> with a <separator>`, `returns the largest/smallest
-   value in <owner>`, and `returns the sum of the <term> values in <owner>` are
-   declared phrase rows, with the TypeScript spellings. Four rows still refuse;
-   the ratchet moved 30 → 36.
+   **Status:** **38/40** held-out sentences (`code_phrase_holdout`):
+   the six rows above plus the first-match law: `returns the first <term>
+   value in <owner>` and `returns the index of the first <term> value in
+   <owner>`, both with default and both in Rust and TypeScript. Two rows still
+   refuse (`smallest and largest`, `average`); the ratchet moved 30 → 38.
 6. **A prose plan is effects, not a private type.**
    **Status:** phases 1–4 done (`3eb210b`: `Step` → effects; merge on the
    effect sequence; the `before` surface form and its block; one `mentions`
