@@ -470,31 +470,9 @@ fn optimize_dir(dir: &Path) -> Result<ExitCode, String> {
 }
 
 fn audit_file(path: &Path) -> Result<ExitCode, String> {
-    // `language_of` defaults an unknown extension to Rust; a prose file must
-    // not be parsed as the first adapter.
-    if !rheo_code::code_reader::is_code_path(path) {
-        return Err(format!("{} has no code adapter", path.display()));
-    }
-    let source =
-        fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
-    let language = rheo_code::code_reader::language_of(path);
-    let report = rheo_code::code_reader::audit(language, &source);
-    let explained = report
-        .iter()
-        .filter(|function| function.outcome.is_ok())
-        .count();
-    println!(
-        "{}: {} functions, {explained} explained, {} refused",
-        path.display(),
-        report.len(),
-        report.len() - explained
-    );
-    for function in &report {
-        match &function.outcome {
-            Ok(prose) => println!("  {:<24} explained: {prose}", function.name),
-            Err(reason) => println!("  {:<24} refused: {reason}", function.name),
-        }
-    }
+    // One report, shared with the service, so `audit`, `explain`, and
+    // `summarize` on a code file cannot drift.
+    print!("{}", rheo_code::code_reader::audit_report(path)?);
     Ok(ExitCode::SUCCESS)
 }
 
@@ -980,6 +958,42 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                 }));
             }
         }
+        // `explain|describe|summarize <code path>` is the audit's sentence
+        // projection. A prose path falls through to compaction/reading; a
+        // function target falls through to the agent's describe path.
+        for verb in ["explain ", "describe ", "summarize ", "summarise "] {
+            let Some(_) = lower.strip_prefix(verb) else {
+                continue;
+            };
+            let target = trimmed[verb.len()..].trim().trim_matches('"').trim();
+            if target.is_empty() {
+                continue;
+            }
+            match resolve_target(target) {
+                Ok(Target::File(file)) if rheo_code::code_reader::is_code_path(&file) => {
+                    return Ok(Some(audit_path(&file.to_string_lossy(), true)?));
+                }
+                Ok(Target::Function { file, name })
+                    if rheo_code::code_reader::is_code_path(&file) =>
+                {
+                    let source = fs::read_to_string(&file)
+                        .map_err(|error| format!("{}: {error}", file.display()))?;
+                    let prose = rheo_code::code_reader::explain(
+                        rheo_code::code_reader::language_of(&file),
+                        &source,
+                        &name,
+                    )?;
+                    println!("{name}: {prose}");
+                    return Ok(Some(ExitCode::SUCCESS));
+                }
+                Ok(Target::Dir(dir))
+                    if verb.starts_with("explain") || verb.starts_with("describe") =>
+                {
+                    return Ok(Some(audit_path(&dir.to_string_lossy(), true)?));
+                }
+                _ => {}
+            }
+        }
         // `audit` is a strong cue and reports a missing path; `review` is
         // also ordinary prose ("review the claims"), so it routes only to a
         // path that exists.
@@ -1084,7 +1098,10 @@ fn rebuild(file: &Path, name: &str) -> Result<ExitCode, String> {
         Err(reason) => return refused(&format!("synthesis: {reason}")),
     };
     let body = body_of(slice).ok_or("the function has no body")?;
-    let original = flat(body);
+    // The reader strips comments before any law and never quotes them; the
+    // verdict compares the code it actually read, as the corpus does.
+    let body = rheo_reason::code_prose::strip_comments(body);
+    let original = flat(&body);
     let rebuilt = flat(&made.body);
     if original == rebuilt {
         println!("{name}: identical");

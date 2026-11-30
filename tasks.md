@@ -677,13 +677,17 @@ wrong).
 
 Corpus 3884 exact, lossy 5, refused_spec 0, wrong 0.
 
-**Tail attempt reverted (2026-11-30).** Converting a restated control tail
-to `returns` changed the tail but not the row: the first mismatch now sits at
-an early return whose source carries comments (`// The agent is not part of a
-transform …`), which no sentence can carry. `render_prose` cannot be exact
-while the comparison includes comment text; the tail law needs a
-comment-blind comparison and the declared unit flag. Reverted; corpus 3884,
-lossy 5.
+**`check` is now comment-blind; the tail `;` is in the else arm
+(2026-11-30).** The corpus strips comments, but `rebuild`/`check` compared the
+raw body, so a comment alone could report `not identical`. It now strips them
+like the corpus. With that fixed, `render_prose` shows its true mismatch:
+`Ok(sentence)` vs `Ok(sentence);` **inside the final else block**. The
+sequence tail is not the site; the block arm turns the value into a statement
+(`statement_position`) and the writer adds `;`. The fix needs the declared
+unit flag threaded to `block_otherwise`/`block_clause`. The sequence-tail
+experiment changed nothing and was reverted.
+
+Corpus 3884, lossy 5, refused_spec 0, wrong 0.
 
 **A body's final expression is its value (2026-11-30).** `render_prose`
 (spec.rs) rebuilds as `… Ok(sentence); }` where the source is `… Ok(sentence) }`:
