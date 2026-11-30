@@ -449,6 +449,10 @@ fn workspace_bodies_round_trip_without_a_wrong() {
         mut wrong,
     ) = (0usize, 0usize, 0usize, 0usize, 0usize, 0usize, 0usize);
     let mut commented = 0usize;
+    // A projection can be "Ok" and still lose a clause. Reproducing the body's
+    // sentence from the synthesized body is the closure test; a different
+    // sentence is a loss (or a non-canonical reader), never a pass.
+    let mut lossy = 0usize;
     // How the reader saw each body: a law, a single span, or a quoted block.
     let mut class_total = [0usize; 3];
     let mut class_exact = [0usize; 3];
@@ -741,6 +745,21 @@ fn workspace_bodies_round_trip_without_a_wrong() {
                     );
                 }
             }
+            // A projection is lossy when the synthesized body no longer
+            // explains to the same sentence: a clause was dropped or moved.
+            // A formatting difference that preserves the clause sequence
+            // re-derives the same sentence.
+            if !matches!(explain_function(&made.body), Ok(text) if text == explanation) {
+                lossy += 1;
+                if std::env::var_os("RHEO_SAMPLE_LOSSY").is_some() && lossy <= 30 {
+                    println!(
+                        "lossy: {} :: {}\n  made={}",
+                        made.name,
+                        explanation,
+                        made.body.chars().take(200).collect::<String>()
+                    );
+                }
+            }
             let Some((param, ty)) = one_param(slice) else {
                 pending.push((made.name.clone(), made.source.clone()));
                 continue;
@@ -909,7 +928,7 @@ fn workspace_bodies_round_trip_without_a_wrong() {
         println!("comment-bearing bodies: {commented}");
     }
     println!(
-        "round-trip: exact={exact} idempotent={idempotent} compiled={compiled} refused_explain={refused_explain} refused_spec={refused_spec} refused_synth={refused_synth} inconclusive={inconclusive} wrong={wrong}"
+        "round-trip: exact={exact} idempotent={idempotent} compiled={compiled} refused_explain={refused_explain} refused_spec={refused_spec} refused_synth={refused_synth} lossy={lossy} inconclusive={inconclusive} wrong={wrong}"
     );
     // The composer/projector closure ratchet: every sentence the reader emits
     // must project. The current boundary is six; a fix lowers this number, a
@@ -917,6 +936,13 @@ fn workspace_bodies_round_trip_without_a_wrong() {
     assert!(
         refused_spec == 0,
         "composer/projector closure regressed: {refused_spec} sentences do not project"
+    );
+    // A projection that loses a clause is not caught by `refused_spec`: the
+    // spec is Ok, the body is wrong. The ceiling is the measured baseline; a
+    // law lowers it, a new shape may not raise it.
+    assert!(
+        lossy <= 19,
+        "sentence preservation regressed: {lossy} bodies do not re-explain to their sentence (baseline 19)"
     );
     println!(
         "reading-class: law={} span={} quoted={} | exact-law={} exact-span={} exact-quoted={}",

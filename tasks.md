@@ -81,10 +81,23 @@ projection that `refused_spec` could not see:
   `refused_spec 0`, `wrong 0`.
 
 `refused_spec` alone is insufficient: a sentence can project by losing a
-clause. Add a **lossy count** beside it — compare the source body's top-level
-statement count and nesting depth with the synthesized body's, or require
-`explain(synth(project(sentence)))` to equal the sentence. The falsifier in the
-closure task needs its own counter.
+clause. The **lossy count** is now live in `round_trip`: the synthesized body
+is explained again, and a different sentence is counted. Baseline **19**;
+the ratchet is `lossy <= 19` until the frame law lands.
+
+Sentence preservation is stricter than `exact`. The 19 separate into three
+classes: **clause loss** (the frame law; `preview`, `ask_discover`,
+`merged_support`, `each_in_running` made `true`), **value-law writer form**
+(`agreed`, `identifiers_of`, `literals_of`: `|&flow|` and an encoded filter
+name), and **literal normalization** (`number`: `1e-9` → `v_1e_9`). A body
+re-emitted as `render` (`render_to_emitted`) is clause loss, not formatting.
+
+**Next: the frame law.** A block body is a `;`-separated clause list, composed
+in statement position. Keep the flat `then` chain only when every clause is
+`then S`; otherwise bracket (`for each … [ … ]`, `when … [ … ]`). A loop is
+flat only for one append. **Never bracket a comma chain** — that is the
+recorded loser. Falsifier: a source flat arm gains braces, or `exact` falls.
+Target: `lossy` 19 → lower without lowering `exact` or raising `refused_spec`.
 
 **Progress (2026-11-30).** Law 3 landed: `appends` now splits at the last
 ` to ` in `sequence.rs` and `spec.rs`. Corpus **3771 → 3774** exact (3775
