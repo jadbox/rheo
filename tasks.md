@@ -879,6 +879,21 @@ looks like the harness misattribution class: its explanation names
 
 Corpus 3957 exact, lossy 3, refused_spec 0, wrong 0.
 
+**The last three rows do not reproduce by direct slicing (2026-11-30).**
+Slicing each remaining row at its real site and running the same
+explain→project→synth→compare gives an identical body: both `format_text`
+candidates (the `&self, source: &str` one and the policy one),
+`render_to_emitted`, and the policy shape in `tmpagent/probe/probe3.rs`. A
+guard that skipped rows whose explanation names another function fired zero
+times, so the explanation does own its name. The corpus row and a direct
+slice therefore disagree: the harness slice (`at..=close` from the first
+`fn `) differs from a slice taken at the named signature, or a duplicate name
+from another file (`join.rs`, `simplify.rs`, `tested.rs`, `compact.rs` each
+have `format_text`). This is a harness measurement issue, not a body the
+engine cannot read; it needs the corpus to report the file per row.
+
+Corpus 3957 exact, lossy 3, refused_spec 0, wrong 0.
+
 ## Real-world prose→code: the cat server (2026-11-30)
 
 Prompt, through the OpenAI-compatible service:
