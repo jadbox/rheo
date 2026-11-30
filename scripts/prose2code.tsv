@@ -6,3 +6,4 @@ a 30x15 snake	built	fn clamp(
 a 5x5 grid that counts neighbours	built	fn neighbours(
 a program that connects to a TCP server and retries five times with doubling delay	built	fn retry<
 a tic tac toe game	refused	
+a command line todo list that stores tasks in a file	built	fn main(

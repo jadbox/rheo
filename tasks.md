@@ -102,7 +102,7 @@ The previous ledger is archived at
    The file/stream family now honours the sentence's source: a generated
    counter reads its file arguments and falls back to stdin only when none is
    given; its own test covers both. `tmpagent/rheo-wordcount` counts its README
-   at 41 words, matching `wc -w`, and the generation corpus stays 7/7 exact.
+   at 41 words, matching `wc -w`, and the generation corpus stays exact.
    The gridless tic-tac-toe refusal is information, not a missing family:
    `build a 3x3 tic tac toe game` writes a 115-line `main.rs`, its test passes,
    and `check` reads the result **7/7 byte-exact** (`tmpagent/rheo-tic-tac-toe`).
@@ -590,13 +590,21 @@ and the law is weaker than stated.
 
 ## Generation families (measured 2026-11-29)
 
-The prose→code corpus (`scripts/prose2code.tsv`, `scan-gen.py`) is **7 built /
-7 exact of 8** sentences, `wrong 0`. The one refusal is honest, not a missing
+The prose→code corpus (`scripts/prose2code.tsv`, `scan-gen.py`) is **8 built /
+8 exact of 9** sentences, `wrong 0`. The one refusal is honest, not a missing
 family:
 
 | sentence | refusal | what it would need |
 | --- | --- | --- |
 | a tic tac toe game | no grid stated | the sentence omits the board size; `a 3x3 tic tac toe game` builds and its test passes |
+
+**The task-store family (2026-11-30).** `a command line todo list that stores
+tasks in a file` builds a genuinely multi-module Rust crate: `src/lib.rs`,
+`src/store.rs` (Task/Store, add/complete/pending, load/save), `src/main.rs`
+(add/list/done/pending, `--file`, stdin title), and `tests/cli.rs`. Four
+templates, 0 derived; the generated suite passes and the CLI runs on a real
+state file. The corpus moves **7/8 → 8/9** built and exact; the gridless
+tic-tac-toe remains the one refusal.
 
 **The count-only grid is the fifth family.** `a 5x5 grid that counts
 neighbours` now builds `fn neighbours(`, counts the eight neighbouring cells

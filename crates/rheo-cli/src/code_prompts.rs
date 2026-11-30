@@ -528,6 +528,8 @@ pub(crate) fn maybe_build(prompt: &str) -> Result<Option<ExitCode>, String> {
         rheo_code::assemble::assemble_marks(request)?
     } else if rheo_code::assemble::is_counting(request) {
         rheo_code::assemble::assemble_counts(request)?
+    } else if rheo_code::assemble::is_task_list(request) {
+        rheo_code::assemble::assemble_task_list(request)?
     } else if rheo_code::assemble::is_word_count(request) {
         rheo_code::assemble::assemble_word_count(request)?
     } else if rheo_code::assemble::is_neighbour_count(request) {
