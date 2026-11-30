@@ -187,3 +187,16 @@ fn joins_maps_the_element_and_joins_in_both_adapters() {
         expected
     );
 }
+
+#[test]
+fn largest_maps_to_the_reduction_clause_in_both_adapters() {
+    let expected = "returns the largest of `xs`.";
+    assert_eq!(
+        translate(Language::Rust, "returns the largest value in `xs`").unwrap(),
+        expected
+    );
+    assert_eq!(
+        translate(Language::TypeScript, "returns the largest value in `xs`").unwrap(),
+        expected
+    );
+}

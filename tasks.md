@@ -26,7 +26,7 @@ The previous ledger is archived at
 | Gate | ~50 s, 211 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
 | Optimizer | 5 laws; condition inline gated on pxfm/kurbo/tract-linalg | sole-slot gated on 10 crates; coverage is the filter |
 | Prose plan merge | merge + named blocker | `rheo ask "simplify …"` |
-| Translator | 34/40 held-out sentences | `code_phrase_holdout` |
+| Translator | 35/40 held-out sentences | `code_phrase_holdout` |
 | Dogfood packages | nanoid · tinyglobby · pathe · cookie · escape-html · rheo-ts-dogfood (TS), itoa · adler2 · rheo-marks10 · rheo-retry (Rust) | read + write; generated projects pass their own tests; optimize gated by each suite |
 
 ## Recommended order (2026-11-29)
@@ -104,10 +104,11 @@ The previous ledger is archived at
    Acceptance: a declared row maps on Rust and TypeScript without a wrong
    clause, and the ratchet moves. Falsifier: a row mapped by string similarity
    or an unmapped row silently accepted.
-   **Status:** **done for four rows** — `reverses <owner>`,
-   `returns <owner> in lowercase/uppercase`, `doubles every <noun>`, and
-   `joins the <plural> with a <separator>`; held-out **30/40 → 34/40**, no
-   wrong mappings. Six rows remain in the queue.
+   **Status:** **done for five rows** — `reverses <owner>`,
+   `returns <owner> in lowercase/uppercase`, `doubles every <noun>`,
+   `joins the <plural> with a <separator>`, and `returns the
+   largest/smallest value in <owner>`; held-out **30/40 → 35/40**, no wrong
+   mappings. Five rows remain in the queue.
 
 7. **The 10×10 marks family.** A complete sentence states the grid and the win
    length: `first to five wins`. Acceptance: it builds a 10×10 board with a
@@ -253,10 +254,11 @@ later item to dodge a failing earlier one.
    Falsifier: a changed evaluation order, an extra evaluation, or a second read.
 5. **The translator.** Held-out sentences, closed lexicon, refusal by name.
    Acceptance: mapping rate rises with no wrong program.
-   **Status:** **34/40** held-out sentences (`code_phrase_holdout`):
-   `reverses`, `returns … in lowercase/uppercase`, `doubles every <noun>`, and
-   `joins the <plural> with a <separator>` are declared phrase rows, with the
-   TypeScript spellings. Six rows still refuse; the ratchet moved 30 → 34.
+   **Status:** **35/40** held-out sentences (`code_phrase_holdout`):
+   `reverses`, `returns … in lowercase/uppercase`, `doubles every <noun>`,
+   `joins the <plural> with a <separator>`, and `returns the largest/smallest
+   value in <owner>` are declared phrase rows, with the TypeScript spellings.
+   Five rows still refuse; the ratchet moved 30 → 35.
 6. **A prose plan is effects, not a private type.**
    **Status:** phases 1–4 done (`3eb210b`: `Step` → effects; merge on the
    effect sequence; the `before` surface form and its block; one `mentions`

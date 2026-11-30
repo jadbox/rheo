@@ -291,6 +291,13 @@ pub fn translate_ts(text: &str) -> Result<String, String> {
             return Ok(format!("returns `{owner}.{method}()`."));
         }
     }
+    for (word, clause) in [("largest", "largest"), ("smallest", "smallest")] {
+        if let Some(rest) = text.strip_prefix(&format!("returns the {word} value in "))
+            && let Some(owner) = name_only(rest)
+        {
+            return Ok(format!("returns the {clause} of `{owner}`."));
+        }
+    }
     if let Some(rest) = text.strip_prefix("joins the ")
         && let Some((collection, separator)) = rest.split_once(" with ")
         && let Some(collection) = name_only(collection)
@@ -402,6 +409,15 @@ fn translate_rust(text: &str) -> Result<String, String> {
             return Err(format!("the collection is not a name: {collection}"));
         }
         return Ok(format!("keeps the `{collection}` when `{predicate}`."));
+    }
+    // `returns the largest value in `xs``: a reduction over the collection.
+    // The value noun is the sentence's; the clause names the reduction.
+    for (word, clause) in [("largest", "largest"), ("smallest", "smallest")] {
+        if let Some(rest) = text.strip_prefix(&format!("returns the {word} value in "))
+            && let Some(owner) = name_only(rest)
+        {
+            return Ok(format!("returns the {clause} of `{owner}`."));
+        }
     }
     // `returns the <property> of `owner``: the property table names the
     // expression. A property outside the table refuses by name.
