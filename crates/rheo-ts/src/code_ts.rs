@@ -3278,6 +3278,7 @@ fn ts_sequence_with_tail(
                 then,
                 otherwise,
                 braced,
+                ..
             } => {
                 // An `if let` condition is a Rust pattern, not a value.
                 if cond.trim_start().starts_with("let ") {

@@ -972,6 +972,8 @@ enum Frame {
         /// The clause form the source stated: a bracketed arm is a block, a
         /// flat `when c, then X` is one statement.
         braced: bool,
+        /// This arm belongs to a conditional chain.
+        chained: bool,
     },
     Loop {
         pattern: String,
@@ -1073,6 +1075,7 @@ fn build_sequence(
             otherwise: Vec::new(),
             // A guard scopes one statement: the flat form.
             braced: false,
+            chained: false,
         },
         None => made,
     };
@@ -1103,13 +1106,18 @@ fn build_sequence(
                 cond: effect.subject.clone(),
                 value: effect.object.clone(),
             }),
-            "when" => frames.push(Frame::When {
-                cond: effect.subject.clone(),
-                then: Vec::new(),
-                otherwise: Vec::new(),
-                in_else: false,
-                braced: effect.form != "flat",
-            }),
+            "when" => {
+                // A flat chain keeps flat arms; a bracketed chain keeps blocks.
+                let flat = effect.form == "flat" || effect.form == "chain";
+                frames.push(Frame::When {
+                    cond: effect.subject.clone(),
+                    then: Vec::new(),
+                    otherwise: Vec::new(),
+                    in_else: false,
+                    braced: !flat,
+                    chained: effect.form == "chain" || effect.form == "braced-chain",
+                });
+            }
             "otherwise" => match frames.last_mut() {
                 Some(Frame::When { in_else, .. }) => *in_else = true,
                 _ => return Err("an `otherwise` needs a `when`".to_string()),
@@ -1120,12 +1128,14 @@ fn build_sequence(
                     then,
                     otherwise,
                     braced,
+                    chained,
                     ..
                 }) => open(&mut frames, &mut stmts)?.push(Stmt::When {
                     cond,
                     then,
                     otherwise,
                     braced,
+                    chained,
                 }),
                 _ => return Err("an `endwhen` needs a `when`".to_string()),
             },

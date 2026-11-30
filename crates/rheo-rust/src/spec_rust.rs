@@ -822,7 +822,7 @@ fn rust_when(
             cond,
             then,
             otherwise,
-            braced: false,
+            chained: true,
             ..
         },
     ] = otherwise

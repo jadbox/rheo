@@ -214,7 +214,7 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
                         "",
                         span,
                     );
-                    when.form = "flat".to_string();
+                    when.form = "chain".to_string();
                     effects.push(when);
                     branch_effects(then, span, effects)?;
                     effects.push(effect("otherwise", "", "", "", span));

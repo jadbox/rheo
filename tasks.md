@@ -111,10 +111,16 @@ it.
 The reason is the writer's form: the projector reads `when C [clauses]`, but
 the writer re-emits a bracketed arm as nested braces or a different chain, so
 the re-read sentence differs and a body that was exact under the comma chain
-regresses. The frame law needs the writer's **chain form in the same change**:
-a `chained` flag on `When`, emitted as the same bracket / `else if`, so a
-bracketed `when`/`for each` round-trips. That is the next foundation change;
-the composer patch alone is a recorded loser twice.
+regresses. The composer patch alone is a recorded loser twice.
+
+**The chained `When` form exists; the bracket needs a cue (2026-11-30).** The
+IR now carries `chained`, set by the flat chain, and a flat chain still emits
+`else if` (`crates/rheo-rust/tests/chained.rs`). A *bracketed* chain is
+ambiguous: `when c1 [A]; when c2 [B]; otherwise [C]` can be a chain or an `if`
+plus an `if/else`. Grouping it on the bare `when` cue dropped the corpus
+**3782 → 3768** (lossy 34), so the detector was reverted. The reader must mark
+a chained arm (`else when c2 [B]`), and the projector keys the chain on that
+cue; independent `if`s keep `when`. Then the frame law can be re-run.
 
 **Progress (2026-11-30).** Law 3 landed: `appends` now splits at the last
 ` to ` in `sequence.rs` and `spec.rs`. Corpus **3771 → 3774** exact (3775

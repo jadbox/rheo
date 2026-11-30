@@ -51,6 +51,9 @@ pub enum Stmt {
         /// The clause form the source stated: a bracketed arm is a block, a
         /// flat `when c, then X` is one statement.
         braced: bool,
+        /// The source wrote a conditional chain (`when …; when …; otherwise …`),
+        /// so a sole chained else arm is emitted as `else if`.
+        chained: bool,
     },
     /// A statement restated from its span (`lines.extend(…)`).
     Store { value: String },
