@@ -48,8 +48,8 @@ pub(crate) fn synth_rust_body(
             condition,
             default,
         } => {
-            let signature =
-                signature.ok_or("a first-index body needs the declared signature of the function")?;
+            let signature = signature
+                .ok_or("a first-index body needs the declared signature of the function")?;
             let name = signature
                 .split("fn ")
                 .nth(1)
@@ -74,8 +74,8 @@ pub(crate) fn synth_rust_body(
             condition,
             default,
         } => {
-            let signature =
-                signature.ok_or("a first-match body needs the declared signature of the function")?;
+            let signature = signature
+                .ok_or("a first-match body needs the declared signature of the function")?;
             let name = signature
                 .split("fn ")
                 .nth(1)
@@ -110,7 +110,7 @@ pub(crate) fn synth_rust_body(
                 .ok_or("the signature has no function name")?;
             // A quoted call in a unit-return function is a statement, not the
             // function's value: the source writes the semicolon.
-            let body = if !signature.contains("->")
+            let body = if rheo_reason::adapter::declares_unit(signature)
                 && !value.trim_end().ends_with([';', '}'])
             {
                 format!("{value};")
@@ -137,7 +137,7 @@ pub(crate) fn synth_rust_body(
                 .ok_or("the signature has no function name")?;
             // A function that declares no return type returns `()`: its final
             // expression is a statement, and the source writes the semicolon.
-            let unit = !signature.contains("->");
+            let unit = rheo_reason::adapter::declares_unit(signature);
             let mut text = rust_sequence(stmts, 0, unit)?;
             if let Some(tail) = tail {
                 text.push_str(tail);
@@ -192,7 +192,7 @@ pub(crate) fn synth_rust_body(
             let tail = rheo_reason::adapter::SpannedTerm::parse(tail)
                 .ok_or("a loop continuation tail is not a closed term")?
                 .emit_rust();
-            let unit = !signature.contains("->");
+            let unit = rheo_reason::adapter::declares_unit(signature);
             text.push_str(&tail);
             if unit && !tail.trim_end().ends_with([';', '}']) {
                 text.push(';');
@@ -489,8 +489,7 @@ pub(crate) fn synth_rust_body(
             arms,
             default,
         } => {
-            let signature =
-                signature.ok_or("a pattern dispatch needs the declared signature")?;
+            let signature = signature.ok_or("a pattern dispatch needs the declared signature")?;
             let name = signature
                 .split("fn ")
                 .nth(1)
@@ -770,12 +769,13 @@ fn result_ok(ret: &str) -> Option<String> {
 
 /// `xs.iter()[.copied()][.filter(...)][.map(...)]`.
 fn rust_chain(transform: &rheo_reason::adapter::Transform, copied: bool) -> Result<String, String> {
-    let mut out =
-        if rheo_reason::adapter::place(&transform.collection) && !transform.collection.contains('(') {
-            format!("{}.iter()", transform.collection)
-        } else {
-            transform.collection.clone()
-        };
+    let mut out = if rheo_reason::adapter::place(&transform.collection)
+        && !transform.collection.contains('(')
+    {
+        format!("{}.iter()", transform.collection)
+    } else {
+        transform.collection.clone()
+    };
     if copied {
         out.push_str(".copied()");
     }
@@ -817,13 +817,15 @@ fn rust_when(
     out.push_str(&rust_sequence(then, indent + 1, false)?);
     // Only a composed chain collapses to `else if`: its arms were flattened
     // from `else if` in the source. A braced `else` keeps its nested `if`.
-    if let [Stmt::When {
-        cond,
-        then,
-        otherwise,
-        braced: false,
-        ..
-    }] = otherwise
+    if let [
+        Stmt::When {
+            cond,
+            then,
+            otherwise,
+            braced: false,
+            ..
+        },
+    ] = otherwise
     {
         out.push_str(&rust_when(cond, then, otherwise, indent, "} else ")?);
     } else if otherwise.is_empty() {
@@ -841,8 +843,8 @@ fn rust_sequence(
     indent: usize,
     unit: bool,
 ) -> Result<String, String> {
-    use rheo_reason::adapter::{Expr, Stmt};
     use rheo_reason::adapter::StateRelation;
+    use rheo_reason::adapter::{Expr, Stmt};
     let pad = "    ".repeat(indent);
     let inner = "    ".repeat(indent + 1);
     let mut out = String::new();
@@ -863,7 +865,8 @@ fn rust_sequence(
                 // A block statement (`if`, `match`, `loop`, …) is not
                 // terminated: a `;` after the brace is a separate empty
                 // statement, and the source does not carry one.
-                let value = rheo_reason::adapter::compound_update(value).unwrap_or_else(|| value.clone());
+                let value =
+                    rheo_reason::adapter::compound_update(value).unwrap_or_else(|| value.clone());
                 if value.trim_end().ends_with(';') {
                     // A restated span carries its own terminator.
                     out.push_str(&format!("{pad}{value}\n"));

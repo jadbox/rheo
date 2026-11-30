@@ -273,6 +273,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_declaration_is_unit_when_it_returns_no_value() {
+        assert!(declares_unit("fn a()"));
+        assert!(declares_unit("pub fn a() "));
+        assert!(declares_unit("fn a() -> () {"));
+        assert!(declares_unit("fn a() -> () "));
+        assert!(!declares_unit("fn a() -> i32 {"));
+        assert!(!declares_unit("fn a() -> Result<(), E> {"));
+    }
+
+    #[test]
     fn mentions_is_the_one_dependency_test() {
         // The optimizer's shape: a statement names a binding.
         assert!(mentions("let x = 1;", "x"));
@@ -615,9 +625,8 @@ pub fn is_expression(text: &str) -> bool {
     // `x instanceof Y`, `key in object`. Both sides are values, and the
     // keyword is the only non-operator token.
     let keyword_operator = ["instanceof", " in "].iter().any(|operator| {
-        text.split_once(operator).is_some_and(|(left, right)| {
-            !left.trim().is_empty() && !right.trim().is_empty()
-        })
+        text.split_once(operator)
+            .is_some_and(|(left, right)| !left.trim().is_empty() && !right.trim().is_empty())
     });
     depth == 0 && quote.is_none() && (single || evidence || cast || keyword_operator)
 }
@@ -820,4 +829,16 @@ pub(crate) fn closes_char(text: &str, at: usize) -> bool {
         return rest.find('\'').is_some_and(|end| end <= 8);
     }
     rest[first.len_utf8()..].starts_with('\'')
+}
+
+/// Whether a declaration's head declares no value: no `->`, or `-> ()`.
+///
+/// Reader and writer share this one test, so a unit function's tail is a
+/// statement in both: the reader names it `then`, the writer emits no
+/// `return`. A declared value keeps `return`.
+pub fn declares_unit(head: &str) -> bool {
+    let Some((_, returned)) = head.rsplit_once("->") else {
+        return true;
+    };
+    returned.trim().trim_end_matches('{').trim() == "()"
 }

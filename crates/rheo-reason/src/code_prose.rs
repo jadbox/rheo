@@ -13,8 +13,7 @@ pub fn explain_function(source: &str) -> Result<String, String> {
     // The offset is taken before comments/masking replace the body.
     let unit = {
         let at = body.as_ptr() as usize - source.as_ptr() as usize;
-        let head = &source[..at];
-        !head.contains("->") || head.contains("-> ()")
+        crate::adapter::declares_unit(&source[..at])
     };
     // A line comment is not code: it is skipped before parsing and never
     // quoted. The newline is kept so statements stay separated.
@@ -52,9 +51,17 @@ fn unit_tail(text: &str, unit: bool) -> String {
     }
     // The value is fenced in the sentence; the cue is inside the fence.
     let bare = value.trim_start_matches('`');
-    let blockish = ["match ", "if ", "loop ", "unsafe {", "println!", "print!", "debug_assert!"]
-        .iter()
-        .any(|cue| bare.starts_with(cue));
+    let blockish = [
+        "match ",
+        "if ",
+        "loop ",
+        "unsafe {",
+        "println!",
+        "print!",
+        "debug_assert!",
+    ]
+    .iter()
+    .any(|cue| bare.starts_with(cue));
     if !blockish {
         return text.to_string();
     }
@@ -154,10 +161,7 @@ fn restore_raw(text: &str, literals: &[String]) -> String {
         }
         let content = out[open + 1..close_at].replace(&token, literal);
         let run_start = open + 1 - open_run;
-        out.replace_range(
-            run_start..close_at + close_run,
-            &format!("`` {content} ``"),
-        );
+        out.replace_range(run_start..close_at + close_run, &format!("`` {content} ``"));
     }
     out
 }
@@ -273,10 +277,7 @@ fn explain_body(name: &str, body: &str) -> Result<String, String> {
             // its attribution, and the round trip survive; no false mechanism
             // is claimed.
             if reason.contains("nested control branch") {
-                let quoted = format!(
-                    "`{name}` then `{}`.",
-                    crate::prose::fence(body.trim())
-                );
+                let quoted = format!("`{name}` then `{}`.", crate::prose::fence(body.trim()));
                 if projects(&quoted) {
                     trace_sentence("quoted", &quoted);
                     return Ok(quoted);
@@ -907,7 +908,10 @@ fn leading_bindings(mut rest: &str) -> Result<Bindings<'_>, String> {
         // pattern checks; the label is what a reader (and a projection) sees.
         // A declaration without an initializer is a statement, not a binding:
         // stop before the first top-level `;` if no top-level `=` precedes it.
-        let first = split_top(after_let, ';').first().copied().unwrap_or(after_let);
+        let first = split_top(after_let, ';')
+            .first()
+            .copied()
+            .unwrap_or(after_let);
         let Some(eq) = after_let.find(" = ") else {
             break;
         };
@@ -1723,11 +1727,7 @@ impl ChainArm {
 
 /// One arm block. A value may carry statements before it (`after`); a
 /// terminated run of plain statements is one `then`/`otherwise` chain.
-fn chain_arm(
-    condition: String,
-    block: &str,
-    otherwise: bool,
-) -> Option<ChainArm> {
+fn chain_arm(condition: String, block: &str, otherwise: bool) -> Option<ChainArm> {
     let terminated = block.trim_end().ends_with(';');
     if let Ok((mut value, leading)) = outcome_parts(block) {
         // A terminated block statement (`unsafe { … };`) keeps its own
@@ -1930,7 +1930,8 @@ fn block_then_tail(name: &str, prefix: &str, body: &str) -> Result<Option<String
             let close = matching(after, open)?;
             let otherwise_composed = steps(&after[open + 1..close]).is_err();
             let otherwise = block_otherwise(name, &after[open + 1..close])?;
-            let then = if then_composed && then.starts_with("binds ") && then.contains("; returns ") {
+            let then = if then_composed && then.starts_with("binds ") && then.contains("; returns ")
+            {
                 format!("[{then}]")
             } else {
                 then
@@ -1944,7 +1945,8 @@ fn block_then_tail(name: &str, prefix: &str, body: &str) -> Result<Option<String
                 then_composed || otherwise_composed,
             )
         } else {
-            let then = if then_composed && then.starts_with("binds ") && then.contains("; returns ") {
+            let then = if then_composed && then.starts_with("binds ") && then.contains("; returns ")
+            {
                 format!("[{then}]")
             } else {
                 then
@@ -1965,7 +1967,11 @@ fn block_then_tail(name: &str, prefix: &str, body: &str) -> Result<Option<String
         let then_composed = steps(&iter_and[open + 1..close]).is_err();
         let then = block_clause(name, &iter_and[open + 1..close])?;
         let tail = iter_and[close + 1..].trim().to_string();
-        let then = if tail.is_empty() && then_composed && then.starts_with("binds ") && then.contains("; returns ") {
+        let then = if tail.is_empty()
+            && then_composed
+            && then.starts_with("binds ")
+            && then.contains("; returns ")
+        {
             format!("[{then}]")
         } else {
             then
@@ -2201,10 +2207,7 @@ mod tests {
         // A guard with a tail is a statement, and the sentence says so: the
         // value-chain reading would lose the form and the writer would print
         // `if x < 0 { -1 } else { 1 }`.
-        assert_eq!(
-            text,
-            "`sign` when `x < 0`, then `return -1`; returns `1`."
-        );
+        assert_eq!(text, "`sign` when `x < 0`, then `return -1`; returns `1`.");
     }
 
     #[test]
@@ -2311,14 +2314,9 @@ mod tests {
 
     #[test]
     fn a_raw_string_with_a_backtick_is_one_span() {
-        let text = explain_function(
-            "fn help() -> &'static str { r#\"use `rheo` to ask\"# }",
-        )
-        .expect("raw string");
-        assert_eq!(
-            text,
-            "`help` returns `` r#\"use `rheo` to ask\"# ``."
-        );
+        let text = explain_function("fn help() -> &'static str { r#\"use `rheo` to ask\"# }")
+            .expect("raw string");
+        assert_eq!(text, "`help` returns `` r#\"use `rheo` to ask\"# ``.");
     }
 
     #[test]
@@ -2336,7 +2334,8 @@ mod tests {
             "fn f(x: u32) -> Option<u32> { if x > 0 { let y = g(x); Some(unsafe { h(y) }) } else { None } }",
         ];
         for source in sources {
-            let sentence = explain_function(source).unwrap_or_else(|reason| panic!("{source}: {reason}"));
+            let sentence =
+                explain_function(source).unwrap_or_else(|reason| panic!("{source}: {reason}"));
             assert!(
                 crate::spec::project_prose("p", &sentence).is_ok(),
                 "composer/projector closure: {sentence}"
@@ -2348,10 +2347,8 @@ mod tests {
     fn an_else_if_chain_without_a_default_keeps_its_chain() {
         // `if c { a(); } else if d { b(); }` has no final `else`, so the
         // sentence right-nests the else branch; the writer must keep `else if`.
-        let text = explain_function(
-            "fn f(k: u32) { if k == 0 { a(); } else if k == 1 { b(); } }",
-        )
-        .expect("chain without default");
+        let text = explain_function("fn f(k: u32) { if k == 0 { a(); } else if k == 1 { b(); } }")
+            .expect("chain without default");
         assert!(text.contains("when `k == 0`"), "{text}");
         assert!(text.contains("otherwise [when `k == 1`"), "{text}");
         assert!(crate::spec::project_prose("p", &text).is_ok(), "{text}");
@@ -2365,7 +2362,10 @@ mod tests {
             "fn f(n: u64) -> i64 { if n == 0 { 0 } else { let s = (8 - n) * 8; (n << s) as i64 >> s } }",
         )
         .expect("default with a binding");
-        assert!(text.contains("otherwise") && text.contains(" after "), "{text}");
+        assert!(
+            text.contains("otherwise") && text.contains(" after "),
+            "{text}"
+        );
         assert!(crate::spec::project_prose("p", &text).is_ok(), "{text}");
     }
 
@@ -2382,9 +2382,14 @@ mod tests {
     #[test]
     fn a_terminated_branch_pair_is_a_guarded_statement() {
         // `if c { f(); } else { g(); }` is a statement pair, not a value pair.
-        let text = explain_function("fn f(ok: bool) { if ok { println!(\"a\"); } else { println!(\"b\"); } }")
-            .expect("unit branch");
-        assert!(text.contains("when `ok`, then `println!(\"a\")`; otherwise `println!(\"b\")`"), "{text}");
+        let text = explain_function(
+            "fn f(ok: bool) { if ok { println!(\"a\"); } else { println!(\"b\"); } }",
+        )
+        .expect("unit branch");
+        assert!(
+            text.contains("when `ok`, then `println!(\"a\")`; otherwise `println!(\"b\")`"),
+            "{text}"
+        );
         assert!(crate::spec::project_prose("p", &text).is_ok(), "{text}");
         // A value pair is unchanged.
         let value = explain_function("fn f(ok: bool) -> u32 { if ok { 1 } else { 2 } }")
@@ -2405,8 +2410,8 @@ mod tests {
 
     #[test]
     fn a_lone_flat_guard_projects() {
-        let text = explain_function("fn f(c: bool) { if c { println!(\"a\"); } }")
-            .expect("lone guard");
+        let text =
+            explain_function("fn f(c: bool) { if c { println!(\"a\"); } }").expect("lone guard");
         assert!(text.contains("when c"), "{text}");
         assert!(crate::spec::project_prose("p", &text).is_ok(), "{text}");
         // Two independent guards stay two statements.
@@ -2419,10 +2424,8 @@ mod tests {
 
     #[test]
     fn a_wildcard_binding_body_is_an_effect() {
-        let text = explain_function(
-            "fn f(c: &mut Child) { let _ = c.kill(); let _ = c.wait(); }",
-        )
-        .expect("wildcard effects");
+        let text = explain_function("fn f(c: &mut Child) { let _ = c.kill(); let _ = c.wait(); }")
+            .expect("wildcard effects");
         assert!(text.contains("binds _ to"), "{text}");
         assert!(crate::spec::project_prose("p", &text).is_ok(), "{text}");
     }
@@ -2442,11 +2445,13 @@ mod tests {
 
     #[test]
     fn a_pipe_inside_a_call_is_not_a_condition_connective() {
-        let text = explain_function(
-            "fn f(text: &str) -> bool { matches!(text, \"true\" | \"false\") }",
-        )
-        .expect("matches pipe");
-        assert!(text.contains("matches!(text, \"true\" | \"false\")"), "{text}");
+        let text =
+            explain_function("fn f(text: &str) -> bool { matches!(text, \"true\" | \"false\") }")
+                .expect("matches pipe");
+        assert!(
+            text.contains("matches!(text, \"true\" | \"false\")"),
+            "{text}"
+        );
     }
 
     #[test]
@@ -2471,10 +2476,8 @@ mod tests {
         );
         // A bare block is a statement arm, never a value: the sentence says
         // `then`, not `returns`.
-        let block = explain_function(
-            "fn f(x: bool) -> u32 { if x { { a(); b() } } else { 0 } }",
-        )
-        .expect("bare block arm");
+        let block = explain_function("fn f(x: bool) -> u32 { if x { { a(); b() } } else { 0 } }")
+            .expect("bare block arm");
         assert!(block.contains("then `{ a(); b() }`"), "{block}");
         assert!(!block.contains("returns `{ a(); b() }`"), "{block}");
         assert!(crate::spec::project_prose("p", &block).is_ok(), "{block}");
@@ -2495,10 +2498,8 @@ mod tests {
 
     #[test]
     fn a_let_else_fallback_is_part_of_the_binding() {
-        let text = explain_function(
-            "fn f() -> u32 { let Some(x) = g() else { return 0; }; x }",
-        )
-        .expect("let-else body");
+        let text = explain_function("fn f() -> u32 { let Some(x) = g() else { return 0; }; x }")
+            .expect("let-else body");
         assert!(
             text.contains("binds `Some(x)` to `g() else { return 0; }`"),
             "{text}"
@@ -2662,7 +2663,10 @@ mod tests {
         .expect("explain");
         assert!(text.starts_with("f returns"), "{text}");
         let spec = crate::spec::project_prose("p", &text).expect("project");
-        assert!(spec.effects.iter().any(|effect| effect.kind == "quote"), "{spec:?}");
+        assert!(
+            spec.effects.iter().any(|effect| effect.kind == "quote"),
+            "{spec:?}"
+        );
     }
 
     #[test]

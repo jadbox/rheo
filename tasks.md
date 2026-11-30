@@ -979,6 +979,15 @@ left `restore_originals` and `print_what_if` not identical and moved the corpus
 not at all (3736). The form lives in the emitter's block/return spelling, not
 in the sentence text. Reverted.
 
+**The unit tail is a statement (2026-11-30).** The emitter spells a unit
+function's final control or macro tail as a statement and the reader names it
+`then`; `restore_originals`, `print_what_if`, and `collect_fixes_from_spans`
+now read byte-exact. Corpus **3736 → 3739**. One test,
+`code_source::declares_unit`, now decides "no value" at all four call sites; a
+declared `-> ()` is unit, which the writer's `!contains("->")` had missed.
+Corpus **3741**, `refused_spec 0`, `wrong 0`. A flat loop body keeps the
+pre-unit form: adding a `then` body there is the recorded loser (3719).
+
 **The closure invariant is closed at the projection level (2026-11-30).** A
 guard arm that binds then returns is bracketed (`when c, [binds …; returns …];
 otherwise …`), and a bracketed `when` owns its flat `otherwise`. `print_what_if`

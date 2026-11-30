@@ -1084,6 +1084,17 @@ A statement outside the named productions is restated (``then `X```), which
 keeps its span and emits verbatim, so an unknown statement is still read rather
 than quoted whole.
 
+**A unit function's tail is a statement.** A function that declares no result —
+no return arrow, or `-> ()` — returns nothing: a final control expression or
+macro call is written `match …` / `println!(…);` without `return`, and read as
+``then `…```, not ``returns `…```. A function that declares a value keeps
+`return`, and a helper that returns a value keeps its `return` at the call site.
+The declaration, not the tail's shape, decides, so the same `match` is a value
+in one function and a statement in another. The function tail is the statement
+position; a bracketed arm or body carries the same form. A flat (unbracketed)
+loop body keeps the pre-unit form, and the flat form is not promoted until its
+measurement says the statement reading is exact.
+
 **A production is tried, then the span is kept.** A loop or a branch that fits
 its clause becomes that clause — ``for each `x` in `xs` [ … ]``, ``when `c`
 [ … ]; otherwise [ … ]`` — so it composes with its neighbours. A control
@@ -1289,6 +1300,18 @@ term explains and synthesizes. A **filter then a map** with no reduction (`keeps
 each x to x * 2`) is two effects and one pass:
 `filter(...).map(...).collect()`. The map-only branch requires that no filter
 is present, so a composed spec can never be silently reduced to its map half.
+
+**A first match is one clause.** ``returns the first `value` in `values` when
+`value < 0`, or `None` when there is none`` is one mechanism. Rust spells it
+`values.iter().copied().find(|&value| value < 0)` and TypeScript spells
+`values.find((value) => value < 0)`; both readers return the same clause, and a
+stated fallback is the same row (`unwrap_or` / `??`). The index of that match is
+the same law with an integer empty value: ``returns the index of the first …
+or `-1` when there is none`` is Rust
+`.iter().position(...).map(|index| index as i64).unwrap_or(-1)` and TypeScript
+`.findIndex(...)`. A missing index is Rust's `None`, not a default: that spelling
+keeps the Rust Option loop, and TypeScript refuses it by name. A stated `-1` is
+the neutral index row; Python refuses both rows by name.
 
 **An expression chain carries its form.** A chain whose outcomes are code
 spans rather than literals is read by surface: `returns V when C; …;
@@ -2747,6 +2770,13 @@ the host shell.
 `RHEO_LLM_BIN` and `RHEO_LLM_RELEASE`. A `.pdf` positional is routed to `ask`;
 `--refresh` re-extracts. Exit codes: `0` proven/valid, `1` unknown, `2`
 contradiction, `3` error.
+
+**A directory verb is one collector and one executor.** `ask "simplify <dir>"`
+and `ask "optimize <dir>"` are one pass: one walk collects the files and one
+executor reads each through the extension adapter. The verb carries no language
+list of its own, so a new language is one arm in `is_code_path`, not a second
+walk. A language the executor has no optimizer for refuses by name; it is never
+handed to another language's optimizer.
 
 **Service.** `rheo serve start|stop|status|run` exposes a local
 OpenAI-compatible `POST /v1/chat/completions` with tools and SSE streaming, and
