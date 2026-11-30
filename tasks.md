@@ -814,6 +814,20 @@ body turns it into `return eprintln!(…);` inside the arm — a worse body
 
 Corpus 3945 exact, lossy 4, refused_spec 0, wrong 0.
 
+**Arm tail: the IR slot alone moves 11 bodies (2026-11-30).** Built the
+full change — `Stmt::Match` arms gained a `tail` slot, `endarm` popped a
+trailing `Return` into it, the reader marked an unterminated arm block's final
+clause `returns`, and the Rust/TS emitters wrote the tail without `return`/`;`.
+Measured **3937 exact, lossy 15** (from 3952/4): many arms end in a genuine
+early return, and "the last statement is a Return" is not a discriminator.
+Reverted in full. The cue must be carried by the sentence (the arm tail is a
+distinct clause) and only a *marked* tail may be popped; the current reader
+already spells an early return `then \`return X\``, so the pair is
+distinguishable, but the projector does not preserve the mark into the effect.
+
+Corpus 3952 exact (the concurrent crate keeps adding bodies), lossy 4,
+refused_spec 0, wrong 0.
+
 ## Real-world prose→code: the cat server (2026-11-30)
 
 Prompt, through the OpenAI-compatible service:
