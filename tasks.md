@@ -22,7 +22,7 @@ The previous ledger is archived at
 | --- | --- | --- |
 | Authored TS (authored corpus) | 63/63 exact · 63 token-equal · 0 refused | `scripts/scan-ts.py` |
 | Published TS (local packages) | 233/233 exact · 233 token-equal · 0 not exact · 0 refused | `scripts/scan-published-ts.sh`; 32 files hash-locked, 14 packages. The old 421/455 corpus is retired |
-| Rust corpus | 3543 fast · wrong 0 (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
+| Rust corpus | 3560 fast · wrong 0 (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
 | Gate | ~50 s, 211 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
 | Optimizer | 6 laws; condition inline gated on pxfm/kurbo/tract-linalg; call inline gated on pxfm/memchr/base64 | sole-slot gated on 10 crates; coverage is the filter |
 | Prose plan merge | merge + named blocker | `rheo ask "simplify …"` |
@@ -191,17 +191,22 @@ and `.git`); `check <dir>` is the read-only analogue. Measured on a fixture:
 The audit suite is 8/8.
 
 **External read-back (2026-11-30).** Four real crates were checked over their
-whole `src` trees: `memchr` 2.7.6 (326 functions, 318 exact, 0 not exact, 8
+whole `src` trees: `memchr` 2.7.6 (326 functions, 321 exact, 0 not exact, 5
 refused), `either` 1.19.0 (119, 118 exact, 1 refused), `itoa` 1.0.15 (6, 6
-exact), `ryu` 1.0.20 (44, 29 exact, 3 not exact, 12 refused). Total **495
-functions, 471 exact (95.2%), 3 not exact, 21 refused**. The largest refusal
-class is a **nested control branch** (5): three memchr test helpers
-(`forward_iter`, `reverse_iter`, `count_iter`) and ryu `d2d`/`f2d`. Other
-classes: return type `u64` (3), clause grammar (3), else-if (2), no mechanism
-cue (2), destructuring (1), a quoted body sentence (1), a labelled `while`
-(1). A textual relaxation that allowed a nested `when` inside brackets did not
-change any count — the refusal is structural — and was reverted. The next
-reader target is a structural nested-branch law, not a cue check.
+exact), `ryu` 1.0.20 (44, 30 exact, 3 not exact, 11 refused). Total **495
+functions, 475 exact (96.0%), 3 not exact, 17 refused**. The largest refusal
+class is now clause grammar (4), then `u64` return (3) and else-if (2).
+
+**The nested-control restatement law (2026-11-30).** A body whose clause
+grammar cannot compose a nested branch is restated as one quoted span:
+`` `name` then `<body>` ``. The quote carries the source and attribution; no
+false mechanism is claimed. This closed memchr's three test helpers
+(`forward_iter`, `reverse_iter`, `count_iter`) and ryu `f2d`; `d2d` moved from
+nested to a clause-grammar refusal. The Rust corpus moved **3543 → 3560**
+exact, refused_explain 59 → 50, wrong 0. A textual cue relaxation had already
+been measured and rejected; the fix is structural. The reader test now asserts
+the quote for a nested branch, and the optimizer treats such a body as
+canonical rather than refused.
 
 ## The program
 

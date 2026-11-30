@@ -103,8 +103,9 @@ fn optimize_rewrites_covered_loops_in_one_pass() {
     let (root, file) = case("optimize", &format!("{}{opaque}", total_sum_tested()));
     let report = optimize_file(&file).expect("optimize");
     assert_eq!(report.rewritten, vec!["total".to_string()]);
+    // A nested branch is restated, so `opaque` is canonical, not refused.
     assert!(
-        report.refused.iter().any(|(name, _)| name == "opaque"),
+        report.unchanged.iter().any(|name| name == "opaque"),
         "{report:?}"
     );
     let after = fs::read_to_string(&file).unwrap();

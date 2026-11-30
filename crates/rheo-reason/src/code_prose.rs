@@ -159,7 +159,27 @@ fn explain_body(name: &str, body: &str) -> Result<String, String> {
     match parsed() {
         Ok(text) if projects(&text) => Ok(text),
         Ok(text) => Ok(composed().filter(|text| projects(text)).unwrap_or(text)),
-        Err(reason) => composed().map(Ok).unwrap_or(Err(reason)),
+        Err(reason) => {
+            if let Some(text) = composed()
+                && projects(&text)
+            {
+                return Ok(text);
+            }
+            // A nested control branch is a shape the clause grammar cannot
+            // compose. Restate the whole body as one quoted span: the source,
+            // its attribution, and the round trip survive; no false mechanism
+            // is claimed.
+            if reason.contains("nested control branch") {
+                let quoted = format!(
+                    "`{name}` then `{}`.",
+                    crate::prose::fence(body.trim())
+                );
+                if projects(&quoted) {
+                    return Ok(quoted);
+                }
+            }
+            Err(reason)
+        }
     }
 }
 
@@ -2129,9 +2149,11 @@ mod tests {
     }
 
     #[test]
-    fn a_loop_or_a_nested_block_refuses() {
+    fn a_loop_refuses_and_a_nested_block_is_restated() {
         assert!(explain_function("fn f() { while x { y } }").is_err());
-        assert!(explain_function("fn f() { if x { if y { a } else { b } } else { c } }").is_err());
+        let nested = explain_function("fn f() { if x { if y { a } else { b } } else { c } }")
+            .expect("a nested block is restated");
+        assert!(nested.contains("then `"), "{nested}");
         assert!(explain_function("fn f() { if x { a } }").is_err());
     }
 }
