@@ -2189,6 +2189,18 @@ fn matching(text: &str, open: usize, open_ch: char, close_ch: char) -> Option<us
                     index += 1;
                 }
             }
+            '/' if bytes.get(index + 1) == Some(&b'*') => {
+                // A block comment is not code. It may contain a backtick or a
+                // brace; a matcher that reads it as a template or a block
+                // closes the body early.
+                index += 2;
+                while index + 1 < bytes.len()
+                    && !(bytes[index] == b'*' && bytes[index + 1] == b'/')
+                {
+                    index += 1;
+                }
+                index += 1;
+            }
             '/' if opens_regex(text, index) => {
                 index = skip_regex(bytes, index);
             }
@@ -4131,6 +4143,13 @@ export function unstyledTokens(length: number): number[] {
 #[cfg(test)]
 mod locator_tests {
     use super::*;
+
+    #[test]
+    fn a_block_comment_with_a_backtick_does_not_close_the_body() {
+        let source = "const f = () => {\n  /** ` */\n  return { x: 1 };\n};\n";
+        let body = function_body(source, "f").expect("body");
+        assert!(body.contains("return { x: 1 }"), "{body}");
+    }
 
     #[test]
     fn an_arrow_object_expression_is_not_a_block() {

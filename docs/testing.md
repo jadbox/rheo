@@ -1643,7 +1643,7 @@ figure is retired. The live corpus is local and hash-pinned:
 ```bash
 scripts/scan-published-ts.sh
 # published corpus: 14 files, hashes verified
-# 128 functions · 127 exact · 127 token-equal · 1 not exact · 0 refused
+# 128 functions · 127 exact · 128 token-equal · 1 not exact · 0 refused
 ```
 
 `scripts/published-ts.lock` names the files and their SHA-256. The packages are
@@ -1654,11 +1654,9 @@ never updated silently.
 
 The flat form carrier closed five of the eight misses: a brace-less guard or
 branch now stays brace-less through `Sequence` and `Stmt::When`, and a flat
-state guard keeps its form through `Block`. One remains: `parse`, whose function body is truncated at a nested `do` block. The
-`__toESM` miss was a locator bug (`body_open` took an object literal inside an
-arrow expression as the body), and the loop header now chooses `let` when its
-body rebinds the pattern. No mechanism cue is missing; the next gain is a
-body-span carrier.
+state guard keeps its form through `Block`. All eight are closed structurally. `parse` is token-equal but not exact because
+the sentence carries no comments; `matching` now skips block comments and the
+`do` continuation keeps its `while`. No mechanism cue is missing.
 
 ## What not to test yet
 
