@@ -753,14 +753,28 @@ fn workspace_bodies_round_trip_without_a_wrong() {
             // alone: a body has no signature, and `explain_function` finds its
             // name in one. The row is lossy when the written function states a
             // different mechanism.
+            if std::env::var("RHEO_DUMP_ROW").is_ok_and(|row| row == made.name) {
+                // The row's own slice and output, for reproducing a discrepancy
+                // that a by-name probe does not.
+                let out = std::path::Path::new("/tmp/opencode")
+                    .join(format!("row_{}.txt", made.name.replace(['<', '>'], "_")));
+                let _ = std::fs::write(
+                    &out,
+                    format!(
+                        "slice:\n{slice}\n---\nbody:\n{body}\n---\nmade.source:\n{}\n---\nmade.body:\n{}\n---\nwas:\n{explanation}\n",
+                        made.source, made.body
+                    ),
+                );
+            }
             let reexplained = explain_function(&made.source);
             if !matches!(&reexplained, Ok(text) if text == &explanation) {
                 lossy += 1;
                 if std::env::var_os("RHEO_SAMPLE_LOSSY").is_some() && lossy <= 30 {
                     println!(
-                        "lossy: {}\n  file={}\n  diverge={}\n  was={}\n  now={}\n  made={}",
+                        "lossy: {}\n  file={}:{}\n  diverge={}\n  was={}\n  now={}\n  made={}",
                         made.name,
                         file.display(),
+                        text[..at].matches('\n').count() + 1,
                         at,
                         explanation,
                         reexplained.as_deref().unwrap_or("<refused>"),

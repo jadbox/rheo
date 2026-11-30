@@ -1046,6 +1046,27 @@ The remaining row is the policy `format_text`: the written body re-explains
 with a clause composition that differs by 93 characters beyond indentation —
 a real residual in the writer's re-indentation of a quoted block.
 
+**The last lossy row is a statement read as a tail (2026-11-30).** The corpus
+now prints `file:line`, the first differing character, and the row's own slice
+(`RHEO_DUMP_ROW`), which resolves the name-collision that hid the cause: the
+row is the *second* `format_text` (ops.rs:1411), not the policy one that
+by-name probes found. Its loop body is
+
+```rust
+let loc = w.page.map(|p| format!("p{p} ")).unwrap_or_default();
+out.push_str(&format!("    - [{}] {loc}\n", w.kind, w.detail));
+```
+
+and the explanation says `returns out.push_str(…)` for the `;`-terminated
+second statement, so the writer emits `return out.push_str(…)`. A terminated
+statement is not a body tail (`reader_seq` already tests `!terminated`); the
+composer path that a loop body takes (`sequence` in code_prose, which
+`split_last`s the segments) reads the final statement as the tail. That is the
+next fix: the same termination law on every composer.
+
+Corpus **3975** exact, lossy **1**, refused_explain 8, refused_spec 0, wrong 0.
+Every remaining row is this one body.
+
 ## Real-world prose→code: the cat server (2026-11-30)
 
 Prompt, through the OpenAI-compatible service:
