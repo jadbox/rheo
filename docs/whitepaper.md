@@ -1166,8 +1166,10 @@ is a call whose value is read. A wildcard binding (`let _ = f();`) and a
 discarded call (`drop(f());`) are dead by construction when the callee is
 pure. `drop(name);` keeps: dropping a named value may run a destructor, an
 effect the textual law cannot see. A file may rely on its own declarations and on
-names it imports from a relative path; a bare import, or an unrelated
-same-name declaration elsewhere, stays `Unknown`. A closed body is pure by
+names it imports by a proof path: a relative import in TypeScript, or a
+`use crate::…`/`super`/`self` path in Rust whose name a crate declares once.
+A bare import or a `std`/external path, or an unrelated same-name declaration
+elsewhere, stays `Unknown`. A closed body is pure by
 construction when it
 is built from parameters, literals, comparisons, logical operators, `typeof`,
 and a ternary, with no call, member access, index, arithmetic, mutation,

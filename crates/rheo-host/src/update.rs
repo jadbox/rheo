@@ -620,6 +620,127 @@ fn declared_class(prefix: &str) -> Option<rheo_reason::effect::Class> {
     }
 }
 
+/// The classes a crate declares once and with one class. A second declaration
+/// of a name makes it `Unknown`, for the same reason two locals do.
+fn declared_crate_classes_rust(crate_dir: &Path) -> rheo_reason::effect::Declared {
+    let mut files = Vec::new();
+    collect_crate_rs(crate_dir, &mut files);
+    let mut seen: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    let mut declared: std::collections::BTreeMap<String, rheo_reason::effect::Class> =
+        std::collections::BTreeMap::new();
+    for file in files {
+        let Ok(source) = std::fs::read_to_string(&file) else {
+            continue;
+        };
+        for name in rheo_reason::code_source::library_function_names(&source) {
+            let Some(slice) = rheo_reason::code_source::function_slice(&source, &name) else {
+                continue;
+            };
+            let Some(at) = source.find(slice) else {
+                continue;
+            };
+            let class = declared_class(&source[..at]).unwrap_or_else(|| {
+                if body_of_rust(slice).is_some_and(rheo_reason::effect::closed_body_is_pure) {
+                    rheo_reason::effect::Class::PURE
+                } else {
+                    rheo_reason::effect::Class::Unknown
+                }
+            });
+            *seen.entry(name.clone()).or_default() += 1;
+            declared.insert(name, class);
+        }
+    }
+    known_classes(seen, declared)
+}
+
+/// A crate walk that skips build output and hidden directories.
+fn collect_crate_rs(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("");
+        if name.starts_with('.') || name == "target" || name == "node_modules" {
+            continue;
+        }
+        if path.is_dir() {
+            collect_crate_rs(&path, out);
+        } else if path.extension().is_some_and(|ext| ext == "rs") {
+            out.push(path);
+        }
+    }
+}
+
+/// The classes one Rust file may rely on: its own declarations plus names it
+/// imports by an explicit `crate`/`super`/`self` path. A bare `std` or external
+/// path stays `Unknown`: the body is not in this crate.
+fn file_classes_rust(
+    source: &str,
+    crate_classes: &rheo_reason::effect::Declared,
+) -> rheo_reason::effect::Declared {
+    use rheo_reason::effect::{CalleeClass, Class};
+    let mut classes = declared_rust_classes(source);
+    let local: std::collections::BTreeSet<String> =
+        rheo_reason::code_source::library_function_names(source)
+            .into_iter()
+            .collect();
+    for (original, alias) in imported_rust_names(source) {
+        if local.contains(&alias) {
+            continue;
+        }
+        let class = crate_classes.class(&original);
+        if class.is_pure() || class.is_idempotent() {
+            classes.insert(alias, class);
+        }
+    }
+    classes
+}
+
+/// The `(original, local)` pairs a file imports by an explicit crate path.
+fn imported_rust_names(source: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for line in source.lines() {
+        let text = line.trim();
+        let Some(rest) = text.strip_prefix("use ") else {
+            continue;
+        };
+        let path = rest.trim_end_matches(';').trim();
+        if !(path.starts_with("crate::")
+            || path.starts_with("super::")
+            || path.starts_with("self::"))
+        {
+            continue;
+        }
+        let items: Vec<&str> = if let Some(open) = path.find('{') {
+            let close = path.rfind('}').unwrap_or(path.len());
+            path[open + 1..close]
+                .split(',')
+                .map(str::trim)
+                .filter(|item| !item.is_empty())
+                .collect()
+        } else {
+            vec![path.rsplit("::").next().unwrap_or("")]
+        };
+        for item in items {
+            if item == "*" {
+                continue;
+            }
+            let (original, alias) = match item.split_once(" as ") {
+                Some((original, alias)) => (original.trim(), alias.trim()),
+                None => (item, item),
+            };
+            if !original.is_empty() {
+                out.push((original.to_string(), alias.to_string()));
+            }
+        }
+    }
+    out
+}
+
 fn declared_rust_classes(source: &str) -> rheo_reason::effect::Declared {
     let mut classes = rheo_reason::effect::Declared::new();
     for name in rheo_reason::code_source::library_function_names(source) {
@@ -1018,7 +1139,8 @@ fn optimize_file_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport,
         refused: Vec::new(),
         backup: None,
     };
-    let classes = declared_rust_classes(&source);
+    let crate_classes = declared_crate_classes_rust(&crate_dir);
+    let classes = file_classes_rust(&source, &crate_classes);
     let mut candidates: Vec<(usize, usize, String, String, String)> = Vec::new();
     let mut seen = false;
     for name in rheo_reason::code_source::library_function_names(&source) {

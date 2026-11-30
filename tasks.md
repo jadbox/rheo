@@ -589,6 +589,17 @@ later item to dodge a failing earlier one.
    finite loop over an idempotent callee. Boundary: only literal numeric
    ranges and a one-call body; `..=` and a computed bound refuse.
 
+   **A Rust `use` path proves a class (2026-11-30).** The crate map carries
+   every declaration's class once; a file may use it only through an explicit
+   `use crate::…`, `super::…`, or `self::…` path, and only when the name is
+   declared once in the crate. A `std` or external path stays `Unknown`.
+   Measured: `tmpagent/effects-use` removes `run`'s discarded
+   `is_positive(x)` through `use crate::math::is_positive` (**1 rewritten**,
+   `cargo test` 2/2) while `external`'s `use std::cmp::max` keeps
+   `let _ = max(a, b);` even though the crate also declares a pure `max` —
+   the path, not the name, is the proof. Boundary: glob imports and
+   re-exports are not resolved; a name declared twice is `Unknown`.
+
    **A tail return runs after the existing laws (2026-11-30).** A body that is
    one terminated `return e;` is now read by stripping the keyword and reading
    `e` **after** every existing expression law has declined it, so no law is
