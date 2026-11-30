@@ -232,7 +232,8 @@ form is lost. Inventory over the self-dogfood corpus (2883 bodies):
 | form | carried? | evidence |
 | --- | --- | --- |
 | guard + tail (`if c { return a } b`) | **yes** (fixed 2026-11-29) | `code_prose.rs` early-return branch |
-| value-if (`if c { a } else { b }` in value position) | **no** — `sequence_spec` claims the run as `retif` before `expression_chain`; the `otherwise` never becomes a form | 20 bodies, e.g. `form.rs::titles` |
+| value-if (`if c { a } else { b }` in value position) | **yes** (2026-11-29) — a composed body's trailing chain becomes `if_value`/`if_default` and the body hoists it into the sequence tail | `form.rs::titles`, corpus 3497 → 3508 |
+| guarded run (`if c { return v }` … tail) | **yes** (2026-11-29) — stated as guarded clauses, not a value chain | `guards.rs` fixture, `code_prose::a_guard_chain_explains` |
 | braced vs flat arms, TS | yes (`braced` carried) | `code_ts.rs` |
 | braced vs flat, Rust block tail | **no** — `form` always empty | `sequence.rs:564` |
 | `while` / `loop`+`break` / `for each` / `do-while` | yes (words) | `sequence.rs` |

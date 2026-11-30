@@ -203,7 +203,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             .any(|effect| {
                 matches!(
                     effect.kind,
-                    "stmt" | "loop" | "loop_sum" | "loop_product" | "retif" | "when"
+                    "stmt" | "loop" | "loop_sum" | "loop_product" | "retif" | "when" | "if_value"
                 )
             })
             // `state` is a statement too: a body that is one mutation

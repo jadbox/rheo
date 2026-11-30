@@ -319,22 +319,6 @@ fn explain_bound(name: &str, bindings: &[(String, String)], rest: &str) -> Resul
             },
         };
     }
-    if rest.starts_with("if ") {
-        // A conditional after the bindings is the tail value: one expression,
-        // quoted whole. Decomposing it into arms and re-emitting a guard would
-        // lose the form the source wrote.
-        if let Ok((condition, then, after, otherwise, else_after, guarded)) = if_else(rest)
-            && !guarded
-            && after.is_none()
-            && else_after.is_none()
-        {
-            let value = format!("if {condition} {{ {then} }} else {{ {otherwise} }}");
-            return Ok(format!(
-                "`{name}` {prefix}; returns {}.",
-                crate::prose::fence(&value)
-            ));
-        }
-    }
     if rest.starts_with("match ") || rest.starts_with("if ") {
         let text = explain_after_bindings(name, rest)?;
         let head = format!("`{name}` ");
@@ -933,17 +917,21 @@ fn guard_chain(name: &str, body: &str) -> Option<Result<String, String>> {
     if rest.is_empty() || rest.contains(';') || rest.contains(['{', '}']) {
         return Some(Err("trailing steps after the guards".to_string()));
     }
+    // A run of guards is a statement run, not a value chain: each arm says
+    // `when c, then return v`, and the tail returns. The value form
+    // (`returns v when c; otherwise w`) is a different source shape — an
+    // if/else expression — and writing it here would lose the form.
     let mut clauses: Vec<String> = guards
         .iter()
         .map(|(condition, value)| {
             format!(
-                "returns {} when {}",
-                crate::prose::fence(value),
-                crate::prose::fence(condition)
+                "when {}, then `return {}`",
+                crate::prose::fence(condition),
+                crate::prose::flatten(value)
             )
         })
         .collect();
-    clauses.push(format!("otherwise `{}`", crate::prose::flatten(rest)));
+    clauses.push(format!("returns `{}`", crate::prose::flatten(rest)));
     Some(Ok(format!("`{name}` {}.", clauses.join("; "))))
 }
 
@@ -2062,9 +2050,12 @@ mod tests {
             "fn rank(x: i64) -> i64 { if x > 10 { return 3; } if x > 5 { return 2; } 1 }",
         )
         .expect("chain");
-        assert!(text.contains("returns `3` when `x > 10`"), "{text}");
-        assert!(text.contains("returns `2` when `x > 5`"), "{text}");
-        assert!(text.contains("otherwise `1`"), "{text}");
+        // A run of guards is a statement run: each arm says `when c, then
+        // return v`. The value form is a different source shape (an if/else
+        // expression) and reading it here would lose the form.
+        assert!(text.contains("when `x > 10`, then `return 3`"), "{text}");
+        assert!(text.contains("when `x > 5`, then `return 2`"), "{text}");
+        assert!(text.contains("returns `1`"), "{text}");
     }
 
     #[test]

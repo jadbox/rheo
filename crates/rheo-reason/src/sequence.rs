@@ -214,6 +214,26 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
             at += 1;
             continue;
         }
+        // A value chain after earlier clauses: the sequence ends in a
+        // conditional expression, not in a guard.
+        if let Some(rest) = clause.strip_prefix("returns ")
+            && rest.contains(" when ")
+            && let Some(default) = clauses
+                .get(at + 1)
+                .and_then(|next| next.trim_start().strip_prefix("otherwise "))
+        {
+            let (value, condition) = rest.split_once(" when ")?;
+            effects.push(effect("if_value", &fenced(condition)?, "", &fenced(value)?, span));
+            effects.push(effect(
+                "if_default",
+                "",
+                "otherwise",
+                &fenced(default.trim_end_matches(['.', ';']))?,
+                span,
+            ));
+            at += 2;
+            continue;
+        }
         clause_effects(clause, span, effects)?;
         at += 1;
     }

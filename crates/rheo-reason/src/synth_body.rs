@@ -703,11 +703,32 @@ fn value_dispatch_body(spec: &Spec) -> Result<Body, String> {
 }
 
 fn sequence_body(spec: &Spec) -> Result<Body, String> {
-    let (stmts, tail) = build_sequence(&spec.effects)?;
+    let mut effects = spec.effects.clone();
+    let mut tail = None;
+    if let Some(at) = effects.iter().position(|effect| effect.kind == "if_value")
+        && effects[at..]
+            .iter()
+            .all(|effect| matches!(effect.kind, "if_value" | "if_default"))
+        && effects[at..].iter().any(|effect| effect.kind == "if_default")
+    {
+        let mut value = String::new();
+        for effect in &effects[at..] {
+            if effect.kind == "if_value" {
+                let branch = if value.is_empty() { "if" } else { " else if" };
+                value.push_str(&format!("{branch} {} {{ {} }}", effect.subject, effect.object));
+            }
+        }
+        if let Some(default) = effects[at..].iter().find(|effect| effect.kind == "if_default") {
+            value.push_str(&format!(" else {{ {} }}", default.object));
+        }
+        effects.truncate(at);
+        tail = Some(value);
+    }
+    let (stmts, body_tail) = build_sequence(&effects)?;
     if stmts.is_empty() {
         return Err("an empty sequence".to_string());
     }
-    Ok(Body::Sequence { stmts, tail })
+    Ok(Body::Sequence { stmts, tail: body_tail.or(tail) })
 }
 
 /// A block frame: a branch or a loop. A scope is a frame; a frame is pushed,
