@@ -1635,6 +1635,28 @@ law 1935, span 1039, quoted 825 explained; exact-law 1707, exact-span 926,
 exact-quoted 765. The real-dependency scan is the other side: 54.5% of its
 mapped functions are span-read.
 
+## The published TypeScript corpus
+
+The old 20-file dist scan has no committed script or sources, so its `421/455`
+figure is retired. The live corpus is local and hash-pinned:
+
+```bash
+scripts/scan-published-ts.sh
+# published corpus: 14 files, hashes verified
+# 128 functions · 120 exact · 125 token-equal · 8 not exact · 0 refused
+```
+
+`scripts/published-ts.lock` names the files and their SHA-256. The packages are
+pathe 2.0.3, fdir 6.5.0, fast-glob 3.3.3, and braces 3.0.3, installed under
+`tmpagent/tinyglobby/node_modules` (or `tmpagent/pathe`). A missing file is a
+failure, and a changed hash is a new corpus that needs a new lock; the count is
+never updated silently.
+
+The eight misses are writer form, not reader refusals: six flat
+guard/branch/loop bodies gain braces, one loop binding's `let` becomes `const`,
+and one `do`/comment body loses the comment. The next reading gain is a form
+carrier; no mechanism cue is missing.
+
 ## What not to test yet
 
 Full natural-language understanding; defaults and "usually"; aggregates;

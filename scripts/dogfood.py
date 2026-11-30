@@ -45,12 +45,24 @@ def sentences(source: pathlib.Path) -> dict:
 
 
 def project_of(source: pathlib.Path) -> pathlib.Path:
+    """The project root: a package for TS, the workspace for a Rust member.
+
+    A crate's own Cargo.toml is not enough: its path dependencies point at
+    sibling members, so copying only the crate leaves `../rheo-reason` missing.
+    """
     project = source.parent
-    while project != project.parent and not any(
-        (project / name).exists() for name in ("package.json", "Cargo.toml")
-    ):
+    cargo = None
+    while project != project.parent:
+        if (project / "package.json").exists():
+            return project
+        manifest = project / "Cargo.toml"
+        if manifest.exists():
+            text = manifest.read_text(errors="ignore")
+            if "[workspace]" in text:
+                return project
+            cargo = cargo or project
         project = project.parent
-    return project
+    return cargo or source.parent
 
 
 def main() -> int:
@@ -78,6 +90,12 @@ def main() -> int:
         modules = project / "node_modules"
         if modules.exists():
             (work / project.name / "node_modules").symlink_to(modules)
+        # The workspace has one path dependency outside the repository. Keep it
+        # at the same relative path in the copy; do not duplicate the graphics
+        # workspace, and never write to it.
+        sibling = project.parent / "dzog3d"
+        if sibling.exists():
+            (work / "dzog3d").symlink_to(sibling)
         target = work / project.name / relative
         wrote = subprocess.run(
             [str(rheo), "ask", f'write {target}:{name} from "{prose[name]}"'],

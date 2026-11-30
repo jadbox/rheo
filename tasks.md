@@ -21,7 +21,7 @@ The previous ledger is archived at
 | surface | figure | note |
 | --- | --- | --- |
 | Authored TS (authored corpus) | 60/63 exact · 60 token-equal · 0 refused | `scripts/scan-ts.py` |
-| Published TS dist scan | last recorded 421/455 exact · 32 not exact · 2 refused — **not reproducible here** | `scripts/ts_scan3.py` and the 20 dist sources are absent; restore before quoting. Authored scan is the current gate |
+| Published TS (local packages) | 120/128 exact · 8 not exact · 0 refused | `scripts/scan-published-ts.sh`; 14 files hash-locked: pathe 2.0.3, fdir 6.5.0, fast-glob 3.3.3, braces 3.0.3. The old 421/455 corpus is retired |
 | Rust corpus | 3522 fast · wrong 0 (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
 | Gate | ~50 s, 211 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
 | Optimizer | 4 laws; sole-field gated on 3 crates | `itoa` 1/6, `dtoa` 1/9, `rand` 1/92; suites green |
@@ -66,15 +66,13 @@ The previous ledger is archived at
    green. The law was not widened to generic purity; an initializer with
    effects is still the adapter's to read.
 
-3. **Restore the published TypeScript scan before quoting `421/455`.** The
-   current tree has `scripts/scan-ts.py` but not the `scripts/ts_scan3.py` the
-   status line cites, and the dist sources are absent. Acceptance: one command
-   reproduces the 20-file count, or the status line is corrected to the
-   authored scan only. Falsifier: a status number no command can regenerate.
-   **Status:** **corrected** — the number is marked unreproducible in the status
-   table; the authored scan is the current gate. Restoring the 20 files and the
-   script is still open, but no status line may cite a command that does not
-   exist.
+3. **Replace the unreproducible published scan with a live corpus.** The old
+   `421/455` number has no source or script. Acceptance: one command verifies
+   every file by hash and prints exact/not-exact/refused; a changed package is
+   a new corpus, not a silent number. Falsifier: a status number no command can
+   regenerate. **Status:** **done** — `scripts/scan-published-ts.sh` reads
+   `scripts/published-ts.lock` (14 files, 4 packages) and reports **120/128
+   exact · 8 not exact · 0 refused**. The old number is retired.
 
 **Not next:** the cellular automaton. `a 5x5 grid that counts neighbours` does
 not state the replacement rule, initial board, neighbourhood, or boundary, so a
@@ -108,23 +106,24 @@ later item to dodge a failing earlier one.
 2. **Refusals on published code.** Each family is traced to one general cause;
    a per-class count is not evidence. Acceptance: the family's bodies move to
    exact or to a restatement, and the reason names one cause.
-   **Status:** **last recorded 421/455 exact · 32 not exact · 2 refused**
-   across 20 files — **not reproducible in this checkout**; see recommended
-   order 3. Methods joined the inventory, so the denominator grew from 274: on
-   the function-only slice (measured at 81b006b) **248/274 · 17 · 9**. Closed:
-   regex literal as one value, the regex terminator, the fence inverse, the
-   block-brace lexer, a lone loop as a body, `throw` as a statement head,
-   restatement, and method bodies with a receiver.
+   **Status:** **120/128 exact · 8 not exact · 0 refused** on the new
+   published corpus (`scripts/scan-published-ts.sh`, 14 hash-locked files:
+   pathe, fdir, fast-glob, braces). The old `421/455` corpus is retired as
+   unreproducible. Closed on the old corpus: regex literal as one value, the
+   regex terminator, the fence inverse, the block-brace lexer, a lone loop as a
+   body, `throw` as a statement head, restatement, and method bodies with a
+   receiver.
 
-   **The five that remain, by cause:**
+   **The eight misses are writer form, not reader refusals:**
 
    | cause | count | bodies |
    | --- | --- | --- |
-   | no declared mechanism cue (an empty projection) | 1 | `stripLiteral` |
-   | a clause sequence dump | 1 | `stripLiteralFromToken` |
+   | a flat guard/branch/loop body gains braces | 6 | `pushFileFilter` ×2, `report` ×2, `__copyProps`, `__toESM` |
+   | a loop binding's `let` becomes `const` | 1 | `append` |
+   | a `do`/comment body is re-emitted without the comment | 1 | `parse` |
 
-   Two left, one cause each: an empty projection (a body shape the sequence law
-   declines) and a clause sequence dump.
+   No new mechanism cue is missing: every body explains and projects. The next
+   reading gain is a form carrier, not a translator row.
 3. **The seam.** Acceptance: each law moves to a template row, so a language
    is two tables and two verbs. Falsifier: a second emitter (Python)
    reproduces the row without touching the shared IR.

@@ -1,0 +1,20 @@
+# Published TypeScript/JavaScript corpus: package versions and file hashes.
+# Regenerate with scripts/scan-published-ts.sh; every file is verified before reading.
+# pathe 2.0.3
+9998af9290974a85a0dea395aabe596dd267c3e3ea8668f0abf9248d04fd75b9	tmpagent/pathe/dist/index.mjs
+12bf9533748eb9b718d277884c258908acb27e94213604f57da60787cecb9465	tmpagent/pathe/dist/utils.mjs
+1f4ca8018d88814e25ea558a3aed3532da23ca0b426eead27b0a4f101ee62ae9	tmpagent/pathe/dist/index.cjs
+2fbf157878053bfe5f298b2f2233105af0e6a1b6e1bb46f24b7d8d4cf084f51c	tmpagent/pathe/dist/utils.cjs
+# fdir 6.5.0
+4a0266bf60373bc08bcac35a813587ead767864b3a80b5dca10bff999e05e32d	tmpagent/tinyglobby/node_modules/fdir/dist/index.mjs
+ec92c1fdd78905a7b6d1ea3391aeca2cf19d10e6bbd04db0de158fbfc8b6cff4	tmpagent/tinyglobby/node_modules/fdir/dist/index.cjs
+# fast-glob 3.3.3
+007e6052c85f7ed2ca2eaed4ae0ca5fb14226cd7585a5f096abcf78e28146f96	tmpagent/tinyglobby/node_modules/fast-glob/out/index.js
+e4375b4d4eff9fdb917a9ae5e0453e5be82da7aed7b822dfe7b92c4f7aee49c3	tmpagent/tinyglobby/node_modules/fast-glob/out/settings.js
+# braces 3.0.3
+dc98f22eee3d511785d92a00758d5f0d48efed5f5813bdecc2de430c529b5c9f	tmpagent/tinyglobby/node_modules/braces/lib/compile.js
+c18ac5adb57308f1ce42a28552da3a31f5d83709743ebd9a636336813a744d4b	tmpagent/tinyglobby/node_modules/braces/lib/constants.js
+41ccc196ebfa7b7781a634e721eb744e4e7bcb54cba427a7e3d6806a1b9e58f7	tmpagent/tinyglobby/node_modules/braces/lib/expand.js
+e572166565f15fa6ad9865ae49d678218e32aabfd1b3720f6d0d43d39800d310	tmpagent/tinyglobby/node_modules/braces/lib/parse.js
+379f22d77bfa1478341ccd49c5e4267464aabcbba03558bab332aac23fc6f23a	tmpagent/tinyglobby/node_modules/braces/lib/stringify.js
+b5a7596aa67730412b3c029ef09e84e6b67b8e445cffd35d1d295549c89066c7	tmpagent/tinyglobby/node_modules/braces/lib/utils.js
