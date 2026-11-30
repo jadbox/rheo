@@ -105,7 +105,10 @@ fn collect_code(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
         for entry in entries.flatten() {
             let path = entry.path();
             if path.is_dir() {
-                let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("");
+                let name = path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or("");
                 if matches!(name, "target" | "node_modules" | ".git") || name.starts_with('.') {
                     continue;
                 }
@@ -292,8 +295,7 @@ fn is_prose_doc(path: &Path) -> bool {
 }
 
 fn prose_report(file: &Path) -> Result<ExitCode, String> {
-    let text =
-        fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
+    let text = fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let audit = plugin_lp::prose::audit(&text);
     println!(
         "{}: prose · {} sections · {} claims · {} findings",
@@ -406,7 +408,7 @@ fn optimize_dir(dir: &Path) -> Result<ExitCode, String> {
     collect_code(dir, &mut files)?;
     if files.is_empty() {
         return Err(format!(
-            "{} holds no Rust or TypeScript file to optimize",
+            "{} holds no code or prose file to optimize",
             dir.display()
         ));
     }
@@ -457,7 +459,10 @@ fn optimize_dir(dir: &Path) -> Result<ExitCode, String> {
         );
     }
     if code_files > 0 && failed == code_files {
-        return Err(format!("no file under {} could be optimized", dir.display()));
+        return Err(format!(
+            "no file under {} could be optimized",
+            dir.display()
+        ));
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -991,7 +996,10 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                         Ok(Target::Dir(dir)) => dir.to_string_lossy().into_owned(),
                         Err(reason) => return Err(reason),
                     };
-                    return Ok(Some(audit_path(&path, args.iter().any(|arg| arg == "--explain"))?));
+                    return Ok(Some(audit_path(
+                        &path,
+                        args.iter().any(|arg| arg == "--explain"),
+                    )?));
                 }
             }
         }
@@ -1019,66 +1027,9 @@ fn simplify_plan(text: &str) -> Result<ExitCode, String> {
 /// (`simplify`, `clean up`, `reduce`, `tidy`, `compact`); a directory runs the
 /// same pass per file and reports the totals.
 fn simplify_target(target: &str) -> Result<ExitCode, String> {
-    if matches!(resolve_target(target)?, Target::File(_) | Target::Function { .. }) {
-        return optimize_target(target);
-    }
-    let path = std::path::Path::new(target);
-    if !path.is_dir() {
-        return Err(format!("{target} is not a file or a directory"));
-    }
-    let mut files: Vec<std::path::PathBuf> = Vec::new();
-    collect_sources(path, &mut files)?;
-    if files.is_empty() {
-        return Err(format!("{target} holds no `.rs` file to simplify"));
-    }
-    println!("simplify {} ({} files)", target, files.len());
-    let mut totals = (0usize, 0usize, 0usize, 0usize);
-    for file in &files {
-        let shown = file.strip_prefix(path).unwrap_or(file).display();
-        match rheo_host::update::optimize_file(file) {
-            Ok(report) => {
-                println!(
-                    "  {shown}: {} rewritten, {} unchanged, {} no test, {} refused",
-                    report.rewritten.len(),
-                    report.unchanged.len(),
-                    report.no_test.len(),
-                    report.refused.len()
-                );
-                totals.0 += report.rewritten.len();
-                totals.1 += report.unchanged.len();
-                totals.2 += report.no_test.len();
-                totals.3 += report.refused.len();
-            }
-            Err(reason) => println!("  {shown}: {reason}"),
-        }
-    }
-    println!(
-        "  total: {} rewritten, {} unchanged, {} no test, {} refused",
-        totals.0, totals.1, totals.2, totals.3
-    );
-    Ok(ExitCode::SUCCESS)
-}
-
-fn collect_sources(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) -> Result<(), String> {
-    let entries = std::fs::read_dir(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
-    let mut items: Vec<std::path::PathBuf> = entries
-        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .collect();
-    items.sort();
-    for item in items {
-        if item.is_dir() {
-            // Build output and hidden directories are not the user's source: a
-            // `simplify <crate>` must not walk into `target/`.
-            let name = item.file_name().and_then(|name| name.to_str()).unwrap_or("");
-            if name == "target" || name.starts_with('.') {
-                continue;
-            }
-            collect_sources(&item, out)?;
-        } else if item.extension().and_then(|ext| ext.to_str()) == Some("rs") {
-            out.push(item);
-        }
-    }
-    Ok(())
+    // One executor, one collector: the adapter decides the language, so a
+    // TypeScript project simplifies exactly like a Rust one.
+    optimize_target(target)
 }
 
 /// `rebuild <path>:<fn>`: explain the function, project the sentence, and

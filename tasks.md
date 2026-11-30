@@ -507,6 +507,19 @@ later item to dodge a failing earlier one.
    call-site win is recorded; the law remains Rust-gated on
    `pxfm`/`memchr`/`base64`.
 
+   **A directory verb dispatches by adapter (2026-11-30).** `simplify <dir>`
+   carried a second, stale walker that collected `.rs` only and called the Rust
+   optimizer, so a TypeScript project was refused as "holds no `.rs` file"
+   while `optimize <dir>` handled it. There is now **one collector and one
+   executor**: the verb delegates to `optimize_dir`, and `language_of` decides
+   the adapter. Measured on the generated multi-module CLIs:
+   `tmpagent/rheo-task-cli` **15 functions, 0 refused** (6 tasks, 2 stats,
+   4 main, 2 store, 1 test), one prose doc consistent, exit 0;
+   `tmpagent/rheo-report-cli` **9 functions, 0 refused**, 0 failed. Both suites
+   stay green (`bun` 6/6 and 10/10). A Python file still refuses by name
+   ("optimize is declared for Rust only"), which is honest: there is no Python
+   optimizer yet.
+
    **Reach of the fold law (2026-11-29):** 827 matches in 827 files across
    `crates/` and `tmpagent/`, but **one distinct shape** (the same generated
    `lsp-client-*` fixture); `simplify` over `itoa` is 0 rewritten / 8 unchanged

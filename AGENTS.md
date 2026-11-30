@@ -229,11 +229,24 @@ next edit.
 Delegate in small chunks. Include the context and the limits of what to touch.
 Review the work and connect it to the active task.
 
-## Review questions
+## Standing guidance
 
-- What is the closure? Is it exact on the gold set?
-- What is the proof? Does the certificate check independently?
-- What is observed, what is inferred, what is unknown?
-- What happens on retraction? Does the state hash match a from-scratch rebuild?
-- Does the abstraction beat the flat baseline on a measured metric?
-- Is this a general law, or a script for one book?
+- **Reason, do not hard-code.** A prompt is answered from laws and attested
+  facts. A per-phrase or per-language table is a last resort with a named
+  falsifier, never a hidden branch.
+- **One law, many projections.** Prefer an adapter-driven dispatch (extension →
+  language, contract → effect class) over parallel lists that drift.
+- **Dogfood as a Gödel machine.** Run rheo on its own prose and code; adopt a
+  self-rewrite only when a measured gate proves it better. Read the answer
+  before acting; rheo never writes project files directly.
+- **Parallel by isolation.** Independent read-only research goes to background
+  subagents; edits stay on disjoint files. Give each a scope and a boundary.
+- **Docs by altitude.** Laws and design go to `docs/whitepaper.md`; measurements,
+  losers and status to `tasks.md` and `log.md`. Never progress numbers in the
+  whitepaper.
+- **Stuck ≠ guess.** Consult `docs/brainstorming.md`, then Neon (`skills.md`).
+  Prefer a named refusal or `Unknown` over a plausible answer.
+- **Observability before archaeology.** When a bug resists, add a verbose trace
+  that follows the logic, then fix the law it exposes.
+- **Elegance is robustness.** The foundation is long-lived: remove duplication,
+  name the invariant, keep the smallest exact fragment green.

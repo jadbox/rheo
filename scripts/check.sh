@@ -33,9 +33,18 @@ run_fast() {
     crates="rheo-reason"
   fi
   args=()
-  for c in ${(f)crates}; do args+=(-p "$c"); done
-  echo "fast: ${args[*]} (library tests only)"
-  $CARGO test -q "${args[@]}" --lib 2>&1 | grep -E 'test result:|error|FAILED' | sed -n '1,20p'
+  bins=()
+  for c in ${(f)crates}; do
+    # A binary-only crate (rheo-cli) has no `--lib` target; test its bins.
+    if [[ -f "crates/$c/src/lib.rs" ]]; then args+=(-p "$c"); else bins+=(-p "$c"); fi
+  done
+  echo "fast: ${args[*]} ${bins[*]}"
+  if (( ${#args[@]} )); then
+    $CARGO test -q "${args[@]}" --lib 2>&1 | grep -E 'test result:|error|FAILED' | sed -n '1,20p'
+  fi
+  if (( ${#bins[@]} )); then
+    $CARGO test -q "${bins[@]}" --bins 2>&1 | grep -E 'test result:|error|FAILED' | sed -n '1,20p'
+  fi
 }
 
 run_corpus() {

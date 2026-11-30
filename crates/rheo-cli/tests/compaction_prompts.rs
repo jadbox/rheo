@@ -208,6 +208,35 @@ rule @src("r6") t(?x) :- p(?x).
 }
 
 #[test]
+fn simplify_a_directory_dispatches_by_adapter() {
+    // A directory verb must not hard-code one language: a TypeScript-only
+    // directory is attempted by the TypeScript adapter, not refused as
+    // "no `.rs` file". Without a package it still fails, but for its own
+    // reason.
+    let dir = temp_dir("ts-dir");
+    fs::write(
+        dir.join("mod.ts"),
+        "export function inc(x: number): number {\n  return x + 1;\n}\n",
+    )
+    .unwrap();
+
+    let output = Command::new(bin())
+        .args(["ask", &format!("simplify {}", dir.display())])
+        .output()
+        .expect("run ask simplify <ts dir>");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !stderr.contains("`.rs`"),
+        "simplify still walks Rust only: {stderr}"
+    );
+    assert!(
+        stderr.contains("could be optimized"),
+        "the TypeScript file was never attempted: {stderr}"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn natural_condense_prompts_route_and_save_safely() {
     let dir = std::env::temp_dir().join(format!("rheo-condense-save-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
