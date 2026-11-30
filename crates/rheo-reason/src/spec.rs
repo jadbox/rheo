@@ -544,12 +544,12 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         });
     }
     // A predicate filter: `keeps the xs when `x % 2 == 0``.
-    if let Some((iter, predicate)) = predicate_filter_clause(&lowered) {
+    if let Some((iter, predicate, binder)) = predicate_filter_clause(&lowered) {
         return Ok(Spec {
             claim: lowered.trim().to_string(),
             effects: vec![Effect {
                 form: String::new(),
-                declaration: String::new(),
+                declaration: binder,
                 kind: "filter",
                 subject: ident(&iter),
                 relation: "predicate".to_string(),
@@ -2136,7 +2136,7 @@ fn filter_map(lowered: &str) -> Option<(String, String, String, String, String)>
     }
     let (iter, relation, threshold, _binder) = filter_clause(filter_text).or_else(|| {
         predicate_filter_clause(filter_text)
-            .map(|(iter, predicate)| (iter, "predicate".to_string(), predicate, String::new()))
+            .map(|(iter, predicate, binder)| (iter, "predicate".to_string(), predicate, binder))
     })?;
     let (var, expr) = map_text.split_once(" to ")?;
     let var = var.trim().trim_matches('`').trim();
@@ -2325,7 +2325,7 @@ fn filter_map_reduce(text: &str) -> Option<(String, String, String, String, Stri
     let (filter_text, map_text) = left.split_once(" and maps each ")?;
     let (iter, relation, threshold, _binder) = filter_clause(filter_text).or_else(|| {
         predicate_filter_clause(filter_text)
-            .map(|(iter, predicate)| (iter, "predicate".to_string(), predicate, String::new()))
+            .map(|(iter, predicate, binder)| (iter, "predicate".to_string(), predicate, binder))
     })?;
     // The set is the filtered `iter`, so the map names only its variable:
     // `maps each x to x * 2`.
@@ -2442,7 +2442,7 @@ fn filter_reduce(text: &str) -> Option<(String, String, String, String, String)>
     let (left, right) = lowered.split_once(" and returns ")?;
     let (iter, relation, threshold, binder) = filter_clause(left).or_else(|| {
         predicate_filter_clause(left)
-            .map(|(iter, predicate)| (iter, "predicate".to_string(), predicate, String::new()))
+            .map(|(iter, predicate, binder)| (iter, "predicate".to_string(), predicate, binder))
     })?;
     let right = right.trim().strip_prefix("the ").unwrap_or(right.trim());
     let op = ["sum", "product", "largest", "smallest", "count"]
@@ -2510,15 +2510,18 @@ fn strip_owner(text: &str) -> &str {
 /// `keeps the xs when `x % 2 == 0``: the predicate is one code span, not a
 /// prose comparison. The span is an expression; the emitter binds its first
 /// identifier as the element.
-fn predicate_filter_clause(lowered: &str) -> Option<(String, String)> {
+fn predicate_filter_clause(lowered: &str) -> Option<(String, String, String)> {
     let lowered = strip_owner(lowered);
     let rest = lowered
         .strip_prefix("keeps ")
         .or_else(|| lowered.strip_prefix("keep "))?;
     // `keeps each x in xs when `pred`` binds the element.
-    let rest = match rest.strip_prefix("each ") {
-        Some(bound) => bound.split_once(" in ")?.1,
-        None => rest.strip_prefix("the ").unwrap_or(rest),
+    let (binder, rest) = match rest.strip_prefix("each ") {
+        Some(bound) => {
+            let (binder, rest) = bound.split_once(" in ")?;
+            (unfence(binder), rest)
+        }
+        None => (String::new(), rest.strip_prefix("the ").unwrap_or(rest)),
     };
     let (iter, condition) = rest.split_once(" when ")?;
     let condition = condition.split(" to ").next().unwrap_or(condition).trim();
@@ -2534,7 +2537,7 @@ fn predicate_filter_clause(lowered: &str) -> Option<(String, String)> {
     if predicate.is_empty() || !crate::code_source::is_expression(predicate) {
         return None;
     }
-    Some((unfence(iter.trim()), predicate.to_string()))
+    Some((unfence(iter.trim()), predicate.to_string(), binder))
 }
 
 fn filter_clause(lowered: &str) -> Option<(String, String, String, String)> {

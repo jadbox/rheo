@@ -449,6 +449,25 @@ read as a filter and dropped the sum. The reduction now comes first; a filter
 and a reduction is one mechanism. Corpus 3807 → **3808**.
 
 
+**Dogfood: `tmpagent/expenses` (TypeScript, 2026-11-30).** A hand-written
+daily module (a record type, `split`, filter+reduce, map, loop+guard). All
+**4/4 functions read back identical**. Prose→code generated
+`cheapAmounts(amounts: number[]): number[]` and the file reads back identical.
+Two CLI defects fell out and are fixed:
+
+1. **Language by extension.** The construct chose Rust unless the prompt said
+   "typescript"/"javascript"; a `.ts` target was compiled by `rustc`. The
+   target's extension now decides, with the word as the fallback.
+2. **The target is honored.** A construct wrote to `<root>/src/<name>.<ext>`
+   even when the request named a file, silently landing elsewhere. It now
+   writes the named path, and refuses an existing file rather than
+   overwriting. The isolated TS verification reports both compiler streams;
+   a function typed by a declaration from another file refuses by name —
+   verification is in isolation, not against the project.
+
+A fenced predicate now carries its binder too (`keeps each amount in amounts
+when `amount < 10``), so the claim and the reader agree. Corpus 3808 → **3809**.
+
 ## Real-world prose→code: the cat server (2026-11-30)
 
 Prompt, through the OpenAI-compatible service:

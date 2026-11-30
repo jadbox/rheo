@@ -87,7 +87,19 @@ pub(crate) fn maybe_run_with_root(
                 );
             };
             let lower = request.prompt.to_lowercase();
-            let typescript = lower.contains("typescript") || lower.contains("javascript");
+            // The target's extension decides the language; a word is the
+            // fallback when no file is named (`one law, many projections`).
+            let target_ts = request
+                .prompt
+                .rsplit_once(" to ")
+                .map(|(_, file)| file.trim().to_ascii_lowercase())
+                .is_some_and(|file| {
+                    [".ts", ".tsx", ".js", ".jsx"]
+                        .iter()
+                        .any(|ext| file.ends_with(ext))
+                });
+            let typescript =
+                target_ts || lower.contains("typescript") || lower.contains("javascript");
             if typescript {
                 let prompt = request
                     .prompt
@@ -97,7 +109,14 @@ pub(crate) fn maybe_run_with_root(
                     .replace("javascript function", "function");
                 if let Ok((made, _, explanation)) = rheo_ts::request_loop(&prompt) {
                     verify_ts(&made.source)?;
-                    write_construct(&root, "ts", &made.name, &made.source, &explanation)?;
+                    write_construct(
+                        &root,
+                        "ts",
+                        &made.name,
+                        &made.source,
+                        &explanation,
+                        construct_target(&request.prompt).as_deref(),
+                    )?;
                     return Ok(Some(ExitCode::SUCCESS));
                 }
             }
@@ -109,6 +128,7 @@ pub(crate) fn maybe_run_with_root(
                     &generated.name,
                     &generated.source,
                     &explanation,
+                    construct_target(&request.prompt).as_deref(),
                 )?;
                 return Ok(Some(ExitCode::SUCCESS));
             }
@@ -1056,11 +1076,24 @@ fn write_construct(
     name: &str,
     source: &str,
     explanation: &str,
+    target: Option<&str>,
 ) -> Result<PathBuf, String> {
-    let path = root.join("src").join(format!("{name}.{extension}"));
+    // The sentence's target wins; a construct writes a new file and never
+    // silently lands somewhere else.
+    let path = match target.map(str::trim).filter(|target| !target.is_empty()) {
+        Some(target) => {
+            let target = Path::new(target);
+            if target.is_absolute() {
+                target.to_path_buf()
+            } else {
+                root.join(target)
+            }
+        }
+        None => root.join("src").join(format!("{name}.{extension}")),
+    };
     if path.exists() {
         return Err(format!(
-            "{} already exists; refuse to overwrite",
+            "{} already exists; a construct writes a new file",
             path.display()
         ));
     }
@@ -1072,6 +1105,15 @@ fn write_construct(
     println!("claim: {explanation}");
     println!("wrote {}", path.display());
     Ok(path)
+}
+
+/// The file a request names after ` to `, when it has an extension (the
+/// target file); a trailing clause without one is not a path.
+fn construct_target(prompt: &str) -> Option<String> {
+    let (_, file) = prompt.rsplit_once(" to ")?;
+    let file = file.trim();
+    let last = file.split_whitespace().last().unwrap_or(file);
+    (last.contains('.') || last.contains('/')).then(|| last.to_string())
 }
 
 /// TypeScript's compiler is the type authority for the TS construct.
@@ -1089,8 +1131,10 @@ fn verify_ts(source: &str) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!(
-            "the generated function does not compile: {}",
-            String::from_utf8_lossy(&output.stderr)
+            "the generated function does not compile: {}{}\n---\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr),
+            source
         ))
     }
 }
