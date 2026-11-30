@@ -211,7 +211,9 @@ pub fn translate(language: Language, text: &str) -> Result<String, String> {
     // The projector's own filter/map/reduce grammar may be written without
     // fences. The words that delimit each code part are fixed, so fencing is a
     // parse of the declared grammar, not a phrase table.
-    if !text.contains('`') && let Some(sentence) = fence_declared(text) {
+    if !text.contains('`')
+        && let Some(sentence) = fence_declared(text)
+    {
         return Ok(sentence);
     }
     match language {
@@ -1013,5 +1015,4 @@ mod fence_tests {
             assert_eq!(translate(Language::Rust, text).expect(text), want);
         }
     }
-
 }

@@ -637,22 +637,22 @@ pub(crate) fn synth_rust_body(
             };
             let copied = transform.copied
                 || matches!(
-                element.as_str(),
-                "i64"
-                    | "u64"
-                    | "u32"
-                    | "u16"
-                    | "u8"
-                    | "i32"
-                    | "i16"
-                    | "i8"
-                    | "usize"
-                    | "isize"
-                    | "f64"
-                    | "f32"
-                    | "bool"
-                    | "char"
-            );
+                    element.as_str(),
+                    "i64"
+                        | "u64"
+                        | "u32"
+                        | "u16"
+                        | "u8"
+                        | "i32"
+                        | "i16"
+                        | "i8"
+                        | "usize"
+                        | "isize"
+                        | "f64"
+                        | "f32"
+                        | "bool"
+                        | "char"
+                );
             // The function's declared return type fixes the collection type, so
             // the source writes a plain `.collect()`.
             let body = format!("{}.collect()", rust_chain(transform, copied, signature)?);

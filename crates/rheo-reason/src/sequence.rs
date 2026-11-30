@@ -447,7 +447,9 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
                 if part.is_empty() {
                     continue;
                 }
-                if let Some(inner) = part.strip_prefix('[').and_then(|rest| rest.strip_suffix(']'))
+                if let Some(inner) = part
+                    .strip_prefix('[')
+                    .and_then(|rest| rest.strip_suffix(']'))
                 {
                     block_effects(&split_clauses(inner), span, effects)?;
                 } else {

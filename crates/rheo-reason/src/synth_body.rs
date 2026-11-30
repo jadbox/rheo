@@ -1289,9 +1289,7 @@ fn build_sequence(
                     tail,
                     inline,
                 }) => match frames.last_mut() {
-                    Some(Frame::Dispatch { arms, .. }) => {
-                        arms.push((pattern, body, tail, inline))
-                    }
+                    Some(Frame::Dispatch { arms, .. }) => arms.push((pattern, body, tail, inline)),
                     _ => return Err("an `arm` needs a `dispatch`".to_string()),
                 },
                 _ => return Err("an `endarm` needs an `arm`".to_string()),
@@ -1502,7 +1500,10 @@ pub fn signature(name: &str, body: &Body) -> Signature {
         },
         Body::Transform(transform) => Signature {
             name: name.to_string(),
-            params: vec![(collection_param(&transform.collection.clone()), Type::IntSlice)],
+            params: vec![(
+                collection_param(&transform.collection.clone()),
+                Type::IntSlice,
+            )],
             ret: Type::IntSlice,
         },
         Body::Compute { left, right, .. } => {

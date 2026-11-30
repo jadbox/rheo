@@ -1039,8 +1039,7 @@ fn statements(body: &str) -> Vec<(String, bool)> {
                     let after_cue = ["if ", "while ", "for ", "match ", "loop ", "{"]
                         .iter()
                         .find_map(|cue| {
-                            head.strip_prefix(cue)
-                                .map(|rest| (lead + cue.len(), rest))
+                            head.strip_prefix(cue).map(|rest| (lead + cue.len(), rest))
                         });
                     let pattern_brace = after_cue.is_some_and(|(offset, rest)| {
                         block_open(rest).is_some_and(|open| start + offset + open > at)

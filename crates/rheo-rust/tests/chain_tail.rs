@@ -276,7 +276,9 @@ fn a_nested_loop_step_is_not_the_blocks_value() {
 }"#;
     let sentence = explain_function(source).expect("explain");
     assert!(
-        sentence.contains("for each w in `&self.findings` [binds `loc` to `w.page`; then `out.push_str"),
+        sentence.contains(
+            "for each w in `&self.findings` [binds `loc` to `w.page`; then `out.push_str"
+        ),
         "{sentence}"
     );
     assert!(!sentence.contains("; returns `out.push_str"), "{sentence}");

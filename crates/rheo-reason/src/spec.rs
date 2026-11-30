@@ -548,7 +548,11 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         return Ok(Spec {
             claim: lowered.trim().to_string(),
             effects: vec![Effect {
-                form: if copied { "copied".to_string() } else { String::new() },
+                form: if copied {
+                    "copied".to_string()
+                } else {
+                    String::new()
+                },
                 declaration: binder,
                 kind: "filter",
                 subject: ident(&iter),
@@ -564,7 +568,11 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         return Ok(Spec {
             claim: lowered.trim().to_string(),
             effects: vec![Effect {
-                form: if copied { "copied".to_string() } else { String::new() },
+                form: if copied {
+                    "copied".to_string()
+                } else {
+                    String::new()
+                },
                 // The binder the sentence introduced; empty for the legacy
                 // `keeps the xs when …` request, whose emitter derives it.
                 declaration: binder,

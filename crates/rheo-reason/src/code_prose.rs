@@ -1202,8 +1202,7 @@ fn bracket_guard_body(then: String, then_composed: bool, inner: &str) -> String 
     if then.starts_with('[') {
         return then;
     }
-    let tail_binding =
-        then_composed && then.starts_with("binds ") && then.contains("; returns ");
+    let tail_binding = then_composed && then.starts_with("binds ") && then.contains("; returns ");
     let nested = split_top(inner, ';').iter().skip(1).any(|statement| {
         ["if ", "for ", "while ", "match ", "loop "]
             .iter()
@@ -1535,9 +1534,7 @@ fn slice_transform(name: &str, flat: &str) -> Option<String> {
                 Some((param, value)) => crate::prose::filter_map_reduce_sentence(
                     name, base, &param, &predicate, &value, noun,
                 ),
-                None => {
-                    crate::prose::filter_reduce_sentence(name, base, &param, &predicate, noun)
-                }
+                None => crate::prose::filter_reduce_sentence(name, base, &param, &predicate, noun),
             });
         }
         // A deref closure (`|x| *x > 0`) is the threshold clause; a
@@ -2821,7 +2818,8 @@ mod tests {
         assert!(text.contains("returns `match answer(question)"), "{text}");
         assert!(text.contains("other => panic!"), "{text}");
         // A default whose value does not use its name stays `otherwise`.
-        let source = "fn f(x: u8) -> u8 {\n    match x {\n        1 => 10,\n        _ => 0,\n    }\n}\n";
+        let source =
+            "fn f(x: u8) -> u8 {\n    match x {\n        1 => 10,\n        _ => 0,\n    }\n}\n";
         let text = explain_function(source).expect("literal");
         assert!(text.contains("otherwise `0`"), "{text}");
     }

@@ -968,7 +968,11 @@ pub fn fold_loops(text: &str) -> (String, usize) {
 /// accumulator must be written only by the step and read only as the tail.
 /// Returns the lines consumed and the emitted chain.
 fn fold_loop(window: &[&str]) -> Option<(usize, String)> {
-    let (acc, init) = window.first()?.trim().strip_prefix("let mut ")?.split_once(" = ")?;
+    let (acc, init) = window
+        .first()?
+        .trim()
+        .strip_prefix("let mut ")?
+        .split_once(" = ")?;
     let init = init.strip_suffix(';')?.trim();
     let loop_rest = window.get(1)?.trim().strip_prefix("for ")?;
     let (pattern, iter) = loop_rest.split_once(" in ")?;
@@ -995,7 +999,10 @@ fn fold_loop(window: &[&str]) -> Option<(usize, String)> {
     let identity = if op == "sum" { "0" } else { "1" };
     let (pattern, acc, value) = (pattern.trim(), acc.trim(), value);
     let identifier = |name: &str| {
-        !name.is_empty() && name.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        !name.is_empty()
+            && name
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
     };
     // A guard adds a closing brace; the loop's own brace and the tail follow.
     let (close_at, tail_at, consumed) = if guard.is_some() {
@@ -1461,11 +1468,19 @@ fn find_loop(window: &[&str]) -> Option<(usize, String)> {
     let loop_rest = window.first()?.trim().strip_prefix("for ")?;
     let (pattern, iter) = loop_rest.split_once(" in ")?;
     let iter = iter.strip_suffix('{')?.trim();
-    let condition = window.get(1)?.trim().strip_prefix("if ")?.strip_suffix('{')?.trim();
+    let condition = window
+        .get(1)?
+        .trim()
+        .strip_prefix("if ")?
+        .strip_suffix('{')?
+        .trim();
     let step = window.get(2)?.trim().strip_suffix(';')?.trim();
     let pattern = pattern.trim();
     let identifier = |name: &str| {
-        !name.is_empty() && name.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        !name.is_empty()
+            && name
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
     };
     if !identifier(pattern)
         || condition.is_empty()
@@ -1546,10 +1561,7 @@ mod fold_tests {
     fn a_copied_search_copies_the_element() {
         let source = "    for value in values {\n        if *value > 2 {\n            return Some(*value);\n        }\n    }\n    None\n";
         let (found, _) = super::find_loops(source);
-        assert_eq!(
-            found,
-            "    values.iter().copied().find(|value| *value > 2)"
-        );
+        assert_eq!(found, "    values.iter().copied().find(|value| *value > 2)");
     }
 
     #[test]

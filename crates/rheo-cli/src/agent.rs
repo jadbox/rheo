@@ -67,7 +67,9 @@ pub(crate) fn maybe_run_with_root(
         // The quoted-source mutation edits a file in place, so it owns only a
         // target that already exists. A new file is the construct path's, which
         // writes and verifies it.
-        Ok(Some(rewritten)) if construct_target_exists(&request.prompt, request.root.as_deref()) => {
+        Ok(Some(rewritten))
+            if construct_target_exists(&request.prompt, request.root.as_deref()) =>
+        {
             request.prompt = rewritten;
             if let Some(explanation) = explanation {
                 println!("claim: {explanation}");
@@ -1161,9 +1163,28 @@ fn write_construct(
 
 /// Language builtins a generated function may name without an import.
 const TS_BUILTINS: &[&str] = &[
-    "Array", "Boolean", "Date", "Error", "Exclude", "Extract", "JSON", "Map", "Math", "NonNullable",
-    "Number", "Object", "Omit", "Partial", "Pick", "Promise", "Readonly", "Record", "Required",
-    "ReturnType", "Set", "String",
+    "Array",
+    "Boolean",
+    "Date",
+    "Error",
+    "Exclude",
+    "Extract",
+    "JSON",
+    "Map",
+    "Math",
+    "NonNullable",
+    "Number",
+    "Object",
+    "Omit",
+    "Partial",
+    "Pick",
+    "Promise",
+    "Readonly",
+    "Record",
+    "Required",
+    "ReturnType",
+    "Set",
+    "String",
 ];
 
 /// The capitalized names a source references or declares.
@@ -1197,7 +1218,15 @@ fn ts_type_names(source: &str) -> Vec<String> {
 
 fn ts_declares(source: &str, name: &str) -> bool {
     [
-        "type ", "interface ", "class ", "enum ", "const ", "let ", "var ", "function ", "import ",
+        "type ",
+        "interface ",
+        "class ",
+        "enum ",
+        "const ",
+        "let ",
+        "var ",
+        "function ",
+        "import ",
     ]
     .iter()
     .any(|cue| source.contains(&format!("{cue}{name}")))
@@ -1310,7 +1339,9 @@ fn construct_target_exists(prompt: &str, root: Option<&Path>) -> bool {
     if path.is_absolute() {
         return path.is_file();
     }
-    root.map(|root| root.join(&target)).unwrap_or_else(|| path.to_path_buf()).is_file()
+    root.map(|root| root.join(&target))
+        .unwrap_or_else(|| path.to_path_buf())
+        .is_file()
 }
 
 /// A file put back the way it was, whatever the command did.
@@ -1494,7 +1525,8 @@ mod tests {
             "export type Expense = { amount: number };\n",
         )
         .unwrap();
-        let source = "export function cheap(expenses: Expense[]): Expense[] {\n  return expenses;\n}\n";
+        let source =
+            "export function cheap(expenses: Expense[]): Expense[] {\n  return expenses;\n}\n";
         let with = ts_with_imports(source, None, &dir);
         assert!(
             with.contains("import { Expense } from \"./expenses\";"),
