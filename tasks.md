@@ -589,6 +589,19 @@ later item to dodge a failing earlier one.
    finite loop over an idempotent callee. Boundary: only literal numeric
    ranges and a one-call body; `..=` and a computed bound refuse.
 
+   **A tail return runs after the existing laws (2026-11-30).** A body that is
+   one terminated `return e;` is now read by stripping the keyword and reading
+   `e` **after** every existing expression law has declined it, so no law is
+   preempted (the earlier ordering fell 3743 → 3741; this ordering rises).
+   A local item declaration is not an executable step: it may follow the tail,
+   and it is restated as `then …`, never as `returns …`. Measured: corpus
+   **3763 → 3766** exact, `refused_spec 0`, `wrong 0`; registry reading
+   `rayon 1.11.0` **1284 → 1299 of 1315 explained** (refused 31 → 16), while
+   `smallvec 1.15.1` stays **217/218** (its refusal is a statement arm with a
+   loop, not a tail return). Boundary: `with_producer` still refuses — its
+   local `impl` has a braced body and the `then` clause does not project; a
+   block-shaped return value (`unsafe {…}`, `{ let … }`) refuses by name.
+
    **A read moves by position, not purity (2026-11-30).** A single-read binding
    may now carry a call when the header evaluates it exactly once at the
    binding's point: an `if`/`while` condition or a `for … of` iterable. A read

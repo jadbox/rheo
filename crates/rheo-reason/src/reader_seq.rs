@@ -100,14 +100,36 @@ pub fn explain_sequence(name: &str, body: &str) -> Option<String> {
         }
         // One expression is still a tail: `map(|x| { … }).collect()` has
         // braces and `;` only inside its call, never at the top level.
-        let expr = one_expression(body)?;
-        return Some(format!("`{name}` returns {}.", fence(&flat(expr))));
+        if let Some(expr) = one_expression(body) {
+            return Some(format!("`{name}` returns {}.", fence(&flat(expr))));
+        }
+        // A body that is one terminated `return e;` is its answer, but only
+        // after every existing expression law has declined it: the keyword is
+        // stripped and `e` is read by the same laws. A block-shaped value
+        // (`return unsafe {…}`, `return { let … }`) refuses rather than being
+        // quoted as a literal.
+        if let [(statement, true)] = statements.as_slice()
+            && let Some(value) = statement.strip_prefix("return ")
+        {
+            let value = value.trim().trim_end_matches(';').trim();
+            let blockish = [
+                "return ", "unsafe ", "{", "if ", "match ", "loop ", "while ", "for ",
+            ]
+            .iter()
+            .any(|cue| value.starts_with(cue));
+            if !value.is_empty() && !blockish {
+                return explain_sequence(name, value);
+            }
+        }
+        return None;
     }
     let mut clauses = Vec::new();
     let mut returned = false;
     for (at, (statement, terminated)) in statements.iter().enumerate() {
-        if returned {
-            // A statement after the tail is unreachable code, not a clause.
+        if returned && !local_item(statement) {
+            // An executable statement after the tail is unreachable code; a
+            // local item is a declaration, scoped to the block and reachable
+            // from the tail.
             return None;
         }
         // The last unterminated statement is the function's tail — unless it
@@ -117,7 +139,7 @@ pub fn explain_sequence(name: &str, body: &str) -> Option<String> {
         let control = ["if ", "for ", "while "]
             .iter()
             .any(|cue| statement.starts_with(cue));
-        if at + 1 == statements.len() && !terminated && !control {
+        if at + 1 == statements.len() && !terminated && !control && !local_item(statement) {
             clauses.push(format!("returns {}", fence(&flat(statement))));
             returned = true;
             continue;
@@ -137,7 +159,11 @@ pub fn explain_sequence(name: &str, body: &str) -> Option<String> {
         // A trailing `return v;` is the tail; a mid-body one is unreachable
         // code, not a clause.
         if let Some(value) = statement.strip_prefix("return ") {
-            if at + 1 != statements.len() {
+            if at + 1 != statements.len()
+                && !statements[at + 1..]
+                    .iter()
+                    .all(|(later, _)| local_item(later))
+            {
                 return None;
             }
             clauses.push(format!(
@@ -845,11 +871,9 @@ fn clause_of_uncached(statement: &str, nested: bool) -> Option<String> {
     if statement.trim() == "return" || statement.trim() == "return;" {
         return Some("returns nothing".to_string());
     }
-    // A nested item (const, static) is restated whole: it is a statement of
-    // the body, not a binding and not a value.
-    let item = ["const ", "static "]
-        .iter()
-        .any(|cue| statement.starts_with(cue));
+    // A nested item (const, static, struct, impl, fn, …) is restated whole:
+    // it is a declaration of the body, not a binding and not a value.
+    let item = local_item(statement);
     if !item
         && statement.contains(['{', '}'])
         && !crate::code_source::is_expression(&flat(statement))
@@ -860,6 +884,15 @@ fn clause_of_uncached(statement: &str, nested: bool) -> Option<String> {
         return Some(append_clause(target, value));
     }
     Some(format!("then {}", fence(statement.trim_end_matches(';'))))
+}
+
+/// A local declaration: an item scoped to the block, not an executable step.
+fn local_item(statement: &str) -> bool {
+    [
+        "const ", "static ", "struct ", "enum ", "impl ", "fn ", "trait ", "type ", "use ",
+    ]
+    .iter()
+    .any(|cue| statement.starts_with(cue))
 }
 
 /// `target.push(value)` as an append, without requiring the flat loop form.

@@ -1176,6 +1176,15 @@ That inference is a bounded claim: a coercion that throws is its falsifier, and
 the covering test remains the oracle. The covering test still gates the
 rewrite.
 
+**A tail return is read last, and a local item is not a step.** A body that is
+one terminated `return e;` is the body's answer, but the keyword is stripped
+and `e` read by the value laws only after every existing expression law has
+declined it, so no law is preempted. A local item declaration (`struct`,
+`impl`, `fn`, `use`, `const`, …) is scoped to the block; it may follow the
+tail without becoming unreachable code, and it is restated as a declaration
+clause, never as the returned value. A block-shaped return value refuses by
+name.
+
 **A finite loop repeats by class, not by shape.** `repeat(S, 0)` is the empty
 set, so a literal zero-trip loop is removed whatever its body. `repeat(S, n)`
 is `S` only when the body's class is pure or idempotent: an observable body is
