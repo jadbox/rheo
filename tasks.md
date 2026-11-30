@@ -198,7 +198,12 @@ functions, 478 exact (96.6%), 3 not exact, 14 refused**. The largest refusal
 class is clause grammar (4), then else-if (2). The else-if restatement was
 attempted twice and rejected: the whole-body quote and the single-if quote both
 moved the reader's refusal to the writer's "body is a sentence, not code", with
-no exact gain; reverted. A real arm-flattening law is still needed. The `u64` class is closed: a
+no exact gain; reverted. The value-chain helper `if_chain` already exists and
+the spec/writer support `if_value_block` (`returns V when C after S`), but it
+only runs on a body that **starts** with `if`; the ryu chains are tails after
+`debug_assert`, so the sequence reader still routes them to the refusing
+`if_else`. The real next step is sequence integration: let the statement
+sequence use the chain as its tail, not another reader/quote tweak. The `u64` class is closed: a
 compute body keeps its declared width, so ryu `d2s_intrinsics` is 8/8 exact
 (was 5/8). **Status: committed; gate green.** Its first gate failed because the
 docs router stole existing document questions (`ask doc.md "does this document
