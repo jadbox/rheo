@@ -26,7 +26,7 @@ The previous ledger is archived at
 | Gate | ~50 s, 211 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
 | Optimizer | 4 laws; sole-field gated on 10 Rust crates + TS | one rewrite each; all suites green; coverage is the filter |
 | Prose plan merge | merge + named blocker | `rheo ask "simplify …"` |
-| Translator | 30/40 held-out sentences | `docs/decisions/0155` |
+| Translator | 32/40 held-out sentences | `code_phrase_holdout` |
 | Dogfood packages | nanoid · tinyglobby · pathe · cookie · escape-html (TS), itoa · adler2 (Rust) | read + write on all; optimize gated by each suite |
 
 ## Recommended order (2026-11-29)
@@ -98,6 +98,14 @@ The previous ledger is archived at
    wrong. Falsifier: a guessed birth/survival rule or a board write.
    **Status:** **done** — `is_neighbour_count` selects the family, the crate
    test passes, and the corpus moves **4/8 → 5/8** built and exact, `wrong 0`.
+
+6. **Translator coverage above 30.** The held-out phrase set is the gate.
+   Acceptance: a declared row maps on Rust and TypeScript without a wrong
+   clause, and the ratchet moves. Falsifier: a row mapped by string similarity
+   or an unmapped row silently accepted.
+   **Status:** **done for two rows** — `reverses <owner>` and
+   `returns <owner> in lowercase/uppercase`; held-out **30/40 → 32/40**, no
+   wrong mappings. Eight rows remain in the queue.
 
 **Not next:** the cellular automaton. `a 5x5 grid that counts neighbours` does
 not state the replacement rule, initial board, neighbourhood, or boundary, so a
@@ -190,7 +198,9 @@ later item to dodge a failing earlier one.
    Falsifier: a changed evaluation order, an extra evaluation, or a second read.
 5. **The translator.** Held-out sentences, closed lexicon, refusal by name.
    Acceptance: mapping rate rises with no wrong program.
-   **Status:** **30/40** held-out sentences (`docs/decisions/0155`). Static.
+   **Status:** **32/40** held-out sentences (`code_phrase_holdout`): `reverses`
+   and `returns … in lowercase/uppercase` are declared phrase rows, with the
+   TypeScript spellings. Eight rows still refuse; the ratchet moved 30 → 32.
 6. **A prose plan is effects, not a private type.**
    **Status:** phases 1–4 done (`3eb210b`: `Step` → effects; merge on the
    effect sequence; the `before` surface form and its block; one `mentions`

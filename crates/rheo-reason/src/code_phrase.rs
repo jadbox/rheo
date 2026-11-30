@@ -228,6 +228,24 @@ pub fn translate_ts(text: &str) -> Result<String, String> {
         (" ends with ", "{owner}.endsWith({arg})", true),
         (" contains ", "{owner}.includes({arg})", true),
     ];
+    if let Some(owner) = text.strip_prefix("reverses ")
+        && let Some(owner) = name_only(owner)
+    {
+        return Ok(format!("returns `[...{owner}].reverse().join(\"\")`."));
+    }
+    if let Some(rest) = text.strip_prefix("returns ")
+        && let Some((owner, target)) = rest.split_once(" in ")
+        && let Some(owner) = name_only(owner)
+    {
+        let method = match target.trim() {
+            "lowercase" => Some("toLowerCase"),
+            "uppercase" => Some("toUpperCase"),
+            _ => None,
+        };
+        if let Some(method) = method {
+            return Ok(format!("returns `{owner}.{method}()`."));
+        }
+    }
     if let Some(rest) = text.strip_prefix("returns whether ") {
         for (cue, shape, takes_arg) in PREDICATES_TS {
             if takes_arg {
@@ -390,6 +408,28 @@ fn translate_rust(text: &str) -> Result<String, String> {
                 other => return Err(format!("an unmapped character class: {other}")),
             };
             return Ok(format!("returns `{owner}.chars().any(|c| {predicate})`."));
+        }
+    }
+
+    // reverses <owner>: one character reversal.
+    if let Some(owner) = text.strip_prefix("reverses ")
+        && let Some(owner) = name_only(owner)
+    {
+        return Ok(format!("returns `{owner}.chars().rev().collect::<String>()`."));
+    }
+    // returns <owner> in lowercase / uppercase: the same conversion, phrased
+    // as the returned state rather than the verb.
+    if let Some(rest) = text.strip_prefix("returns ")
+        && let Some((owner, target)) = rest.split_once(" in ")
+        && let Some(owner) = name_only(owner)
+    {
+        let method = match target.trim() {
+            "lowercase" => Some("to_lowercase"),
+            "uppercase" => Some("to_uppercase"),
+            _ => None,
+        };
+        if let Some(method) = method {
+            return Ok(format!("returns `{owner}.{method}()`."));
         }
     }
 
