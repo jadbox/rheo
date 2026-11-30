@@ -22,7 +22,7 @@ The previous ledger is archived at
 | --- | --- | --- |
 | Authored TS (authored corpus) | 63/63 exact · 63 token-equal · 0 refused | `scripts/scan-ts.py` |
 | Published TS (local packages) | 233/233 exact · 233 token-equal · 0 not exact · 0 refused | `scripts/scan-published-ts.sh`; 32 files hash-locked, 14 packages. The old 421/455 corpus is retired |
-| Rust corpus | **3732 fast · wrong 0** (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
+| Rust corpus | **3736 fast · wrong 0** (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
 | External Rust read-back | **493/495 exact (99.6%) · 0 not exact · 2 refused** | memchr 326/326, either 118/119, itoa 6/6, ryu 43/44 |
 | Broader external | **453/461 exact (98.3%) · 1 not exact · 7 refused** | anyhow 91/95, bytes 362/366 |
 | Prose holdout | **43/46 exact (0.93) · 0 false-answer rows** | kind-predicate law; Dune 27/30 |
@@ -847,6 +847,19 @@ is a path and every other argument is pure (a name, literal, or member chain):
 the evaluation order is unchanged, and a call in another argument still keeps
 the binding. base64 **0 → 2 rewritten**, suite 217/217, corpus 3727 → 3729,
 wrong 0.
+
+**A flat loop's iterator is a fenced list (2026-11-30).** `for each `suffix` in
+`["s", "es", "ed", "d", "ing"]`, appends …` split the body at the first `, `
+inside the iterator, so the clause fell outside the grammar. The flat form now
+splits the body outside the fence (`split_outside_fences`), the same rule the
+bracketed form already used. `predicate_forms` projects and round-trips. Corpus
+3732 → 3736, spec refusals 4 → 3.
+
+**Loser: a flat loop body is not a blanket clause run (2026-11-30).** Letting a
+non-append flat body parse as a clause run (`binds …; returns …`) closed one
+spec refusal but dropped the corpus 3736 → 3611 (synth 42, inconclusive 134):
+the emitter does not spell that body for every loop. Reverted. `restore_originals`
+needs a dedicated body law, not a blanket one.
 
 **The kind-predicate law (2026-11-30).** A compound term's claim is admitted
 only when the predicate's **head** is the category: `subject_name == name ∧

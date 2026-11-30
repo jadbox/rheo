@@ -584,7 +584,12 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
         let (iter, body, blocked) = match bracket(rest) {
             Some((iter, inner)) => (iter, inner.trim(), true),
             None => {
-                let (iter, body) = rest.split_once(", ")?;
+                // The body separator is the first `, ` outside a fence: an
+                // iter may be a fenced list literal, whose commas are data.
+                let (iter, body) = match crate::prose::split_outside_fences(rest, ", ") {
+                    Some(pair) => pair,
+                    None => rest.split_once(", ")?,
+                };
                 (iter, body.trim(), false)
             }
         };
