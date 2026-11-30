@@ -22,12 +22,12 @@ The previous ledger is archived at
 | --- | --- | --- |
 | Authored TS (authored corpus) | 63/63 exact · 63 token-equal · 0 refused | `scripts/scan-ts.py` |
 | Published TS (local packages) | 233/233 exact · 233 token-equal · 0 not exact · 0 refused | `scripts/scan-published-ts.sh`; 32 files hash-locked, 14 packages. The old 421/455 corpus is retired |
-| Rust corpus | 3539 fast · wrong 0 (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
+| Rust corpus | 3541 fast · wrong 0 (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
 | Gate | ~50 s, 211 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
 | Optimizer | 5 laws; condition inline gated on pxfm/kurbo/tract-linalg | sole-slot gated on 10 crates; coverage is the filter |
 | Prose plan merge | merge + named blocker | `rheo ask "simplify …"` |
 | Translator | 39/40 held-out sentences | `code_phrase_holdout` |
-| Dogfood packages | nanoid · tinyglobby · pathe · cookie · escape-html · rheo-ts-dogfood 14 functions (TS) · rheo-log-report 16 functions across 3 modules (TS), itoa · adler2 · rheo-marks10 · rheo-retry (Rust) | read + write; generated projects pass their own tests; optimize gated by each suite |
+| Dogfood packages | nanoid · tinyglobby · pathe · cookie · escape-html · rheo-ts-dogfood 14 functions (TS) · rheo-log-report 17 functions across 3 modules (TS), itoa · adler2 · rheo-marks10 · rheo-retry (Rust) | read + write; generated projects pass their own tests; optimize gated by each suite |
 
 ## Recommended order (2026-11-29)
 
@@ -116,11 +116,13 @@ The previous ledger is archived at
    `tmpagent/rheo-ts-dogfood/src/stats.ts` is six generated functions from
    these clauses; its suite is 14/14 (8 text + 6 stats), and `check` is 6/6
    byte-exact. A larger generated package, `tmpagent/rheo-log-report`, is
-   three modules and 16 functions (`stats` 5, `text` 8, `checks` 3); Bun is
-   16/16 and every function is byte-exact. The three-stage
+   three modules and 17 functions (`stats` 5, `text` 8, `checks` 4); Bun is
+   17/17 and every function is byte-exact. The three-stage
    filter+map+reduce sentence (`keeps … and maps each … and returns the sum`)
-   is not consumable by `fill`: the predicate split at ` and maps each `, so
-   it was dropped from the package and is the next translator gap.
+   is consumable: the stage law accepts a predicate filter, and the lone
+   predicate law refuses a multi-stage tail instead of swallowing it. The
+   generated chain is `values.filter((value) => value > 0).map((value) =>
+   value * 2).reduce((a, b) => a + b, 0)`.
 
 7. **The 10×10 marks family.** A complete sentence states the grid and the win
    length: `first to five wins`. Acceptance: it builds a 10×10 board with a

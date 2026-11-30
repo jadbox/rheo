@@ -1874,7 +1874,10 @@ fn filter_map_reduce(text: &str) -> Option<(String, String, String, String, Stri
     let lowered = strip_owner(text);
     let (left, right) = lowered.split_once(" and returns ")?;
     let (filter_text, map_text) = left.split_once(" and maps each ")?;
-    let (iter, relation, threshold) = filter_clause(filter_text)?;
+    let (iter, relation, threshold) = filter_clause(filter_text).or_else(|| {
+        predicate_filter_clause(filter_text)
+            .map(|(iter, predicate)| (iter, "predicate".to_string(), predicate))
+    })?;
     // The set is the filtered `iter`, so the map names only its variable:
     // `maps each x to x * 2`.
     let (var, expr) = map_text.split_once(" to ")?;
@@ -2023,6 +2026,11 @@ fn predicate_filter_clause(lowered: &str) -> Option<(String, String)> {
     let rest = rest.strip_prefix("the ").unwrap_or(rest);
     let (iter, condition) = rest.split_once(" when ")?;
     let condition = condition.split(" to ").next().unwrap_or(condition).trim();
+    // A three-stage sentence (`… and maps each … and returns …`) is the
+    // stage law's, not a filter whose predicate is the whole tail.
+    if condition.contains(" and maps each ") || condition.contains(" and returns ") {
+        return None;
+    }
     if !(condition.starts_with('`') && condition.ends_with('`') && condition.len() > 2) {
         return None;
     }

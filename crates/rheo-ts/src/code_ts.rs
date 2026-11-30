@@ -4472,6 +4472,24 @@ mod loop_form_tests {
     }
 
     #[test]
+    fn a_predicate_filter_map_reduce_is_a_chain() {
+        let spec = rheo_reason::spec::project_prose(
+            "body",
+            "keeps the `values` when `*value > 0` and maps each `value` to `value * 2` and returns the sum of them.",
+        )
+        .expect("spec");
+        let made = synthesize_spec(&spec, "export function f(values: number[]): number")
+            .expect("emit");
+        assert!(
+            made.source.contains(
+                "values.filter((value) => value > 0).map((value) => value * 2).reduce((a, b) => a + b, 0)"
+            ),
+            "{}",
+            made.source
+        );
+    }
+
+    #[test]
     fn a_predicate_filter_is_a_closure() {
         let spec = rheo_reason::spec::project_prose(
             "body",
