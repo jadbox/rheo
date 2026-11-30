@@ -3160,7 +3160,7 @@ fn ts_sequence_with_tail(
                 stack.extend(otherwise.iter());
             }
             rheo_reason::adapter::Stmt::Match { arms, .. } => {
-                for (_, body, _) in arms {
+                for (_, body, _, _) in arms {
                     stack.extend(body.iter());
                 }
             }
@@ -3227,7 +3227,7 @@ fn ts_sequence_with_tail(
             }
             Stmt::Match { scrutinee, arms } => {
                 out.push_str(&format!("{pad}switch ({scrutinee}) {{\n"));
-                for (pattern, body, _) in arms {
+                for (pattern, body, tail, _) in arms {
                     let pattern = pattern.trim();
                     if pattern == "_" {
                         out.push_str(&format!("{pad}  default:\n"));
@@ -3238,6 +3238,9 @@ fn ts_sequence_with_tail(
                         return Err(format!("TypeScript has no pattern `{pattern}`"));
                     }
                     out.push_str(&ts_sequence(body, indent + 2)?);
+                    if let Some(tail) = tail {
+                        out.push_str(&format!("{pad}    return {tail};\n"));
+                    }
                     out.push_str(&format!("{pad}    break;\n"));
                 }
                 out.push_str(&format!("{pad}}}\n"));

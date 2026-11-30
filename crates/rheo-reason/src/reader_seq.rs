@@ -725,7 +725,16 @@ fn match_arms(block: &str) -> Option<Vec<String>> {
             if !tail.trim().is_empty() {
                 return None;
             }
-            format!("[{}]", clauses_of(inner)?.join("; "))
+            let mut clauses = clauses_of(inner)?;
+            // An unterminated arm block ends in its value; the explicit `tail`
+            // cue carries the form the writer must keep.
+            if !inner.trim_end().ends_with(';')
+                && let Some(last) = clauses.last_mut()
+                && let Some(rest) = last.strip_prefix("then ")
+            {
+                *last = format!("tail {rest}");
+            }
+            format!("[{}]", clauses.join("; "))
         } else {
             if !looks_like_statement(value) {
                 // A bare expression is the arm's value, not a statement.

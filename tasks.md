@@ -855,6 +855,18 @@ shape. The reader's `returns` mark collapses the source's per-arm form
 carried from the source, like `else when` carries a chain. Reverted to
 3955/4.
 
+**An arm value is an explicit clause form (2026-11-30).** The arm's source
+form is carried by the sentence: the reader emits `tail X` for an arm
+block whose last statement is unterminated (the arm's value), and keeps
+`then X` for a terminated statement. The projector consumes a trailing `tail`
+clause into the arm effect's `declaration`, drops it from the body, and
+`Stmt::Match`'s arm tail holds it; Rust emits it without `return`/`;`, TS as
+`return X;` in a switch. This third design works where the two marks failed:
+by position (lossy 3, 8 refusals) and on the raw last clause (lossy 11).
+
+Corpus 3955 → **3957**, lossy 4 → **3**, refused_spec 0, wrong 0.
+`ask_discover` is identical; a regression test pins both arm forms.
+
 ## Real-world prose→code: the cat server (2026-11-30)
 
 Prompt, through the OpenAI-compatible service:

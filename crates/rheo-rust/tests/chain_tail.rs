@@ -201,3 +201,35 @@ fn a_tail_after_an_early_return_is_the_value() {
         made.body
     );
 }
+
+#[test]
+fn a_match_arm_value_keeps_its_form() {
+    // An arm block whose last statement is unterminated is the arm's value:
+    // no `return`, no `;`. A terminated arm stays a statement.
+    let source = r#"fn report(x: bool) -> i64 {
+    match x {
+        true => {
+            println!("a");
+        }
+        false => {
+            println!("b")
+        }
+    }
+    0
+}"#;
+    let sentence = explain_function(source).expect("explain");
+    assert!(sentence.contains("tail `println!(\"b\")`"), "{sentence}");
+    let spec = project_prose("test", &sentence).expect("project");
+    let made = synth_with(&spec, Some("fn report(x: bool) -> i64")).expect("synth");
+    let flat: String = made.body.split_whitespace().collect();
+    assert!(
+        flat.contains("println!(\"b\")}") || flat.contains("println!(\"b\")"),
+        "{}",
+        made.body
+    );
+    assert!(
+        !flat.contains("println!(\"b\");"),
+        "the arm value has no semicolon: {}",
+        made.body
+    );
+}

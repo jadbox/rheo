@@ -65,9 +65,10 @@ pub enum Stmt {
     /// pattern and body, in source order.
     Match {
         scrutinee: String,
-        /// `(pattern, body, inline)`: `inline` is the source's unbraced arm,
-        /// an expression rather than a block.
-        arms: Vec<(String, Vec<Stmt>, bool)>,
+        /// `(pattern, body, tail, inline)`: `tail` is a marked arm value (the
+        /// source block ended in an expression), `inline` the source's
+        /// unbraced arm.
+        arms: Vec<(String, Vec<Stmt>, Option<String>, bool)>,
     },
     /// A numeric fold over a collection into a seed.
     Fold {
@@ -491,9 +492,14 @@ impl Block {
                     if !crate::code_source::is_expression(scrutinee) || arms.is_empty() {
                         return Err("a dispatch needs a scrutinee and an arm".to_string());
                     }
-                    for (pattern, body, _) in arms {
-                        if pattern.trim().is_empty() || body.is_empty() {
+                    for (pattern, body, tail, _) in arms {
+                        if pattern.trim().is_empty() || (body.is_empty() && tail.is_none()) {
                             return Err("an arm needs a pattern and a body".to_string());
+                        }
+                        if let Some(tail) = tail
+                            && !crate::code_source::is_expression(tail)
+                        {
+                            return Err(format!("`{tail}` is not one arm value"));
                         }
                         for stmt in body {
                             Block {

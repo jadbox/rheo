@@ -1063,12 +1063,14 @@ enum Frame {
     Arm {
         pattern: String,
         body: Vec<crate::block::Stmt>,
+        /// The arm's value, carried on the arm effect.
+        tail: Option<String>,
         /// The source arm was unbraced: its body is one expression.
         inline: bool,
     },
     Dispatch {
         scrutinee: String,
-        arms: Vec<(String, Vec<crate::block::Stmt>, bool)>,
+        arms: Vec<(String, Vec<crate::block::Stmt>, Option<String>, bool)>,
     },
 }
 
@@ -1250,6 +1252,7 @@ fn build_sequence(
                 Some(Frame::Dispatch { .. }) => frames.push(Frame::Arm {
                     pattern: effect.subject.clone(),
                     body: Vec::new(),
+                    tail: Some(effect.declaration.clone()).filter(|tail| !tail.is_empty()),
                     inline: effect.form == "expr",
                 }),
                 _ => return Err("an `arm` needs a `dispatch`".to_string()),
@@ -1258,9 +1261,12 @@ fn build_sequence(
                 Some(Frame::Arm {
                     pattern,
                     body,
+                    tail,
                     inline,
                 }) => match frames.last_mut() {
-                    Some(Frame::Dispatch { arms, .. }) => arms.push((pattern, body, inline)),
+                    Some(Frame::Dispatch { arms, .. }) => {
+                        arms.push((pattern, body, tail, inline))
+                    }
                     _ => return Err("an `arm` needs a `dispatch`".to_string()),
                 },
                 _ => return Err("an `endarm` needs an `arm`".to_string()),

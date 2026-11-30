@@ -214,9 +214,23 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
                 if bracketed(body).is_none() {
                     arm_effect.form = "expr".to_string();
                 }
+                let arm_pos = effects.len();
                 effects.push(arm_effect);
                 match bracketed(body) {
-                    Some(inner) => block_effects(&split_clauses(inner), span, effects)?,
+                    Some(inner) => {
+                        let clauses = split_clauses(inner);
+                        let (tail, body_clauses) = match clauses.last() {
+                            Some(last) if last.trim_start().starts_with("tail ") => {
+                                let value = last.trim_start().trim_start_matches("tail ");
+                                (Some(fenced(value)?), &clauses[..clauses.len() - 1])
+                            }
+                            _ => (None, clauses.as_slice()),
+                        };
+                        if let Some(tail) = tail {
+                            effects[arm_pos].declaration = tail;
+                        }
+                        block_effects(body_clauses, span, effects)?;
+                    }
                     None => clause_effects(body, span, effects)?,
                 }
                 effects.push(effect("endarm", "", "", "", span));

@@ -913,7 +913,7 @@ fn rust_sequence(
             Stmt::Match { scrutinee, arms } => {
                 out.push_str(&format!("{pad}match {scrutinee} {{\n"));
                 let arm_pad = format!("{pad}    ");
-                for (pattern, body, inline) in arms {
+                for (pattern, body, tail, inline) in arms {
                     // An unbraced arm is one statement: the comma is its
                     // separator, so it keeps the inline position. An
                     // expression and an early return both survive there; a
@@ -934,6 +934,9 @@ fn rust_sequence(
                     }
                     out.push_str(&format!("{arm_pad}{pattern} => {{\n"));
                     out.push_str(&rust_sequence(body, indent + 2, false)?);
+                    if let Some(tail) = tail {
+                        out.push_str(&format!("{arm_pad}    {tail}\n"));
+                    }
                     out.push_str(&format!("{arm_pad}}}\n"));
                 }
                 out.push_str(&format!("{pad}}}\n"));
