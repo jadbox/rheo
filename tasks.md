@@ -90,6 +90,15 @@ The previous ledger is archived at
    is token-equal after `matching` skips block comments and the `do`
    continuation keeps its `while`; its only difference is comments.
 
+5. **Count-only grid generation.** `a 5x5 grid that counts neighbours` was a
+   refusal because the grid assembler only knew motion families. It is a
+   complete count-only request: count the eight neighbours, clip at the edge,
+   print the counts; no update rule is implied. Acceptance: the sentence builds
+   a crate whose own test passes and the prose→code corpus moves without a
+   wrong. Falsifier: a guessed birth/survival rule or a board write.
+   **Status:** **done** — `is_neighbour_count` selects the family, the crate
+   test passes, and the corpus moves **4/8 → 5/8** built and exact, `wrong 0`.
+
 **Not next:** the cellular automaton. `a 5x5 grid that counts neighbours` does
 not state the replacement rule, initial board, neighbourhood, or boundary, so a
 build would guess. It becomes a task only when the sentence states the update
@@ -432,16 +441,22 @@ and the law is weaker than stated.
 
 ## Generation families (measured 2026-11-29)
 
-The prose→code corpus (`scripts/prose2code.tsv`, `scan-gen.py`) is **4 built /
-4 exact of 8** sentences, `wrong 0`. The four refusals are not routing bugs;
+The prose→code corpus (`scripts/prose2code.tsv`, `scan-gen.py`) is **5 built /
+5 exact of 8** sentences, `wrong 0`. The three refusals are not routing bugs;
 each names a family the assembler does not have:
 
 | sentence | refusal | what it would need |
 | --- | --- | --- |
 | a 10x10 grid game that places marks and checks rows | no motion mover, then a 3×3 draw law | a board game with a stated win length and no draw — a *different* family from tic-tac-toe |
-| a 5x5 grid that counts neighbours | no motion mover | a cellular automaton: count, then replace the board |
 | a tic tac toe game | no grid stated | honest: the sentence omits the board size |
 | a program that connects to a server and retries | no grid | a network family |
+
+**The count-only grid is the fifth family.** `a 5x5 grid that counts
+neighbours` now builds `fn neighbours(`, counts the eight neighbouring cells
+with the edge clipped, and its own test checks corners and edges. It does not
+invent a birth/survival rule: the sentence states none, so the program counts
+and prints. A cellular automaton remains a separate family that needs a
+sentence stating the update rule.
 
 **The plain motion is a realisation, not a family.** `motion()` now declares
 two edge laws: *wrap* (the head re-enters the far side) and *clamp* (a move into
@@ -461,8 +476,8 @@ wall-less grid that passed its own tests — silent wrong output.
 it fails at the generated tests because a 10×10 two-symbol board cannot be a
 draw at run 3; the family's draw law has no meaning at that size.
 
-The remaining candidates in order of cost: the **cellular automaton** (one new
-family, no win condition), then the **network/retry** family.
+The remaining candidates in order of cost: the **network/retry** family, then a
+**cellular automaton** once a sentence states its birth/survival rule.
 
 ## The test loop (measured 2026-11-29)
 

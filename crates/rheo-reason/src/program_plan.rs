@@ -372,7 +372,7 @@ pub fn has_grid(text: &str) -> bool {
 }
 
 /// The first `<width>x<height>` with plain digits on both sides.
-fn grid(lower: &str) -> Option<(u32, u32)> {
+pub fn grid(lower: &str) -> Option<(u32, u32)> {
     for token in lower.split(|ch: char| !(ch.is_ascii_digit() || ch == 'x')) {
         let Some((width, height)) = token.split_once('x') else {
             continue;

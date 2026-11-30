@@ -326,6 +326,8 @@ pub(crate) fn maybe_build(prompt: &str) -> Result<Option<ExitCode>, String> {
         rheo_code::assemble::assemble_counts(request)?
     } else if rheo_code::assemble::is_word_count(request) {
         rheo_code::assemble::assemble_word_count(request)?
+    } else if rheo_code::assemble::is_neighbour_count(request) {
+        rheo_code::assemble::assemble_neighbour_count(request)?
     } else {
         match rheo_reason::program_plan::plan_program(request) {
             Ok(plan) => rheo_code::assemble::assemble(&plan, request)?,
