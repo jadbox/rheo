@@ -82,8 +82,19 @@ projection that `refused_spec` could not see:
 
 `refused_spec` alone is insufficient: a sentence can project by losing a
 clause. The **lossy count** is now live in `round_trip`: the synthesized body
-is explained again, and a different sentence is counted. Baseline **19**;
-the ratchet is `lossy <= 19` until the frame law lands.
+is explained again, and a different sentence is counted. Baseline **18**
+(19 before the condition fix below); the ratchet is `lossy <= 18`.
+
+**A simple comparison names only simple terms (2026-11-30).** The
+`returns V when C; otherwise D` law parsed any condition with the
+simple-comparison helper, then `ident()`ed the pieces. A compound condition was
+silently rewritten: `number`'s `(value - value.round()).abs() < 1e-9` became
+`value < v_1e_9`. The helper now refuses a non-identifier subject or a
+non-integer object; the expression chain carries the condition verbatim.
+`number` is **identical**; corpus **3783 → 3784**, lossy **19 → 18**,
+`refused_spec 0`, `wrong 0`. This is the first lossy projection lowered by a
+law, and it was a wrong rewrite, not only formatting
+(`rheo-rust/tests/condition.rs`).
 
 Sentence preservation is stricter than `exact`. The 19 separate into three
 classes: **clause loss** (the frame law; `preview`, `ask_discover`,

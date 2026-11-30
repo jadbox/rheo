@@ -941,8 +941,8 @@ fn workspace_bodies_round_trip_without_a_wrong() {
     // spec is Ok, the body is wrong. The ceiling is the measured baseline; a
     // law lowers it, a new shape may not raise it.
     assert!(
-        lossy <= 19,
-        "sentence preservation regressed: {lossy} bodies do not re-explain to their sentence (baseline 19)"
+        lossy <= 18,
+        "sentence preservation regressed: {lossy} bodies do not re-explain to their sentence (baseline 18)"
     );
     println!(
         "reading-class: law={} span={} quoted={} | exact-law={} exact-span={} exact-quoted={}",

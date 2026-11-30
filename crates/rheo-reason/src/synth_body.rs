@@ -701,6 +701,9 @@ fn value_return_body(spec: &Spec) -> Result<Body, String> {
     if arms.is_empty() {
         return Err("a value return needs one arm".to_string());
     }
+    if std::env::var_os("RHEO_SPEC_DEBUG").is_some() {
+        eprintln!("value_return: arms={arms:?} default={default:?}");
+    }
     Ok(Body::ValueReturn { arms, default })
 }
 

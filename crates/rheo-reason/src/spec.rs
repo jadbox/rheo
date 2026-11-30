@@ -2025,6 +2025,9 @@ fn expression_chain(text: &str) -> Option<ExpressionChain> {
             arms.push((condition.to_string(), value.to_string(), after));
         }
     }
+    if std::env::var_os("RHEO_SPEC_DEBUG").is_some() {
+        eprintln!("expression_chain: arms={arms:?} default={default:?}");
+    }
     Some(ExpressionChain {
         pattern: pattern?,
         slot,
@@ -3857,6 +3860,14 @@ fn condition(clause: &str) -> Option<(String, String, String)> {
         if let Some(at) = clause.find(operator) {
             let subject = noun_before(&clause[..at])?;
             let object = noun_after(&clause[at + operator.len()..])?;
+            // The simple-comparison law names both terms (`ident`/`i64`). A
+            // compound subject or a non-integer literal is carried verbatim
+            // by the expression chain; naming it here would drop the
+            // expression (`(value - value.round()).abs() < 1e-9` became
+            // `value < v_1e_9`).
+            if !plain_ident(&subject) || !(plain_ident(&object) || object.parse::<i64>().is_ok()) {
+                return None;
+            }
             return Some((subject, relation.to_string(), object));
         }
     }
