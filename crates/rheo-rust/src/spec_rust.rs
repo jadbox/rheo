@@ -138,7 +138,7 @@ pub(crate) fn synth_rust_body(
             // A function that declares no return type returns `()`: its final
             // expression is a statement, and the source writes the semicolon.
             let unit = !signature.contains("->");
-            let mut text = rust_sequence(stmts, 0)?;
+            let mut text = rust_sequence(stmts, 0, unit)?;
             if let Some(tail) = tail {
                 text.push_str(tail);
                 if unit && !tail.trim_end().ends_with([';', '}']) {
@@ -814,7 +814,7 @@ fn rust_when(
     use rheo_reason::adapter::Stmt;
     let pad = "    ".repeat(indent);
     let mut out = format!("{pad}{lead}if {cond} {{\n");
-    out.push_str(&rust_sequence(then, indent + 1)?);
+    out.push_str(&rust_sequence(then, indent + 1, false)?);
     // Only a composed chain collapses to `else if`: its arms were flattened
     // from `else if` in the source. A braced `else` keeps its nested `if`.
     if let [Stmt::When {
@@ -830,13 +830,17 @@ fn rust_when(
         out.push_str(&format!("{pad}}}\n"));
     } else {
         out.push_str(&format!("{pad}}} else {{\n"));
-        out.push_str(&rust_sequence(otherwise, indent + 1)?);
+        out.push_str(&rust_sequence(otherwise, indent + 1, false)?);
         out.push_str(&format!("{pad}}}\n"));
     }
     Ok(out)
 }
 
-fn rust_sequence(stmts: &[rheo_reason::adapter::Stmt], indent: usize) -> Result<String, String> {
+fn rust_sequence(
+    stmts: &[rheo_reason::adapter::Stmt],
+    indent: usize,
+    unit: bool,
+) -> Result<String, String> {
     use rheo_reason::adapter::{Expr, Stmt};
     use rheo_reason::adapter::StateRelation;
     let pad = "    ".repeat(indent);
@@ -848,7 +852,7 @@ fn rust_sequence(stmts: &[rheo_reason::adapter::Stmt], indent: usize) -> Result<
             _ => Err("a mutation needs one value".to_string()),
         }
     };
-    for stmt in stmts {
+    for (at, stmt) in stmts.iter().enumerate() {
         match stmt {
             Stmt::Let {
                 decl,
@@ -870,8 +874,17 @@ fn rust_sequence(stmts: &[rheo_reason::adapter::Stmt], indent: usize) -> Result<
                 }
             }
             Stmt::Return { value } => {
+                // In a unit function, a control expression or macro at the
+                // tail is a statement: the source writes `match …` or
+                // `println!(…);`, not `return …`. A return inside an arm is an
+                // early return and keeps the keyword (`unit` is false there).
+                let tail = unit && at + 1 == stmts.len();
                 if value.trim().is_empty() {
                     out.push_str(&format!("{pad}return;\n"));
+                } else if tail && rheo_reason::adapter::block_statement(value) {
+                    out.push_str(&format!("{pad}{value}\n"));
+                } else if tail {
+                    out.push_str(&format!("{pad}{value};\n"));
                 } else {
                     out.push_str(&format!("{pad}return {value};\n"));
                 }
@@ -899,7 +912,7 @@ fn rust_sequence(stmts: &[rheo_reason::adapter::Stmt], indent: usize) -> Result<
                         }
                     }
                     out.push_str(&format!("{arm_pad}{pattern} => {{\n"));
-                    out.push_str(&rust_sequence(body, indent + 2)?);
+                    out.push_str(&rust_sequence(body, indent + 2, false)?);
                     out.push_str(&format!("{arm_pad}}}\n"));
                 }
                 out.push_str(&format!("{pad}}}\n"));
@@ -956,7 +969,7 @@ fn rust_sequence(stmts: &[rheo_reason::adapter::Stmt], indent: usize) -> Result<
             }
             Stmt::While { cond, body } => {
                 out.push_str(&format!("{pad}while {cond} {{\n"));
-                out.push_str(&rust_sequence(body, indent + 1)?);
+                out.push_str(&rust_sequence(body, indent + 1, unit)?);
                 out.push_str(&format!("{pad}}}\n"));
             }
             Stmt::Loop {
@@ -970,7 +983,7 @@ fn rust_sequence(stmts: &[rheo_reason::adapter::Stmt], indent: usize) -> Result<
                 } else {
                     out.push_str(&format!("{pad}for {pattern} in {iter} {{\n"));
                 }
-                out.push_str(&rust_sequence(body, indent + 1)?);
+                out.push_str(&rust_sequence(body, indent + 1, unit)?);
                 out.push_str(&format!("{pad}}}\n"));
             }
             Stmt::Fold {

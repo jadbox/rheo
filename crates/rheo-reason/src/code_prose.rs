@@ -8,6 +8,14 @@
 /// Explain a function whose body is a single `if`/`else`.
 pub fn explain_function(source: &str) -> Result<String, String> {
     let (name, body) = function_body(source)?;
+    // A unit function's control/macro tail is a statement, not a returned
+    // value: `match …` and `println!(…)` are written without `return`.
+    // The offset is taken before comments/masking replace the body.
+    let unit = {
+        let at = body.as_ptr() as usize - source.as_ptr() as usize;
+        let head = &source[..at];
+        !head.contains("->") || head.contains("-> ()")
+    };
     // A line comment is not code: it is skipped before parsing and never
     // quoted. The newline is kept so statements stay separated.
     let body = strip_comments(body);
@@ -16,7 +24,41 @@ pub fn explain_function(source: &str) -> Result<String, String> {
     let (body, raw) = mask_raw_strings(&body)?;
     // A nested item is restated by the clause law, never interpreted.
     let text = explain_body(&name, &body)?;
+    let text = unit_tail(&text, unit);
     Ok(crate::prose::harmonize(&restore_raw(&text, &raw)))
+}
+
+/// In a unit function, a control expression or a macro call at the tail is a
+/// statement (`then …`), not a returned value (`returns …`). A plain call is
+/// left alone: the writer may add a semicolon the source did not have.
+fn unit_tail(text: &str, unit: bool) -> String {
+    if !unit {
+        return text.to_string();
+    }
+    let Some(at) = text.rfind("returns ") else {
+        return text.to_string();
+    };
+    let value = &text[at + "returns ".len()..];
+    if value.contains(" when ") {
+        return text.to_string();
+    }
+    // A flat loop body (`for each …, returns …`) is the pre-unit shape; only
+    // a bracketed arm/body has the statement form.
+    if text[..at]
+        .rfind("for each ")
+        .is_some_and(|loop_at| !text[loop_at..at].contains('['))
+    {
+        return text.to_string();
+    }
+    // The value is fenced in the sentence; the cue is inside the fence.
+    let bare = value.trim_start_matches('`');
+    let blockish = ["match ", "if ", "loop ", "unsafe {", "println!", "print!", "debug_assert!"]
+        .iter()
+        .any(|cue| bare.starts_with(cue));
+    if !blockish {
+        return text.to_string();
+    }
+    format!("{}then {}", &text[..at], value)
 }
 
 /// Replace every raw string with a name-like token, so the statement splitter
