@@ -56,6 +56,9 @@ probability, no unseeded roll.
 | `2d6` | bare space rolls |
 | `roll 3d6 5 times seed 42` | five reproducible rows |
 | `roll 2x 3d6 seed 42` | two reproducible rows |
+| `roll 2d6. Seed 42.` | seed 42 for that roll and later rolls |
+| `Seed 42. Roll 2d6` | same seed, either order |
+| `-p "Seed 42." -p "roll 2d6"` | the CLI session inherits seed 42 |
 
 The grammar is closed: coin/die nouns, `NdM`, number words (including plurals),
 parity, comparison cues, lists, sum/total, doubles, counts (`exactly 2`,
@@ -64,9 +67,11 @@ rolls; `space: event` is the canonical probability form. An unmapped phrase fall
 through; an ambiguous face (`two dice show a 1 or 2` without a scope) or a
 literal outside the space (`a 9 on a d6`) refuses with lawful rewrites. The exact
 enumeration cap is **1,000,000** outcomes. A repeat lives in the sentence, not a
-flag; `--seed N` reproduces a sample. Tests: `crates/rheo-probability/tests/gold.rs`
-(7), the crate's unit tests (21), and `crates/rheo-cli/tests/probability.rs` (7).
-Decision `0161`.
+flag; `--seed N` reproduces a sample. A stated seed is a session soft fact: the
+service carries it in the user-message history, the CLI across `-p` questions,
+and an explicit seed overrides it. Tests: `crates/rheo-probability/tests/gold.rs`
+(7), the crate's unit tests (21), `crates/rheo-host/src/soft.rs` (7), and
+`crates/rheo-cli/tests/probability.rs` (8). Decision `0161`.
 
 ## The self-corpus write direction (measured 2026-11-30)
 
@@ -827,6 +832,17 @@ distinguishable, but the projector does not preserve the mark into the effect.
 
 Corpus 3952 exact (the concurrent crate keeps adding bodies), lossy 4,
 refused_spec 0, wrong 0.
+
+**Marked arm tail: 3948 exact, lossy 3, but 8 synth refusals (2026-11-30).**
+The marked design was built in full: the dispatch branch marks only an arm
+bracket whose last clause is `returns`, `Frame::Arm.tail` takes the mark,
+`endarm` pops only it, and Rust/TS emit it as the arm value. Lossy reached the
+target (4 → 3), but exact fell (3952 → 3948) and `refused_synth` rose 25 → 33:
+`ask_discover` refuses with "a return needs a then and an otherwise" — an
+arm's `returns` inside a nested block is not the last effect, so the mark
+misses and the sequence sees a stray return. The mark must follow the arm
+frame (set at the arm's close, by the reader's structure), not the effect's
+position. Reverted to 3952/4; gate 113 was green on that state.
 
 ## Real-world prose→code: the cat server (2026-11-30)
 
