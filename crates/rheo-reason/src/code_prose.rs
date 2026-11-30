@@ -291,7 +291,15 @@ fn explain_body(name: &str, body: &str) -> Result<String, String> {
 
 /// Whether a sentence projects onto the shared effects.
 fn projects(text: &str) -> bool {
-    crate::spec::project_prose("explain", text).is_ok()
+    match crate::spec::project_prose("explain", text) {
+        Ok(_) => true,
+        Err(reason) => {
+            if std::env::var_os("RHEO_READ_TRACE").is_some() {
+                eprintln!("projection: {reason}");
+            }
+            false
+        }
+    }
 }
 
 /// The law that produced an explanation, for RHEO_READ_TRACE.

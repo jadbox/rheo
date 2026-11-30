@@ -1024,6 +1024,17 @@ fn open<'a>(
     }
 }
 
+/// A restated local declaration (`then `struct …`` and its siblings): scoped
+/// to the block, so it may follow the tail without being unreachable code.
+fn declaration_effect(effect: &crate::spec::Effect) -> bool {
+    effect.kind == "stmt"
+        && [
+            "const ", "static ", "struct ", "enum ", "impl ", "fn ", "trait ", "type ", "use ",
+        ]
+        .iter()
+        .any(|cue| effect.object.trim_start().starts_with(cue))
+}
+
 fn build_sequence(
     effects: &[crate::spec::Effect],
 ) -> Result<(Vec<crate::block::Stmt>, Option<String>), String> {
@@ -1068,7 +1079,9 @@ fn build_sequence(
     for effect in effects {
         // Nothing may follow the tail of a block: that would be unreachable
         // code restated as a program.
-        if tail.is_some() && !effect.kind.starts_with("end") {
+        // A declaration after the tail is scoped to the block, not an
+        // executable step; the tail may precede it.
+        if tail.is_some() && !effect.kind.starts_with("end") && !declaration_effect(effect) {
             return Err("a tail must be the last clause".to_string());
         }
         match effect.kind {

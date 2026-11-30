@@ -1184,8 +1184,10 @@ and `e` read by the value laws only after every existing expression law has
 declined it, so no law is preempted. A local item declaration (`struct`,
 `impl`, `fn`, `use`, `const`, …) is scoped to the block; it may follow the
 tail without becoming unreachable code, and it is restated as a declaration
-clause, never as the returned value. A block-shaped return value refuses by
-name.
+clause, never as the returned value. The projection admits a return followed
+only by declaration clauses; the writer groups declarations before the tail,
+so source order is a writer form, not part of the sentence, and read-back is
+not byte-exact for that ordering. A block-shaped return value refuses by name.
 
 **A finite loop repeats by class, not by shape.** `repeat(S, 0)` is the empty
 set, so a literal zero-trip loop is removed whatever its body. `repeat(S, n)`

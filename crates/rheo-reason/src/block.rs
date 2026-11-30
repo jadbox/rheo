@@ -441,9 +441,24 @@ impl Block {
                 Stmt::Store { value } => {
                     // A restated statement is an expression, a loop control, a
                     // block statement, or a declaration (`const { a, b } = x`).
-                    let declaration = ["let ", "const ", "var "]
-                        .iter()
-                        .any(|cue| value.trim_start().starts_with(cue));
+                    let declaration = [
+                        "let ",
+                        "const ",
+                        "var ",
+                        "struct ",
+                        "enum ",
+                        "impl ",
+                        "fn ",
+                        "trait ",
+                        "type ",
+                        "use ",
+                        "static ",
+                        "interface ",
+                        "import ",
+                        "export ",
+                    ]
+                    .iter()
+                    .any(|cue| value.trim_start().starts_with(cue));
                     // A restated span carries no terminator; the emitter adds
                     // one. So a statement is a statement by its head, braced or
                     // flat: an if/else chain is never a value, and neither is

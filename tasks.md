@@ -613,6 +613,17 @@ later item to dodge a failing earlier one.
    local `impl` has a braced body and the `then` clause does not project; a
    block-shaped return value (`unsafe {…}`, `{ let … }`) refuses by name.
 
+   **A declaration clause projects (2026-11-30).** `then `struct …``,
+   `then `impl …`` and their siblings are declarations, so a return may be
+   followed only by them; the projector accepts the run and the writer treats
+   an item as a declaration statement. Measured: `rayon 1.11.0` reading
+   **1299 → 1310 of 1315 explained**; `with_producer` now projects (it was the
+   named refusal). Corpus **3766 → 3768**, `refused_spec 0`, `wrong 0`. The
+   writer groups declarations before the tail, so `with_producer` is not
+   byte-identical (order is a writer form); the five remaining rayon refusals
+   are other shapes: an else-if chain, a binding body, two functions with more
+   than one conditional, and a branch with no else.
+
    **A read moves by position, not purity (2026-11-30).** A single-read binding
    may now carry a call when the header evaluates it exactly once at the
    binding's point: an `if`/`while` condition or a `for … of` iterable. A read

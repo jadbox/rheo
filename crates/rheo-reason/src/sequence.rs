@@ -100,8 +100,16 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
             return None;
         }
         // A plain tail must be the last clause of its block; `returns v when c`
-        // is an early return and may sit before others.
-        if clause.starts_with("returns ") && !clause.contains(" when ") && at + 1 < clauses.len() {
+        // is an early return and may sit before others. A declaration that
+        // follows the tail is scoped to the block, not an executable step, so
+        // the return may precede it.
+        if clause.starts_with("returns ")
+            && !clause.contains(" when ")
+            && at + 1 < clauses.len()
+            && !clauses[at + 1..]
+                .iter()
+                .all(|later| declaration_clause(later.trim()))
+        {
             return None;
         }
         if let Some(rest) = clause.strip_prefix("dispatch ")
@@ -722,6 +730,22 @@ fn bracket(text: &str) -> Option<(&str, &str)> {
 
 /// Split on `;` at the top level, outside fences and brackets. A value may
 /// contain `;` inside its backticks; a loop body is one bracketed clause.
+/// A restated local declaration: `then `struct …``, `then `impl …``, and the
+/// other items scoped to a block. It is not an executable step.
+fn declaration_clause(clause: &str) -> bool {
+    let Some(body) = clause.strip_prefix("then ") else {
+        return false;
+    };
+    let Some(bare) = fenced(body) else {
+        return false;
+    };
+    [
+        "const ", "static ", "struct ", "enum ", "impl ", "fn ", "trait ", "type ", "use ",
+    ]
+    .iter()
+    .any(|cue| bare.trim_start().starts_with(cue))
+}
+
 fn split_clauses(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut current = String::new();
