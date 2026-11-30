@@ -67,6 +67,25 @@ Out of fragment, not defects: `templates/` carries `{hole}` placeholders and is
 not compilable Rust; macro/closure test bodies are outside function-free v0.1.
 `check` should skip `templates/` instead of counting them.
 
+**Progress (2026-11-30, write direction).** Two laws closed a lossy
+projection that `refused_spec` could not see:
+
+- **A whole-body quote starts at the owner.** `returned_control_value`
+  accepted any ` returns ` whose prefix had no `;`, so `bind_parameter`'s
+  `for each …, returns match …` projected by **dropping the loop**. The prefix
+  must now be the owner (a fenced name or one bare identifier); a clause before
+  ` returns ` is a body.
+- **A loop body's value is a statement.** The composer emitted
+  `for each …, returns match …`; it now emits `for each … [then match …]`, so
+  the loop survives. `bind_parameter` is **identical**; corpus **3778 → 3779**,
+  `refused_spec 0`, `wrong 0`.
+
+`refused_spec` alone is insufficient: a sentence can project by losing a
+clause. Add a **lossy count** beside it — compare the source body's top-level
+statement count and nesting depth with the synthesized body's, or require
+`explain(synth(project(sentence)))` to equal the sentence. The falsifier in the
+closure task needs its own counter.
+
 **Progress (2026-11-30).** Law 3 landed: `appends` now splits at the last
 ` to ` in `sequence.rs` and `spec.rs`. Corpus **3771 → 3774** exact (3775
 with this turn's prose law as a new body), `refused_synth 31 → 28`,

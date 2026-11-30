@@ -1975,20 +1975,26 @@ fn block_then_tail(name: &str, prefix: &str, body: &str) -> Result<Option<String
         let then_composed = steps(&iter_and[open + 1..close]).is_err();
         let then = block_clause(name, &iter_and[open + 1..close])?;
         let tail = iter_and[close + 1..].trim().to_string();
-        let then = if tail.is_empty()
-            && then_composed
-            && then.starts_with("binds ")
-            && then.contains("; returns ")
-        {
-            format!("[{then}]")
+        // A loop body is a statement position: its value is the step `then X`,
+        // and a step that is not an append is bracketed so the loop survives
+        // the projection. Reading the value as the function's answer would
+        // drop the loop.
+        let head = if let Some(value) = then.strip_prefix("returns ") {
+            let clause = statement_position(format!("returns {value}"));
+            format!("for each `{pattern}` in `{iter}` [{clause}]")
         } else {
-            then
+            let then = if tail.is_empty()
+                && then_composed
+                && then.starts_with("binds ")
+                && then.contains("; returns ")
+            {
+                format!("[{then}]")
+            } else {
+                then
+            };
+            format!("for each `{pattern}` in `{iter}`, {then}")
         };
-        (
-            format!("for each `{pattern}` in `{iter}`, {then}"),
-            tail,
-            then_composed,
-        )
+        (head, tail, then_composed)
     } else {
         return Ok(None);
     };
@@ -2047,6 +2053,34 @@ fn block_clause(name: &str, text: &str) -> Result<String, String> {
         return Err("a nested control branch is not the shape".to_string());
     }
     Ok(clause)
+}
+
+/// A value in statement position is a statement: the final `returns X` clause
+/// becomes `then X`. A guarded value is a chain of its own and is left alone.
+fn statement_position(clause: String) -> String {
+    let cue = "returns ";
+    let convert = |head: &str, value: &str| {
+        if value.contains(" when ") {
+            None
+        } else if head.is_empty() {
+            Some(format!("then {value}"))
+        } else {
+            Some(format!("{head}; then {value}"))
+        }
+    };
+    if let Some((head, tail)) = clause.rsplit_once("; ") {
+        if let Some(tail) = tail.strip_prefix(cue)
+            && let Some(made) = convert(head, tail)
+        {
+            return made;
+        }
+    }
+    if let Some(value) = clause.strip_prefix(cue)
+        && let Some(made) = convert("", value)
+    {
+        return made;
+    }
+    clause
 }
 
 fn then_chain(steps: &[String]) -> String {

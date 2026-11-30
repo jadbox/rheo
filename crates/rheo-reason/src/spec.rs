@@ -2634,10 +2634,28 @@ fn dispatch(text: &str) -> Option<Dispatch> {
 /// The surface shape of a dispatch: a named function, at least two clauses,
 /// each `… when …`, and a final `otherwise …`. Whether the parts are ground
 /// literals is the parser's job; this only decides where a refusal belongs.
-/// A whole-body returned control expression: `returns match … { … }`.
+/// The prefix of a whole-body sentence is the owner, not a clause. A fenced
+/// name may carry generics or a lifetime; a bare owner is one identifier.
+fn owner_only(head: &str) -> bool {
+    let head = head.trim();
+    if let Some(inner) = head
+        .strip_prefix('`')
+        .and_then(|rest| rest.strip_suffix('`'))
+    {
+        return !inner.is_empty() && !inner.contains('`');
+    }
+    !head.is_empty()
+        && head
+            .chars()
+            .all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '$')
+}
+
+/// A whole-body returned control expression: `returns match … { … }`. The
+/// prefix must be the owner: a clause before ` returns ` (`for each …`,
+/// `when …`, `then …`) is a body, and quoting only its tail would drop it.
 fn returned_control_value(text: &str) -> Option<String> {
     let at = text.find(" returns ")?;
-    if text[..at].contains(';') {
+    if !owner_only(&text[..at]) {
         return None;
     }
     let value = unfence(text[at + " returns ".len()..].trim().trim_end_matches('.'));
@@ -4502,5 +4520,31 @@ pub fn state_name(relation: &str, positive: bool) -> String {
         "open" => if positive { "open" } else { "closed" }.to_string(),
         "run" => if positive { "running" } else { "stopped" }.to_string(),
         other => ident(other.split_whitespace().next().unwrap_or(other)),
+    }
+}
+
+#[cfg(test)]
+mod returned_control_tests {
+    use super::returned_control_value;
+
+    #[test]
+    fn a_loop_body_is_not_a_whole_body_return() {
+        // The loop is a clause; quoting only its value loses the loop.
+        assert_eq!(
+            returned_control_value(
+                "`f` for each `x` in `xs`, returns `match x { 0 => a, _ => b }`."
+            ),
+            None
+        );
+        // A clause before the return is a body, even without `;`.
+        assert_eq!(
+            returned_control_value("`f` when `c`, returns `if c { 1 } else { 2 }`."),
+            None
+        );
+        // The owner's own returned value is the whole body.
+        assert_eq!(
+            returned_control_value("`f` returns `match x { 0 => a, _ => b }`.").as_deref(),
+            Some("match x { 0 => a, _ => b }")
+        );
     }
 }
