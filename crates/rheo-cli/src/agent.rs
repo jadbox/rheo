@@ -81,7 +81,10 @@ pub(crate) fn maybe_run_with_root(
             // emitted body re-projects to that spec, and the function is
             // written whole. A request outside the grammar refuses.
             let Some(root) = request.root.clone() else {
-                return Err("a certified request needs --root <dir>; no file is written without one".to_string());
+                return Err(
+                    "a certified request needs --root <dir>; no file is written without one"
+                        .to_string(),
+                );
             };
             let lower = request.prompt.to_lowercase();
             let typescript = lower.contains("typescript") || lower.contains("javascript");
@@ -100,7 +103,13 @@ pub(crate) fn maybe_run_with_root(
             }
             if let Ok((generated, _, explanation)) = rheo_rust::request_loop(&request.prompt) {
                 verify_rust(&generated.source)?;
-                write_construct(&root, "rs", &generated.name, &generated.source, &explanation)?;
+                write_construct(
+                    &root,
+                    "rs",
+                    &generated.name,
+                    &generated.source,
+                    &explanation,
+                )?;
                 return Ok(Some(ExitCode::SUCCESS));
             }
             return Err(format!(

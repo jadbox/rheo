@@ -297,7 +297,10 @@ fn a_directory_audit_explains_when_asked_and_a_check_skips_prose() {
         )
     };
     let (stdout, stderr, code) = run("audit", true);
-    assert!(stdout.contains("explained: `add` returns"), "{stdout:?} {stderr:?}");
+    assert!(
+        stdout.contains("explained: `add` returns"),
+        "{stdout:?} {stderr:?}"
+    );
     assert_eq!(code, Some(0), "{stdout:?} {stderr:?}");
     let (stdout, stderr, code) = run("check", false);
     assert!(!stdout.contains("notes.md"), "{stdout:?} {stderr:?}");
@@ -328,7 +331,10 @@ fn a_directory_optimize_keeps_prose_out_of_the_code_totals() {
         .expect("run");
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("prose: 1 docs"), "{stdout}");
-    assert!(stdout.contains("total: 0 rewritten, 1 unchanged"), "{stdout}");
+    assert!(
+        stdout.contains("total: 0 rewritten, 1 unchanged"),
+        "{stdout}"
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 

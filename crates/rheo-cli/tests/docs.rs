@@ -31,7 +31,10 @@ fn two_documents_compare_and_contradict() {
         let out = ask(&dir, question);
         let stdout = String::from_utf8_lossy(&out.stdout);
         assert_eq!(out.status.code(), Some(2), "{question}: {stdout}");
-        assert!(stdout.contains("contradiction: weeks"), "{question}: {stdout}");
+        assert!(
+            stdout.contains("contradiction: weeks"),
+            "{question}: {stdout}"
+        );
     }
     let _ = fs::remove_dir_all(&dir);
 }
@@ -48,7 +51,10 @@ fn a_document_is_checked_internally() {
         let out = ask(&dir, question);
         let stdout = String::from_utf8_lossy(&out.stdout);
         assert_eq!(out.status.code(), Some(2), "{question}: {stdout}");
-        assert!(stdout.contains("internal inconsistent"), "{question}: {stdout}");
+        assert!(
+            stdout.contains("internal inconsistent"),
+            "{question}: {stdout}"
+        );
     }
     let _ = fs::remove_dir_all(&dir);
 }
@@ -72,11 +78,7 @@ fn prose_optimize_reports_the_numeric_audit() {
 #[test]
 fn logical_in_general_scans_the_library() {
     let dir = fixture("general");
-    fs::write(
-        dir.join("a.md"),
-        "# Plan\nThe project ships in 12 weeks.\n",
-    )
-    .unwrap();
+    fs::write(dir.join("a.md"), "# Plan\nThe project ships in 12 weeks.\n").unwrap();
     for question in [
         "is a.md logical in general?",
         "does a.md contradict the global library?",

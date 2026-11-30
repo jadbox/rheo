@@ -88,10 +88,7 @@ fn a_typescript_function_rebuilds_through_check_in() {
         .expect("run");
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stdout.contains("identical"),
-        "{stdout:?} {stderr:?}"
-    );
+    assert!(stdout.contains("identical"), "{stdout:?} {stderr:?}");
     assert_eq!(output.status.code(), Some(0), "{stdout:?} {stderr:?}");
     let _ = fs::remove_dir_all(&dir);
 }

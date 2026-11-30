@@ -70,7 +70,10 @@ fn paths_in(text: &str) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = Vec::new();
     for token in text.split_whitespace() {
         let token = token.trim_matches(|ch: char| {
-            matches!(ch, '?' | '.' | ',' | ':' | ';' | '"' | '\'' | '`' | '(' | ')' | '[' | ']')
+            matches!(
+                ch,
+                '?' | '.' | ',' | ':' | ';' | '"' | '\'' | '`' | '(' | ')' | '[' | ']'
+            )
         });
         let path = Path::new(token);
         if path.is_file() && is_doc(path) {
@@ -190,9 +193,8 @@ fn logic(path: &Path, text: &str) -> Result<ExitCode, String> {
     if doc.audit.contradicts() {
         print!("{}", doc.audit.render());
     }
-    let against_library = text.contains("in general")
-        || text.contains("library")
-        || text.contains("global");
+    let against_library =
+        text.contains("in general") || text.contains("library") || text.contains("global");
     if !against_library {
         println!("scope: internal numeric bounds only");
         return Ok(ExitCode::from(exit));
@@ -232,9 +234,7 @@ fn logic(path: &Path, text: &str) -> Result<ExitCode, String> {
     } else if compared == 0 && exit == 0 {
         exit = 1;
     }
-    println!(
-        "  library comparison: {compared} shared units, {conflicts} contradictions"
-    );
+    println!("  library comparison: {compared} shared units, {conflicts} contradictions");
     println!("scope: numeric bounds only; non-numeric claims are not compared");
     Ok(ExitCode::from(exit))
 }
