@@ -1643,7 +1643,7 @@ figure is retired. The live corpus is local and hash-pinned:
 ```bash
 scripts/scan-published-ts.sh
 # published corpus: 32 files, hashes verified
-# 233 functions · 230 exact · 229 token-equal · 3 not exact · 0 refused
+# 233 functions · 230 exact · 230 token-equal · 3 not exact · 0 refused
 ```
 
 `scripts/published-ts.lock` names the files and their SHA-256. The packages are

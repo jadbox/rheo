@@ -63,8 +63,11 @@ def strip_comments(text: str) -> str:
 
 def tokens(text: str) -> list:
     # Program words, not punctuation: a brace, a semicolon or a line break is
-    # form, not comprehension. Strings and numbers count as words.
-    pattern = r'"[^"]*"|\'[^\']*\'|`[^`]*`|\w+'
+    # form, not comprehension. Strings and numbers count as words. A quote
+    # inside a string is data, so the literal pattern carries escapes; without
+    # that, one `"` in a regex or message splits a string and invents a token
+    # difference the program does not have.
+    pattern = r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|`(?:\\.|[^`\\])*`|[\w$]+'
     return re.findall(pattern, strip_comments(text))
 
 
