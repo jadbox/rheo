@@ -211,6 +211,28 @@ does not project — was measured and rejected: it reached 479/495 and Rust 3575
 but produced **4 wrong** in the round trip, so only the nested-control case is
 kept.
 
+**Document logic commands (side request, 2026-11-30, in progress).**
+`optimize`/`simplify` on `.md`/`.markdown`/`.txt` run the numeric prose audit
+instead of refusing as code: consistent → 0, ambiguous → 1, numeric
+contradiction → 2. A new `docs` question layer compares two documents unit by
+unit on `Bound` claims (`b.md vs a.md`, "how does b differ from a", "does b
+contradict a", "how does b compare to a") and checks one document internally
+(`is x logical?`, `is x illogical?`) or against the library (`in general`,
+`contradict the library`), bounded to 64 text docs / 8 MB. Scope is numeric
+bounds only; non-numeric claims are not compared. Files:
+`crates/rheo-cli/src/docs.rs`, `code_prompts.rs`, `main.rs`,
+`crates/rheo-cli/tests/docs.rs`. Status: **3/3 tests pass**; scope is numeric
+bounds only, and the library scan is bounded to 64 text docs / 8 MB.
+
+**Where the main work stopped (2026-11-30).** The nested-control restatement law
+is committed (`d600427`) and green: external read-back memchr 321/326, either
+118/119, itoa 6/6, ryu 30/44 — **475/495 exact**, 3 not exact, 17 refused;
+Rust corpus **3560 exact**, wrong 0. A broader "quote any non-projecting
+sentence" variant was rejected: 479/495 and 3575 exact but **4 wrong** in the
+round trip (`2b4ae61`). Next main targets: `u64` return (3 ryu) or a bounded
+else-if law; the clause-grammar class needs a structural law, not a broad
+quote.
+
 ## The program
 
 Ordered. Each item states its acceptance and its falsifier. Do not start a

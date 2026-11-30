@@ -14,6 +14,7 @@ mod agent;
 mod ask;
 mod cmd_help;
 mod code_prompts;
+mod docs;
 mod fix;
 mod ledger_io;
 mod library;
@@ -61,7 +62,12 @@ fn run() -> Result<ExitCode, String> {
     let raw: Vec<String> = std::env::args().skip(1).collect();
     match raw.first().map(String::as_str) {
         Some("help") => return help_command(&raw[1..]),
-        Some("ask") => return ask::ask_command(&raw[1..]),
+        Some("ask") => {
+            if let Some(code) = docs::questions(&raw[1..])? {
+                return Ok(code);
+            }
+            return ask::ask_command(&raw[1..]);
+        }
         Some("audit") => {
             return Err(
                 "`rheo audit` is a question now: `rheo ask \"audit <path>\"`                  (or `review <path>`)"
@@ -114,6 +120,9 @@ fn run() -> Result<ExitCode, String> {
     // Pre-ledger plugins (math first) answer before document resolution; the
     // `agent` plugin then detects action prompts and plans shell steps.
     if let Some(code) = ask::pre_resolve(&args)? {
+        return Ok(code);
+    }
+    if let Some(code) = docs::questions(&args)? {
         return Ok(code);
     }
     if let Some(code) = agent::maybe_run_with_root(&args, root.as_deref())? {

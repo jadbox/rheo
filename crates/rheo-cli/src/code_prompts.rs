@@ -112,7 +112,7 @@ fn collect_code(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
                 stack.push(path);
             } else if matches!(
                 path.extension().and_then(|ext| ext.to_str()),
-                Some("rs" | "ts" | "tsx" | "js" | "mjs" | "cjs")
+                Some("rs" | "ts" | "tsx" | "js" | "mjs" | "cjs" | "md" | "markdown" | "txt")
             ) {
                 out.push(path);
             }
@@ -267,6 +267,62 @@ pub(crate) fn undo_path(path: &str) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// A prose document the numeric prose audit can read. It is not rewritten;
+/// the audit names the claims and any numeric contradiction.
+fn is_prose_doc(path: &Path) -> bool {
+    matches!(
+        path.extension().and_then(|ext| ext.to_str()),
+        Some("md" | "markdown" | "txt")
+    )
+}
+
+fn prose_report(file: &Path) -> Result<ExitCode, String> {
+    let text =
+        fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
+    let audit = plugin_lp::prose::audit(&text);
+    println!(
+        "{}: prose · {} sections · {} claims · {} findings",
+        file.display(),
+        audit.sections,
+        audit.claims.len(),
+        audit.findings.len()
+    );
+    print!("{}", audit.render());
+    println!("scope: numeric claims only; prose is not rewritten");
+    Ok(if audit.contradicts() {
+        ExitCode::from(2)
+    } else if audit.clean() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    })
+}
+
+fn prose_summary(file: &Path) -> (usize, usize, usize) {
+    let Ok(text) = fs::read_to_string(file) else {
+        return (0, 0, 0);
+    };
+    let audit = plugin_lp::prose::audit(&text);
+    let status = if audit.contradicts() {
+        "inconsistent"
+    } else if audit.clean() {
+        "consistent"
+    } else {
+        "ambiguous"
+    };
+    println!(
+        "  {}: prose {status} · {} claims · {} findings",
+        file.display(),
+        audit.claims.len(),
+        audit.findings.len()
+    );
+    (
+        audit.claims.len(),
+        audit.findings.len(),
+        usize::from(audit.contradicts()),
+    )
+}
+
 /// Print one optimize report; the file name is the report's header.
 fn print_optimize_report(file: &Path, report: &rheo_host::update::OptimizeReport) {
     println!(
@@ -308,6 +364,9 @@ pub(crate) fn optimize_path(path: &str) -> Result<ExitCode, String> {
     if file.is_dir() {
         return optimize_dir(file);
     }
+    if is_prose_doc(file) {
+        return prose_report(file);
+    }
     let report = optimize_code_file(file)?;
     print_optimize_report(file, &report);
     Ok(ExitCode::SUCCESS)
@@ -340,6 +399,13 @@ fn optimize_dir(dir: &Path) -> Result<ExitCode, String> {
     let mut totals = (0usize, 0usize, 0usize, 0usize);
     let mut failed = 0usize;
     for file in &files {
+        if is_prose_doc(file) {
+            let (claims, findings, contradictions) = prose_summary(file);
+            totals.1 += claims;
+            totals.2 += findings;
+            totals.3 += contradictions;
+            continue;
+        }
         match optimize_code_file(file) {
             Ok(report) => {
                 totals.0 += report.rewritten.len();
