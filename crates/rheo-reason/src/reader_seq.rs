@@ -1019,18 +1019,23 @@ fn statements(body: &str) -> Vec<(String, bool)> {
                         .any(|cue| segment.starts_with(cue))
                         || segment.starts_with('{')
                         || labelled_control(&segment);
-                    // An `if let` pattern may carry a brace of its own. Before
-                    // the pattern's `=` there is no block, so a `}` there
-                    // closes the pattern, not the statement.
-                    let let_control =
-                        segment.starts_with("if let ") || segment.starts_with("while let ");
-                    let pattern_brace = let_control && {
-                        let prefix = if segment.starts_with("if ") { 3 } else { 6 };
-                        let rest = &segment[prefix..];
-                        split_equals(rest).is_none()
-                            || block_open(rest)
-                                .is_some_and(|open| prefix + open > segment.len() - 1)
-                    };
+                    // A pattern may carry a brace of its own (`if x && let
+                    // Support::Rule { .. } = &support { .. }`); the statement
+                    // ends at the block's brace, which opens after the
+                    // pattern's `}`. Compare positions on the untrimmed text
+                    // from `start`, or the offset is off by the indentation.
+                    let raw = &body[start..];
+                    let head = raw.trim_start();
+                    let lead = raw.len() - head.len();
+                    let after_cue = ["if ", "while ", "for ", "match ", "loop ", "{"]
+                        .iter()
+                        .find_map(|cue| {
+                            head.strip_prefix(cue)
+                                .map(|rest| (lead + cue.len(), rest))
+                        });
+                    let pattern_brace = after_cue.is_some_and(|(offset, rest)| {
+                        block_open(rest).is_some_and(|open| start + offset + open > at)
+                    });
                     let after = body[at + 1..].trim_start();
                     let continues = after.starts_with("else");
                     if control && !continues && !pattern_brace {
@@ -1137,6 +1142,16 @@ mod tests {
             explain_sequence("f", "let open = '{';\n    let close = '}';\n    open").is_some(),
             "a char literal must still be one value"
         );
+    }
+
+    #[test]
+    fn a_condition_pattern_brace_does_not_end_the_statement() {
+        // The earlier fix truncated the segment and regressed eight bodies;
+        // the split must stay one statement and include the whole guard.
+        let body = "if node.tier == tier && let Support::Rule { span: s, } = &node.support {\n    let mut existing = s.clone();\n}\n";
+        let split = statements(body);
+        assert_eq!(split.len(), 1, "{split:?}");
+        assert!(split[0].0.contains("= &node.support"), "{split:?}");
     }
 
     #[test]

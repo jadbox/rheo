@@ -589,26 +589,26 @@ four bodies:
    condition was truncated and the body carried a stray `;`. The `let` is
    located before any code `{` (so a `let` inside the block is not the
    condition), and `split_equals` finds the pattern's `=`. `add_rule` in both
-   condition), and `split_equals` finds the pattern's `=`. This closes a
-   top-level guard. `proof.rs`'s `add_rule` keeps its `&& let` *inside* a
-   loop, where the statement splitter still ends at the pattern's `}`; that
-   nested case remains open (a `statements()` fix regressed eight bodies and
-   was reverted).
+   condition), and `split_equals` finds the pattern's `=`. The statement
+   splitter (`statements`) uses the same rule: a `}` that closes a pattern
+   before the block's brace does not end the statement. The first attempt
+   regressed eight bodies because it measured offsets from the *trimmed*
+   segment; measuring from `start` on the untrimmed text fixed it. Both
+   `add_rule` bodies are identical.
 2. **A named default that its value uses is a real arm.** `other =>
    panic!("{other:?}")` lost its binding and rebuilt as `_ => panic!("{other:?}")`
    — code that cannot compile. When the default's value mentions the name, the
    match is a dispatch attempt that fails the projection check and is quoted
    whole with its span. `probability` and `probability_of` are identical.
 
-**Losers.** Folding `; }` into `;}` in `flatten` made `merged_support` exact
-but `flatten` writes sentences (`Self { active }`), and eight reader tests
-failed; reverted, and the asymmetry belongs in a comparison normalization. A
-`statements()` fix for the same pattern inside a loop regressed eight bodies
-and was reverted too.
+**Loser: normalizing `; }` to `;}` in `flatten`.** It made `merged_support`
+exact by one body, but `flatten` writes sentences, where `Self { active }`
+must keep its space; eight reader tests failed. Reverted. The remaining
+formatting asymmetry belongs in a comparison normalization, not in the prose.
 
-Corpus 3874 → **3878**, lossy 11 → 9, refused_spec 0, wrong 0. The named
+Corpus 3874 → **3880**, lossy 11 → 7, refused_spec 0, wrong 0. The named
 default closes `probability` and `probability_of`; the condition law closes
-`render_to_emitted` and a sibling guard.
+both `add_rule` bodies and `render_to_emitted`.
 
 ## Real-world prose→code: the cat server (2026-11-30)
 
