@@ -47,18 +47,26 @@ probability, no unseeded roll.
 | `What is the probability that a coin of two sides flips one side?` | `1/2 (50%)`, `1 of 2` |
 | `What is the chance a six sided die roles a 1 or 2` | `1/3 (33.33%)`, `2 of 6` |
 | `What is the probability of rolling a sum of 7 with 2d6?` | `1/6`, `6 of 36` |
-| `What is the probability that two dice show at least one 6?` | `11/36` |
-| `What is the chance two dice are doubles?` | `1/6` |
-| `What is the probability that two coins both land heads?` | `1/4` |
-| `roll 2d6 seed 42` | reproducible faces, seed printed |
+| `What is the probability that 5d6 show at least three sixes?` | `23/648`, `276 of 7776` |
+| `What is the probability that three coins show exactly two heads?` | `3/8` |
+| `What is the probability that two dice are doubles or a sum of 7?` | `1/3` |
+| `What is the probability that two dice show no 6?` | `25/36` |
+| `1d6 + 1d8: sum 7` | `1/8`, `6 of 48` |
+| `1d20: at least 15` | `3/10` |
+| `2d6` | bare space rolls |
+| `roll 3d6 5 times seed 42` | five reproducible rows |
+| `roll 2x 3d6 seed 42` | two reproducible rows |
 
-The grammar is closed: coin/die nouns, `NdM`, number words, parity, comparison
-cues, lists, sum/total, doubles, and one/any/all scopes. An unmapped phrase
-falls through; an ambiguous event (`two dice show a 1 or 2` without a scope) or
-a literal outside the space (`a 9 on a d6`) refuses by name. The exact
-enumeration cap is **1,000,000** outcomes; above it the question refuses. Tests:
-`crates/rheo-probability/tests/gold.rs` (5), the crate's unit tests (16), and
-`crates/rheo-cli/tests/probability.rs` (4). Decision `0161`.
+The grammar is closed: coin/die nouns, `NdM`, number words (including plurals),
+parity, comparison cues, lists, sum/total, doubles, counts (`exactly 2`,
+`at least 3`, `no 6`), Boolean `not`/`and`/`or`, and mixed spaces. A bare space
+rolls; `space: event` is the canonical probability form. An unmapped phrase falls
+through; an ambiguous face (`two dice show a 1 or 2` without a scope) or a
+literal outside the space (`a 9 on a d6`) refuses with lawful rewrites. The exact
+enumeration cap is **1,000,000** outcomes. A repeat lives in the sentence, not a
+flag; `--seed N` reproduces a sample. Tests: `crates/rheo-probability/tests/gold.rs`
+(7), the crate's unit tests (21), and `crates/rheo-cli/tests/probability.rs` (7).
+Decision `0161`.
 
 ## The self-corpus write direction (measured 2026-11-30)
 
@@ -738,6 +746,20 @@ workspace minus `rheo-probability` is the verifiable gate
 are its author's. Two compile errors on the way were mechanical (a missing
 `notation` argument in two `event::parse` calls, and
 `Event::Atom(Atom::AllEqual)`).
+
+**Gate green again; the else-bracket remainder (2026-11-30).** The concurrent
+`rheo-probability` crate now compiles and its tests pass; the full gate is
+green again (108). The next wrong body is a minimal shape: an else block of
+`for … { … }` followed by a statement. The reader's sentence is
+`otherwise for each … [ … ]` followed by a clause, and the projector's
+`otherwise` branch drops the text after the bracket, so the trailing statement
+escapes the else. Routing every else clause through `split_clauses` was
+measured and reverted: it claims sentences other laws own (`refused_spec` 2,
+exact 3930 → 3928). The else body needs the same clause list as the `when`
+body, with the bracket remainder kept — one grammar, not another branch.
+
+Corpus 3930 exact (the probability crate added more bodies), lossy 6,
+refused_spec 0, wrong 0. Probe: `tmpagent/probe/probe2.rs:branch_loop`.
 
 ## Real-world prose→code: the cat server (2026-11-30)
 
