@@ -1541,24 +1541,21 @@ fn if_chain(name: &str, body: &str) -> Option<Result<String, String>> {
 pub(crate) fn if_chain_clause(body: &str) -> Option<Result<String, String>> {
     let body = body.trim();
     let mut rest = body.strip_prefix("if ")?;
-    let mut arms: Vec<String> = Vec::new();
+    // A chain is a value when its arms end in an expression, and a guarded
+    // statement when every arm ends in `;`. `if c { f(); } else { g(); }` is
+    // `when c, then f; otherwise g`; `if c { 1 } else { 2 }` is a value.
+    let mut arms: Vec<(String, String, Vec<String>, bool)> = Vec::new();
     loop {
         let open = rest.find('{')?;
         let condition = flat(&rest[..open]);
         let close = matching(rest, open).ok()?;
-        let (value, leading) = match outcome_parts(&rest[open + 1..close]) {
+        let block = &rest[open + 1..close];
+        let terminated = block.trim_end().ends_with(';');
+        let (value, leading) = match outcome_parts(block) {
             Ok(parts) => parts,
             Err(_) => return None,
         };
-        let arm = if leading.is_empty() {
-            format!("returns `{value}` when `{condition}`")
-        } else {
-            format!(
-                "returns `{value}` when `{condition}` after `{}`",
-                crate::prose::fence(&leading.join("; "))
-            )
-        };
-        arms.push(arm);
+        arms.push((condition, value, leading, terminated));
         rest = rest[close + 1..].trim_start();
         if let Some(next) = rest.strip_prefix("else if ") {
             rest = next;
@@ -1567,12 +1564,38 @@ pub(crate) fn if_chain_clause(body: &str) -> Option<Result<String, String>> {
         let next = rest.strip_prefix("else ")?;
         let open = next.find('{')?;
         let close = matching(next, open).ok()?;
-        let (otherwise, leading) = match outcome_parts(&next[open + 1..close]) {
+        let block = &next[open + 1..close];
+        let terminated = block.trim_end().ends_with(';');
+        let (otherwise, leading) = match outcome_parts(block) {
             Ok(parts) => parts,
             Err(_) => return None,
         };
         if !next[close + 1..].trim().is_empty() {
             return Some(Err("trailing steps after the conditional".to_string()));
+        }
+        let statements = terminated
+            && leading.is_empty()
+            && arms
+                .iter()
+                .all(|(_, _, leading, terminated)| *terminated && leading.is_empty());
+        let mut clause = String::new();
+        if statements {
+            for (condition, value, ..) in &arms {
+                clause.push_str(&format!("when `{condition}`, then `{value}`; "));
+            }
+            clause.push_str(&format!("otherwise `{otherwise}`"));
+            return Some(Ok(clause));
+        }
+        for (condition, value, leading, _) in &arms {
+            let arm = if leading.is_empty() {
+                format!("returns `{value}` when `{condition}`")
+            } else {
+                format!(
+                    "returns `{value}` when `{condition}` after `{}`",
+                    crate::prose::fence(&leading.join("; "))
+                )
+            };
+            clause.push_str(&format!("{arm}; "));
         }
         let otherwise = if leading.is_empty() {
             format!("otherwise `{otherwise}`")
@@ -1582,10 +1605,6 @@ pub(crate) fn if_chain_clause(body: &str) -> Option<Result<String, String>> {
                 crate::prose::fence(&leading.join("; "))
             )
         };
-        let mut clause = String::new();
-        for arm in &arms {
-            clause.push_str(&format!("{arm}; "));
-        }
         clause.push_str(&otherwise);
         return Some(Ok(clause));
     }
@@ -1762,8 +1781,6 @@ fn then_chain(steps: &[String]) -> String {
         .join(", ")
 }
 
-/// An `else` body as a clause: flat statements are `otherwise …`; a body is
-/// explained by the same laws and prefixed with `otherwise`.
 fn block_otherwise(name: &str, text: &str) -> Result<String, String> {
     if let Ok(steps) = steps(text) {
         return Ok(otherwise_chain(&steps));
@@ -2057,6 +2074,44 @@ mod tests {
     }
 
     #[test]
+    fn a_terminated_branch_pair_is_a_guarded_statement() {
+        // `if c { f(); } else { g(); }` is a statement pair, not a value pair.
+        let text = explain_function("fn f(ok: bool) { if ok { println!(\"a\"); } else { println!(\"b\"); } }")
+            .expect("unit branch");
+        assert!(text.contains("when `ok`, then `println!(\"a\")`; otherwise `println!(\"b\")`"), "{text}");
+        assert!(crate::spec::project_prose("p", &text).is_ok(), "{text}");
+        // A value pair is unchanged.
+        let value = explain_function("fn f(ok: bool) -> u32 { if ok { 1 } else { 2 } }")
+            .expect("value branch");
+        assert!(value.contains("returns `1` when `ok`"), "{value}");
+    }
+
+    #[test]
+    fn an_else_if_chain_of_statements_is_one_chain() {
+        let text = explain_function(
+            "fn f(a: bool, b: bool) { if a { println!(\"a\"); } else if b { println!(\"b\"); } else { println!(\"c\"); } }",
+        )
+        .expect("unit else-if chain");
+        assert!(text.contains("when b"), "{text}");
+        assert!(text.contains("otherwise"), "{text}");
+        assert!(crate::spec::project_prose("p", &text).is_ok(), "{text}");
+    }
+
+    #[test]
+    fn a_lone_flat_guard_projects() {
+        let text = explain_function("fn f(c: bool) { if c { println!(\"a\"); } }")
+            .expect("lone guard");
+        assert!(text.contains("when c"), "{text}");
+        assert!(crate::spec::project_prose("p", &text).is_ok(), "{text}");
+        // Two independent guards stay two statements.
+        let two = explain_function(
+            "fn f(a: bool, b: bool) { if a { println!(\"a\"); } if b { println!(\"b\"); } }",
+        )
+        .expect("two guards");
+        assert!(crate::spec::project_prose("p", &two).is_ok(), "{two}");
+    }
+
+    #[test]
     fn a_wildcard_binding_body_is_an_effect() {
         let text = explain_function(
             "fn f(c: &mut Child) { let _ = c.kill(); let _ = c.wait(); }",
@@ -2335,7 +2390,7 @@ mod tests {
                 .expect("explain");
         assert_eq!(
             text,
-            "f when `x > 0` [then `a()`; then `b()`]; otherwise [then `c()`]; returns `d()`."
+            "f when `x > 0`, then `a()`, then `b()`; otherwise `c()`; returns `d()`."
         );
     }
 

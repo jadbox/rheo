@@ -460,11 +460,16 @@ fn statement_clause(statement: &TsStatement<'_>) -> Result<Vec<String>, String> 
                 && !then_arm[0].starts_with("returns ")
                 && !else_arm[0].starts_with("returns ")
             {
+                // A clause already carries its connective: `then `a()``.
+                // The branch supplies the `then`/`otherwise` slot, so strip
+                // the clause's own `then ` rather than doubling it.
+                let then_clause = then_arm[0].strip_prefix("then ").unwrap_or(&then_arm[0]);
+                let else_clause = else_arm[0].strip_prefix("then ").unwrap_or(&else_arm[0]);
                 format!(
                     "when {}, then {}; otherwise {}",
                     fence(condition),
-                    then_arm[0],
-                    else_arm[0]
+                    then_clause,
+                    else_clause
                 )
             } else {
                 format!(

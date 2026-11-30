@@ -154,7 +154,6 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
         // The comma chain is the reader's spelling for a block of plain
         // statements; each `then` segment is one step.
         if let Some(guarded) = clause.strip_prefix("when ")
-            && !guarded.contains('[')
             && let Some((condition, then)) = guarded.split_once(", then ")
             && then.contains(", then ")
         {
@@ -168,7 +167,7 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
             when.form = "flat".to_string();
             effects.push(when);
             for step in then.split(", then ") {
-                clause_effects(&fenced(step)?, span, effects)?;
+                branch_effects(step, span, effects)?;
             }
             let next_is_otherwise = clauses
                 .get(at + 1)
@@ -178,6 +177,49 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
             }
             at += 1;
             continue;
+        }
+        // A statement chain: a run of flat `when …, then …` arms closed by
+        // `otherwise` is one if/else-if/else. Independent guards read as
+        // separate `if` statements only when no `otherwise` follows.
+        if flat_when_arm(clause).is_some() {
+            let mut end = at;
+            while end < clauses.len()
+                && flat_when_arm(clauses[end].trim().trim_end_matches('.')).is_some()
+            {
+                end += 1;
+            }
+            let else_arm = clauses
+                .get(end)
+                .map(|clause| clause.trim().trim_end_matches('.'))
+                .and_then(|clause| clause.strip_prefix("otherwise "));
+            if end - at >= 2
+                && let Some(tail) = else_arm
+                && bracket(tail).is_none()
+            {
+                for index in at..end {
+                    let (condition, then) =
+                        flat_when_arm(clauses[index].trim().trim_end_matches('.'))?;
+                    let mut when = effect(
+                        "when",
+                        &crate::prose::flatten(&fenced(condition)?),
+                        "",
+                        "",
+                        span,
+                    );
+                    when.form = "flat".to_string();
+                    effects.push(when);
+                    branch_effects(then, span, effects)?;
+                    effects.push(effect("otherwise", "", "", "", span));
+                }
+                for step in tail.split(", otherwise ") {
+                    branch_effects(step, span, effects)?;
+                }
+                for _ in at..end {
+                    effects.push(effect("endwhen", "", "", "", span));
+                }
+                at = end + 1;
+                continue;
+            }
         }
         // A flat guarded clause followed by \`otherwise\` is one branch pair.
         if let Some(guarded) = clause.strip_prefix("when ")
@@ -195,7 +237,35 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
             );
             when.form = "flat".to_string();
             effects.push(when);
-            clause_effects(&fenced(then)?, span, effects)?;
+            branch_effects(then, span, effects)?;
+            at += 1;
+            continue;
+        }
+        // A lone flat guard: `when c, then S`. A statement branch is a
+        // guarded statement whether or not an `otherwise` follows; only the
+        // pair path above leaves the frame open for its else.
+        if let Some(guarded) = clause.strip_prefix("when ")
+            && let Some((condition, then)) = guarded.split_once(", then ")
+            && !then.contains(", then ")
+            // A guarded return is an early return (`retif`), not a guarded
+            // block; the clause law owns it.
+            && let Some(arm) = fenced(then)
+            && !arm.starts_with("return")
+            && !clauses
+                .get(at + 1)
+                .is_some_and(|next| next.trim_start().starts_with("otherwise "))
+        {
+            let mut when = effect(
+                "when",
+                &crate::prose::flatten(&fenced(condition)?),
+                "",
+                "",
+                span,
+            );
+            when.form = "flat".to_string();
+            effects.push(when);
+            branch_effects(then, span, effects)?;
+            effects.push(effect("endwhen", "", "", "", span));
             at += 1;
             continue;
         }
@@ -210,8 +280,10 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
         }
         // The else of that pair: a bare statement clause belongs to it.
         let flat_pair = at > 0 && {
+            // A flat branch arm may contain a code bracket (`vec![…]`); only
+            // the block form has no `, then ` split.
             let prev = clauses[at - 1].trim();
-            prev.starts_with("when ") && prev.contains(", then ") && !prev.contains('[')
+            prev.starts_with("when ") && prev.contains(", then ")
         };
         if flat_pair
             && let Some(tail) = clause.strip_prefix("otherwise ")
@@ -221,7 +293,7 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
             effects.push(effect("otherwise", "", "", "", span));
             // The else of a flat multi-step branch: `otherwise A, otherwise B`.
             for step in tail.split(", otherwise ") {
-                clause_effects(&fenced(step)?, span, effects)?;
+                branch_effects(step, span, effects)?;
             }
             effects.push(effect("endwhen", "", "", "", span));
             at += 1;
@@ -351,6 +423,42 @@ fn without_name(text: &str) -> Option<&str> {
 
 /// One clause → its effects. A bracketed loop body recurses through the same
 /// grammar, so a block is clauses all the way down.
+/// A single-step flat guard: `when \`c\`, then \`S\``.
+fn flat_when_arm(clause: &str) -> Option<(&str, &str)> {
+    let guarded = clause.strip_prefix("when ")?;
+    let (condition, then) = guarded.split_once(", then ")?;
+    if then.contains(", then ") {
+        return None;
+    }
+    Some((condition, then))
+}
+
+/// One flat branch arm. A cue clause (`binds`, `appends`, …) keeps its
+/// meaning; anything else is a restated statement, which is what the reader
+/// writes when the source arm ends in `;`.
+fn branch_effects(then: &str, span: &Span, effects: &mut Vec<Effect>) -> Option<()> {
+    let inner = fenced(then)?;
+    // A return is control flow, not a restated statement: inside a branch it
+    // is the block's (or the unit) return.
+    if inner == "return" || inner == "return nothing" {
+        effects.push(effect("return", "", "", "", span));
+        return Some(());
+    }
+    if let Some(value) = inner.strip_prefix("return ") {
+        effects.push(effect("return", "", "then", value.trim(), span));
+        return Some(());
+    }
+    if ["binds ", "sets ", "writes ", "appends ", "for each "]
+        .iter()
+        .any(|cue| inner.starts_with(cue))
+    {
+        clause_effects(&inner, span, effects)
+    } else {
+        effects.push(effect("stmt", "", "then", &inner, span));
+        Some(())
+    }
+}
+
 fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Option<()> {
     let clause = clause.trim();
     if let Some(rest) = clause.strip_prefix("declares ")

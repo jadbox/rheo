@@ -915,7 +915,7 @@ fn workspace_bodies_round_trip_without_a_wrong() {
     // must project. The current boundary is six; a fix lowers this number, a
     // new shape may not raise it.
     assert!(
-        refused_spec <= 6,
+        refused_spec <= 5,
         "composer/projector closure regressed: {refused_spec} sentences do not project"
     );
     println!(

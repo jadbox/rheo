@@ -745,6 +745,40 @@ fn rust_chain(transform: &rheo_reason::adapter::Transform, copied: bool) -> Resu
     Ok(out)
 }
 
+/// An `if` statement, collapsing `else { if … }` to `else if …`. A single
+/// nested `When` with no sibling statement is the else-if form.
+fn rust_when(
+    cond: &str,
+    then: &[rheo_reason::adapter::Stmt],
+    otherwise: &[rheo_reason::adapter::Stmt],
+    indent: usize,
+    lead: &str,
+) -> Result<String, String> {
+    use rheo_reason::adapter::Stmt;
+    let pad = "    ".repeat(indent);
+    let mut out = format!("{pad}{lead}if {cond} {{\n");
+    out.push_str(&rust_sequence(then, indent + 1)?);
+    // Only a composed chain collapses to `else if`: its arms were flattened
+    // from `else if` in the source. A braced `else` keeps its nested `if`.
+    if let [Stmt::When {
+        cond,
+        then,
+        otherwise,
+        braced: false,
+        ..
+    }] = otherwise
+    {
+        out.push_str(&rust_when(cond, then, otherwise, indent, "} else ")?);
+    } else if otherwise.is_empty() {
+        out.push_str(&format!("{pad}}}\n"));
+    } else {
+        out.push_str(&format!("{pad}}} else {{\n"));
+        out.push_str(&rust_sequence(otherwise, indent + 1)?);
+        out.push_str(&format!("{pad}}}\n"));
+    }
+    Ok(out)
+}
+
 fn rust_sequence(stmts: &[rheo_reason::adapter::Stmt], indent: usize) -> Result<String, String> {
     use rheo_reason::adapter::{Expr, Stmt};
     use rheo_reason::adapter::StateRelation;
@@ -858,15 +892,7 @@ fn rust_sequence(stmts: &[rheo_reason::adapter::Stmt], indent: usize) -> Result<
                 otherwise,
                 ..
             } => {
-                out.push_str(&format!("{pad}if {cond} {{\n"));
-                out.push_str(&rust_sequence(then, indent + 1)?);
-                if otherwise.is_empty() {
-                    out.push_str(&format!("{pad}}}\n"));
-                } else {
-                    out.push_str(&format!("{pad}}} else {{\n"));
-                    out.push_str(&rust_sequence(otherwise, indent + 1)?);
-                    out.push_str(&format!("{pad}}}\n"));
-                }
+                out.push_str(&rust_when(cond, then, otherwise, indent, "")?);
             }
             Stmt::While { cond, body } => {
                 out.push_str(&format!("{pad}while {cond} {{\n"));

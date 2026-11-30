@@ -22,7 +22,7 @@ The previous ledger is archived at
 | --- | --- | --- |
 | Authored TS (authored corpus) | 63/63 exact · 63 token-equal · 0 refused | `scripts/scan-ts.py` |
 | Published TS (local packages) | 233/233 exact · 233 token-equal · 0 not exact · 0 refused | `scripts/scan-published-ts.sh`; 32 files hash-locked, 14 packages. The old 421/455 corpus is retired |
-| Rust corpus | **3705 fast · wrong 0** (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
+| Rust corpus | **3711 fast · wrong 0** (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
 | External Rust read-back | **493/495 exact (99.6%) · 0 not exact · 2 refused** | memchr 326/326, either 118/119, itoa 6/6, ryu 43/44 |
 | Broader external | **450/461 exact (97.6%) · 1 not exact · 10 refused** | anyhow 91/95, bytes 359/366 |
 | Gate | ~50 s, 213 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
@@ -735,6 +735,18 @@ fix that skipped the expression block corrected the sentence but dropped the
 corpus 3697 → 3695 (explain 8 → 10): two bodies fell out of the round trip.
 Reverted. The misread is real; the fix needs the projector/writer to carry the
 condition form first, not the lexer alone.
+
+**A terminated branch pair is a guarded statement (2026-11-30).** `if c {
+f(); } else { g(); }` is not a value pair: both arms end in `;`, so it is
+`when c, then f; otherwise g`. A value pair (`if c { 1 } else { 2 }`) is
+unchanged. A run of such arms is one `else if` chain; the writer collapses
+`else if` only when the sentence composed the chain, so a source `else { if …
+}` stays nested. A lone flat guard `when c, then S` now projects, but a guarded return
+stays `retif`: `when c, then return v` is an early return, not a guarded
+block. The TypeScript reader no longer doubles the connective when it spells
+a flat branch (`when c, then a(); otherwise b()`, not `then then a()`).
+Corpus 3705 → 3711, spec refusals 6 → 5; `print` is identical; memchr
+326/326, four-crate 493/495.
 
 **A returned control value is one quote (2026-11-30).** `returns match … { …
 }` is a value, not a chain of clauses: `returned_control_value` projects it as
