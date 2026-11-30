@@ -280,12 +280,16 @@ fn check_ts(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRepor
 /// `undo <path>`: restore the newest numbered backup and leave it in place,
 /// so a second undo steps further back.
 pub fn undo_file(file: &Path) -> Result<PathBuf, String> {
-    let mut newest = file.with_extension("rheo-backup");
+    let name = file
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let mut newest = file.with_file_name(format!("{name}.rheo-backup"));
     if !newest.exists() {
         return Err(format!("no backup for {}", file.display()));
     }
     for index in 1u32.. {
-        let candidate = file.with_extension(format!("rheo-backup.{index}"));
+        let candidate = file.with_file_name(format!("{name}.rheo-backup.{index}"));
         if !candidate.exists() {
             break;
         }
@@ -409,15 +413,20 @@ pub fn edit_ts(file: &Path, name: &str, old: &str, new: &str) -> Result<WriteRep
     }
 }
 
-/// `lib.rheo-backup`, then `lib.rheo-backup.1`, `.2`, … so an earlier undo
-/// point is never overwritten.
+/// `lib.rs.rheo-backup`, then `lib.rs.rheo-backup.1`, `.2`, … so an earlier
+/// undo point is never overwritten, and two files that share a stem
+/// (`utils.mjs`, `utils.cjs`) keep separate backups.
 fn backup_path(path: &Path) -> PathBuf {
-    let first = path.with_extension("rheo-backup");
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let first = path.with_file_name(format!("{name}.rheo-backup"));
     if !first.exists() {
         return first;
     }
     for index in 1u32.. {
-        let candidate = path.with_extension(format!("rheo-backup.{index}"));
+        let candidate = path.with_file_name(format!("{name}.rheo-backup.{index}"));
         if !candidate.exists() {
             return candidate;
         }

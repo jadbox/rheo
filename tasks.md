@@ -652,6 +652,26 @@ guard fix, and the discriminator is already in the sentence (`otherwise`). The
 fix is a precedence rule plus one `form` bit: a `returns … when …; otherwise …`
 run is a value chain and must not be claimed as `retif`.
 
+**Optimizer splice soundness (2026-11-30).** A TS survey found a real
+corruption: `inline_condition_binding` moved a ternary into a member access
+without parentheses, so `_alias.length` rebound to the ternary's else branch.
+The laws now require an effect-free value (no call, assignment, mutation,
+allocation, `await`, `yield`, or arrow) and parenthesize a non-primary value
+unless it is the whole condition or the sole call argument. A property name
+(`obj.x`) is never a binding read. Falsifiers: the ternary-under-member case is
+parenthesized, a call is not moved into a condition, a property name is not
+read, and `1 + 2` becomes `(1 + 2) * 3` under `*`. The survey also found that
+the six laws are mostly honest absences: `inline_returns` has no instance in
+the five packages, and `inline_condition_binding` rewrites `join` in two
+`pathe` dist artifacts. The surface gap is `binding()`: it misses `var`, type
+annotations, destructuring, and ASI, which is the next widening, not a
+soundness fix.
+
+**Backups name their source (2026-11-30).** `backup_path` used
+`with_extension("rheo-backup")`, so `utils.mjs` and `utils.cjs` shared one
+undo point. Backups are now `utils.mjs.rheo-backup` (and `.1`, …), and `undo`
+looks for the same name.
+
 ## Optimizer soundness — resolved 2026-11-29
 
 The optimizer used to splice the **generated** body, so a body the writer

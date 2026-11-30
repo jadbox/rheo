@@ -68,7 +68,7 @@ fn a_function_refactors_from_its_own_explanation() {
         "{after}"
     );
     assert!(after.contains("return { total, count };"), "{after}");
-    assert!(dir.join("src/grid.rheo-backup").is_file());
+    assert!(dir.join("src/grid.ts.rheo-backup").is_file());
     let _ = fs::remove_dir_all(dir);
 }
 

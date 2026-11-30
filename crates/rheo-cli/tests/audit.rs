@@ -63,7 +63,7 @@ fn optimize_folds_a_covered_loop_in_one_prompt() {
     assert!(stdout.contains("total"), "{stdout}");
     let after = fs::read_to_string(&lib).unwrap();
     assert!(after.contains("values.iter().copied().sum()"), "{after}");
-    assert!(dir.join("src/lib.rheo-backup").is_file());
+    assert!(dir.join("src/lib.rs.rheo-backup").is_file());
     let _ = fs::remove_dir_all(dir);
 }
 
@@ -302,5 +302,32 @@ fn a_directory_audit_explains_when_asked_and_a_check_skips_prose() {
     let (stdout, stderr, code) = run("check", false);
     assert!(!stdout.contains("notes.md"), "{stdout:?} {stderr:?}");
     assert_eq!(code, Some(0), "{stdout:?} {stderr:?}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_directory_optimize_keeps_prose_out_of_the_code_totals() {
+    let dir = std::env::temp_dir().join(format!("rheo-opt-prose-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).unwrap();
+    fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"case\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("src/lib.rs"),
+        "pub fn add(a: i64, b: i64) -> i64 {\n    a + b\n}\n",
+    )
+    .unwrap();
+    fs::write(dir.join("notes.md"), "the value is 1.\nthe value is 2.\n").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .arg("ask")
+        .arg(format!("optimize {}", dir.display()))
+        .output()
+        .expect("run");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("prose: 1 docs"), "{stdout}");
+    assert!(stdout.contains("total: 0 rewritten, 1 unchanged"), "{stdout}");
     let _ = fs::remove_dir_all(&dir);
 }

@@ -39,6 +39,6 @@ fn the_cli_applies_a_sum_update() {
     );
     let after = fs::read_to_string(root.join("src/lib.rs")).unwrap();
     assert!(after.contains("values.iter().copied().sum()"), "{after}");
-    assert!(root.join("src/lib.rheo-backup").is_file());
+    assert!(root.join("src/lib.rs.rheo-backup").is_file());
     let _ = fs::remove_dir_all(&root);
 }

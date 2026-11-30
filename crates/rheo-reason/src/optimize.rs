@@ -52,6 +52,7 @@ pub fn inline_call_argument(text: &str) -> (String, usize) {
         if let Some((name, value)) = binding(lines[at])
             && let Some(next) = lines.get(at + 1)
             && call_reads_once(next, &name)
+            && effect_free(&value)
             && !reads(&value, &name)
             && !uses_elsewhere(&lines, &name, at)
             && let Some(replaced) = replace_word(next, &name, &value)
@@ -119,6 +120,7 @@ pub fn inline_condition_binding(text: &str) -> (String, usize) {
         if let Some((name, value)) = binding(lines[at])
             && let Some(next) = lines.get(at + 1)
             && condition_reads_once(next, &name)
+            && effect_free(&value)
             && !reads(&value, &name)
             && !uses_elsewhere(&lines, &name, at)
             && let Some(replaced) = replace_word(next, &name, &value)
@@ -148,25 +150,122 @@ fn word_count(text: &str, name: &str) -> usize {
         .count()
 }
 
-/// Replace the one whole-word occurrence of `name` with `value`.
+/// Replace the one whole-word occurrence of `name` with `value`. A property
+/// name (`obj.name`) is not a read of the binding. A value that is not a
+/// primary expression is parenthesized where a tighter operator or a member
+/// access would otherwise rebind it; a whole condition and a sole call
+/// argument are already delimited, so they keep the bare value.
 fn replace_word(text: &str, name: &str, value: &str) -> Option<String> {
     let bytes = text.as_bytes();
     let mut at = 0usize;
     while at + name.len() <= text.len() {
         let found = text[at..].find(name)? + at;
         let before = found == 0 || !is_word(bytes[found - 1] as char);
-        let after = found + name.len() == bytes.len()
-            || !is_word(bytes[found + name.len()] as char);
-        if before && after {
-            let mut out = String::with_capacity(text.len() + value.len());
+        let property = found > 0 && matches!(bytes[found - 1], b'.' | b'#');
+        let after =
+            found + name.len() == bytes.len() || !is_word(bytes[found + name.len()] as char);
+        if before && after && !property {
+            let insert = if primary(value) || whole_condition(text, name) || sole_argument(text, name)
+            {
+                value.to_string()
+            } else {
+                format!("({value})")
+            };
+            let mut out = String::with_capacity(text.len() + insert.len());
             out.push_str(&text[..found]);
-            out.push_str(value);
+            out.push_str(&insert);
             out.push_str(&text[found + name.len()..]);
             return Some(out);
         }
         at = found + name.len();
     }
     None
+}
+
+/// A value whose evaluation has no effect: no call, assignment, mutation,
+/// allocation, or async/iterator operator. A ternary or comparison of such
+/// values is still effect-free; the law may move it within one evaluation.
+fn effect_free(value: &str) -> bool {
+    let value = value.trim();
+    if value.is_empty() {
+        return false;
+    }
+    if [
+        " = ", " += ", " -= ", " *= ", " /= ", " %=", "++", "--", "new ", "await ", "yield ",
+        "=>",
+    ]
+    .iter()
+    .any(|cue| value.contains(cue))
+    {
+        return false;
+    }
+    // An identifier immediately before `(` is a call; a grouping `(` is not.
+    for (at, ch) in value.char_indices() {
+        if ch == '(' {
+            let before = value[..at].trim_end();
+            if before
+                .chars()
+                .last()
+                .is_some_and(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | ')' | ']'))
+            {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// A value that binds tighter than any operator: a name, a member chain, a
+/// literal, a call, an index, or a parenthesized group.
+fn primary(value: &str) -> bool {
+    let value = value.trim();
+    if value.is_empty() {
+        return false;
+    }
+    if value
+        .chars()
+        .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '$' | '.'))
+    {
+        return true;
+    }
+    if value.len() >= 2 {
+        let first = value.chars().next().unwrap_or(' ');
+        let last = value.chars().last().unwrap_or(' ');
+        let quoted = (first == '"' && last == '"')
+            || (first == '\'' && last == '\'')
+            || (first == '`' && last == '`');
+        if quoted {
+            return true;
+        }
+        if (first == '(' && last == ')') || (first == '[' && last == ']') {
+            return true;
+        }
+    }
+    value.ends_with(')') || value.ends_with(']')
+}
+
+/// Whether the occurrence is the condition of an `if`/`while`, whole.
+fn whole_condition(text: &str, name: &str) -> bool {
+    let trimmed = text.trim();
+    let Some(rest) = trimmed
+        .strip_prefix("if ")
+        .or_else(|| trimmed.strip_prefix("while "))
+    else {
+        return false;
+    };
+    let condition = rest.split_once('{').map(|(head, _)| head).unwrap_or(rest);
+    condition.trim() == name
+}
+
+/// Whether the occurrence is the sole argument of a call.
+fn sole_argument(text: &str, name: &str) -> bool {
+    let Some(open) = text.find('(') else {
+        return false;
+    };
+    let Some(close) = text.rfind(')') else {
+        return false;
+    };
+    open < close && text[open + 1..close].trim() == name
 }
 
 fn is_word(ch: char) -> bool {
@@ -495,6 +594,33 @@ mod tests {
     fn a_named_field_keeps_the_binding() {
         let (_, n) = inline_sole_field("  let bytes = [0; 4];\n  Buffer { bytes: other }", &TestLex);
         assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn a_ternary_moved_under_a_member_is_parenthesized() {
+        let (text, n) =
+            inline_condition_binding("  const _alias = a ? b : c;\n  if (path[_alias.length]) {");
+        assert_eq!(n, 1);
+        assert!(text.contains("path[(a ? b : c).length]"), "{text}");
+    }
+
+    #[test]
+    fn a_call_is_not_moved_into_a_condition() {
+        let (_, n) = inline_condition_binding("  const n = f();\n  if (n) {");
+        assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn a_property_name_is_not_a_binding_read() {
+        let (_, n) = inline_condition_binding("  const x = 1;\n  if (obj.x) {");
+        assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn a_non_primary_argument_is_parenthesized() {
+        let (text, n) = inline_call_argument("  const n = 1 + 2;\n  draw(n * 3);");
+        assert_eq!(n, 1);
+        assert_eq!(text, "  draw((1 + 2) * 3);");
     }
 
     #[test]

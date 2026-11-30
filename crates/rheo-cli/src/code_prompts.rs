@@ -402,15 +402,19 @@ fn optimize_dir(dir: &Path) -> Result<ExitCode, String> {
     }
     println!("optimize {} ({} files)", dir.display(), files.len());
     let mut totals = (0usize, 0usize, 0usize, 0usize);
+    let mut prose = (0usize, 0usize, 0usize, 0usize);
+    let mut code_files = 0usize;
     let mut failed = 0usize;
     for file in &files {
         if is_prose_doc(file) {
             let (claims, findings, contradictions) = prose_summary(file);
-            totals.1 += claims;
-            totals.2 += findings;
-            totals.3 += contradictions;
+            prose.0 += 1;
+            prose.1 += claims;
+            prose.2 += findings;
+            prose.3 += contradictions;
             continue;
         }
+        code_files += 1;
         match optimize_code_file(file) {
             Ok(report) => {
                 totals.0 += report.rewritten.len();
@@ -436,7 +440,13 @@ fn optimize_dir(dir: &Path) -> Result<ExitCode, String> {
         "total: {} rewritten, {} unchanged, {} no test, {} refused, {} failed",
         totals.0, totals.1, totals.2, totals.3, failed
     );
-    if failed == files.len() {
+    if prose.0 > 0 {
+        println!(
+            "prose: {} docs · {} claims · {} findings · {} contradictions · numeric claims only",
+            prose.0, prose.1, prose.2, prose.3
+        );
+    }
+    if code_files > 0 && failed == code_files {
         return Err(format!("no file under {} could be optimized", dir.display()));
     }
     Ok(ExitCode::SUCCESS)
