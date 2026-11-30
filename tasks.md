@@ -25,6 +25,7 @@ The previous ledger is archived at
 | Rust corpus | **3732 fast · wrong 0** (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
 | External Rust read-back | **493/495 exact (99.6%) · 0 not exact · 2 refused** | memchr 326/326, either 118/119, itoa 6/6, ryu 43/44 |
 | Broader external | **453/461 exact (98.3%) · 1 not exact · 7 refused** | anyhow 91/95, bytes 362/366 |
+| Prose holdout | **43/46 exact (0.93) · 0 false-answer rows** | kind-predicate law; Dune 27/30 |
 | Gate | ~50 s, 213 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
 | Optimizer | 6 laws; condition inline gated on pxfm/kurbo/tract-linalg; call inline gated on pxfm/memchr/base64 **restored (2)** | sole-slot gated on 10 crates; coverage is the filter |
 | Prose plan merge | merge + named blocker | `rheo ask "simplify …"` |
@@ -847,18 +848,17 @@ the evaluation order is unchanged, and a call in another argument still keeps
 the binding. base64 **0 → 2 rewritten**, suite 217/217, corpus 3727 → 3729,
 wrong 0.
 
-**Next prose law: the kind predicate (proposed 2026-11-30, not landed).** The
-held-out definition misses share one structural cause: a definition is admitted
-when the predicate *contains* the category (`object.contains("element")`), so
-advice and conditionals pass. The proposed law is
-`defines(term, s, i) := subject_head(term, s, i) ∧ head(predicate) == category ∧
-support ≠ Unknown`: the copula must govern a noun-headed NP whose head is the
-term's category; a verb clause or an adjective head refuses. It fixes 4 of 5
-(`audio`, `article`, `section`, `Web Sockets`), not the running-head Buddha Mind
-row. Falsifier: holdout rows cited only because they are non-copular (video,
-datalist, details, Web Workers, canvas) must not drop; measure
-`prompts_holdout` exact 41 → ≥43 with `false_answers == 0`, plus
-`definition_holdout`, `roles`, and `identity`.
+**The kind-predicate law (2026-11-30).** A compound term's claim is admitted
+only when the predicate's **head** is the category: `subject_name == name ∧
+head(object) == category`, not `object.contains(category)`. A verb clause or an
+adjective head is not a definition; the head is the last word before the first
+preposition or relative marker. Measured: holdout **41 → 43/46 (0.93)**, target
+met, `false_answers` still 0; Dune 27/30; `roles`, `identity`, and
+`definition_holdout` green. The two fixed rows are `article element` and
+`section element`. The remaining three are named, not hidden: the Buddha Mind
+running head (a document-structure row), the audio element (the ranked passage
+keeps the longest sentence, so the gold p107 never appears), and Web Sockets
+(an adjective predicate plus a passage). The holdout floor is now 0.90.
 
 **Loser: a broad `.count()` inverse (2026-11-30).** Reading
 `self.findings.iter().filter(...).count()` as a count lost three exact bodies

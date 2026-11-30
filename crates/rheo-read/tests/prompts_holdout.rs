@@ -130,13 +130,13 @@ fn holdout_prompt_gold_answers_or_refuses() {
         println!("  {miss}");
     }
     assert_eq!(false_answers, 0, "a non-answer printed rows");
-    // The target is 0.90; the measured 0.67 is recorded in
-    // `docs/decisions/0086-heldout-generalization.md`. Keep a regression floor,
-    // not the target, so the suite stays green while the evidence and identity
-    // gaps are open. Do not lower the floor without a recorded decision.
+    // The target was 0.90; the kind-predicate law met it at 43/46 (0.93).
+    // Keep the target as the floor now: the remaining rows (a running head, a
+    // ranked passage, an adjective predicate) are named, not hidden by a lower
+    // floor. Do not lower it without a recorded decision.
     assert!(
-        exact as f64 / total as f64 >= 0.60,
-        "held-out prompt accuracy regressed below the 0.60 floor"
+        exact as f64 / total as f64 >= 0.90,
+        "held-out prompt accuracy regressed below the 0.90 floor"
     );
 }
 

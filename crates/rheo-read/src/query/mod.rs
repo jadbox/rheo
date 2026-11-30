@@ -3003,6 +3003,49 @@ fn entity_view(entity: &crate::index::Entity) -> EntityView {
 /// `closures` for `closure`. `unlike closures fn` is not `closure`.
 /// A purpose or intent clause (`is for people`, `hopes to support`) is not a
 /// category definition.
+/// A compound term's claim: the name is the subject and the predicate's
+/// **head** is the category, not any word that happens to contain it. A verb
+/// clause or an adjective head is not a definition.
+fn compound_claim(claim: &crate::graph::ClaimRow, name: &str, category: &str) -> bool {
+    compound_parts(&claim.subject, &claim.object, name, category)
+}
+
+fn compound_parts(subject: &str, object: &str, name: &str, category: &str) -> bool {
+    subject_name(subject) == name && head_is(object, category)
+}
+
+fn head_is(object: &str, category: &str) -> bool {
+    let lower = object.to_lowercase();
+    let words: Vec<&str> = lower.split_whitespace().collect();
+    let Some(first) = words.first() else {
+        return false;
+    };
+    const VERBS: &[&str] = &[
+        "appear", "appears", "add", "adds", "allow", "allows", "can", "contains", "contain",
+        "controls", "could", "describes", "has", "have", "had", "include", "includes", "is",
+        "are", "means", "provides", "refers", "supports", "use", "uses", "was", "were", "will",
+        "would", "should", "may", "might", "must",
+    ];
+    let first = first.trim_matches(|ch: char| !ch.is_alphanumeric());
+    if VERBS.contains(&first) {
+        return false;
+    }
+    // The head is the last word before the first preposition or relative
+    // marker; `the central content on a page` has head `content`, not the
+    // `element` named in a later phrase.
+    const BREAKS: [&str; 12] = [
+        "of", "on", "in", "at", "that", "which", "who", "containing", "with", "for", "to",
+        "from",
+    ];
+    let head = words
+        .iter()
+        .position(|word| BREAKS.contains(word))
+        .and_then(|at| at.checked_sub(1).map(|before| words[before]))
+        .unwrap_or_else(|| words[words.len() - 1]);
+    let head = head.trim_matches(|ch: char| !ch.is_alphanumeric());
+    head == category || head == format!("{category}s")
+}
+
 fn purpose_predicate(object: &str) -> bool {
     let lower = object.trim_start().to_lowercase();
     [
@@ -4087,9 +4130,9 @@ fn what_is(question: &str, index: &IndexReport, graph: &GraphReport) -> Verdict 
         .split_once(' ')
         .map(|(name, category)| (name, category.to_lowercase()));
     let exact = |claim: &crate::graph::ClaimRow| {
-        compound.as_ref().is_some_and(|(name, category)| {
-            subject_name(&claim.subject) == *name && claim.object.to_lowercase().contains(category)
-        })
+        compound
+            .as_ref()
+            .is_some_and(|(name, category)| compound_claim(claim, name, category))
     };
     let definition = requirement::Requirement {
         pattern: Some("definition".to_string()),
@@ -4115,8 +4158,7 @@ fn what_is(question: &str, index: &IndexReport, graph: &GraphReport) -> Verdict 
         // want to build the Rust programming language`).
         claims.sort_by_key(|claim| {
             let good = compound.as_ref().is_some_and(|(name, category)| {
-                subject_name(&claim.subject) == *name
-                    && claim.object.to_lowercase().contains(category)
+                compound_parts(&claim.subject, &claim.object, name, category)
             });
             let noun_phrase = ["a ", "an ", "the "]
                 .iter()
@@ -5059,5 +5101,27 @@ mod tests {
         );
         // A term with no attested part still refuses.
         assert!(definition_passages("what is the capital of France?", document).is_none());
+    }
+}
+
+#[cfg(test)]
+mod head_tests {
+    use super::head_is;
+
+    #[test]
+    fn a_compound_definition_needs_the_category_head() {
+        assert!(head_is("an ahead-of-time compiled language", "language"));
+        assert!(!head_is(
+            "the central content on a page add the main role to the article element",
+            "element"
+        ));
+        assert!(!head_is(
+            "the most generic of the new structural elements",
+            "element"
+        ));
+        assert!(!head_is(
+            "controls appear in the browser that supports the audio element",
+            "element"
+        ));
     }
 }
