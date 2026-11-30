@@ -604,10 +604,11 @@ pub(crate) fn synth_rust_body(
             collection,
             reduction,
             transform,
-            ..
+            identity,
         } => {
             let expected = match reduction {
                 Reduction::Count => "usize",
+                Reduction::Average => "f64",
                 _ => "i64",
             };
             let (signature_text, name, iter) = match signature {
@@ -640,6 +641,7 @@ pub(crate) fn synth_rust_body(
                 Reduction::Max => ".max().unwrap_or(0)",
                 Reduction::Min => ".min().unwrap_or(0)",
                 Reduction::Count => ".count()",
+                Reduction::Average => "",
             };
             // A fold's map is read through the loop variable's reference (the
             // source iterated `&T`); a request's map is written in values and
@@ -657,11 +659,17 @@ pub(crate) fn synth_rust_body(
                     _ => return Err("a fallible reduction is a sum or a product".to_string()),
                 };
                 format!("Ok({chain}{suffix}?)")
+            } else if matches!(reduction, Reduction::Average) {
+                let chain = rust_chain(transform, copied)?;
+                format!(
+                    "if {chain}.count() == 0 {{ {identity} as f64 }} else {{ {chain}.sum::<i64>() as f64 / {chain}.count() as f64 }}"
+                )
             } else {
                 format!("{}{tail}", rust_chain(transform, copied)?)
             };
             let mut source = format!("{signature_text} {{\n    {body}\n}}\n");
             let testable = !transform.fallible
+                && !matches!(reduction, Reduction::Average)
                 && transform
                     .collection
                     .chars()

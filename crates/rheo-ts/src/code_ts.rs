@@ -3276,6 +3276,7 @@ fn ts_sequence_with_tail(
 fn ts_type(ty: rheo_reason::adapter::Type) -> &'static str {
     match ty {
         rheo_reason::adapter::Type::Int => "number",
+        rheo_reason::adapter::Type::Float => "number",
         rheo_reason::adapter::Type::IntSlice => "number[]",
         rheo_reason::adapter::Type::Bool => "boolean",
         rheo_reason::adapter::Type::String => "string",
@@ -3364,6 +3365,9 @@ fn ts_expression(body: &rheo_reason::adapter::Body) -> Result<String, String> {
                 Reduction::Sum => Ok(format!("{chain}.reduce((a, b) => a + b, {identity})")),
                 Reduction::Product => Ok(format!("{chain}.reduce((a, b) => a * b, {identity})")),
                 Reduction::Count => Ok(format!("{chain}.length")),
+                Reduction::Average => Ok(format!(
+                    "{chain}.length === 0 ? {identity} : {chain}.reduce((a, b) => a + b, 0) / {chain}.length"
+                )),
                 Reduction::Max | Reduction::Min => {
                     Err("a TypeScript max/min is not declared in this emitter".to_string())
                 }
@@ -4469,6 +4473,32 @@ mod loop_form_tests {
         let source = "export function f(xs: string[]): void {\n  for (let x of xs) {\n    x = x + '!';\n  }\n}\n";
         let made = round_trip(source);
         assert!(made.contains("for (let x of xs)"), "{made}");
+    }
+
+    #[test]
+    fn a_stated_average_is_a_total_reduction() {
+        let spec = rheo_reason::spec::project_prose(
+            "body",
+            "returns the average of `values`, or `0` when there are none.",
+        )
+        .expect("average");
+        let made = synthesize_spec(&spec, "export function f(values: number[]): number")
+            .expect("emit");
+        assert!(
+            made.source.contains(
+                "values.length === 0 ? 0 : values.reduce((a, b) => a + b, 0) / values.length"
+            ),
+            "{}",
+            made.source
+        );
+        let five = rheo_reason::spec::project_prose(
+            "body",
+            "returns the average of `values`, or `5` when there are none.",
+        )
+        .expect("average five");
+        let made = synthesize_spec(&five, "export function f(values: number[]): number")
+            .expect("emit");
+        assert!(made.source.contains("values.length === 0 ? 5 :"), "{}", made.source);
     }
 
     #[test]

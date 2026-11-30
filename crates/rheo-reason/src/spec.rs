@@ -192,6 +192,22 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             }],
         });
     }
+    // A stated-empty average: `returns the average of `values`, or `0` when
+    // there are none`. The default is the sentence's, never inferred.
+    if let Some((collection, default)) = average_clause(text) {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects: vec![Effect {
+                form: String::new(),
+                declaration: String::new(),
+                kind: "reduce",
+                subject: collection,
+                relation: "average".to_string(),
+                object: default,
+                span,
+            }],
+        });
+    }
     // A run of clauses: bindings, restated statements, guarded statements,
     // loops with a body. It must carry a statement or a loop; a bind and a
     // return alone is the older restatement law.
@@ -1953,6 +1969,29 @@ fn map_clause(lowered: &str) -> Option<(String, String, String)> {
         return None;
     }
     Some((unfence(iter), unfence(var), unfence(expr)))
+}
+
+/// `returns the average of `values`, or `0` when there are none`: a total
+/// average, where the empty case is stated by the sentence. The bare average
+/// has no default and refuses.
+fn average_clause(text: &str) -> Option<(String, String)> {
+    let lowered = strip_owner(text);
+    let rest = lowered.strip_prefix("returns the average of ")?;
+    let (collection, rest) = rest.split_once(", or ")?;
+    let rest = rest.trim().trim_end_matches('.');
+    let default = rest
+        .strip_suffix(" when there are none")
+        .or_else(|| rest.strip_suffix(" when there is none"))?
+        .trim();
+    let collection = unfence(collection.trim());
+    let default = unfence(default);
+    if collection.is_empty()
+        || default.is_empty()
+        || !crate::code_source::is_expression(&default)
+    {
+        return None;
+    }
+    Some((collection, default))
 }
 
 /// `keeps the xs when x > 0` / `keeps the xs when x < 10`.

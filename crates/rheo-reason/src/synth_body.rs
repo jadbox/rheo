@@ -15,6 +15,8 @@ pub enum Reduction {
     Max,
     Min,
     Count,
+    /// The mean of the elements; the empty case is the stated identity.
+    Average,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -219,6 +221,8 @@ pub enum StateRelation {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Type {
     Int,
+    /// A real number: `f64` in Rust, `number` in TypeScript.
+    Float,
     IntSlice,
     Bool,
     /// A string (`String`, `string`, `str`).
@@ -450,6 +454,11 @@ fn reduce_body(spec: &Spec) -> Result<Body, String> {
     if !identifier(collection) && !crate::code_source::is_expression(collection) {
         return Err("the collection is not a parameter name".to_string());
     }
+    // The average is spelled as a guard over three reads of the collection.
+    // Require a name so the reads cannot repeat a side effect.
+    if reduce.is_some_and(|reduce| reduce.relation == "average") && !identifier(collection) {
+        return Err("an average needs a named collection".to_string());
+    }
     let filter = filter
         .map(|filter| {
             let threshold = filter.object.trim();
@@ -505,15 +514,29 @@ fn reduce_body(spec: &Spec) -> Result<Body, String> {
             "max" => Reduction::Max,
             "min" => Reduction::Min,
             "count" => Reduction::Count,
+            "average" => Reduction::Average,
             other => return Err(format!("no reduction for `{other}`")),
         };
         // The effect's object field is also used as a marker ("value"), so only
         // an identity literal is taken from it.
         let raw = reduce.object.trim();
-        let identity = match raw {
-            "0" | "1" | "\"\"" | "''" => raw,
-            _ if matches!(reduction, Reduction::Product) => "1",
-            _ => "0",
+        let identity = if matches!(reduction, Reduction::Average) {
+            // A total average's empty value is stated; a bare number is the
+            // only accepted spelling.
+            if raw.is_empty()
+                || !raw
+                    .chars()
+                    .all(|ch| ch.is_ascii_digit() || ch == '.' || ch == '-')
+            {
+                return Err("the average empty case must be a numeric literal".to_string());
+            }
+            raw.to_string()
+        } else {
+            match raw {
+                "0" | "1" | "\"\"" | "''" => raw.to_string(),
+                _ if matches!(reduction, Reduction::Product) => "1".to_string(),
+                _ => "0".to_string(),
+            }
         };
         return Ok(Body::Reduce {
             collection: collection.to_string(),

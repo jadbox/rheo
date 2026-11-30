@@ -653,6 +653,7 @@ fn py_source(
         Body::Reduce {
             reduction,
             transform,
+            identity,
             ..
         } => {
             let collection = &transform.collection;
@@ -688,6 +689,13 @@ fn py_source(
                     "min(({} for x in {collection}{}), default=0)",
                     py_item(transform),
                     py_guard(transform)
+                ),
+                (Reduction::Average, true) => format!(
+                    "({identity} if not {collection} else sum({collection}) / len({collection}))"
+                ),
+                (Reduction::Average, false) => format!(
+                    "({identity} if not {comp} else sum({comp}) / len({comp}))",
+                    comp = py_comprehension(transform)
                 ),
             };
             Ok((py_function(name, params, &expression), expression))

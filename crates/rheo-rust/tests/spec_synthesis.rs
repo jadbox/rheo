@@ -434,3 +434,30 @@ fn a_predicate_filter_is_a_borrowed_closure() {
         made.body
     );
 }
+
+#[test]
+fn a_stated_average_is_a_total_reduction() {
+    let spec = project_prose(
+        "body",
+        "returns the average of `values`, or `0` when there are none.",
+    )
+    .expect("average");
+    let made = synth_with(&spec, Some("pub fn avg(values: &[i64]) -> f64")).expect("synth");
+    assert!(
+        made.body.contains("if values.iter().copied().count() == 0 { 0 as f64 }"),
+        "{}",
+        made.body
+    );
+    assert!(
+        made.body.contains("/ values.iter().copied().count() as f64"),
+        "{}",
+        made.body
+    );
+    let five = project_prose(
+        "body",
+        "returns the average of `values`, or `5` when there are none.",
+    )
+    .expect("average five");
+    let made = synth_with(&five, Some("pub fn avg(values: &[i64]) -> f64")).expect("synth");
+    assert!(made.body.contains("{ 5 as f64 }"), "{}", made.body);
+}

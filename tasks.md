@@ -22,11 +22,11 @@ The previous ledger is archived at
 | --- | --- | --- |
 | Authored TS (authored corpus) | 63/63 exact · 63 token-equal · 0 refused | `scripts/scan-ts.py` |
 | Published TS (local packages) | 233/233 exact · 233 token-equal · 0 not exact · 0 refused | `scripts/scan-published-ts.sh`; 32 files hash-locked, 14 packages. The old 421/455 corpus is retired |
-| Rust corpus | 3541 fast · wrong 0 (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
+| Rust corpus | 3543 fast · wrong 0 (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
 | Gate | ~50 s, 211 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
 | Optimizer | 5 laws; condition inline gated on pxfm/kurbo/tract-linalg | sole-slot gated on 10 crates; coverage is the filter |
 | Prose plan merge | merge + named blocker | `rheo ask "simplify …"` |
-| Translator | 39/40 held-out sentences | `code_phrase_holdout` |
+| Translator | 40/41 held-out sentences (1 honest refusal) | `code_phrase_holdout` |
 | Dogfood packages | nanoid · tinyglobby · pathe · cookie · escape-html · rheo-ts-dogfood 14 functions (TS) · rheo-log-report 17 functions across 3 modules (TS) · rheo-tic-tac-toe 7 functions (Rust), itoa · adler2 · rheo-marks10 · rheo-retry (Rust) | read + write; generated projects pass their own tests; optimize gated by each suite |
 
 ## Recommended order (2026-11-29)
@@ -107,10 +107,13 @@ The previous ledger is archived at
    Acceptance: a declared row maps on Rust and TypeScript without a wrong
    clause, and the ratchet moves. Falsifier: a row mapped by string similarity
    or an unmapped row silently accepted.
-   **Status:** **done for nine rows** — the phrase rows, the first-match law
-   (value and index), and the two-accumulator `smallest and largest` law;
-   held-out **30/40 → 39/40**, no wrong mappings. Only the honest `average`
-   refusal remains. The even-sum row now synthesizes end to end: a filter
+   **Status:** **done for ten rows** — the phrase rows, the first-match law
+   (value and index), the two-accumulator `smallest and largest` law, and the
+   stated-empty average; held-out **30/40 → 40/41**, no wrong mappings. The
+   bare `average` still refuses because it states no empty case; the stated
+   row synthesizes in Rust and TypeScript as a total reduction. The result is
+   a real number (`f64`/`number`), and the empty value is the stated literal,
+   never inferred. The even-sum row now synthesizes end to end: a filter
    predicate is an arbitrary code expression, not just `lt`/`gt`. TypeScript
    emits `values.filter((value) => value % 2 == 0).reduce((a, b) => a + b, 0)`;
    Rust emits `.filter(|&value| value % 2 == 0).sum()`. A value predicate
@@ -285,10 +288,11 @@ later item to dodge a failing earlier one.
    Falsifier: a changed evaluation order, an extra evaluation, or a second read.
 5. **The translator.** Held-out sentences, closed lexicon, refusal by name.
    Acceptance: mapping rate rises with no wrong program.
-   **Status:** **39/40** held-out sentences (`code_phrase_holdout`):
-   the phrases above, the first-match law, and the two-accumulator
-   `smallest and largest` law, all in Rust and TypeScript. Only `average`
-   refuses, because its empty case is not stated; the ratchet moved 30 → 39.
+   **Status:** **40/41** held-out sentences (`code_phrase_holdout`):
+   the phrases above, the first-match law, the two-accumulator
+   `smallest and largest` law, and the stated-empty average, all in Rust and
+   TypeScript. Only the bare `average` refuses, because its empty case is not
+   stated; the ratchet moved 30 → 40.
 6. **A prose plan is effects, not a private type.**
    **Status:** phases 1–4 done (`3eb210b`: `Step` → effects; merge on the
    effect sequence; the `before` surface form and its block; one `mentions`

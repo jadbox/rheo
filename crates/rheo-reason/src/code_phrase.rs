@@ -274,8 +274,36 @@ fn separator_value(text: &str) -> Option<&'static str> {
 /// The TypeScript spellings of the same phrases. The phrase is the interface;
 /// the method name is the adapter's. A phrase with no TypeScript spelling
 /// refuses by name rather than emitting a Rust call.
+/// `returns the average of `values`, or 0 when there are none`: a total
+/// average. The bare average states no empty case and is not this row.
+fn stated_average(text: &str) -> Option<String> {
+    let rest = text.strip_prefix("returns the average of ")?;
+    let (owner, rest) = rest.split_once(", or ")?;
+    let owner = name_only(owner)?;
+    let rest = rest.trim();
+    let default = rest
+        .strip_suffix(" when there are none")
+        .or_else(|| rest.strip_suffix(" when there is none"))?
+        .trim()
+        .trim_matches('`')
+        .trim();
+    if default.is_empty()
+        || !default
+            .chars()
+            .all(|ch| ch.is_ascii_digit() || ch == '.' || ch == '-')
+    {
+        return None;
+    }
+    Some(format!(
+        "returns the average of `{owner}`, or `{default}` when there are none."
+    ))
+}
+
 pub fn translate_ts(text: &str) -> Result<String, String> {
     let text = text.trim().trim_end_matches('.').trim();
+    if let Some(clause) = stated_average(text) {
+        return Ok(clause);
+    }
     const PREDICATES_TS: [(&str, &str, bool); 4] = [
         (" is empty", "{owner}.length === 0", false),
         (" starts with ", "{owner}.startsWith({arg})", true),
@@ -407,6 +435,9 @@ pub fn translate_ts(text: &str) -> Result<String, String> {
 
 fn translate_rust(text: &str) -> Result<String, String> {
     let text = text.trim().trim_end_matches('.').trim();
+    if let Some(clause) = stated_average(text) {
+        return Ok(clause);
+    }
     // `joins the names with a comma`: map the element's clone, then join.
     if let Some(rest) = text.strip_prefix("joins the ")
         && let Some((collection, separator)) = rest.split_once(" with ")

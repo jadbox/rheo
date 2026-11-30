@@ -256,3 +256,19 @@ fn smallest_and_largest_is_one_two_accumulator_law() {
         );
     }
 }
+
+#[test]
+fn a_stated_average_maps_and_the_bare_average_refuses() {
+    let expected = "returns the average of `values`, or `0` when there are none.";
+    for language in [Language::Rust, Language::TypeScript] {
+        assert_eq!(
+            translate(
+                language,
+                "returns the average of `values`, or 0 when there are none"
+            )
+            .unwrap(),
+            expected
+        );
+        assert!(translate(language, "returns the average of `values`").is_err());
+    }
+}

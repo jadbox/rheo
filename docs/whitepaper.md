@@ -1989,7 +1989,10 @@ unfenced condition remains the closed `lt`/`gt` vocabulary. A **filter** (`keeps
 (`maps each x in xs to x * 2`) is `iter().copied().map(|x| x * 2).collect()`;
 both are typed `Vec<i64>` and proved on list samples. A **reduction request**
 (`returns the product of xs`, `sum`, `largest`, `smallest`, `count`) is a
-declared mechanism: the product and sum are
+declared mechanism; an average is total only when the sentence states its
+empty case (`returns the average of xs, or 0 when there are none`), and the
+bare average refuses. The average is a real number (`f64`/`number`); the empty
+value is the stated literal, never inferred. The product and sum are
 `iter().copied().product()`/`sum()`, `max`/`min` add `unwrap_or(0)`, and count
 is `iter().count()` returning `usize`. the production corpus does not yet contain that shape, so the fold
 is measured on authored cases. The loop
