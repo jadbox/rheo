@@ -190,6 +190,19 @@ and `.git`); `check <dir>` is the read-only analogue. Measured on a fixture:
 1 rewritten over 2 files, and `check draw in src/lib.rs` reads the function.
 The audit suite is 8/8.
 
+**External read-back (2026-11-30).** Four real crates were checked over their
+whole `src` trees: `memchr` 2.7.6 (326 functions, 318 exact, 0 not exact, 8
+refused), `either` 1.19.0 (119, 118 exact, 1 refused), `itoa` 1.0.15 (6, 6
+exact), `ryu` 1.0.20 (44, 29 exact, 3 not exact, 12 refused). Total **495
+functions, 471 exact (95.2%), 3 not exact, 21 refused**. The largest refusal
+class is a **nested control branch** (5): three memchr test helpers
+(`forward_iter`, `reverse_iter`, `count_iter`) and ryu `d2d`/`f2d`. Other
+classes: return type `u64` (3), clause grammar (3), else-if (2), no mechanism
+cue (2), destructuring (1), a quoted body sentence (1), a labelled `while`
+(1). A textual relaxation that allowed a nested `when` inside brackets did not
+change any count — the refusal is structural — and was reverted. The next
+reader target is a structural nested-branch law, not a cue check.
+
 ## The program
 
 Ordered. Each item states its acceptance and its falsifier. Do not start a
