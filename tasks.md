@@ -684,12 +684,12 @@ that is a separate statement law.
 found the first `{`, which in `if let Gate::Admitted { .. } = gate(c)` is the
 pattern's brace. It now skips to the block after the pattern's `=`, and
 `if_else`/`block_then_tail` use the same rule. A standalone brace-pattern
-`if let` reads and rebuilds identically. The corpus is self-referential and
-stays 3663; a narrow `statements` guard did not recover the loop variant and
-cost one self-corpus body, so it was reverted. A broad `statements`
-control-block refactor was also tried and **reverted**: exact dropped 3663 →
-2585, inconclusive 22 → 1027. The loop variant needs a different split rule,
-not a wider `block_open`.
+`if let` reads and rebuilds identically. The looped variant needed a different
+split rule: `statements` now treats a `}` before the pattern's `=` as the
+pattern's brace, not the statement's end. Corpus 3663 → 3671, explain refusals
+15 → 14, wrong 0; `bytes` gains one (355 → 356). A broad `statements`
+control-block refactor was tried and **reverted**: exact dropped 3663 → 2585,
+inconclusive 22 → 1027. The narrow rule is the one that lands.
 
 **Read trace (2026-11-30).** `RHEO_READ_TRACE=1` now logs the path through
 `explain_body`: the parsed sentence, whether it projected, the composer's

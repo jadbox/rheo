@@ -911,9 +911,21 @@ fn statements(body: &str) -> Vec<(String, bool)> {
                     let control = ["if ", "for ", "while ", "match ", "loop "]
                         .iter()
                         .any(|cue| segment.starts_with(cue));
+                    // An `if let` pattern may carry a brace of its own. Before
+                    // the pattern's `=` there is no block, so a `}` there
+                    // closes the pattern, not the statement.
+                    let let_control = segment.starts_with("if let ")
+                        || segment.starts_with("while let ");
+                    let pattern_brace = let_control && {
+                        let prefix = if segment.starts_with("if ") { 3 } else { 6 };
+                        let rest = &segment[prefix..];
+                        split_equals(rest).is_none()
+                            || block_open(rest)
+                                .is_some_and(|open| prefix + open > segment.len() - 1)
+                    };
                     let after = body[at + 1..].trim_start();
                     let continues = after.starts_with("else");
-                    if control && !continues {
+                    if control && !continues && !pattern_brace {
                         // A control block ends at its brace; only a `;` makes
                         // it a statement rather than the function's value.
                         out.push((segment.to_string(), after.starts_with(';')));
@@ -965,6 +977,15 @@ mod tests {
         assert_eq!(
             explain_sequence("f", body).expect("guarded"),
             "`f` when `value < 0`, then `return None`; appends `value` to `out`; returns `out`."
+        );
+    }
+
+    #[test]
+    fn a_looped_if_let_pattern_brace_is_not_the_block() {
+        let body = "let mut out = Vec::new();\n    for c in cs {\n        if let Gate::Admitted { .. } = gate(*c) {\n            out.push(*c);\n        }\n    }\n    out";
+        assert_eq!(
+            explain_sequence("f", body).expect("looped if-let pattern brace"),
+            "`f` binds `mut out` to `Vec::new()`; for each `c` in `cs` [when `let Gate::Admitted { .. } = gate(*c)`, then appends `*c` to `out`]; returns `out`."
         );
     }
 
