@@ -87,6 +87,12 @@ condition ::= code expression
    (double fences and string contents stay); `arm_condition` lowers a prose
    comparison to `X op V` and a pattern membership to a dispatch. The writer
    emits the normalized code form; the re-reader must spell the same arm back.
+   A reader's `is` is **three source forms** — a `match` arm, an equality, and
+   a containment (`lower.contains`) — and the sentence does not carry which.
+   The writer must not guess a match from `is`; a cue (as `else when` carries a
+   chain) is the required marker. Measured: the scoped tail normalized every
+   condition (`op == "<="`) but emitted `relation`'s match as an `if` chain,
+   3792/20, so it was reverted.
 3. **The loop body uses the same clause producer.** Flat only for one append;
    every other body is a bracketed `;` list. The composer must produce the
    exact clause list the re-reader produces, not a value-composed variant.
