@@ -218,6 +218,15 @@ whole `pretty/exponent.rs` is 2/2); memchr `count_byte_by_byte` and the f2s
 helpers also became exact. The Rust corpus moved 3573 → 3630 with wrong 0.
 **Status: committed; gate green.**
 
+**Broader external read-back (2026-11-30, not a gate).** Two more real crates
+were checked over `src`: `anyhow` 1.0.105 (95 functions, 88 exact, 1 not exact,
+6 refused) and `bytes` 1.12.1 (366, 355 exact, 0 not exact, 11 refused).
+Combined **443/461 exact (96.1%)**. The dominant refusals are the same classes:
+flat `when c, binds …` block boundaries, else-if, a nested `unsafe { … }` value,
+and functions that only call another function (no declared mechanism cue). This
+is coverage, not a claim: the external check measures exactness, not a
+faithfulness proof.
+
 The plain `if/else` now joins the same law. `if_chain_clause` no longer
 requires an `else if`, and an arm may bind before its value: the reader writes
 `returns V when C after S` for one arm as it already did for many. The spec
