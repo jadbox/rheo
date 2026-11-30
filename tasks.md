@@ -24,7 +24,7 @@ The previous ledger is archived at
 | Published TS dist scan | last recorded 421/455 exact · 32 not exact · 2 refused — **not reproducible here** | `scripts/ts_scan3.py` and the 20 dist sources are absent; restore before quoting. Authored scan is the current gate |
 | Rust corpus | 3522 fast · wrong 0 (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
 | Gate | ~50 s, 211 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
-| Optimizer | 3 laws; sole-field gated on 3 crates | `itoa` 1/6, `dtoa` 1/9, `rand` 1/92; suites green |
+| Optimizer | 4 laws; sole-field gated on 3 crates | `itoa` 1/6, `dtoa` 1/9, `rand` 1/92; suites green |
 | Prose plan merge | merge + named blocker | `rheo ask "simplify …"` |
 | Translator | 30/40 held-out sentences | `docs/decisions/0155` |
 | Dogfood packages | nanoid · tinyglobby · pathe · cookie · escape-html (TS), itoa · adler2 (Rust) | read + write on all; optimize gated by each suite |
@@ -140,8 +140,9 @@ later item to dodge a failing earlier one.
 4. **Optimization.** Laws are stated on the statement sequence and gated by the
    covering test. Acceptance: a third law with a measured real-file win; a law
    that never fires on real code is recorded as a loser.
-   **Status:** **3 laws** (inline a returned binding; drop a dead write; inline
-   an adjacent sole-field constructor). The rewrite is a **line splice**, not a
+   **Status:** **4 laws** (inline a returned binding; drop a dead write; fold an
+   accumulator loop; inline an adjacent sole-field constructor). The rewrite is
+   a **line splice**, not a
    whole-body re-emission: a body with comments keeps every comment line, and
    only the code lines the law changes are replaced. Measured: `itoa` is **1
    rewritten, 6 unchanged** (13/13 tests), `dtoa` **1 rewritten, 9 unchanged**
