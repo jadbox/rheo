@@ -875,6 +875,14 @@ spec refusal but dropped the corpus 3736 → 3611 (synth 42, inconclusive 134):
 the emitter does not spell that body for every loop. Reverted. `restore_originals`
 needs a dedicated body law, not a blanket one.
 
+**Loser: a whole-body loop bracket (2026-11-30, second attempt).** Bracketing
+only a loop that is the whole body (empty tail) fixed `restore_originals`'s
+projection but moved it to a synthesis refusal, `the body is a sentence, not
+code`; corpus 3738 → 3737, synth 32. Reverted. The projector can now be made to
+read the body; the gap is the **emitter row** for a loop body that binds then
+returns a control value. That is the next code task, not another projector
+patch.
+
 **Loser: a narrow bracketed loop body (2026-11-30).** Bracketing a `for each`
 body that binds then returns a control value (`restore_originals`) fixed the
 projection but dropped the corpus **3738 → 3721** (synth 48): the same flat form
