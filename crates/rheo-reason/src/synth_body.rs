@@ -25,10 +25,10 @@ pub enum Filter {
     /// part of the mechanism, not the emitter's choice.
     Lt(String, Option<String>),
     Gt(String, Option<String>),
-    /// An arbitrary code predicate over the element, e.g. `value % 2 == 0`.
-    /// The first identifier is the element binding; another free name is a
-    /// capture from the surrounding scope, not a second element.
-    Expr(String),
+    /// An arbitrary code predicate over the element, e.g. `value % 2 == 0`,
+    /// and the element binding the sentence named (when it did). Without it,
+    /// the predicate's first identifier is the binding.
+    Expr(String, Option<String>),
 }
 
 impl Filter {
@@ -36,14 +36,14 @@ impl Filter {
         match self {
             Filter::Lt(..) => "<",
             Filter::Gt(..) => ">",
-            Filter::Expr(_) => "",
+            Filter::Expr(..) => "",
         }
     }
 
     pub fn threshold(&self) -> &str {
         match self {
             Filter::Lt(threshold, _) | Filter::Gt(threshold, _) => threshold,
-            Filter::Expr(predicate) => predicate,
+            Filter::Expr(predicate, _) => predicate,
         }
     }
 
@@ -52,13 +52,13 @@ impl Filter {
     pub fn binder(&self) -> Option<&str> {
         match self {
             Filter::Lt(_, binder) | Filter::Gt(_, binder) => binder.as_deref(),
-            Filter::Expr(_) => self.variable(),
+            Filter::Expr(_, binder) => binder.as_deref().or_else(|| self.variable()),
         }
     }
 
     pub fn predicate(&self) -> Option<&str> {
         match self {
-            Filter::Expr(predicate) => Some(predicate),
+            Filter::Expr(predicate, _) => Some(predicate),
             _ => None,
         }
     }
@@ -98,6 +98,10 @@ impl Filter {
     /// not a macro (`matches!`) or a call (`is_keyword(`). The macro or
     /// function name is syntax, not the element.
     pub fn variable(&self) -> Option<&str> {
+        // The sentence's binding wins over the predicate's first identifier.
+        if let Filter::Expr(_, Some(binder)) = self {
+            return Some(binder.as_str());
+        }
         let predicate = self.predicate()?;
         let mut at = 0usize;
         while at < predicate.len() {
@@ -562,7 +566,8 @@ fn reduce_body(spec: &Spec) -> Result<Body, String> {
                 if threshold.is_empty() || !crate::code_source::is_expression(threshold) {
                     return Err("a filter predicate is not an expression".to_string());
                 }
-                return Ok(Filter::Expr(threshold.to_string()));
+                let binder = Some(filter.declaration.clone()).filter(|binder| !binder.is_empty());
+                return Ok(Filter::Expr(threshold.to_string(), binder));
             }
             if !threshold.is_empty()
                 && !threshold

@@ -894,6 +894,19 @@ engine cannot read; it needs the corpus to report the file per row.
 
 Corpus 3957 exact, lossy 3, refused_spec 0, wrong 0.
 
+**The corpus records file and offset per row; a wrong filter binder
+(2026-11-30).** Each lossy row now prints its file and byte offset. Adjudicating
+them exposed a real wrong body: `meaningful` (`rheo-probability`) synthesized
+`filter(|FILLER| !FILLER.contains(word))` — the predicate's first identifier
+(`FILLER`, a constant) was taken as the element instead of the binder the
+sentence named (`each word`). `Filter::Expr` now carries the sentence's
+binder, and `variable()` prefers it: the body is
+`filter(|&word| !FILLER.contains(word))`. Semantically correct; still not
+exact because the source spells `|word|` on a `.copied()` iterator (the
+by-ref/by-value form, a separate law).
+
+Corpus 3957 exact, lossy 3, refused_spec 0, wrong 0.
+
 ## Real-world prose→code: the cat server (2026-11-30)
 
 Prompt, through the OpenAI-compatible service:
