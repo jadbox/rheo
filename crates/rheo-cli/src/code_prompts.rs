@@ -383,6 +383,9 @@ pub(crate) fn optimize_path(path: &str) -> Result<ExitCode, String> {
     if is_prose_doc(file) {
         return prose_report(file);
     }
+    if !rheo_code::code_reader::is_code_path(file) {
+        return Err(format!("{} has no code adapter", file.display()));
+    }
     let report = optimize_code_file(file)?;
     print_optimize_report(file, &report);
     Ok(ExitCode::SUCCESS)
@@ -467,6 +470,11 @@ fn optimize_dir(dir: &Path) -> Result<ExitCode, String> {
 }
 
 fn audit_file(path: &Path) -> Result<ExitCode, String> {
+    // `language_of` defaults an unknown extension to Rust; a prose file must
+    // not be parsed as the first adapter.
+    if !rheo_code::code_reader::is_code_path(path) {
+        return Err(format!("{} has no code adapter", path.display()));
+    }
     let source =
         fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
     let language = rheo_code::code_reader::language_of(path);
@@ -499,6 +507,9 @@ pub(crate) fn map_path(path: &str) -> Result<ExitCode, String> {
     if root.is_dir() {
         collect(root, &mut files);
     } else {
+        if !rheo_code::code_reader::is_code_path(root) {
+            return Err(format!("{} has no code adapter", root.display()));
+        }
         files.push(root.to_path_buf());
     }
     files.sort();

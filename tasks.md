@@ -515,7 +515,9 @@ later item to dodge a failing earlier one.
    two Python files and refuses each by contract ("optimize is declared for
    Rust only") instead of claiming the directory holds nothing; `map
    tmpagent/py` explains 5 of 9 (4 named refusals). Adding a language is one
-   arm in the reader, not a list to update in four places.
+   arm in the reader, not a list to update in four places. A single-file
+   `audit`/`map`/`optimize` on a path outside the predicate now refuses "no
+   code adapter" instead of falling through `language_of`'s Rust default.
 
    **A directory verb dispatches by adapter (2026-11-30).** `simplify <dir>`
    carried a second, stale walker that collected `.rs` only and called the Rust

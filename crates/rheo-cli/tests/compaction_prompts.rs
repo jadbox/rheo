@@ -237,6 +237,28 @@ fn simplify_a_directory_dispatches_by_adapter() {
 }
 
 #[test]
+fn a_prose_file_has_no_code_adapter() {
+    // An unknown extension used to fall through to the Rust adapter. A prose
+    // file must refuse by name instead of being parsed as code.
+    let dir = temp_dir("prose-adapter");
+    let md = dir.join("notes.md");
+    fs::write(&md, "A task is a unit of work.\n").unwrap();
+
+    for verb in ["audit", "map"] {
+        let output = Command::new(bin())
+            .args(["ask", &format!("{verb} {}", md.display())])
+            .output()
+            .expect("run ask <verb> <prose file>");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("no code adapter"),
+            "{verb} did not refuse the prose file: {stderr}"
+        );
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn natural_condense_prompts_route_and_save_safely() {
     let dir = std::env::temp_dir().join(format!("rheo-condense-save-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
