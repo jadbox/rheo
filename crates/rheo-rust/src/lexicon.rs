@@ -8,22 +8,51 @@ pub struct RustLexicon;
 impl Lexicon for RustLexicon {
     fn sole_slot(&self, line: &str, name: &str) -> Option<String> {
         let text = line.trim();
-        let (ty, rest) = text.split_once(" {")?;
-        let ty = ty.trim();
-        if ty.is_empty()
-            || !ty
-                .chars()
-                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == ':')
-        {
+        if let Some((ty, rest)) = text.split_once(" {") {
+            let ty = ty.trim();
+            if ty.is_empty()
+                || !ty
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == ':')
+            {
+                return None;
+            }
+            let inner = rest.trim_start().strip_suffix('}')?.trim();
+            if inner == name {
+                return Some(format!("field:{ty}"));
+            }
+        }
+        let open = text.find('(')?;
+        if !text.ends_with(')') {
             return None;
         }
-        let inner = rest.trim_start().strip_suffix('}')?.trim();
-        (inner == name).then(|| ty.to_string())
+        let callee = text[..open].trim();
+        let inner = text[open + 1..text.len() - 1].trim();
+        if inner != name || !callee.is_empty() && !is_callee(callee) {
+            return None;
+        }
+        Some(format!("call:{callee}"))
     }
 
     fn build(&self, slot: &str, name: &str, value: &str) -> String {
-        format!("{slot} {{ {name}: {value} }}")
+        if let Some(callee) = slot.strip_prefix("call:") {
+            format!("{callee}({value})")
+        } else if let Some(ty) = slot.strip_prefix("field:") {
+            format!("{ty} {{ {name}: {value} }}")
+        } else {
+            format!("{slot} {{ {name}: {value} }}")
+        }
     }
+}
+
+/// A path-like callee: no control keyword, one argument slot.
+fn is_callee(text: &str) -> bool {
+    !matches!(
+        text,
+        "if" | "while" | "for" | "match" | "return" | "let" | "const" | "fn" | "loop"
+    ) && text
+        .chars()
+        .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | ':' | '.'))
 }
 
 /// The one Rust lexicon.
@@ -55,5 +84,21 @@ mod tests {
         let (text, n) = inline_sole_field("  let x = 1;\n  a::Type { x }", &RUST);
         assert_eq!(text, "  a::Type { x: 1 }");
         assert_eq!(n, 1);
+    }
+
+    #[test]
+    fn a_sole_call_argument_is_inlined() {
+        let (text, n) = inline_sole_field("  let x = 1;\n  Some(x)", &RUST);
+        assert_eq!(text, "  Some(1)");
+        assert_eq!(n, 1);
+        let (text, n) = inline_sole_field("  let x = 1;\n  Box::new(x)", &RUST);
+        assert_eq!(text, "  Box::new(1)");
+        assert_eq!(n, 1);
+    }
+
+    #[test]
+    fn a_call_with_another_argument_is_not_a_sole_slot() {
+        let (_, n) = inline_sole_field("  let x = 1;\n  Some(x, 2)", &RUST);
+        assert_eq!(n, 0);
     }
 }

@@ -24,7 +24,7 @@ The previous ledger is archived at
 | Published TS (local packages) | 199/203 exact · 200 token-equal · 4 not exact · 0 refused | `scripts/scan-published-ts.sh`; 25 files hash-locked, 11 packages. The old 421/455 corpus is retired |
 | Rust corpus | 3522 fast · wrong 0 (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
 | Gate | ~50 s, 211 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
-| Optimizer | 4 laws; sole-field gated on 10 Rust crates + TS | one rewrite each; all suites green; coverage is the filter |
+| Optimizer | 5 laws; condition inline gated on pxfm/kurbo/tract-linalg | sole-slot gated on 10 crates; coverage is the filter |
 | Prose plan merge | merge + named blocker | `rheo ask "simplify …"` |
 | Translator | 33/40 held-out sentences | `code_phrase_holdout` |
 | Dogfood packages | nanoid · tinyglobby · pathe · cookie · escape-html · rheo-ts-dogfood (TS), itoa · adler2 · rheo-marks10 · rheo-retry (Rust) | read + write; generated projects pass their own tests; optimize gated by each suite |
@@ -124,6 +124,15 @@ The previous ledger is archived at
    deterministic tests, the demo simulates two refusals, and the corpus moves
    **6/8 → 7/8** built and exact, `wrong 0`.
 
+9. **The condition-binding optimizer law.** A binding read once in the next
+   `if`/`while` condition is the condition. Acceptance: it fires on three
+   additional real crates with green suites and no wrong rewrite. Falsifier: a
+   second read, a condition with side effects, or a rewrite the suite rejects.
+   **Status:** **done** — `pxfm` 13 rewritten, `kurbo` 1, `tract-linalg` 5;
+   no-test and refused counts recorded; all suites green. The sole-slot law was
+   also widened from fields to one-argument calls (`Some`, `Ok`, `Box::new`),
+   with its own tests.
+
 **Not next:** the cellular automaton. `a 5x5 grid that counts neighbours` does
 not state the replacement rule, initial board, neighbourhood, or boundary, so a
 build would guess. It becomes a task only when the sentence states the update
@@ -188,9 +197,10 @@ later item to dodge a failing earlier one.
 4. **Optimization.** Laws are stated on the statement sequence and gated by the
    covering test. Acceptance: a third law with a measured real-file win; a law
    that never fires on real code is recorded as a loser.
-   **Status:** **4 laws** (inline a returned binding; drop a dead write; fold an
-   accumulator loop; inline an adjacent sole-field constructor). The rewrite is
-   a **line splice**, not a
+   **Status:** **5 laws** (inline a returned binding; inline a single-use binding
+   into the next condition; drop a dead write; fold an accumulator loop; inline
+   an adjacent sole slot, field or one-argument call). The rewrite is a
+   **line splice**, not a
    whole-body re-emission: a body with comments keeps every comment line, and
    only the code lines the law changes are replaced. The sole-field law is
    gated on ten crates — `itoa`, `dtoa`, `rand`, `ryu`, `rayon-core`, `roaring`,
@@ -200,6 +210,16 @@ later item to dodge a failing earlier one.
    Of 201 raw registry sites, 159 explain and project; coverage, not the
    recognizer, is the filter. The sole-field law's raw shape occurs in 258
    registry files.
+
+   **The condition-binding law (2026-11-29).** A binding read once in the next
+   `if`/`while` condition is the condition: `let inside = a > 0; if inside { 1 }
+   else { 0 }` becomes `if a > 0 { 1 } else { 0 }`. The gate is the crate's own
+   test suite; candidates without a test are refused. Measured on additional
+   registry crates: `pxfm` 44 candidates, **13 rewritten**, 50 no-test, 151
+   refused; `kurbo` 6 candidates, **1 rewritten**, 4 no-test, 37 refused;
+   `tract-linalg` 5 candidates, **5 rewritten**, 5 no-test, 46 refused. All
+   three suites stay green. `zerocopy`, `image`, and `safetensors` had no
+   rewrite and are recorded as the no-candidate boundary.
 
    **Reach of the fold law (2026-11-29):** 827 matches in 827 files across
    `crates/` and `tmpagent/`, but **one distinct shape** (the same generated

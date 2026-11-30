@@ -53,6 +53,72 @@ pub trait Lexicon {
     fn build(&self, slot: &str, name: &str, value: &str) -> String;
 }
 
+/// `let x = value;` immediately followed by an `if`/`while` condition that
+/// reads `x` once becomes the condition with the value in its place. The value
+/// is evaluated once at the same point; a later read keeps the binding.
+pub fn inline_condition_binding(text: &str) -> (String, usize) {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out: Vec<String> = Vec::new();
+    let mut inlined = 0usize;
+    let mut at = 0usize;
+    while at < lines.len() {
+        if let Some((name, value)) = binding(lines[at])
+            && let Some(next) = lines.get(at + 1)
+            && condition_reads_once(next, &name)
+            && !reads(&value, &name)
+            && !uses_elsewhere(&lines, &name, at)
+            && let Some(replaced) = replace_word(next, &name, &value)
+        {
+            out.push(replaced);
+            inlined += 1;
+            at += 2;
+            continue;
+        }
+        out.push(lines[at].to_string());
+        at += 1;
+    }
+    (out.join("\n"), inlined)
+}
+
+/// Whether the line is an `if`/`while` condition that names `name` exactly once.
+fn condition_reads_once(line: &str, name: &str) -> bool {
+    let trimmed = line.trim_start();
+    (trimmed.starts_with("if ") || trimmed.starts_with("while "))
+        && word_count(trimmed, name) == 1
+}
+
+/// Count a name as a whole word.
+fn word_count(text: &str, name: &str) -> usize {
+    text.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
+        .filter(|word| *word == name)
+        .count()
+}
+
+/// Replace the one whole-word occurrence of `name` with `value`.
+fn replace_word(text: &str, name: &str, value: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut at = 0usize;
+    while at + name.len() <= text.len() {
+        let found = text[at..].find(name)? + at;
+        let before = found == 0 || !is_word(bytes[found - 1] as char);
+        let after = found + name.len() == bytes.len()
+            || !is_word(bytes[found + name.len()] as char);
+        if before && after {
+            let mut out = String::with_capacity(text.len() + value.len());
+            out.push_str(&text[..found]);
+            out.push_str(value);
+            out.push_str(&text[found + name.len()..]);
+            return Some(out);
+        }
+        at = found + name.len();
+    }
+    None
+}
+
+fn is_word(ch: char) -> bool {
+    ch.is_ascii_alphanumeric() || ch == '_'
+}
+
 /// `let x = value;` immediately followed by a sole shorthand slot for `x`
 /// becomes the slot holding `value`. The value is evaluated once, at the same
 /// point, and moved into the only slot, so no effect is reordered and no
@@ -330,6 +396,20 @@ mod tests {
         let (text, n) = inline_sole_field("    let bytes = [0; 4];\n    Buffer { bytes }", &TestLex);
         assert_eq!(text, "    Buffer { bytes: [0; 4] }");
         assert_eq!(n, 1);
+    }
+
+    #[test]
+    fn a_binding_read_once_in_the_next_condition_is_inlined() {
+        let (text, n) =
+            inline_condition_binding("  let inside = a > 0;\n  if inside { 1 } else { 0 }");
+        assert_eq!(text, "  if a > 0 { 1 } else { 0 }");
+        assert_eq!(n, 1);
+    }
+
+    #[test]
+    fn a_condition_name_read_again_is_kept() {
+        let (_, n) = inline_condition_binding("  let inside = a > 0;\n  if inside { inside }");
+        assert_eq!(n, 0);
     }
 
     #[test]

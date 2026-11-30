@@ -1128,6 +1128,13 @@ they were the law's, so a law that cannot state its diff is a synthesis, not an
 optimization, and it lowers through `synth_body` instead of `optimize`. A body
 no law names is returned unchanged.
 
+**A condition binding is the condition.** `let x = e; if x { … }` is
+`if e { … }` when `x` is read once and nowhere else; the value is evaluated
+once at the same point. A second read, a self-reference, or a line that is not
+an `if`/`while` condition keeps the binding. The law is line-local and its
+oracle is the crate's own test suite; a candidate without a covering test is
+refused, not rewritten.
+
 **A sole-field constructor is a projection, not a Rust rule.** A binding read
 exactly once by a constructor's sole shorthand slot, at the same point, is the
 slot's value: `let x = e; Type { x }` becomes `Type { x: e }`. The engine owns

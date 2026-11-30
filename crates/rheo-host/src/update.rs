@@ -808,16 +808,17 @@ pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
         // body must explain and project before any law runs.
         let current = &source[open + 1..close];
         let (lawed, inlined) = rheo_reason::optimize::inline_returns(current);
+        let (lawed, guarded) = rheo_reason::optimize::inline_condition_binding(&lawed);
         let (lawed, built) = rheo_reason::optimize::inline_sole_field(&lawed, &rheo_rust::RUST);
         let (lawed, dropped) = rheo_reason::optimize::drop_dead_stores(&lawed);
         let (lawed, folded) = rheo_reason::optimize::fold_loops(&lawed);
-        if inlined + built + dropped + folded == 0 {
+        if inlined + guarded + built + dropped + folded == 0 {
             report.unchanged.push(name);
             continue;
         }
         if std::env::var_os("RHEO_OPT_DEBUG").is_some() {
             eprintln!(
-                "{name}: {inlined} inlined, {built} built, {dropped} dropped, {folded} folded\n--- lawed ---\n{lawed}\n---"
+                "{name}: {inlined} inlined, {guarded} guarded, {built} built, {dropped} dropped, {folded} folded\n--- lawed ---\n{lawed}\n---"
             );
         }
         // Only the law's lines changed; every other line is the source's, so
