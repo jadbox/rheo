@@ -10,8 +10,64 @@ use rheo_reason::adapter::{opens_regex, skip_regex};
 /// Explain the free function `name` in `source` (a `.ts`/`.js` file).
 pub fn explain_function(source: &str, name: &str) -> Result<String, String> {
     let body = function_body(source, name)?;
-    let body = rheo_reason::adapter::strip_block_comments(&strip_line_comments(&body));
+    // A block comment is documentation; strip it before any law. The scanner
+    // must know every JavaScript literal because a regex may carry a quote
+    // (`/(^[*!]|[/()[\]{}"])/`), and the shared stripper does not see regex.
+    let body = strip_line_comments(&strip_block_comments(&body));
     explain_body(name, &body)
+}
+
+/// Remove `/* … */` outside strings, templates, and regex literals.
+fn strip_block_comments(body: &str) -> String {
+    let bytes = body.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut at = 0usize;
+    while at < bytes.len() {
+        let ch = bytes[at];
+        if ch == b'"' || ch == b'\'' || ch == b'`' {
+            let quote = ch;
+            out.push(ch);
+            at += 1;
+            while at < bytes.len() {
+                out.push(bytes[at]);
+                if bytes[at] == b'\\' {
+                    at += 1;
+                    if at < bytes.len() {
+                        out.push(bytes[at]);
+                    }
+                } else if bytes[at] == quote {
+                    at += 1;
+                    break;
+                }
+                at += 1;
+            }
+            continue;
+        }
+        if ch == b'/' && bytes.get(at + 1) == Some(&b'*') {
+            at += 2;
+            while at < bytes.len() {
+                if bytes[at] == b'*' && bytes.get(at + 1) == Some(&b'/') {
+                    at += 2;
+                    break;
+                }
+                if bytes[at] == b'\n' {
+                    out.push(b'\n');
+                }
+                at += 1;
+            }
+            continue;
+        }
+        if ch == b'/' && opens_regex(body, at) {
+            let close = skip_regex(bytes, at);
+            let end = (close + 1).min(bytes.len());
+            out.extend_from_slice(&bytes[at..end]);
+            at = end;
+            continue;
+        }
+        out.push(ch);
+        at += 1;
+    }
+    String::from_utf8(out).unwrap_or_else(|_| body.to_string())
 }
 
 /// Remove `// …` outside strings and regex literals, keeping newlines. The
@@ -1101,7 +1157,28 @@ fn block_open(text: &str) -> Option<usize> {
 
 /// The end of one statement's own syntax: a braced run to its `}`, or a
 /// brace-less one to its `;`.
+/// Whether a control statement's body starts with `{`. `None` when the text
+/// is not an `if`/`for`/`while` statement.
+fn control_body_is_braced(text: &str) -> Option<bool> {
+    let text = text.trim_start();
+    let head = ["for ", "while ", "if "]
+        .iter()
+        .find(|head| text.starts_with(*head))?;
+    let after = &text[head.len()..];
+    let open = after.find('(')?;
+    let close = matching(after, open, '(', ')')?;
+    Some(after[close + 1..].trim_start().starts_with('{'))
+}
+
 fn own_end(text: &str) -> Option<usize> {
+    // A brace-less body is not the first `{` in the statement: in
+    // `for (…) pipeline(…, { end: false }).then(…);` the object literal is
+    // an argument, not the loop body. The body ends at its top-level `;`.
+    if control_body_is_braced(text) == Some(false)
+        && let Some(semi) = top_level(text, ';')
+    {
+        return Some(semi + 1);
+    }
     let open = block_open(text);
     let semi = top_level(text, ';');
     match (open, semi) {
@@ -1551,6 +1628,12 @@ fn index_header(header: &str) -> Option<(String, String)> {
                 format!("({}..{}).rev()", flat(lo.trim()), hi.trim()),
             ));
         }
+    }
+    // A range is written from a literal start. `let j = i + 1; j < n; j++`
+    // is a loop over a shifted range; the range sentence would put `i + 1..n`
+    // in the header, which is not the same statement, so restate the loop.
+    if !start.trim().bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
     }
     let (test_var, bound) = test
         .split_once(" < ")
@@ -4242,6 +4325,20 @@ mod loop_form_tests {
         let source = "export function f(xs: string[]): void {\n  for (let x of xs) {\n    x = x + '!';\n  }\n}\n";
         let made = round_trip(source);
         assert!(made.contains("for (let x of xs)"), "{made}");
+    }
+
+    #[test]
+    fn a_regex_quote_does_not_open_a_string() {
+        let source = "export function f(input: string): boolean {\n  if (!/(^[*!]|[\\\"'])/.test(input)) {\n    return false;\n  }\n\n  /**\n   * Tokenize input\n   */\n\n  while (!done()) {\n    next();\n  }\n\n  return true;\n}\n";
+        let prose = explain_function(source, "f").expect("explain");
+        assert!(prose.contains("while"), "{prose}");
+    }
+
+    #[test]
+    fn a_comment_before_a_loop_is_not_a_statement() {
+        let source = "export function f(xs: string[]): number {\n  if (xs.length > 0) {\n    return 1;\n  }\n\n  /**\n   * Tokenize input until we reach end-of-string\n   */\n\n  while (!done()) {\n    next();\n  }\n\n  return 2;\n}\n";
+        let prose = explain_function(source, "f").expect("explain");
+        assert!(prose.contains("while"), "{prose}");
     }
 
     #[test]
