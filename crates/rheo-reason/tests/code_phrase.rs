@@ -174,3 +174,16 @@ fn an_average_refuses_with_its_reason() {
     let error = translate(Language::Rust, "returns the average of `values`").unwrap_err();
     assert!(error.contains("not a total function"), "{error}");
 }
+
+#[test]
+fn joins_maps_the_element_and_joins_in_both_adapters() {
+    let expected = "maps each `name` in `names` to `name.clone()`, then joins the results with `\", \"`.";
+    assert_eq!(
+        translate(Language::Rust, "joins the names with a comma").unwrap(),
+        expected
+    );
+    assert_eq!(
+        translate(Language::TypeScript, "joins the names with a comma").unwrap(),
+        expected
+    );
+}

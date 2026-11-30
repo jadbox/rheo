@@ -235,6 +235,33 @@ fn plural(word: &str) -> String {
     format!("{word}s")
 }
 
+/// A plain English singular for a regular plural: `names` → `name`,
+/// `bodies` → `body`, `classes` → `class`. The collection names one element
+/// when the phrase joins it.
+fn singular(word: &str) -> String {
+    if let Some(stem) = word.strip_suffix("ies") {
+        return format!("{stem}y");
+    }
+    for suffix in ["ses", "xes", "zes", "ches", "shes"] {
+        if let Some(stem) = word.strip_suffix(suffix) {
+            return format!("{stem}{}", &suffix[..suffix.len() - 2]);
+        }
+    }
+    word.strip_suffix('s').unwrap_or(word).to_string()
+}
+
+/// A declared join separator, named by the phrase.
+fn separator_value(text: &str) -> Option<&'static str> {
+    match text.trim() {
+        "a comma" | "a comma and a space" => Some("\", \""),
+        "a space" => Some("\" \""),
+        "a newline" | "a line break" => Some("\"\\n\""),
+        "a semicolon" => Some("\"; \""),
+        "an empty string" | "nothing" => Some("\"\""),
+        _ => None,
+    }
+}
+
 /// The TypeScript spellings of the same phrases. The phrase is the interface;
 /// the method name is the adapter's. A phrase with no TypeScript spelling
 /// refuses by name rather than emitting a Rust call.
@@ -263,6 +290,16 @@ pub fn translate_ts(text: &str) -> Result<String, String> {
         if let Some(method) = method {
             return Ok(format!("returns `{owner}.{method}()`."));
         }
+    }
+    if let Some(rest) = text.strip_prefix("joins the ")
+        && let Some((collection, separator)) = rest.split_once(" with ")
+        && let Some(collection) = name_only(collection)
+        && let Some(sep) = separator_value(separator)
+    {
+        let element = singular(&collection);
+        return Ok(format!(
+            "maps each `{element}` in `{collection}` to `{element}.clone()`, then joins the results with `{sep}`."
+        ));
     }
     if let Some(singular) = text.strip_prefix("doubles every ")
         && let Some(singular) = name_only(singular)
@@ -293,6 +330,17 @@ pub fn translate_ts(text: &str) -> Result<String, String> {
 
 fn translate_rust(text: &str) -> Result<String, String> {
     let text = text.trim().trim_end_matches('.').trim();
+    // `joins the names with a comma`: map the element's clone, then join.
+    if let Some(rest) = text.strip_prefix("joins the ")
+        && let Some((collection, separator)) = rest.split_once(" with ")
+        && let Some(collection) = name_only(collection)
+        && let Some(sep) = separator_value(separator)
+    {
+        let element = singular(&collection);
+        return Ok(format!(
+            "maps each `{element}` in `{collection}` to `{element}.clone()`, then joins the results with `{sep}`."
+        ));
+    }
     // `doubles every value`: a map over the element's regular plural.
     if let Some(singular) = text.strip_prefix("doubles every ")
         && let Some(singular) = name_only(singular)
