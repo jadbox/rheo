@@ -24,7 +24,7 @@ The previous ledger is archived at
 | Published TS (local packages) | 233/233 exact · 233 token-equal · 0 not exact · 0 refused | `scripts/scan-published-ts.sh`; 32 files hash-locked, 14 packages. The old 421/455 corpus is retired |
 | Rust corpus | 3543 fast · wrong 0 (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
 | Gate | ~50 s, 211 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
-| Optimizer | 6 laws; condition inline gated on pxfm/kurbo/tract-linalg; call inline gated on pxfm/memchr | sole-slot gated on 10 crates; coverage is the filter |
+| Optimizer | 6 laws; condition inline gated on pxfm/kurbo/tract-linalg; call inline gated on pxfm/memchr/base64 | sole-slot gated on 10 crates; coverage is the filter |
 | Prose plan merge | merge + named blocker | `rheo ask "simplify …"` |
 | Translator | 40/41 held-out sentences (1 honest refusal) | `code_phrase_holdout` |
 | Dogfood packages | nanoid · tinyglobby · pathe · cookie · escape-html · rheo-ts-dogfood 14 functions (TS) · rheo-log-report 17 functions across 3 modules (TS) · rheo-tic-tac-toe 7 functions (Rust) · rheo-wordcount 41-word file/stream CLI (Rust), itoa · adler2 · rheo-marks10 · rheo-retry (Rust) | read + write; generated projects pass their own tests; optimize gated by each suite |
@@ -288,8 +288,11 @@ later item to dodge a failing earlier one.
    test, recorded as no-test. A second independent crate, `memchr` 2.7.6,
    rewrites **8 call sites** (`count` in the SSE2, AVX2, wasm SIMD, NEON, and
    generic backends; `find`/`rfind` in Rabin-Karp; `memmem::searcher::new`),
-   with the suite at **141 + 24 tests passed, 0 failed**. The law is neutral
-   and the TypeScript optimizer applies it too.
+   with the suite at **141 + 24 tests passed, 0 failed**. A third independent
+   crate, `base64` 0.22.1, rewrites **2 call sites** (`write::write` and a test
+   helper), with **38 tests passed, 0 failed**; the production rewrite inlines
+   `input_complete_chunks_len` into `cmp::min`. The law is neutral and the
+   TypeScript optimizer applies it too.
 
    **Reach of the fold law (2026-11-29):** 827 matches in 827 files across
    `crates/` and `tmpagent/`, but **one distinct shape** (the same generated
