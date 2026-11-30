@@ -575,6 +575,20 @@ later item to dodge a failing earlier one.
    whose type has an observable `Drop` is not modeled; the covering test is the
    oracle and that destructor is the falsifier.
 
+   **Loop trips: repeat by class (2026-11-30).** `Class::IDEMPOTENT` joins
+   `pure`; the adapter reads `@idempotent` and `# Effects: idempotent`.
+   `collapse_loops` folds a literal numeric range (`for (let i = 0; i < 4;
+   i++)`, `for _ in 0..4`) with one discarded call, loop-invariant arguments,
+   and a pure or idempotent callee to one trip; a literal zero-trip loop is
+   removed. An unproven bound, an index read, an observable or fallible callee,
+   or a multi-statement body keeps the loop. Measured: `tmpagent/effects-loop`
+   **2 rewritten** (`finite` collapses, `zero` removes), `observed` and
+   `indexed` kept, `node --test` 4/4; `tmpagent/effects-loop-rs` **2
+   rewritten**, `indexed` kept, `cargo test` green. Pristine `pathe` stays 2
+   (`join`) and `tinyglobby` 0, suites 1 and 130 green: neither has a literal
+   finite loop over an idempotent callee. Boundary: only literal numeric
+   ranges and a one-call body; `..=` and a computed bound refuse.
+
    **A read moves by position, not purity (2026-11-30).** A single-read binding
    may now carry a call when the header evaluates it exactly once at the
    binding's point: an `if`/`while` condition or a `for … of` iterable. A read

@@ -50,11 +50,24 @@ pub enum Class {
 
 impl Class {
     pub const PURE: Self = Self::Known(EffectSet::PURE);
+    /// Repeats to the same state: the one class a finite loop may collapse.
+    pub const IDEMPOTENT: Self = Self::Known(EffectSet {
+        idempotent: true,
+        observable: false,
+        fallible: false,
+    });
 
     /// Whether the call has no way to be observed: the only class that makes a
     /// discarded result removable.
     pub fn is_pure(self) -> bool {
         self == Self::PURE
+    }
+
+    /// Repeating the body does not add an observation: exactly `idempotent`,
+    /// with no observable or fallible part. `pure` is not idempotent here; the
+    /// loop law accepts either, because the empty set also repeats safely.
+    pub fn is_idempotent(self) -> bool {
+        self == Self::IDEMPOTENT
     }
 
     /// The class of a call: the callee's class joined with its arguments'. An
@@ -166,6 +179,20 @@ mod tests {
         });
         assert_eq!(observable.join(Class::PURE), observable);
         assert!(!observable.is_pure());
+    }
+
+    #[test]
+    fn idempotent_is_one_class_and_not_pure() {
+        assert!(Class::IDEMPOTENT.is_idempotent());
+        assert!(!Class::IDEMPOTENT.is_pure());
+        assert!(!Class::PURE.is_idempotent());
+        assert!(!Class::Unknown.is_idempotent());
+        let observable = Class::Known(EffectSet {
+            idempotent: true,
+            observable: true,
+            ..EffectSet::PURE
+        });
+        assert!(!observable.is_idempotent());
     }
 
     #[test]

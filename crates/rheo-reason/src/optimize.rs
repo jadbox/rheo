@@ -534,6 +534,98 @@ pub fn drop_dead_calls(text: &str, classes: &dyn crate::effect::CalleeClass) -> 
     (out.join("\n"), dropped)
 }
 
+/// Collapse a finite numeric-range loop to one trip when the body is one call
+/// of a pure or idempotent callee, the call does not read the index, and the
+/// trip count is a literal. `repeat(S, n) = repeat(S, 1)` holds only for a
+/// body that repeats without a new observation; an observable or fallible body
+/// is N observations or N failure opportunities and keeps the loop. A literal
+/// zero-trip loop is removed whatever the class: its body never runs.
+pub fn collapse_loops(text: &str, classes: &dyn crate::effect::CalleeClass) -> (String, usize) {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out: Vec<String> = Vec::new();
+    let mut collapsed = 0usize;
+    let mut at = 0usize;
+    while at < lines.len() {
+        if let Some((trips, variable)) = range_loop(lines[at])
+            && at + 2 < lines.len()
+            && lines[at + 2].trim() == "}"
+        {
+            let body = lines[at + 1].trim();
+            let header = &lines[at][..lines[at].len() - lines[at].trim_start().len()];
+            if trips == 0 {
+                collapsed += 1;
+                at += 3;
+                continue;
+            }
+            let single =
+                !body.contains(['{', '}']) && body.ends_with(';') && body.matches(';').count() == 1;
+            if single
+                && !reads_word(body, variable)
+                && let Some(callee) = call_callee(body.trim_end_matches(';').trim())
+                && {
+                    let class = classes.class(&callee);
+                    class.is_pure() || class.is_idempotent()
+                }
+            {
+                out.push(format!("{header}{body}"));
+                collapsed += 1;
+                at += 3;
+                continue;
+            }
+        }
+        out.push(lines[at].to_string());
+        at += 1;
+    }
+    (out.join("\n"), collapsed)
+}
+
+/// The trip count and index variable of a literal numeric-range header:
+/// `for (let i = 0; i < N; i++) {` or `for _ in 0..N {`. A bound that is a
+/// name, an expression, or a `..=` is unproven.
+fn range_loop(line: &str) -> Option<(usize, &str)> {
+    let header = line.trim();
+    if let Some(rest) = header
+        .strip_prefix("for (")
+        .and_then(|rest| rest.strip_suffix(") {"))
+    {
+        let mut parts = rest.split(';');
+        let init = parts.next()?.trim();
+        let condition = parts.next()?.trim();
+        let step = parts.next()?.trim();
+        let (variable, start) = init.split_once(" = ")?;
+        let variable = variable.strip_prefix("let ")?.trim();
+        if start.trim() != "0" || step != format!("{variable}++") {
+            return None;
+        }
+        let (left, bound) = condition.split_once(" < ")?;
+        if left.trim() != variable {
+            return None;
+        }
+        return Some((bound.trim().parse().ok()?, variable));
+    }
+    if let Some(rest) = header
+        .strip_prefix("for ")
+        .and_then(|rest| rest.strip_suffix(" {"))
+    {
+        let (variable, range) = rest.split_once(" in ")?;
+        let (start, bound) = range.split_once("..")?;
+        if start.trim() != "0" || bound.contains('=') {
+            return None;
+        }
+        return Some((bound.trim().parse().ok()?, variable.trim()));
+    }
+    None
+}
+
+/// Whether `word` occurs as a whole word in `text`.
+fn reads_word(text: &str, word: &str) -> bool {
+    !word.is_empty()
+        && word != "_"
+        && text
+            .split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
+            .any(|part| part == word)
+}
+
 /// Remove a discarded value whose **callee** is pure: `let _ = f();` and
 /// Rust's `drop(f());`. The wildcard binding reads nothing, so the value is
 /// `Dead` by construction; the value's own destructor is the boundary the
@@ -971,6 +1063,68 @@ mod tests {
         // A `for … of` iterable is a header: evaluated once, before the loop.
         let (_, n) = inline_condition_binding("  const xs = build();\n  for (const x of xs) {");
         assert_eq!(n, 1);
+    }
+
+    #[test]
+    fn a_finite_idempotent_loop_collapses_to_one_trip() {
+        let mut classes = crate::effect::Declared::new();
+        classes.insert("reset", crate::effect::Class::IDEMPOTENT);
+        let (text, n) = collapse_loops(
+            "  for (let i = 0; i < 4; i++) {\n    reset(x);\n  }\n  return x;",
+            &classes,
+        );
+        assert_eq!(n, 1, "{text}");
+        assert_eq!(text, "  reset(x);\n  return x;");
+    }
+
+    #[test]
+    fn a_zero_trip_loop_is_removed_and_an_unproven_bound_keeps_it() {
+        let classes = crate::effect::Declared::new();
+        let (text, n) = collapse_loops(
+            "  for (let i = 0; i < 0; i++) {\n    reset(x);\n  }\n  return x;",
+            &classes,
+        );
+        assert_eq!(n, 1, "{text}");
+        assert_eq!(text, "  return x;");
+        // A name is not a trip count.
+        let (_, n) = collapse_loops(
+            "  for (let i = 0; i < n; i++) {\n    reset(x);\n  }",
+            &classes,
+        );
+        assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn a_loop_is_kept_when_the_body_reads_the_index_or_observes() {
+        let mut classes = crate::effect::Declared::new();
+        classes.insert("reset", crate::effect::Class::IDEMPOTENT);
+        let (_, n) = collapse_loops(
+            "  for (let i = 0; i < 4; i++) {\n    reset(i);\n  }",
+            &classes,
+        );
+        assert_eq!(n, 0);
+        classes.insert(
+            "log",
+            crate::effect::Class::Known(crate::effect::EffectSet {
+                idempotent: true,
+                observable: true,
+                fallible: false,
+            }),
+        );
+        let (_, n) = collapse_loops(
+            "  for (let i = 0; i < 4; i++) {\n    log(x);\n  }",
+            &classes,
+        );
+        assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn a_rust_range_loop_collapses() {
+        let mut classes = crate::effect::Declared::new();
+        classes.insert("reset", crate::effect::Class::IDEMPOTENT);
+        let (text, n) = collapse_loops("    for _ in 0..3 {\n        reset(x);\n    }", &classes);
+        assert_eq!(n, 1, "{text}");
+        assert_eq!(text, "    reset(x);");
     }
 
     #[test]

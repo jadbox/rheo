@@ -608,6 +608,18 @@ fn matching_brace(text: &str, open: usize) -> Option<usize> {
 /// The callee classes a Rust file declares in the doc block directly above a
 /// function: `# Effects: pure`, the convention that sits beside `# Safety`
 /// and `# Panics`. No marker is `Unknown`, never pure.
+/// The class a declaration's doc block states: idempotent first, then pure.
+/// No marker is `None`; an inferred closed body is the caller's fallback.
+fn declared_class(prefix: &str) -> Option<rheo_reason::effect::Class> {
+    if doc_block_marks(prefix, "@idempotent") || doc_block_marks(prefix, "# effects: idempotent") {
+        Some(rheo_reason::effect::Class::IDEMPOTENT)
+    } else if doc_block_marks(prefix, "@pure") || doc_block_marks(prefix, "# effects: pure") {
+        Some(rheo_reason::effect::Class::PURE)
+    } else {
+        None
+    }
+}
+
 fn declared_rust_classes(source: &str) -> rheo_reason::effect::Declared {
     let mut classes = rheo_reason::effect::Declared::new();
     for name in rheo_reason::code_source::library_function_names(source) {
@@ -617,10 +629,15 @@ fn declared_rust_classes(source: &str) -> rheo_reason::effect::Declared {
         let Some(at) = source.find(slice) else {
             continue;
         };
-        let is_pure = doc_block_marks(&source[..at], "# effects: pure")
-            || body_of_rust(slice).is_some_and(rheo_reason::effect::closed_body_is_pure);
-        if is_pure {
-            classes.insert(name, rheo_reason::effect::Class::PURE);
+        let class = declared_class(&source[..at]).unwrap_or_else(|| {
+            if body_of_rust(slice).is_some_and(rheo_reason::effect::closed_body_is_pure) {
+                rheo_reason::effect::Class::PURE
+            } else {
+                rheo_reason::effect::Class::Unknown
+            }
+        });
+        if class != rheo_reason::effect::Class::Unknown {
+            classes.insert(name, class);
         }
     }
     classes
@@ -636,7 +653,8 @@ fn declared_package_classes_ts(package: &Path) -> rheo_reason::effect::Declared 
     let mut files = Vec::new();
     collect_package_ts(package, &mut files);
     let mut seen: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
-    let mut pure: std::collections::BTreeMap<String, bool> = std::collections::BTreeMap::new();
+    let mut class: std::collections::BTreeMap<String, rheo_reason::effect::Class> =
+        std::collections::BTreeMap::new();
     for file in files {
         let Ok(source) = std::fs::read_to_string(&file) else {
             continue;
@@ -646,13 +664,18 @@ fn declared_package_classes_ts(package: &Path) -> rheo_reason::effect::Declared 
                 continue;
             };
             let slice = &source[start..end];
-            let is_pure = doc_block_marks(&source[..start], "@pure")
-                || body_of_ts(slice).is_some_and(rheo_reason::effect::closed_body_is_pure);
+            let declared = declared_class(&source[..start]).unwrap_or_else(|| {
+                if body_of_ts(slice).is_some_and(rheo_reason::effect::closed_body_is_pure) {
+                    rheo_reason::effect::Class::PURE
+                } else {
+                    rheo_reason::effect::Class::Unknown
+                }
+            });
             *seen.entry(name.clone()).or_default() += 1;
-            pure.insert(name, is_pure);
+            class.insert(name, declared);
         }
     }
-    known_classes(seen, pure)
+    known_classes(seen, class)
 }
 
 /// The classes one TypeScript file may rely on: its own pure declarations,
@@ -665,23 +688,34 @@ fn file_classes_ts(
 ) -> rheo_reason::effect::Declared {
     use rheo_reason::effect::{CalleeClass, Class};
     let mut classes = rheo_reason::effect::Declared::new();
-    let mut local: std::collections::BTreeMap<String, bool> = std::collections::BTreeMap::new();
+    let mut local: std::collections::BTreeMap<String, Class> = std::collections::BTreeMap::new();
     for name in rheo_ts::function_names(source) {
         let Some((start, end)) = rheo_ts::function_range(source, &name) else {
             continue;
         };
         let slice = &source[start..end];
-        let is_pure = doc_block_marks(&source[..start], "@pure")
-            || body_of_ts(slice).is_some_and(rheo_reason::effect::closed_body_is_pure);
-        // A duplicate local name is not a class: two declarations share it.
-        let entry = local.entry(name).or_insert(is_pure);
-        if !is_pure {
-            *entry = false;
+        let class = declared_class(&source[..start]).unwrap_or_else(|| {
+            if body_of_ts(slice).is_some_and(rheo_reason::effect::closed_body_is_pure) {
+                Class::PURE
+            } else {
+                Class::Unknown
+            }
+        });
+        // A duplicate local name with a different class is not one class.
+        match local.entry(name) {
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                entry.insert(class);
+            }
+            std::collections::btree_map::Entry::Occupied(mut entry) => {
+                if *entry.get() != class {
+                    entry.insert(Class::Unknown);
+                }
+            }
         }
     }
-    for (name, is_pure) in &local {
-        if *is_pure {
-            classes.insert(name, Class::PURE);
+    for (name, class) in &local {
+        if *class != Class::Unknown {
+            classes.insert(name, *class);
         }
     }
     for line in source.lines() {
@@ -715,8 +749,9 @@ fn file_classes_ts(
             if local.contains_key(local_name) {
                 continue;
             }
-            if package.class(original).is_pure() {
-                classes.insert(local_name, Class::PURE);
+            let class = package.class(original);
+            if class.is_pure() || class.is_idempotent() {
+                classes.insert(local_name, class);
             }
         }
     }
@@ -763,12 +798,16 @@ fn body_of_ts(slice: &str) -> Option<&str> {
 /// `Unknown`: two functions may share a name and only one be pure.
 fn known_classes(
     seen: std::collections::BTreeMap<String, usize>,
-    pure: std::collections::BTreeMap<String, bool>,
+    declared: std::collections::BTreeMap<String, rheo_reason::effect::Class>,
 ) -> rheo_reason::effect::Declared {
     let mut classes = rheo_reason::effect::Declared::new();
     for (name, count) in seen {
-        if count == 1 && pure.get(&name).copied().unwrap_or(false) {
-            classes.insert(name, rheo_reason::effect::Class::PURE);
+        let class = declared
+            .get(&name)
+            .copied()
+            .unwrap_or(rheo_reason::effect::Class::Unknown);
+        if count == 1 && class != rheo_reason::effect::Class::Unknown {
+            classes.insert(name, class);
         }
     }
     classes
@@ -1041,10 +1080,12 @@ fn optimize_file_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport,
         let (lawed, called) = rheo_reason::optimize::inline_call_argument(&lawed);
         let (lawed, built) = rheo_reason::optimize::inline_sole_field(&lawed, &rheo_rust::RUST);
         let (lawed, dropped) = rheo_reason::optimize::drop_dead_stores(&lawed);
+        let (lawed, collapsed) = rheo_reason::optimize::collapse_loops(&lawed, &classes);
         let (lawed, dead) = rheo_reason::optimize::drop_dead_calls(&lawed, &classes);
         let (lawed, discarded) = rheo_reason::optimize::drop_dead_discards(&lawed, &classes);
         let (lawed, folded) = rheo_reason::optimize::fold_loops(&lawed);
-        if inlined + guarded + called + built + dropped + dead + discarded + folded == 0 {
+        if inlined + guarded + called + built + dropped + collapsed + dead + discarded + folded == 0
+        {
             report.unchanged.push(name);
             continue;
         }
@@ -1540,6 +1581,8 @@ fn optimize_ts_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport, S
         let (source_lawed, source_built) =
             rheo_reason::optimize::inline_sole_field(&source_lawed, &rheo_ts::TS);
         let (source_lawed, source_dropped) = rheo_reason::optimize::drop_dead_stores(&source_lawed);
+        let (source_lawed, source_collapsed) =
+            rheo_reason::optimize::collapse_loops(&source_lawed, &classes);
         let (source_lawed, source_dead) =
             rheo_reason::optimize::drop_dead_calls(&source_lawed, &classes);
         let (source_lawed, source_discarded) =
@@ -1549,6 +1592,7 @@ fn optimize_ts_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport, S
             + source_called
             + source_built
             + source_dropped
+            + source_collapsed
             + source_dead
             + source_discarded;
         // The print is the canonical fallback for a body no source law fires on.

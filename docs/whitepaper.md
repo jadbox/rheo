@@ -1174,8 +1174,16 @@ and a ternary, with no call, member access, index, arithmetic, mutation,
 allocation, or async/exception operator; a name declared twice is `Unknown`.
 That inference is a bounded claim: a coercion that throws is its falsifier, and
 the covering test remains the oracle. The covering test still gates the
-rewrite. Loop trips and a named failure identity are the same law's next
-projections.
+rewrite.
+
+**A finite loop repeats by class, not by shape.** `repeat(S, 0)` is the empty
+set, so a literal zero-trip loop is removed whatever its body. `repeat(S, n)`
+is `S` only when the body's class is pure or idempotent: an observable body is
+N observations, a fallible body N failure opportunities, and both keep the
+loop. The trip count must be a literal, the body one discarded call, and the
+call's arguments loop-invariant; an index read, an unknown bound, or a body
+with another statement refuses. A named failure identity remains the same
+law's next projection.
 
 **A read moves by its position, not its purity.** A single-read binding may
 carry a call when the header evaluates it exactly once at the binding's own

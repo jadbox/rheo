@@ -3,8 +3,8 @@
 **Status:** Accepted (2026-11-30). Implemented: a discarded pure call, a
 wildcard binding, and `drop(<pure call>)` (`drop_dead_calls`,
 `drop_dead_discards`), gated by the covering test; closed-body inference and
-relative-import resolution. Loop trips and fallible failure identity remain
-stated, not implemented.
+relative-import resolution; and a literal finite loop collapses by class
+(`collapse_loops`). A named failure identity remains stated, not implemented.
 **Context:** `tasks.md` records the proposal; the IR carries no class or trip
 count, so `drop_dead_stores` refuses `let x = f();`.
 
