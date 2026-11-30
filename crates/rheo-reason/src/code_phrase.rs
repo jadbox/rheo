@@ -291,6 +291,21 @@ pub fn translate_ts(text: &str) -> Result<String, String> {
             return Ok(format!("returns `{owner}.{method}()`."));
         }
     }
+    if let Some(rest) = text.strip_prefix("returns the sum of the ")
+        && let Some((term, owner)) = rest.split_once(" values in ")
+        && let Some(owner) = name_only(owner)
+    {
+        let predicate = match term.trim() {
+            "even" => "x % 2 == 0",
+            "odd" => "x % 2 != 0",
+            "positive" => "x > 0",
+            "negative" => "x < 0",
+            other => return Err(format!("an unmapped term: {other}")),
+        };
+        return Ok(format!(
+            "keeps the `{owner}` when `{predicate}` and returns the sum of them."
+        ));
+    }
     for (word, clause) in [("largest", "largest"), ("smallest", "smallest")] {
         if let Some(rest) = text.strip_prefix(&format!("returns the {word} value in "))
             && let Some(owner) = name_only(rest)
@@ -409,6 +424,22 @@ fn translate_rust(text: &str) -> Result<String, String> {
             return Err(format!("the collection is not a name: {collection}"));
         }
         return Ok(format!("keeps the `{collection}` when `{predicate}`."));
+    }
+    // `returns the sum of the even values in `xs``: a filter then a sum.
+    if let Some(rest) = text.strip_prefix("returns the sum of the ")
+        && let Some((term, owner)) = rest.split_once(" values in ")
+        && let Some(owner) = name_only(owner)
+    {
+        let predicate = match term.trim() {
+            "even" => "x % 2 == 0",
+            "odd" => "x % 2 != 0",
+            "positive" => "x > 0",
+            "negative" => "x < 0",
+            other => return Err(format!("an unmapped term: {other}")),
+        };
+        return Ok(format!(
+            "keeps the `{owner}` when `{predicate}` and returns the sum of them."
+        ));
     }
     // `returns the largest value in `xs``: a reduction over the collection.
     // The value noun is the sentence's; the clause names the reduction.

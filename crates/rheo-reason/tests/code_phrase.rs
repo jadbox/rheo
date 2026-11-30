@@ -200,3 +200,16 @@ fn largest_maps_to_the_reduction_clause_in_both_adapters() {
         expected
     );
 }
+
+#[test]
+fn even_sum_maps_to_filter_then_sum_in_both_adapters() {
+    let expected = "keeps the `xs` when `x % 2 == 0` and returns the sum of them.";
+    assert_eq!(
+        translate(Language::Rust, "returns the sum of the even values in `xs`").unwrap(),
+        expected
+    );
+    assert_eq!(
+        translate(Language::TypeScript, "returns the sum of the even values in `xs`").unwrap(),
+        expected
+    );
+}
