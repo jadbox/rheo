@@ -181,3 +181,23 @@ fn an_else_body_with_a_loop_keeps_its_trailing_clause() {
         made.body
     );
 }
+
+#[test]
+fn a_tail_after_an_early_return_is_the_value() {
+    // `if c { return 1; } if c { 2 } else { 3 }`: the final if is the value,
+    // so the writer must not append a semicolon after it.
+    let source = r#"fn f(x: bool) -> i64 {
+    if x { return 1; }
+    if x { 2 } else { 3 }
+}"#;
+    let sentence = explain_function(source).expect("explain");
+    assert!(sentence.ends_with("`."), "{sentence}");
+    let spec = project_prose("test", &sentence).expect("project");
+    let made = synth_with(&spec, Some("fn f(x: bool) -> i64")).expect("synth");
+    let flat: String = made.body.split_whitespace().collect();
+    assert!(
+        flat.ends_with("else{3}"),
+        "the final if is the value: {}",
+        made.body
+    );
+}

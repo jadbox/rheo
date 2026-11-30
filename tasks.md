@@ -783,6 +783,17 @@ Corpus 3938 → **3940**, lossy 5, refused_spec 0, wrong 0. `render_prose`
 still rebuilds `Ok(sentence);`: its tail is a *quoted* block inside an older
 quoted composition, so the residual `;` is after the quote, not in this arm.
 
+**A body tail after an early return is the value (2026-11-30).**
+`explain_with_tail` composed the rest of the body as a clause but kept a
+restated `then X`, so the writer appended `;` to the tail. A quoted tail
+(`then ``` … ``` `) is the site of `render_prose`'s `Ok(sentence);` — the
+function returned `()` instead of `Result`. The tail clause is now `returns` when it is a *quoted* tail; a plain
+statement tail keeps its own law (the broad form added a brace in another
+body). `render_prose` is identical.
+
+Corpus 3940 → **3942**, lossy 5 → **4**, refused_spec 0, wrong 0. A regression
+test pins the tail (`a_tail_after_an_early_return_is_the_value`).
+
 ## Real-world prose→code: the cat server (2026-11-30)
 
 Prompt, through the OpenAI-compatible service:

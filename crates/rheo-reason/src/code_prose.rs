@@ -2243,6 +2243,13 @@ fn explain_with_tail(name: &str, prefix: &str, head: String, tail: &str) -> Resu
     let tail_clause = strip_lead(name, &tail_text)?
         .trim_end_matches('.')
         .to_string();
+    // A quoted tail is the function's value; a plain statement tail keeps
+    // its own law.
+    let tail_clause = if tail_clause.starts_with("then ```") {
+        format!("returns {}", tail_clause.trim_start_matches("then "))
+    } else {
+        tail_clause
+    };
     let mut clauses = Vec::new();
     let binding = prefix.trim().trim_end_matches(';').trim();
     if !binding.is_empty() {
