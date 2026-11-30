@@ -867,6 +867,18 @@ by position (lossy 3, 8 refusals) and on the raw last clause (lossy 11).
 Corpus 3955 → **3957**, lossy 4 → **3**, refused_spec 0, wrong 0.
 `ask_discover` is identical; a regression test pins both arm forms.
 
+**`format_text`'s residual is an else extent (2026-11-30).** The policy/
+manifest `format_text` (ops.rs, the third of that name) composes the else's
+trailing `out.push_str(…)` as a *sibling* of `otherwise` — the sentence reads
+`otherwise [ … ]; then `out.push_str(…)`` — though the source has the push
+inside the else, after the loop. `block_otherwise` brackets the composed body,
+but the reader's else extent closes before the push. This is the else extent,
+not the arm tail. `render_to_emitted` and `meaningful<'a>` remain (the former
+looks like the harness misattribution class: its explanation names
+`from_body`).
+
+Corpus 3957 exact, lossy 3, refused_spec 0, wrong 0.
+
 ## Real-world prose→code: the cat server (2026-11-30)
 
 Prompt, through the OpenAI-compatible service:
