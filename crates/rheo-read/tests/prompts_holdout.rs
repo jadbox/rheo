@@ -130,12 +130,12 @@ fn holdout_prompt_gold_answers_or_refuses() {
         println!("  {miss}");
     }
     assert_eq!(false_answers, 0, "a non-answer printed rows");
-    // The running-head law met Buddha Mind at 45/46 (0.98). Keep 0.95 as the
-    // floor: the remaining row (an instruction/adjective passage) is named,
-    // not hidden. Do not lower it without a recorded decision.
+    // The subject-clause tier and the sortal predicate met the last row:
+    // 46/46 (1.00). The floor is 1.0; a regression is a failure, not a lower
+    // percentage. A gold row found wrong is fixed or recorded as a decision.
     assert!(
-        exact as f64 / total as f64 >= 0.95,
-        "held-out prompt accuracy regressed below the 0.95 floor"
+        exact as f64 / total as f64 >= 1.0,
+        "held-out prompt accuracy regressed below 1.00"
     );
 }
 

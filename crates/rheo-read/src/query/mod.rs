@@ -1461,7 +1461,7 @@ fn passages_in_scope(document: &str, term: &str, scope: &Scope) -> Vec<Row> {
     if needle.is_empty() {
         return Vec::new();
     }
-    let mut found: Vec<(usize, String, usize)> = Vec::new();
+    let mut found: Vec<(usize, String, usize, u8)> = Vec::new();
     for page in crate::reader::pages(document) {
         if page.number < scope.start || page.number > scope.end {
             continue;
@@ -1472,7 +1472,8 @@ fn passages_in_scope(document: &str, term: &str, scope: &Scope) -> Vec<Row> {
                 continue;
             }
             let words = sentence.split_whitespace().count();
-            found.push((page.number, sentence, words));
+            let tier = u8::from(subject_clause(&lower, &needle));
+            found.push((page.number, sentence, words, tier));
         }
     }
     rank_passages(term, found)
@@ -1491,7 +1492,8 @@ fn passages_window_in_scope(document: &str, term: &str, scope: &Scope) -> Vec<Ro
     if terms.len() < 2 || !terms.iter().any(|term| term.chars().count() >= 4) {
         return Vec::new();
     }
-    let mut found: Vec<(usize, String, usize)> = Vec::new();
+    let needle = fold_separators(&fold_apostrophes(term));
+    let mut found: Vec<(usize, String, usize, u8)> = Vec::new();
     for page in crate::reader::pages(document) {
         if page.number < scope.start || page.number > scope.end {
             continue;
@@ -1502,7 +1504,8 @@ fn passages_window_in_scope(document: &str, term: &str, scope: &Scope) -> Vec<Ro
                 continue;
             }
             let words = sentence.split_whitespace().count();
-            found.push((page.number, sentence, words));
+            let tier = u8::from(subject_clause(&lower, &needle));
+            found.push((page.number, sentence, words, tier));
         }
     }
     rank_passages(term, found)
@@ -2298,7 +2301,7 @@ fn passages(document: &str, term: &str) -> Vec<Row> {
     };
     // A contents page or an index line contains the term but is not a passage.
     // Prefer prose: at least six words, few numeric tokens, no `Contents`.
-    let mut found: Vec<(usize, String, usize)> = Vec::new();
+    let mut found: Vec<(usize, String, usize, u8)> = Vec::new();
     for page in crate::reader::pages(document) {
         for sentence in crate::reader::sentences(&page.text) {
             let prose = prose_part(&sentence);
@@ -2317,7 +2320,8 @@ fn passages(document: &str, term: &str) -> Vec<Row> {
                 continue;
             }
             let words = sentence.split_whitespace().count();
-            found.push((page.number, sentence, words));
+            let tier = u8::from(subject_clause(&lower, &needle));
+            found.push((page.number, sentence, words, tier));
         }
     }
     rank_passages(term, found)
@@ -2379,28 +2383,155 @@ fn heading_names(sentence: &str, needle: &str, single: bool) -> bool {
     label == needle
 }
 
-fn rank_passages(label: &str, found: Vec<(usize, String, usize)>) -> Vec<Row> {
+/// Whether the term is the subject of a finite or relative clause: the next
+/// token after it is a verb (`Web Sockets requires …`, `the protocol that Web
+/// Sockets use …`). A term after a transitive verb (`supports Web Sockets`) or
+/// before a noun (`audio element`) is a mention, not the clause's subject.
+fn subject_clause(lower: &str, needle: &str) -> bool {
+    const VERBS: &[&str] = &[
+        "is",
+        "are",
+        "was",
+        "were",
+        "be",
+        "been",
+        "has",
+        "have",
+        "had",
+        "do",
+        "does",
+        "did",
+        "can",
+        "could",
+        "will",
+        "would",
+        "shall",
+        "should",
+        "may",
+        "might",
+        "must",
+        "uses",
+        "use",
+        "used",
+        "requires",
+        "require",
+        "supports",
+        "support",
+        "provides",
+        "provide",
+        "allows",
+        "allow",
+        "contains",
+        "contain",
+        "includes",
+        "include",
+        "sends",
+        "send",
+        "receives",
+        "receive",
+        "stores",
+        "store",
+        "makes",
+        "make",
+        "means",
+        "mean",
+        "refers",
+        "refer",
+        "represents",
+        "represent",
+        "enables",
+        "enable",
+        "adds",
+        "add",
+        "creates",
+        "create",
+        "draws",
+        "draw",
+        "displays",
+        "display",
+        "controls",
+        "control",
+        "offers",
+        "offer",
+        "needs",
+        "need",
+        "runs",
+        "run",
+        "works",
+        "work",
+        "returns",
+        "return",
+        "takes",
+        "take",
+        "gives",
+        "give",
+        "holds",
+        "hold",
+        "keeps",
+        "keep",
+        "follows",
+        "follow",
+        "calls",
+        "call",
+        "reads",
+        "read",
+        "writes",
+        "write",
+    ];
+    // A conditional states a use, not a kind: `If the browser supports the
+    // audio element …` is not the defining clause even when the term is the
+    // grammatical subject of the condition.
+    let first = lower.trim_start();
+    if ["if ", "when ", "unless ", "while ", "until ", "for "]
+        .iter()
+        .any(|cue| first.starts_with(cue))
+    {
+        return false;
+    }
+    // The first mention decides the sentence's clause: a later mention as a
+    // subject (`… the audio element runs`) does not turn an object mention
+    // into the defining one.
+    let Some(at) = lower.find(needle) else {
+        return false;
+    };
+    let after = &lower[at + needle.len()..];
+    let next = after
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .trim_matches(|ch: char| !ch.is_alphanumeric());
+    VERBS.contains(&next)
+}
+
+fn rank_passages(label: &str, found: Vec<(usize, String, usize, u8)>) -> Vec<Row> {
     // Two sentences per page, not one: a page may carry the defining bullet
     // and a longer usage sentence; keeping only the longest loses the
-    // definition (audio p107). The top ten are ranked by length, then page.
-    let mut best: BTreeMap<usize, Vec<(String, usize)>> = BTreeMap::new();
-    for (page, sentence, words) in found {
-        best.entry(page).or_default().push((sentence, words));
+    // definition (audio p107). A sentence where the term is the subject of a
+    // finite or relative clause outranks one where it is an object or a
+    // modifier, so a short gold clause survives a long mention. Within a
+    // tier the longer sentence wins, then the earlier page.
+    let mut best: BTreeMap<usize, Vec<(String, usize, u8)>> = BTreeMap::new();
+    for (page, sentence, words, tier) in found {
+        best.entry(page).or_default().push((sentence, words, tier));
     }
-    let mut ranked: Vec<(usize, String, usize)> = best
+    let mut ranked: Vec<(usize, String, usize, u8)> = best
         .into_iter()
         .flat_map(|(page, mut list)| {
-            list.sort_by(|left, right| right.1.cmp(&left.1));
+            list.sort_by(|left, right| right.2.cmp(&left.2).then(right.1.cmp(&left.1)));
             list.truncate(2);
-            list.into_iter().map(move |(sentence, words)| (page, sentence, words))
+            list.into_iter()
+                .map(move |(sentence, words, tier)| (page, sentence, words, tier))
         })
         .collect();
+    // Within a page the subject clause is preferred; across pages the
+    // longer passage still wins, so a short bullet on its own page is not
+    // crowded out by a global tier.
     ranked.sort_by(|left, right| right.2.cmp(&left.2).then(left.0.cmp(&right.0)));
     ranked.truncate(10);
-    ranked.sort_by_key(|(page, _, _)| *page);
+    ranked.sort_by_key(|(page, _, _, _)| *page);
     ranked
         .into_iter()
-        .map(|(page, sentence, _)| Row {
+        .map(|(page, sentence, _, _)| Row {
             label: label.to_string(),
             page,
             sentence,
@@ -2506,7 +2637,12 @@ fn how_to(
     for quote in &attested_quotes {
         let hits = how_to_exact_substring(&pages, quote);
         if !hits.is_empty() {
-            rows = rank_passages(quote, hits);
+            rows = rank_passages(
+                quote,
+                hits.into_iter()
+                    .map(|(page, text, words)| (page, text, words, 0))
+                    .collect(),
+            );
             matched_term = quote.clone();
             break;
         }
@@ -2516,7 +2652,12 @@ fn how_to(
         for candidate in &candidates {
             let hits = how_to_article_phrase(&pages, candidate);
             if !hits.is_empty() {
-                rows = rank_passages(candidate, hits);
+                rows = rank_passages(
+                    candidate,
+                    hits.into_iter()
+                        .map(|(page, text, words)| (page, text, words, 0))
+                        .collect(),
+                );
                 matched_term = candidate.clone();
                 break;
             }
@@ -2527,7 +2668,12 @@ fn how_to(
         for candidate in candidates.iter().rev() {
             let hits = how_to_all_content(&pages, candidate, wordnet);
             if !hits.is_empty() {
-                rows = rank_passages(candidate, hits);
+                rows = rank_passages(
+                    candidate,
+                    hits.into_iter()
+                        .map(|(page, text, words)| (page, text, words, 0))
+                        .collect(),
+                );
                 matched_term = candidate.clone();
                 break;
             }
@@ -3050,10 +3196,39 @@ fn head_is(object: &str, category: &str) -> bool {
         return false;
     };
     const VERBS: &[&str] = &[
-        "appear", "appears", "add", "adds", "allow", "allows", "can", "contains", "contain",
-        "controls", "could", "describes", "has", "have", "had", "include", "includes", "is",
-        "are", "means", "provides", "refers", "supports", "use", "uses", "was", "were", "will",
-        "would", "should", "may", "might", "must",
+        "appear",
+        "appears",
+        "add",
+        "adds",
+        "allow",
+        "allows",
+        "can",
+        "contains",
+        "contain",
+        "controls",
+        "could",
+        "describes",
+        "has",
+        "have",
+        "had",
+        "include",
+        "includes",
+        "is",
+        "are",
+        "means",
+        "provides",
+        "refers",
+        "supports",
+        "use",
+        "uses",
+        "was",
+        "were",
+        "will",
+        "would",
+        "should",
+        "may",
+        "might",
+        "must",
     ];
     let first = first.trim_matches(|ch: char| !ch.is_alphanumeric());
     if VERBS.contains(&first) {
@@ -3063,7 +3238,17 @@ fn head_is(object: &str, category: &str) -> bool {
     // marker; `the central content on a page` has head `content`, not the
     // `element` named in a later phrase.
     const BREAKS: [&str; 12] = [
-        "of", "on", "in", "at", "that", "which", "who", "containing", "with", "for", "to",
+        "of",
+        "on",
+        "in",
+        "at",
+        "that",
+        "which",
+        "who",
+        "containing",
+        "with",
+        "for",
+        "to",
         "from",
     ];
     let head = words
@@ -3073,6 +3258,93 @@ fn head_is(object: &str, category: &str) -> bool {
         .unwrap_or_else(|| words[words.len() - 1]);
     let head = head.trim_matches(|ch: char| !ch.is_alphanumeric());
     head == category || head == format!("{category}s")
+}
+
+/// A copula predicate names a kind only when its object is a noun phrase.
+/// A verb clause (`Web Sockets requires …`) and an adjective phrase
+/// (`still quite volatile`) are properties, not definitions. The degree
+/// adverbs are a closed grammatical class, not a lexicon of names.
+fn kind_predicate(object: &str) -> bool {
+    const VERBS: &[&str] = &[
+        "appear",
+        "appears",
+        "add",
+        "adds",
+        "allow",
+        "allows",
+        "can",
+        "contain",
+        "contains",
+        "control",
+        "controls",
+        "could",
+        "describe",
+        "describes",
+        "do",
+        "does",
+        "have",
+        "has",
+        "had",
+        "include",
+        "includes",
+        "is",
+        "are",
+        "mean",
+        "means",
+        "need",
+        "needs",
+        "provide",
+        "provides",
+        "refer",
+        "refers",
+        "require",
+        "requires",
+        "run",
+        "runs",
+        "send",
+        "sends",
+        "store",
+        "stores",
+        "support",
+        "supports",
+        "use",
+        "uses",
+        "was",
+        "were",
+        "will",
+        "work",
+        "works",
+        "would",
+        "should",
+        "may",
+        "might",
+        "must",
+    ];
+    const DEGREE: &[&str] = &[
+        "still", "quite", "very", "so", "too", "rather", "fairly", "pretty", "more", "most",
+        "less", "least", "really", "almost", "nearly", "somewhat", "always", "often", "never",
+        "just", "also",
+    ];
+    let lower = object.trim().to_lowercase();
+    let mut words = lower.split_whitespace();
+    let Some(first) = words.next() else {
+        return false;
+    };
+    let first = first.trim_matches(|ch: char| !ch.is_alphanumeric());
+    if VERBS.contains(&first) {
+        return false;
+    }
+    if DEGREE.contains(&first) {
+        // `still quite volatile`: an adverb modifying an adjective.
+        let second = words
+            .next()
+            .unwrap_or("")
+            .trim_matches(|ch: char| !ch.is_alphanumeric());
+        if DEGREE.contains(&second) || (!second.is_empty() && !second.ends_with('s')) {
+            return false;
+        }
+    }
+    true
 }
 
 fn purpose_predicate(object: &str) -> bool {
@@ -3834,15 +4106,10 @@ fn definition_shape(sentence: &str, term: &str) -> Option<i32> {
                 score = Some(if head_subject { 7 } else { 5 });
             }
         }
-        if score.is_none()
-            && (before.ends_with("allows for")
-                || before.ends_with("supports")
-                || before.ends_with("includes")
-                || before.ends_with("introduces")
-                || before.ends_with("provides"))
-        {
-            score = Some(4);
-        }
+        // `before` ends with the verb only when the term is its object
+        // (`supports Web Sockets`), and an object is never the definition's
+        // subject. The term as subject (`Web Sockets support …`) is scored by
+        // the subject cue above, not here.
         if score.is_none() && lower.contains("including") {
             score = Some(3);
         }
@@ -4172,7 +4439,9 @@ fn what_is(question: &str, index: &IndexReport, graph: &GraphReport) -> Verdict 
         .filter(|claim| {
             // The definiendum is the head of the subject phrase, not any
             // phrase that happens to contain the term.
-            (definiendum(&claim.subject, term) || exact(claim)) && !purpose_predicate(&claim.object)
+            (definiendum(&claim.subject, term) || exact(claim))
+                && kind_predicate(&claim.object)
+                && !purpose_predicate(&claim.object)
         })
         .map(|claim| Definition {
             page: claim.page,

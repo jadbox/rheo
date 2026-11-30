@@ -478,12 +478,15 @@ pub(crate) fn sentence_spans(text: &str) -> Vec<(usize, usize)> {
     // as a claim. The line stays a passage candidate of its own.
     let lines = line_spans(text);
     if let Some((line_start, line)) = lines.iter().find(|(_, line)| !line.trim().is_empty()) {
-        if running_head(line) {
+        if running_head(line) && !heading_line(line) {
             push_trimmed_span(&mut out, text, *line_start, *line_start + line.len());
             start = *line_start + line.len();
         }
     }
     for (line_start, line) in lines {
+        if line_start < start {
+            continue;
+        }
         if heading_line(line) {
             scan_terminators(text, start, line_start, &mut out);
             push_trimmed_span(&mut out, text, line_start, line_start + line.len());
@@ -527,6 +530,9 @@ fn running_head(line: &str) -> bool {
 }
 
 fn scan_terminators(full: &str, base: usize, end: usize, out: &mut Vec<(usize, usize)>) {
+    if base >= end {
+        return;
+    }
     let text = &full[base..end];
     let mut start = 0usize;
     for (index, ch) in text.char_indices() {
