@@ -28,6 +28,7 @@ The previous ledger is archived at
 | Gate | ~50 s, 213 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
 | Optimizer | 6 laws; condition inline gated on pxfm/kurbo/tract-linalg; call inline gated on pxfm/memchr/base64 | sole-slot gated on 10 crates; coverage is the filter |
 | Prose plan merge | merge + named blocker | `rheo ask "simplify …"` |
+| TS request door | **4/5 construct · 4/4 byte-exact read-back** | `tmpagent/rheo-ts-request-demo`, bun 4/4 |
 | Translator | 40/41 held-out sentences (1 honest refusal) | `code_phrase_holdout` |
 | Dogfood packages | nanoid **19/20 exact** · cookie **7/7** · tinyglobby · pathe · escape-html · rheo-ts-dogfood 14 functions (TS) · rheo-log-report 17 functions across 3 modules (TS) · rheo-tic-tac-toe 7 functions / 3 tests (Rust) · rheo-snake 256-line state/branching game / 8 tests (Rust) · rheo-wordcount 41-word file/stream CLI (Rust) · rheo-report-cli 3 modules / 10 tests (TS) · rheo-task-cli 4 modules / 6 tests (TS), itoa · adler2 · rheo-marks10 · rheo-retry (Rust) | read + write; the retry program is generated, test-passing, and byte-identical on read-back; optimize gated by each suite |
 
@@ -796,6 +797,23 @@ the guard has no reader inverse yet; 1 out-of-grammar refusal). The demo
 `tmpagent/rheo-request-demo` holds 9 generated functions, its tests pass, and
 `check` reads all 9 **byte-exact**. Corpus 3718 → 3722, spec refusals 4,
 external unchanged (four-crate 493/495, bytes 362/366).
+
+**The TypeScript request door (2026-11-30).** The same certificate runs in
+`rheo_ts::request_loop`: a declared TS signature (`named f(x: string): boolean
+that …`), the translator's TS path, `synthesize_spec_in`, then the TS reader and
+the same mechanism comparison. `Body::Quote` is an expression in `ts_expression`
+(the emitter's block arm already had it). The translator gained two
+language-neutral rows (`adds up the`, `keeps only the`), because the clause
+names the mechanism and the adapter spells the expression. The CLI detects
+"TypeScript function" and writes `src/<name>.ts` only under `--root`, after
+`tsc --noEmit`.
+
+Measured: **4/5** requests construct; `tmpagent/rheo-ts-request-demo` has four
+generated functions, `bun test` is **4/4**, `tsc` over `src` is clean, and
+`check` reads all four **byte-exact**. The refusal is `first_negative`: the
+translator emits the Rust idiom (`.iter().enumerate()`, `Some`) that the TS
+emitter cannot spell. That is the next translator seam — a language-neutral
+clause, not a per-language special case — and it is recorded, not papered over.
 
 **Loser: a broad `.count()` inverse (2026-11-30).** Reading
 `self.findings.iter().filter(...).count()` as a count lost three exact bodies

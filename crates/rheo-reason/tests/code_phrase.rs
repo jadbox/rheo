@@ -121,9 +121,15 @@ fn typescript_predicates_use_their_own_spellings() {
         .unwrap(),
         "returns `text.startsWith(prefix)`."
     );
+    // A language-neutral mechanism maps to the same clause; the adapter
+    // spells the expression.
+    assert_eq!(
+        translate(Language::TypeScript, "adds up the values").unwrap(),
+        "returns the sum of `values`."
+    );
     // A phrase with no TypeScript spelling refuses rather than emitting a
     // Rust call.
-    let error = translate(Language::TypeScript, "adds up the values").unwrap_err();
+    let error = translate(Language::TypeScript, "returns how many vowels `text` has").unwrap_err();
     assert!(error.contains("no TypeScript spelling"), "{error}");
 }
 

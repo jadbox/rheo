@@ -23,7 +23,7 @@ pub use crate::code_prose::explain_function;
 pub use crate::spec::{
     bridge_relation, certify_mechanism, declared_signature, ident, literal_kind,
     normalize_mechanism, plain_ident, project_request, project_request_with_signature,
-    render_prose, request_clause, slot_name, state_guard, state_name, type_kind, Generated,
+    render_prose, request_clause, request_clause_declared, slot_name, state_guard, state_name, type_kind, Generated,
     project_prose, request_spec, Effect, Spec,
 };
 pub use crate::term::SpannedTerm;

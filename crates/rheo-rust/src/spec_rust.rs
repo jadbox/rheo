@@ -2102,24 +2102,13 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
 pub fn request_loop(text: &str) -> Result<(Generated, Spec, String), String> {
     use rheo_reason::adapter::{Language, certify_mechanism, explain_function, translate};
     let (requested, signature, clause) = rheo_reason::adapter::request_clause(text)?;
-    // A request may name its target file: `… to src/lib.rs`. The target is the
-    // caller's, not the mechanism's.
-    let clause = match clause.rsplit_once(" to ") {
-        Some((head, target))
-            if target.trim().split_whitespace().count() == 1
-                && (target.contains('.') || target.contains('/') || target.contains('\\')) =>
-        {
-            head.to_string()
-        }
-        _ => clause,
-    };
     // A natural phrase goes through the language's translator. A clause that
     // is already code, or that opens with a declared clause cue, is the
     // projector's grammar. An unfenced prose phrase is neither: it refuses,
     // so the projector's quoted fallback never turns prose into a body.
     let sentence = match translate(Language::Rust, &clause) {
         Ok(sentence) => sentence,
-        Err(_) if clause_is_declared(&clause) => clause,
+        Err(_) if rheo_reason::adapter::request_clause_declared(&clause) => clause,
         Err(reason) => return Err(format!("the request is outside the lexicon: {reason}")),
     };
     let spec = rheo_reason::adapter::project_prose("request", &sentence)?;
@@ -2142,37 +2131,6 @@ pub fn request_loop(text: &str) -> Result<(Generated, Spec, String), String> {
     certify_mechanism(&spec, &back)?;
     let explanation = render_prose(&spec)?;
     Ok((generated, spec, explanation))
-}
-
-/// A clause the projector's own grammar reads: a fenced span, or a declared
-/// clause cue. A prose phrase with neither is not a mechanism.
-fn clause_is_declared(clause: &str) -> bool {
-    clause.contains('`')
-        // An imperative normalized to `<subject> <verb> when <condition>` is
-        // the projector's action law; its verb is not at the start.
-        || clause.contains(" when ")
-        || [
-            "returns ",
-            "keeps ",
-            "keep ",
-            "maps ",
-            "binds ",
-            "sets ",
-            "counts ",
-            "skips ",
-            "opens ",
-            "closes ",
-            "starts ",
-            "stops ",
-            "runs ",
-            "evicts ",
-            "reports ",
-            "for each ",
-            "when ",
-            "does nothing",
-        ]
-        .iter()
-        .any(|cue| clause.starts_with(cue))
 }
 
 /// One declared update: the new function source and the byte range of the old

@@ -2458,9 +2458,73 @@ fn reindent_unit(text: &str, unit: &str) -> String {
 /// Synthesize a TypeScript function from a prose request. The mechanism is
 /// selected once by `synth_body::from_spec`; this module only sketches it.
 pub fn synthesize(request: &str) -> Result<GeneratedTs, String> {
-    let (name, spec) = rheo_reason::adapter::request_spec(request)?;
-    let body = rheo_reason::adapter::from_spec(&spec)?;
-    let signature = rheo_reason::adapter::signature(&name, &body);
+    request_loop(request).map(|(made, _, _)| made)
+}
+
+/// A request -> a certified function and its prose claim. The emitted body
+/// must read back to the requested mechanism, or the request refuses by name.
+pub fn request_loop(request: &str) -> Result<(GeneratedTs, rheo_reason::adapter::Spec, String), String> {
+    use rheo_reason::adapter::{Language, certify_mechanism, translate};
+    let (name, _, clause) = rheo_reason::adapter::request_clause(request)?;
+    let sentence = match translate(Language::TypeScript, &clause) {
+        Ok(sentence) => sentence,
+        Err(_) if rheo_reason::adapter::request_clause_declared(&clause) => clause,
+        Err(reason) => return Err(format!("the request is outside the lexicon: {reason}")),
+    };
+    let spec = rheo_reason::adapter::project_prose("request", &sentence)?;
+    let header = match ts_signature(request) {
+        Some(tail) => format!("export function {name}{tail}"),
+        None => inferred_header(&name, &spec)?,
+    };
+    let made = synthesize_spec_in(&spec, &header, false)?;
+    let back_sentence = explain_function(&made.source, &made.name)
+        .map_err(|reason| format!("the generated body does not read back: {reason}"))?;
+    let back = rheo_reason::adapter::project_prose("generated", &back_sentence)
+        .map_err(|reason| format!("the generated sentence does not project: {reason}"))?;
+    certify_mechanism(&spec, &back)?;
+    let explanation = rheo_reason::adapter::render_prose(&spec)?;
+    Ok((made, spec, explanation))
+}
+
+/// `named f(x: number): boolean that …` -> `(x: number): boolean`.
+/// A TS return is `:` or `=>`; the shared signature parser only knows `->`.
+fn ts_signature(request: &str) -> Option<String> {
+    let lower = request.to_lowercase();
+    let at = lower.find("named ")? + "named ".len();
+    let rest = &request[at..];
+    let open = rest.find('(')?;
+    let close = paren_close_ts(rest, open)?;
+    let params = &rest[open..=close];
+    let after = rest[close + 1..].trim_start();
+    let ret = after
+        .strip_prefix(':')
+        .or_else(|| after.strip_prefix("=>"))?
+        .trim();
+    let ret = ret.split(" that ").next()?.trim();
+    (!ret.is_empty()).then(|| format!("{params}: {ret}"))
+}
+
+fn paren_close_ts(text: &str, open: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (at, ch) in text.char_indices().skip_while(|(at, _)| *at < open) {
+        match ch {
+            '(' => depth += 1,
+            ')' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return Some(at);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The header from the shared signature row, when the request declares none.
+fn inferred_header(name: &str, spec: &rheo_reason::adapter::Spec) -> Result<String, String> {
+    let body = rheo_reason::adapter::from_spec(spec)?;
+    let signature = rheo_reason::adapter::signature(name, &body);
     let params = signature
         .params
         .iter()
@@ -2471,21 +2535,7 @@ pub fn synthesize(request: &str) -> Result<GeneratedTs, String> {
     if matches!(body, rheo_reason::adapter::Body::Restate { .. }) && signature.params.is_empty() {
         return Err("a binding body needs the declared signature of the function".to_string());
     }
-    // A statement body is not an expression: the chain and the mutation
-    // sequence are written as statements, one law each.
-    if let Some(statements) = ts_statements(&body) {
-        return Ok(GeneratedTs {
-            source: format!("export function {name}({params}): {ret} {{\n{statements}}}\n"),
-            name,
-            body: statements.trim_end().to_string(),
-        });
-    }
-    let expression = ts_expression(&body)?;
-    Ok(GeneratedTs {
-        source: format!("export function {name}({params}): {ret} {{\n  return {expression};\n}}\n"),
-        name,
-        body: expression,
-    })
+    Ok(format!("export function {name}({params}): {ret}"))
 }
 
 /// The two statement laws: a guard chain returns per arm; a state body mutates
@@ -3345,13 +3395,13 @@ fn ts_expression(body: &rheo_reason::adapter::Body) -> Result<String, String> {
             Ok(format!("{iter}.reduce((a, b) => a {op} b, {init})"))
         }
         Body::Compute { left, op, right } => Ok(format!("{left} {op} {right}")),
+        Body::Quote { value } => Ok(value.clone()),
         Body::Transform(transform) => Ok(ts_chain(transform)),
         Body::State(_)
         | Body::Guards { .. }
         | Body::Restate { .. }
         | Body::LoopThen { .. }
-        | Body::Sequence { .. }
-        | Body::Quote { .. } => Err(
+        | Body::Sequence { .. } => Err(
             "a statement body (state or guard chain) needs a statement emitter; \
              the TypeScript adapter emits expressions only"
                 .to_string(),

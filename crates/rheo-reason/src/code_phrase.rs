@@ -304,6 +304,40 @@ pub fn translate_ts(text: &str) -> Result<String, String> {
     if let Some(clause) = stated_average(text) {
         return Ok(clause);
     }
+    // Language-neutral mechanism phrases: the clause names the mechanism, the
+    // adapter spells the expression.
+    if let Some(collection) = text.strip_prefix("adds up the ") {
+        let collection = collection.trim().trim_matches('`').trim();
+        if collection.is_empty()
+            || !collection
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        {
+            return Err(format!("the collection is not a name: {collection}"));
+        }
+        return Ok(format!("returns the sum of `{collection}`."));
+    }
+    if let Some(rest) = text.strip_prefix("keeps only the ") {
+        let (term, collection) = rest
+            .split_once(' ')
+            .ok_or_else(|| format!("an unmapped phrase: {text}"))?;
+        let predicate = match term.trim() {
+            "positive" => "x > 0",
+            "negative" => "x < 0",
+            other => return Err(format!("an unmapped term: {other}")),
+        };
+        let collection = collection.trim().trim_matches('`').trim();
+        if collection.is_empty()
+            || !collection
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        {
+            return Err(format!("the collection is not a name: {collection}"));
+        }
+        return Ok(format!(
+            "keeps the `{collection}` when `{predicate}`."
+        ));
+    }
     const PREDICATES_TS: [(&str, &str, bool); 4] = [
         (" is empty", "{owner}.length === 0", false),
         (" starts with ", "{owner}.startsWith({arg})", true),

@@ -1515,9 +1515,36 @@ pub fn project_request_with_signature(
 pub fn request_clause(text: &str) -> Result<(String, Option<String>, String), String> {
     let lowered = text.trim().to_lowercase();
     let (name, signature, clause) = request_parts(&lowered, text.trim())?;
+    // The target file is the caller's: `… to src/lib.rs` names where the
+    // function goes, not what it does.
+    let clause = match clause.rsplit_once(" to ") {
+        Some((head, target))
+            if target.trim().split_whitespace().count() == 1
+                && (target.contains('.') || target.contains('/') || target.contains('\\')) =>
+        {
+            head
+        }
+        _ => clause,
+    };
     // `<verb> the <object> when <condition>` is the declarative mechanism the
     // law reads: `the object <cue> when <condition>`.
     Ok((name, signature, imperative_mechanism(clause)))
+}
+
+/// A clause the projector's own grammar reads: a fenced span, a declared
+/// clause cue, or a normalized action (`the count starts when …`). A prose
+/// phrase with none is not a mechanism, so the quoted fallback is never
+/// reached by accident.
+pub fn request_clause_declared(clause: &str) -> bool {
+    clause.contains('`')
+        || clause.contains(" when ")
+        || [
+            "returns ", "keeps ", "keep ", "maps ", "binds ", "sets ", "counts ", "skips ",
+            "opens ", "closes ", "starts ", "stops ", "runs ", "evicts ", "reports ",
+            "for each ", "when ", "does nothing",
+        ]
+        .iter()
+        .any(|cue| clause.starts_with(cue))
 }
 
 /// `x > 0` as (`gt`, `0`): the threshold the projector's filter law reads.
@@ -1646,12 +1673,15 @@ fn split_signature(head: &str) -> (&str, Option<String>) {
         return (head, None);
     };
     let name = head[..open].trim();
-    let signature = head[open..].trim();
-    let complete = signature.ends_with(')') || signature.contains("->");
-    if name.is_empty() || !complete {
+    if name.is_empty() {
         return (head, None);
     }
-    (name, Some(format!("pub fn {name}{signature}")))
+    let signature = head[open..].trim();
+    // A Rust return (`-> T`) completes the signature here. A TS return
+    // (`: T`, `=> T`) is the language adapter's to parse; the name is still
+    // the same, and the shared layer does not invent a Rust type from it.
+    let complete = signature.ends_with(')') || signature.contains("->");
+    (name, complete.then(|| format!("pub fn {name}{signature}")))
 }
 
 fn clean_name(text: &str) -> Result<String, String> {
