@@ -271,3 +271,36 @@ fn check_accepts_a_function_target() {
     assert!(stdout.contains("`draw`"), "{stdout}");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_directory_audit_explains_when_asked_and_a_check_skips_prose() {
+    let dir = std::env::temp_dir().join(format!("rheo-audit-explain-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("lib.rs"),
+        "pub fn add(a: i64, b: i64) -> i64 {\n    a + b\n}\n",
+    )
+    .unwrap();
+    fs::write(dir.join("notes.md"), "# notes\n").unwrap();
+    let run = |verb: &str, explain: bool| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_rheo"));
+        command.arg("ask").arg(format!("{verb} {}", dir.display()));
+        if explain {
+            command.arg("--explain");
+        }
+        let output = command.output().expect("run");
+        (
+            String::from_utf8_lossy(&output.stdout).to_string(),
+            String::from_utf8_lossy(&output.stderr).to_string(),
+            output.status.code(),
+        )
+    };
+    let (stdout, stderr, code) = run("audit", true);
+    assert!(stdout.contains("explained: `add` returns"), "{stdout:?} {stderr:?}");
+    assert_eq!(code, Some(0), "{stdout:?} {stderr:?}");
+    let (stdout, stderr, code) = run("check", false);
+    assert!(!stdout.contains("notes.md"), "{stdout:?} {stderr:?}");
+    assert_eq!(code, Some(0), "{stdout:?} {stderr:?}");
+    let _ = fs::remove_dir_all(&dir);
+}

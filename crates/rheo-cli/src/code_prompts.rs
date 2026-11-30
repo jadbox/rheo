@@ -123,10 +123,10 @@ fn collect_code(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
 }
 
 /// `rheo ask "audit <path>"` (also `review`/`code review`): the inventory.
-pub(crate) fn audit_path(path: &str) -> Result<ExitCode, String> {
+pub(crate) fn audit_path(path: &str, explain: bool) -> Result<ExitCode, String> {
     let path = PathBuf::from(path);
     if path.is_dir() {
-        return audit_dir(&path);
+        return audit_dir(&path, explain);
     }
     audit_file(&path)
 }
@@ -195,6 +195,11 @@ fn check_dir(dir: &Path, diff: bool) -> Result<ExitCode, String> {
     }
     let mut failed = false;
     for file in &files {
+        // A prose doc is the doc side's, not the code adapter's: a directory
+        // check reports code only and does not fail on a README.
+        if is_prose_doc(file) {
+            continue;
+        }
         match check_path(&file.to_string_lossy(), diff) {
             Ok(code) => {
                 if code != ExitCode::SUCCESS {
@@ -497,7 +502,7 @@ pub(crate) fn map_path(path: &str) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn audit_dir(dir: &Path) -> Result<ExitCode, String> {
+fn audit_dir(dir: &Path, explain: bool) -> Result<ExitCode, String> {
     let mut files = Vec::new();
     collect(dir, &mut files);
     files.sort();
@@ -525,6 +530,14 @@ fn audit_dir(dir: &Path) -> Result<ExitCode, String> {
             shown.display(),
             report.len()
         );
+        if explain {
+            for function in &report {
+                match &function.outcome {
+                    Ok(prose) => println!("  {:<24} explained: {prose}", function.name),
+                    Err(reason) => println!("  {:<24} refused: {reason}", function.name),
+                }
+            }
+        }
     }
     println!("total: {functions} functions, {explained} explained, {refused} refused");
     Ok(ExitCode::SUCCESS)
@@ -725,8 +738,14 @@ pub(crate) fn maybe_program_plan(prompt: &str) -> Result<Option<ExitCode>, Strin
     let Some(rest) = lower.strip_prefix("plan ") else {
         return Ok(None);
     };
+    // `plan` is the grid-program verb. A request without a grid is a code
+    // plan the engine cannot state yet, not a document question: refuse by
+    // name instead of falling through to the library.
     if !rheo_reason::program_plan::has_grid(rest) {
-        return Ok(None);
+        return Err(
+            "a program plan needs a stated grid: `<width>x<height>` (e.g. `a 30x15 snake`)"
+                .to_string(),
+        );
     }
     let plan = rheo_reason::program_plan::plan_program(rest)?;
     let (derived, templates, missing) = plan.summary();
@@ -952,7 +971,7 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                         Ok(Target::Dir(dir)) => dir.to_string_lossy().into_owned(),
                         Err(reason) => return Err(reason),
                     };
-                    return Ok(Some(audit_path(&path)?));
+                    return Ok(Some(audit_path(&path, args.iter().any(|arg| arg == "--explain"))?));
                 }
             }
         }
@@ -1045,11 +1064,20 @@ fn collect_sources(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) -> 
 /// `rebuild <path>:<fn>`: explain the function, project the sentence, and
 /// synthesize it back. A report, never a rewrite: source is untouched.
 fn rebuild(file: &Path, name: &str) -> Result<ExitCode, String> {
-    if file.extension().and_then(|ext| ext.to_str()) != Some("rs") {
-        return Err("rebuild speaks Rust for now".to_string());
-    }
     let source =
         fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
+    match file.extension().and_then(|ext| ext.to_str()) {
+        Some("rs") => {}
+        Some("ts" | "tsx" | "js" | "mjs" | "cjs") => {
+            return rebuild_ts(&source, name);
+        }
+        _ => {
+            return Err(format!(
+                "rebuild is declared for Rust and TypeScript; {} has no adapter",
+                file.display()
+            ));
+        }
+    }
     let slice = function_slice(&source, name)
         .ok_or_else(|| format!("`{name}` is not a function in {}", file.display()))?;
     // A refusal is the answer, not a crash: print it and exit with failure,
@@ -1077,6 +1105,58 @@ fn rebuild(file: &Path, name: &str) -> Result<ExitCode, String> {
     let body = body_of(slice).ok_or("the function has no body")?;
     let original = flat(body);
     let rebuilt = flat(&made.body);
+    if original == rebuilt {
+        println!("{name}: identical");
+        return Ok(ExitCode::SUCCESS);
+    }
+    println!("{name}: not identical");
+    let at = original
+        .chars()
+        .zip(rebuilt.chars())
+        .position(|(left, right)| left != right)
+        .unwrap_or(original.len().min(rebuilt.len()));
+    let start = at.saturating_sub(40);
+    println!(
+        "  original: …{}",
+        original.chars().skip(start).take(120).collect::<String>()
+    );
+    println!(
+        "  rebuilt:  …{}",
+        rebuilt.chars().skip(start).take(120).collect::<String>()
+    );
+    Ok(ExitCode::SUCCESS)
+}
+
+/// The TypeScript spelling of `rebuild`: the same explain → project →
+/// synthesize report, over the function's own range. A refusal is printed,
+/// not a crash.
+fn rebuild_ts(source: &str, name: &str) -> Result<ExitCode, String> {
+    let refused = |reason: &str| {
+        println!("{name}: refused: {reason}");
+        Ok(ExitCode::FAILURE)
+    };
+    let Some((start, end)) = rheo_ts::function_range(source, name) else {
+        return refused(&format!("`{name}` is not a function in this source"));
+    };
+    let slice = &source[start..end];
+    let Some(header) = rheo_ts::function_header(slice) else {
+        return refused("the function has no header");
+    };
+    let prose = match rheo_ts::explain_function(slice, name) {
+        Ok(prose) => prose,
+        Err(reason) => return refused(&reason),
+    };
+    println!("{name}: {prose}");
+    let spec = match rheo_reason::spec::project_prose("rebuild", &prose) {
+        Ok(spec) => spec,
+        Err(reason) => return refused(&format!("projection: {reason}")),
+    };
+    let made = match rheo_ts::synthesize_spec_in(&spec, &header, rheo_ts::arrow_expression(slice)) {
+        Ok(made) => made.in_unit(rheo_ts::indent_unit(source)),
+        Err(reason) => return refused(&format!("synthesis: {reason}")),
+    };
+    let original = rheo_ts::normalize_body(slice);
+    let rebuilt = rheo_ts::normalize_body(&made.source);
     if original == rebuilt {
         println!("{name}: identical");
         return Ok(ExitCode::SUCCESS);

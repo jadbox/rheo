@@ -73,3 +73,25 @@ fn a_tuple_pattern_rebuilds_and_a_shape_outside_refuses_by_name() {
     assert_eq!(code, Some(0), "{stdout:?} {stderr}");
     let _ = fs::remove_dir_all(path.parent().unwrap());
 }
+
+#[test]
+fn a_typescript_function_rebuilds_through_check_in() {
+    let dir = std::env::temp_dir().join(format!("rheo-rebuild-ts-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("lib.js");
+    fs::write(&path, "export function double(x) {\n  return x * 2\n}\n").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .arg("ask")
+        .arg(format!("check double in {}", path.display()))
+        .output()
+        .expect("run");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stdout.contains("identical"),
+        "{stdout:?} {stderr:?}"
+    );
+    assert_eq!(output.status.code(), Some(0), "{stdout:?} {stderr:?}");
+    let _ = fs::remove_dir_all(&dir);
+}

@@ -228,6 +228,26 @@ comma is its separator, so a `Store` or a `Return` prints inline. After the fix
 `check retry in …/main.rs` reports **identical**; the Rust corpus moved 3630 →
 3637, wrong 0, inconclusive 36 → 29. **Status: committed; gate green.**
 
+**Dogfood: nanoid as a daily user (2026-11-30).** A copied `nanoid` package
+was read, audited, and optimized through the existing binary. `check` is
+**19/20 exact**; the one not-exact body is the minified `nanoid.js` fixture.
+Three ergonomic gaps were fixed:
+
+- `check <fn> in <ts-file>` now speaks TypeScript instead of "rebuild speaks
+  Rust for now": `random` and `customAlphabet` both report `identical`.
+- `audit <dir> --explain` now prints each function's sentence; without the flag
+  the directory report stays a compact inventory.
+- `check <dir>` skips prose docs instead of failing on every README; a
+  not-exact code body is still a failure, as the gate intends.
+- `plan <request>` without a grid now refuses by name ("a program plan needs a
+  stated grid") instead of falling through to the PDF library.
+
+Still honest: `rheo -p "add a function …"` refuses because no attested code
+plan exists, and `write <path>:<fn> from …` can only rewrite an existing
+function. Creating a new function from an ungrounded sentence remains outside
+the answer path. Tests: audit 9/9, rebuild 3/3. **Status: committed; gate
+green.**
+
 **Broader external read-back (2026-11-30, not a gate).** Two more real crates
 were checked over `src`: `anyhow` 1.0.105 (95 functions, 88 exact, 1 not exact,
 6 refused) and `bytes` 1.12.1 (366, 355 exact, 0 not exact, 11 refused).
