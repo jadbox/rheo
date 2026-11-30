@@ -419,20 +419,26 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
             at += 1;
             continue;
         }
+        // An else body that contains a bracket is a clause list: the bracket
+        // may be a bare block, a loop body, or a clause followed by more
+        // (`… [ … ]; then S`). Project every clause inside the else, or the
+        // text after the bracket escapes it. A bracketless `otherwise X` keeps
+        // its later law.
         if let Some(tail) = clause.strip_prefix("otherwise ")
-            && let Some((head, inner)) = bracket(tail)
+            && tail.contains('[')
         {
-            // The bracket may delimit a *clause* (`otherwise for each … [ … ]`)
-            // rather than a bare block. Unpacking it as a block drops the loop
-            // and keeps only its body.
-            let clause_tail = ["for each ", "when ", "loop "]
-                .iter()
-                .any(|cue| head.trim_start().starts_with(cue));
             effects.push(effect("otherwise", "", "", "", span));
-            if clause_tail {
-                clause_effects(tail.trim(), span, effects)?;
-            } else {
-                block_effects(&split_clauses(inner), span, effects)?;
+            for part in split_clauses(tail) {
+                let part = part.trim();
+                if part.is_empty() {
+                    continue;
+                }
+                if let Some(inner) = part.strip_prefix('[').and_then(|rest| rest.strip_suffix(']'))
+                {
+                    block_effects(&split_clauses(inner), span, effects)?;
+                } else {
+                    block_effects(&[part.to_string()], span, effects)?;
+                }
             }
             effects.push(effect("endwhen", "", "", "", span));
             at += 1;

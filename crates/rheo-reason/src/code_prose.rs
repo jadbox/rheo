@@ -2184,7 +2184,13 @@ fn block_otherwise(name: &str, text: &str) -> Result<String, String> {
     if let Ok(steps) = steps(text) {
         return Ok(otherwise_chain(&steps));
     }
-    Ok(format!("otherwise {}", block_clause(name, text)?))
+    let clause = block_clause(name, text)?;
+    // A composed else body with more than one clause is bracketed: spliced
+    // flat after `otherwise `, only its first clause stays in the else.
+    if clause.contains("; ") {
+        return Ok(format!("otherwise [{clause}]"));
+    }
+    Ok(format!("otherwise {clause}"))
 }
 
 fn otherwise_chain(steps: &[String]) -> String {

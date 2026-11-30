@@ -761,6 +761,18 @@ body, with the bracket remainder kept — one grammar, not another branch.
 Corpus 3930 exact (the probability crate added more bodies), lossy 6,
 refused_spec 0, wrong 0. Probe: `tmpagent/probe/probe2.rs:branch_loop`.
 
+**An else body with a loop keeps its trailing clause (2026-11-30).** The
+reader's `block_otherwise` flattened a composed else body
+(`for … { … } out.push_str(…)`) after `otherwise `, so only the loop stayed in
+the else; the projector's bracketed branch dropped the text after the bracket.
+Both now agree: a composed else body with more than one clause is bracketed
+(`otherwise [for each …; then …]`), and the projector projects every clause
+inside the bracket. `format_text` and the `branch_loop` probe are identical.
+
+Corpus 3936 → **3938**, lossy 6 → 5, refused_spec 0, wrong 0. A regression
+test pins the else's scope. (The earlier split_clauses attempt regressed
+because it fired for bracketless `otherwise`; this one requires a bracket.)
+
 ## Real-world prose→code: the cat server (2026-11-30)
 
 Prompt, through the OpenAI-compatible service:

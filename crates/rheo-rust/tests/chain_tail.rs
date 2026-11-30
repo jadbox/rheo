@@ -150,3 +150,34 @@ fn a_guard_with_a_nested_loop_keeps_its_scope() {
     let guard = made.body.find("if let Some(s)").expect("guard");
     assert!(guard < inner && inner < close, "{}", made.body);
 }
+
+#[test]
+fn an_else_body_with_a_loop_keeps_its_trailing_clause() {
+    // `else { for … { … } out.push_str(..); }`: spliced flat, the trailing
+    // statement escapes the else. The reader brackets the else body.
+    let source = r#"fn branch_loop(x: i64) -> String {
+    let mut out = String::new();
+    if x > 0 {
+        out.push('a');
+    } else {
+        for v in 0..x {
+            out.push('b');
+        }
+        out.push_str("c");
+    }
+    out
+}"#;
+    let sentence = explain_function(source).expect("explain");
+    assert!(
+        sentence.contains("otherwise [for each"),
+        "the else body is bracketed: {sentence}"
+    );
+    let spec = project_prose("test", &sentence).expect("project");
+    let made = synth_with(&spec, Some("fn branch_loop(x: i64) -> String")).expect("synth");
+    let flat: String = made.body.split_whitespace().collect();
+    assert!(
+        flat.contains("out.push('b');}out.push_str(\"c\");}"),
+        "the trailing statement stays in the else: {}",
+        made.body
+    );
+}
