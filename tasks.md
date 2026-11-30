@@ -1127,6 +1127,18 @@ rose only twice. The corpus is the primary ratchet, so the law was reverted.
 The block-shaped values (`return unsafe {…}`, `return { let … }`) were already
 refused and stay refused; quoting them as literals was the falsifier.
 
+**Application-scale dogfood (2026-11-30).** Two whole CLIs were generated from
+prose by `rheo -p "build … into …"`, each built and demoed by the builder.
+`tmpagent/app-dogfood` is a task-list CLI (`src/lib.rs`, `src/store.rs`,
+`src/main.rs`, `tests/cli.rs`; 8 generated functions), extended as a user would
+with `src/stats.rs` (`pending_count`, `highest_id`, `summary`). `cargo test`
+is green and `check` is **identical on 11/11**; `audit` is 11 explained, 0
+refused. `tmpagent/app-wordcount` is a word-count CLI (2 files, 4 functions):
+2 tests pass, `check` is **4/4 identical**, `audit` 4/4. No function failed,
+so the next target is not from generation; it remains `with_producer` (a braced
+local `impl` whose `then` clause does not project) and the optimizer's zero
+applied rewrites on pristine packages.
+
 **The closure invariant is closed at the projection level (2026-11-30).** A
 guard arm that binds then returns is bracketed (`when c, [binds …; returns …];
 otherwise …`), and a bracketed `when` owns its flat `otherwise`. `print_what_if`
