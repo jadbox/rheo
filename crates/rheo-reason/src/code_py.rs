@@ -145,7 +145,37 @@ fn explain_body(name: &str, body: &str) -> Result<String, String> {
     if let Some(expr) = rest.strip_prefix("return ") {
         return expression(name, expr.trim()).map(|text| with_prefix(text, &prefix));
     }
+    // A run of call statements (a test's assertions) is a statement run: each
+    // is quoted with its span, never named as a mechanism.
+    if let Some(text) = statement_run(name, rest, &prefix) {
+        return Ok(text);
+    }
     Err("a Python body is outside the declared shapes".to_string())
+}
+
+/// A body that is a run of plain statements: each is restated verbatim. A
+/// control block, a binding with a block, or a declaration is not the shape.
+fn statement_run(name: &str, rest: &str, prefix: &str) -> Option<String> {
+    let mut clauses = Vec::new();
+    if !prefix.is_empty() {
+        clauses.push(prefix.to_string());
+    }
+    for line in rest.lines().map(str::trim).filter(|line| !line.is_empty()) {
+        if ["if ", "for ", "while ", "def ", "class ", "return ", "with ", "try:", "else:", "elif "]
+            .iter()
+            .any(|cue| line.starts_with(cue))
+        {
+            return None;
+        }
+        let statement = line.trim_end_matches(';').trim();
+        if statement.is_empty()
+            || !(crate::code_source::is_expression(statement) || statement.contains(" = "))
+        {
+            return None;
+        }
+        clauses.push(format!("then `{statement}`"));
+    }
+    (!clauses.is_empty()).then(|| format!("`{name}` {}.", clauses.join("; ")))
 }
 
 /// Attach the leading bindings to a sentence: `\`f\` returns x` becomes
@@ -439,6 +469,17 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
         .filter(|inner| simple(inner))
     {
         return Ok(crate::prose::reduce_sentence(name, "product", inner));
+    }
+    // `len(text.splitlines())` counts the collection the expression names; the
+    // collection may itself be a call, not only a parameter.
+    if let Some(inner) = expr
+        .strip_prefix("len(")
+        .and_then(|rest| rest.strip_suffix(')'))
+    {
+        let inner = inner.trim();
+        if !inner.is_empty() && crate::code_source::is_expression(inner) {
+            return Ok(crate::prose::reduce_sentence(name, "count", inner));
+        }
     }
     let literal = |text: &str| !text.is_empty() && text.chars().all(|ch| ch.is_ascii_digit());
     if let [left, op, right] = expr.split(' ').collect::<Vec<_>>().as_slice()
@@ -796,6 +837,31 @@ mod tests {
             explain_function(source, "advance").expect("state"),
             "`advance` inserts `head` at the front of `body`; drops the last `body` element when `grow` is false."
         );
+    }
+
+    #[test]
+    fn a_call_run_is_restated_and_a_len_is_a_count() {
+        let source = "def count_lines(text):\n    return len(text.splitlines())\n";
+        assert_eq!(
+            explain_function(source, "count_lines").expect("count"),
+            "`count_lines` returns the count of `text.splitlines()`."
+        );
+        let source = "def test_wrap(self):\n    self.assertEqual(wrap(-1, 10), 9)\n    self.assertEqual(wrap(3, 10), 3)\n";
+        assert_eq!(
+            explain_function(source, "test_wrap").expect("run"),
+            "`test_wrap` then `self.assertEqual(wrap(-1, 10), 9)`; then `self.assertEqual(wrap(3, 10), 3)`."
+        );
+        // Both sentences project onto the shared effects: the reader's
+        // explanation is recomposable, not only printable.
+        for sentence in [
+            "`count_lines` returns the count of `text.splitlines()`.",
+            "`test_wrap` then `self.assertEqual(wrap(-1, 10), 9)`; then `self.assertEqual(wrap(3, 10), 3)`.",
+        ] {
+            assert!(
+                crate::spec::project_prose("p", sentence).is_ok(),
+                "{sentence}"
+            );
+        }
     }
 
     #[test]

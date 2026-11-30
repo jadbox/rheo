@@ -498,6 +498,23 @@ The grammar laws are `definition_question` (one term across registers) and the
 polarity cue in `consistency_question`; no per-document phrase table. Corpus
 3809 → **3813** (four of the new functions are read by the self-corpus).
 
+**Python adapter: zero audit refusals (2026-11-30).** `tmpagent/py` 9/9 and
+`tmpagent/py-real` 6/6 explained, 0 refused (was 8 refused across the two).
+Two laws, both general:
+
+1. **`len(E)` is the count of E.** The collection may be an expression
+   (`text.splitlines()`), not only a parameter; the signature takes the
+   expression's base (`text`) as the argument. The Python oracle runs the
+   synthesized `def count_lines(text): return len(text.splitlines())` under
+   `python3 -m unittest` and it passes (11/11 oracle cases).
+2. **A run of call statements is restated, not named.** A test body's
+   `self.assertEqual(...)` lines are quoted with their span
+   (`` `test_wrap` then `self.assertEqual(wrap(-1, 10), 9)`; … ``); a control
+   block still declines. Reader and projection both accept the sentence.
+
+The comprehension binder is bound (`keeps each value in values when …`) —
+the earlier free-variable class stays closed. Corpus 3813, wrong 0.
+
 ## Real-world prose→code: the cat server (2026-11-30)
 
 Prompt, through the OpenAI-compatible service:

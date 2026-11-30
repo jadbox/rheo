@@ -1406,13 +1406,32 @@ fn state_body(spec: &Spec) -> Result<Body, String> {
     Ok(Body::State(steps))
 }
 
+/// The parameter a collection names: the collection itself when it is a
+/// place, else the base of the expression (`text.splitlines()` -> `text`).
+/// A reduce over an expression cannot name its argument with the expression.
+fn collection_param(collection: &str) -> String {
+    let head: String = collection
+        .chars()
+        .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
+        .collect();
+    let rest = &collection[head.len()..];
+    if !head.is_empty()
+        && !head.chars().next().is_some_and(|ch| ch.is_ascii_digit())
+        && (rest.is_empty() || rest.starts_with(['.', '(', '[']))
+    {
+        head
+    } else {
+        collection.to_string()
+    }
+}
+
 pub fn signature(name: &str, body: &Body) -> Signature {
     match body {
         // A dispatch has no element type: its scrutinee is a value and the
         // arms decide the return.
         Body::Fold { iter, .. } => Signature {
             name: name.to_string(),
-            params: vec![(iter.clone(), Type::IntSlice)],
+            params: vec![(collection_param(&iter.clone()), Type::IntSlice)],
             ret: Type::Int,
         },
         Body::ValueReturn { .. } => Signature {
@@ -1427,32 +1446,32 @@ pub fn signature(name: &str, body: &Body) -> Signature {
         },
         Body::First { collection, .. } => Signature {
             name: name.to_string(),
-            params: vec![(collection.clone(), Type::IntSlice)],
+            params: vec![(collection_param(&collection.clone()), Type::IntSlice)],
             ret: Type::Int,
         },
         Body::FirstIndex { collection, .. } => Signature {
             name: name.to_string(),
-            params: vec![(collection.clone(), Type::IntSlice)],
+            params: vec![(collection_param(&collection.clone()), Type::IntSlice)],
             ret: Type::Int,
         },
         Body::Quantify { iter, .. } => Signature {
             name: name.to_string(),
-            params: vec![(iter.clone(), Type::IntSlice)],
+            params: vec![(collection_param(&iter.clone()), Type::IntSlice)],
             ret: Type::Bool,
         },
         Body::Reduce { collection, .. } => Signature {
             name: name.to_string(),
-            params: vec![(collection.clone(), Type::IntSlice)],
+            params: vec![(collection_param(&collection.clone()), Type::IntSlice)],
             ret: Type::Int,
         },
         Body::Render { collection, .. } => Signature {
             name: name.to_string(),
-            params: vec![(collection.clone(), Type::IntSlice)],
+            params: vec![(collection_param(&collection.clone()), Type::IntSlice)],
             ret: Type::String,
         },
         Body::Transform(transform) => Signature {
             name: name.to_string(),
-            params: vec![(transform.collection.clone(), Type::IntSlice)],
+            params: vec![(collection_param(&transform.collection.clone()), Type::IntSlice)],
             ret: Type::IntSlice,
         },
         Body::Compute { left, right, .. } => {

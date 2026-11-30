@@ -23,7 +23,7 @@ fn python_synthesis_passes_a_unittest_oracle() {
         eprintln!("skip: python3 not found");
         return;
     }
-    let cases: [(&str, &str); 10] = [
+    let cases: [(&str, &str); 11] = [
         (
             "add a function named total that returns the sum of values",
             "self.assertEqual(total([2, 3, 4]), 9)\n        self.assertEqual(total([]), 0)",
@@ -63,6 +63,10 @@ fn python_synthesis_passes_a_unittest_oracle() {
         (
             "add a function named kept_total that keeps the values when x > 0 and maps each x to x * 2 and returns the sum of them",
             "self.assertEqual(kept_total([-1, 2, 3]), 10)",
+        ),
+        (
+            "add a function named count_lines that returns the count of `text.splitlines()`",
+            "self.assertEqual(count_lines(\"a\\nb\"), 2)",
         ),
     ];
     for (tag, (request, checks)) in cases.iter().enumerate() {
