@@ -789,6 +789,13 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
     // with `rest`, so the loop is a bracketed clause, not the whole body.
     if let Some(after) = text.strip_prefix("for ") {
         let (header, rest) = parens(after.trim_start())?;
+        // A for-of header without `const`/`let`/`var` assigns an existing
+        // binding. Spelling it `const` would shadow that binding, so the
+        // adapter restates the whole loop rather than claiming a law it cannot
+        // spell.
+        if loop_declaration(&header).is_none() {
+            return restate_block(text);
+        }
         let Some((pattern, iter)) = loop_header(&header) else {
             return restate_block(text);
         };
@@ -1337,6 +1344,20 @@ fn assignment(text: &str) -> Option<(String, String, &str)> {
         return None;
     }
     Some((target.to_string(), flat(value.trim()), next))
+}
+
+/// The declaration word of a for-of header, when it has one.
+fn loop_declaration(header: &str) -> Option<&'static str> {
+    let header = header.trim_start();
+    if header.starts_with("const ") {
+        Some("const")
+    } else if header.starts_with("let ") {
+        Some("let")
+    } else if header.starts_with("var ") {
+        Some("var")
+    } else {
+        None
+    }
 }
 
 /// `for (const x of xs) { acc += v; } return acc;`
@@ -4191,6 +4212,13 @@ mod loop_form_tests {
         let source = "export function f(xs: string[]): void {\n  for (let x of xs) {\n    x = x + '!';\n  }\n}\n";
         let made = round_trip(source);
         assert!(made.contains("for (let x of xs)"), "{made}");
+    }
+
+    #[test]
+    fn a_for_of_without_a_declaration_is_restated() {
+        let source = "export function f(xs: string[], dir: string): void {\n  for (dir of xs) {\n    use(dir);\n  }\n}\n";
+        let prose = explain_function(source, "f").expect("explain");
+        assert!(prose.contains("then `for (dir of xs)"), "{prose}");
     }
 
     #[test]
