@@ -254,7 +254,12 @@ later item to dodge a failing earlier one.
    refused; `kurbo` 6 candidates, **1 rewritten**, 4 no-test, 37 refused;
    `tract-linalg` 5 candidates, **5 rewritten**, 5 no-test, 46 refused. All
    three suites stay green. `zerocopy`, `image`, and `safetensors` had no
-   rewrite and are recorded as the no-candidate boundary.
+   rewrite and are recorded as the no-candidate boundary. A fourth-crate
+   attempt also returned 0: `smallvec` (`needs_move`), `bytes` (`owned_clone`)
+   are **no-test**; `ryu` (`write_exponent3`), `bumpalo`
+   (`round_mut_ptr_up_to_unchecked`), and `const_soft_float` (`floor`) are
+   not a single conditional or lack a covering test. The covering test remains
+   the dominant filter, not the recognizer.
 
    **Reach of the fold law (2026-11-29):** 827 matches in 827 files across
    `crates/` and `tmpagent/`, but **one distinct shape** (the same generated
