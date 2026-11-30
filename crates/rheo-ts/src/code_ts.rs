@@ -1260,15 +1260,24 @@ fn leading_binding<'a>(
     Ok(((declared, value, annotation), &tail[next..]))
 }
 
+/// Assignment operators whose value is an ordinary expression. The neutral
+/// `sets` relation can carry these, and the writer may spell the compound form.
+const ASSIGNMENT_OPERATORS: &[&str] = &[
+    "+=", "-=", "*=", "/=", "%=", "**=", "|=", "&=", "^=", "<<=", ">>=",
+];
+
+/// Short-circuit assignments. `x &&= v` may not write at all and evaluates the
+/// place once; `x = x && v` has neither property, so the adapter restates the
+/// statement instead of claiming a `sets`.
+const SHORT_CIRCUIT_ASSIGNMENTS: &[&str] = &["??=", "&&=", "||="];
+
 /// `x += v;` or `x = v;` — a `sets` clause, in the shared spelling:
 /// `x += v` is `x = x + v` (one evaluation of the name).
 fn assignment(text: &str) -> Option<(String, String, &str)> {
     let (end, next) = statement_end(text)?;
     let statement = text[..end].trim();
     let next = &text[next..];
-    for op in [
-        "+=", "-=", "*=", "/=", "%=", "**=", "|=", "&=", "^=", "<<=", ">>=", "??=", "&&=", "||=",
-    ] {
+    for &op in ASSIGNMENT_OPERATORS {
         if let Some((target, value)) = statement.split_once(&format!(" {op} ")) {
             let target = target.trim();
             let value = value.trim();
@@ -2646,9 +2655,11 @@ fn assigned_here(text: &str) -> Vec<String> {
                 next += 1;
             }
             let rest: String = chars[next..].iter().take(3).collect();
-            let assigns = ["++", "--", "+=", "-=", "*=", "/=", "%=", "|=", "&=", "^="]
+            let assigns = ["++", "--"]
                 .iter()
-                .any(|op| rest.starts_with(op))
+                .chain(ASSIGNMENT_OPERATORS)
+                .chain(SHORT_CIRCUIT_ASSIGNMENTS)
+                .any(|op| rest.starts_with(*op))
                 || (rest.starts_with('=') && !rest.starts_with("==") && !rest.starts_with("=>"));
             if assigns {
                 out.push(name);
@@ -3987,5 +3998,82 @@ export function unstyledTokens(length: number): number[] {
             explain_function(source, "drain"),
             Err("a TypeScript body is outside the declared shapes".to_string())
         );
+    }
+
+    #[test]
+    fn short_circuit_assignments_are_restated() {
+        // `x &&= v` may not write at all and evaluates the place once. The
+        // neutral `sets` relation cannot carry either fact, so the adapter
+        // quotes the statement instead of claiming a law it would falsify.
+        for (source, clause) in [
+            (
+                "opts.fs &&= { readdir: opts.fs.readdir };",
+                "then `opts.fs &&= { readdir: opts.fs.readdir }`",
+            ),
+            ("opts.cwd ||= process.cwd();", "then `opts.cwd ||= process.cwd()`"),
+            ("opts.ignore ??= [];", "then `opts.ignore ??= []`"),
+        ] {
+            let (statement, rest) = next_statement(source).expect("a statement");
+            assert!(rest.trim().is_empty(), "{source}");
+            assert!(
+                matches!(&statement, TsStatement::Statement(_)),
+                "`{source}` is not a `sets`"
+            );
+            assert_eq!(
+                statement_clause(&statement).expect("a clause"),
+                vec![clause.to_string()],
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn short_circuit_assignments_round_trip_raw_source() {
+        let source = r#"export function logical(opts: any): any {
+  opts.fs &&= {
+    readdir: opts.fs.readdir,
+    stat: opts.fs.stat
+  };
+  if (opts.debug) {
+    opts.cwd ||= process.cwd();
+  }
+  opts.ignore ??= [];
+  return opts;
+}
+"#;
+        let explanation = explain_function(source, "logical").expect("explain");
+        let spec = rheo_reason::adapter::project_prose("t", &explanation).expect("project");
+        let made = synthesize_spec(&spec, "export function logical(opts: any): any").expect("emit");
+        assert_eq!(made.source, source);
+    }
+
+    #[test]
+    fn an_expanded_logical_assignment_is_not_compounded() {
+        // The writer must not canonicalize `x = x && v` into `x &&= v`: that
+        // spelling may skip the write, which the source did not do.
+        let source = r#"export function keep(opts: any): any {
+  opts.fs = opts.fs && 1;
+  return opts;
+}
+"#;
+        let explanation = explain_function(source, "keep").expect("explain");
+        let spec = rheo_reason::adapter::project_prose("t", &explanation).expect("project");
+        let made = synthesize_spec(&spec, "export function keep(opts: any): any").expect("emit");
+        assert_eq!(made.source, source);
+    }
+
+    #[test]
+    fn a_restated_short_circuit_assignment_still_rebinds() {
+        // A restated assignment is still an assignment: the binding it mutates
+        // must be `let`, not `const`.
+        let source = r#"export function rebind(opts: any): void {
+  let fs = opts.fs;
+  fs ??= {};
+}
+"#;
+        let explanation = explain_function(source, "rebind").expect("explain");
+        let spec = rheo_reason::adapter::project_prose("t", &explanation).expect("project");
+        let made = synthesize_spec(&spec, "export function rebind(opts: any): void").expect("emit");
+        assert_eq!(made.source, source);
     }
 }

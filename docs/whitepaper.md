@@ -1215,7 +1215,10 @@ engine only through the API.
 
 **A statement the pattern table cannot name is restated from its span**, never
 refused if it is a statement; refusal is reserved for what cannot be restated
-at all. A template hole with no text, or a hole the template never names, is a
+at all. A production that would erase short-circuit or single-evaluation
+semantics is not a naming: `x &&= v` may not write at all and reads the place
+once, so it is restated rather than read as `x = x && v`. A template hole with
+no text, or a hole the template never names, is a
 refusal by name: the first says a row is incomplete, the second says a row
 dropped a field. A table cannot silently drop a field, because a statement's
 fields are its meaning and a default would be a guess.

@@ -20,7 +20,7 @@ The previous ledger is archived at
 
 | surface | figure | note |
 | --- | --- | --- |
-| Authored TS (authored corpus) | 58/63 exact · 58 token-equal · 0 refused | `scripts/scan-ts.py` |
+| Authored TS (authored corpus) | 60/63 exact · 60 token-equal · 0 refused | `scripts/scan-ts.py` |
 | Published TS dist scan | 421/455 exact · 32 not exact · 2 refused | 20 files; methods counted. Function-only slice: 248/274 · 17 · 9 (`scripts/ts_scan3.py`) |
 | Rust corpus | 3512 fast · wrong 0 (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
 | Gate | ~50 s, 211 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
@@ -28,6 +28,44 @@ The previous ledger is archived at
 | Prose plan merge | merge + named blocker | `rheo ask "simplify …"` |
 | Translator | 30/40 held-out sentences | `docs/decisions/0155` |
 | Dogfood packages | nanoid · tinyglobby · pathe · cookie · escape-html (TS), itoa · adler2 (Rust) | read + write on all; optimize gated by each suite |
+
+## Recommended order (2026-11-29)
+
+1. **TypeScript short-circuit assignment restatement.** `&&=`, `||=`, and
+   `??=` are not ordinary `sets`: the neutral relation cannot carry their
+   short-circuit and single-evaluation semantics. Restate the statement from
+   its span, as decision `0155` already requires for a shape the adapter cannot
+   name faithfully. Acceptance: authored TS `58/63 → 60/63` exact, `getOptions`
+   and `normalizePattern` are the only gains, no exact body regresses, Bun
+   suites stay green. Falsifier: any form or indentation loss, or a restated
+   rebinding emitted as `const`.
+   **Status:** **done** — authored TS `60/63` exact, `3` not exact, `0`
+   refused. `getOptions` and `normalizePattern` are the only gains; the two
+   statements are quoted (`then \`…\``) rather than claimed as `sets`. The
+   reading-class trade is recorded in `log.md`.
+
+2. **The optimizer's adjacent sole-field constructor law.** `itoa::Buffer::new`
+   binds a value and immediately moves it into a one-field constructor. Inline
+   it only when the value is evaluated once at the same point, has exactly one
+   read, and the constructor has one shorthand field. This is the narrow sound
+   form of "single-use binding"; do not widen it to generic purity without
+   type, effect, and borrow facts. Acceptance: `itoa` moves from `0 rewritten`
+   to `1`, its own test stays green, and a registry sweep records whether the
+   law is general or one body. Falsifier: a changed evaluation order, an extra
+   evaluation, or a lost comment.
+   **Status:** queued.
+
+3. **Restore the published TypeScript scan before quoting `421/455`.** The
+   current tree has `scripts/scan-ts.py` but not the `scripts/ts_scan3.py` the
+   status line cites, and the dist sources are absent. Acceptance: one command
+   reproduces the 20-file count, or the status line is corrected to the
+   authored scan only. Falsifier: a status number no command can regenerate.
+   **Status:** queued.
+
+**Not next:** the cellular automaton. `a 5x5 grid that counts neighbours` does
+not state the replacement rule, initial board, neighbourhood, or boundary, so a
+build would guess. It becomes a task only when the sentence states the update
+law.
 
 ## The program
 
@@ -37,7 +75,7 @@ later item to dodge a failing earlier one.
 1. **Reading authored code.** Exactness on `tmpagent/*/src` is the falsifier;
    token equality is the honest floor (comments and blank lines cannot
    round-trip). Acceptance: no form class regresses, `wrong = 0`.
-   **Status:** **58/63 exact · 5 not exact · 0 refused** (`scripts/scan-ts.py`).
+   **Status:** **60/63 exact · 3 not exact · 0 refused** (`scripts/scan-ts.py`).
    **Third-party dogfood:** `medeligo-web` (33 files, 16 with functions) is
    **39/39 exact, 0 refused** — it was 37/39 until the annotation law landed.
    **Self-dogfood:** rheo's own `crates/*/src/*.rs` is 163 files, **2887
