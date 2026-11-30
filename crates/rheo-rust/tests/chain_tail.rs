@@ -102,3 +102,13 @@ fn a_nested_loop_keeps_its_scope_and_round_trips() {
     assert!(inner < nested && nested < close, "{}", made.body);
     assert_eq!(explain_function(&made.source).expect("re-read"), sentence);
 }
+
+#[test]
+fn a_guarded_sum_sentence_closes() {
+    let source = "fn positive_total(values: &[i64]) -> i64 { let mut total = 0; for value in values { if *value > 0 { total += *value; } } total }";
+    let sentence = explain_function(source).expect("explain");
+    let spec = project_prose("test", &sentence).expect("spec");
+    let made = synth_with(&spec, Some("fn positive_total(values: &[i64]) -> i64")).expect("synth");
+    let back = explain_function(&made.source).expect("re-read");
+    assert_eq!(back, sentence, "body: {}", made.body);
+}

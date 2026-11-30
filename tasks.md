@@ -434,11 +434,20 @@ with the requested signature, preserved `Level::Warn`, compiled, and read back
 identical; `positive_total` (a hand-written guarded loop) now reads as a fold
 and rebuilds to a lawful `.filter().sum()`.
 
-**Optimizer reach (2026-11-30).** `optimize` still reports `positive_total`
-`already canonical`: its rewrite is the line-based `fold_loops`, not the
-synth. The lawful rewrite is the same round trip (`explain → project → synth`)
-the reader already proves; applying it behind the covering-test gate is the
-next reach target, and the falsifier is the crate's own `cargo test`.
+**Optimizer reach (2026-11-30).** `optimize` now applies the sentence's own
+writer as a rewrite when three proofs hold: the covering test names the
+function, the crate's `cargo test` passes, and the round trip is **closed**
+(`explain(synth(source)) == explain(source)`). A closed print is the same
+mechanism, not the writer's error; the line laws still win when they fire.
+Measured on `tmpagent/rate-log`: `positive_total`'s guarded loop rewrites to
+`values.iter().copied().filter(|value| *value > 0).sum()`, the crate test
+passes, the re-read is identical, and a second run is idempotent (0 rewritten).
+
+The reach exposed a **wrong explanation**: `slice_transform` took the
+threshold branch before the reduction branch, so `.filter(|x| *x > 0).sum()`
+read as a filter and dropped the sum. The reduction now comes first; a filter
+and a reduction is one mechanism. Corpus 3807 → **3808**.
+
 
 ## Real-world prose→code: the cat server (2026-11-30)
 

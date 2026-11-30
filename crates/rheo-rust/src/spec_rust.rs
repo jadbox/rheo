@@ -714,10 +714,16 @@ pub(crate) fn synth_rust_body(
             // A fold's map is read through the loop variable's reference (the
             // source iterated `&T`); a request's map is written in values and
             // copies first. An identity reduction copies.
-            // Count never needs owned elements: a filter destructures the
-            // reference (`|&x|`) and a plain count ignores the element. Copy
-            // only when a map or a value reduction reads `T` by value.
-            let copied = !transform.map_ref && !matches!(reduction, Reduction::Count);
+            // Count needs no owned elements unless its filter is a threshold:
+            // that closure dereferences (`|x| *x < 0`), while a predicate
+            // filter reads the reference directly (`|line| line.level`). Copy
+            // only when a map, a value reduction, or a threshold reads `T`.
+            let copies_filter = transform
+                .filter
+                .as_ref()
+                .is_some_and(|filter| filter.predicate().is_none());
+            let copied = !transform.map_ref
+                && (!matches!(reduction, Reduction::Count) || copies_filter);
             // A fallible element sums into a `Result`; the writer unwraps it
             // with `?` inside the function's own `Ok`. The error type is
             // inferred from the return.
@@ -801,8 +807,9 @@ fn rust_chain(transform: &rheo_reason::adapter::Transform, copied: bool) -> Resu
                 .threshold()
                 .parse::<i64>()
                 .map_err(|_| "a filter threshold must be a literal".to_string())?;
+            let binder = filter.binder().unwrap_or("x");
             out.push_str(&format!(
-                ".filter(|x| *x {} {threshold})",
+                ".filter(|{binder}| *{binder} {} {threshold})",
                 filter.operator()
             ));
         }

@@ -3505,8 +3505,9 @@ fn ts_chain(transform: &rheo_reason::adapter::Transform) -> String {
             let var = filter.variable().unwrap_or("_");
             out.push_str(&format!(".filter(({var}) => {predicate})"));
         } else {
+            let binder = filter.binder().unwrap_or("x");
             out.push_str(&format!(
-                ".filter((x) => x {} {})",
+                ".filter(({binder}) => {binder} {} {})",
                 filter.operator(),
                 filter.threshold()
             ));

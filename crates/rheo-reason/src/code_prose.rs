@@ -807,6 +807,9 @@ fn loop_then_tail(name: &str, prefix: &str, rest: &str) -> Result<String, String
             && matches!(verb, "adds" | "multiplies")
         {
             let noun = if verb == "adds" { "sum" } else { "product" };
+            // The fold's closure binds the element; the source's `*value` is
+            // that binding, not part of the predicate.
+            let condition = condition.replace(&format!("*{}", pattern.trim()), pattern.trim());
             return Ok(format!(
                 "`{name}` keeps each `{pattern}` in `{iter}` when `{condition}` and returns the {noun} of them."
             ));
@@ -1459,6 +1462,23 @@ fn slice_transform(name: &str, flat: &str) -> Option<String> {
             map = Some((map_param, value));
             after = flat[mclose + 1..].trim();
         }
+        // A reduction is the whole mechanism: `.filter(...).sum()` is a
+        // filter *and* a reduction, never the threshold clause alone. The
+        // closure's `*x` is the reference artifact, not part of the predicate.
+        if let Some(noun) = reduce_noun(after) {
+            let predicate = predicate
+                .strip_prefix(&format!("*{param}"))
+                .map(|rest| format!("{param}{rest}"))
+                .unwrap_or_else(|| predicate.clone());
+            return Some(match map {
+                Some((param, value)) => {
+                    crate::prose::map_reduce_sentence(name, base, &param, &value, noun)
+                }
+                None => {
+                    crate::prose::filter_reduce_sentence(name, base, &param, &predicate, noun)
+                }
+            });
+        }
         // A deref closure (`|x| *x > 0`) is the threshold clause; a
         // by-value binding (`|&x| x > 0`) is the predicate clause. The
         // sentence must carry the form the emitter will spell.
@@ -1469,16 +1489,6 @@ fn slice_transform(name: &str, flat: &str) -> Option<String> {
             return Some(crate::prose::threshold_sentence(
                 name, base, subject, operator, object,
             ));
-        }
-        if let Some(noun) = reduce_noun(after) {
-            return Some(match map {
-                Some((param, value)) => {
-                    crate::prose::map_reduce_sentence(name, base, &param, &value, noun)
-                }
-                None => {
-                    crate::prose::filter_reduce_sentence(name, base, &param, &predicate, noun)
-                }
-            });
         }
         if !collect_tail(after) {
             return None;

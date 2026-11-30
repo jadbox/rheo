@@ -1186,16 +1186,19 @@ fn optimize_file_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport,
         };
         let header = &slice[..rel_open];
         // The synthesis is the comprehension gate: a body the writer cannot
-        // build is not rewritten. Its text is not what the splice applies.
-        if let Err(reason) = rheo_rust::synth_with(&spec, Some(header.trim())) {
-            report.refused.push((name, reason));
-            continue;
-        }
-        // The laws edit the **source**, not the print. A printed body may
-        // differ from the source in ways the writer chose (a dropped binding, a
-        // re-split arm); splicing that difference would apply the writer's
-        // error rather than the law's change. The sentence still gates: the
-        // body must explain and project before any law runs.
+        // build is not rewritten.
+        let generated = match rheo_rust::synth_with(&spec, Some(header.trim())) {
+            Ok(generated) => generated,
+            Err(reason) => {
+                report.refused.push((name, reason));
+                continue;
+            }
+        };
+        // The laws edit the **source**. A printed body may differ from the
+        // source in ways the writer chose (a dropped binding, a re-split arm),
+        // so the print is spliced only behind a closed round trip: the same
+        // sentence must re-explain from the printed source. The sentence gates
+        // the whole pass: the body must explain and project before any law.
         let current = &source[open + 1..close];
         let (lawed, inlined) = rheo_reason::optimize::inline_returns(current);
         let (lawed, guarded) = rheo_reason::optimize::inline_condition_binding(&lawed);
@@ -1206,19 +1209,35 @@ fn optimize_file_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport,
         let (lawed, dead) = rheo_reason::optimize::drop_dead_calls(&lawed, &classes);
         let (lawed, discarded) = rheo_reason::optimize::drop_dead_discards(&lawed, &classes);
         let (lawed, folded) = rheo_reason::optimize::fold_loops(&lawed);
-        if inlined + guarded + called + built + dropped + collapsed + dead + discarded + folded == 0
-        {
-            report.unchanged.push(name);
-            continue;
-        }
-        if std::env::var_os("RHEO_OPT_DEBUG").is_some() {
-            eprintln!(
-                "{name}: {inlined} inlined, {guarded} guarded, {called} called, {built} built, {dropped} dropped, {folded} folded\n--- lawed ---\n{lawed}\n---"
-            );
-        }
-        // Only the law's lines changed; every other line is the source's, so
-        // comments and layout survive by construction.
-        let rewritten_body = dedent(lawed.trim_matches('\n'));
+        let lawed_changed =
+            inlined + guarded + called + built + dropped + collapsed + dead + discarded + folded;
+        // When the line laws are silent, the sentence's own writer is the
+        // rewrite: a closed round trip (`explain(synth) == explain(source)`)
+        // proves the printed body is the same mechanism, not the writer's
+        // error. The covering test and the crate's own test run are the other
+        // two proofs.
+        let rewritten_body = if lawed_changed > 0 {
+            if std::env::var_os("RHEO_OPT_DEBUG").is_some() {
+                eprintln!(
+                    "{name}: {inlined} inlined, {guarded} guarded, {called} called, {built} built, {dropped} dropped, {folded} folded\n--- lawed ---\n{lawed}\n---"
+                );
+            }
+            // Only the law's lines changed; every other line is the source's,
+            // so comments and layout survive by construction.
+            dedent(lawed.trim_matches('\n'))
+        } else {
+            let closed = rheo_reason::code_prose::explain_function(&generated.source)
+                .is_ok_and(|text| text == explanation);
+            let candidate = generated.body.trim_matches('\n').to_string();
+            if !closed || squeezed(&candidate) == squeezed(current) {
+                report.unchanged.push(name);
+                continue;
+            }
+            if std::env::var_os("RHEO_OPT_DEBUG").is_some() {
+                eprintln!("{name}: the sentence's writer\n--- written ---\n{candidate}\n---");
+            }
+            candidate
+        };
         if !covering_test(&crate_dir, &name) {
             report.no_test.push(name);
             continue;

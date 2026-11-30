@@ -21,8 +21,10 @@ pub enum Reduction {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Filter {
-    Lt(String),
-    Gt(String),
+    /// A threshold and the element binding the sentence named. The binding is
+    /// part of the mechanism, not the emitter's choice.
+    Lt(String, Option<String>),
+    Gt(String, Option<String>),
     /// An arbitrary code predicate over the element, e.g. `value % 2 == 0`.
     /// The first identifier is the element binding; another free name is a
     /// capture from the surrounding scope, not a second element.
@@ -32,16 +34,25 @@ pub enum Filter {
 impl Filter {
     pub fn operator(&self) -> &'static str {
         match self {
-            Filter::Lt(_) => "<",
-            Filter::Gt(_) => ">",
+            Filter::Lt(..) => "<",
+            Filter::Gt(..) => ">",
             Filter::Expr(_) => "",
         }
     }
 
     pub fn threshold(&self) -> &str {
         match self {
-            Filter::Lt(threshold) | Filter::Gt(threshold) => threshold,
+            Filter::Lt(threshold, _) | Filter::Gt(threshold, _) => threshold,
             Filter::Expr(predicate) => predicate,
+        }
+    }
+
+    /// The element the sentence bound. A predicate states it as its first
+    /// identifier; a threshold carries it explicitly.
+    pub fn binder(&self) -> Option<&str> {
+        match self {
+            Filter::Lt(_, binder) | Filter::Gt(_, binder) => binder.as_deref(),
+            Filter::Expr(_) => self.variable(),
         }
     }
 
@@ -561,9 +572,12 @@ fn reduce_body(spec: &Spec) -> Result<Body, String> {
             {
                 return Err("a filter threshold is not a literal or a parameter".to_string());
             }
+            let binder = Some(filter.declaration.as_str())
+                .filter(|binder| !binder.is_empty())
+                .map(str::to_string);
             match filter.relation.as_str() {
-                "lt" => Ok(Filter::Lt(threshold.to_string())),
-                "gt" => Ok(Filter::Gt(threshold.to_string())),
+                "lt" => Ok(Filter::Lt(threshold.to_string(), binder)),
+                "gt" => Ok(Filter::Gt(threshold.to_string(), binder)),
                 other => Err(format!("an unsupported filter relation `{other}`")),
             }
         })
