@@ -234,6 +234,20 @@ any new generation family. It is a separate gold file, never a widening of
 corpus holds `refused_spec 0`, `wrong 0`, and the judgment gold's
 `false_answers` is 0 before it is promoted to the gate.
 
+**The judgment gold is live (2026-11-30).**
+`crates/rheo-read/tests/prompts_judgment.rs` pins three verdicts over the same
+claim complex: a positive/negative pair is `no` and cites the claim; distinct
+states are `yes`; a document with no formalizable claim is `unknown`, never
+`logical`. This is the first gate that measures judgment rather than
+definitional lookup.
+
+**Open polarity gap.** `does this document contradict itself?` answers a
+contradiction with an unlabeled `1 inconsistency(ies) …` and a clean document
+with `none: …`. A polar question needs a polar verdict: `yes` when the findings
+exist and `no` when clean, while `is it logical?` keeps its own polarity. The
+findings are the same; the label is the question's. This is the next prose
+law.
+
 ## Service: an unnamed turn has no attachment (fixed 2026-11-30)
 
 The chat cache was process-wide and the resource note preempted the action
