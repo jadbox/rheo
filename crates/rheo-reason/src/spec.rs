@@ -1217,7 +1217,9 @@ fn loop_block_spec(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
             continue;
         }
         let append = clause.strip_prefix("appends ")?;
-        let (value, rest) = append.split_once(" to ")?;
+        // The value is opaque; the target is a place. Split at the last
+        // separator so a value containing ` to ` keeps its target.
+        let (value, rest) = append.rsplit_once(" to ")?;
         let (target, guard) = match rest.split_once(" when ") {
             Some((target, guard)) => (target, Some(fenced(guard)?)),
             None => (rest, None),

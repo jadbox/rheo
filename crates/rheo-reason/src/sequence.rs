@@ -617,7 +617,9 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
             // The flat form is one append; an accumulator (`adds x to sum`)
             // belongs to the fold law.
             let appended = body.strip_prefix("appends ")?;
-            let (value, target) = appended.split_once(" to ")?;
+            // The target is a place; the value is opaque, so the separator is
+            // the last ` to `, not the first.
+            let (value, target) = appended.rsplit_once(" to ")?;
             effects.push(effect(
                 "state",
                 &fenced(target)?,
@@ -662,7 +664,9 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
             Some((append, guard)) => (append, Some(fenced(guard)?)),
             None => (appended, None),
         };
-        let (value, target) = append.split_once(" to ")?;
+        // The value is opaque (`… defaults to every member`); the target is
+        // a place, so the separator is the last ` to `.
+        let (value, target) = append.rsplit_once(" to ")?;
         if let Some(guard) = guard {
             effects.push(effect("guard", &guard, "holds", "true", span));
         }
