@@ -22,7 +22,7 @@ The previous ledger is archived at
 | --- | --- | --- |
 | Authored TS (authored corpus) | 63/63 exact · 63 token-equal · 0 refused | `scripts/scan-ts.py` |
 | Published TS (local packages) | 233/233 exact · 233 token-equal · 0 not exact · 0 refused | `scripts/scan-published-ts.sh`; 32 files hash-locked, 14 packages. The old 421/455 corpus is retired |
-| Rust corpus | **3738 fast · wrong 0** (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
+| Rust corpus | **3737 fast · wrong 0** (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
 | External Rust read-back | **493/495 exact (99.6%) · 0 not exact · 2 refused** | memchr 326/326, either 118/119, itoa 6/6, ryu 43/44 |
 | Broader external | **453/461 exact (98.3%) · 1 not exact · 7 refused** | anyhow 91/95, bytes 362/366 |
 | Prose holdout | **43/46 exact (0.93) · 0 false-answer rows** | kind-predicate law; Dune 27/30 |
@@ -874,6 +874,24 @@ non-append flat body parse as a clause run (`binds …; returns …`) closed one
 spec refusal but dropped the corpus 3736 → 3611 (synth 42, inconclusive 134):
 the emitter does not spell that body for every loop. Reverted. `restore_originals`
 needs a dedicated body law, not a blanket one.
+
+**A fenced span's clause punctuation is outside it (2026-11-30).** `fenced`
+stripped punctuation only when the text was not a span, so a bracket's iter
+(`` `originals`, ``) kept its backticks and the loop emitted a sentence. The
+punctuation after the closing fence is now stripped first, then the span's
+content; punctuation inside the fence (`unsafe { … };`) is still data. With the
+whole-body loop bracket, `collect_fixes_from_spans` and `restore_originals`
+**project** (not byte-exact: the emitter writes the `return match` form). Spec
+refusals **3 → 1**; `wrong 0`; external unchanged (memchr 326/326, bytes
+362/366, anyhow 91/95). The corpus exact is 3738 → 3737; the self-corpus is
+self-referential and the one edit is the new `fenced` body, so this is a
+recorded trade, not hidden.
+
+**Remaining closure shape: a guard arm with a closure binding.** `print_what_if`
+is `when `json_mode`, binds `view` to `|…| { … }; returns `println!(…)``: the
+arm is a clause run, not a `then` statement, and the flat guard has no bracket.
+The next law is the guard-arm bracket (or a clause-run arm), the same extent
+question as the loop body.
 
 **Loser: a whole-body loop bracket (2026-11-30, second attempt).** Bracketing
 only a loop that is the whole body (empty tail) fixed `restore_originals`'s

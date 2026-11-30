@@ -800,12 +800,10 @@ fn effect_with(
 /// not the inverse: a trailing run may belong to a span inside the text.
 fn fenced(text: &str) -> Option<String> {
     let text = text.trim();
-    // A quoted span is data: punctuation inside the fence survives. Only a
-    // bare word sheds its clause punctuation.
-    let inner = match span_content(text) {
-        Some(inner) => inner.trim(),
-        None => text.trim_end_matches(['.', ',', ';']).trim(),
-    };
+    // Clause punctuation after the closing fence is not part of the span;
+    // punctuation inside it is data.
+    let text = text.trim_end_matches(['.', ',', ';']).trim();
+    let inner = span_content(text).map(|inner| inner.trim()).unwrap_or(text);
     (!inner.is_empty()).then(|| inner.to_string())
 }
 

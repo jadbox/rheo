@@ -1912,9 +1912,15 @@ fn block_then_tail(name: &str, prefix: &str, body: &str) -> Result<Option<String
         let close = matching(iter_and, open)?;
         let then_composed = steps(&iter_and[open + 1..close]).is_err();
         let then = block_clause(name, &iter_and[open + 1..close])?;
+        let tail = iter_and[close + 1..].trim().to_string();
+        let then = if tail.is_empty() && then_composed && then.starts_with("binds ") && then.contains("; returns ") {
+            format!("[{then}]")
+        } else {
+            then
+        };
         (
             format!("for each `{pattern}` in `{iter}`, {then}"),
-            iter_and[close + 1..].trim().to_string(),
+            tail,
             then_composed,
         )
     } else {
