@@ -118,9 +118,17 @@ IR now carries `chained`, set by the flat chain, and a flat chain still emits
 `else if` (`crates/rheo-rust/tests/chained.rs`). A *bracketed* chain is
 ambiguous: `when c1 [A]; when c2 [B]; otherwise [C]` can be a chain or an `if`
 plus an `if/else`. Grouping it on the bare `when` cue dropped the corpus
-**3782 → 3768** (lossy 34), so the detector was reverted. The reader must mark
-a chained arm (`else when c2 [B]`), and the projector keys the chain on that
-cue; independent `if`s keep `when`. Then the frame law can be re-run.
+**3782 → 3768** (lossy 34), so the detector was reverted.
+
+**The cue is implemented; the producer waits for the frame (2026-11-30).**
+`sequence.rs` now reads an explicit chain (`when c [A]; else when d [B]; …;
+otherwise [C]`) and the writer emits `else if`; `tests/chained.rs` pins the cue
+and the independent-`when` counterexample. Emitting the cue from
+`if_else_clause` for every else-if was measured and reverted: exact **3747**,
+`refused_explain` 5 → **33**, `refused_spec` **6**, because it exposes the
+unresolved block grammar (`for each`/let-else clauses) before the frame law.
+The producer is scoped **after** the frame, not before. Corpus **3783**,
+lossy 19, `refused_spec 0`, `wrong 0`.
 
 **Progress (2026-11-30).** Law 3 landed: `appends` now splits at the last
 ` to ` in `sequence.rs` and `spec.rs`. Corpus **3771 → 3774** exact (3775

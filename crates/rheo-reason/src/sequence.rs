@@ -135,6 +135,55 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
             at += 1;
             continue;
         }
+        // An explicit chain: `when c [A]; else when d [B]; …; otherwise [C]`.
+        // A bare `when` after a `when` is an independent if; only `else when`
+        // continues the chain, so the cue is unambiguous.
+        if let Some(first) = bracketed_when(clause) {
+            let mut arms = vec![first];
+            let mut end = at + 1;
+            while end < clauses.len() {
+                let next = clauses[end].trim().trim_end_matches('.');
+                let Some(rest) = next.strip_prefix("else ") else {
+                    break;
+                };
+                let Some(arm) = bracketed_when(rest) else {
+                    break;
+                };
+                arms.push(arm);
+                end += 1;
+            }
+            if arms.len() >= 2 {
+                let else_arm = clauses
+                    .get(end)
+                    .map(|clause| clause.trim().trim_end_matches('.'))
+                    .and_then(|clause| clause.strip_prefix("otherwise "))
+                    .and_then(bracket);
+                let has_else = else_arm.is_some();
+                for (index, (condition, inner)) in arms.iter().enumerate() {
+                    let mut when = effect(
+                        "when",
+                        &crate::prose::flatten(&fenced(condition)?),
+                        "",
+                        "",
+                        span,
+                    );
+                    when.form = "braced-chain".to_string();
+                    effects.push(when);
+                    block_effects(&split_clauses(inner), span, effects)?;
+                    if index + 1 < arms.len() || has_else {
+                        effects.push(effect("otherwise", "", "", "", span));
+                    }
+                }
+                if let Some((_, tail)) = else_arm {
+                    block_effects(&split_clauses(tail), span, effects)?;
+                }
+                for _ in &arms {
+                    effects.push(effect("endwhen", "", "", "", span));
+                }
+                at = end + usize::from(has_else);
+                continue;
+            }
+        }
         if let Some(guarded) = clause.strip_prefix("when ")
             && let Some((condition, inner)) = bracket(guarded)
             && !inner.is_empty()
@@ -434,6 +483,12 @@ fn without_name(text: &str) -> Option<&str> {
 /// One clause → its effects. A bracketed loop body recurses through the same
 /// grammar, so a block is clauses all the way down.
 /// A single-step flat guard: `when \`c\`, then \`S\``.
+/// `when C [clauses]` — a bracketed arm.
+fn bracketed_when(clause: &str) -> Option<(&str, &str)> {
+    let guarded = clause.strip_prefix("when ")?;
+    bracket(guarded)
+}
+
 fn flat_when_arm(clause: &str) -> Option<(&str, &str)> {
     let guarded = clause.strip_prefix("when ")?;
     let (condition, then) = guarded.split_once(", then ")?;
