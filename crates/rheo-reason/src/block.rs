@@ -869,6 +869,14 @@ pub fn compound_update(value: &str) -> Option<String> {
 /// and try name statements, never values.
 pub(crate) fn control_head(text: &str) -> bool {
     let text = text.trim_start();
+    if text.starts_with('\'')
+        && let Some((_, after)) = text.split_once(": ")
+        && ["for ", "while ", "loop"]
+            .iter()
+            .any(|cue| after.starts_with(cue))
+    {
+        return true;
+    }
     [
         "if ", "if(", "match ", "match(", "while ", "while(", "loop", "for ", "for(", "unsafe",
         "switch ", "switch(", "try ", "try{", "else ", "do ",

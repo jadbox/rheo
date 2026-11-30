@@ -310,6 +310,20 @@ fn is_control(statement: &str) -> bool {
     ["if ", "match ", "for ", "while ", "loop "]
         .iter()
         .any(|cue| statement.starts_with(cue))
+        || labelled_control(statement)
+}
+
+/// A loop label is syntax: `'outer: while …`, `'outer: for …`, `'outer: loop`.
+fn labelled_control(statement: &str) -> bool {
+    let Some(rest) = statement.trim_start().strip_prefix('\'') else {
+        return false;
+    };
+    let Some((_, after)) = rest.split_once(": ") else {
+        return false;
+    };
+    ["for ", "while ", "loop"]
+        .iter()
+        .any(|cue| after.starts_with(cue))
 }
 
 /// `if <cond> { <one mutation or return> }` — a guard scoping one statement.
@@ -788,6 +802,11 @@ fn clause_of_uncached(statement: &str, nested: bool) -> Option<String> {
     if let Some(clause) = guarded_clause(statement) {
         return Some(clause);
     }
+    // A labelled loop is one restated statement: the label is syntax the
+    // clause grammar does not carry, so the span is quoted whole.
+    if labelled_control(statement) {
+        return Some(format!("then `{}`", fence(statement)));
+    }
     if let Some(clause) = while_clause(statement) {
         return Some(clause);
     }
@@ -916,7 +935,8 @@ fn statements(body: &str) -> Vec<(String, bool)> {
                     let segment = body[start..=at].trim();
                     let control = ["if ", "for ", "while ", "match ", "loop "]
                         .iter()
-                        .any(|cue| segment.starts_with(cue));
+                        .any(|cue| segment.starts_with(cue))
+                        || labelled_control(&segment);
                     // An `if let` pattern may carry a brace of its own. Before
                     // the pattern's `=` there is no block, so a `}` there
                     // closes the pattern, not the statement.
@@ -1000,6 +1020,14 @@ mod tests {
             explain_sequence("f", body).expect("looped if-let pattern brace"),
             "`f` binds `mut out` to `Vec::new()`; for each `c` in `cs` [when `let Gate::Admitted { .. } = gate(*c)`, then appends `*c` to `out`]; returns `out`."
         );
+    }
+
+    #[test]
+    fn a_labelled_loop_is_one_statement() {
+        let body = "let mut i = 0;\n    'outer: while i < n {\n        i += 1;\n        if i == 3 { continue 'outer; }\n    }\n    i";
+        let text = explain_sequence("f", body).expect("labelled loop");
+        assert!(text.contains("'outer: while"), "{text}");
+        assert!(text.contains("returns `i`"), "{text}");
     }
 
     #[test]

@@ -22,8 +22,8 @@ The previous ledger is archived at
 | --- | --- | --- |
 | Authored TS (authored corpus) | 63/63 exact · 63 token-equal · 0 refused | `scripts/scan-ts.py` |
 | Published TS (local packages) | 233/233 exact · 233 token-equal · 0 not exact · 0 refused | `scripts/scan-published-ts.sh`; 32 files hash-locked, 14 packages. The old 421/455 corpus is retired |
-| Rust corpus | **3697 fast · wrong 0** (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
-| External Rust read-back | **492/495 exact (99.4%) · 0 not exact · 3 refused** | memchr 325/326, either 118/119, itoa 6/6, ryu 43/44 |
+| Rust corpus | **3699 fast · wrong 0** (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
+| External Rust read-back | **493/495 exact (99.6%) · 0 not exact · 2 refused** | memchr 326/326, either 118/119, itoa 6/6, ryu 43/44 |
 | Broader external | **450/461 exact (97.6%) · 1 not exact · 10 refused** | anyhow 91/95, bytes 359/366 |
 | Gate | ~50 s, 213 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
 | Optimizer | 6 laws; condition inline gated on pxfm/kurbo/tract-linalg; call inline gated on pxfm/memchr/base64 | sole-slot gated on 10 crates; coverage is the filter |
@@ -42,10 +42,9 @@ explain_sequence(body) = Some(sentence)  ⇒  project_prose(sentence) = Ok(spec)
 ```
 
 Current counterexamples (external): `write_mantissa`, `vtable`, `macros`
-(`not a single conditional`), memchr's labelled loop (`'outer: while …`),
-bytes `drop`/`put` (`else-if`), `advance_unchecked` (a comment inside a call),
-and the `unsafe { … }` writer semicolon that leaves `s2d`/`s2f` not
-byte-exact. The uninitialized-declaration law closed `d2d`, `s2d`, and `s2f`
+(`not a single conditional`), bytes `drop`/`put` (`else-if`),
+`advance_unchecked` (a comment inside a call), and the `unsafe { … }` writer
+semicolon that leaves `s2d`/`s2f` not byte-exact. The uninitialized-declaration law closed `d2d`, `s2d`, and `s2f`
 structurally. The shapes are one or two rules, not per-function patches: a branch
 with several statements needs one frame in the sentence and the same frame in
 the writer (the loser below shows bracketing alone changes the source form),
@@ -230,10 +229,10 @@ and `.git`); `check <dir>` is the read-only analogue. Measured on a fixture:
 The audit suite is 8/8.
 
 **External read-back (2026-11-30).** Four real crates were checked over their
-whole `src` trees: `memchr` 2.7.6 (326 functions, 325 exact, 0 not exact, 1
+whole `src` trees: `memchr` 2.7.6 (326 functions, 326 exact, 0 not exact, 0
 refused), `either` 1.19.0 (119, 118 exact, 1 refused), `itoa` 1.0.15 (6, 6
 exact), `ryu` 1.0.20 (44, 43 exact, 0 not exact, 1 refused). Total **495
-functions, 492 exact (99.4%), 0 not exact, 3 refused**. The nested-delimiter
+functions, 493 exact (99.6%), 0 not exact, 2 refused**. The nested-delimiter
 arm law (a struct literal or a call with an `unsafe { … }` is one value) and
 the uninitialized-declaration law closed most of the remaining class; the rest
 are `write_mantissa` (`not a single conditional`), bytes' drop/put/else-if
@@ -732,6 +731,14 @@ fix that skipped the expression block corrected the sentence but dropped the
 corpus 3697 → 3695 (explain 8 → 10): two bodies fell out of the round trip.
 Reverted. The misread is real; the fix needs the projector/writer to carry the
 condition form first, not the lexer alone.
+
+**A labelled loop is one statement (2026-11-30).** A loop label
+(`'outer: while …`) is syntax the clause grammar does not carry, and the
+first `{` inside the loop body is not the statement's end. The label is now
+recognized as a control cue; the loop is quoted whole, and the writer treats
+a labelled control as a block statement. Corpus 3697 → 3699, explain 8 → 7;
+memchr is **326/326**, four-crate **493/495 (99.6%)**, 0 not exact, 2 refused
+(either `macros`, ryu `write_mantissa`).
 
 **An uninitialized declaration is a statement (2026-11-30).** A `let mut x:
 T;` with no initializer was read as a binding whose value was the *next*
