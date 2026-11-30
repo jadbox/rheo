@@ -1002,8 +1002,9 @@ quoted-source mutation honors backslash escapes, so a data function's string
 literal travels as part of the quoted source. A request outside the mechanism
 law refuses; a duplicate top-level name refuses.
 
-**Code → prose (seed).** `code_prose::explain_function` reads a body by syntax: a single
-`if <cond> { <then> } else { <else> }`, an **early return**
+**Code → prose (seed).** `code_prose::explain_function` reads a body by syntax: a
+**conditional value chain** (`if <cond> { <then> } else if … else { <else> }`; a
+plain `if`/`else` is the one-arm case), an **early return**
 (`if <cond> { return <A>; } <B>`), a **guard chain** (two or more early returns
 followed by a tail), a **match** over literal patterns with one-expression
 arms, **`let` bindings** followed by any of those or a tail expression,
@@ -1047,7 +1048,7 @@ and outcomes are read verbatim by balanced-brace scans. A **nested control
 branch** (an inner `if`/`match` inside a branch) refuses because two
 `when`/`otherwise` clauses without a delimiter are ambiguous; a body
 containing a **backtick** refuses because the sentence delimits code with
-backticks; a guard, a block arm, or trailing steps refuses.
+backticks; a guard, a nested block inside an arm, or trailing steps refuses.
 
 **A conditional loop is a clause, not a quote.** `while <cond> { <body> }` is
 read as ``while `cond` [clauses]``, projects to a `while`/`endwhile` effect
@@ -1267,9 +1268,17 @@ and the writer reproduces it. A bare pattern is `const`; a body that rebinds
 the pattern forces `let`. The adapter neither tightens a mutable binding to
 immutable nor loosens an immutable one.
 
-An **else-if chain** (`if a { x } else if b { y } else { z }`) is one
+A **conditional value chain** (`if a { x } else if b { y } else { z }`) is one
 conditional law: "returns `x` when `a`; returns `y` when `b`; otherwise `z`." A
-`switch` over one-expression cases is the same law in TypeScript, read as
+plain `if`/`else` is the same chain with one arm. A chain that ends the body is
+its value; a chain that follows earlier statements is the **sequence tail**, and
+the sentence and the writer both keep those statements before it. An arm may run
+statements before its value, read as ``returns `x` when `a` after `S` `` and
+carried as `if_value_block` (`if_default_block` for the closing `otherwise`).
+The writer emits the same row in the adapter's own spelling (`if a { S; x } else
+if … else { T; z }` in Rust), with the arm statements and values as verbatim
+spans; an adapter that does not declare an arm block refuses it by name.
+A `switch` over one-expression cases is the same law in TypeScript, read as
 the **pattern chain** (`returns V when S is K`); the literal dispatch renders
 as an early-return chain in Rust and as a `switch` in TypeScript, and a Rust
 pattern (`Self::A`) refuses in TypeScript because it is not a JavaScript
@@ -1506,10 +1515,10 @@ block, and refuses the block clause. Measured: explanations 1443 → 1349, exact
 [ … ]`` is a block-bodied conditional: the projection opens a `when` scope,
 recurses through the same clause grammar for each arm, and closes it with
 `endwhen`; `otherwise` starts the else arm. The composer writes it whenever an
-arm holds more than one statement, so `if`/`else` at any depth — a loop body, a
-branch, a top-level sequence — is one law. A flat `when `c`, then `v`` keeps
-the single-statement form. Measured: explanations 1516 → 1443, exact 1357,
-wrong 0.
+arm holds more than one statement and no value, so `if`/`else` at any depth — a
+loop body, a branch, a top-level sequence — is one law.
+A flat `when `c`, then `v`` keeps the single-statement form.
+Measured: explanations 1516 → 1443, exact 1357, wrong 0.
 
 The block brace is the first `{` at the top level of the condition: a closure
 inside a call (`lines().any(|line| { … })`) sits at depth one and is not the
