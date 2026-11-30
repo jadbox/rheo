@@ -264,7 +264,14 @@ fn expression_shaped(spec: &Spec) -> bool {
             // A conditional chain is an expression node: the value-return row,
             // not a statement block. Composed bodies (bindings and a chain) are
             // built by the row's own sequence path.
-            "any" | "all" | "join" | "fold" | "match_value" | "case" | "if_value"
+            "any"
+                | "all"
+                | "join"
+                | "fold"
+                | "match_value"
+                | "case"
+                | "if_value"
+                | "if_value_block"
         )
     })
 }
@@ -381,8 +388,15 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
     if kinds(&["match_value"]) || kinds(&["case"]) {
         return value_dispatch_body(spec);
     }
-    if kinds(&["stmt", "loop", "retif", "when", "dispatch", "if_value"])
-        || (kinds(&["bind", "return"]) && kinds(&["state"]))
+    if kinds(&[
+        "stmt",
+        "loop",
+        "retif",
+        "when",
+        "dispatch",
+        "if_value",
+        "if_value_block",
+    ]) || (kinds(&["bind", "return"]) && kinds(&["state"]))
         || (kinds(&["bind"]) && kinds(&["guard"]))
     {
         return sequence_body(spec);
@@ -808,18 +822,69 @@ fn value_dispatch_body(spec: &Spec) -> Result<Body, String> {
     })
 }
 
+/// The kinds a predicate chain is made of: an arm, and the closing default.
+/// A `_block` arm runs statements before its value.
+fn chain_kind(kind: &str) -> bool {
+    matches!(
+        kind,
+        "if_value" | "if_value_block" | "if_default" | "if_default_block"
+    )
+}
+
+/// The chain as one expression: `if c { S; V } else if … else { T; W }`.
+fn chain_expression(effects: &[crate::spec::Effect]) -> String {
+    let mut value = String::new();
+    for effect in effects {
+        if !matches!(effect.kind, "if_value" | "if_value_block") {
+            continue;
+        }
+        let branch = if value.is_empty() { "if" } else { " else if" };
+        if effect.kind == "if_value_block" {
+            value.push_str(&format!(
+                "{branch} {} {{\n    {};\n    {}\n}}",
+                effect.subject, effect.relation, effect.object
+            ));
+        } else {
+            value.push_str(&format!(
+                "{branch} {} {{\n    {}\n}}",
+                effect.subject, effect.object
+            ));
+        }
+    }
+    if let Some(default) = effects
+        .iter()
+        .find(|effect| matches!(effect.kind, "if_default" | "if_default_block"))
+    {
+        if default.kind == "if_default_block" {
+            value.push_str(&format!(
+                " else {{\n    {};\n    {}\n}}",
+                default.relation, default.object
+            ));
+        } else {
+            value.push_str(&format!(" else {{\n    {}\n}}", default.object));
+        }
+    }
+    value
+}
+
 fn sequence_body(spec: &Spec) -> Result<Body, String> {
     let mut effects = spec.effects.clone();
     let mut tail = None;
-    if let Some(at) = effects.iter().position(|effect| effect.kind == "if_value")
+    if let Some(at) = effects
+        .iter()
+        .position(|effect| matches!(effect.kind, "if_value" | "if_value_block"))
+        && effects[at..].iter().all(|effect| chain_kind(effect.kind))
         && effects[at..]
             .iter()
-            .all(|effect| matches!(effect.kind, "if_value" | "if_default"))
-        && effects[at..].iter().any(|effect| effect.kind == "if_default")
+            .any(|effect| matches!(effect.kind, "if_default" | "if_default_block"))
     {
-        // A body that is only the chain is the value-return row itself, not a
-        // sequence with a tail.
-        if at == 0 {
+        // A body that is only a chain is the value-return row itself, unless an
+        // arm runs statements: then the chain is the tail of an empty sequence.
+        if at == 0
+            && effects
+                .iter()
+                .all(|effect| effect.kind == "if_value" || effect.kind == "if_default")
+        {
             let arms: Vec<(String, String)> = effects
                 .iter()
                 .filter(|effect| effect.kind == "if_value")
@@ -832,24 +897,24 @@ fn sequence_body(spec: &Spec) -> Result<Body, String> {
                 .ok_or("a value return needs an `otherwise`")?;
             return Ok(Body::ValueReturn { arms, default });
         }
-        let mut value = String::new();
-        for effect in &effects[at..] {
-            if effect.kind == "if_value" {
-                let branch = if value.is_empty() { "if" } else { " else if" };
-                value.push_str(&format!("{branch} {} {{ {} }}", effect.subject, effect.object));
-            }
-        }
-        if let Some(default) = effects[at..].iter().find(|effect| effect.kind == "if_default") {
-            value.push_str(&format!(" else {{ {} }}", default.object));
-        }
+        let value = chain_expression(&effects[at..]);
         effects.truncate(at);
+        if effects.is_empty() {
+            return Ok(Body::Sequence {
+                stmts: Vec::new(),
+                tail: Some(value),
+            });
+        }
         tail = Some(value);
     }
     let (stmts, body_tail) = build_sequence(&effects)?;
     if stmts.is_empty() {
         return Err("an empty sequence".to_string());
     }
-    Ok(Body::Sequence { stmts, tail: body_tail.or(tail) })
+    Ok(Body::Sequence {
+        stmts,
+        tail: body_tail.or(tail),
+    })
 }
 
 /// A block frame: a branch or a loop. A scope is a frame; a frame is pushed,

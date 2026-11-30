@@ -22,7 +22,7 @@ The previous ledger is archived at
 | --- | --- | --- |
 | Authored TS (authored corpus) | 63/63 exact · 63 token-equal · 0 refused | `scripts/scan-ts.py` |
 | Published TS (local packages) | 233/233 exact · 233 token-equal · 0 not exact · 0 refused | `scripts/scan-published-ts.sh`; 32 files hash-locked, 14 packages. The old 421/455 corpus is retired |
-| Rust corpus | 3573 fast · wrong 0 (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
+| Rust corpus | 3609 fast · wrong 0 (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
 | Gate | ~50 s, 211 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
 | Optimizer | 6 laws; condition inline gated on pxfm/kurbo/tract-linalg; call inline gated on pxfm/memchr/base64 | sole-slot gated on 10 crates; coverage is the filter |
 | Prose plan merge | merge + named blocker | `rheo ask "simplify …"` |
@@ -191,41 +191,51 @@ and `.git`); `check <dir>` is the read-only analogue. Measured on a fixture:
 The audit suite is 8/8.
 
 **External read-back (2026-11-30).** Four real crates were checked over their
-whole `src` trees: `memchr` 2.7.6 (326 functions, 321 exact, 0 not exact, 5
+whole `src` trees: `memchr` 2.7.6 (326 functions, 322 exact, 0 not exact, 4
 refused), `either` 1.19.0 (119, 118 exact, 1 refused), `itoa` 1.0.15 (6, 6
-exact), `ryu` 1.0.20 (44, 33 exact, 3 not exact, 8 refused). Total **495
-functions, 478 exact (96.6%), 3 not exact, 14 refused**. The largest refusal
-class is clause grammar (4), then else-if (2). The else-if restatement was
-attempted twice and rejected: the whole-body quote and the single-if quote both
-moved the reader's refusal to the writer's "body is a sentence, not code", with
-no exact gain; reverted. The value-chain helper `if_chain` already exists and
-the spec/writer support `if_value_block` (`returns V when C after S`), but it
-only runs on a body that **starts** with `if`; the ryu chains are tails after
-`debug_assert`, so the sequence reader still routes them to the refusing
-`if_else`. The real next step is sequence integration: the trace shows `if_chain` is never
-called — the statement sequence routes a tail `if` straight to
-`block_then_tail`. Calling `if_chain` from the `block_then_tail` else-if branch
-also declines: the `body` there is the **outer** `if sign` body, not the tail
-chain, so `if_chain` sees the first `if` and returns None. The integration point
-is the sequence split: pass the **segmented tail** (the chain after
-`debug_assert`) to `if_chain`, not the outer body. That was tried too: the
-`sequence` tail path is not reached, because the composed `reader_seq` owns the
-body and calls `block_then_tail`/`if_else` itself. The next diagnostic must
-instrument `reader_seq`, not `code_prose::sequence`. That was done: the chain
-clause now reaches the writer, which then refuses the sequence with "the body
-is a sentence, not code" (`write_exponent3`), while `format32` still declines
-before the chain. No exact gain; reverted. The next boundary is the **IR**:
-`Body::Sequence` carries a single expression tail, while `Body::ValueReturn` /
-`Body::Guards` is whole-body. There is no “statements then a value chain” node,
-which is why `expression_chain` rejects a preceding `;` and the writer cannot
-project the clause. A new `Body` variant (or a sequence tail that can be a
-guard chain) is required; another parser tweak cannot land it. The `u64` class is closed: a
-compute body keeps its declared width, so ryu `d2s_intrinsics` is 8/8 exact
-(was 5/8). **Status: committed; gate green.** Its first gate failed because the
-docs router stole existing document questions (`ask doc.md "does this document
-contradict itself?"`) and JSON prompts; the router now leaves JSON and "this
-document/itself" questions to the reader and only resolves paths named in the
-question.
+exact), `ryu` 1.0.20 (44, 37 exact, 0 not exact, 7 refused). Total **495
+functions, 483 exact (97.6%), 0 not exact, 12 refused**. The chain-after-prefix
+class is closed by the sequence law, not a new IR node: `Body::Sequence` already
+carries an expression tail, and the missing pieces were the projection and the
+body routing.
+
+The chain law is now:
+
+- `sequence.rs` collects **every** `else if` arm and the closing
+  `otherwise V after S`; a block arm becomes `if_value_block` and a block
+  default `if_default_block`. Previously only the first arm and a flat default
+  survived.
+- A flat branch of several steps (`when c, then A, then B`) is one `when` frame
+  with one statement per `then` segment.
+- `synth_body::sequence_body` emits the chain as the sequence tail, so the
+  prefix clauses (`let sign`, `if sign`, `debug_assert!`) stay in front of it,
+  and `if_value_block` routes to the sequence row.
+- `spec_rust` makes `if_value`/`if_value_block` body-required kinds and only
+  takes the whole-body chain shortcut when the chain is the entire spec.
+
+Measured: ryu `write_exponent3` is byte-exact (it was the else-if target);
+memchr `count_byte_by_byte` and the f2s helpers also became exact. The Rust
+corpus moved 3573 → 3609 with wrong 0. **Status: committed; gate green.**
+
+Still refused, with the named next boundaries:
+
+- `write_exponent2` — a simple `if/else` whose then block is `let d; ptr;
+  value` and whose else block is two statements. The reader flattens it to
+  `when c, binds d…; then ptr…; returns value; otherwise A, otherwise B`, so
+  the block boundaries are lost. The clean fix is to give the simple
+  `if/else` the same value-chain form the multi-arm chain now uses
+  (`returns V when C after S`), not another clause splitter.
+- `format64` — destructuring binding.
+- `format32` — a long mixed shape; the reader still declines at
+  `else-if is not the shape` after a partial `block_then_tail` sentence.
+- `d2d`/`s2d`/`s2f` — clause grammar inside a braced arm.
+
+The `u64` class is closed: a compute body keeps its declared width, so ryu
+`d2s_intrinsics` is 8/8 exact (was 5/8). **Status: committed; gate green.**
+Its first gate failed because the docs router stole existing document questions
+(`ask doc.md "does this document contradict itself?"`) and JSON prompts; the
+router now leaves JSON and "this document/itself" questions to the reader and
+only resolves paths named in the question.
 
 **The doc side request is complete.** Prose `optimize`/`simplify`,
 two-document compare, internal logic, and bounded library scope. `in general`

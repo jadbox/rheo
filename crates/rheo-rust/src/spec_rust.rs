@@ -1365,7 +1365,9 @@ pub(crate) const BODY_KINDS: &[&str] = &[
     "enddispatch",
     "fold",
     "if_value",
+    "if_value_block",
     "if_default",
+    "if_default_block",
     "match_value",
     "match_default",
     "compute",
@@ -1382,6 +1384,8 @@ pub(crate) const BODY_KINDS: &[&str] = &[
     "join",
     "endloop",
     "retif",
+    "if_value",
+    "if_value_block",
 ];
 pub const BODY_REQUIRED: &[&str] = &[
     "fold",
@@ -1480,10 +1484,18 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
     // keys are distinct ground literals and the default covers the rest. The
     // compiler checks the types; the funnel checks every key and a miss.
     // A predicate chain whose outcomes are quoted spans is an if/else value.
+    // A chain is one value: it owns the body only when no other effect rides
+    // beside it. A mixed spec is the sequence row's, where a prefix is kept.
     if spec
         .effects
         .iter()
         .any(|effect| matches!(effect.kind, "if_value" | "if_value_block"))
+        && spec.effects.iter().all(|effect| {
+            matches!(
+                effect.kind,
+                "if_value" | "if_value_block" | "if_default" | "if_default_block"
+            )
+        })
     {
         let signature =
             signature.ok_or("a predicate chain needs the declared signature of the function")?;

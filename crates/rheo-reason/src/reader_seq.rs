@@ -102,6 +102,10 @@ pub fn explain_sequence(name: &str, body: &str) -> Option<String> {
             && statement.starts_with("if ")
             && statement.contains(" else ")
         {
+            if let Some(Ok(chain)) = crate::code_prose::if_chain_clause(statement) {
+                clauses.push(chain);
+                continue;
+            }
             return None;
         }
         // A trailing `return v;` is the tail; a mid-body one is unreachable

@@ -150,6 +150,35 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
             at += 1;
             continue;
         }
+        // A flat branch with several statements: `when c, then A, then B`.
+        // The comma chain is the reader's spelling for a block of plain
+        // statements; each `then` segment is one step.
+        if let Some(guarded) = clause.strip_prefix("when ")
+            && !guarded.contains('[')
+            && let Some((condition, then)) = guarded.split_once(", then ")
+            && then.contains(", then ")
+        {
+            let mut when = effect(
+                "when",
+                &crate::prose::flatten(&fenced(condition)?),
+                "",
+                "",
+                span,
+            );
+            when.form = "flat".to_string();
+            effects.push(when);
+            for step in then.split(", then ") {
+                clause_effects(&fenced(step)?, span, effects)?;
+            }
+            let next_is_otherwise = clauses
+                .get(at + 1)
+                .is_some_and(|next| next.trim_start().starts_with("otherwise "));
+            if !next_is_otherwise {
+                effects.push(effect("endwhen", "", "", "", span));
+            }
+            at += 1;
+            continue;
+        }
         // A flat guarded clause followed by \`otherwise\` is one branch pair.
         if let Some(guarded) = clause.strip_prefix("when ")
             && let Some((condition, then)) = guarded.split_once(", then ")
@@ -190,7 +219,10 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
             && !tail.trim().is_empty()
         {
             effects.push(effect("otherwise", "", "", "", span));
-            clause_effects(&fenced(tail)?, span, effects)?;
+            // The else of a flat multi-step branch: `otherwise A, otherwise B`.
+            for step in tail.split(", otherwise ") {
+                clause_effects(&fenced(step)?, span, effects)?;
+            }
             effects.push(effect("endwhen", "", "", "", span));
             at += 1;
             continue;
@@ -222,24 +254,65 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
             continue;
         }
         // A value chain after earlier clauses: the sequence ends in a
-        // conditional expression, not in a guard.
-        if let Some(rest) = clause.strip_prefix("returns ")
-            && rest.contains(" when ")
-            && let Some(default) = clauses
-                .get(at + 1)
-                .and_then(|next| next.trim_start().strip_prefix("otherwise "))
+        // conditional expression, not in a guard. Collect every `else if` arm
+        // before the closing `otherwise`, or the chain loses its middle.
+        if let Some(first) = clause.strip_prefix("returns ")
+            && first.contains(" when ")
         {
-            let (value, condition) = rest.split_once(" when ")?;
-            effects.push(effect("if_value", &fenced(condition)?, "", &fenced(value)?, span));
-            effects.push(effect(
-                "if_default",
-                "",
-                "otherwise",
-                &fenced(default.trim_end_matches(['.', ';']))?,
-                span,
-            ));
-            at += 2;
-            continue;
+            let mut arms: Vec<(String, String, Option<String>)> = Vec::new();
+            let mut cursor = at;
+            while cursor < clauses.len() {
+                let arm = clauses[cursor].trim().trim_end_matches('.').trim();
+                let Some(rest) = arm.strip_prefix("returns ") else {
+                    break;
+                };
+                let Some((value, rest)) = rest.split_once(" when ") else {
+                    break;
+                };
+                let (condition, after) = match crate::prose::split_outside_fences(rest, " after ") {
+                    Some((condition, statements)) => (condition, Some(fenced(statements)?)),
+                    None => (rest, None),
+                };
+                arms.push((fenced(value)?, fenced(condition)?, after));
+                cursor += 1;
+            }
+            let default = clauses
+                .get(cursor)
+                .and_then(|next| next.trim_start().strip_prefix("otherwise "));
+            if !arms.is_empty()
+                && let Some(default) = default
+            {
+                for (value, condition, after) in arms {
+                    let kind = if after.is_some() {
+                        "if_value_block"
+                    } else {
+                        "if_value"
+                    };
+                    effects.push(effect(
+                        kind,
+                        &condition,
+                        after.as_deref().unwrap_or(""),
+                        &value,
+                        span,
+                    ));
+                }
+                // An `otherwise V after S` arm runs statements before its
+                // value, exactly like a braced `else`.
+                let default = default.trim_end_matches(['.', ';']).trim();
+                let (value, relation) = match crate::prose::split_outside_fences(default, " after ")
+                {
+                    Some((value, statements)) => (fenced(value)?, fenced(statements)?),
+                    None => (fenced(default)?, "otherwise".to_string()),
+                };
+                let kind = if relation == "otherwise" {
+                    "if_default"
+                } else {
+                    "if_default_block"
+                };
+                effects.push(effect(kind, "", &relation, &value, span));
+                at = cursor + 1;
+                continue;
+            }
         }
         clause_effects(clause, span, effects)?;
         at += 1;

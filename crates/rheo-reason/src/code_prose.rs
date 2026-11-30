@@ -1452,36 +1452,50 @@ fn bare_expression(name: &str, body: &str) -> Option<String> {
     Some(format!("`{name}` returns `{flat}`."))
 }
 
-/// A chain of one-expression conditionals:
+/// A chain of conditionals:
 /// `if a { x } else if b { y } else { z }` -> "returns x when a; returns y
 /// when b; otherwise z." A simple `if/else` is left to `if_else`.
 fn if_chain(name: &str, body: &str) -> Option<Result<String, String>> {
+    match if_chain_clause(body)? {
+        Ok(clause) => Some(Ok(format!("`{name}` {clause}."))),
+        Err(reason) => Some(Err(reason)),
+    }
+}
+
+/// The chain clause without the function name, for a sequence tail.
+pub(crate) fn if_chain_clause(body: &str) -> Option<Result<String, String>> {
     let body = body.trim();
     let mut rest = body.strip_prefix("if ")?;
-    let mut arms = Vec::new();
+    let mut arms: Vec<String> = Vec::new();
     let mut else_if = false;
     loop {
         let open = rest.find('{')?;
         let condition = flat(&rest[..open]);
         let close = matching(rest, open).ok()?;
-        let value = match outcome(&rest[open + 1..close]) {
-            Ok(value) => value,
+        let (value, leading) = match outcome_parts_with(&rest[open + 1..close], true) {
+            Ok(parts) => parts,
             Err(_) => return None,
         };
-        arms.push((condition, value));
+        let arm = if leading.is_empty() {
+            format!("returns `{value}` when `{condition}`")
+        } else {
+            format!(
+                "returns `{value}` when `{condition}` after `{}`",
+                crate::prose::fence(&leading.join("; "))
+            )
+        };
+        arms.push(arm);
         rest = rest[close + 1..].trim_start();
         if let Some(next) = rest.strip_prefix("else if ") {
             else_if = true;
             rest = next;
             continue;
         }
-        // No final `else`: this is a guard or a plain `if`, not a chain.
-        // Decline so `if_else`/`block_then_tail` still see the body.
         let next = rest.strip_prefix("else ")?;
         let open = next.find('{')?;
         let close = matching(next, open).ok()?;
-        let otherwise = match outcome(&next[open + 1..close]) {
-            Ok(value) => value,
+        let (otherwise, leading) = match outcome_parts_with(&next[open + 1..close], true) {
+            Ok(parts) => parts,
             Err(_) => return None,
         };
         if !next[close + 1..].trim().is_empty() {
@@ -1490,12 +1504,20 @@ fn if_chain(name: &str, body: &str) -> Option<Result<String, String>> {
         if !else_if {
             return None;
         }
-        let mut text = format!("`{name}` ");
-        for (condition, value) in &arms {
-            text.push_str(&format!("returns `{value}` when `{condition}`; "));
+        let otherwise = if leading.is_empty() {
+            format!("otherwise `{otherwise}`")
+        } else {
+            format!(
+                "otherwise `{otherwise}` after `{}`",
+                crate::prose::fence(&leading.join("; "))
+            )
+        };
+        let mut clause = String::new();
+        for arm in &arms {
+            clause.push_str(&format!("{arm}; "));
         }
-        text.push_str(&format!("otherwise `{otherwise}`."));
-        return Some(Ok(text));
+        clause.push_str(&otherwise);
+        return Some(Ok(clause));
     }
 }
 
@@ -1719,6 +1741,12 @@ fn has_code_brace(text: &str) -> bool {
 
 /// An arm block: the statements before the value, and the value.
 fn outcome_parts(text: &str) -> Result<(String, Vec<String>), String> {
+    outcome_parts_with(text, false)
+}
+
+/// A chain arm may bind before its value; `if_value_block` carries those
+/// statements. A simple branch keeps the stricter law.
+fn outcome_parts_with(text: &str, allow_bindings: bool) -> Result<(String, Vec<String>), String> {
     let text = text.trim();
     if has_code_brace(text) {
         return Err("nested block".to_string());
@@ -1739,9 +1767,10 @@ fn outcome_parts(text: &str) -> Result<(String, Vec<String>), String> {
     }
     // A binding arm has its own composition law (binds ...; returns ...);
     // this clause is for plain statements before a value.
-    if leading
-        .iter()
-        .any(|part| part.trim_start().starts_with("let "))
+    if !allow_bindings
+        && leading
+            .iter()
+            .any(|part| part.trim_start().starts_with("let "))
     {
         return Err("a binding arm has its own law".to_string());
     }
