@@ -22,7 +22,7 @@ The previous ledger is archived at
 | --- | --- | --- |
 | Authored TS (authored corpus) | 63/63 exact · 63 token-equal · 0 refused | `scripts/scan-ts.py` |
 | Published TS (local packages) | 233/233 exact · 233 token-equal · 0 not exact · 0 refused | `scripts/scan-published-ts.sh`; 32 files hash-locked, 14 packages. The old 421/455 corpus is retired |
-| Rust corpus | **3699 fast · wrong 0** (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
+| Rust corpus | **3701 fast · wrong 0** (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
 | External Rust read-back | **493/495 exact (99.6%) · 0 not exact · 2 refused** | memchr 326/326, either 118/119, itoa 6/6, ryu 43/44 |
 | Broader external | **450/461 exact (97.6%) · 1 not exact · 10 refused** | anyhow 91/95, bytes 359/366 |
 | Gate | ~50 s, 213 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
@@ -731,6 +731,14 @@ fix that skipped the expression block corrected the sentence but dropped the
 corpus 3697 → 3695 (explain 8 → 10): two bodies fell out of the round trip.
 Reverted. The misread is real; the fix needs the projector/writer to carry the
 condition form first, not the lexer alone.
+
+**A pipe inside a call is not the condition connective (2026-11-30).** A
+single `|` in `matches!(x, "a" | "b")` was read as a closure/union, so the
+whole predicate chain fell out of the if-value law. `matches!(...)` is now a
+pattern alternation; a closure in any other call (`ends_with(|c| …)`) still
+refuses. A predicate chain with constructor values (`returns Some("x") when
+…`) is also an if-value, not a dispatch: only a pattern arm (`when S is K`)
+is a dispatch shape. Corpus 3699 → 3701, spec refusals 12 → 10; `literal_kind` is identical.
 
 **A labelled loop is one statement (2026-11-30).** A loop label
 (`'outer: while …`) is syntax the clause grammar does not carry, and the

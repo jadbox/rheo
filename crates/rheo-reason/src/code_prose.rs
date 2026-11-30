@@ -2034,6 +2034,28 @@ mod tests {
     }
 
     #[test]
+    fn a_predicate_chain_with_constructor_values_is_an_if_value() {
+        let text = explain_function(
+            "fn f(x: u32) -> Option<&'static str> { if x == 0 { Some(\"zero\") } else { None } }",
+        )
+        .expect("predicate chain");
+        assert!(
+            text.contains("returns `Some(\"zero\")` when `x == 0`"),
+            "{text}"
+        );
+        assert!(crate::spec::project_prose("p", &text).is_ok(), "{text}");
+    }
+
+    #[test]
+    fn a_pipe_inside_a_call_is_not_a_condition_connective() {
+        let text = explain_function(
+            "fn f(text: &str) -> bool { matches!(text, \"true\" | \"false\") }",
+        )
+        .expect("matches pipe");
+        assert!(text.contains("matches!(text, \"true\" | \"false\")"), "{text}");
+    }
+
+    #[test]
     fn an_uninitialized_declaration_is_a_statement() {
         let text = explain_function("fn f() -> u32 { let mut x: u32; x = 1; x }")
             .expect("uninitialized declaration");

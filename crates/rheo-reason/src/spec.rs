@@ -1697,7 +1697,10 @@ fn expression_chain(text: &str) -> Option<ExpressionChain> {
             let quantified = ["any(|", "all(|", "filter(|", "map(|", "find(|", "position(|"]
                 .iter()
                 .any(|combinator| condition.contains(combinator));
-            if (crate::code_source::pipe_outside_regex(condition) && !quantified)
+            // `matches!(x, "a" | "b")` carries a pattern alternation, not a
+            // closure; a closure in any other call is not a modeled predicate.
+            let patterned = condition.contains("matches!(");
+            if (crate::code_source::pipe_outside_regex(condition) && !quantified && !patterned)
                 || !crate::code_source::is_expression(condition)
             {
                 return None;
@@ -2315,6 +2318,11 @@ fn dispatch_shaped(text: &str) -> bool {
         && clauses[..clauses.len() - 1]
             .iter()
             .all(|clause| clause.contains(" when "))
+        // A predicate chain (`returns A when x > 0`) is an if-value, not a
+        // dispatch; only a pattern arm (`when S is K`) is a dispatch shape.
+        && clauses[..clauses.len() - 1]
+            .iter()
+            .any(|clause| clause.contains(" is "))
 }
 
 /// The primitive kind of a ground literal.
