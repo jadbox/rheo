@@ -1162,7 +1162,10 @@ absorbs and is the default; absence is never purity. The adapter supplies the
 declaration (`@pure` in TypeScript, `# Effects: pure` in Rust), never a name in
 the engine. A statement that is one discarded call is dead by definition;
 it is removable only when the callee is pure. An unannotated call is kept, as
-is a call whose value is read. A file may rely on its own declarations and on
+is a call whose value is read. A wildcard binding (`let _ = f();`) and a
+discarded call (`drop(f());`) are dead by construction when the callee is
+pure. `drop(name);` keeps: dropping a named value may run a destructor, an
+effect the textual law cannot see. A file may rely on its own declarations and on
 names it imports from a relative path; a bare import, or an unrelated
 same-name declaration elsewhere, stays `Unknown`. A closed body is pure by
 construction when it

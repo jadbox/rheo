@@ -1042,8 +1042,9 @@ fn optimize_file_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport,
         let (lawed, built) = rheo_reason::optimize::inline_sole_field(&lawed, &rheo_rust::RUST);
         let (lawed, dropped) = rheo_reason::optimize::drop_dead_stores(&lawed);
         let (lawed, dead) = rheo_reason::optimize::drop_dead_calls(&lawed, &classes);
+        let (lawed, discarded) = rheo_reason::optimize::drop_dead_discards(&lawed, &classes);
         let (lawed, folded) = rheo_reason::optimize::fold_loops(&lawed);
-        if inlined + guarded + called + built + dropped + dead + folded == 0 {
+        if inlined + guarded + called + built + dropped + dead + discarded + folded == 0 {
             report.unchanged.push(name);
             continue;
         }
@@ -1541,12 +1542,15 @@ fn optimize_ts_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport, S
         let (source_lawed, source_dropped) = rheo_reason::optimize::drop_dead_stores(&source_lawed);
         let (source_lawed, source_dead) =
             rheo_reason::optimize::drop_dead_calls(&source_lawed, &classes);
+        let (source_lawed, source_discarded) =
+            rheo_reason::optimize::drop_dead_discards(&source_lawed, &classes);
         let source_laws = source_inlined
             + source_guarded
             + source_called
             + source_built
             + source_dropped
-            + source_dead;
+            + source_dead
+            + source_discarded;
         // The print is the canonical fallback for a body no source law fires on.
         let (generated_source, inlined) = rheo_reason::optimize::inline_returns(&generated.source);
         let (generated_source, called) =

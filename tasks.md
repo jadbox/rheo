@@ -564,6 +564,17 @@ later item to dodge a failing earlier one.
    declaration in the package never authorizes an import the engine cannot
    see.
 
+   **Liveness: a discarded value is dead (2026-11-30).** `let _ = f();` and
+   `drop(f());` are removed when `f` is pure; the wildcard reads nothing, so
+   the value is `Dead` by construction. A used binding (`let y = f();`) and an
+   unannotated callee are kept; `drop(name);` is kept because a destructor may
+   observe. Measured: `tmpagent/effects-discard` **1 rewritten** (the wildcard
+   in `wildcard`), `used` and the `console.log` wildcard kept, `node --test`
+   3/3; `tmpagent/effects-discard-rs` **2 rewritten** (`wildcard`, `dropped`),
+   `kept` retains `drop(x);`, `cargo test` green. Boundary: a returned value
+   whose type has an observable `Drop` is not modeled; the covering test is the
+   oracle and that destructor is the falsifier.
+
    **A read moves by position, not purity (2026-11-30).** A single-read binding
    may now carry a call when the header evaluates it exactly once at the
    binding's point: an `if`/`while` condition or a `for … of` iterable. A read

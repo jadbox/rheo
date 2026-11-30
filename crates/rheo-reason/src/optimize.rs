@@ -534,12 +534,83 @@ pub fn drop_dead_calls(text: &str, classes: &dyn crate::effect::CalleeClass) -> 
     (out.join("\n"), dropped)
 }
 
+/// Remove a discarded value whose **callee** is pure: `let _ = f();` and
+/// Rust's `drop(f());`. The wildcard binding reads nothing, so the value is
+/// `Dead` by construction; the value's own destructor is the boundary the
+/// textual law cannot see, and the covering test is the oracle.
+///
+/// `drop(name);` is kept: dropping a named value may run a destructor, which
+/// is an effect. An `Unknown` callee is kept for the same reason a call is.
+pub fn drop_dead_discards(text: &str, classes: &dyn crate::effect::CalleeClass) -> (String, usize) {
+    let mut out = Vec::new();
+    let mut dropped = 0usize;
+    for line in text.lines() {
+        let callee = wildcard_call(line).or_else(|| drop_call(line));
+        if callee.is_some_and(|callee| classes.class(&callee).is_pure()) {
+            dropped += 1;
+            continue;
+        }
+        out.push(line.to_string());
+    }
+    (out.join("\n"), dropped)
+}
+
+/// `let _ = f(…);` or `const _ = f(…);`: the wildcard reads nothing.
+fn wildcard_call(line: &str) -> Option<String> {
+    let statement = line.trim().strip_suffix(';')?.trim_end();
+    let rest = statement
+        .strip_prefix("let ")
+        .or_else(|| statement.strip_prefix("const "))?;
+    let (lhs, rhs) = rest.split_once('=')?;
+    (lhs.trim() == "_").then(|| call_callee(rhs.trim()))?
+}
+
+/// `drop(f(…));` with a call inside. `drop(name);` is not this shape.
+fn drop_call(line: &str) -> Option<String> {
+    let statement = line.trim().strip_suffix(';')?.trim_end();
+    let inner = statement.strip_prefix("drop(")?.strip_suffix(')')?;
+    call_callee(inner)
+}
+
+/// The callee of a whole expression that is one call.
+fn call_callee(text: &str) -> Option<String> {
+    let text = text.trim();
+    if text.starts_with("await ") || text.starts_with("new ") || text.starts_with("return ") {
+        return None;
+    }
+    if !text.ends_with(')') {
+        return None;
+    }
+    let open = text.find('(')?;
+    let callee = text[..open].trim();
+    if callee.is_empty()
+        || callee.contains(' ')
+        || callee.contains('!')
+        || callee.chars().next().is_some_and(|ch| ch.is_ascii_digit())
+    {
+        return None;
+    }
+    let mut depth = 0usize;
+    for (at, ch) in text.char_indices().skip_while(|(at, _)| *at < open) {
+        match ch {
+            '(' => depth += 1,
+            ')' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 && at + 1 != text.len() {
+                    return None;
+                }
+            }
+            _ => {}
+        }
+    }
+    Some(callee.to_string())
+}
+
 /// The callee of a statement that is exactly one discarded call, if any.
 /// A macro, an assignment, a return, an await, a constructor, or a control
 /// header is not this shape.
 fn discarded_call(line: &str) -> Option<String> {
-    let trimmed = line.trim();
-    let statement = trimmed.strip_suffix(';')?.trim_end();
+    let statement = line.trim().strip_suffix(';')?.trim_end();
     if [
         "return ", "await ", "new ", "throw ", "yield ", "if ", "for ", "while ", "switch ",
     ]
@@ -548,35 +619,10 @@ fn discarded_call(line: &str) -> Option<String> {
     {
         return None;
     }
-    if statement.contains('=') || !statement.ends_with(')') {
+    if statement.contains('=') {
         return None;
     }
-    let open = statement.find('(')?;
-    let callee = statement[..open].trim();
-    if callee.is_empty()
-        || callee.contains(' ')
-        || callee.contains('!')
-        || callee.contains('(')
-        || callee.chars().next().is_some_and(|ch| ch.is_ascii_digit())
-    {
-        return None;
-    }
-    // The first `(` closes at the last character: the call is the statement,
-    // not an argument of a larger expression.
-    let mut depth = 0usize;
-    for (at, ch) in statement.char_indices().skip_while(|(at, _)| *at < open) {
-        match ch {
-            '(' => depth += 1,
-            ')' => {
-                depth = depth.saturating_sub(1);
-                if depth == 0 && at + 1 != statement.len() {
-                    return None;
-                }
-            }
-            _ => {}
-        }
-    }
-    Some(callee.to_string())
+    call_callee(statement)
 }
 
 pub fn drop_dead_stores(text: &str) -> (String, usize) {
@@ -925,6 +971,35 @@ mod tests {
         // A `for … of` iterable is a header: evaluated once, before the loop.
         let (_, n) = inline_condition_binding("  const xs = build();\n  for (const x of xs) {");
         assert_eq!(n, 1);
+    }
+
+    #[test]
+    fn a_discarded_pure_value_is_dead() {
+        let mut classes = crate::effect::Declared::new();
+        classes.insert("double", crate::effect::Class::PURE);
+        let (text, n) = drop_dead_discards("  let _ = double(3);\n  return x;", &classes);
+        assert_eq!(n, 1, "{text}");
+        assert_eq!(text, "  return x;");
+        // A wildcard of an unknown callee is kept.
+        let (_, n) = drop_dead_discards("  let _ = other(3);", &classes);
+        assert_eq!(n, 0);
+        // A used binding is not a discard.
+        let (_, n) = drop_dead_discards("  let y = double(3);", &classes);
+        assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn drop_of_a_pure_call_is_dead_but_a_name_is_kept() {
+        let mut classes = crate::effect::Declared::new();
+        classes.insert("double", crate::effect::Class::PURE);
+        let (text, n) = drop_dead_discards("  drop(double(3));", &classes);
+        assert_eq!(n, 1, "{text}");
+        assert_eq!(text, "");
+        // Dropping a name may run a destructor: an effect the law cannot see.
+        let (_, n) = drop_dead_discards("  drop(value);", &classes);
+        assert_eq!(n, 0);
+        let (_, n) = drop_dead_discards("  drop(other(3));", &classes);
+        assert_eq!(n, 0);
     }
 
     #[test]
