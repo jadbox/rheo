@@ -22,11 +22,11 @@ The previous ledger is archived at
 | --- | --- | --- |
 | Authored TS (authored corpus) | 63/63 exact · 63 token-equal · 0 refused | `scripts/scan-ts.py` |
 | Published TS (local packages) | 233/233 exact · 233 token-equal · 0 not exact · 0 refused | `scripts/scan-published-ts.sh`; 32 files hash-locked, 14 packages. The old 421/455 corpus is retired |
-| Rust corpus | **3722 fast · wrong 0** (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
+| Rust corpus | **3729 fast · wrong 0** (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
 | External Rust read-back | **493/495 exact (99.6%) · 0 not exact · 2 refused** | memchr 326/326, either 118/119, itoa 6/6, ryu 43/44 |
 | Broader external | **453/461 exact (98.3%) · 1 not exact · 7 refused** | anyhow 91/95, bytes 362/366 |
 | Gate | ~50 s, 213 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
-| Optimizer | 6 laws; condition inline gated on pxfm/kurbo/tract-linalg; call inline gated on pxfm/memchr/base64 | sole-slot gated on 10 crates; coverage is the filter |
+| Optimizer | 6 laws; condition inline gated on pxfm/kurbo/tract-linalg; call inline gated on pxfm/memchr/base64 **restored (2)** | sole-slot gated on 10 crates; coverage is the filter |
 | Prose plan merge | merge + named blocker | `rheo ask "simplify …"` |
 | TS request door | **4/5 construct · 4/4 byte-exact read-back** | `tmpagent/rheo-ts-request-demo`, bun 4/4 |
 | Translator | 40/41 held-out sentences (1 honest refusal) | `code_phrase_holdout` |
@@ -814,6 +814,40 @@ generated functions, `bun test` is **4/4**, `tsc` over `src` is clean, and
 translator emits the Rust idiom (`.iter().enumerate()`, `Some`) that the TS
 emitter cannot spell. That is the next translator seam — a language-neutral
 clause, not a per-language special case — and it is recorded, not papered over.
+
+**The Gödel probe (2026-11-30).** The self-rewrite loop is run on a copy, never
+the source tree, and accepts a rewrite only when the spec is unchanged, the
+covering test and the crate suite pass, the compiler accepts, and the corpus
+does not fall. Measured:
+
+- the 13 generated functions (Rust and TS demos) are **0 rewritten**: already
+  canonical under the six laws.
+- a `memchr` 2.7.6 copy is **0 rewritten**; its call-law sites are `no test` in
+  isolation, the recorded coverage boundary.
+- a `base64` 0.22.1 copy now rewrites **2** where it rewrote 0 before the fix
+  below; its suite is **217 tests, 0 failed**.
+
+**The call law's purity gate was too broad (2026-11-30).** `effect_free`
+refused every call, so `let len = input.len() - …; cmp::min(len, max)` could not
+inline even though the binding is one read on the next line and the other
+argument is a name. The law now allows a call value when the next call's callee
+is a path and every other argument is pure (a name, literal, or member chain):
+the evaluation order is unchanged, and a call in another argument still keeps
+the binding. base64 **0 → 2 rewritten**, suite 217/217, corpus 3727 → 3729,
+wrong 0.
+
+**Next prose law: the kind predicate (proposed 2026-11-30, not landed).** The
+held-out definition misses share one structural cause: a definition is admitted
+when the predicate *contains* the category (`object.contains("element")`), so
+advice and conditionals pass. The proposed law is
+`defines(term, s, i) := subject_head(term, s, i) ∧ head(predicate) == category ∧
+support ≠ Unknown`: the copula must govern a noun-headed NP whose head is the
+term's category; a verb clause or an adjective head refuses. It fixes 4 of 5
+(`audio`, `article`, `section`, `Web Sockets`), not the running-head Buddha Mind
+row. Falsifier: holdout rows cited only because they are non-copular (video,
+datalist, details, Web Workers, canvas) must not drop; measure
+`prompts_holdout` exact 41 → ≥43 with `false_answers == 0`, plus
+`definition_holdout`, `roles`, and `identity`.
 
 **Loser: a broad `.count()` inverse (2026-11-30).** Reading
 `self.findings.iter().filter(...).count()` as a count lost three exact bodies

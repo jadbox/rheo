@@ -52,7 +52,7 @@ pub fn inline_call_argument(text: &str) -> (String, usize) {
         if let Some((name, value)) = binding(lines[at])
             && let Some(next) = lines.get(at + 1)
             && call_reads_once(next, &name)
-            && effect_free(&value)
+            && effect_free_in_call(&value, next, &name)
             && !reads(&value, &name)
             && !uses_elsewhere(&lines, &name, at)
             && let Some(replaced) = replace_word(next, &name, &value)
@@ -213,6 +213,71 @@ fn effect_free(value: &str) -> bool {
         }
     }
     true
+}
+
+/// A value may carry a call when the next call cannot observe a different
+/// order: the callee is a path and every other argument is pure. The binding
+/// already evaluated the value before the call; inlining keeps that order.
+fn effect_free_in_call(value: &str, next: &str, name: &str) -> bool {
+    if effect_free(value) {
+        return true;
+    }
+    if [
+        " = ", " += ", " -= ", " *= ", " /= ", " %=", "++", "--", "new ", "await ", "yield ",
+        "=>",
+    ]
+    .iter()
+    .any(|cue| value.contains(cue))
+    {
+        return false;
+    }
+    let Some(open) = next.find('(') else {
+        return false;
+    };
+    // The call may be the right side of a `let`: `let n = cmp::min(…)`.
+    let before = next[..open].trim();
+    let callee = before
+        .rsplit_once(" = ")
+        .map(|(_, rhs)| rhs.trim())
+        .unwrap_or(before);
+    if callee.is_empty() || callee.contains('(') || callee.contains(' ') {
+        return false;
+    }
+    let Some(close) = paren_close(next, open) else {
+        return false;
+    };
+    // Every *other* argument must be pure: a name, literal, or member chain.
+    // A nested call or a grouped expression there would observe a different
+    // evaluation order after the inline.
+    next[open + 1..close]
+        .split(',')
+        .filter(|argument| argument.trim() != name)
+        .all(|argument| {
+            !argument.contains('(')
+                && !argument.contains(')')
+                && !argument.contains('=')
+                && !argument.contains(' ')
+                    || argument
+                        .split_whitespace()
+                        .all(|word| !word.contains(['(', ')', '=']))
+        })
+}
+
+fn paren_close(text: &str, open: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (at, ch) in text.char_indices().skip_while(|(at, _)| *at < open) {
+        match ch {
+            '(' => depth += 1,
+            ')' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return Some(at);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 /// A value that binds tighter than any operator: a name, a member chain, a
@@ -621,6 +686,25 @@ mod tests {
         let (text, n) = inline_call_argument("  const n = 1 + 2;\n  draw(n * 3);");
         assert_eq!(n, 1);
         assert_eq!(text, "  draw((1 + 2) * 3);");
+    }
+
+    #[test]
+    fn a_call_value_inlines_when_the_other_args_are_pure() {
+        // base64 0.22.1: the length is bound once, then read by `cmp::min`
+        // whose other argument is a name.
+        let body = "        let input_complete_chunks_len = input.len() - (input.len() % MIN_ENCODE_CHUNK_SIZE);\n        let input_chunks_to_encode_len = cmp::min(input_complete_chunks_len, max_input_len);\n";
+        let (text, n) = inline_call_argument(body);
+        let first = body.lines().next().unwrap();
+        let next = body.lines().nth(1).unwrap();
+        let (nm, val) = binding(first).unwrap();
+        println!("free_in_call={}", effect_free_in_call(&val, next, &nm));
+        println!("reads_once={}", call_reads_once(next, &nm));
+        println!("n={n}");
+        assert_eq!(n, 1);
+        assert!(text.contains("cmp::min(input.len() - (input.len() % MIN_ENCODE_CHUNK_SIZE), max_input_len)"), "{text}");
+        // Another argument that is a call is an order change: keep the binding.
+        let (_, n) = inline_call_argument("  let x = a();\n  g(x, b());");
+        assert_eq!(n, 0);
     }
 
     #[test]
