@@ -1,6 +1,8 @@
 # 0159 — An effect class is declared; liveness is judged
 
-**Status:** Proposed (2026-11-30). Design only; no code yet.
+**Status:** Accepted (2026-11-30). First projection implemented: a discarded
+pure call is removable (`effect.rs`, `drop_dead_calls`), gated by the covering
+test. Loop trips and fallible failure identity remain stated, not implemented.
 **Context:** `tasks.md` records the proposal; the IR carries no class or trip
 count, so `drop_dead_stores` refuses `let x = f();`.
 

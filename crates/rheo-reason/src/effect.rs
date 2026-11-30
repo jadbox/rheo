@@ -1,0 +1,138 @@
+//! Effect classes and liveness: one judgment, many projections.
+//!
+//! An effect class is the set of ways a call is visible outside its caller's
+//! returned value. `pure` is the empty set; `idempotent` repeats to the same
+//! state; `observable` to another observation; `fallible` to another failure
+//! opportunity. `Unknown` absorbs and is the default: absence of a class is
+//! never purity.
+//!
+//! Liveness is a separate judgment on a value: a result is dead only when no
+//! read reaches the return, an effect argument, an escaping store, or a call
+//! of unknown class. Removal requires `Dead`, not `not Live`.
+//!
+//! The engine owns both judgments. The adapter supplies the declaration
+//! (`@pure`, `# Effects: pure`) as data; no function name lives here.
+
+/// The ways a call is visible outside the caller's returned value. `pure` is
+/// all-false, so a set always means "known".
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EffectSet {
+    pub idempotent: bool,
+    pub observable: bool,
+    pub fallible: bool,
+}
+
+impl EffectSet {
+    /// The empty set: no way to observe the call.
+    pub const PURE: Self = Self {
+        idempotent: false,
+        observable: false,
+        fallible: false,
+    };
+
+    /// The union of two observations: a call is visible if either does.
+    pub fn join(self, other: Self) -> Self {
+        Self {
+            idempotent: self.idempotent || other.idempotent,
+            observable: self.observable || other.observable,
+            fallible: self.fallible || other.fallible,
+        }
+    }
+}
+
+/// A callee's declared class. `Unknown` is the default and absorbs every join.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Class {
+    #[default]
+    Unknown,
+    Known(EffectSet),
+}
+
+impl Class {
+    pub const PURE: Self = Self::Known(EffectSet::PURE);
+
+    /// Whether the call has no way to be observed: the only class that makes a
+    /// discarded result removable.
+    pub fn is_pure(self) -> bool {
+        self == Self::PURE
+    }
+
+    /// The class of a call: the callee's class joined with its arguments'. An
+    /// unknown part makes the whole call unknown.
+    pub fn join(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Unknown, _) | (_, Self::Unknown) => Self::Unknown,
+            (Self::Known(left), Self::Known(right)) => Self::Known(left.join(right)),
+        }
+    }
+}
+
+/// Whether a value reaches an observer. The three-valued answer is not a
+/// boolean: a use the dataflow cannot traverse is `Unknown`, and a rewrite
+/// requires `Dead`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Liveness {
+    Live,
+    Dead,
+    Unknown,
+}
+
+/// The class a callee declares, supplied by the adapter that read the source.
+pub trait CalleeClass {
+    fn class(&self, callee: &str) -> Class;
+}
+
+/// A map of declared classes, for adapters and tests. A path falls back to its
+/// last segment, so `math.double` finds `double` when the adapter has no path.
+#[derive(Clone, Debug, Default)]
+pub struct Declared {
+    classes: std::collections::BTreeMap<String, Class>,
+}
+
+impl Declared {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn insert(&mut self, name: impl Into<String>, class: Class) {
+        self.classes.insert(name.into(), class);
+    }
+}
+
+impl CalleeClass for Declared {
+    fn class(&self, callee: &str) -> Class {
+        let last = callee.rsplit('.').next().unwrap_or(callee);
+        self.classes
+            .get(callee)
+            .or_else(|| self.classes.get(last))
+            .copied()
+            .unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unknown_absorbs_and_pure_is_the_empty_set() {
+        assert_eq!(Class::PURE.join(Class::PURE), Class::PURE);
+        assert_eq!(Class::PURE.join(Class::Unknown), Class::Unknown);
+        assert!(Class::PURE.is_pure());
+        assert!(!Class::Unknown.is_pure());
+        let observable = Class::Known(EffectSet {
+            observable: true,
+            ..EffectSet::PURE
+        });
+        assert_eq!(observable.join(Class::PURE), observable);
+        assert!(!observable.is_pure());
+    }
+
+    #[test]
+    fn a_path_finds_its_last_segment() {
+        let mut declared = Declared::new();
+        declared.insert("double", Class::PURE);
+        assert!(declared.class("math.double").is_pure());
+        assert_eq!(declared.class("other"), Class::Unknown);
+    }
+}

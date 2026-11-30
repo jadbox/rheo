@@ -515,6 +515,70 @@ pub fn inline_sole_field(text: &str, lex: &dyn Lexicon) -> (String, usize) {
 ///
 /// The value must be a literal or a name. `let x = f();` is kept: dropping it
 /// would drop the call, and a call has effects the law cannot see.
+/// The same law, with the callee classes the adapter declared. A statement
+/// that is one discarded call is dead by definition (nobody reads its value);
+/// it is removable only when the callee is **pure**. An `Unknown` callee is
+/// kept: dropping it could drop a log, a write, or a failure.
+pub fn drop_dead_calls(text: &str, classes: &dyn crate::effect::CalleeClass) -> (String, usize) {
+    let mut out = Vec::new();
+    let mut dropped = 0usize;
+    for line in text.lines() {
+        if let Some(callee) = discarded_call(line)
+            && classes.class(&callee).is_pure()
+        {
+            dropped += 1;
+            continue;
+        }
+        out.push(line.to_string());
+    }
+    (out.join("\n"), dropped)
+}
+
+/// The callee of a statement that is exactly one discarded call, if any.
+/// A macro, an assignment, a return, an await, a constructor, or a control
+/// header is not this shape.
+fn discarded_call(line: &str) -> Option<String> {
+    let trimmed = line.trim();
+    let statement = trimmed.strip_suffix(';')?.trim_end();
+    if [
+        "return ", "await ", "new ", "throw ", "yield ", "if ", "for ", "while ", "switch ",
+    ]
+    .iter()
+    .any(|head| statement.starts_with(head))
+    {
+        return None;
+    }
+    if statement.contains('=') || !statement.ends_with(')') {
+        return None;
+    }
+    let open = statement.find('(')?;
+    let callee = statement[..open].trim();
+    if callee.is_empty()
+        || callee.contains(' ')
+        || callee.contains('!')
+        || callee.contains('(')
+        || callee.chars().next().is_some_and(|ch| ch.is_ascii_digit())
+    {
+        return None;
+    }
+    // The first `(` closes at the last character: the call is the statement,
+    // not an argument of a larger expression.
+    let mut depth = 0usize;
+    for (at, ch) in statement.char_indices().skip_while(|(at, _)| *at < open) {
+        match ch {
+            '(' => depth += 1,
+            ')' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 && at + 1 != statement.len() {
+                    return None;
+                }
+            }
+            _ => {}
+        }
+    }
+    Some(callee.to_string())
+}
+
 pub fn drop_dead_stores(text: &str) -> (String, usize) {
     let lines: Vec<&str> = text.lines().collect();
     let mut out: Vec<String> = Vec::new();
@@ -861,6 +925,32 @@ mod tests {
         // A `for … of` iterable is a header: evaluated once, before the loop.
         let (_, n) = inline_condition_binding("  const xs = build();\n  for (const x of xs) {");
         assert_eq!(n, 1);
+    }
+
+    #[test]
+    fn a_dead_pure_call_is_dropped() {
+        let mut classes = crate::effect::Declared::new();
+        classes.insert("double", crate::effect::Class::PURE);
+        let (text, n) = drop_dead_calls("  double(3);\n  return x;", &classes);
+        assert_eq!(n, 1);
+        assert_eq!(text, "  return x;");
+    }
+
+    #[test]
+    fn a_dead_unknown_call_is_kept() {
+        // Absence of a class is never purity: the call may log or write.
+        let classes = crate::effect::Declared::new();
+        let (text, n) = drop_dead_calls("  double(3);", &classes);
+        assert_eq!(n, 0);
+        assert!(text.contains("double(3);"));
+    }
+
+    #[test]
+    fn a_used_pure_call_is_kept() {
+        let mut classes = crate::effect::Declared::new();
+        classes.insert("double", crate::effect::Class::PURE);
+        let (_, n) = drop_dead_calls("  let y = double(3);", &classes);
+        assert_eq!(n, 0);
     }
 
     #[test]

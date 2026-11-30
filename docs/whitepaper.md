@@ -1155,6 +1155,16 @@ argument the comma already delimits the expression, so the bare value stands —
 mutation (`i--`, `++i`, `i += 1`) is not a read and keeps its binding:
 substituting an expression there would write to a temporary.
 
+**An effect class is declared; liveness is judged.** A callee's class is the
+set of ways the call is visible outside the caller's returned value: `pure` is
+the empty set, joined by `idempotent`, `observable`, and `fallible`. `Unknown`
+absorbs and is the default; absence is never purity. The adapter supplies the
+declaration (`@pure` in TypeScript, `# Effects: pure` in Rust), never a name in
+the engine. A statement that is one discarded call is dead by definition;
+it is removable only when the callee is pure. An unannotated call is kept, as
+is a call whose value is read. The covering test still gates the rewrite. Loop
+trips and a named failure identity are the same law's next projections.
+
 **A read moves by its position, not its purity.** A single-read binding may
 carry a call when the header evaluates it exactly once at the binding's own
 point: an `if`/`while` condition, or a `for … of` iterable evaluated before the

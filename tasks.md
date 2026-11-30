@@ -533,6 +533,18 @@ later item to dodge a failing earlier one.
    reports **0 rewritten, 19 unchanged, 0 failed**; the Rust call-law test and
    its 233-test crate stay green.
 
+   **Effect classes, first projection (2026-11-30).** `effect.rs` carries
+   `EffectSet` (`pure` = empty), `Class` (`Unknown` absorbs), `Liveness`
+   (`Live`/`Dead`/`Unknown`), and the `CalleeClass` seam. `drop_dead_calls`
+   removes a statement that is one discarded call when the callee is pure; an
+   unannotated call is kept. Adapters read the declaration: TypeScript
+   `@pure` in the doc block, Rust `# Effects: pure`. Measured on two packages:
+   `tmpagent/effects-cli` **1 rewritten** (`total`), second pass **0**,
+   `node --test` 2/2, and the unannotated `noisy(3)` kept; `tmpagent/effects-rs`
+   **1 rewritten**, its `cargo test` green. The class map is per file; a
+   cross-file callee stays `Unknown`, and loop trips remain stated, not
+   implemented.
+
    **A read moves by position, not purity (2026-11-30).** A single-read binding
    may now carry a call when the header evaluates it exactly once at the
    binding's point: an `if`/`while` condition or a `for … of` iterable. A read

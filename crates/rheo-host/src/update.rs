@@ -248,7 +248,8 @@ fn check_ts(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRepor
             // a bare expression while the source keeps its `return`.
             Ok((made, _)) => {
                 if rheo_ts::normalize_body(&made.source) == rheo_ts::normalize_body(slice) {
-                    if patch_text(slice.trim(), made.source.trim()).as_deref() == Some(slice.trim()) {
+                    if patch_text(slice.trim(), made.source.trim()).as_deref() == Some(slice.trim())
+                    {
                         report.byte_exact += 1;
                     } else if rheo_ts::squeeze(slice) == rheo_ts::squeeze(&made.source) {
                         report.layout_only += 1;
@@ -365,8 +366,7 @@ pub fn edit_ts(file: &Path, name: &str, old: &str, new: &str) -> Result<WriteRep
     let (start, end) = rheo_ts::function_range(&source, name)
         .ok_or_else(|| format!("`{name}` is not a function in {}", file.display()))?;
     let slice = &source[start..end];
-    let header = rheo_ts::function_header(slice)
-        .ok_or_else(|| format!("`{name}` has no body"))?;
+    let header = rheo_ts::function_header(slice).ok_or_else(|| format!("`{name}` has no body"))?;
     let spec = rheo_reason::spec::project_prose("write", &edited)?;
     let made =
         ts_synth(&spec, &header, &source, slice).map_err(|reason| format!("{name}: {reason}"))?;
@@ -602,6 +602,71 @@ fn matching_brace(text: &str, open: usize) -> Option<usize> {
 }
 
 /// A `*.test.ts`/`*.spec.ts` under the package must name the function.
+/// The callee classes a TypeScript file declares in the doc block directly
+/// above a function: `@pure` is the one explicit marker. No marker is
+/// `Unknown`, never pure.
+/// The callee classes a Rust file declares in the doc block directly above a
+/// function: `# Effects: pure`, the convention that sits beside `# Safety`
+/// and `# Panics`. No marker is `Unknown`, never pure.
+fn declared_rust_classes(source: &str) -> rheo_reason::effect::Declared {
+    let mut classes = rheo_reason::effect::Declared::new();
+    for name in rheo_reason::code_source::library_function_names(source) {
+        let Some(slice) = rheo_reason::code_source::function_slice(source, &name) else {
+            continue;
+        };
+        let Some(at) = source.find(slice) else {
+            continue;
+        };
+        if doc_block_marks(&source[..at], "# effects: pure") {
+            classes.insert(name, rheo_reason::effect::Class::PURE);
+        }
+    }
+    classes
+}
+
+fn declared_ts_classes(source: &str) -> rheo_reason::effect::Declared {
+    let mut classes = rheo_reason::effect::Declared::new();
+    for name in rheo_ts::function_names(source) {
+        let Some((start, _)) = rheo_ts::function_range(source, &name) else {
+            continue;
+        };
+        if doc_block_marks(&source[..start], "@pure") {
+            classes.insert(name, rheo_reason::effect::Class::PURE);
+        }
+    }
+    classes
+}
+
+/// Whether the comment block immediately above a declaration carries a marker.
+/// The scan stops at the first non-comment line, so a marker on another
+/// function does not leak.
+fn doc_block_marks(prefix: &str, marker: &str) -> bool {
+    // `start` is the declaration's own first byte, so the last line is a
+    // fragment (`export `). The block above it is the documentation.
+    let mut lines: Vec<&str> = prefix.lines().collect();
+    if !prefix.ends_with('\n') {
+        lines.pop();
+    }
+    for line in lines.iter().rev() {
+        let text = line.trim();
+        if text.is_empty() {
+            continue;
+        }
+        if text.starts_with('*')
+            || text.starts_with("/**")
+            || text.starts_with("//")
+            || text.starts_with("/*")
+        {
+            if text.to_lowercase().contains(marker) {
+                return true;
+            }
+            continue;
+        }
+        break;
+    }
+    false
+}
+
 fn ts_covering_test(package: &Path, name: &str) -> bool {
     let needle = format!("{name}(");
     let mut files = Vec::new();
@@ -752,8 +817,7 @@ pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
 
 /// One named function in a Rust file. The report carries that function only.
 pub fn optimize_function(file: &Path, name: &str) -> Result<OptimizeReport, String> {
-    if rheo_code::code_reader::language_of(file) == rheo_code::code_reader::Language::TypeScript
-    {
+    if rheo_code::code_reader::language_of(file) == rheo_code::code_reader::Language::TypeScript {
         return optimize_ts_with(file, Some(name));
     }
     optimize_file_with(file, Some(name))
@@ -778,6 +842,7 @@ fn optimize_file_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport,
         refused: Vec::new(),
         backup: None,
     };
+    let classes = declared_rust_classes(&source);
     let mut candidates: Vec<(usize, usize, String, String, String)> = Vec::new();
     let mut seen = false;
     for name in rheo_reason::code_source::library_function_names(&source) {
@@ -839,8 +904,9 @@ fn optimize_file_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport,
         let (lawed, called) = rheo_reason::optimize::inline_call_argument(&lawed);
         let (lawed, built) = rheo_reason::optimize::inline_sole_field(&lawed, &rheo_rust::RUST);
         let (lawed, dropped) = rheo_reason::optimize::drop_dead_stores(&lawed);
+        let (lawed, dead) = rheo_reason::optimize::drop_dead_calls(&lawed, &classes);
         let (lawed, folded) = rheo_reason::optimize::fold_loops(&lawed);
-        if inlined + guarded + called + built + dropped + folded == 0 {
+        if inlined + guarded + called + built + dropped + dead + folded == 0 {
             report.unchanged.push(name);
             continue;
         }
@@ -870,7 +936,10 @@ fn optimize_file_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport,
     if let Some(wanted) = only
         && !seen
     {
-        return Err(format!("`{wanted}` is not a function in {}", file.display()));
+        return Err(format!(
+            "`{wanted}` is not a function in {}",
+            file.display()
+        ));
     }
     if candidates.is_empty() {
         return Ok(report);
@@ -965,8 +1034,8 @@ pub fn fill_ts(file: &Path, clauses: &[(String, String)]) -> Result<FillReport, 
             }
             None => {
                 let request = format!("add a function named {name} that {mechanism}");
-                let generated = rheo_ts::synthesize(&request)
-                    .map_err(|reason| format!("{name}: {reason}"))?;
+                let generated =
+                    rheo_ts::synthesize(&request).map_err(|reason| format!("{name}: {reason}"))?;
                 appended.push_str(&generated.source);
                 added.push(name.clone());
             }
@@ -1049,8 +1118,7 @@ pub fn write_rust(file: &Path, name: &str, sentence: Option<&str>) -> Result<Wri
     let attempt = |text: &str| -> Result<rheo_reason::spec::Generated, String> {
         let spec = rheo_reason::spec::project_prose("write", text)
             .map_err(|reason| format!("{name}: {reason}"))?;
-        rheo_rust::synth_with(&spec, Some(signature))
-            .map_err(|reason| format!("{name}: {reason}"))
+        rheo_rust::synth_with(&spec, Some(signature)).map_err(|reason| format!("{name}: {reason}"))
     };
     // A natural phrase maps through the declared lexicon first; a sentence that
     // is already in the clause grammar is used as it stands. The direct error
@@ -1136,8 +1204,8 @@ pub fn write_ts(file: &Path, name: &str, sentence: Option<&str>) -> Result<Write
     let (start, end) = rheo_ts::function_range(&source, name)
         .ok_or_else(|| format!("`{name}` is not a function in {}", file.display()))?;
     let slice = &source[start..end];
-    let header = rheo_ts::function_declaration(slice)
-        .ok_or_else(|| format!("`{name}` has no body"))?;
+    let header =
+        rheo_ts::function_declaration(slice).ok_or_else(|| format!("`{name}` has no body"))?;
     // No sentence given: the function's own explanation is the sentence. This
     // is the dogfood path, as in the Rust write.
     let owned;
@@ -1287,6 +1355,7 @@ fn optimize_ts_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport, S
         refused: Vec::new(),
         backup: None,
     };
+    let classes = declared_ts_classes(&source);
     let mut candidates: Vec<(usize, usize, String, String)> = Vec::new();
     let mut seen = false;
     for name in rheo_ts::function_names(&source) {
@@ -1331,10 +1400,15 @@ fn optimize_ts_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport, S
             rheo_reason::optimize::inline_call_argument(&source_lawed);
         let (source_lawed, source_built) =
             rheo_reason::optimize::inline_sole_field(&source_lawed, &rheo_ts::TS);
-        let (source_lawed, source_dropped) =
-            rheo_reason::optimize::drop_dead_stores(&source_lawed);
-        let source_laws =
-            source_inlined + source_guarded + source_called + source_built + source_dropped;
+        let (source_lawed, source_dropped) = rheo_reason::optimize::drop_dead_stores(&source_lawed);
+        let (source_lawed, source_dead) =
+            rheo_reason::optimize::drop_dead_calls(&source_lawed, &classes);
+        let source_laws = source_inlined
+            + source_guarded
+            + source_called
+            + source_built
+            + source_dropped
+            + source_dead;
         // The print is the canonical fallback for a body no source law fires on.
         let (generated_source, inlined) = rheo_reason::optimize::inline_returns(&generated.source);
         let (generated_source, called) =
@@ -1345,7 +1419,7 @@ fn optimize_ts_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport, S
             rheo_reason::optimize::drop_dead_stores(&generated_source);
         if std::env::var_os("RHEO_OPT_DEBUG").is_some() {
             eprintln!(
-                "{name}: source {source_inlined} inlined, {source_guarded} guarded, {source_called} called, {source_built} built, {source_dropped} dropped; print {inlined} inlined, {called} called, {built} built, {dropped} dropped\n--- source lawed ---\n{source_lawed}\n--- generated ---\n{generated_source}\n--- source ---\n{slice}\n---"
+                "{name}: source {source_inlined} inlined, {source_guarded} guarded, {source_called} called, {source_built} built, {source_dropped} dropped, {source_dead} dead; print {inlined} inlined, {called} called, {built} built, {dropped} dropped\n--- source lawed ---\n{source_lawed}\n--- generated ---\n{generated_source}\n--- source ---\n{slice}\n---"
             );
         }
         let candidate = if source_laws > 0 {
@@ -1384,7 +1458,10 @@ fn optimize_ts_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport, S
     if let Some(wanted) = only
         && !seen
     {
-        return Err(format!("`{wanted}` is not a function in {}", file.display()));
+        return Err(format!(
+            "`{wanted}` is not a function in {}",
+            file.display()
+        ));
     }
     if candidates.is_empty() {
         return Ok(report);
@@ -1424,12 +1501,8 @@ fn ts_synth(
     source: &str,
     slice: &str,
 ) -> Result<rheo_ts::GeneratedTs, String> {
-    rheo_ts::synthesize_spec_in(
-        spec,
-        header,
-        rheo_ts::arrow_expression(slice),
-    )
-    .map(|made| made.in_unit(rheo_ts::indent_unit(source)))
+    rheo_ts::synthesize_spec_in(spec, header, rheo_ts::arrow_expression(slice))
+        .map(|made| made.in_unit(rheo_ts::indent_unit(source)))
 }
 
 /// Whether a body carries a comment. A comment is text the sentence cannot
@@ -1461,8 +1534,7 @@ fn patch_text(current: &str, generated: &str) -> Option<String> {
             out.push((*line).to_string());
             continue;
         }
-        if at < generated_lines.len()
-            && normalize_body(generated_lines[at]) == normalize_body(line)
+        if at < generated_lines.len() && normalize_body(generated_lines[at]) == normalize_body(line)
         {
             out.push((*line).to_string());
             at += 1;
