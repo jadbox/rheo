@@ -622,10 +622,19 @@ and `library_function_names` drops a name with no slice. The old `copula`
 fixture in a test string was never a body; the real `copula` was the lossy
 row.
 
-Corpus 3880 → **3884**, lossy 7 → 6, refused_spec 0, wrong 0. The remaining six:
+Corpus 3880 → **3883**, lossy 7 → 6, refused_spec 0, wrong 0 (3884 before
+`name_of` was removed; the self-corpus loses that row). The remaining six:
 `ask_discover`, `format_text`, `merged_support`, `render_prose`,
 `render_to_emitted`, and one corpus-harness misattribution (`aliases_if_running`,
 whose `was` is `find_entity`'s sentence) recorded, not chased.
+
+**Loser: bracketing a block guard with a nested control (2026-11-30).**
+`block_then_tail` spliced `when c, <assign>; for each …` so the loop escaped
+the guard in `merged_support`. Bracketing such a guard made `merged_support`
+identical, but the same law rewrote `print_what_if`'s guard into a sentence
+the projector refuses (`refused_spec` 1): its body binds a closure before the
+statements. The bracket needs the closure-binding clause grammar first.
+Reverted; `merged_support` stays the formatting/scope boundary.
 
 ## Real-world prose→code: the cat server (2026-11-30)
 
