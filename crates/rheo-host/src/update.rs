@@ -809,16 +809,17 @@ pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
         let current = &source[open + 1..close];
         let (lawed, inlined) = rheo_reason::optimize::inline_returns(current);
         let (lawed, guarded) = rheo_reason::optimize::inline_condition_binding(&lawed);
+        let (lawed, called) = rheo_reason::optimize::inline_call_argument(&lawed);
         let (lawed, built) = rheo_reason::optimize::inline_sole_field(&lawed, &rheo_rust::RUST);
         let (lawed, dropped) = rheo_reason::optimize::drop_dead_stores(&lawed);
         let (lawed, folded) = rheo_reason::optimize::fold_loops(&lawed);
-        if inlined + guarded + built + dropped + folded == 0 {
+        if inlined + guarded + called + built + dropped + folded == 0 {
             report.unchanged.push(name);
             continue;
         }
         if std::env::var_os("RHEO_OPT_DEBUG").is_some() {
             eprintln!(
-                "{name}: {inlined} inlined, {guarded} guarded, {built} built, {dropped} dropped, {folded} folded\n--- lawed ---\n{lawed}\n---"
+                "{name}: {inlined} inlined, {guarded} guarded, {called} called, {built} built, {dropped} dropped, {folded} folded\n--- lawed ---\n{lawed}\n---"
             );
         }
         // Only the law's lines changed; every other line is the source's, so
@@ -1284,13 +1285,15 @@ pub fn optimize_ts(file: &Path) -> Result<OptimizeReport, String> {
         // expression. Applied before the comparison, so a body that only
         // needed that becomes a candidate.
         let (generated_source, inlined) = rheo_reason::optimize::inline_returns(&generated.source);
+        let (generated_source, called) =
+            rheo_reason::optimize::inline_call_argument(&generated_source);
         let (generated_source, built) =
             rheo_reason::optimize::inline_sole_field(&generated_source, &rheo_ts::TS);
         let (generated_source, dropped) =
             rheo_reason::optimize::drop_dead_stores(&generated_source);
         if std::env::var_os("RHEO_OPT_DEBUG").is_some() {
             eprintln!(
-                "{name}: {inlined} inlined, {built} built, {dropped} dropped\n--- generated ---\n{generated_source}\n--- source ---\n{slice}\n---"
+                "{name}: {inlined} inlined, {called} called, {built} built, {dropped} dropped\n--- generated ---\n{generated_source}\n--- source ---\n{slice}\n---"
             );
         }
         if normalize_body(slice) == normalize_body(&generated_source) {

@@ -24,7 +24,7 @@ The previous ledger is archived at
 | Published TS (local packages) | 233/233 exact · 233 token-equal · 0 not exact · 0 refused | `scripts/scan-published-ts.sh`; 32 files hash-locked, 14 packages. The old 421/455 corpus is retired |
 | Rust corpus | 3543 fast · wrong 0 (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
 | Gate | ~50 s, 211 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
-| Optimizer | 5 laws; condition inline gated on pxfm/kurbo/tract-linalg | sole-slot gated on 10 crates; coverage is the filter |
+| Optimizer | 6 laws; condition inline gated on pxfm/kurbo/tract-linalg; call inline gated on pxfm | sole-slot gated on 10 crates; coverage is the filter |
 | Prose plan merge | merge + named blocker | `rheo ask "simplify …"` |
 | Translator | 40/41 held-out sentences (1 honest refusal) | `code_phrase_holdout` |
 | Dogfood packages | nanoid · tinyglobby · pathe · cookie · escape-html · rheo-ts-dogfood 14 functions (TS) · rheo-log-report 17 functions across 3 modules (TS) · rheo-tic-tac-toe 7 functions (Rust) · rheo-wordcount 41-word file/stream CLI (Rust), itoa · adler2 · rheo-marks10 · rheo-retry (Rust) | read + write; generated projects pass their own tests; optimize gated by each suite |
@@ -277,6 +277,16 @@ later item to dodge a failing earlier one.
    (`round_mut_ptr_up_to_unchecked`), and `const_soft_float` (`floor`) are
    not a single conditional or lack a covering test. The covering test remains
    the dominant filter, not the recognizer.
+
+   **The call-binding law (2026-11-30).** A binding read once in the next call
+   is the call's argument: `let r = x.sqrt() / x; let drx = f_fmla(r, x, -rx);
+   let h = f_fmla(r, rx, -1.0) + r * drx;` becomes `let h = f_fmla(r, rx,
+   -1.0) + r * f_fmla(r, x, -rx);`. A later read, a self-reference, a mutable
+   borrow, or a write to the name keeps the binding. Measured on `pxfm` 0.1.30:
+   `src/pow.rs` `f_pow` has **4 call inlines** (plus 1 condition), and the
+   crate's **233 tests pass**; `src/sin.rs` has 3 call inlines but no covering
+   test, recorded as no-test. The law is neutral and the TypeScript optimizer
+   applies it too.
 
    **Reach of the fold law (2026-11-29):** 827 matches in 827 files across
    `crates/` and `tmpagent/`, but **one distinct shape** (the same generated

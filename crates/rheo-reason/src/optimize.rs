@@ -39,6 +39,60 @@ pub fn inline_returns(text: &str) -> (String, usize) {
     (out.join("\n"), inlined)
 }
 
+/// `let x = value;` immediately followed by a call that reads `x` once
+/// becomes the call with the value in its place. The value is evaluated once
+/// at the same point; a later read, a self-reference, a mutable borrow, or a
+/// write to the name keeps the binding.
+pub fn inline_call_argument(text: &str) -> (String, usize) {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out: Vec<String> = Vec::new();
+    let mut inlined = 0usize;
+    let mut at = 0usize;
+    while at < lines.len() {
+        if let Some((name, value)) = binding(lines[at])
+            && let Some(next) = lines.get(at + 1)
+            && call_reads_once(next, &name)
+            && !reads(&value, &name)
+            && !uses_elsewhere(&lines, &name, at)
+            && let Some(replaced) = replace_word(next, &name, &value)
+        {
+            out.push(replaced);
+            inlined += 1;
+            at += 2;
+            continue;
+        }
+        out.push(lines[at].to_string());
+        at += 1;
+    }
+    (out.join("\n"), inlined)
+}
+
+/// The next line is a call statement that reads `name` once, and not as a
+/// mutable borrow or a write target.
+fn call_reads_once(line: &str, name: &str) -> bool {
+    let trimmed = line.trim_start();
+    if ["return ", "if ", "while ", "for ", "match ", "loop "]
+        .iter()
+        .any(|head| trimmed.starts_with(head))
+    {
+        return false;
+    }
+    if !trimmed.contains('(') || word_count(trimmed, name) != 1 {
+        return false;
+    }
+    if trimmed.contains(&format!("&mut {name}")) {
+        return false;
+    }
+    let after = trimmed.strip_prefix(name).unwrap_or("");
+    if [" =", " +=", " -=", " *=", " /=", " %=", " &=", " |=", " ^=", " <<=", " >>=", "++", "--"]
+        .iter()
+        .any(|op| after.starts_with(op))
+    {
+        return false;
+    }
+    true
+}
+
 /// The constructor spelling an adapter supplies for the sole-field law.
 ///
 /// The law is neutral: a binding read once, by a sole shorthand slot, at the
@@ -409,6 +463,19 @@ mod tests {
     #[test]
     fn a_condition_name_read_again_is_kept() {
         let (_, n) = inline_condition_binding("  let inside = a > 0;\n  if inside { inside }");
+        assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn the_call_law_inlines_a_single_read() {
+        let (text, n) = inline_call_argument("  let width = 3;\n  draw(width);");
+        assert_eq!(n, 1);
+        assert_eq!(text, "  draw(3);");
+        let (_, n) = inline_call_argument("  let width = 3;\n  draw(width, width);");
+        assert_eq!(n, 0);
+        let (_, n) = inline_call_argument("  let width = 3;\n  width = 4;");
+        assert_eq!(n, 0);
+        let (_, n) = inline_call_argument("  let width = 3;\n  draw(&mut width);");
         assert_eq!(n, 0);
     }
 
