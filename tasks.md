@@ -666,6 +666,17 @@ head form (`guard_head` dropped the comma) and from dropping the existing
 Corpus 3883 → **3884**, lossy 6 → 5, refused_spec 0, wrong 0. A regression
 test pins the guard's scope (`a_guard_with_a_nested_loop_keeps_its_scope`).
 
+**`otherwise` may introduce a clause, not only a block (2026-11-30).**
+`format_text` (ops.rs) lost its `for v in &self.violations` loop: the
+projector's `otherwise` branch unpacked `otherwise for each … [ … ]` as a bare
+block, so only the loop's body survived — a body that no longer means the same
+program. The branch now routes a clause tail (`for each`/`when`/`loop`)
+through `clause_effects`. The rebuilt body contains the loop again; the
+residual is one brace of nesting at the else/loop boundary (still lossy, not
+wrong).
+
+Corpus 3884 exact, lossy 5, refused_spec 0, wrong 0.
+
 ## Real-world prose→code: the cat server (2026-11-30)
 
 Prompt, through the OpenAI-compatible service:

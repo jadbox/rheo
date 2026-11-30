@@ -417,10 +417,20 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
             continue;
         }
         if let Some(tail) = clause.strip_prefix("otherwise ")
-            && let Some((_, inner)) = bracket(tail)
+            && let Some((head, inner)) = bracket(tail)
         {
+            // The bracket may delimit a *clause* (`otherwise for each … [ … ]`)
+            // rather than a bare block. Unpacking it as a block drops the loop
+            // and keeps only its body.
+            let clause_tail = ["for each ", "when ", "loop "]
+                .iter()
+                .any(|cue| head.trim_start().starts_with(cue));
             effects.push(effect("otherwise", "", "", "", span));
-            block_effects(&split_clauses(inner), span, effects)?;
+            if clause_tail {
+                clause_effects(tail.trim(), span, effects)?;
+            } else {
+                block_effects(&split_clauses(inner), span, effects)?;
+            }
             effects.push(effect("endwhen", "", "", "", span));
             at += 1;
             continue;
