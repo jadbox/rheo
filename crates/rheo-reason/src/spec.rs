@@ -2718,7 +2718,7 @@ pub(crate) fn update_parts(request: &str) -> Option<(String, String)> {
 
 /// A build request (`add a function named X that …`) or an update request
 /// (`update function X in <file> to …`) to a name and a `Spec`.
-pub(crate) fn request_spec(request: &str) -> Result<(String, Spec), String> {
+pub fn request_spec(request: &str) -> Result<(String, Spec), String> {
     match project_request("request", request) {
         Ok(parts) => Ok(parts),
         Err(original) => match update_parts(request) {

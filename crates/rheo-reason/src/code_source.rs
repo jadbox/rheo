@@ -342,7 +342,7 @@ pub(crate) fn mentions(text: &str, name: &str) -> bool {
 /// Whether the `/` at `at` opens a regular-expression literal. A slash after
 /// a value — a name, a number, `)`, `]`, a closing quote — is division; after
 /// an operator, a bracket, a comma, a semicolon or a keyword it opens a regex.
-pub(crate) fn opens_regex(text: &str, at: usize) -> bool {
+pub fn opens_regex(text: &str, at: usize) -> bool {
     let before = text[..at].trim_end();
     let word = before
         .rsplit(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_' || ch == '$'))
@@ -396,7 +396,7 @@ pub(crate) fn opens_regex(text: &str, at: usize) -> bool {
 /// The index of the `/` closing the regex literal that opens at `index`. A
 /// literal cannot span a line, and brackets inside a character class are part
 /// of the pattern.
-pub(crate) fn skip_regex(bytes: &[u8], mut index: usize) -> usize {
+pub fn skip_regex(bytes: &[u8], mut index: usize) -> usize {
     let mut class = false;
     index += 1;
     while index < bytes.len() {

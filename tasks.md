@@ -197,12 +197,19 @@ later item to dodge a failing earlier one.
    lived in the engine (`render_join`, `ts_oracle`) moved to `rheo-ts/tests`.
    Corpus, authored and dist scans unchanged by the move — as phase 0 requires.
 
-   **Next: the physical move.** `code_ts.rs` (3,991 lines) uses 122 paths into five
-   engine modules (`prose` 37, `spec` 31, `synth_body` 29, `block` 19,
-   `code_source` 6). The move therefore needs a declared **adapter API** — one
-   engine module that re-exports what an adapter may touch — rather than 122
-   scattered `pub(crate)` promotions. Then the file moves whole and the shim
-   becomes a re-export of `rheo_ts`.
+   **Adapter API declared (2026-11-29):** `rheo_reason::adapter` is the whole
+   vocabulary an adapter may touch — `Stmt`/`Expr`, `place`, `block_statement`,
+   `compound_update`, `is_expression`, `opens_regex`, `skip_regex`,
+   `strip_block_comments`, the sentence constructors, `fence`/`flatten`/
+   `split_outside_fences`, `Spec`/`Effect`/`project_prose`/`request_spec`, and the
+   `Body` row vocabulary. Thirty items, seventeen promoted from `pub(crate)`.
+
+   **The physical move is blocked, and the block is the true order.** Moving
+   `code_ts.rs` fails because `code_reader.rs` — the language dispatch — lives in
+   the engine and names `crate::code_ts`; the engine would depend on the adapter it
+   declares. Reverted. **Correct order:** move `code_reader` to `rheo-code` (it is
+   the layer that names adapters, so it sits above them), then `code_ts.rs` moves
+   with no cycle.
 
 8. **Tooling.** Implement the tooling proposal in `docs/plantools.md`.
    **Status:** **not started.** The document is deliberately unread: read it

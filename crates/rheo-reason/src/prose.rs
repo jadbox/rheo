@@ -5,7 +5,7 @@
 //! and Rust and TypeScript share it.
 
 /// The parts of an accumulator loop sentence.
-pub(crate) struct Loop<'a> {
+pub struct Loop<'a> {
     pub name: &'a str,
     pub prefix: &'a str,
     pub pattern: &'a str,
@@ -129,7 +129,7 @@ pub fn fence(text: &str) -> String {
 }
 
 /// `X binds a to 0; for each x in xs, adds x to a; returns a.`
-pub(crate) fn loop_sentence(parts: Loop<'_>) -> String {
+pub fn loop_sentence(parts: Loop<'_>) -> String {
     let Loop {
         name,
         prefix,
@@ -156,7 +156,7 @@ pub(crate) fn loop_sentence(parts: Loop<'_>) -> String {
 
 /// The clause for an accumulator update. Addition and appending read
 /// `value to target`; multiplication and subtraction read their own way.
-pub(crate) fn loop_clause(verb: &str, target: &str, value: &str) -> String {
+pub fn loop_clause(verb: &str, target: &str, value: &str) -> String {
     let (target, value) = (fence(target), fence(value));
     match verb {
         "multiplies" => format!("multiplies {target} by {value}"),
@@ -190,14 +190,14 @@ pub(crate) fn guard_block_sentence(
     text
 }
 
-pub(crate) fn guard_sentence(name: &str, condition: &str, then: &str, otherwise: &str) -> String {
+pub fn guard_sentence(name: &str, condition: &str, then: &str, otherwise: &str) -> String {
     guard_sentence_in(name, condition, then, otherwise, false)
 }
 
 /// The same chain with the source's guard form: `else` states a flat arm
 /// (`if (c) return a; return b;`), `otherwise` a braced one. The word is the
 /// only fact the writer needs, and the sentence is where facts live.
-pub(crate) fn guard_sentence_in(
+pub fn guard_sentence_in(
     name: &str,
     condition: &str,
     then: &str,
@@ -214,7 +214,7 @@ pub(crate) fn guard_sentence_in(
     )
 }
 
-pub(crate) fn reduce_sentence(name: &str, noun: &str, collection: &str) -> String {
+pub fn reduce_sentence(name: &str, noun: &str, collection: &str) -> String {
     format!(
         "{} returns the {noun} of {}.",
         fence(name),
@@ -222,7 +222,7 @@ pub(crate) fn reduce_sentence(name: &str, noun: &str, collection: &str) -> Strin
     )
 }
 
-pub(crate) fn filter_sentence(name: &str, collection: &str, predicate: &str) -> String {
+pub fn filter_sentence(name: &str, collection: &str, predicate: &str) -> String {
     format!(
         "{} keeps the {} when {}.",
         fence(name),
@@ -231,7 +231,7 @@ pub(crate) fn filter_sentence(name: &str, collection: &str, predicate: &str) -> 
     )
 }
 
-pub(crate) fn map_sentence(name: &str, collection: &str, param: &str, value: &str) -> String {
+pub fn map_sentence(name: &str, collection: &str, param: &str, value: &str) -> String {
     format!(
         "{} maps each {} in {} to {}.",
         fence(name),
@@ -241,7 +241,7 @@ pub(crate) fn map_sentence(name: &str, collection: &str, param: &str, value: &st
     )
 }
 
-pub(crate) fn composition_sentence(
+pub fn composition_sentence(
     name: &str,
     collection: &str,
     predicate: &str,
@@ -307,7 +307,7 @@ pub fn split_statements(text: &str) -> Vec<String> {
         .collect()
 }
 
-pub(crate) fn split_outside_fences<'a>(text: &'a str, needle: &str) -> Option<(&'a str, &'a str)> {
+pub fn split_outside_fences<'a>(text: &'a str, needle: &str) -> Option<(&'a str, &'a str)> {
     let mut at = 0usize;
     let mut fence = 0usize;
     while at < text.len() {
@@ -368,7 +368,7 @@ pub(crate) fn rsplit_outside_fences<'a>(text: &'a str, needle: &str) -> Option<(
     found
 }
 
-pub(crate) fn render_sentence(
+pub fn render_sentence(
     name: &str,
     params: &[String],
     collection: &str,
@@ -390,7 +390,7 @@ pub(crate) fn render_sentence(
 }
 
 /// One state mutation clause: a collection changes by one element.
-pub(crate) fn state_clause(relation: &str, collection: &str, value: &str) -> String {
+pub fn state_clause(relation: &str, collection: &str, value: &str) -> String {
     match relation {
         "insert_front" => format!(
             "inserts {} at the front of {}",
@@ -404,7 +404,7 @@ pub(crate) fn state_clause(relation: &str, collection: &str, value: &str) -> Str
     }
 }
 
-pub(crate) fn arithmetic_sentence(name: &str, left: &str, op: &str, right: &str) -> String {
+pub fn arithmetic_sentence(name: &str, left: &str, op: &str, right: &str) -> String {
     format!(
         "{} returns {}.",
         fence(name),
@@ -414,7 +414,7 @@ pub(crate) fn arithmetic_sentence(name: &str, left: &str, op: &str, right: &str)
 
 /// One line of a span. Whitespace outside a string collapses; inside a
 /// string it is data, and a line continuation needs its newline.
-pub(crate) fn flatten(text: &str) -> String {
+pub fn flatten(text: &str) -> String {
     let mut out = String::new();
     let mut quote: Option<char> = None;
     let mut escaped = false;
