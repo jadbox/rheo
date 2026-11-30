@@ -680,6 +680,19 @@ the wider fence too, so the sentence stays one span. The embedded `f` call is
 still not byte-exact because the writer omits the semicolon on a void call;
 that is a separate statement law.
 
+**A lifetime is not a char literal (2026-11-30).** The `trailing steps after
+the loop` class was 11 members, not 8, and the loop/tail shapes were a red
+herring: the composer already handles every one. The real blocker in 6 of 11
+was lexical: every `'` opened a char literal, so a lifetime
+(`Vec<Box<dyn P + '_>>`) swallowed the `=` and the binding clause refused.
+`split_equals` and its four sibling scanners now open a char literal only when
+it closes; `prose::flatten` uses the same guard. Corpus 3650 → 3663, explain
+refusals 25 → 16, wrong 0. `loop_then_tail` is not replaced: it is a dead
+prelude to the composer and only supplies a misleading reason. The remaining
+five members each have their own blocker: a multi-line string value (2),
+nested dispatch (1), a brace pattern in an `if let` scrutinee (1), and `when`
+inside a fenced value (1).
+
 **Refusal triage (2026-11-30).** The fast corpus has 97 refusals in 3727
 bodies (2.6%); every one is a fallback refusal (the specific law declined and
 the composer also failed or did not reproject). Ranked by functions recovered

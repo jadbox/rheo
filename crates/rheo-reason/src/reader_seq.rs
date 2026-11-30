@@ -146,7 +146,7 @@ fn one_expression(body: &str) -> Option<&str> {
     let mut depth = 0i32;
     let mut quote: Option<char> = None;
     let mut escaped = false;
-    for ch in body.chars() {
+    for (at, ch) in body.char_indices() {
         if let Some(open) = quote {
             if escaped {
                 escaped = false;
@@ -158,7 +158,8 @@ fn one_expression(body: &str) -> Option<&str> {
             continue;
         }
         match ch {
-            '"' | '\'' => quote = Some(ch),
+            '"' => quote = Some(ch),
+            '\'' if closes_char(body, at) => quote = Some(ch),
             '{' if depth == 0 => return None,
             '(' | '[' | '{' => depth += 1,
             ')' | ']' | '}' => {
@@ -257,18 +258,7 @@ fn assignment_clause(statement: &str) -> Option<String> {
 /// Whether the `'` at `at` opens a char literal: a closing `'` follows
 /// within a few bytes, and the content is one char or an escape.
 fn closes_char(body: &str, at: usize) -> bool {
-    let rest = &body[at + 1..];
-    let mut chars = rest.char_indices();
-    let Some((_, first)) = chars.next() else {
-        return false;
-    };
-    let width = if first == '\\' {
-        // An escape: `\n`, `\x41`, `\u{1F600}`.
-        rest.find('\'')
-    } else {
-        Some(first.len_utf8())
-    };
-    width.is_some_and(|width| rest[width..].starts_with('\''))
+    crate::code_source::closes_char(body, at)
 }
 
 /// Split at the first standalone `=` at the top level: a rustfmt line break
@@ -291,7 +281,8 @@ fn split_equals(text: &str) -> Option<(&str, &str)> {
             continue;
         }
         match ch {
-            '"' | '\'' => quote = Some(ch),
+            '"' => quote = Some(ch),
+            '\'' if closes_char(text, at) => quote = Some(ch),
             '(' | '[' | '{' => depth += 1,
             ')' | ']' | '}' => depth -= 1,
             '=' if depth == 0 => {
@@ -432,7 +423,8 @@ fn block_after(text: &str) -> Option<(&str, &str)> {
             continue;
         }
         match ch {
-            '"' | '\'' => quote = Some(ch),
+            '"' => quote = Some(ch),
+            '\'' if closes_char(rest, at) => quote = Some(ch),
             '{' => depth += 1,
             '}' => {
                 depth -= 1;
@@ -464,7 +456,8 @@ fn block_open(text: &str) -> Option<usize> {
             continue;
         }
         match ch {
-            '"' | '\'' => quote = Some(ch),
+            '"' => quote = Some(ch),
+            '\'' if closes_char(text, at) => quote = Some(ch),
             '(' | '[' => depth += 1,
             ')' | ']' => depth -= 1,
             '{' if depth == 0 => return Some(at),
@@ -677,7 +670,7 @@ fn split_arms(text: &str) -> Vec<String> {
     let mut quote: Option<char> = None;
     let mut escaped = false;
     let mut skip = false;
-    for ch in text.chars() {
+    for (at, ch) in text.char_indices() {
         if let Some(open) = quote {
             current.push(ch);
             if escaped {
@@ -694,7 +687,11 @@ fn split_arms(text: &str) -> Vec<String> {
         }
         skip = false;
         match ch {
-            '"' | '\'' => {
+            '"' => {
+                quote = Some(ch);
+                current.push(ch);
+            }
+            '\'' if closes_char(text, at) => {
                 quote = Some(ch);
                 current.push(ch);
             }
@@ -832,7 +829,8 @@ fn mutation(statement: &str) -> Option<(String, String)> {
             continue;
         }
         match ch {
-            '"' | '\'' => quote = Some(ch),
+            '"' => quote = Some(ch),
+            '\'' if closes_char(after, at) => quote = Some(ch),
             '(' => depth += 1,
             ')' => {
                 depth -= 1;
@@ -952,6 +950,20 @@ mod tests {
         assert_eq!(
             explain_sequence("f", body).expect("guarded"),
             "`f` when `value < 0`, then `return None`; appends `value` to `out`; returns `out`."
+        );
+    }
+
+    #[test]
+    fn a_lifetime_is_not_a_char_literal() {
+        let body = "let mut xs: Vec<Box<dyn P + '_>> = build();\n    xs.push(1);\n    xs";
+        assert_eq!(
+            explain_sequence("f", body).expect("lifetime type"),
+            "`f` binds `mut xs: Vec<Box<dyn P + '_>>` to `build()`; appends `1` to `xs`; returns `xs`."
+        );
+        // A real char literal still opens and closes.
+        assert!(
+            explain_sequence("f", "let open = '{';\n    let close = '}';\n    open").is_some(),
+            "a char literal must still be one value"
         );
     }
 

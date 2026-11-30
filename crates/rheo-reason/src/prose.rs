@@ -419,7 +419,7 @@ pub fn flatten(text: &str) -> String {
     let mut quote: Option<char> = None;
     let mut escaped = false;
     let mut space = false;
-    for ch in text.chars() {
+    for (at, ch) in text.char_indices() {
         if let Some(open) = quote {
             out.push(ch);
             if escaped {
@@ -442,7 +442,9 @@ pub fn flatten(text: &str) -> String {
             out.push(' ');
         }
         space = false;
-        if ch == '"' || ch == APOSTROPHE {
+        if ch == '"' {
+            quote = Some(ch);
+        } else if ch == APOSTROPHE && crate::code_source::closes_char(text, at) {
             quote = Some(ch);
         }
         out.push(ch);
