@@ -628,6 +628,25 @@ Corpus 3880 → **3883**, lossy 7 → 6, refused_spec 0, wrong 0 (3884 before
 `render_to_emitted`, and one corpus-harness misattribution (`aliases_if_running`,
 whose `was` is `find_entity`'s sentence) recorded, not chased.
 
+**Loser: the closure-binding guard clause (2026-11-30).** The next class was
+`print_what_if`: `when json_mode, binds view to <closure>; println!(…); …`.
+Three attempts, all reverts:
+
+| attempt | result |
+| --- | --- |
+| `clause_effects` accepts `when c, <any clause>` | 3832 exact, refused_synth 53 |
+| accept only `when c, binds …` | 3857 exact, lossy 35 |
+| that plus the guard bracket | 3836 exact, lossy 28 |
+
+Accepting the clause alone makes `print_what_if` project, but the writer
+emits `if flag { let view = …; } view` — the binding escapes its scope,
+because the guard's *extent* is still flat. The bracket would fix the extent,
+but the projector's guard clause is shared by exact bodies that take another
+law; widening it moves 26 bodies. The closure guard needs the reader and
+projector to agree on the guard's extent first (one clause grammar), not
+another projection branch. `merged_support` and `print_what_if` stay the
+recorded boundary at 3883 exact, lossy 6.
+
 **Loser: bracketing a block guard with a nested control (2026-11-30).**
 `block_then_tail` spliced `when c, <assign>; for each …` so the loop escaped
 the guard in `merged_support`. Bracketing such a guard made `merged_support`
