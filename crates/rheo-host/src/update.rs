@@ -224,21 +224,21 @@ fn check_rust(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRep
 
 fn check_ts(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckReport, String> {
     let mut report = CheckReport::default();
-    for name in rheo_reason::code_ts::function_names(source) {
-        let Some((start, end)) = rheo_reason::code_ts::function_range(source, &name) else {
+    for name in rheo_ts::function_names(source) {
+        let Some((start, end)) = rheo_ts::function_range(source, &name) else {
             continue;
         };
         if !in_scope(source, start, end, lines) {
             continue;
         }
         let slice = &source[start..end];
-        let Some(header) = rheo_reason::code_ts::function_header(slice) else {
+        let Some(header) = rheo_ts::function_header(slice) else {
             report
                 .refused
                 .push((name, "the function has no body".to_string()));
             continue;
         };
-        let made = rheo_reason::code_ts::explain_function(source, &name).and_then(|explanation| {
+        let made = rheo_ts::explain_function(source, &name).and_then(|explanation| {
             rheo_reason::spec::project_prose("body", &explanation).and_then(|spec| {
                 ts_synth(&spec, &header, &source, slice).map(|made| (made, explanation))
             })
@@ -273,7 +273,7 @@ fn check_ts(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRepor
         }
     }
     // A body the adapter can see but cannot read is reported, not skipped.
-    report.unread = rheo_reason::code_ts::unread_names(source);
+    report.unread = rheo_ts::unread_names(source);
     Ok(report)
 }
 
@@ -350,7 +350,7 @@ pub fn edit_ts(file: &Path, name: &str, old: &str, new: &str) -> Result<WriteRep
     let source =
         std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let package = package_root(file)?;
-    let sentence = rheo_reason::code_ts::explain_function(&source, name)?;
+    let sentence = rheo_ts::explain_function(&source, name)?;
     let occurrences = sentence.matches(old).count();
     if occurrences != 1 {
         return Err(format!(
@@ -358,10 +358,10 @@ pub fn edit_ts(file: &Path, name: &str, old: &str, new: &str) -> Result<WriteRep
         ));
     }
     let edited = sentence.replacen(old, new, 1);
-    let (start, end) = rheo_reason::code_ts::function_range(&source, name)
+    let (start, end) = rheo_ts::function_range(&source, name)
         .ok_or_else(|| format!("`{name}` is not a function in {}", file.display()))?;
     let slice = &source[start..end];
-    let header = rheo_reason::code_ts::function_header(slice)
+    let header = rheo_ts::function_header(slice)
         .ok_or_else(|| format!("`{name}` has no body"))?;
     let spec = rheo_reason::spec::project_prose("write", &edited)?;
     let made =
@@ -437,8 +437,8 @@ pub fn apply_update_ts(root: &Path, file: &str, prompt: &str) -> Result<Applied,
     }
     let source =
         std::fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
-    let generated = rheo_reason::code_ts::synthesize(prompt)?;
-    let (start, end) = rheo_reason::code_ts::function_range(&source, &generated.name)
+    let generated = rheo_ts::synthesize(prompt)?;
+    let (start, end) = rheo_ts::function_range(&source, &generated.name)
         .ok_or_else(|| format!("no function `{}` in the file", generated.name))?;
     let package = package_root(&path)?;
     if !ts_covering_test(&package, &generated.name) {
@@ -478,11 +478,11 @@ pub fn refactor_ts(root: &Path, file: &str, name: &str) -> Result<Applied, Strin
     }
     let source =
         std::fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
-    let (start, end) = rheo_reason::code_ts::function_range(&source, name)
+    let (start, end) = rheo_ts::function_range(&source, name)
         .ok_or_else(|| format!("no function `{name}` in the file"))?;
     let slice = &source[start..end];
-    let header = rheo_reason::code_ts::function_header(slice).ok_or("the function has no body")?;
-    let prose = rheo_reason::code_ts::explain_function(slice, name)?;
+    let header = rheo_ts::function_header(slice).ok_or("the function has no body")?;
+    let prose = rheo_ts::explain_function(slice, name)?;
     let spec = rheo_reason::spec::project_prose("update", &prose)?;
     let generated = ts_synth(&spec, &header, &source, slice)?;
     let package = package_root(&path)?;
@@ -908,10 +908,10 @@ pub fn fill_ts(file: &Path, clauses: &[(String, String)]) -> Result<FillReport, 
     for (name, mechanism) in clauses {
         let spec = rheo_reason::spec::project_prose("fill", mechanism)
             .map_err(|reason| format!("{name}: {reason}"))?;
-        match rheo_reason::code_ts::function_range(&source, name) {
+        match rheo_ts::function_range(&source, name) {
             Some((start, end)) => {
                 let slice = &source[start..end];
-                let header = rheo_reason::code_ts::function_header(slice)
+                let header = rheo_ts::function_header(slice)
                     .ok_or_else(|| format!("{name}: the function has no body"))?;
                 let generated = ts_synth(&spec, &header, &source, slice)
                     .map_err(|reason| format!("{name}: {reason}"))?;
@@ -923,7 +923,7 @@ pub fn fill_ts(file: &Path, clauses: &[(String, String)]) -> Result<FillReport, 
             }
             None => {
                 let request = format!("add a function named {name} that {mechanism}");
-                let generated = rheo_reason::code_ts::synthesize(&request)
+                let generated = rheo_ts::synthesize(&request)
                     .map_err(|reason| format!("{name}: {reason}"))?;
                 appended.push_str(&generated.source);
                 added.push(name.clone());
@@ -1091,10 +1091,10 @@ pub fn write_ts(file: &Path, name: &str, sentence: Option<&str>) -> Result<Write
     let source =
         std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let package = package_root(file)?;
-    let (start, end) = rheo_reason::code_ts::function_range(&source, name)
+    let (start, end) = rheo_ts::function_range(&source, name)
         .ok_or_else(|| format!("`{name}` is not a function in {}", file.display()))?;
     let slice = &source[start..end];
-    let header = rheo_reason::code_ts::function_declaration(slice)
+    let header = rheo_ts::function_declaration(slice)
         .ok_or_else(|| format!("`{name}` has no body"))?;
     // No sentence given: the function's own explanation is the sentence. This
     // is the dogfood path, as in the Rust write.
@@ -1102,7 +1102,7 @@ pub fn write_ts(file: &Path, name: &str, sentence: Option<&str>) -> Result<Write
     let sentence = match sentence {
         Some(sentence) => sentence,
         None => {
-            owned = rheo_reason::code_ts::explain_function(&source, name)?;
+            owned = rheo_ts::explain_function(&source, name)?;
             &owned
         }
     };
@@ -1242,15 +1242,15 @@ pub fn optimize_ts(file: &Path) -> Result<OptimizeReport, String> {
         backup: None,
     };
     let mut candidates: Vec<(usize, usize, String, String)> = Vec::new();
-    for name in rheo_reason::code_ts::function_names(&source) {
-        let Some((start, end)) = rheo_reason::code_ts::function_range(&source, &name) else {
+    for name in rheo_ts::function_names(&source) {
+        let Some((start, end)) = rheo_ts::function_range(&source, &name) else {
             continue;
         };
         let slice = &source[start..end];
-        let Some(header) = rheo_reason::code_ts::function_header(slice) else {
+        let Some(header) = rheo_ts::function_header(slice) else {
             continue;
         };
-        let prose = match rheo_reason::code_ts::explain_function(slice, &name) {
+        let prose = match rheo_ts::explain_function(slice, &name) {
             Ok(prose) => prose,
             Err(reason) => {
                 report.refused.push((name, reason));
@@ -1342,13 +1342,13 @@ fn ts_synth(
     header: &str,
     source: &str,
     slice: &str,
-) -> Result<rheo_reason::code_ts::GeneratedTs, String> {
-    rheo_reason::code_ts::synthesize_spec_in(
+) -> Result<rheo_ts::GeneratedTs, String> {
+    rheo_ts::synthesize_spec_in(
         spec,
         header,
-        rheo_reason::code_ts::arrow_expression(slice),
+        rheo_ts::arrow_expression(slice),
     )
-    .map(|made| made.in_unit(rheo_reason::code_ts::indent_unit(source)))
+    .map(|made| made.in_unit(rheo_ts::indent_unit(source)))
 }
 
 /// Whether a body carries a comment. A comment is text the sentence cannot

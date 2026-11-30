@@ -4,7 +4,7 @@
 //! Ignored by default (it needs `node`): run
 //! `cargo test -p rheo-reason --test ts_oracle -- --ignored --nocapture`.
 
-use rheo_reason::code_ts::synthesize;
+use rheo_ts::synthesize;
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;

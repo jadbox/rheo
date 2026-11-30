@@ -4,5 +4,6 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
+rheo-ts = { path = "../rheo-ts" }
 rheo-reason = { path = "../rheo-reason" }
 rheo-rust = { path = "../rheo-rust" }

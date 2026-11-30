@@ -290,7 +290,7 @@ pub fn assemble_marks_ts(request: &str) -> Result<GeneratedProgram, String> {
     let mut derived = Vec::new();
     for (prose, header) in cases {
         let spec = rheo_reason::spec::project_prose("assembled", &prose)?;
-        let made = rheo_reason::code_ts::synthesize_spec(&spec, header)?;
+        let made = rheo_ts::synthesize_spec(&spec, header)?;
         derived.push(made.name);
         game.push_str(&made.source);
         game.push('\n');

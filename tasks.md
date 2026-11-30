@@ -189,8 +189,20 @@ later item to dodge a failing earlier one.
    IR; every phase is mechanical and must leave the corpus byte-identical.
    **Status:** **phase 1 done** — `spec_rust.rs` (1,998 lines) and `assemble`
    live in `crates/rheo-rust` / `crates/rheo-code`; the corpus gate moved to
-   `crates/rheo-rust/tests/round_trip.rs`. Next: `crates/rheo-ts`. `code_ts.rs`
-   is still ~3.7k lines inside `rheo-reason`.
+   `crates/rheo-rust/tests/round_trip.rs`.
+
+   **TS phase 0 done (2026-11-29):** `crates/rheo-ts` is the adapter's one public
+   door (`pub use rheo_reason::code_ts::*`), every production caller names
+   `rheo_ts::…` (`rheo-code`, `rheo-host`), and the two TS integration tests that
+   lived in the engine (`render_join`, `ts_oracle`) moved to `rheo-ts/tests`.
+   Corpus, authored and dist scans unchanged by the move — as phase 0 requires.
+
+   **Next: the physical move.** `code_ts.rs` (3,991 lines) uses 122 paths into five
+   engine modules (`prose` 37, `spec` 31, `synth_body` 29, `block` 19,
+   `code_source` 6). The move therefore needs a declared **adapter API** — one
+   engine module that re-exports what an adapter may touch — rather than 122
+   scattered `pub(crate)` promotions. Then the file moves whole and the shim
+   becomes a re-export of `rheo_ts`.
 
 8. **Tooling.** Implement the tooling proposal in `docs/plantools.md`.
    **Status:** **not started.** The document is deliberately unread: read it
