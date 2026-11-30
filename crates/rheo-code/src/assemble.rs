@@ -468,8 +468,11 @@ pub fn assemble_board_game(board: &Board<'_>, request: &str) -> Result<Generated
         &format!("fn render(board: &[char; {cells}]) -> String"),
         &mut derived,
     )?);
+    let mut template_bindings = BTreeMap::new();
+    template_bindings.insert("cells", cells.to_string());
+    template_bindings.insert("run", board.run.to_string());
     for name in [board.main, board.test] {
-        source.push_str(&bind(name, &BTreeMap::new())?);
+        source.push_str(&bind(name, &template_bindings)?);
         source.push('\n');
     }
     let binary = board.binary;
@@ -489,25 +492,89 @@ pub fn assemble_board_game(board: &Board<'_>, request: &str) -> Result<Generated
     })
 }
 
-/// Whether the request asks for a 3x3 marks game.
+/// A `WxH` board, when the request states one.
+fn board_grid(lower: &str) -> Option<(usize, usize)> {
+    for token in lower.split(|ch: char| !(ch.is_ascii_digit() || ch == 'x')) {
+        let Some((width, height)) = token.split_once('x') else {
+            continue;
+        };
+        let (Ok(width), Ok(height)) = (width.parse::<usize>(), height.parse::<usize>()) else {
+            continue;
+        };
+        if width >= 3 && height >= 3 {
+            return Some((width, height));
+        }
+    }
+    None
+}
+
+/// The win length a sentence states: `first to five`, `five in a row`,
+/// `run of four`, or a bare number beside `wins`.
+fn win_length(lower: &str) -> Option<usize> {
+    let words = [
+        ("three", 3),
+        ("four", 4),
+        ("five", 5),
+        ("six", 6),
+        ("seven", 7),
+    ];
+    let cue = [
+        "first to ",
+        "in a row",
+        "in a line",
+        "run of ",
+        "wins with ",
+    ];
+    if cue.iter().any(|cue| lower.contains(cue)) {
+        for (word, number) in words {
+            if lower.contains(word) {
+                return Some(number);
+            }
+        }
+        for token in lower.split(|ch: char| !ch.is_ascii_digit()) {
+            if let Ok(number) = token.parse::<usize>()
+                && (3..=7).contains(&number)
+            {
+                return Some(number);
+            }
+        }
+    }
+    None
+}
+
+/// Whether the request asks for a marks game. A named tic-tac-toe is the 3x3
+/// case; `places marks` plus a stated grid and win length is the general one.
 pub fn is_marks(request: &str) -> bool {
     let lower = request.to_lowercase();
-    (lower.contains("tic tac toe")
+    let named = lower.contains("tic tac toe")
         || lower.contains("tictactoe")
         || lower.contains("tic-tac-toe")
-        || lower.contains("noughts and crosses"))
-        && (lower.contains("3x3") || lower.contains("3 x 3"))
+        || lower.contains("noughts and crosses");
+    if named && (lower.contains("3x3") || lower.contains("3 x 3")) {
+        return true;
+    }
+    lower.contains("places marks")
+        && board_grid(&lower).is_some()
+        && win_length(&lower).is_some()
 }
 
 pub fn assemble_marks(request: &str) -> Result<GeneratedProgram, String> {
+    let lower = request.to_lowercase();
+    let (columns, rows) = board_grid(&lower).unwrap_or((3, 3));
+    let run = win_length(&lower).unwrap_or(3);
+    let classical = columns == 3 && rows == 3 && run == 3;
     let board = Board {
-        columns: 3,
-        rows: 3,
-        run: 3,
+        columns,
+        rows,
+        run,
         gravity: false,
-        binary: "tictactoe",
+        binary: if classical { "tictactoe" } else { "marks" },
         main: "marks_main",
-        test: "marks_test",
+        test: if classical {
+            "marks_test"
+        } else {
+            "marks_rect_test"
+        },
     };
     assemble_board_game(&board, request)
 }
@@ -1159,5 +1226,26 @@ mod neighbour_tests {
     #[test]
     fn a_neighbourless_request_is_not_this_family() {
         assert!(!is_neighbour_count("a 5x5 grid of marks"));
+    }
+}
+
+#[cfg(test)]
+mod marks_variant_tests {
+    use super::*;
+
+    #[test]
+    fn a_stated_grid_and_win_length_are_the_marks_family() {
+        let request = "a 10x10 grid game that places marks and checks rows, first to five wins";
+        assert!(is_marks(request));
+        let program = assemble_marks(request).expect("assemble");
+        assert!(program.templated.iter().any(|name| name == "marks_rect_test"));
+        let source = &program.files[1].1;
+        assert!(source.contains("fn winner(board: &[char; 100])"), "{source}");
+        assert!(source.contains("[' '; 100]"), "{source}");
+    }
+
+    #[test]
+    fn a_marks_request_without_a_win_length_is_not_this_family() {
+        assert!(!is_marks("a 10x10 grid game that places marks"));
     }
 }

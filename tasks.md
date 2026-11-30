@@ -107,6 +107,14 @@ The previous ledger is archived at
    `returns <owner> in lowercase/uppercase`; held-out **30/40 → 32/40**, no
    wrong mappings. Eight rows remain in the queue.
 
+7. **The 10×10 marks family.** A complete sentence states the grid and the win
+   length: `first to five wins`. Acceptance: it builds a 10×10 board with a
+   run of five, its own test passes, and the corpus has no wrong. Falsifier: a
+   guessed win length or a retained 3×3 draw fixture.
+   **Status:** **done** — the board and run are parsed, `marks_rect_test`
+   replaces the 3×3 draw fixture, and the corpus moves **5/8 → 6/8** built and
+   exact, `wrong 0`.
+
 **Not next:** the cellular automaton. `a 5x5 grid that counts neighbours` does
 not state the replacement rule, initial board, neighbourhood, or boundary, so a
 build would guess. It becomes a task only when the sentence states the update
@@ -451,13 +459,12 @@ and the law is weaker than stated.
 
 ## Generation families (measured 2026-11-29)
 
-The prose→code corpus (`scripts/prose2code.tsv`, `scan-gen.py`) is **5 built /
-5 exact of 8** sentences, `wrong 0`. The three refusals are not routing bugs;
+The prose→code corpus (`scripts/prose2code.tsv`, `scan-gen.py`) is **6 built /
+6 exact of 8** sentences, `wrong 0`. The two refusals are not routing bugs;
 each names a family the assembler does not have:
 
 | sentence | refusal | what it would need |
 | --- | --- | --- |
-| a 10x10 grid game that places marks and checks rows | no motion mover, then a 3×3 draw law | a board game with a stated win length and no draw — a *different* family from tic-tac-toe |
 | a tic tac toe game | no grid stated | honest: the sentence omits the board size |
 | a program that connects to a server and retries | no grid | a network family |
 
@@ -467,6 +474,12 @@ with the edge clipped, and its own test checks corners and edges. It does not
 invent a birth/survival rule: the sentence states none, so the program counts
 and prints. A cellular automaton remains a separate family that needs a
 sentence stating the update rule.
+
+**The stated win length is the sixth family.** `a 10x10 grid game that places
+marks and checks rows, first to five wins` builds a 10×10 board with a run of
+five, a generic line test, and no 3×3 draw fixture. The earlier schema attempt
+failed because it kept the 3×3 draw test; the family now reads both the grid
+and the win length.
 
 **The plain motion is a realisation, not a family.** `motion()` now declares
 two edge laws: *wrap* (the head re-enters the far side) and *clamp* (a move into

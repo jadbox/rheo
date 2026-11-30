@@ -375,7 +375,7 @@ pub const TEMPLATES: &[Template] = &[
     Template {
         name: "marks_main",
         effect: EffectKind::Read,
-        params: &[],
+        params: &["cells"],
         fields: &[],
         source: include_str!("../templates/marks_main.rs"),
     },
@@ -385,6 +385,13 @@ pub const TEMPLATES: &[Template] = &[
         params: &[],
         fields: &[],
         source: include_str!("../templates/marks_test.rs"),
+    },
+    Template {
+        name: "marks_rect_test",
+        effect: EffectKind::Write,
+        params: &["cells", "run"],
+        fields: &[],
+        source: include_str!("../templates/marks_rect_test.rs"),
     },
     Template {
         name: "counts_main",

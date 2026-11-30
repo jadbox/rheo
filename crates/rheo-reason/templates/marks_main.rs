@@ -1,5 +1,5 @@
 fn main() {
-    let mut board = [' '; 9];
+    let mut board = [' '; {cells}];
     let mut mark = 'X';
     for line in std::io::stdin().lines().map_while(Result::ok) {
         let Ok(cell) = line.trim().parse::<usize>() else {

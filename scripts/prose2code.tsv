@@ -1,7 +1,7 @@
 a 20x10 snake that wraps, eats food, grows, keeps score, wasd controls	built	fn wrap(
 a command line tool that counts lines in files	built	fn main(
 a command line tool that counts words in files	built	fn main(
-a 10x10 grid game that places marks and checks rows	refused	
+a 10x10 grid game that places marks and checks rows, first to five wins	built	fn has_winner(
 a 30x15 snake	built	fn clamp(
 a 5x5 grid that counts neighbours	built	fn neighbours(
 a program that connects to a server and retries	refused	
