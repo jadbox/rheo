@@ -197,17 +197,18 @@ exact), `ryu` 1.0.20 (44, 33 exact, 3 not exact, 8 refused). Total **495
 functions, 478 exact (96.6%), 3 not exact, 14 refused**. The largest refusal
 class is clause grammar (4), then else-if (2). The `u64` class is closed: a
 compute body keeps its declared width, so ryu `d2s_intrinsics` is 8/8 exact
-(was 5/8). **Status: the `u64` change is uncommitted.** Its first gate failed
-because the new docs router stole existing document questions
-(`ask doc.md "does this document contradict itself?"`) and JSON prompts. The
-router now leaves JSON and "this document/itself" questions to the reader and
-only resolves paths named in the question; the three failing suites are
-rerunning. Commit after green.
+(was 5/8). **Status: committed; gate green.** Its first gate failed because the
+docs router stole existing document questions (`ask doc.md "does this document
+contradict itself?"`) and JSON prompts; the router now leaves JSON and "this
+document/itself" questions to the reader and only resolves paths named in the
+question.
 
-**Where the doc side request stands.** Committed `f31c429`: prose
-`optimize`/`simplify`, two-document compare, internal logic, and bounded
-library scope, with 3/3 docs tests. The routing refinement above is
-uncommitted and is the last piece of that side request.
+**The doc side request is complete.** Prose `optimize`/`simplify`,
+two-document compare, internal logic, and bounded library scope. `in general`
+and `contradict the global library` scan the rheo library's text docs (64
+docs / 8 MB bound) and report shared-unit conflicts. Docs tests are **4/4**,
+including the library branch. The routing refinement leaves JSON and
+"this document/itself" to the reader.
 
 **The nested-control restatement law (2026-11-30).** A body whose clause
 grammar cannot compose a nested branch is restated as one quoted span:

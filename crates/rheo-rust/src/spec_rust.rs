@@ -476,7 +476,9 @@ pub(crate) fn synth_rust_body(
                             );
                         }
                     };
-                    if ret != "i64" {
+                    // The body is the source's own arithmetic; its declared
+                    // width is authoritative. `u64` is the same law.
+                    if !matches!(ret.as_str(), "i64" | "u64") {
                         return Err(format!("the signature returns `{ret}`, not `i64`"));
                     }
                     (signature.to_string(), name, declared)

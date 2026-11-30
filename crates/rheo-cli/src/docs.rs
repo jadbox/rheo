@@ -241,13 +241,35 @@ fn logic(path: &Path, text: &str) -> Result<ExitCode, String> {
 
 /// Answer a document comparison or logic question before the prose reader.
 pub(crate) fn questions(args: &[String]) -> Result<Option<ExitCode>, String> {
+    // The reader owns JSON prompts and a document passed as its own argument
+    // (`ask doc.md "does this document contradict itself?"`). These commands
+    // answer only when the question itself names the document paths.
+    if args
+        .iter()
+        .any(|arg| arg == "--json" || arg.starts_with('{'))
+    {
+        return Ok(None);
+    }
     let text = args
         .iter()
-        .filter(|arg| !arg.starts_with('-'))
+        .filter(|arg| !arg.starts_with('-') && !Path::new(arg).is_file())
         .cloned()
         .collect::<Vec<_>>()
         .join(" ");
     let lower = text.to_lowercase();
+    if [
+        "this document",
+        "this doc",
+        "this file",
+        "the document",
+        "the file",
+        "itself",
+    ]
+    .iter()
+    .any(|cue| lower.contains(cue))
+    {
+        return Ok(None);
+    }
     let paths = paths_in(&text);
     if paths.is_empty() {
         return Ok(None);

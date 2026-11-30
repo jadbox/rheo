@@ -68,3 +68,30 @@ fn prose_optimize_reports_the_numeric_audit() {
     assert!(stdout.contains("11 weeks exceeds 8 weeks"), "{stdout}");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn logical_in_general_scans_the_library() {
+    let dir = fixture("general");
+    fs::write(
+        dir.join("a.md"),
+        "# Plan\nThe project ships in 12 weeks.\n",
+    )
+    .unwrap();
+    for question in [
+        "is a.md logical in general?",
+        "does a.md contradict the global library?",
+    ] {
+        let out = ask(&dir, question);
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(stdout.contains("library:"), "{question}: {stdout}");
+        assert!(
+            stdout.contains("library comparison"),
+            "{question}: {stdout}"
+        );
+        assert!(
+            matches!(out.status.code(), Some(0) | Some(1) | Some(2)),
+            "{question}: {stdout}"
+        );
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
