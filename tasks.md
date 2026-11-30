@@ -224,6 +224,12 @@ requires an `else if`, and an arm may bind before its value: the reader writes
 then emits `if_value_block`/`if_default_block`, and `sequence_body` builds the
 chain as the tail. This closed `write_exponent2` without a new parser.
 
+**Loser: the `and` connective (2026-11-30).** Accepting a leading `and` in
+`block_effects`/`clause_effects` moved ryu `d2d`'s refusal from ``and binds
+`even` …`` to ``when `e2 >= 0`, binds `q` …``, but the Rust corpus dropped 3630
+→ 3629 exact with no external gain. Reverted. `d2d` needs the flat `when c,
+binds q; then …` block boundary to be kept, not the connective.
+
 Still refused, with the named next boundaries:
 
 - `format64` — destructuring binding.
