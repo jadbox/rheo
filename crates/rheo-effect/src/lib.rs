@@ -138,6 +138,12 @@ impl Envelope {
         }
     }
 
+    /// The deterministic JSON text for `--json` and the HTTP envelope. The
+    /// tree is the shape; this is its one writer, so both surfaces agree.
+    pub fn render(&self) -> String {
+        render_json(&self.json())
+    }
+
     pub fn json(&self) -> Json {
         let mut pairs = vec![
             ("status", Json::string(self.status.as_str())),
@@ -179,5 +185,42 @@ impl Envelope {
             )),
         }
         Json::object(pairs)
+    }
+}
+
+fn render_json(json: &Json) -> String {
+    match json {
+        Json::Null => "null".to_string(),
+        Json::Bool(value) => value.to_string(),
+        Json::Number(value) => value.clone(),
+        Json::String(value) => {
+            let mut out = String::with_capacity(value.len() + 2);
+            out.push('"');
+            for ch in value.chars() {
+                match ch {
+                    '"' => out.push_str("\\\""),
+                    '\\' => out.push_str("\\\\"),
+                    '\n' => out.push_str("\\n"),
+                    '\r' => out.push_str("\\r"),
+                    '\t' => out.push_str("\\t"),
+                    ch if (ch as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", ch as u32)),
+                    ch => out.push(ch),
+                }
+            }
+            out.push('"');
+            out
+        }
+        Json::Array(values) => format!(
+            "[{}]",
+            values.iter().map(render_json).collect::<Vec<_>>().join(",")
+        ),
+        Json::Object(pairs) => format!(
+            "{{{}}}",
+            pairs
+                .iter()
+                .map(|(key, value)| format!("\"{}\":{}", key, render_json(value)))
+                .collect::<Vec<_>>()
+                .join(",")
+        ),
     }
 }

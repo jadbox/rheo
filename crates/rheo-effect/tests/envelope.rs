@@ -118,3 +118,21 @@ fn a_refusal_is_a_code_and_a_reason() {
     assert!(text.contains("unknown_effect"), "{refused:?}");
     assert!(text.contains("rheo effect list"), "{refused:?}");
 }
+
+#[test]
+fn the_renderer_is_compact_and_escapes() {
+    let rendered = Envelope::rows(
+        None,
+        Basis::None,
+        vec![Row {
+            label: "a\"b".to_string(),
+            detail: "line\nnext".to_string(),
+        }],
+    )
+    .render();
+    assert!(rendered.starts_with('{'), "{rendered}");
+    assert!(rendered.contains("\"status\":\"ok\""), "{rendered}");
+    assert!(rendered.contains("a\\\"b"), "{rendered}");
+    assert!(rendered.contains("line\\nnext"), "{rendered}");
+    assert!(!rendered.contains(' '), "{rendered}");
+}

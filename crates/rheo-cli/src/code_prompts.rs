@@ -1092,10 +1092,10 @@ fn where_used_prompt(prompt: &str) -> Option<(String, PathBuf)> {
     None
 }
 
-fn where_used(name: &str, root: &Path) -> Result<ExitCode, String> {
+fn where_used(name: &str, root: &Path, json: bool) -> Result<ExitCode, String> {
     let mut files = Vec::new();
     collect_code(root, &mut files)?;
-    let mut total = 0usize;
+    let mut hits: Vec<(PathBuf, usize, String)> = Vec::new();
     for file in &files {
         // A reference is code: prose docs and logs quote the name too, and a
         // line of English is not a use of the function.
@@ -1107,12 +1107,31 @@ fn where_used(name: &str, root: &Path) -> Result<ExitCode, String> {
         };
         for (at, line) in source.lines().enumerate() {
             if word_count(line, name) > 0 {
-                total += 1;
-                println!("{}:{}  {}", file.display(), at + 1, line.trim());
+                hits.push((file.clone(), at + 1, line.trim().to_string()));
             }
         }
     }
-    println!("{name}: {total} line(s) in {}", root.display());
+    if json {
+        let rows: Vec<rheo_effect::Row> = hits
+            .iter()
+            .map(|(file, line, text)| rheo_effect::Row {
+                label: format!("{}:{line}", file.display()),
+                detail: text.clone(),
+            })
+            .collect();
+        let target = root.display().to_string();
+        let envelope = rheo_effect::Envelope::rows(
+            Some(target.clone()),
+            rheo_effect::Basis::Explicit { target },
+            rows,
+        );
+        println!("{}", envelope.render());
+        return Ok(ExitCode::SUCCESS);
+    }
+    for (file, line, text) in &hits {
+        println!("{}:{line}  {text}", file.display());
+    }
+    println!("{name}: {} line(s) in {}", hits.len(), root.display());
     Ok(ExitCode::SUCCESS)
 }
 
@@ -1497,6 +1516,7 @@ pub(crate) fn maybe_program_plan(prompt: &str) -> Result<Option<ExitCode>, Strin
 /// `audit|review|code review <path>` (the inventory) and
 /// `optimize <path>` (the canonical rewrite pass).
 pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, String> {
+    let json = args.iter().any(|arg| arg == "--json");
     for arg in args {
         let trimmed = arg.trim();
         // A2: a code path with a prose question is ambiguous; the parser never
@@ -1522,7 +1542,7 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
         // A3: a text reference search, never an LSP query. The name is read
         // from the prompt, the root from an optional `in <path>`.
         if let Some((name, root)) = where_used_prompt(trimmed) {
-            return Ok(Some(where_used(&name, &root)?));
+            return Ok(Some(where_used(&name, &root, json)?));
         }
         // `review <doc> against <code>`: the document's claims meet the code's
         // declarations. Both paths must exist, so the ordinary `review <path>`

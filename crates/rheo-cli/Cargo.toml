@@ -17,6 +17,7 @@ rheo-code = { path = "../rheo-code" }
 plugin-formalities = { path = "../plugin-formalities" }
 rheo-reason = { path = "../rheo-reason" }
 rheo-py = { path = "../rheo-py" }
+rheo-effect = { path = "../rheo-effect" }
 rheo-library = { path = "../rheo-library" }
 rheo-host = { path = "../rheo-host" }
 rheo-serve = { path = "../rheo-serve" }
