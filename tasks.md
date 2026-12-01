@@ -40,7 +40,7 @@ named in `log.md` and are not re-measured here.
 
 | surface | figure | note |
 | --- | --- | --- |
-| Rust corpus **†** | **4159 · refused_synth 0 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; gate 182 at `0807027` measures **4022 / 0** clean |
+| Rust corpus **†** | **4160 · refused_synth 0 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; gate 182 at `0807027` measures **4022 / 0** clean |
 | Reading the workspace **†** | **3926/3926 explained, 0 refused** (24 crates, working tree) | `audit crates/*/src`; 142 duplicate bodies were silently collapsed before 2026-11-30 |
 | Prose claims **†** | README **15** · philosophy 5 · **0 contradictions over 252 documents** | 19 skipped in the README; the cap is the bracketed annotation |
 | Prose golds | holdout 46/46 · judgment **11/11, false_answers 0** · register **12/12** | strict under `RHEO_REQUIRE_INPUTS` |
@@ -259,10 +259,10 @@ writers are already `&[Stmt]`-shaped, which is what makes this cheap.
 - **The LSP index budget is wall-clock.** `RHEO_LSP_READY_MS` (20 s default)
   bounds the wait for `cachePriming`; a cold graph on a loaded machine exceeds
   it. The refusal names the knob.
-- **`write` refuses a fold sentence.** The canonical reduce re-explains as a
-  bind of a call, so the restate gate — not the writer — refuses; `check`
-  shows the correct body. The gate needs a value-level acceptance. The prefix
-  fold writes correctly (`7ec5356`).
+- **Two return laws orient the effect differently.** The fold block states
+  `relation = value, object = then`; the clause law states `relation = then,
+  object = value`. The write gate tolerates both (`8d33e7f`); a reader that
+  trusts one field is a future bug, and the IR should carry one shape.
 - **The claim review counts a noun-phrase summary as a claim.** `A quiet plan`
   is a `predicate` with a span, so a docstring report counts it while a
   sentence with no verb is a skip. It never produces a verdict; the count is
