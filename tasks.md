@@ -50,6 +50,7 @@ named in `log.md` and are not re-measured here.
 | Dogfood crates | `storefront`, `session-store`, `rate-limit`, `rate-limit-ts`, `unit`, `unit-ts`, `opt-real` | each with its own tests; the findings are in the log |
 | Construct path | verified in the target's crate; a rejected body is reverted | `crates/rheo-cli/tests/revert.rs` |
 | Gate **†** | workspace, **exit 0** (gate 152) | `scripts/test-parallel.sh --workspace` |
+| Warnings **†** | clippy **0** · build **0** (working tree) | `--workspace --all-targets`; 42 → 0 in `2be5765` |
 
 ## Next work (value order)
 
@@ -60,21 +61,16 @@ named in `log.md` and are not re-measured here.
    name refuses without naming its qualified form; `check` and `optimize` phrase
    one miss differently, and `optimize` still says "Rust only" while TypeScript
    works; `compact` has two meanings.
-3. **The last 9 `refused_synth`.** Two real shapes (a guard arm that is a loop,
-   `interval`'s guard swallowing its tail) and four harness artifacts to delete
-   from the corpus — a metric fix, not a law. Two attempts are measured losers
-   (log): bracketing a control-block arm, and promoting the step law to nested
-   bodies.
-4. **Zero warnings.** `cargo clippy --workspace --all-targets` was **69**, is
-   **42**: the auto-fixable kind is gone from `rheo-reason`, `rheo-rust` and
-   `rheo-read`, the dead `ternary`/`reduction` helpers are removed, and the
-   unused `tree-sitter*` dependencies left `rheo-reason`. What remains is
-   judgement-shaped (complex types, a loop that only indexes, an `if` with
-   identical blocks) and sits mostly in `code_ts`, `update`, `serve`, `assemble`
-   and `cli/docs`. Acceptance: 0 on that command and on
-   `cargo build --workspace`, corpus digit and every guardrail unchanged; a
-   removal is proved dead by `--all-targets`, not by eye.
-5. **External counterexamples** (`write_mantissa`, `vtable`, `macros`, bytes
+3. **The last 9 `refused_synth`.** All nine are real bodies; none is a harness
+   artifact — corrected 2026-11-30, when the sample began printing the body's
+   name. The shapes: a struct literal as a value (`loop_sentence` → `Loop {`,
+   `finish` → `Build {`); a closure value in a binding (`reply_witnesses`,
+   `fold_spec`); a sentence leaking into code, a backtick outside a string
+   (`collect_suggestions`, `win_length`, `build`, `validate_sorts`); and a guard
+   that swallows its tail (`interval`). Two attempts to move them are measured
+   losers (log): bracketing a control-block arm, and promoting the step law to
+   nested bodies. The metric is honest; these are the shapes to earn.
+4. **External counterexamples** (`write_mantissa`, `vtable`, `macros`, bytes
    `drop`/`put`): the corpora are not local; re-run when they are.
 
 ## Live contracts
