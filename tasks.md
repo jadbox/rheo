@@ -24,7 +24,7 @@ and [`docs/archive/tasks-2026-11-30.md`](./docs/archive/tasks-2026-11-30.md)
 | --- | --- | --- |
 | Authored TS (authored corpus) | 63/63 exact · 63 token-equal · 0 refused | `scripts/scan-ts.py` |
 | Published TS (local packages) | 233/233 exact · 233 token-equal · 0 not exact · 0 refused | `scripts/scan-published-ts.sh`; 32 files hash-locked, 14 packages. The old 421/455 corpus is retired |
-| Rust corpus | **3775 fast · wrong 0 · refused_spec 0** (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
+| Rust corpus | **4002 fast · wrong 0 · refused_spec 0 · refused_explain 0 · lossy 0** (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
 | Self-corpus `check` | **4627/4711 exact (98.2%) · 22 not exact · 62 refused** | explain → project → synth; the write direction is the falsifier |
 | Self-corpus `audit` | 4699/4711 explained · 12 refused | read-only; hides 50 of the 62 write-direction defects |
 | External Rust read-back | **493/495 exact (99.6%) · 0 not exact · 2 refused** | memchr 326/326, either 118/119, itoa 6/6, ryu 43/44 |
