@@ -1301,7 +1301,11 @@ mod tests {
     #[test]
     fn debug_main_statements() {
         let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let text = std::fs::read_to_string(root.join("tmpagent/game-snake/src/main.rs")).unwrap();
+        // `tmpagent/` is git-ignored: a clean checkout has no dogfood crate.
+        // This is a working-tree diagnostic, not a gate.
+        let Ok(text) = std::fs::read_to_string(root.join("tmpagent/game-snake/src/main.rs")) else {
+            return;
+        };
         let at = text.find("\nfn main()").unwrap();
         let open = at + text[at..].find('{').unwrap();
         let mut depth = 0;

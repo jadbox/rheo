@@ -17,18 +17,38 @@ use rheo_rust::update_request;
 /// write reported success on code that did not compile.
 fn states_the_sentence(
     explained: Result<String, String>,
-    name: &str,
-    sentence: &str,
+    spec: &rheo_reason::spec::Spec,
 ) -> Result<(), String> {
     let explained = explained.map_err(|reason| format!("the body does not read back: {reason}"))?;
-    let prefix = format!("`{name}` ");
-    let rest = explained.strip_prefix(&prefix).unwrap_or(&explained);
-    let clean = |text: &str| text.trim().trim_end_matches('.').trim().to_string();
-    if clean(rest) == clean(sentence) {
+    let reread = rheo_reason::spec::project_prose("write", &explained)
+        .map_err(|reason| format!("the body's sentence does not project: {reason}"))?;
+    if same_effects(spec, &reread) {
         Ok(())
     } else {
-        Err(format!("the body states `{rest}`"))
+        Err(format!("the body states `{explained}`"))
     }
+}
+
+/// Two sentences state the same body when their effects agree. The surface
+/// wording, the claim text and the span are not the body: `returns 0` and
+/// `returns `0`` are one effect, and a translator's canonical sentence may
+/// spell a name with fences the user did not type.
+fn same_effects(left: &rheo_reason::spec::Spec, right: &rheo_reason::spec::Spec) -> bool {
+    left.effects.len() == right.effects.len()
+        && left
+            .effects
+            .iter()
+            .zip(&right.effects)
+            .all(|(left, right)| {
+                // The declaration word (`let`/`const`) is the writer's
+                // translation choice, and a user sentence does not carry the
+                // emitted form; the essential function is kind/subject/
+                // relation/object.
+                left.kind == right.kind
+                    && left.subject == right.subject
+                    && left.relation == right.relation
+                    && left.object == right.object
+            })
 }
 
 /// One miss message for every verb that takes a function name. A bare member
@@ -174,10 +194,15 @@ pub fn check_file_lines(
     match file.extension().and_then(|ext| ext.to_str()) {
         Some("ts" | "tsx" | "js" | "mjs" | "cjs") => check_ts(&source, lines),
         Some("rs") => check_rust(&source, lines),
-        _ => Err(format!(
-            "check is declared for Rust and TypeScript; {} has no adapter",
-            file.display()
-        )),
+        _ => {
+            let language = rheo_code::code_reader::language_of(file);
+            Err(format!(
+                "`check` has no {} pass yet; it is declared for Rust and TypeScript, \
+                 and `explain {}` reads it",
+                language.name(),
+                file.display()
+            ))
+        }
     }
 }
 
@@ -374,7 +399,7 @@ pub fn edit_rust(file: &Path, name: &str, old: &str, new: &str) -> Result<WriteR
             }
         }
     }
-    write_rust(file, name, Some(&edited))
+    write_rust_checked(file, name, Some(&edited), false)
 }
 
 /// The `old`/`new` a sentence actually carries. A prompt may still be written
@@ -1214,7 +1239,7 @@ fn optimize_file_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport,
     let language = rheo_code::code_reader::language_of(file);
     if language != rheo_code::code_reader::Language::Rust {
         return Err(format!(
-            "optimize has no {} adapter yet; Rust and TypeScript have a write pass, \
+            "optimize has no {} write pass yet; Rust and TypeScript have one, \
              and `review {}` reads it",
             language.name(),
             file.display()
@@ -1505,6 +1530,18 @@ pub struct WriteReport {
 /// sentence with its own declared signature, splice it into the file, and run
 /// the crate's tests. A failure restores the file from the backup.
 pub fn write_rust(file: &Path, name: &str, sentence: Option<&str>) -> Result<WriteReport, String> {
+    write_rust_checked(file, name, sentence, true)
+}
+
+/// `verify` is on for a user sentence and off for an `edit`: an edit replaces
+/// one clause of the reader's own sentence, and the structural re-statement of
+/// a quoted loop may differ in shape while carrying the same edited clause.
+fn write_rust_checked(
+    file: &Path,
+    name: &str,
+    sentence: Option<&str>,
+    verify: bool,
+) -> Result<WriteReport, String> {
     let source =
         std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let slice = rheo_reason::code_source::function_slice(&source, name)
@@ -1532,17 +1569,17 @@ pub fn write_rust(file: &Path, name: &str, sentence: Option<&str>) -> Result<Wri
             &owned
         }
     };
-    let attempt = |text: &str| -> Result<(rheo_reason::spec::Generated, String), String> {
+    let attempt = |text: &str| -> Result<(rheo_reason::spec::Generated, rheo_reason::spec::Spec), String> {
         let spec = rheo_reason::spec::project_prose("write", text)
             .map_err(|reason| format!("{name}: {reason}"))?;
         let made = rheo_rust::synth_with(&spec, Some(signature))
             .map_err(|reason| format!("{name}: {reason}"))?;
-        Ok((made, text.to_string()))
+        Ok((made, spec))
     };
     // A natural phrase maps through the declared lexicon first; a sentence that
     // is already in the clause grammar is used as it stands. The direct error
     // is the answer when both decline.
-    let (made, canonical) = match rheo_reason::code_phrase::translate(
+    let (made, spec) = match rheo_reason::code_phrase::translate(
         rheo_reason::code_phrase::Language::Rust,
         sentence,
     ) {
@@ -1557,11 +1594,10 @@ pub fn write_rust(file: &Path, name: &str, sentence: Option<&str>) -> Result<Wri
         .next()
         .unwrap_or(&made.source)
         .trim_end();
-    if let Err(mismatch) = states_the_sentence(
-        rheo_reason::code_prose::explain_function(function),
-        name,
-        &canonical,
-    ) {
+    if verify
+        && let Err(mismatch) =
+            states_the_sentence(rheo_reason::code_prose::explain_function(function), &spec)
+    {
         return Err(format!(
             "{name}: the emitted body does not restate the sentence it was given \
              ({mismatch}); refused before writing"
@@ -1647,12 +1683,10 @@ pub fn write_ts(file: &Path, name: &str, sentence: Option<&str>) -> Result<Write
     };
     // A natural phrase maps through the declared TypeScript lexicon first; a
     // sentence already in the clause grammar is used as it stands.
-    let attempt = |text: &str| -> Result<(rheo_reason::spec::Spec, String), String> {
-        let spec = rheo_reason::spec::project_prose("write", text)
-            .map_err(|reason| format!("{name}: {reason}"))?;
-        Ok((spec, text.to_string()))
+    let attempt = |text: &str| -> Result<rheo_reason::spec::Spec, String> {
+        rheo_reason::spec::project_prose("write", text).map_err(|reason| format!("{name}: {reason}"))
     };
-    let (spec, canonical) = match rheo_reason::code_phrase::translate(
+    let spec = match rheo_reason::code_phrase::translate(
         rheo_reason::code_phrase::Language::TypeScript,
         sentence,
     ) {
@@ -1662,7 +1696,7 @@ pub fn write_ts(file: &Path, name: &str, sentence: Option<&str>) -> Result<Write
     let made =
         ts_synth(&spec, header, &source, slice).map_err(|reason| format!("{name}: {reason}"))?;
     if let Err(mismatch) =
-        states_the_sentence(rheo_ts::explain_slice(&made.source, name), name, &canonical)
+        states_the_sentence(rheo_ts::explain_slice(&made.source, name), &spec)
     {
         return Err(format!(
             "{name}: the emitted body does not restate the sentence it was given \

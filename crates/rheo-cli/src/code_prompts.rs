@@ -1098,7 +1098,7 @@ fn rebuild(file: &Path, name: &str) -> Result<ExitCode, String> {
         rheo_code::code_reader::Language::TypeScript => return rebuild_ts(&source, name),
         rheo_code::code_reader::Language::Python => {
             return Err(format!(
-                "rebuild has no Python adapter yet; {} needs one",
+                "`rebuild` has no Python pass yet; `explain {}:<fn>` reads it",
                 file.display()
             ));
         }
