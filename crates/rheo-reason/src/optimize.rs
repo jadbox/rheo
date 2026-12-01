@@ -14,16 +14,14 @@
 /// computation. `let x = 1;` is a literal and may be folded away; `let program
 /// = parse(&input)?;` is a step the source named, and collapsing it into one
 /// 179-character line is not a simplification. Returns the first erased name.
-pub fn erased_binding(before: &str, after: &str) -> Option<String> {
+///
+/// `declarations` is the adapter's spelling of a binding — `["let ", "const "]`
+/// in Rust, the same plus `var ` in TypeScript, and an empty slice for Python's
+/// bare `name = value`. The law is one; only the spelling is the adapter's.
+pub fn erased_binding(before: &str, after: &str, declarations: &[&str]) -> Option<String> {
     for line in before.lines() {
         let line = line.trim();
-        let Some(rest) = line
-            .strip_prefix("let ")
-            .or_else(|| line.strip_prefix("const "))
-        else {
-            continue;
-        };
-        let Some((pattern, value)) = rest.split_once('=') else {
+        let Some((pattern, value)) = declared_binding(line, declarations) else {
             continue;
         };
         if literal_value(value) {
@@ -44,7 +42,18 @@ pub fn erased_binding(before: &str, after: &str) -> Option<String> {
             other.starts_with(&format!("let {name}"))
                 || other.starts_with(&format!("let mut {name}"))
                 || other.starts_with(&format!("const {name}"))
+                || other.starts_with(&format!("var {name}"))
+                || other.starts_with(&format!("{name} ="))
+                || other.starts_with(&format!("{name},"))
+                || other.starts_with(&format!("{name} ::"))
                 || other.contains(&format!("let {name} "))
+                || other.contains(&format!("{name} = "))
+                // A sole-field inline keeps the name as the field label
+                // (`{ n: count(xs) }`, `Buf { bytes: [0; 4] }`), and any other
+                // reference means the binding is still used.
+                || other.contains(&format!("{name}:"))
+                || other.contains(&format!("{name},"))
+                || other.contains(&format!("{name};"))
         });
         if !kept {
             return Some(name);
@@ -53,13 +62,38 @@ pub fn erased_binding(before: &str, after: &str) -> Option<String> {
     None
 }
 
-/// A value that carries no computation: a number, a string, `true`/`false`.
+/// One binding's `(pattern, value)` in the adapter's spelling.
+fn declared_binding<'a>(line: &'a str, declarations: &[&str]) -> Option<(&'a str, &'a str)> {
+    if declarations.is_empty() {
+        // Python: `name = value`, with spaces; a comparison is `==`/`!=`.
+        let (name, value) = line.split_once(" = ")?;
+        let name = name.trim();
+        if name.is_empty()
+            || !name
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | ',' | ' '))
+        {
+            return None;
+        }
+        return Some((name, value));
+    }
+    let rest = declarations
+        .iter()
+        .find_map(|declaration| line.strip_prefix(declaration))?;
+    let (pattern, value) = rest.split_once('=')?;
+    if value.starts_with(['=', '>']) {
+        return None;
+    }
+    Some((pattern, value))
+}
+
+/// A value that carries no computation.
 fn literal_value(value: &str) -> bool {
     let value = value.trim().trim_end_matches(';').trim();
     if value.is_empty() {
         return true;
     }
-    if matches!(value, "true" | "false") {
+    if matches!(value, "true" | "false" | "True" | "False" | "None") {
         return true;
     }
     if value.trim_start_matches(['-', '+']).parse::<f64>().is_ok() {
@@ -73,7 +107,7 @@ fn literal_value(value: &str) -> bool {
     // (`String::new()`, `Vec::new()`, `0.0`) is a default, not a step.
     if matches!(
         value,
-        "String::new()" | "Vec::new()" | "None" | "false" | "true" | "Default::default()"
+        "String::new()" | "Vec::new()" | "None" | "Default::default()"
     ) {
         return true;
     }
@@ -1151,19 +1185,26 @@ mod proof_obligation_tests {
         // them, so the rewrite loses the structure it was reading.
         let before = "let input = read(path)?;\nlet program = parse(&input)?;\npaint(program);";
         assert_eq!(
-            erased_binding(before, "paint(parse(&read(path)?)?);"),
+            erased_binding(before, "paint(parse(&read(path)?)?);", &["let ", "const "]),
             Some("input".to_string())
         );
         // A bare-name alias may inline: the name was the only thing it added.
         assert_eq!(
-            erased_binding("let w = width;\npaint(w);", "paint(width);"),
+            erased_binding("let w = width;\npaint(w);", "paint(width);", &["let "]),
             None
         );
         // A literal may go.
-        assert_eq!(erased_binding("let n = 1;\npaint(n);", "paint(1);"), None);
+        assert_eq!(
+            erased_binding("let n = 1;\npaint(n);", "paint(1);", &["let "]),
+            None
+        );
         // A field path is an alias too.
         assert_eq!(
-            erased_binding("let w = self.width;\npaint(w);", "paint(self.width);"),
+            erased_binding(
+                "let w = self.width;\npaint(w);",
+                "paint(self.width);",
+                &["let "]
+            ),
             None
         );
     }

@@ -1912,7 +1912,11 @@ law and its own phrasing.
 constructor; it may not erase a binding whose value is a computation (a call, a
 `?`), because the source named that step and collapsing it changes what a reader
 can see. A rewrite that would erase one is refused with the binding's name. The
-obligation is the shared law's; the laws keep their own heuristic.
+obligation is the shared law's; the laws keep their own heuristic. A binding
+whose name survives as a field label (`{ n: count(xs) }`) or as any other
+reference is not erased — the sole-field inline keeps the step's position. The
+binding *spelling* is the adapter's (`let`/`const`/`var`, or Python's bare
+`name = value`); the obligation is one function.
 
 **A mutation inside a block is a statement of that block.** A whole body that
 is one mutation is the state law's; the same clause inside a loop, a guard, or a

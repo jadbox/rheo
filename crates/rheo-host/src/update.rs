@@ -1839,7 +1839,9 @@ fn optimize_file_with(
         // The proof obligation: a rewrite may not erase a binding that names a
         // computation. `let x = 1;` is a literal and may go; `let program =
         // parse(&input)?;` is a step the source named.
-        if let Some(erased) = rheo_reason::optimize::erased_binding(current, &rewritten_body) {
+        if let Some(erased) =
+            rheo_reason::optimize::erased_binding(current, &rewritten_body, &["let ", "const "])
+        {
             report
                 .refused
                 .push((name, format!("the rewrite erases the binding `{erased}`")));
@@ -2697,6 +2699,15 @@ fn optimize_ts_with(
             report
                 .refused
                 .push((name, "the rewrite would drop a comment".to_string()));
+            continue;
+        }
+        // The same proof obligation as Rust: a rewrite may not erase a step.
+        if let Some(erased) =
+            rheo_reason::optimize::erased_binding(slice, &candidate, &["let ", "const ", "var "])
+        {
+            report
+                .refused
+                .push((name, format!("the rewrite erases the binding `{erased}`")));
             continue;
         }
         // A rewrite is not an improvement if it is taller: a returned ternary
