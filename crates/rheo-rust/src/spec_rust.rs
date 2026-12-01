@@ -36,6 +36,7 @@ fn guard_operator(guard: &Effect) -> Option<&str> {
 pub(crate) fn synth_rust_body(
     body: &rheo_reason::adapter::Body,
     signature: Option<&str>,
+    claim: &str,
 ) -> Result<Generated, String> {
     use rheo_reason::adapter::{Body, Reduction};
     match body {
@@ -660,22 +661,24 @@ pub(crate) fn synth_rust_body(
             })
         }
         Body::Transform(transform) => {
-            // The element type is the signature's: a map is a projection, not
-            // integer arithmetic. A primitive element is copied; a reference
-            // or an owned value is iterated as it is.
-            let (signature_text, name, iter, element) = match signature {
+            // The declared return fixes the chain's element and its tail. The
+            // element is the signature's: a map is a projection, not integer
+            // arithmetic. A primitive element is copied; a reference or an
+            // owned value is iterated as it is.
+            let (signature_text, name, iter, kind, element) = match signature {
                 Some(signature) => {
                     let (name, param, ret) = signature_parts(signature)
                         .ok_or("the signature has no function name, parameter, and return")?;
-                    let element = container_element(&ret).ok_or_else(|| {
-                        format!("the signature returns `{ret}`, not a `Vec` or a set")
+                    let kind = ret_kind(&ret).ok_or_else(|| {
+                        format!(
+                            "the signature returns `{ret}`, not a collection, an `Option`, a \
+                             `Result<Vec<_>>` or an `impl Iterator`"
+                        )
                     })?;
-                    (
-                        signature.to_string(),
-                        name,
-                        param,
-                        element.trim().to_string(),
-                    )
+                    let element = ret_element(&ret, kind).ok_or_else(|| {
+                        format!("the signature's return `{ret}` states no element")
+                    })?;
+                    (signature.to_string(), name, param, kind, element)
                 }
                 None => {
                     let default = match (transform.filter.is_some(), transform.map.is_some()) {
@@ -690,10 +693,22 @@ pub(crate) fn synth_rust_body(
                         ),
                         default.to_string(),
                         transform.collection.clone(),
+                        RetKind::Collection,
                         "i64".to_string(),
                     )
                 }
             };
+            // A `Result<Vec<…>>` collects a `Result` per element; a chain with
+            // no map cannot produce one, so it refuses by name instead of
+            // emitting a turbofish the compiler would reject. The map's own
+            // value is the source's expression: the compiler checks that it is
+            // a `Result`, and the emitter never sniffs its spelling.
+            if kind == RetKind::ResultCollection && transform.map.is_none() {
+                return Err(
+                    "a `Result<Vec<…>>` transform needs a map whose value is a `Result`"
+                        .to_string(),
+                );
+            }
             let primitive = matches!(
                 element.as_str(),
                 "i64"
@@ -734,13 +749,25 @@ pub(crate) fn synth_rust_body(
                     "a copied chain carries an owned predicate; state the deref form".to_string(),
                 );
             }
-            let copied = transform.copied || (primitive && !pattern_binder && !deref_predicate);
+            let copied = match kind {
+                // An `Option` is a value, not a slice: it has no `.copied()`,
+                // and its map already receives `T` (its filter receives `&T`).
+                RetKind::Option => false,
+                // A fallible map yields `Result<T, E>` per element, so the
+                // return's element says nothing about the input's; only the
+                // sentence's own `copied` is trusted.
+                RetKind::ResultCollection => transform.copied,
+                RetKind::Collection | RetKind::Iterator => {
+                    transform.copied || (primitive && !pattern_binder && !deref_predicate)
+                }
+            };
             let cloned = transform.cloned;
             // A borrowed slice filtered into an owned collection needs a copy
             // form: `Vec<T>` has no `FromIterator<&T>`, so a plain `.collect()`
             // cannot build it. The sentence, not a guess, states the element's
             // ownership.
-            if transform.filter.is_some()
+            if kind == RetKind::Collection
+                && transform.filter.is_some()
                 && !copied
                 && !cloned
                 && transform.map.is_none()
@@ -750,11 +777,18 @@ pub(crate) fn synth_rust_body(
             {
                 return Err("the declared return needs owned elements; state `cloned`".to_string());
             }
-            // The function's declared return type fixes the collection type, so
-            // the source writes a plain `.collect()`.
-            let body = format!("{}.collect()", rust_chain(transform, copied, signature)?);
+            // The declared return type fixes the tail: a collection collects,
+            // a fallible collection collects a `Result`, and an `Option` or a
+            // lazy iterator is the chain itself.
+            let body = format!(
+                "{}{}",
+                rust_chain(transform, copied, signature, kind, claim)?,
+                kind.tail()
+            );
             let mut source = format!("{signature_text} {{\n    {body}\n}}\n");
-            if let Some(test) = derived_test(&name, &iter, &body, &[&[-1, 2, 3], &[1, 2, 3]]) {
+            if kind == RetKind::Collection
+                && let Some(test) = derived_test(&name, &iter, &body, &[&[-1, 2, 3], &[1, 2, 3]])
+            {
                 source.push_str(&test);
             }
             Ok(Generated {
@@ -829,7 +863,7 @@ pub(crate) fn synth_rust_body(
             // with `?` inside the function's own `Ok`. The error type is
             // inferred from the return.
             let body = if transform.fallible {
-                let chain = rust_chain(transform, false, signature)?;
+                let chain = rust_chain(transform, false, signature, RetKind::Collection, claim)?;
                 let suffix = match reduction {
                     Reduction::Sum => format!(".sum::<Result<{expected}, _>>()"),
                     Reduction::Product => format!(".product::<Result<{expected}, _>>()"),
@@ -837,12 +871,15 @@ pub(crate) fn synth_rust_body(
                 };
                 format!("Ok({chain}{suffix}?)")
             } else if matches!(reduction, Reduction::Average) {
-                let chain = rust_chain(transform, copied, signature)?;
+                let chain = rust_chain(transform, copied, signature, RetKind::Collection, claim)?;
                 format!(
                     "if {chain}.count() == 0 {{ {identity} as f64 }} else {{ {chain}.sum::<i64>() as f64 / {chain}.count() as f64 }}"
                 )
             } else {
-                format!("{}{tail}", rust_chain(transform, copied, signature)?)
+                format!(
+                    "{}{tail}",
+                    rust_chain(transform, copied, signature, RetKind::Collection, claim)?
+                )
             };
             let mut source = format!("{signature_text} {{\n    {body}\n}}\n");
             let testable = !transform.fallible
@@ -868,6 +905,68 @@ pub(crate) fn synth_rust_body(
     }
 }
 
+/// The tail policy of a declared return: what the chain ends with, and whether
+/// its head is iterated.
+///
+/// One consumer today (the Rust emitter); promote to a shared `RetShape` when a
+/// second language emits optional, fallible, or lazy tails.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RetKind {
+    /// `Vec<T>`, a set, a deque: `.collect()`.
+    Collection,
+    /// `Option<T>`: the value's own chain, no tail.
+    Option,
+    /// `Result<Vec<T>, E>`: `.collect::<Result<Vec<_>, _>>()`.
+    ResultCollection,
+    /// `impl Iterator<Item = T> + …`: the chain itself.
+    Iterator,
+}
+
+impl RetKind {
+    /// The suffix that turns the chain into the declared return.
+    fn tail(self) -> &'static str {
+        match self {
+            RetKind::Collection => ".collect()",
+            RetKind::ResultCollection => ".collect::<Result<Vec<_>, _>>()",
+            RetKind::Option | RetKind::Iterator => "",
+        }
+    }
+
+    /// Whether the receiver is a slice-like value that the chain iterates. An
+    /// `Option` is a value, not a slice, so it has no `.iter()`.
+    fn iterates(self) -> bool {
+        !matches!(self, RetKind::Option)
+    }
+}
+
+/// The declared type spelling → its tail policy, in precedence order: a
+/// `Vec<T>` is a collection before it is anything else, and an
+/// `Option<Vec<T>>` is an `Option`.
+fn ret_kind(ret: &str) -> Option<RetKind> {
+    let ret = ret.trim();
+    [
+        (RetKind::Collection, container_element(ret).is_some()),
+        (RetKind::Option, option_element(ret).is_some()),
+        (
+            RetKind::ResultCollection,
+            result_collection_element(ret).is_some(),
+        ),
+        (RetKind::Iterator, iterator_item(ret).is_some()),
+    ]
+    .into_iter()
+    .find_map(|(kind, matches)| matches.then_some(kind))
+}
+
+/// The element of the declared return under its tail policy.
+fn ret_element(ret: &str, kind: RetKind) -> Option<String> {
+    match kind {
+        RetKind::Collection => container_element(ret).map(|element| element.trim().to_string()),
+        RetKind::Option => option_element(ret),
+        RetKind::ResultCollection => result_collection_element(ret),
+        RetKind::Iterator => iterator_item(ret),
+    }
+}
+
 /// The element type of a declared collection return (`Vec<T>`, `BTreeSet<T>`,
 /// `HashSet<T>`, `VecDeque<T>`). A collection consumer states its own element;
 /// the container is the signature's, and `.collect()` infers it.
@@ -876,6 +975,43 @@ fn container_element(ret: &str) -> Option<&str> {
     ["Vec<", "BTreeSet<", "HashSet<", "VecDeque<"]
         .iter()
         .find_map(|prefix| ret.strip_prefix(prefix)?.strip_suffix('>'))
+}
+
+/// `Option<T>`'s element. `Option<Vec<T>>` is an `Option`, not a collection.
+fn option_element(ret: &str) -> Option<String> {
+    let inner = ret.trim().strip_prefix("Option<")?.strip_suffix('>')?;
+    let inner = inner.trim();
+    (!inner.is_empty()).then(|| inner.to_string())
+}
+
+/// `Result<Vec<T>, E>`'s element.
+fn result_collection_element(ret: &str) -> Option<String> {
+    let ok = result_ok(ret)?;
+    container_element(&ok).map(|element| element.trim().to_string())
+}
+
+/// `impl Iterator<Item = T> + …`'s item. Only the outer type is an iterator; a
+/// nested `Item` type (`(i64, i64)`) is still one element.
+fn iterator_item(ret: &str) -> Option<String> {
+    let generics = ret.trim().strip_prefix("impl Iterator<")?;
+    let mut depth = 1usize;
+    let mut close = None;
+    for (at, ch) in generics.char_indices() {
+        match ch {
+            '<' => depth += 1,
+            '>' => {
+                depth -= 1;
+                if depth == 0 {
+                    close = Some(at);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let (binding, item) = generics[..close?].split_once('=')?;
+    let item = item.trim();
+    (binding.trim() == "Item" && !item.is_empty()).then(|| item.to_string())
 }
 
 /// The `Ok` type of a declared `Result<T, E>` return.
@@ -904,8 +1040,11 @@ fn rust_chain(
     transform: &rheo_reason::adapter::Transform,
     copied: bool,
     signature: Option<&str>,
+    kind: RetKind,
+    claim: &str,
 ) -> Result<String, String> {
-    let mut out = if rheo_reason::adapter::place(&transform.collection)
+    let mut out = if kind.iterates()
+        && rheo_reason::adapter::place(&transform.collection)
         && !transform.collection.contains('(')
     {
         format!("{}.iter()", transform.collection)
@@ -942,9 +1081,15 @@ fn rust_chain(
             }
             // A predicate that keeps the source's own deref (`*x`, `**x`) is
             // bound by the source's name: `|&x|` would remove one reference
-            // under a deref the source already wrote.
-            let by_value =
-                destructures && !transform.cloned && !predicate.trim_start().starts_with('*');
+            // under a deref the source already wrote. A binder the sentence
+            // *stated* (`keeps each copied v in …`) is the source's own
+            // closure shape; only a binder *derived* from the element (the
+            // legacy `keeps the xs when …`) is made to destructure.
+            let stated = claim.contains("keeps each ");
+            let by_value = destructures
+                && !stated
+                && !transform.cloned
+                && !predicate.trim_start().starts_with('*');
             match filter.variable() {
                 // The sentence's binder may already be the pattern.
                 Some(var) if !is_identifier(var) => {
@@ -1798,6 +1943,17 @@ fn map_pattern(claim: &str, param: &str) -> Option<String> {
     (quoted.strip_prefix('&') == Some(param)).then(|| quoted.to_string())
 }
 
+/// The binder a threshold sentence states: `keeps the x when v > 0`. The
+/// projector keeps the relation and the bound; the closure's name is the
+/// sentence's, exactly as a map pattern is.
+fn threshold_binder(claim: &str) -> Option<String> {
+    let keeps = claim.split("keeps ").nth(1)?;
+    let rest = keeps.split(" when ").nth(1)?;
+    let token = rest.split_whitespace().next()?;
+    let binder = token.trim_matches(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_');
+    is_identifier(binder).then(|| binder.to_string())
+}
+
 /// A backtick that is *code*: the reader's mask decides, so a backtick in a
 /// string, a char literal, a raw string, or a comment is data. Only one that
 /// survives as syntax is a leaked prose sentence.
@@ -1833,7 +1989,21 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
     // kind and nothing outside the body kinds. A refusal from the shared IR is
     // that row's own refusal — the value laws below never see this spec.
     if body_shaped(spec) {
-        let mut body = rheo_reason::adapter::from_spec(spec)?;
+        // A threshold sentence states its closure's binder (`when v > 0`), but
+        // the projector keeps only the relation and the bound. The claim
+        // carries the source's name, as it does for a map pattern; a derived
+        // binder (`x`) would silently rename the source's closure. Restoring
+        // the binder into the effect's declaration is the spec layer's, not the
+        // emitter's, so the adapter still speaks only the shared API.
+        let mut normalized = spec.clone();
+        if let Some(effect) = normalized.effects.iter_mut().find(|effect| {
+            effect.kind == "filter" && matches!(effect.relation.as_str(), "lt" | "gt")
+        }) && effect.declaration.is_empty()
+            && let Some(binder) = threshold_binder(&normalized.claim)
+        {
+            effect.declaration = binder;
+        }
+        let mut body = rheo_reason::adapter::from_spec(&normalized)?;
         // The spec canonicalizes a map variable (`&x` and `x` are one name),
         // but the sentence quoted the source's closure pattern. A `&x` pattern
         // destructures the reference; writing `|x|` states a different binding.
@@ -1848,9 +2018,9 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
         // outcomes when the caller declares none.
         if matches!(body, rheo_reason::adapter::Body::Guards { .. }) && signature.is_none() {
             let declared = crate::infer_chain_signature(spec)?;
-            return crate::synth_rust_body(&body, Some(&declared));
+            return crate::synth_rust_body(&body, Some(&declared), &spec.claim);
         }
-        return crate::synth_rust_body(&body, signature);
+        return crate::synth_rust_body(&body, signature, &spec.claim);
     }
     // A total literal dispatch: an early-return chain. The `match` and the
     // chain are extensionally equal on the whole primitive domain because the

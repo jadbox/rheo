@@ -88,6 +88,26 @@ fn derived_bodies_compile_and_pass() {
             "binds `sum` to `0`; for each `x` in `xs`, adds `x` to `sum`; returns `sum`",
             "pub fn fold_total(xs: &[i64]) -> i64",
         ),
+        (
+            "option_map",
+            "`stringify_first` maps each v in x to `v.to_string()`.",
+            "pub fn stringify_first(x: Option<i64>) -> Option<String>",
+        ),
+        (
+            "option_filter",
+            "`positive` keeps the x when v > 0.",
+            "pub fn positive(x: Option<i64>) -> Option<i64>",
+        ),
+        (
+            "fallible_collect",
+            "`parse_all` maps each x in `xs` to `x.parse::<i64>().map_err(|e| e.to_string())`.",
+            "pub fn parse_all(xs: &[&str]) -> Result<Vec<i64>, String>",
+        ),
+        (
+            "lazy",
+            "`evens<'a>` keeps each copied v in `values` when `v % 2 == 0`.",
+            "pub fn evens<'a>(values: &'a [i64]) -> impl Iterator<Item = i64> + 'a",
+        ),
     ] {
         lib.push_str(&derived(name, prose, signature));
         lib.push('\n');
@@ -105,6 +125,12 @@ mod oracle {
         assert_eq!(positives(&[-1, 2, 3]), vec![2, 3]);
         assert_eq!(doubled(&[1, 2, 3]), vec![2, 4, 6]);
         assert_eq!(fold_total(&[1, 2, 3]), 6);
+        assert_eq!(stringify_first(Some(42)), Some("42".to_string()));
+        assert_eq!(positive(Some(5)), Some(5));
+        assert_eq!(positive(Some(-1)), None);
+        assert_eq!(parse_all(&["1", "2"]), Ok(vec![1, 2]));
+        assert!(parse_all(&["x"]).is_err());
+        assert_eq!(evens(&[1, 2, 3, 4]).collect::<Vec<_>>(), vec![2, 4]);
     }
 }
 "#,

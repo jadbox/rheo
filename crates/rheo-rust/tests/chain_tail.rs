@@ -399,3 +399,82 @@ fn an_early_return_branch_keeps_its_scope() {
         flat(&source[source.find('{').unwrap() + 1..source.rfind('}').unwrap()])
     );
 }
+
+#[test]
+fn an_option_map_tail_is_the_receivers_own_chain() {
+    // An `Option` is a value, not a slice: no `.iter()` head, no `.collect()`
+    // tail, and no derived test (the corpus inputs are slices).
+    let source = "pub fn stringify_first(x: Option<i64>) -> Option<String> {\n    x.map(|v| v.to_string())\n}";
+    let sentence = explain_function(source).expect("explain");
+    let spec = project_prose("test", &sentence).expect("project");
+    let made = synth_with(
+        &spec,
+        Some("pub fn stringify_first(x: Option<i64>) -> Option<String>"),
+    )
+    .expect("synth");
+    assert_eq!(made.body, "x.map(|v| v.to_string())");
+    assert!(!made.source.contains("#[cfg(test)]"), "{}", made.source);
+}
+
+#[test]
+fn an_option_filter_keeps_the_sources_binder_and_deref() {
+    // `Option::filter` passes `&T`, so the source's `*v` stays. The sentence's
+    // threshold states the binder (`when v > 0`); the writer must not rename
+    // it to its derived default.
+    let source = "pub fn positive(x: Option<i64>) -> Option<i64> {\n    x.filter(|v| *v > 0)\n}";
+    let sentence = explain_function(source).expect("explain");
+    let spec = project_prose("test", &sentence).expect("project");
+    let made = synth_with(
+        &spec,
+        Some("pub fn positive(x: Option<i64>) -> Option<i64>"),
+    )
+    .expect("synth");
+    assert_eq!(made.body, "x.filter(|v| *v > 0)");
+}
+
+#[test]
+fn a_fallible_collection_tail_collects_a_result() {
+    // `Result<Vec<T>, E>` collects a `Result` per element; the tail states the
+    // turbofish so the error type is the declared one.
+    let source = "pub fn parse_all(xs: &[&str]) -> Result<Vec<i64>, String> {\n    xs.iter().map(|x| x.parse::<i64>().map_err(|e| e.to_string())).collect::<Result<Vec<_>, _>>()\n}";
+    let sentence = explain_function(source).expect("explain");
+    let spec = project_prose("test", &sentence).expect("project");
+    let made = synth_with(
+        &spec,
+        Some("pub fn parse_all(xs: &[&str]) -> Result<Vec<i64>, String>"),
+    )
+    .expect("synth");
+    assert_eq!(
+        made.body,
+        "xs.iter().map(|x| x.parse::<i64>().map_err(|e| e.to_string())).collect::<Result<Vec<_>, _>>()"
+    );
+}
+
+#[test]
+fn a_fallible_collection_needs_a_map() {
+    // A filter alone cannot produce a `Result` per element, so the turbofish
+    // would not compile: refuse by name instead of guessing.
+    let spec = project_prose("body", "keeps the xs when x > 0.").expect("project");
+    let refused = synth_with(
+        &spec,
+        Some("pub fn f(xs: &[i64]) -> Result<Vec<i64>, String>"),
+    )
+    .expect_err("a filter is not a fallible collection");
+    assert!(refused.contains("needs a map"), "{refused}");
+}
+
+#[test]
+fn a_lazy_iterator_tail_is_the_chain_itself() {
+    // `impl Iterator<Item = T>` is the chain, not a collected value; the
+    // element and `.copied()` come from the declared type's `Item`.
+    let source = "pub fn evens<'a>(values: &'a [i64]) -> impl Iterator<Item = i64> + 'a {\n    values.iter().copied().filter(|v| v % 2 == 0)\n}";
+    let sentence = explain_function(source).expect("explain");
+    let spec = project_prose("test", &sentence).expect("project");
+    let made = synth_with(
+        &spec,
+        Some("pub fn evens<'a>(values: &'a [i64]) -> impl Iterator<Item = i64> + 'a"),
+    )
+    .expect("synth");
+    assert_eq!(made.body, "values.iter().copied().filter(|v| v % 2 == 0)");
+    assert!(!made.source.contains("#[cfg(test)]"), "{}", made.source);
+}
