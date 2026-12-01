@@ -456,6 +456,12 @@ translate(schema, lexicon, subject, text, span)
     -> Clauses | Candidates | Ambiguous | Refusal
 ```
 
+The translator is **per surface**. A phrase maps to the sentence the target
+adapter actually reads; an idiom of another language (`*value`, a tuple,
+`iter().enumerate()`) is not a TypeScript sentence, and emitting it as one
+produces code that does not compile. A shape the adapter has no sentence for
+refuses by name rather than borrowing the other adapter's spelling.
+
 A clause is never asserted without a span. Predicate names are schema-defined;
 a paraphrase maps to the same predicate only when the definition matches,
 otherwise the translator refuses. There is no string similarity, stemming, or
@@ -592,6 +598,16 @@ documented functions, 326 state a kind and **10** have a body the scan can
 classify; all 10 agree (held-out 4/4). Real prose states an essential function
 the construction does not repeat, so this is a smoke test, not the 100+ pair
 benchmark; that set needs hand labels or new prose, not a wider scan.
+
+**The code surface is one law.** A function's name is the name the tool
+prints: a name that occurs once stays bare, a repeated method is
+owner-qualified (`Item.label`), and a bare duplicate refuses with the qualified
+forms the adapter can see, never with a dead end. The source's own terminator,
+not a method's name, decides whether a call is a step or the body's value: a
+method's name is not its return type. A write re-reads its own emission and
+refuses if it states a different sentence than the one it was given. A
+directory that reads no file with an adapter refuses rather than reporting
+zero, because a silent omission is a false answer.
 
 **Documented contracts.** A doc block's `# Safety` and `# Panics` sections are
 pre/postconditions. `# Safety` (an exact heading that states an obligation:
