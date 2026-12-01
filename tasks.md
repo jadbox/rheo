@@ -40,10 +40,11 @@ named in `log.md` and are not re-measured here.
 
 | surface | figure | note |
 | --- | --- | --- |
-| Rust corpus **†** | **4077 · refused_synth 10 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; a clean checkout of `2794276` measures **3940**, same guardrails — the gap is the untracked probability crate |
+| Rust corpus **†** | **4085 · refused_synth 10 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; a clean checkout of `2794276` measures **3940**, same guardrails — the gap is the untracked probability crate |
 | Reading the workspace **†** | **3926/3926 explained, 0 refused** (24 crates, working tree) | `audit crates/*/src`; 142 duplicate bodies were silently collapsed before 2026-11-30 |
 | Prose claims **†** | README **15** · philosophy 5 · **0 contradictions over 252 documents** | 19 skipped in the README; the cap is the bracketed annotation |
 | Prose golds | holdout 46/46 · judgment **11/11, false_answers 0** · register **12/12** | strict under `RHEO_REQUIRE_INPUTS` |
+| Prose contrast **†** | **15/15 recall · wrong 0** · 446 claims · 298 skipped | 15 seeded + 15 consistent docs; each finding cites both lines |
 | TS reading | **21/21 explained, 21/21 identical**; nanoid 20/20, tinyglobby 20/20 | class methods, async, generics, `+=`, terminated calls |
 | Python reading | **3/3 + 3/3 explained** (values, owner names) | no `check`/`optimize` adapter yet |
 | Authored / published TS | 63/63 and 233/233 exact, 0 refused | `scripts/scan-ts.py`, `scripts/scan-published-ts.sh` |
@@ -57,11 +58,12 @@ named in `log.md` and are not re-measured here.
 
 ## Next work (value order)
 
-1. **The prose half** (program item 10) — (a) and (c) landed: a document line
-   is a `predicate` effect with a line span, 40 docs / 2075 claims render
-   exactly, and the bracket is a slot. Open: (b) the 30-doc contradiction gold,
-   (d) doc-vs-code, (e) the second-surface refusal, and a finite-verb selector
-   (the bracket sentence reads `blind`, not `is`).
+1. **The prose half** (program item 10) — (a), (b) and (c) landed: a document
+   line is a `predicate` effect with a line span (40 docs / 2075 claims
+   render-exact), the 30-doc contrast gold is **15/15 recall, wrong 0**, and the
+   bracket is a slot. Open: (d) doc-vs-code, (e) the second-surface refusal
+   (French still yields a false contradiction), and a finite-verb selector (the
+   bracket sentence reads `blind`, not `is`).
 2. **Breadth for daily use.** The adapter registry landed (`2794276`): one
    `Verb`/`Adapter` table answers `read`/`check`/`optimize`/`rebuild`/
    `synthesize`, a Go file beside Rust is named and the directory fails, and
@@ -130,15 +132,16 @@ earlier one; the numbers are stable identifiers.
    docstrings, a translated document) reads or refuses by name — no silent
    English-only branch. Falsifier: a finding a reader cannot check, or a claim
    that projects back to a different sentence.
-   **Status: (a) and (c) landed** (`db9f570`). `project_claim` is a
-   `predicate` effect with a line `Span`; `read_document` is line-aware and
-   names every heading, table, fence, question, claim-free sentence and
+   **Status: (a), (b) and (c) landed** (`db9f570`, `4ea5032`). `project_claim`
+   is a `predicate` effect with a line `Span`; `read_document` is line-aware
+   and names every heading, table, fence, question, claim-free sentence and
    cross-line subject as a `Skip`. Measured: 40 tracked docs, **2075 claims,
    2075 render-exact, 2075 subjects on their cited line**, 1941 named skips;
    README's `**20/20 (1.00)**` is a claim whose object keeps the slot
-   (673–674). Open: (b) the 30-doc contradiction gold, (d) doc-vs-code, (e) the
-   second-surface refusal (French still yields a false contradiction), and the
-   finite-verb selector. Design:
+   (673–674). The contrast gold: **30 docs, 446 claims, 15 pairs, recall 15/15,
+   wrong 0**, all 15 consistent docs silent, every finding replayed from both
+   cited lines. Open: (d) doc-vs-code, (e) the second-surface refusal (French
+   still yields a false contradiction), and the finite-verb selector. Design:
    [`docs/brainstorming/2026-11-30-prose-half-plan.md`](./docs/brainstorming/2026-11-30-prose-half-plan.md).
 
 3. **The seam.** Acceptance: each law moves to a template row, so a language is
