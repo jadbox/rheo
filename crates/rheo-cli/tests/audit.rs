@@ -200,6 +200,40 @@ export function opaque(text: string): number {
     let _ = fs::remove_dir_all(dir);
 }
 
+#[test]
+fn explain_and_summarize_a_code_path_are_the_audit() {
+    let dir = std::env::temp_dir().join(format!("rheo-audit-alias-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("a.rs");
+    fs::write(&path, "fn main() {\n    println!(\"hi\");\n}\n").unwrap();
+    let run = |verb: &str| {
+        let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+            .arg("ask")
+            .arg(format!("{verb} {}", path.display()))
+            .output()
+            .expect("run");
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8_lossy(&output.stdout).to_string()
+    };
+    let audit = run("audit");
+    assert_eq!(run("explain"), audit);
+    assert_eq!(run("summarize"), audit);
+    assert!(
+        audit.contains("1 functions, 1 explained, 0 refused"),
+        "{audit}"
+    );
+    let described = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .arg("ask")
+        .arg(format!("describe main in {}", path.display()))
+        .output()
+        .expect("run");
+    assert!(described.status.success(), "{described:?}");
+    let stdout = String::from_utf8_lossy(&described.stdout);
+    assert!(stdout.contains("main: `main` then"), "{stdout}");
+    let _ = fs::remove_dir_all(dir);
+}
+
 fn target_fixture(tag: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("rheo-target-{}-{tag}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
@@ -366,4 +400,25 @@ fn a_check_fails_on_a_refusal_and_on_a_prose_only_directory() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("no code file"), "{stderr:?}");
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn audit_names_a_body_the_writer_would_refuse() {
+    let dir = std::env::temp_dir().join(format!("rheo-audit-emit-{}", std::process::id()));
+    let _ = fs::create_dir_all(&dir);
+    let file = dir.join("lib.rs");
+    fs::write(
+        &file,
+        "pub fn map_option(x: Option<i64>) -> Option<String> {\n    x.map(|v| v.to_string())\n}\n",
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .arg("ask")
+        .arg(format!("audit {}", file.display()))
+        .output()
+        .expect("run");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("emit"), "{stderr}");
+    assert!(stderr.contains("1 refused"), "{stderr}");
+    let _ = fs::remove_dir_all(dir);
 }

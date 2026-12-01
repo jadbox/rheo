@@ -925,6 +925,29 @@ fn optimize_dir(dir: &Path) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// A read is not a re-emission: `audit` names a body the writer would refuse,
+/// so a green read cannot hide a red write.
+fn note_emit(file: &Path) {
+    if !rheo_code::code_reader::adapter_for(file)
+        .is_some_and(|adapter| adapter.has(rheo_code::code_reader::Verb::Check))
+    {
+        return;
+    }
+    let Ok(report) = rheo_host::update::check_file(file) else {
+        return;
+    };
+    if report.not_exact.is_empty() && report.refused.is_empty() {
+        return;
+    }
+    eprintln!(
+        "{}: emit {} exact, {} not exact, {} refused (see `check`)",
+        file.display(),
+        report.exact.len(),
+        report.not_exact.len(),
+        report.refused.len()
+    );
+}
+
 fn audit_file(path: &Path) -> Result<ExitCode, String> {
     // A document's claims are judged by the prose law, a body's by the code
     // reader. `audit` is one verb; the file decides the reader.
@@ -934,6 +957,7 @@ fn audit_file(path: &Path) -> Result<ExitCode, String> {
     // One report, shared with the service, so `audit`, `explain`, and
     // `summarize` on a code file cannot drift.
     print!("{}", rheo_code::code_reader::audit_report(path)?);
+    note_emit(path);
     Ok(ExitCode::SUCCESS)
 }
 
@@ -1050,6 +1074,7 @@ fn audit_dir(dir: &Path, explain: bool) -> Result<ExitCode, String> {
             shown.display(),
             report.len()
         );
+        note_emit(file);
         if explain {
             for function in &report {
                 match &function.outcome {
