@@ -587,6 +587,9 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
         "if_value_block",
     ]) || (kinds(&["bind", "return"]) && kinds(&["state"]))
         || (kinds(&["bind"]) && kinds(&["guard"]))
+        // A guarded value (`returns A when C; otherwise B`) is an early return
+        // and a tail: the guard scopes the statement the writer emits.
+        || (kinds(&["guard"]) && kinds(&["return"]))
     {
         return sequence_body(spec);
     }
@@ -1305,8 +1308,18 @@ fn build_sequence(
                 open(&mut frames, &mut stmts)?.push(scoped(made, &mut guard));
             }
             "guard" => {
+                // A comparison guard's terms are split across subject, relation
+                // and object; the writer needs them with their operator
+                // (`n === 1`), not the subject alone (`n`). A state guard
+                // (`absent`/`present`, `holds`/`negated`) carries its subject.
+                let text = match crate::spec::guard_operator(effect) {
+                    Some(operator) if !effect.object.trim().is_empty() => {
+                        format!("{} {operator} {}", effect.subject, effect.object)
+                    }
+                    _ => effect.subject.clone(),
+                };
                 guard = Some(Cond {
-                    text: effect.subject.clone(),
+                    text,
                     negated: effect.relation == "negated",
                     braced: effect.form != "flat",
                 });
@@ -1784,5 +1797,23 @@ mod tests {
         let body = from_spec(&spec).expect("body");
         assert!(matches!(body, Body::Transform(_)));
         assert_eq!(signature("kept", &body).ret, Type::IntSlice);
+    }
+}
+
+#[cfg(test)]
+mod guard_surface_tests {
+    use super::from_spec;
+
+    #[test]
+    fn a_comparison_guard_reaches_the_writer_with_its_operator() {
+        for condition in ["n === 1", "n !== 1", "n >= 1", "n <= 1", "n != 1"] {
+            let sentence = format!("`f` returns `10` when `{condition}`; otherwise `0`.");
+            let spec = crate::spec::project_prose("p", &sentence).expect("spec");
+            let body = from_spec(&spec).unwrap_or_else(|reason| panic!("{condition}: {reason}"));
+            assert!(
+                format!("{body:?}").contains(&format!("\"{condition}\"")),
+                "{condition} was not carried: {body:?}"
+            );
+        }
     }
 }

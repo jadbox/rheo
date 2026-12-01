@@ -11,6 +11,28 @@ use rheo_reason::adapter::{
 };
 use std::collections::BTreeMap;
 
+/// A guard's operator: the source's own spelling when it wrote one (a
+/// comparison surface), the relation's otherwise. `form` also carries a
+/// guard's brace shape (`flat`), which is not a spelling.
+fn guard_operator(guard: &Effect) -> Option<&str> {
+    let fallback = match guard.relation.as_str() {
+        "lt" => "<",
+        "gt" => ">",
+        "eq" => "==",
+        "ne" => "!=",
+        "ge" => ">=",
+        "le" => "<=",
+        _ => return None,
+    };
+    Some(
+        if guard.form.is_empty() || guard.form.chars().any(char::is_alphanumeric) {
+            fallback
+        } else {
+            guard.form.as_str()
+        },
+    )
+}
+
 pub(crate) fn synth_rust_body(
     body: &rheo_reason::adapter::Body,
     signature: Option<&str>,
@@ -2169,12 +2191,8 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
             .iter()
             .find(|effect| effect.kind == "guard")
             .ok_or("a return needs a condition")?;
-        let operator = match guard.relation.as_str() {
-            "lt" => "<",
-            "gt" => ">",
-            "eq" => "==",
-            other => return Err(format!("unsupported guard relation `{other}`")),
-        };
+        let operator = guard_operator(guard)
+            .ok_or_else(|| format!("unsupported guard relation `{}`", guard.relation))?;
         let subject = ident(&guard.subject);
         // The threshold is any expression; only the derived test needs it to
         // be an integer literal.
@@ -2248,6 +2266,7 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
         let (then_input, otherwise_input) = match operator {
             "<" => (threshold - 1, threshold + 1),
             ">" => (threshold + 1, threshold - 1),
+            "!=" => (threshold + 1, threshold),
             _ => (threshold, threshold + 1),
         };
         let source = format!(
@@ -2305,12 +2324,8 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
     let mut source = String::new();
     let mut tests = String::new();
     let (body, params, sample, expected) = if let Some(guard) = guard {
-        let operator = match guard.relation.as_str() {
-            "lt" => "<",
-            "gt" => ">",
-            "eq" => "==",
-            other => return Err(format!("unsupported guard relation `{other}`")),
-        };
+        let operator = guard_operator(guard)
+            .ok_or_else(|| format!("unsupported guard relation `{}`", guard.relation))?;
         let subject = ident(&guard.subject);
         if !slot_name(&subject) {
             return Err("a guard subject must be a lowercase identifier".to_string());
@@ -2328,6 +2343,7 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
             let (input, other) = match operator {
                 "<" => (threshold - 1, threshold + 1),
                 ">" => (threshold + 1, threshold - 1),
+                "!=" => (threshold + 1, threshold),
                 _ => (threshold, threshold + 1),
             };
             tests.push_str(&format!(
@@ -2348,13 +2364,18 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
             source.push_str(&format!(
                 "pub fn {name}({subject}: i64, {object}: i64) -> bool {{\n    {body}\n}}\n"
             ));
-            let (first, second, expected) = match operator {
-                "<" => (9, 10, true),
-                ">" => (9, 10, false),
-                _ => (10, 10, true),
+            // One pair that satisfies the guard, one that misses it.
+            let (first, second, expected, miss) = match operator {
+                "<" => (9, 10, true, (11, 10)),
+                "<=" => (10, 10, true, (11, 10)),
+                ">" => (9, 10, false, (11, 10)),
+                ">=" => (10, 10, true, (9, 10)),
+                "!=" => (9, 10, true, (10, 10)),
+                _ => (10, 10, true, (11, 10)),
             };
+            let (miss_first, miss_second) = miss;
             tests.push_str(&format!(
-                "        assert!( {name}({first}, {second}) == {expected} );\n        assert!( {name}(11, 10) == {} );\n",
+                "        assert!( {name}({first}, {second}) == {expected} );\n        assert!( {name}({miss_first}, {miss_second}) == {} );\n",
                 !expected
             ));
             (body, vec![subject, object], vec![first, second], expected)
@@ -2588,6 +2609,54 @@ mod deref_chain_tests {
             made.body.contains(".filter(|value| **value % 2 == 0)"),
             "{}",
             made.body
+        );
+    }
+}
+
+#[cfg(test)]
+mod comparison_surface_tests {
+    use super::synth_with;
+
+    #[test]
+    fn a_threshold_comparison_re_emits_its_operator() {
+        for surface in [">=", "<=", "!="] {
+            let sentence = format!("`f` returns `10` when `n {surface} 1`; otherwise `0`.");
+            let spec = rheo_reason::adapter::project_prose("p", &sentence).expect("spec");
+            let made = synth_with(&spec, Some("pub fn f(n: i64) -> i64")).expect("emit");
+            let flat = made.body.split_whitespace().collect::<Vec<_>>().join(" ");
+            assert_eq!(
+                flat,
+                format!("if n {surface} 1 {{ 10 }} else {{ 0 }}"),
+                "{sentence}"
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod binding_tail_tests {
+    use super::synth_with;
+
+    #[test]
+    fn a_fallible_binding_keeps_the_value_return_tail() {
+        // `run_test`'s shape: a `let …?` binding, then an if/else value. The
+        // declaration is a binding (not a returned value), so the tail lives.
+        let sentence = "`run_test` then `command.arg(\"test\")`; returns `let output = command.output().map_err(|error| format!(\"cargo test: {error}\"))?`; returns `Ok(())` when `output.status.success()`; otherwise `Err(format!(\"cargo test failed\"))`.";
+        let spec = rheo_reason::adapter::project_prose("p", sentence).expect("spec");
+        let made =
+            synth_with(&spec, Some("pub fn run_test() -> Result<(), String>")).expect("emit");
+        let flat = made.body.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(
+            flat.contains(
+                "let output = command.output().map_err(|error| format!(\"cargo test: {error}\"))?;"
+            ),
+            "{flat}"
+        );
+        assert!(
+            flat.ends_with(
+                "if output.status.success() { Ok(()) } else { Err(format!(\"cargo test failed\")) }"
+            ),
+            "{flat}"
         );
     }
 }

@@ -151,6 +151,29 @@ fn opens_statement(text: &str) -> bool {
     .any(|cue| rest.starts_with(cue))
 }
 
+/// The clause composer states a declaration that follows a control block as a
+/// value (`returns `let x = v``); a declaration is a binding, so the reader
+/// reads it back as one. The writer then keeps the statement and its tail.
+fn rebind_declarations(effects: &mut [Effect]) {
+    for effect in effects.iter_mut() {
+        if effect.kind != "return" {
+            continue;
+        }
+        let Some((name, value)) = effect
+            .object
+            .trim()
+            .strip_prefix("let ")
+            .and_then(|binding| binding.split_once(" = "))
+        else {
+            continue;
+        };
+        effect.kind = "bind";
+        effect.subject = name.trim().to_string();
+        effect.relation = value.trim().to_string();
+        effect.object = "let".to_string();
+    }
+}
+
 pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     let span = Span {
         source: label.to_string(),
@@ -244,8 +267,9 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     // A run of clauses: bindings, restated statements, guarded statements,
     // loops with a body. It must carry a statement or a loop; a bind and a
     // return alone is the older restatement law.
-    if let Some(effects) = crate::sequence::sequence_spec(text, &span)
-        && (effects
+    if let Some(mut effects) = crate::sequence::sequence_spec(text, &span) {
+        rebind_declarations(&mut effects);
+        let carries = effects
             .iter()
             // A loop is a statement in every spelling the laws give it: an
             // iterate, an accumulating sum or product, or a bare loop.
@@ -275,27 +299,27 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             || (effects.iter().any(|effect| effect.kind == "bind")
                 && effects.iter().any(|effect| {
                     matches!(effect.kind, "state" | "guard" | "type_hint")
-                })))
-    {
-        return Ok(Spec {
-            claim: lowered.trim().to_string(),
-            effects,
-        });
-    }
-    // A restatement is a quote, not a sequence: bindings and the tail. Its IR
-    // body emits exactly the declarations it carries. A named bind and a `_`
-    // bind are equally faithful: a dead value is still what the source says,
-    // so the restatement law does not judge the value live.
-    if let Some(effects) = crate::sequence::sequence_spec(text, &span)
-        && effects
+                }));
+        if carries {
+            return Ok(Spec {
+                claim: lowered.trim().to_string(),
+                effects,
+            });
+        }
+        // A restatement is a quote, not a sequence: bindings and the tail. Its
+        // IR body emits exactly the declarations it carries. A named bind and a
+        // `_` bind are equally faithful: a dead value is still what the source
+        // says, so the restatement law does not judge the value live.
+        if effects
             .iter()
             .all(|effect| matches!(effect.kind, "bind" | "return" | "type_hint"))
-        && effects.iter().any(|effect| effect.kind == "bind")
-    {
-        return Ok(Spec {
-            claim: lowered.trim().to_string(),
-            effects,
-        });
+            && effects.iter().any(|effect| effect.kind == "bind")
+        {
+            return Ok(Spec {
+                claim: lowered.trim().to_string(),
+                effects,
+            });
+        }
     }
     // A sentence that opens with a statement cue is a clause sequence. If the
     // clause grammar declined it, a value law must not reinterpret it: that is
@@ -976,12 +1000,28 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                 span: span.clone(),
             });
         } else {
+            // A comparison carries the operator the sentence wrote; a state or
+            // threshold cue names its relation only.
             let guard = state_condition(clause)
-                .or_else(|| condition(clause))
-                .or_else(|| low_high(clause));
-            if let Some((subject, relation, object)) = guard {
+                .map(|(subject, relation, object)| (subject, relation, String::new(), object))
+                .or_else(|| {
+                    condition(clause).map(|found| {
+                        (
+                            found.subject,
+                            found.relation,
+                            found.surface.to_string(),
+                            found.object,
+                        )
+                    })
+                })
+                .or_else(|| {
+                    low_high(clause).map(|(subject, relation, object)| {
+                        (subject, relation, String::new(), object)
+                    })
+                });
+            if let Some((subject, relation, surface, object)) = guard {
                 effects.push(Effect {
-                    form: String::new(),
+                    form: surface,
                     declaration: String::new(),
                     kind: "guard",
                     subject: ident(&subject),
@@ -2259,10 +2299,10 @@ fn map_when(lowered: &str) -> Option<(String, String, String, String, String)> {
         return None;
     }
     let (relation, threshold) = match condition(&predicate) {
-        Some((subject, relation, object))
-            if matches!(relation.as_str(), "lt" | "gt") && subject.trim() == var =>
+        Some(found)
+            if matches!(found.relation.as_str(), "lt" | "gt") && found.subject.trim() == var =>
         {
-            (relation, unfence(&object))
+            (found.relation, unfence(&found.object))
         }
         _ => ("predicate".to_string(), predicate),
     };
@@ -2396,19 +2436,14 @@ pub(crate) fn arm_condition(text: &str) -> Option<String> {
     if !prose && crate::code_source::is_expression(&text) {
         return Some(text);
     }
-    let (subject, relation, object) = condition(&text)?;
-    let op = match relation.as_str() {
-        "lt" => "<",
-        "gt" => ">",
-        "eq" => "==",
-        _ => return None,
-    };
-    let object = if literal_kind(&object).is_some() {
-        object
+    let found = condition(&text)?;
+    let op = found.operator()?;
+    let object = if literal_kind(&found.object).is_some() {
+        found.object.clone()
     } else {
-        literal_or_ident(&object)
+        literal_or_ident(&found.object)
     };
-    Some(format!("{} {op} {object}", ident(&subject)))
+    Some(format!("{} {op} {object}", ident(&found.subject)))
 }
 
 /// Strip the outer backtick run, keeping any backticks inside the span.
@@ -2692,14 +2727,14 @@ fn filter_clause(lowered: &str) -> Option<(String, String, String, String, Strin
         .split(" to ")
         .next()
         .unwrap_or(condition_text);
-    let (subject, relation, object) = condition(&unfence(condition_text))?;
-    if subject.trim().is_empty() || !matches!(relation.as_str(), "lt" | "gt") {
+    let found = condition(&unfence(condition_text))?;
+    if found.subject.trim().is_empty() || !matches!(found.relation.as_str(), "lt" | "gt") {
         return None;
     }
     Some((
         unfence(iter.trim()),
-        relation,
-        unfence(&object),
+        found.relation,
+        unfence(&found.object),
         binder,
         copy.to_string(),
     ))
@@ -2739,8 +2774,8 @@ fn value_return_spec(
     otherwise: String,
     span: &Span,
 ) -> Option<Spec> {
-    let guard = |subject: String, relation: String, object: String| Effect {
-        form: String::new(),
+    let guard = |subject: String, relation: String, surface: &str, object: String| Effect {
+        form: surface.to_string(),
         declaration: String::new(),
         kind: "guard",
         subject,
@@ -2770,14 +2805,19 @@ fn value_return_spec(
             },
         ]
     };
-    if let Some((subject, relation, object)) = condition(condition_text) {
+    if let Some(found) = condition(condition_text) {
         // A literal keeps its own syntax: `'X'` is a char, `X` is a name.
-        let object = if literal_kind(&object).is_some() {
-            object
+        let object = if literal_kind(&found.object).is_some() {
+            found.object
         } else {
-            literal_or_ident(&object)
+            literal_or_ident(&found.object)
         };
-        let mut effects = vec![guard(ident(&subject), relation, object)];
+        let mut effects = vec![guard(
+            ident(&found.subject),
+            found.relation,
+            found.surface,
+            object,
+        )];
         effects.extend(returns(ident(name)));
         return Some(Spec {
             claim: String::new(),
@@ -2790,7 +2830,7 @@ fn value_return_spec(
         return None;
     }
     let (slot, predicate) = string_predicate(condition_text)?;
-    let mut effects = vec![guard(slot, "str_cond".to_string(), predicate)];
+    let mut effects = vec![guard(slot, "str_cond".to_string(), "", predicate)];
     effects.extend(returns(ident(name)));
     Some(Spec {
         claim: String::new(),
@@ -3887,12 +3927,8 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
                     then_effect.relation, guard.object, otherwise.relation
                 ));
             }
-            let operator = match guard.relation.as_str() {
-                "lt" => "<",
-                "gt" => ">",
-                "eq" => "==",
-                other => return Err(format!("no prose cue for guard `{other}`")),
-            };
+            let operator = guard_operator(guard)
+                .ok_or_else(|| format!("no operator for guard `{}`", guard.relation))?;
             return Ok(format!(
                 "returns `{}` when `{} {} {}`; otherwise `{}`.",
                 then_effect.relation, guard.subject, operator, guard.object, otherwise.relation
@@ -4344,7 +4380,24 @@ fn clause_after<'a>(text: &'a str, cues: &[&str]) -> Option<&'a str> {
     None
 }
 
-fn condition(clause: &str) -> Option<(String, String, String)> {
+/// A simple comparison: its terms, its relation, and the operator the source
+/// wrote. `surface` is empty when prose named the relation (`is below`), so a
+/// renderer falls back to the relation's own spelling.
+struct Comparison {
+    subject: String,
+    relation: String,
+    surface: &'static str,
+    object: String,
+}
+
+impl Comparison {
+    /// The operator the source wrote, or its relation's own spelling.
+    fn operator(&self) -> Option<&str> {
+        operator_spelling(self.surface, &self.relation)
+    }
+}
+
+fn condition(clause: &str) -> Option<Comparison> {
     // A condition is prose: its symbolic form is written bare (`x < 0`). A
     // backticked span is code, and an operator inside it is not a comparison
     // of the sentence's own terms.
@@ -4356,21 +4409,22 @@ fn condition(clause: &str) -> Option<(String, String, String)> {
     if clause.contains('(') || clause.contains('|') {
         return None;
     }
-    // The symbolic form is what code→prose emits: `x < 0`. A compound
-    // comparison has no declared relation and refuses.
-    let mask = crate::code_source::code_mask(clause);
-    let code_op = |needle: &str| {
-        clause
-            .match_indices(needle)
-            .any(|(at, _)| mask.get(at).copied().unwrap_or(false))
-    };
-    if code_op("<=") || code_op(">=") {
-        return None;
-    }
     // The symbolic form is written with spaces (`x < 0`); a bare `<` is a
-    // generic (`Vec<Json>`) or a shift, not a comparison.
-    for (operator, relation) in [(" < ", "lt"), (" > ", "gt"), (" == ", "eq")] {
+    // generic (`Vec<Json>`) or a shift, not a comparison. `===` and `!==` are
+    // JavaScript's strict operators; the writer must re-emit the source's own
+    // spelling, never degrade it to `==`.
+    for (operator, relation) in [
+        (" === ", "eq"),
+        (" !== ", "ne"),
+        (" >= ", "ge"),
+        (" <= ", "le"),
+        (" < ", "lt"),
+        (" > ", "gt"),
+        (" == ", "eq"),
+        (" != ", "ne"),
+    ] {
         if let Some(at) = clause.find(operator) {
+            let surface = operator.trim();
             let subject = noun_before(&clause[..at])?;
             let tail = &clause[at + operator.len()..];
             let object = literal_after(tail).or_else(|| noun_after(tail))?;
@@ -4386,7 +4440,12 @@ fn condition(clause: &str) -> Option<(String, String, String)> {
             {
                 return None;
             }
-            return Some((subject, relation.to_string(), object));
+            return Some(Comparison {
+                subject,
+                relation: relation.to_string(),
+                surface,
+                object,
+            });
         }
     }
     let relations = [
@@ -4402,10 +4461,46 @@ fn condition(clause: &str) -> Option<(String, String, String)> {
             let subject = noun_before(&clause[..at])?;
             let tail = &clause[at + cue.len()..];
             let object = literal_after(tail).or_else(|| noun_after(tail))?;
-            return Some((subject, relation.to_string(), object));
+            return Some(Comparison {
+                subject,
+                relation: relation.to_string(),
+                surface: "",
+                object,
+            });
         }
     }
     None
+}
+
+/// The operator a relation is spelled as when the source did not write one.
+fn relation_operator(relation: &str) -> Option<&'static str> {
+    Some(match relation {
+        "lt" => "<",
+        "gt" => ">",
+        "eq" => "==",
+        "ne" => "!=",
+        "ge" => ">=",
+        "le" => "<=",
+        _ => return None,
+    })
+}
+
+/// An operator: the surface's own spelling when it wrote one, the relation's
+/// otherwise. Only a comparison relation has an operator at all; `form` also
+/// carries a guard's brace shape (`flat`), which is not a spelling.
+fn operator_spelling<'a>(surface: &'a str, relation: &'a str) -> Option<&'a str> {
+    let fallback = relation_operator(relation)?;
+    if !surface.is_empty() && surface.chars().all(|ch| !ch.is_alphanumeric()) {
+        Some(surface)
+    } else {
+        Some(fallback)
+    }
+}
+
+/// A guard's operator: the source's own spelling when it wrote one, the
+/// relation's otherwise.
+pub(crate) fn guard_operator(guard: &Effect) -> Option<&str> {
+    operator_spelling(&guard.form, &guard.relation)
 }
 
 /// A boolean state guard: `X is absent` / `X are present`. The table is closed;
@@ -4499,10 +4594,10 @@ fn action_region(text: &str) -> &str {
     if !before.is_empty() && has_action_cue(before) {
         return before;
     }
-    if let Some((_, _, object)) = clause_after(text, &["when", "if"]).and_then(condition)
-        && let Some(position) = text.rfind(&object)
+    if let Some(found) = clause_after(text, &["when", "if"]).and_then(condition)
+        && let Some(position) = text.rfind(&found.object)
     {
-        let after = text[position + object.len()..].trim();
+        let after = text[position + found.object.len()..].trim();
         if !after.is_empty() {
             return after;
         }
@@ -5136,5 +5231,90 @@ mod string_value_tests {
             .map(|effect| effect.relation.as_str())
             .collect();
         assert_eq!(returns, vec!["\"pos\"", "\"neg\""], "{spec:?}");
+    }
+}
+
+#[cfg(test)]
+mod comparison_surface_tests {
+    use super::{condition, project_prose, render_prose};
+
+    /// The guard a sentence projects to: its relation and the operator the
+    /// source wrote.
+    fn guard(sentence: &str) -> (String, String) {
+        let spec = project_prose("p", sentence).expect("spec");
+        let guard = spec
+            .effects
+            .iter()
+            .find(|effect| effect.kind == "guard")
+            .unwrap_or_else(|| panic!("no guard in {sentence}: {spec:?}"));
+        (guard.relation.clone(), guard.form.clone())
+    }
+
+    #[test]
+    fn a_comparison_reads_the_operator_the_source_wrote() {
+        for (surface, relation) in [
+            ("===", "eq"),
+            ("!==", "ne"),
+            (">=", "ge"),
+            ("<=", "le"),
+            ("<", "lt"),
+            (">", "gt"),
+            ("==", "eq"),
+            ("!=", "ne"),
+        ] {
+            let found = condition(&format!("n {surface} 1")).unwrap_or_else(|| panic!("{surface}"));
+            assert_eq!(found.relation, relation, "{surface}");
+            assert_eq!(found.surface, surface, "{surface}");
+            assert_eq!(found.operator(), Some(surface), "{surface}");
+        }
+    }
+
+    #[test]
+    fn a_strict_operator_keeps_its_own_spelling() {
+        // `===`/`!==` are not closed comparisons, so the guard law (not the
+        // arm chain) carries them — and it must carry the surface verbatim.
+        for (surface, relation) in [("===", "eq"), ("!==", "ne")] {
+            let sentence = format!("`f` returns `10` when `n {surface} 1`; otherwise `0`.");
+            assert_eq!(
+                guard(&sentence),
+                (relation.to_string(), surface.to_string()),
+                "{sentence}"
+            );
+            let spec = project_prose("p", &sentence).expect("spec");
+            assert_eq!(
+                render_prose(&spec).expect("render"),
+                format!("returns `10` when `n {surface} 1`; otherwise `0`.")
+            );
+        }
+    }
+
+    #[test]
+    fn a_prose_relation_falls_back_to_its_operator() {
+        let spec =
+            project_prose("p", "`f` returns `10` when `n equals 1`; otherwise `0`.").expect("spec");
+        let guard = spec
+            .effects
+            .iter()
+            .find(|effect| effect.kind == "guard")
+            .expect("guard");
+        assert_eq!(guard.relation, "eq");
+        assert_eq!(guard.form, "");
+        assert_eq!(
+            render_prose(&spec).expect("render"),
+            "returns `10` when `n == 1`; otherwise `0`."
+        );
+    }
+
+    #[test]
+    fn a_compound_subject_or_float_still_refuses() {
+        // Out of the simple-comparison law: the expression chain owns these.
+        for clause in ["n > 0.5", "s.length > 0"] {
+            let sentence = format!("`f` returns `10` when `{clause}`; otherwise `0`.");
+            let spec = project_prose("p", &sentence).expect("chain spec");
+            assert!(
+                !spec.effects.iter().any(|effect| effect.kind == "guard"),
+                "{clause}: {spec:?}"
+            );
+        }
     }
 }

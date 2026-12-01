@@ -7,6 +7,28 @@
 
 use rheo_reason::adapter::{opens_regex, skip_regex};
 
+/// A guard's operator: the source's own spelling when it wrote one (a
+/// comparison surface), the relation's otherwise. `form` also carries a
+/// guard's brace shape (`flat`), which is not a spelling.
+fn guard_operator(guard: &rheo_reason::adapter::Effect) -> Option<&str> {
+    let fallback = match guard.relation.as_str() {
+        "lt" => "<",
+        "gt" => ">",
+        "eq" => "==",
+        "ne" => "!=",
+        "ge" => ">=",
+        "le" => "<=",
+        _ => return None,
+    };
+    Some(
+        if guard.form.is_empty() || guard.form.chars().any(char::is_alphanumeric) {
+            fallback
+        } else {
+            guard.form.as_str()
+        },
+    )
+}
+
 /// Explain the free function `name` in `source` (a `.ts`/`.js` file).
 pub fn explain_function(source: &str, name: &str) -> Result<String, String> {
     let body = function_body(source, name)?;
@@ -3055,12 +3077,7 @@ fn synthesize_braced(
     // TypeScript. The guard is a comparison; the two returns are the then and
     // otherwise values.
     if let Some(guard) = spec.effects.iter().find(|effect| effect.kind == "guard")
-        && let Some(operator) = match guard.relation.as_str() {
-            "lt" => Some("<"),
-            "gt" => Some(">"),
-            "eq" => Some("=="),
-            _ => None,
-        }
+        && let Some(operator) = guard_operator(guard)
     {
         let returns: Vec<&rheo_reason::adapter::Effect> = spec
             .effects
@@ -5153,5 +5170,41 @@ mod reduce_chain_tests {
             "{}",
             made.source
         );
+    }
+}
+
+#[cfg(test)]
+mod comparison_surface_tests {
+    use super::{explain_function, normalize_body, synthesize_spec};
+
+    #[test]
+    fn a_strict_comparison_re_emits_its_operator() {
+        for (name, surface) in [("eqOne", "==="), ("neOne", "!==")] {
+            let source = format!(
+                "export function {name}(n: number): number {{\n  if (n {surface} 1) {{\n    return 10;\n  }}\n  return 0;\n}}\n"
+            );
+            let prose = explain_function(&source, name).expect("explain");
+            assert!(prose.contains(&format!("`n {surface} 1`")), "{prose}");
+            let spec = rheo_reason::adapter::project_prose("t", &prose).expect("project");
+            let guard = spec
+                .effects
+                .iter()
+                .find(|effect| effect.kind == "guard")
+                .unwrap_or_else(|| panic!("no guard in {prose}"));
+            assert_eq!(guard.form, surface, "{prose}");
+            let header = format!("export function {name}(n: number): number");
+            let made = synthesize_spec(&spec, &header).expect("emit");
+            assert_eq!(
+                normalize_body(&made.source),
+                normalize_body(&source),
+                "{prose}"
+            );
+            // The operator survives in the emitted text, not just the spec.
+            assert!(
+                made.source.contains(&format!("n {surface} 1")),
+                "{}",
+                made.source
+            );
+        }
     }
 }
