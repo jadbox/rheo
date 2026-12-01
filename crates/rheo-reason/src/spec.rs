@@ -418,7 +418,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     form: String::new(),
                     declaration: String::new(),
                     kind: "map",
-                    subject: ident(&iter),
+                    subject: collection_slot(&iter),
                     relation: ident(&var),
                     object: expr,
                     span: span.clone(),
@@ -427,7 +427,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     form: String::new(),
                     declaration: String::new(),
                     kind: "reduce",
-                    subject: ident(&iter),
+                    subject: collection_slot(&iter),
                     relation: op,
                     object: "value".to_string(),
                     span,
@@ -447,7 +447,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     form: String::new(),
                     declaration: String::new(),
                     kind: "map",
-                    subject: ident(&iter),
+                    subject: collection_slot(&iter),
                     relation: vars,
                     object: expr,
                     span: span.clone(),
@@ -456,7 +456,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     form: String::new(),
                     declaration: String::new(),
                     kind: "join",
-                    subject: ident(&iter),
+                    subject: collection_slot(&iter),
                     relation: String::new(),
                     object: separator,
                     span,
@@ -472,7 +472,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                 form: String::new(),
                 declaration: String::new(),
                 kind: "map",
-                subject: ident(&iter),
+                subject: collection_slot(&iter),
                 relation: ident(&var),
                 object: expr,
                 span,
@@ -489,7 +489,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     form: String::new(),
                     declaration: String::new(),
                     kind: "filter",
-                    subject: ident(&iter),
+                    subject: collection_slot(&iter),
                     object: if relation == "predicate" {
                         threshold.clone()
                     } else {
@@ -502,7 +502,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     form: String::new(),
                     declaration: String::new(),
                     kind: "map",
-                    subject: ident(&iter),
+                    subject: collection_slot(&iter),
                     relation: ident(&var),
                     object: expr,
                     span: span.clone(),
@@ -511,7 +511,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     form: String::new(),
                     declaration: String::new(),
                     kind: "reduce",
-                    subject: ident(&iter),
+                    subject: collection_slot(&iter),
                     relation: op,
                     object: "value".to_string(),
                     span,
@@ -528,7 +528,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     form: String::new(),
                     declaration: String::new(),
                     kind: "filter",
-                    subject: ident(&iter),
+                    subject: collection_slot(&iter),
                     object: if relation == "predicate" {
                         threshold.clone()
                     } else {
@@ -541,7 +541,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     form: String::new(),
                     declaration: String::new(),
                     kind: "map",
-                    subject: ident(&iter),
+                    subject: collection_slot(&iter),
                     relation: ident(&var),
                     object: expr,
                     span,
@@ -560,7 +560,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     form: String::new(),
                     declaration: binder,
                     kind: "filter",
-                    subject: ident(&iter),
+                    subject: collection_slot(&iter),
                     object: if relation == "predicate" {
                         threshold.clone()
                     } else {
@@ -573,7 +573,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     form: String::new(),
                     declaration: String::new(),
                     kind: "reduce",
-                    subject: ident(&iter),
+                    subject: collection_slot(&iter),
                     relation: op,
                     object: "value".to_string(),
                     span,
@@ -589,7 +589,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                 form: copy.to_string(),
                 declaration: binder,
                 kind: "filter",
-                subject: ident(&iter),
+                subject: collection_slot(&iter),
                 relation: "predicate".to_string(),
                 object: predicate,
                 span,
@@ -606,7 +606,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                 // `keeps the xs when …` request, whose emitter derives it.
                 declaration: binder,
                 kind: "filter",
-                subject: ident(&iter),
+                subject: collection_slot(&iter),
                 relation,
                 object: literal_or_ident(&threshold),
                 span,
@@ -5139,6 +5139,17 @@ fn operand(text: &str) -> String {
     }
 }
 
+/// A collection slot: the source's expression when it is a place or a closed
+/// expression (`self.lines`, `xs[i]`), otherwise a canonical name.
+fn collection_slot(text: &str) -> String {
+    let text = text.trim();
+    if crate::block::place(text) || crate::code_source::is_expression(text) {
+        text.to_string()
+    } else {
+        ident(text)
+    }
+}
+
 pub fn ident(text: &str) -> String {
     let mut out: String = text
         .chars()
@@ -5429,3 +5440,5 @@ mod claim_frame_tests {
         );
     }
 }
+
+

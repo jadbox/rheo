@@ -529,6 +529,17 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
 /// name is a quoted step, so every leaf is attributed.
 fn python_clause(line: &str) -> String {
     let line = line.trim();
+    // `out: dict[str, int] = {}` declares a typed local: the colon is a type,
+    // not a place, so it is a binding before the mutation law can read it.
+    if let Some((target, value)) = line.split_once(" = ")
+        && target.contains(':')
+    {
+        return format!(
+            "binds {} to {}",
+            rheo_reason::adapter::fence(target.trim()),
+            rheo_reason::adapter::fence(value.trim())
+        );
+    }
     if let Some((relation, target, value)) = mutation(line) {
         return rheo_reason::adapter::state_clause(relation, &target, &value);
     }
@@ -729,14 +740,17 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
     {
         let inner = inner.trim();
         if let Some((value, var, iter, pred)) = comprehension_parts(inner) {
+            // The `sum` is the reduction, not decoration: `sum(E for x in xs)`
+            // is a map and a reduce, and `sum(x for x in xs)` is the sum of xs.
             return Ok(match pred {
                 Some(pred) if value == var => {
-                    rheo_reason::adapter::filter_sentence(name, iter, var, pred)
+                    rheo_reason::adapter::filter_reduce_sentence(name, iter, var, pred, "sum")
                 }
-                Some(pred) => {
-                    rheo_reason::adapter::composition_sentence(name, iter, pred, var, value)
-                }
-                None => rheo_reason::adapter::map_sentence(name, iter, var, value),
+                Some(pred) => rheo_reason::adapter::filter_map_reduce_sentence(
+                    name, iter, var, pred, value, "sum",
+                ),
+                None if value == var => rheo_reason::adapter::reduce_sentence(name, "sum", iter),
+                None => rheo_reason::adapter::map_reduce_sentence(name, iter, var, value, "sum"),
             });
         }
         if simple(inner) {
@@ -1222,9 +1236,10 @@ fn py_stmt(stmt: &rheo_reason::adapter::Stmt, indent: usize) -> Result<String, S
     let inner = "    ".repeat(indent + 1);
     match stmt {
         Stmt::Let { decl, value } => {
+            // The source's declaration is the surface: `out: dict[str, int]`
+            // keeps its annotation. A `mut` is Rust's keyword, not Python's.
             let decl = decl.trim().trim_start_matches("mut ").trim();
-            let name = decl.split(':').next().unwrap_or(decl).trim();
-            Ok(format!("{pad}{name} = {}\n", py_expr(value)?))
+            Ok(format!("{pad}{decl} = {}\n", py_expr(value)?))
         }
         Stmt::Store { value } => {
             // `py_reindent` places the first line at the pad and each
@@ -2092,6 +2107,31 @@ def sign(x):
         let sum_of =
             synthesize("add a function named sumOf that returns the sum of values").expect("case");
         assert!(sum_of.source.contains("def sumOf("), "{}", sum_of.source);
+    }
+
+    #[test]
+    fn a_generator_sum_is_a_map_and_a_reduce() {
+        let source =
+            "def total(self) -> float:\n    return sum(line.amount() for line in self.lines)\n";
+        let text = explain_function(source, "total").expect("explain");
+        assert!(text.contains("returns the sum of them"), "{text}");
+        let spec = rheo_reason::adapter::project_prose("p", &text).expect("spec");
+        let made = synthesize_spec_with("total", "self", Some("float"), &spec).expect("emit");
+        assert_eq!(normalize_source(&made.source), normalize_source(source));
+    }
+
+    #[test]
+    fn a_typed_local_keeps_its_annotation() {
+        let source = "def total(self) -> int:\n    out: dict[str, int] = {}\n    return out\n";
+        let text = explain_function(source, "total").expect("explain");
+        assert!(text.contains("binds `out: dict[str, int]`"), "{text}");
+        let spec = rheo_reason::adapter::project_prose("p", &text).expect("spec");
+        let made = synthesize_spec_with("total", "self", Some("int"), &spec).expect("emit");
+        assert!(
+            made.source.contains("out: dict[str, int] = {}"),
+            "{}",
+            made.source
+        );
     }
 
     #[test]
