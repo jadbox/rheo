@@ -18,365 +18,41 @@ The ledgers are archived at
 and [`docs/archive/tasks-2026-11-30.md`](./docs/archive/tasks-2026-11-30.md)
 (the completed plans, the form inventory, and the resolved decisions).
 
-## Where the fragment stands (measured 2026-11-30)
+## Where we are (2026-11-30)
 
 | surface | figure | note |
 | --- | --- | --- |
-| Authored TS (authored corpus) | 63/63 exact · 63 token-equal · 0 refused | `scripts/scan-ts.py` |
-| Published TS (local packages) | 233/233 exact · 233 token-equal · 0 not exact · 0 refused | `scripts/scan-published-ts.sh`; 32 files hash-locked, 14 packages. The old 421/455 corpus is retired |
-| Rust corpus | **4002 fast · wrong 0 · refused_spec 0 · refused_explain 0 · lossy 0** (full in the gate) | `RHEO_REQUIRE_INPUTS=1` |
-| Self-corpus `check` | **4627/4711 exact (98.2%) · 22 not exact · 62 refused** | explain → project → synth; the write direction is the falsifier |
-| Self-corpus `audit` | 4699/4711 explained · 12 refused | read-only; hides 50 of the 62 write-direction defects |
-| External Rust read-back | **493/495 exact (99.6%) · 0 not exact · 2 refused** | memchr 326/326, either 118/119, itoa 6/6, ryu 43/44 |
-| Broader external | **453/461 exact (98.3%) · 1 not exact · 7 refused** | anyhow 91/95, bytes 362/366 |
-| Prose holdout | **46/46 exact (1.00) · 0 false-answer rows** | running head + sortal predicate + subject tier; Dune 27/30 |
-| Gate | ~50 s, 213 binaries | `scripts/test-parallel.sh` (tiers in `check.sh`) |
-| Optimizer | 7 laws; **qualified declaration** (`var`, `let x: T`) live: cookie **0 → 2 rewrites** (1 function), 3/3 tests | condition/call/sole-slot gated on their crates; coverage then liveness is the filter |
-| Prose plan merge | merge + named blocker | `rheo ask "simplify …"` |
-| TS request door | **6/6 construct · 6/6 byte-exact read-back** | `tmpagent/rheo-ts-request-demo`, bun 6/6 |
-| Translator | 40/41 held-out sentences (1 honest refusal) | `code_phrase_holdout` |
-| Dogfood packages | **tinyglobby 20/20 `check`, 130/130 tests** · **app-cat-server 4/4 `check`, 2/2 tests, live 2→4** · nanoid **19/20 exact** · cookie **7/7** · tinyglobby · pathe · escape-html · rheo-ts-dogfood 14 functions (TS) · rheo-log-report 17 functions across 3 modules (TS) · rheo-tic-tac-toe 7 functions / 3 tests (Rust) · rheo-snake 256-line state/branching game / 8 tests (Rust) · rheo-wordcount 41-word file/stream CLI (Rust) · rheo-report-cli 3 modules / 9 functions / 10 tests (TS) · rheo-task-cli 4 modules / 14 functions / 6 tests (TS) — **23/23 byte-exact `check`, simplify 0 refused** — itoa · adler2 · rheo-marks10 · rheo-retry (Rust) | read + write; the retry program is generated, test-passing, and byte-identical on read-back; optimize gated by each suite |
+| Rust corpus | **4006 fast · wrong 0 · refused_spec 0 · refused_explain 0 · lossy 0** | the gate runs the full set |
+| Authored TS / published TS | **63/63** and **233/233 exact**, 0 refused | `scripts/scan-ts.py`, `scripts/scan-published-ts.sh` |
+| External Rust read-back | 493/495 exact · 2 refused (last measured) | memchr 326/326, either 118/119, itoa 6/6, ryu 43/44 |
+| Prose golds | holdout 46/46 · judgment **11/11, false_answers 0** · register **12/12** | separate files, strict under `RHEO_REQUIRE_INPUTS` |
+| Optimizer | 5 laws; two fresh dogfood rewrites (guarded fold, search) | each gated by the crate's own tests |
+| TS request door | constructs verify with `tsc`; signature types import as types | `tmpagent/inbox` 7/7 identical |
+| Dogfood | 23/23 byte-exact `check` across 14 packages | the dated record is in `log.md` |
+| Gate | ~40 s, 201 binaries | `scripts/test-parallel.sh` |
 
-**A background subagent closed the map class (2026-11-30).** `spec_rust`
-read only `Vec<T>` and the first `)` of the signature, so `premise_keys`
-(BTreeSet), `names`/`default_kinds` (no named parameter), and `outcome_label`
-(method receiver) refused. Now the element comes from `Vec`, `BTreeSet`,
-`HashSet`, or `VecDeque` (the container is the signature's, `.collect()`
-infers it); the parameter list balances `<>`/`[]`/`()`, skips a `self`
-receiver, and allows none; and the closure pattern is read back from the
-sentence's quoted span, so `|&premise|` destructures as the source did.
-Corpus 3993 → **4002**, `refused_synth` 25 → 21. The pattern recovery is a
-workaround for `map_clause`'s `ident` dropping the `&`; threading the pattern
-through the effect would touch the TypeScript emitter too, so it is recorded
-rather than rushed.
+## Next work
 
-**Dogfood, latest (2026-11-30).**
+1. **The remaining 19 `refused_synth`.** Six shapes, none dominant: dispatch
+   keys that are not string literals, a quoted comparison as a binding value,
+   an action match with a return, a dispatch with no declared parameter, and
+   two flat-clause shapes. Each needs one measured law, not a patch; the log
+   holds the attempts.
+2. **A refused construct leaves its edit.** The mutation applies, `cargo check`
+   fails, and the file keeps the bad body with no backup. Apply-then-verify
+   must restore on failure, as `optimize` does.
+3. **The third copy form.** `keeps each note in notes` into `Vec<Note>` from
+   `&[Note]` needs `.cloned()`; the sentence states no copy, so the emitter
+   refuses by name until the form can be said (`keeps each cloned x`).
+4. **Program items 3–8** below: the seam's last two rows, the translator's one
+   refusal, the crate split, and the tooling (`docs/plantools.md`, gated on
+   `tasks-erg.md`).
+5. **External counterexamples** (`write_mantissa`, `vtable`, `macros`, bytes
+   `drop`/`put`): the corpora are not local; re-run when they are.
 
-Rust `tmpagent/invoice-cli` (4 functions, 4 tests): `audit` 4/4 explained,
-`check` 4/4 identical; `optimize` rewrites `subtotal` (a guarded projected
-fold → `filter.map.sum`) and `first_large` (a search with a parameter threshold
-→ `.iter().find(…)`); the crate is green after the rewrite and both read back
-identical.
-
-TypeScript `tmpagent/inbox` (4 hand-written shapes + 3 generated from prose):
-`tsc` 0, **7/7 identical**, 0 refused. Two gaps it found are fixed:
-
-- **a type import already imports the name.** A file with
-  `import type { Entry } from "./model"` and a generated `import { Entry }`
-  failed as a duplicate identifier; `without_duplicate_imports` now dedupes by
-  (module, name), with or without `type`, and keeps a mixed import's missing
-  names only.
-- **a type is imported as a type.** A name used only in the signature now
-  emits `import type { X } from "…"`, so a project with
-  `verbatimModuleSyntax` compiles (it previously failed with TS1484). A name
-  the body uses stays a value import. Verified with
-  `tsc --verbatimModuleSyntax` on a generated `cheap(expenses: Expense[])`.
-- **a comparison phrase is its operator.** `x is at least n` now normalizes to
-  `x >= n` in a request clause (`code_phrase::comparatives`, a declared phrase
-  table: at least/at most/more than/fewer than/greater than or equal/less than
-  or equal/equal to), so the natural phrasing generates the same filter as the
-  operator form.
-
-Rust `tmpagent/router` (a `match` whose arm is a nested `match`): explained as
-the restated match the nested-arm law produces, `check` identical, crate test
-green.
-
-Still outside the request grammar: `returns the entries whose score is at
-least min` (a lookup-shaped sentence, not the declared `keeps each … when …`
-clause).
-
-## Current state and the next item (2026-11-30)
-
-Corpus **4002 exact · refused_explain 0 · refused_spec 0 · lossy 0 · differs 0
-· inconclusive 0 · wrong 0 · refused_synth 21**. Every body the reader accepts
-round-trips; the read direction's last hole (a nested `match` value in an arm)
-closed, and four **map** bodies closed with it (a set return, a balanced
-parameter list, and the quoted `&` closure pattern). The next work is the
-remaining 21 `refused_synth` (dispatch keys, odd quoted bindings — no dominant
-law) and the external composer counterexamples below. The measured attempts and their
-figures are in [`log.md`](./log.md); so are the past statuses, decisions, and
-dated dogfood records this file used to carry.
-
-## The self-corpus write direction (measured 2026-11-30)
-
-A Gödel-machine audit of every function in `crates/` (4711) separates the two
-directions: `audit`/`map` stop at "explained", while `check` runs explain →
-project → synth and re-emits the body. The gap is large and one-sided — 50 of
-the 62 defects exist only in the write direction. `rheo-math` is 57/57
-explained but `interval` refuses and `convert` is not exact. A body re-emitted
-as `true`, `"skip"`, `render`, or `""` is not a near miss; it is silently
-wrong, and only `check` sees it.
-
-The laws below are inferred from the sentence, the exact refusal, and the
-source (counts are approximate, not instrumented). They are ordered by
-closures per law, then by whether the law is foundation or local.
-
-| # | law | closes | status |
-| --- | --- | ---: | --- |
-| 1 | **A control clause's body is one `Block`** — the composer and writer agree on the frame (the closure invariant) | 17 | open |
-| 2 | **A fence is presentation** — strip interior syntax backticks at projection; `fenced()` only unwraps a wholly fenced span today | 15 | **blocked: the backticks are a symptom** |
-| 3 | **`appends v to t` splits at the last ` to `** — the value is opaque, the target is a place | 5 | **done** |
-| 4 | **A keyed dispatch is `is <literal>` only** — `returns V when e == 0` is a guard, not a case keyed `0` | 5 | open |
-| 5 | **Leading clauses are not dropped** — a `returns`/`let` before a `binds` or tail is a statement | 4 | open |
-| 6 | **A zero-parameter signature is valid** — the map/render law needs a return type, not a parameter | 3 | open |
-| 7 | **A filter's closure parameter is its own value** — emit a fresh binding; never encode `&` into the name | 3 | open |
-| 8 | **A struct-pattern `let` names the pattern** | 2 | open |
-| 9 | **A boolean `\|\|`/`&&` is an expression**, not a predicate-chain cue | 2 | open |
-| 10 | **A block-valued binding is one expression** (`let x = { … };`) | 1 | open |
-| 11 | **A collection's declared type is its own** (`collect()` into `BTreeSet<String>`) | 1 | open |
-
-Out of fragment, not defects: `templates/` carries `{hole}` placeholders and is
-not compilable Rust; macro/closure test bodies are outside function-free v0.1.
-`check` should skip `templates/` instead of counting them.
-
-**Progress (2026-11-30, write direction).** Two laws closed a lossy
-projection that `refused_spec` could not see:
-
-- **A whole-body quote starts at the owner.** `returned_control_value`
-  accepted any ` returns ` whose prefix had no `;`, so `bind_parameter`'s
-  `for each …, returns match …` projected by **dropping the loop**. The prefix
-  must now be the owner (a fenced name or one bare identifier); a clause before
-  ` returns ` is a body.
-- **A loop body's value is a statement.** The composer emitted
-  `for each …, returns match …`; it now emits `for each … [then match …]`, so
-  the loop survives. `bind_parameter` is **identical**; corpus **3778 → 3779**,
-  `refused_spec 0`, `wrong 0`.
-
-`refused_spec` alone is insufficient: a sentence can project by losing a
-clause. The **lossy count** is now live in `round_trip`: the synthesized body
-is explained again, and a different sentence is counted. Baseline **18**
-(19 before the condition fix below); the ratchet is `lossy <= 18`.
-
-**A simple comparison names only simple terms (2026-11-30).** The
-`returns V when C; otherwise D` law parsed any condition with the
-simple-comparison helper, then `ident()`ed the pieces. A compound condition was
-silently rewritten: `number`'s `(value - value.round()).abs() < 1e-9` became
-`value < v_1e_9`. The helper now refuses a non-identifier subject or a
-non-integer object; the expression chain carries the condition verbatim.
-`number` is **identical**; corpus **3783 → 3784**, lossy **19 → 18**,
-`refused_spec 0`, `wrong 0`. This is the first lossy projection lowered by a
-law, and it was a wrong rewrite, not only formatting
-(`rheo-rust/tests/condition.rs`).
-
-**A filter's predicate is not its parameter (2026-11-30).** Two writer bugs
-made real filters unreadable: the emitter always added `&` (`|flow|` became
-`|&flow|`), and the filter+map law `literal_or_ident`ed the predicate, so
-`tok.kind == ...` became `tok_kind____...`. The emitter now keeps the source's
-by-value form (a leading `*` gets `&`), and the filter+map law carries a
-`predicate` verbatim. `agreed`, `identifiers_of`, `literals_of` are
-**identical**; corpus **3784 → 3789**, lossy **18 → 15**, `refused_spec 0`,
-`wrong 0` (`rheo-rust/tests/filter.rs`). The first draft removed `&`
-under `.copied()`; the compiler oracle showed `Iterator::filter` passes
-`&Item`, so a value predicate must destructure. The rule is the predicate's
-use: a field/method receiver keeps the reference (`|flow| flow.dimension`), a
-value use destructures (`|&value|`). That kept `agreed`/`identifiers_of`/
-`literals_of` exact and the compiler oracle green.
-
-Sentence preservation is stricter than `exact`. The 19 separate into three
-classes: **clause loss** (the frame law; `preview`, `ask_discover`,
-`merged_support`, `each_in_running` made `true`), **value-law writer form**
-(`agreed`, `identifiers_of`, `literals_of`: `|&flow|` and an encoded filter
-name), and **literal normalization** (`number`: `1e-9` → `v_1e_9`). A body
-re-emitted as `render` (`render_to_emitted`) is clause loss, not formatting.
-
-**Next: the frame law.** A block body is a `;`-separated clause list, composed
-in statement position. Keep the flat `then` chain only when every clause is
-`then S`; otherwise bracket (`for each … [ … ]`, `when … [ … ]`). A loop is
-flat only for one append. **Never bracket a comma chain** — that is the
-recorded loser. Falsifier: a source flat arm gains braces, or `exact` falls.
-Target: `lossy` 19 → lower without lowering `exact` or raising `refused_spec`.
-
-**Frame law: two measured losers (2026-11-30).** The composer alone cannot land
-it.
-
-| attempt | exact | refused_spec | lossy |
-| --- | ---: | ---: | ---: |
-| wrap the existing value-composed string (`when C [clauses]`) | 3781 | 0 | **31** |
-| compose the block with `clauses_of`, then frame | 3747 | **3** | **60** |
-| bracket **only a composed loop body** | 3777 | 0 | **25** |
-| loop body via `clauses_of` (single append flat) | 3738 | **2** | **61** |
-| bracket a composed loop body, with the filter fixes (v3a/v3c) | 3783 | 0 | **22** |
-| loop body via `clauses_of`, one producer (v4) | 3744 | **2** | **58** |
-| baseline (reverted) | **3790** | **0** | **15** |
-
-The reason is the writer's form: the projector reads `when C [clauses]`, but
-the writer re-emits a bracketed arm as nested braces or a different chain, so
-the re-read sentence differs and a body that was exact under the comma chain
-regresses. The composer patch alone is a recorded loser twice.
-
-**The chained `When` form exists; the bracket needs a cue (2026-11-30).** The
-IR now carries `chained`, set by the flat chain, and a flat chain still emits
-`else if` (`crates/rheo-rust/tests/chained.rs`). A *bracketed* chain is
-ambiguous: `when c1 [A]; when c2 [B]; otherwise [C]` can be a chain or an `if`
-plus an `if/else`. Grouping it on the bare `when` cue dropped the corpus
-**3782 → 3768** (lossy 34), so the detector was reverted.
-
-****The loop body is the blocker (2026-11-30).** Even the narrow version — one
-site, a composed loop body — is a loser, with or without the reference
-producer. With the filter fixes in place, v3a/v3c **fixed 5** loop bodies
-(`preview`, `each_in_running`, `aliases_if_running`, `cue_tokens_if_running`,
-`digest_edits`) and **broke 12** (`collect`, `parse`, `search`, `permutations`,
-`finest_unit`, `from_knowledge`, `canonicalize_rules`, …); the single-guard
-refinement changed nothing. The broken bodies are loops whose composed body is
-a nested control; the re-reader's canonical clause form differs from the
-composer's bracket. The loop producer must be `explain_sequence`/`clauses_of`
-for **both** sides, not a `block_then_tail` bracket. The `chained` IR and the
-`else when` cue do not change that.
-
-**v4: one producer is still not enough (2026-11-30).** Routing the loop body
-through `clauses_of` for both sides **fixed 10** and **broke 25** — 3744
-exact, `refused_spec` **2**, lossy **58** (`collect`, `apply_many`, `page_cue`,
-`parse_name`, … were exact before). The sentence grammar's clause forms differ
-between the two producers, so the unification is not a routing change; it needs
-one clause grammar that both sides spell the same. Until then, the loop frame
-is blocked, and the independent next target is the **fence law** (15
-self-corpus closures) or the prose polarity.
-
-**The cue is implemented; the producer waits for the frame (2026-11-30).**
-`sequence.rs` now reads an explicit chain (`when c [A]; else when d [B]; …;
-otherwise [C]`) and the writer emits `else if`; `tests/chained.rs` pins the cue
-and the independent-`when` counterexample. Emitting the cue from
-`if_else_clause` for every else-if was measured and reverted: exact **3747**,
-`refused_explain` 5 → **33**, `refused_spec` **6**, because it exposes the
-unresolved block grammar (`for each`/let-else clauses) before the frame law.
-The producer is scoped **after** the frame, not before. Corpus **3783**,
-lossy 19, `refused_spec 0`, `wrong 0`.
-
-**Progress (2026-11-30).** Law 3 landed: `appends` now splits at the last
-` to ` in `sequence.rs` and `spec.rs`. Corpus **3771 → 3774** exact (3775
-with this turn's prose law as a new body), `refused_synth 31 → 28`,
-`refused_spec 0`, `wrong 0`; `check_structural` and the two TS append sites
-(`explain_bound`, `loop_tail`) now parse their target.
-
-**Dogfood: a guarded projected fold on real code (2026-11-30).**
-`tmpagent/ledger` gains
-
-```rust
-pub fn positive_total(entries: &[Entry]) -> i64 {
-    let mut sum = 0;
-    for entry in entries {
-        if entry.amount > 0 {
-            sum += entry.amount;
-        }
-    }
-    sum
-}
-```
-
-with a covering test. `rheo ask optimize` rewrote it to
-`entries.iter().filter(|entry| entry.amount > 0).map(|entry| entry.amount).sum()`,
-the crate's tests are green, and the body reads back identical. The guarded and
-projected fold law is the live one; 1 rewritten, 0 refused.
-
-## Optimizer reach (measured 2026-11-30)
-
-The bottleneck is not a missing law but the **declaration spelling** and test
-coverage. A `var` binding and a `let x: T = e` binding were invisible to every
-law. The declaration form is not a law: the same single-use move applies, and
-the form brings its own proof obligation.
-
-- **`var` is function-scoped.** A read before the declaration is hoisted, so
-  moving the value would change meaning. Refuse unless no earlier line reads
-  the name. `uses_elsewhere` deliberately starts at the binding, so this is a
-  new, mandatory guard.
-- **A type annotation is a check unless it pins the value's type by
-  inference.** A numeric literal, an empty collection, `Default::default()`,
-  or `.into()` takes its type from the annotation; dropping it can change
-  inference or monomorphization. Refuse those; a name, member, field, or call
-  with a concrete return keeps its value unchanged.
-
-Measured on a pristine `cookie 0.7.2` copy: **0 → 2 rewrites in one function**
-(`keyEndIdx`, `val`), 6 unchanged, 0 no-test, 0 refused; its own `node --test`
-is **3/3** after the rewrite. The shape is a live candidate in 224 library
-bindings across 89 of 400 sampled registry crates. The Rust half
-(`let x: T = e`) is textual, not yet run.
-
-Soundness fix from the same survey: `inline_condition_binding` treated a
-`while` header as a once-evaluated point. It repeats, so a call-bearing value
-must be effect-free: `const m = tick(n); while (j < m)` now keeps the binding.
-The covering test had caught the bad rewrite and reverted the batch, but the
-law was unsound without the guard; tests now cover while/if/pure.
-
-Boundary: `pathe` stays 2 applied (8 untested); `tinyglobby` has one live
-rewrite blocked only by no test naming `getOptions`; `nanoid` has 0 single-use
-bindings, so no law can fire. Coverage, then liveness, limits reach — not the
-grammar.
-
-**Fence law: the backticks are a symptom (2026-11-30).** The audited bodies
-are not `then` statements with stray fences. They are value/guard chains whose
-conditions are prose (`op is "=="`), pattern alternations (`"chapters" |
-"sections"`), or code expressions, stored verbatim; the writer emits them as
-Rust. A code-mask-aware `unfence_code` alone leaves `relation`, `interval`, and
-`source_cue` refusing: the condition is still prose. The chain's condition
-needs **one grammar** — code expression | prose comparison | pattern
-membership — which is the same unification the loop needs. The presentation
-strip is necessary but not sufficient; no partial strip is landed because it
-would change exactness without closing the class.
-
-## Prose register and judgment (measured 2026-11-30)
-
-The prose holdout is 46 **definitional lookups** (`What/Who is X`) over two
-technical documents. 46/46 means the sampler is saturated, not that the reader
-generalises. The engine already judges consistency (0129): on the Dzogchen
-text it checks **580 attested claims** and answers `yes` / `none`. That
-capability is not in the holdout at all.
-
-Measured pragmatic gap: an indirect question did not reduce. `Can you tell me
-…`, `Could you explain …`, and `I want to know …` fell to keyword passages
-because the CLI chose the profile/route before the reader's clause. Fixed with
-one law: **an indirect interrogative carries its complement**. The rule is
-structural (a matrix verb of saying/knowing, then a wh-clause; direct order
-restored from `wh <subject> be`), applied at `Options` construction and in
-`reply_with_plugins`, with unit tests. `What did the text say about what the
-basis is?` is correctly left alone — its own wh precedes the matrix verb.
-`Can you tell me what the Primordial Basis is?` now returns the p42 definition
-in both plain and `--json` output.
-
-Next prose tasks, in order:
-
-1. **A judgment gold.** Extend the holdout schema with `yes`/`no`/`unknown` for
-   consistency prompts; `no` cites both spans, `yes`/`unknown` require no rows.
-   Author a contradictory fixture and a control from the text, never from
-   rheo's output. Acceptance: `false_answers 0`, then promote to the gate only
-   when exact. Falsifier: a row that passes only on its authored wording.
-2. **Pragmatic register rows — measured (2026-11-30).**
-   `crates/rheo-read/tests/prompts_register.rs` holds twelve paraphrased
-   lookups over the Dzogchen text: `Can you tell me what X is?`,
-   `I'd like to know what X is.`, `According to the text, what is X?` for four
-   definitions. First run **9/12**: the three `According to the text, …` rows
-   refused. One structural law closed them — a **source adjunct** is a frame
-   (`according to` + a determiner + a document noun + a comma), the text the
-   reader already holds, not a claim. Now **12/12**, with the falsifier pinned
-   (`According to plan, we ship today.` is not a source frame).
-3. **Philosophical judgment — the identity half is measured (2026-11-30).**
-   `X is A` / `X is not A` for a non-state noun is already the positive/negative
-   pair law: the gold now pins `The widget is brass.` / `The widget is not
-   brass.` → `no` (citing both sides) and `brass` / `steel` → `yes`;
-   **11/11 verdicts, false_answers 0**. The falsifier stands and is recorded as
-   a named limitation: a pair whose two uses of one word differ in sense
-   (`the crane is tall` / `the crane is not tall`) would be claimed as a
-   contradiction, because the law is over the surface predicate. Detecting it
-   needs word-sense disambiguation, which the fragment does not have; the
-   sentence cites both spans, so the assumption is visible, not hidden.
-
-**Scheduled.** The prose judgment axis runs **after** the write-direction
-foundation (the frame law, the fence law, and the lossy counter) and **before**
-any new generation family. It is a separate gold file, never a widening of
-`prompt-holdout.tsv`; the 46 lookup rows stay the lookup ratchet. Trigger: the
-corpus holds `refused_spec 0`, `wrong 0`, and the judgment gold's
-`false_answers` is 0 before it is promoted to the gate.
-
-**The judgment gold is live (2026-11-30).**
-`crates/rheo-read/tests/prompts_judgment.rs` pins three verdicts over the same
-claim complex: a positive/negative pair is `no` and cites the claim; distinct
-states are `yes`; a document with no formalizable claim is `unknown`, never
-`logical`. This is the first gate that measures judgment rather than
-definitional lookup.
-
-**Polarity — closed.** `does this document contradict itself?` answers `yes`
-when the findings exist and `no` when clean, while `is it logical?` keeps its
-own polarity (`no` / `yes`). The findings are the same; the label is the
-question's. `a_polarity_judgment_is_yes_or_no` pins it.
+Every body the reader accepts now round-trips; the only write-direction gap is
+the 19 synthesise refusals above. Past statuses, decisions, and dated records
+are in [`log.md`](./log.md).
 
 ## One condition grammar: decision 0160 — the contract
 
@@ -461,60 +137,20 @@ needs the writer's **chain grammar to carry bracketed arms**: a run of
 
 ## The program
 
-Ordered. Each item states its acceptance and its falsifier. Do not start a
-later item to dodge a failing earlier one.
+Items 1–2 (reading authored code; refusals on published code) are done; their
+records are in [`log.md`](./log.md). The live items follow, each with its
+acceptance and falsifier. Do not start a later item to dodge a failing earlier
+one.
 
-1. **Reading authored code.** Exactness on `tmpagent/*/src` is the falsifier;
-   token equality is the honest floor (comments and blank lines cannot
-   round-trip). Acceptance: no form class regresses, `wrong = 0`.
-   **Status:** **63/63 exact · 0 not exact · 0 refused** (`scripts/scan-ts.py`).
-   The last three form losses were one law each: a computed accumulator is
-   the sentence's loop, not a map/reduce chain (`total`, `initials`); a plain
-   assignment keeps `=` and a text accumulation keeps `+=` (`wrap`, `slug`);
-   and a `let` for-of keeps its declaration. The `+=` target may be a place,
-   so `state.index += 1` is admitted. A computed accumulator is the loop in
-   both emitters: Rust spells the `let mut`/`for`/`+=` body, and a tail that is
-   not a closed term refuses by name.
-   A generic `<…>` list between a function's name and its parameter list is now
-   part of the slice (`fn retry<T, F>(…)`), so generated generic functions map
-   and round-trip; the retry dogfood is 1/1.
-   **Third-party dogfood:** `medeligo-web` (33 files, 16 with functions) is
-   **39/39 exact, 0 refused** — it was 37/39 until the annotation law landed.
-   **Self-dogfood:** rheo's own `crates/*/src/*.rs` is 163 files, **2887
-   functions · 2744 exact · 25 not exact · 118 refused**; the causes are
-   recorded in `log.md` (2026-11-29).
+| # | item | state |
+| --- | --- | --- |
+| 3 | The seam (a law → a template row) | 4 of 6 rows |
+| 4 | Optimization (statement-sequence laws) | 5 laws |
+| 5 | The translator (held-out sentences) | 40/41 |
+| 6 | A prose plan is effects | phases 1–4 done |
+| 7 | The crate split | phase 1 done |
+| 8 | Tooling (`docs/plantools.md`) | not started; gated on `tasks-erg.md` |
 
-   **Both columns, one run.** `check` reports the byte-exact count beside the
-   exact one (`b9014db`); the byte-exact count comes from the **write path**.
-   Measured split of the 1738 that first failed byte equality: **1739
-   layout-only, 0 structural** — the writer reflows and drops comments but never
-   reorders statements inside the exact set. The rule "a rewrite may not change
-   bytes without changing tokens" closes all of them: **2695 of 2695 exact are
-   byte-exact**, while the printer's own text would still have reflowed 2322.
-   `RHEO_FIDELITY=1` prints the divergence; a user's file is never churned for
-   layout.
-2. **Refusals on published code.** Each family is traced to one general cause;
-   a per-class count is not evidence. Acceptance: the family's bodies move to
-   exact or to a restatement, and the reason names one cause.
-   **Status:** **233/233 exact · 233 token-equal · 0 not exact · 0 refused**
-   on the expanded published corpus (`scripts/scan-published-ts.sh`, 32
-   hash-locked files, 14 packages). The old `421/455` corpus is retired as
-   unreproducible. Closed on the old corpus: regex literal as one value, the
-   regex terminator, the fence inverse, the block-brace lexer, a lone loop as a
-   body, `throw` as a statement head, restatement, and method bodies with a
-   receiver. The new slice closed two refusals with one lexer law and one range
-   law: a regex literal may carry a quote, and a range header with a compound
-   start is restated.
-
-   **No miss remains.** The last one was a `let` for-of binding tightened to
-   `const`: the loop pattern now carries `let`/`var` when the source had one,
-   and the writer keeps it; `const` is still the default for a bare pattern.
-   The earlier `picomatch::parse` "writer loss" was a comparison defect, not
-   lost code: the shared stripper ran block comments before line comments, so
-   the apostrophe in `// … don't …` opened a string and the next JSDoc was
-   never seen. The adapter now strips both comment forms in one pass, and the
-   check normalizes with the adapter's lexer and removes `;` only in code
-   positions (`';'` is data). `picomatch::parse` is exact (11/12 byte-exact).
 3. **The seam.** Acceptance: each law moves to a template row, so a language
    is two tables and two verbs. Falsifier: a second emitter (Python)
    reproduces the row without touching the shared IR.
@@ -993,14 +629,6 @@ Rule of thumb: `fast` on every edit, `corpus` after a reader/writer change,
 `optimize_contract` (three fixtures, three `cargo test`s) into one crate with one
 run — the same treatment `build.rs` already uses for its cases.
 
-## Task tracking
-
-Every program item carries a **Status:** line, updated in the same commit as
-the work it describes. A status names a measured figure and its corpus;
-"in progress" without a number is not a status. When an item opens a new
-track (a proposal, a migration, a corpus), it gets its own `##` section here
-and its own status line, so this list stays the single index of what moves.
-
 ## The form layer (opened 2026-11-29)
 
 One question — *what shape did the source give this construct?* — was answered
@@ -1142,38 +770,13 @@ a guard.
 The statement writers are already `&[Stmt]`-shaped (`rust_sequence`,
 `ts_sequence_with_tail`), which is what makes this cheap.
 
-## Construct path: two real defects found by the notes dogfood (2026-11-30)
+## Task tracking
 
-Building `tmpagent/notes` (a Rust CLI: a `Note` type, three functions generated
-into `src/filter.rs`) found two defects the corpus could not see.
-
-**Fixed — the target is the last ` to <file>`.** `lsp_request` split the prompt
-at the last ` to ` and then re-requested only the `head`, so a mechanism
-ending in a call (`maps each note in notes to note.title.clone()`) had its
-value read as a *file target* and stripped. `titles` refused; now it generates
-`notes.iter().map(|note| note.title.clone()).collect()` and the crate compiles.
-Regression: `crates/rheo-rust/tests/lsp_request.rs`.
-
-**Fixed — the verifier checks the target's crate.** The plan's `cargo check`
-ran in the request root (`.`), not where the file lives, so a construct with a
-wrong body into a separate crate printed `verify: cargo check: ok` and wrote
-invalid code. `verify_root` now picks the crate that owns the target (the
-nearest `Cargo.toml`); the same request now prints `cargo check: 1 error` and
-exits 1 instead of writing a broken body. Regression:
-`verify_root_tests::a_target_in_another_crate_is_checked_there`.
-
-**Open — a refused verification leaves the edit.** The mutation applies, the
-check fails, and the file keeps the bad body (no backup, no revert). The next
-fix: apply-then-verify must restore on failure, as `optimize` already does.
-
-**Open — an owned element needs a stated copy form.** `keeps each note in
-notes` into `Vec<Note>` (from `&[Note]`) is ambiguous: the iterator yields
-`&Note`, so the body needs `.cloned()`, but the sentence states no copy.
-Emitting `.cloned()` fabricated a form the reader cannot re-read (the
-construct's re-projection refused), so it was reverted. The design is the
-third copy form: `keeps each cloned `x` in `xs` when `c`` (beside
-`copied`), read back by `slice_transform`; then the emitter may choose it only
-when the sentence states it.
+Every program item carries a **Status:** line, updated in the same commit as
+the work it describes. A status names a measured figure and its corpus;
+"in progress" without a number is not a status. When an item opens a new
+track (a proposal, a migration, a corpus), it gets its own `##` section here
+and its own status line, so this list stays the single index of what moves.
 
 ## Open defects (named, not fixed)
 
