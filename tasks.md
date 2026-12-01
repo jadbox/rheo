@@ -40,7 +40,7 @@ named in `log.md` and are not re-measured here.
 
 | surface | figure | note |
 | --- | --- | --- |
-| Rust corpus **†** | **4172 · refused_synth 0 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; gate 206 at `b62292d` measures **4034 / 0** clean |
+| Rust corpus **†** | **4172 · refused_synth 0 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; gate 207 at `ce5f3d8` measures **4034 / 0** clean |
 | Reading the workspace **†** | **3926/3926 explained, 0 refused** (24 crates, working tree) | `audit crates/*/src`; 142 duplicate bodies were silently collapsed before 2026-11-30 |
 | Prose claims **†** | README **15** · philosophy 5 · **0 contradictions over 252 documents** | 19 skipped in the README; the cap is the bracketed annotation |
 | Prose golds | holdout 46/46 · judgment **11/11, false_answers 0** · register **12/12** | strict under `RHEO_REQUIRE_INPUTS` |
@@ -55,11 +55,11 @@ named in `log.md` and are not re-measured here.
 | Translator **†** | a natural phrase maps or refuses by name; only `NotAPhrase` reaches the clause projector | count classes map in Rust and TS; TS names the converted collection (`e8a69ac`) |
 | Authored / published TS | 63/63 and 233/233 exact, 0 refused | `scripts/scan-ts.py`, `scripts/scan-published-ts.sh` |
 | External Rust read-back | 493/495 exact · 2 refused | itoa lib.rs spot check 7/8; `format` is the `unsafe {…}` arm |
-| Optimizer | Rust 5 laws · TS 3 fire on a covered package | a print is spliced only behind a closed round trip (Rust and TS); the crate's tests are the second gate |
+| Optimizer | Rust 5 laws · TS 3 fire on a covered package · Python a loop becomes `sum` | a print is spliced only behind a closed round trip and a covering test; the project's tests are the second gate |
 | Names **†** | a printed name resolves for `check`/`explain`/`optimize`/`edit`/`write`; a bare duplicate hints its qualified forms | repeated names print `Item.label`; `Item.label` resolves |
 | Dogfood crates | `storefront`, `session-store`, `rate-limit`, `rate-limit-ts`, `unit`, `unit-ts`, `opt-real`, `daily-rust`, `daily-ts`, `daily-rust2`, `daily-ts2`, `breadth` | each with its own tests; the 2026-12-01 findings are in the log |
 | Construct path | verified in the target's crate; a rejected body is reverted | `crates/rheo-cli/tests/revert.rs` |
-| Gate **†** | workspace, **exit 0** (gate 206, `b62292d` clean checkout) | 235 binaries, 0 failures |
+| Gate **†** | workspace, **exit 0** (gate 207, `ce5f3d8` clean checkout) | 235 binaries, 0 failures |
 | Warnings **†** | clippy **0** · build **0** (working tree) | `--workspace --all-targets`; 42 → 0 in `2be5765` |
 
 ## Next work (value order)
@@ -223,8 +223,7 @@ me about it*. The verbs follow those promises, not the implementation.
 | report | `audit <file\|dir>` | file, directory | no |
 
 **Still to do:** `compact` has two meanings (alias, dead-code audit) — keep one
-and move the other to `audit --dead-code`; and the Python `optimize` refusal must
-name which adapters have one, not "Rust only".
+and move the other to `audit --dead-code`.
 
 ## The edit law (edit, not reprint)
 
@@ -272,10 +271,10 @@ writers are already `&[Stmt]`-shaped, which is what makes this cheap.
 - **The audit sentence is the clause echo, not the contract.** The `# Safety`
   verdict (`62d8b08`), the failure point (`2c58f0c`), the signature
   (`8c2bc9f`) and the mechanism line (`9b14967`) print; it still echoes.
-- **Python's `check` is a subset; `optimize`/`write` are absent.** The check
-  covers the emitter's declared bodies (14/17 on the breadth package) and names
-  the rest: a nested def head, a fold, one out-of-table sentence. A `yield`
-  loop with a tail refuses by name.
+- **Python's `check` is the emitter's declared subset; `write`/`optimize` are
+  behaviour-gated.** 17/17 on the breadth package; a write or rewrite needs a
+  covering test (unittest or a bare-function `test_*.py`) and reverts on a new
+  failure. A `yield` loop with a tail still refuses by name.
 - **The prose reader counts quantities, not sentences, and reads no language
   branch.** A sentence with no quantity is invisible; a French document produced
   a false contradiction (`150 EUR exceeds 100 EUR for `le``), exit 2. The
