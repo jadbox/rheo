@@ -558,7 +558,15 @@ impl Block {
                     value,
                     guard,
                 } => {
-                    if matches!(*op, StateRelation::Set | StateRelation::AppendText) {
+                    if matches!(
+                        *op,
+                        StateRelation::Set
+                            | StateRelation::Add
+                            | StateRelation::Subtract
+                            | StateRelation::Multiply
+                            | StateRelation::Divide
+                            | StateRelation::AppendText
+                    ) {
                         // `x = v` and `x += v` both write a place; `obj.field`
                         // and `xs[i]` are places just as a name is.
                         if !place(collection) {
@@ -582,13 +590,32 @@ impl Block {
                             return Err("a drop takes no value".to_string());
                         }
                         (StateRelation::DropLast | StateRelation::DropFirst, None) => {}
-                        (StateRelation::Set, Some(Expr::Text(text)))
-                            if !crate::code_source::is_expression(text) =>
-                        {
+                        (
+                            StateRelation::Set
+                            | StateRelation::Add
+                            | StateRelation::Subtract
+                            | StateRelation::Multiply
+                            | StateRelation::Divide,
+                            Some(Expr::Text(text)),
+                        ) if !crate::code_source::is_expression(text) => {
                             return Err(format!("`{text}` is not one assigned value"));
                         }
-                        (StateRelation::Set, Some(_)) => {}
-                        (StateRelation::Set, None) => {
+                        (
+                            StateRelation::Set
+                            | StateRelation::Add
+                            | StateRelation::Subtract
+                            | StateRelation::Multiply
+                            | StateRelation::Divide,
+                            Some(_),
+                        ) => {}
+                        (
+                            StateRelation::Set
+                            | StateRelation::Add
+                            | StateRelation::Subtract
+                            | StateRelation::Multiply
+                            | StateRelation::Divide,
+                            None,
+                        ) => {
                             return Err("an assignment needs a value".to_string());
                         }
                         (StateRelation::AppendText, Some(Expr::Text(text)))
@@ -864,8 +891,10 @@ mod tests {
 
 /// The Rust spelling of the shared block statements, one level per `indent`.
 /// A statement whose body is a block: no trailing `;` is required.
-/// `a = a + b` and `a += b` are one statement: the sentence does not carry
-/// the spelling, so the writer emits the compound form.
+/// `a = a + b` → `a += b`. This is the older spelling normaliser; it is no
+/// longer the writer's law, because a compound update has its own relation and
+/// the sentence carries the operator. It stays for callers that ask what a
+/// source's equivalent compound spelling would be.
 pub fn compound_update(value: &str) -> Option<String> {
     let value = value.trim_end_matches(';').trim();
     let (left, right) = value.split_once(" = ")?;

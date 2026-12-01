@@ -367,6 +367,7 @@ impure boundaries.
 | `personality-plugin` | declared persona: name, identity, traits, preferences | `plugin-api` |
 | `world-plugin` | UTC time, date, day, year (civil-from-days) | `plugin-api` |
 | `plugin-lp` | robust LP/MILP prompt projection | `rheo-math` |
+| `rheo-probability` | exact probability spaces and seeded rolls; `pre` plugin | `rheo-math`, `plugin-api` |
 | `rheo-math` | `BigRational`, units, `Spec`, MILP | pure Rust |
 | `rheo-library` | global library and BM25 ledger | pure Rust |
 
@@ -420,6 +421,31 @@ courtesy is answered as a `Remark`: it carries no span, no row, and no claim.
 The cue list is closed and lives in `plugin-formalities`, so the CLI persona
 and the reader answer the same way.
 
+**Probability is a count; a roll is a sample.** A finite *space* is one or more
+independent, equal-likelihood coin or die trials, possibly mixed (`1d6 + 1d8`,
+`2d6 and a coin`). A probability question is answered by exhaustive enumeration
+over that space, in exact rationals, and the answer names `favorable/total` and
+the reduced fraction; the enumeration cap is 1,000,000 outcomes, above which the
+question refuses rather than samples. An event is an atom (face, sum, or
+all-equal), a count range (`exactly k`, `at least k`, …, with one/any/all as
+special cases), or a Boolean composition (`not`, `and`, `or`). A bare space is a
+roll; `space: event` is the canonical probability form. A roll is drawn from the
+same space by a seeded generator (SplitMix64 with rejection for an unbiased
+face), prints its seed and a replay line, and is labelled a sample, not an
+observation. A repeat lives in the sentence (`roll 3d6 5 times`, `roll 2x 3d6`);
+`--seed N` is the reproducible flag. A stated seed (`Seed 42.`, `the seed is
+42`) is a session soft fact: it is removed from the prompt and appended to a
+later probability or roll prompt that states none, so the conversation's own
+history is the memory. It is not persisted. The surface grammar is closed —
+nouns, `NdM`, number words, parity, comparisons, lists, sums, doubles, counts,
+and Boolean composition — so an unmapped phrase falls through and an ambiguous
+face (`two dice show a 1 or 2` without a scope) refuses with lawful rewrites. The
+plugin runs before `calc`, and the service's pragmatic path calls the same
+`answer`, because a dice prompt is not arithmetic. One code projection composes
+the law: a typed page is text and `Effect` parts, and a Rust server carries one
+page plus an optional route. The `UniformDice` effect renders a std-only server
+that rolls per request and carries the seed in an HTML comment. Decision
+[`0161`](./decisions/0161-probability-and-rolls.md).
 
 ## 8. Translator
 
@@ -1861,6 +1887,15 @@ must return nothing. TypeScript and Python refuse a state body by name until
 their emitters exist. Measured: the snake's `advance` explains and re-emits
 exactly its own body, so `optimize` reports it canonical.
 
+**A compound place update is its own clause.** `t += v`, `t -= v`, `t *= v`,
+and `t /= v` on a place read as `adds v to t`, `subtracts v from t`,
+`multiplies t by v`, and `divides t by v`; a plain `t = t + v` stays `sets t to
+t + v`. The verb is the relation, so the writer re-emits the operator the
+source chose instead of normalising one spelling into the other. A bare local
+keeps its restated statement, and an operator outside the four (`%=`, `^=`,
+`|=`, shifts) is restated whole: the clause grammar does not name it, so it is
+never guessed into an arithmetic meaning.
+
 **The same `Spec` emits TypeScript.** `code_ts::synthesize` parses the request
 with `project_request`/`project_prose` — the Rust mechanism law — and emits the
 TypeScript realization: `values.reduce((a, b) => a + b, 0)`, `a * b, 1`,
@@ -3025,6 +3060,7 @@ the graphics workspace. A needed algebra change is proposed and measured in
 | [`0137`](./decisions/0137-support-obligation.md) | support is a checked obligation, not a score |
 | [`0138`](./decisions/0138-cross-domain-join.md) | one quantity, two artifacts |
 | [`0139`](./decisions/0139-exact-compaction.md) | the form that remains |
+| [`0161`](./decisions/0161-probability-and-rolls.md) | probability is a count; a roll is a sample |
 
 The testing method is [`testing.md`](./testing.md). The inherited ontology is
 [`philosophy.md`](./philosophy.md). The measured corpus, gate, and open work

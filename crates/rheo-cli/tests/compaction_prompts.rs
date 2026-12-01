@@ -237,24 +237,33 @@ fn simplify_a_directory_dispatches_by_adapter() {
 }
 
 #[test]
-fn a_prose_file_has_no_code_adapter() {
+fn a_prose_file_takes_the_prose_law() {
     // An unknown extension used to fall through to the Rust adapter. A prose
-    // file must refuse by name instead of being parsed as code.
+    // file must be read by the prose law, never parsed as code: `audit` reports
+    // its claims, and `map` (a function inventory) still refuses by name.
     let dir = temp_dir("prose-adapter");
     let md = dir.join("notes.md");
     fs::write(&md, "A task is a unit of work.\n").unwrap();
 
-    for verb in ["audit", "map"] {
-        let output = Command::new(bin())
-            .args(["ask", &format!("{verb} {}", md.display())])
-            .output()
-            .expect("run ask <verb> <prose file>");
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert!(
-            stderr.contains("no code adapter"),
-            "{verb} did not refuse the prose file: {stderr}"
-        );
-    }
+    let audit = Command::new(bin())
+        .args(["ask", &format!("audit {}", md.display())])
+        .output()
+        .expect("run ask audit <prose file>");
+    let stdout = String::from_utf8_lossy(&audit.stdout);
+    assert!(
+        stdout.contains("prose") && stdout.contains("claims"),
+        "audit did not read the prose file: {stdout}"
+    );
+
+    let map = Command::new(bin())
+        .args(["ask", &format!("map {}", md.display())])
+        .output()
+        .expect("run ask map <prose file>");
+    let stderr = String::from_utf8_lossy(&map.stderr);
+    assert!(
+        stderr.contains("no code adapter"),
+        "map did not refuse the prose file: {stderr}"
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 

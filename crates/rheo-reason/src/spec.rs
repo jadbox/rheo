@@ -1587,6 +1587,10 @@ pub fn request_clause_declared(clause: &str) -> bool {
             "maps ",
             "binds ",
             "sets ",
+            "adds ",
+            "subtracts ",
+            "multiplies ",
+            "divides ",
             "counts ",
             "skips ",
             "opens ",
@@ -2508,12 +2512,16 @@ fn strip_owner(text: &str) -> &str {
     // owner may carry syntax (`agreed<'a>`), so the name is not a bare
     // identifier.
     let rest = after[close + 1..].trim_start();
-    const CUES: [&str; 12] = [
+    const CUES: [&str; 16] = [
         "returns ",
         "keeps ",
         "keep ",
         "binds ",
         "sets ",
+        "adds ",
+        "subtracts ",
+        "multiplies ",
+        "divides ",
         "appends ",
         "maps ",
         "for each ",
@@ -3720,12 +3728,11 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
         for arm in spec.effects.iter().filter(|effect| arm_kind(effect.kind)) {
             clauses.push(format!("returns `{}` when `{}`", arm.object, arm.subject));
         }
-        if let Some(default) = spec.effects.iter().find(|effect| {
-            matches!(
-                effect.kind,
-                "if_default" | "if_default_block" | "otherwise"
-            )
-        }) {
+        if let Some(default) = spec
+            .effects
+            .iter()
+            .find(|effect| matches!(effect.kind, "if_default" | "if_default_block" | "otherwise"))
+        {
             clauses.push(format!("otherwise `{}`", default.object));
         }
         return Ok(format!("{}.", clauses.join("; ")));

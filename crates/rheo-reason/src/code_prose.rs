@@ -622,29 +622,48 @@ fn sequence(name: &str, prefix: &str, body: &str) -> Result<Option<String>, Stri
 /// `xs.pop()`, `xs.remove(0)`, in any adapter's spelling. Returns
 /// `(collection, relation, value)` for the four element laws.
 /// An assignment to a place the IR knows: `s.counts[i] += 1`, `*p = v`.
-/// A bare identifier keeps its older restated form, so the corpus does not
-/// move under a change of spelling.
-fn place_assignment(statement: &str) -> Option<(String, String)> {
+/// A compound update is its own sentence (`adds v to t`), so the writer keeps
+/// the spelling the source chose. A bare name keeps its restated form, so the
+/// corpus does not move under a change of spelling.
+pub(crate) fn place_assignment(statement: &str) -> Option<String> {
     let statement = statement.trim().trim_end_matches(';').trim();
-    let (target, value) = if let Some((target, value)) = statement.split_once(" += ") {
-        (
-            target.trim(),
-            format!("{} + {}", target.trim(), value.trim()),
-        )
-    } else if let Some((target, value)) = statement.split_once(" -= ") {
-        (
-            target.trim(),
-            format!("{} - {}", target.trim(), value.trim()),
-        )
-    } else if let Some((target, value)) = statement.split_once(" = ") {
-        (target.trim(), value.trim().to_string())
-    } else {
-        return None;
-    };
+    for op in ["+=", "-=", "*=", "/="] {
+        if let Some((target, value)) = statement.split_once(&format!(" {op} ")) {
+            // A bare name keeps its restated form, so the corpus does not move
+            // under a change of spelling; a place names its verb.
+            if plain(target.trim()) {
+                return None;
+            }
+            return compound_place_clause(target.trim(), op, value.trim());
+        }
+    }
+    let (target, value) = statement.split_once(" = ")?;
+    let target = target.trim();
     if plain(target) || !crate::block::place(target) {
         return None;
     }
-    Some((target.to_string(), value))
+    Some(format!(
+        "sets {} to {}",
+        crate::prose::fence(target),
+        crate::prose::fence(value.trim())
+    ))
+}
+
+/// The sentence a compound place update spells: the operator is the verb, so
+/// `t += v` and `t = t + v` are different sentences. One table for both
+/// readers.
+pub(crate) fn compound_place_clause(target: &str, op: &str, value: &str) -> Option<String> {
+    if !crate::block::place(target) {
+        return None;
+    }
+    let (target, value) = (crate::prose::fence(target), crate::prose::fence(value));
+    Some(match op {
+        "+=" => format!("adds {value} to {target}"),
+        "-=" => format!("subtracts {value} from {target}"),
+        "*=" => format!("multiplies {target} by {value}"),
+        "/=" => format!("divides {target} by {value}"),
+        _ => return None,
+    })
 }
 
 fn state_mutation(statement: &str) -> Option<(String, &'static str, String)> {
@@ -734,13 +753,10 @@ fn statement_clause(name: &str, statement: &str) -> Result<String, String> {
         return Ok(crate::prose::state_clause(relation, &collection, &value));
     }
     // A mutation of a place is the same clause TypeScript states for the same
-    // shape: sets the place to its new value.
-    if let Some((target, value)) = place_assignment(statement) {
-        return Ok(format!(
-            "sets {} to {}",
-            crate::prose::fence(&target),
-            crate::prose::fence(&value)
-        ));
+    // shape: a compound update names its verb, a plain assignment sets the
+    // place to its new value.
+    if let Some(clause) = place_assignment(statement) {
+        return Ok(clause);
     }
     // At the function's own body, a terminated call is a step even when its
     // argument carries braces (`xs.insert(x, S { .. });`): the body law would
@@ -2504,9 +2520,10 @@ mod tests {
         )
         .expect("multi loop");
         assert!(text.contains("for each x in `xs`"), "{text}");
-        // A compound assignment is the desugared rebinding.
-        assert!(text.contains("sets `sum` to `sum + x`"), "{text}");
-        assert!(text.contains("sets `count` to `count + 1`"), "{text}");
+        // A compound place update is its own clause: the verb carries the
+        // operator, so the writer re-emits the source spelling.
+        assert!(text.contains("adds x to `sum`"), "{text}");
+        assert!(text.contains("adds `1` to `count`"), "{text}");
         assert!(text.contains("returns `sum + count`"), "{text}");
     }
 

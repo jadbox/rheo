@@ -238,9 +238,11 @@ fn statement_run(name: &str, rest: &str, prefix: &str) -> Option<String> {
         clauses.push(prefix.to_string());
     }
     for line in rest.lines().map(str::trim).filter(|line| !line.is_empty()) {
-        if ["if ", "for ", "while ", "def ", "class ", "return ", "with ", "try:", "else:", "elif "]
-            .iter()
-            .any(|cue| line.starts_with(cue))
+        if [
+            "if ", "for ", "while ", "def ", "class ", "return ", "with ", "try:", "else:", "elif ",
+        ]
+        .iter()
+        .any(|cue| line.starts_with(cue))
         {
             return None;
         }
@@ -795,6 +797,18 @@ fn py_source(
                     }
                     crate::synth_body::StateRelation::Set => {
                         format!("{} = {}", step.collection, step.value)
+                    }
+                    crate::synth_body::StateRelation::Add => {
+                        format!("{} += {}", step.collection, step.value)
+                    }
+                    crate::synth_body::StateRelation::Subtract => {
+                        format!("{} -= {}", step.collection, step.value)
+                    }
+                    crate::synth_body::StateRelation::Multiply => {
+                        format!("{} *= {}", step.collection, step.value)
+                    }
+                    crate::synth_body::StateRelation::Divide => {
+                        format!("{} /= {}", step.collection, step.value)
                     }
                     crate::synth_body::StateRelation::AppendText => {
                         format!("{} += {}", step.collection, step.value)

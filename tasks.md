@@ -31,7 +31,7 @@ dated record, attempt, loser and status narrative lives in
 
 | surface | figure | note |
 | --- | --- | --- |
-| Rust corpus | **4026 · refused_synth 9 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; a clean checkout of HEAD measures 3986 (untracked sources) |
+| Rust corpus | **4028 · refused_synth 9 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; a clean checkout of HEAD measures 3986 (untracked sources) |
 | Authored / published TS | **63/63** and **233/233 exact**, 0 refused | `scripts/scan-ts.py`, `scripts/scan-published-ts.sh` |
 | External Rust read-back | 493/495 exact · 2 refused | itoa lib.rs spot check: 7/8, `format` is the `unsafe {…}` arm |
 | Prose golds | holdout 46/46 · judgment **11/11, false_answers 0** · register **12/12** | strict under `RHEO_REQUIRE_INPUTS` |
@@ -257,9 +257,12 @@ stays the single index of what moves.
   to the prose law (it refused "no code adapter" before), and the result is
   thin: 37 sections, **1 claim, 9 quantities skipped**. The numeric-claim shapes
   are the lever for the prose half.
-- **`x = x + v` is canonicalised to `x += v`** on a place, in both adapters
-  (`adapter::compound_update`). A source that wrote `=` loses that spelling; the
-  sentence does not carry the operator. Stated, not hidden.
+- **Compound place updates keep their spelling** (fixed 2026-11-30): `t += v`
+  and `t = t + v` were one sentence (`sets t to t + v`) and the writer
+  normalised both to `+=`, so a `=` source lost. A compound update on a place
+  is now its own clause (`adds v to t`) with a relation per operator (`Add`,
+  `Subtract`, `Multiply`, `Divide`); an operator outside those four is restated
+  whole. `adapter::compound_update` no longer decides the emitted form.
 - **A bare member name is refused without a hint.** `check file.ts:put` while
   `PriceCache.put` exists says "not a function"; the refusal should name the
   qualified form it can see.

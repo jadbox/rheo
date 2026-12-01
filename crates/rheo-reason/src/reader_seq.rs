@@ -302,9 +302,11 @@ fn assignment_clause(statement: &str) -> Option<String> {
     if statement.starts_with("let ") {
         return None;
     }
-    // `x op= v` is `x = x op v` when the place is a plain name: one
-    // evaluation of the name, exactly the compound operator's meaning.
-    for op in ["+=", "-=", "*=", "/=", "%=", "^=", "&=", "|="] {
+    // `x op= v` on a place is its own clause (`adds v to x`); the operator's
+    // meaning is unchanged, and the writer keeps the spelling. An operator the
+    // clause grammar does not name (`^=`, `|=`, …) is restated whole, because
+    // the shared `sets` clause cannot carry its form.
+    for op in ["+=", "-=", "*=", "/="] {
         if let Some((target, value)) = statement.split_once(&format!(" {op} ")) {
             let target = target.trim();
             // A pure place is read twice; a call in it would run twice.
@@ -315,13 +317,16 @@ fn assignment_clause(statement: &str) -> Option<String> {
             if value.is_empty() {
                 return None;
             }
-            let symbol = &op[..op.len() - 1];
-            return Some(format!(
-                "sets {} to {}",
-                fence(target),
-                fence(&flat(&format!("{target} {symbol} {value}")))
-            ));
+            return crate::code_prose::compound_place_clause(target, op, &flat(value));
         }
+    }
+    // A compound operator outside the four is not the `sets` shape: the
+    // caller restates the statement, which keeps its source spelling.
+    if ["%=", "^=", "&=", "|=", "<<=", ">>="]
+        .iter()
+        .any(|op| statement.contains(&format!(" {op} ")))
+    {
+        return None;
     }
     let (target, value) = split_equals(statement)?;
     let target = target.trim();
@@ -1436,11 +1441,15 @@ mod tests {
         );
         // A comparison and a compound assignment are not rebindings.
         assert!(explain_sequence("f", "let mut x = 0;\n    if x == 0 { x = 1; }\n    x").is_some());
-        // A compound assignment is the desugared rebinding, exact for a name.
+        // A compound place update is its own clause: the verb carries the
+        // operator, so the writer re-emits the source spelling.
         assert_eq!(
             assignment_clause("x += 1").as_deref(),
-            Some("sets `x` to `x + 1`")
+            Some("adds `1` to `x`")
         );
+        // An operator the clause grammar does not name is restated whole,
+        // never guessed into an arithmetic meaning.
+        assert!(assignment_clause("x ^= 1").is_none());
         assert!(assignment_clause("x == 1").is_none());
     }
 

@@ -475,12 +475,11 @@ fn a_guarded_binding_synthesizes() {
 
 #[test]
 fn an_eternal_loop_synthesizes() {
-    let prose =
-        "`spin` loop [sets `i` to `i + 1`; when `done()`, then `return 1`]; returns nothing.";
+    let prose = "`spin` loop [adds `1` to `i`; when `done()`, then `return 1`]; returns nothing.";
     let spec = project_prose("t", prose).expect("eternal loop");
     let made = synth_with(&spec, Some("fn spin(mut i: i64) -> i64")).expect("eternal loop");
     assert!(made.source.contains("loop {"), "{}", made.source);
-    // The sentence carries one form; the writer spells it `i += 1`.
+    // A compound place update is its own sentence; the writer spells `i += 1`.
     assert!(made.source.contains("i += 1;"), "{}", made.source);
     assert!(made.source.contains("return 1;"), "{}", made.source);
     // The unit return is a statement, not a value.

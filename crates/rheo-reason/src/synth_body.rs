@@ -297,8 +297,42 @@ pub enum StateRelation {
     DropFirst,
     /// `x = v`: a rebinding, the seed or step of a fold.
     Set,
-    /// `t += v`: text accumulation, one value at a time.
+    /// `t += v` on a place: the sentence names the verb, so both `t += v` and
+    /// `t = t + v` keep their spelling.
+    Add,
+    Subtract,
+    Multiply,
+    Divide,
+    /// `t += v` on text: accumulation, one value at a time.
     AppendText,
+}
+
+impl StateRelation {
+    /// The relation a state clause names. One table for both the sequence and
+    /// the state-body projection, so a relation cannot exist in one only.
+    pub(crate) fn from_name(name: &str) -> Option<Self> {
+        Some(match name {
+            "append" => Self::Append,
+            "insert_front" => Self::InsertFront,
+            "drop_last" => Self::DropLast,
+            "drop_first" => Self::DropFirst,
+            "set" => Self::Set,
+            "add" => Self::Add,
+            "subtract" => Self::Subtract,
+            "multiply" => Self::Multiply,
+            "divide" => Self::Divide,
+            "append_text" => Self::AppendText,
+            _ => return None,
+        })
+    }
+
+    /// Whether the relation writes a place by a compound operator.
+    fn compound(self) -> bool {
+        matches!(
+            self,
+            Self::Add | Self::Subtract | Self::Multiply | Self::Divide
+        )
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1177,15 +1211,8 @@ fn build_sequence(
             }),
             "state" => Ok(Stmt::Mutate {
                 collection: effect.subject.clone(),
-                op: match effect.relation.as_str() {
-                    "append" => StateRelation::Append,
-                    "insert_front" => StateRelation::InsertFront,
-                    "drop_last" => StateRelation::DropLast,
-                    "drop_first" => StateRelation::DropFirst,
-                    "set" => StateRelation::Set,
-                    "append_text" => StateRelation::AppendText,
-                    other => return Err(format!("no state relation `{other}`")),
-                },
+                op: StateRelation::from_name(&effect.relation)
+                    .ok_or_else(|| format!("no state relation `{}`", effect.relation))?,
                 value: Some(Expr::Text(effect.object.clone())),
                 guard: None,
             }),
@@ -1394,15 +1421,10 @@ fn state_body(spec: &Spec) -> Result<Body, String> {
                 });
             }
             "state" => {
-                let relation = match effect.relation.as_str() {
-                    "insert_front" => StateRelation::InsertFront,
-                    "append" => StateRelation::Append,
-                    "drop_last" => StateRelation::DropLast,
-                    "drop_first" => StateRelation::DropFirst,
-                    "set" => StateRelation::Set,
-                    other => return Err(format!("an unsupported state relation `{other}`")),
-                };
-                if relation == StateRelation::Set {
+                let relation = StateRelation::from_name(&effect.relation).ok_or_else(|| {
+                    format!("an unsupported state relation `{}`", effect.relation)
+                })?;
+                if relation == StateRelation::Set || relation.compound() {
                     if !crate::block::place(&effect.subject) {
                         return Err("an assignment needs a place".to_string());
                     }
@@ -1423,7 +1445,11 @@ fn state_body(spec: &Spec) -> Result<Body, String> {
                             return Err("a drop takes no value".to_string());
                         }
                     }
-                    StateRelation::Set => {
+                    StateRelation::Set
+                    | StateRelation::Add
+                    | StateRelation::Subtract
+                    | StateRelation::Multiply
+                    | StateRelation::Divide => {
                         if !crate::code_source::is_expression(&value) {
                             return Err("an assignment needs one value".to_string());
                         }

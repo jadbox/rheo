@@ -23,7 +23,9 @@ pub fn sequence_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
         // A lone binding or return is the value law's, not a sequence's.
         // A lone statement is a unit body: a restated span, a set, an append.
         let lone_statement = (trimmed.starts_with("then `") && trimmed.ends_with('`'))
-            || trimmed.starts_with("sets ")
+            || ["sets ", "adds ", "subtracts ", "multiplies ", "divides "]
+                .iter()
+                .any(|cue| trimmed.starts_with(cue))
             || trimmed.starts_with("appends ");
         // A lone flat guard is a unit body when its arm is a mutation: the
         // shape only the TypeScript reader emits, so Rust is untouched.
@@ -38,9 +40,17 @@ pub fn sequence_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
                 // restated statement: the clause law owns it, so a lone
                 // guard with a return arm is a body.
                 bare.starts_with("return ")
-                    || ["appends ", "sets ", "writes "]
-                        .iter()
-                        .any(|cue| bare.starts_with(cue))
+                    || [
+                        "appends ",
+                        "sets ",
+                        "writes ",
+                        "adds ",
+                        "subtracts ",
+                        "multiplies ",
+                        "divides ",
+                    ]
+                    .iter()
+                    .any(|cue| bare.starts_with(cue))
                     || bare.ends_with("++")
                     || bare.ends_with("--")
             });
@@ -653,9 +663,19 @@ fn branch_effects(then: &str, span: &Span, effects: &mut Vec<Effect>) -> Option<
         effects.push(effect("return", "", "then", value.trim(), span));
         return Some(());
     }
-    if ["binds ", "sets ", "writes ", "appends ", "for each "]
-        .iter()
-        .any(|cue| inner.starts_with(cue))
+    if [
+        "binds ",
+        "sets ",
+        "writes ",
+        "appends ",
+        "adds ",
+        "subtracts ",
+        "multiplies ",
+        "divides ",
+        "for each ",
+    ]
+    .iter()
+    .any(|cue| inner.starts_with(cue))
     {
         clause_effects(&inner, span, effects)
     } else {
@@ -731,9 +751,18 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
             let mut guard_effect = effect("guard", &condition, "holds", "true", span);
             guard_effect.form = "flat".to_string();
             effects.push(guard_effect);
-            if ["binds ", "sets ", "appends ", "writes "]
-                .iter()
-                .any(|cue| then.starts_with(cue))
+            if [
+                "binds ",
+                "sets ",
+                "appends ",
+                "writes ",
+                "adds ",
+                "subtracts ",
+                "multiplies ",
+                "divides ",
+            ]
+            .iter()
+            .any(|cue| then.starts_with(cue))
             {
                 clause_effects(&then, span, effects)?;
             } else {
@@ -836,32 +865,39 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
         }
         return Some(());
     }
-    // An accumulation is a rebinding: `adds v to a` is `sets a to a + v`, and
-    // the writer spells the rebinding as `a += v`. The clause appears inside a
-    // loop body, so the fold law (top-level only) cannot own it.
-    if let Some(rest) = clause.strip_prefix("adds ") {
-        let (value, target) = rest.split_once(" to ")?;
-        let (target, value) = (fenced(target)?, fenced(value)?);
-        effects.push(effect(
-            "state",
-            &target,
-            "set",
-            &format!("{target} + {value}"),
-            span,
-        ));
-        return Some(());
+    // A compound place update is its own sentence: `adds v to t`,
+    // `subtracts v from t`, `multiplies t by v`, `divides t by v`. The verb
+    // is the relation, so `t += v` and `t = t + v` keep their spelling.
+    for (verb, separator, relation) in [
+        ("adds ", " to ", "add"),
+        ("subtracts ", " from ", "subtract"),
+    ] {
+        if let Some(rest) = clause.strip_prefix(verb) {
+            // The target is a place and sits last: the value may itself contain
+            // the separator (`a.to_b()`), so the last one splits.
+            let (value, target) = rest.rsplit_once(separator)?;
+            effects.push(effect(
+                "state",
+                &fenced(target)?,
+                relation,
+                &fenced(value)?,
+                span,
+            ));
+            return Some(());
+        }
     }
-    if let Some(rest) = clause.strip_prefix("multiplies ") {
-        let (target, value) = rest.split_once(" by ")?;
-        let (target, value) = (fenced(target)?, fenced(value)?);
-        effects.push(effect(
-            "state",
-            &target,
-            "set",
-            &format!("{target} * {value}"),
-            span,
-        ));
-        return Some(());
+    for (verb, relation) in [("multiplies ", "multiply"), ("divides ", "divide")] {
+        if let Some(rest) = clause.strip_prefix(verb) {
+            let (target, value) = rest.split_once(" by ")?;
+            effects.push(effect(
+                "state",
+                &fenced(target)?,
+                relation,
+                &fenced(value)?,
+                span,
+            ));
+            return Some(());
+        }
     }
     if let Some(assigned) = clause.strip_prefix("sets ") {
         // `sets `x` to `v`` rebinds one place.

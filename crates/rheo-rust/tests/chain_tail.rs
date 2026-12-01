@@ -18,7 +18,7 @@ fn a_terminated_call_is_a_step_and_keeps_its_terminator() {
 
 #[test]
 fn a_compound_place_assignment_is_written_as_the_compound_form() {
-    let sentence = r#"`advance` sets `self.clock` to `self.clock + seconds`."#;
+    let sentence = r#"`advance` adds `seconds` to `self.clock`."#;
     let spec = project_prose("test", sentence).expect("spec");
     let made = synth_with(&spec, Some("fn advance(&mut self, seconds: u64)")).expect("synth");
     assert!(
@@ -26,6 +26,34 @@ fn a_compound_place_assignment_is_written_as_the_compound_form() {
         "{}",
         made.body
     );
+}
+
+#[test]
+fn a_plain_place_assignment_keeps_the_plain_form() {
+    let sentence = r#"`advance` sets `self.clock` to `self.clock + seconds`."#;
+    let spec = project_prose("test", sentence).expect("spec");
+    let made = synth_with(&spec, Some("fn advance(&mut self, seconds: u64)")).expect("synth");
+    assert!(
+        made.body.contains("self.clock = self.clock + seconds;"),
+        "{}",
+        made.body
+    );
+}
+
+#[test]
+fn the_sibling_operators_keep_their_verbs() {
+    for (sentence, expected) in [
+        (
+            r#"`f` subtracts `1` from `self.count`."#,
+            "self.count -= 1;",
+        ),
+        (r#"`f` multiplies `self.count` by `2`."#, "self.count *= 2;"),
+        (r#"`f` divides `self.count` by `2`."#, "self.count /= 2;"),
+    ] {
+        let spec = project_prose("test", sentence).expect("spec");
+        let made = synth_with(&spec, Some("fn f(&mut self)")).expect("synth");
+        assert!(made.body.contains(expected), "{}", made.body);
+    }
 }
 
 #[test]

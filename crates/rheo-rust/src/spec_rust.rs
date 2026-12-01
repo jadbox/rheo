@@ -391,15 +391,19 @@ pub(crate) fn synth_rust_body(
                         format!("{}.remove(0);", step.collection)
                     }
                     rheo_reason::adapter::StateRelation::Set => {
-                        // The sentence states one form; the writer spells a
-                        // place update the way a person does (`x += v`).
-                        let text = format!("{} = {}", step.collection, step.value);
-                        if step.collection.contains(['.', '[']) {
-                            let text = rheo_reason::adapter::compound_update(&text).unwrap_or(text);
-                            format!("{text};")
-                        } else {
-                            format!("{text};")
-                        }
+                        format!("{} = {};", step.collection, step.value)
+                    }
+                    rheo_reason::adapter::StateRelation::Add => {
+                        format!("{} += {};", step.collection, step.value)
+                    }
+                    rheo_reason::adapter::StateRelation::Subtract => {
+                        format!("{} -= {};", step.collection, step.value)
+                    }
+                    rheo_reason::adapter::StateRelation::Multiply => {
+                        format!("{} *= {};", step.collection, step.value)
+                    }
+                    rheo_reason::adapter::StateRelation::Divide => {
+                        format!("{} /= {};", step.collection, step.value)
                     }
                     rheo_reason::adapter::StateRelation::AppendText => {
                         format!("{}.push({});", step.collection, step.value)
@@ -982,8 +986,7 @@ fn rust_sequence(
                 // A block statement (`if`, `match`, `loop`, …) is not
                 // terminated: a `;` after the brace is a separate empty
                 // statement, and the source does not carry one.
-                let value =
-                    rheo_reason::adapter::compound_update(value).unwrap_or_else(|| value.clone());
+                let value = value.clone();
                 if value.trim_end().ends_with(';') {
                     // A restated span carries its own terminator.
                     out.push_str(&format!("{pad}{value}\n"));
@@ -1061,13 +1064,11 @@ fn rust_sequence(
                     StateRelation::Append => format!("{collection}.push({});", value(mutated)?),
                     StateRelation::DropLast => format!("{collection}.pop();"),
                     StateRelation::DropFirst => format!("{collection}.remove(0);"),
-                    StateRelation::Set => {
-                        let text = format!("{collection} = {}", value(mutated)?);
-                        // The sentence carries one form; the writer spells it
-                        // the way a person does: `x += v`.
-                        let text = rheo_reason::adapter::compound_update(&text).unwrap_or(text);
-                        format!("{text};")
-                    }
+                    StateRelation::Set => format!("{collection} = {};", value(mutated)?),
+                    StateRelation::Add => format!("{collection} += {};", value(mutated)?),
+                    StateRelation::Subtract => format!("{collection} -= {};", value(mutated)?),
+                    StateRelation::Multiply => format!("{collection} *= {};", value(mutated)?),
+                    StateRelation::Divide => format!("{collection} /= {};", value(mutated)?),
                     StateRelation::AppendText => format!("{collection}.push({});", value(mutated)?),
                 };
                 match guard {
@@ -1980,7 +1981,11 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
         parts.push(format!("_ => {},", default.object));
         let body = format!("match {scrutinee} {{\n    {}\n}}", parts.join("\n    "));
         let source = format!("{signature} {{\n    {body}\n}}\n");
-        let params = if param.is_empty() { Vec::new() } else { vec![param] };
+        let params = if param.is_empty() {
+            Vec::new()
+        } else {
+            vec![param]
+        };
         return Ok(Generated {
             source,
             name,
