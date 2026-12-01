@@ -1318,10 +1318,14 @@ enum Frame {
         attempt: Vec<crate::block::Stmt>,
         error: String,
         fallback: Vec<crate::block::Stmt>,
+        /// The block that runs when the attempt raised nothing.
+        success: Option<Vec<crate::block::Stmt>>,
         /// The closing block, when the source stated one.
         finally: Option<Vec<crate::block::Stmt>>,
         /// The `except` marker was seen; the next statements fill the fallback.
         in_fallback: bool,
+        /// The `else` marker was seen; the next statements fill the success arm.
+        in_success: bool,
         /// The `finally` marker was seen; the next statements fill the closing.
         in_finally: bool,
     },
@@ -1355,12 +1359,16 @@ impl Frame {
             Frame::Try {
                 attempt,
                 fallback,
+                success,
                 finally,
                 in_fallback,
+                in_success,
                 in_finally,
                 ..
             } => Ok(if *in_finally {
                 finally.get_or_insert_with(Vec::new)
+            } else if *in_success {
+                success.get_or_insert_with(Vec::new)
             } else if *in_fallback {
                 fallback
             } else {
@@ -1537,10 +1545,23 @@ fn build_sequence(
                 attempt: Vec::new(),
                 error: String::new(),
                 fallback: Vec::new(),
+                success: None,
                 finally: None,
                 in_fallback: false,
+                in_success: false,
                 in_finally: false,
             }),
+            "success" => match frames.last_mut() {
+                Some(Frame::Try {
+                    success,
+                    in_success,
+                    ..
+                }) => {
+                    *success = Some(Vec::new());
+                    *in_success = true;
+                }
+                _ => return Err("a `success` needs a `try`".to_string()),
+            },
             "except" => match frames.last_mut() {
                 Some(Frame::Try {
                     error, in_fallback, ..
@@ -1566,12 +1587,14 @@ fn build_sequence(
                     attempt,
                     error,
                     fallback,
+                    success,
                     finally,
                     ..
                 }) => open(&mut frames, &mut stmts)?.push(Stmt::Try {
                     attempt,
                     error,
                     fallback,
+                    success,
                     finally,
                 }),
                 _ => return Err("an `endtry` needs a `try`".to_string()),

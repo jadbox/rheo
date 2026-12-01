@@ -1924,6 +1924,13 @@ scope is a step of that block, with the same relation (`appends`, `drop_last`,
 `sets`). Declining it there means a loop whose only body is a `pop` cannot be
 read at all.
 
+**A recovery has a success arm.** `try [attempt] except `E` [fallback] else
+[success] finally [closing]` states all four positions, because "the attempt
+raised nothing" is a branch every language has: Python spells it `else:`, a
+writer without the keyword spells a flag and refuses by name when it cannot.
+The success arm requires a caught type — without one, "raised nothing" has no
+meaning.
+
 **A caught type is a span, not a name.** `except (A, B):` is one relation: the
 handler's type is a code span the adapter emits verbatim, so a tuple is the same
 clause as one name. A bare `except:` is still refused, because the type it

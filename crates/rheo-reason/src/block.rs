@@ -58,6 +58,9 @@ pub enum Stmt {
         attempt: Vec<Stmt>,
         error: String,
         fallback: Vec<Stmt>,
+        /// The block that runs when the attempt raised nothing (Python's
+        /// `else:`). A writer whose language has no such arm refuses it.
+        success: Option<Vec<Stmt>>,
         finally: Option<Vec<Stmt>>,
     },
     /// An effectful conditional: a guarded statement block, with an optional
@@ -606,6 +609,7 @@ impl Block {
                     attempt,
                     error,
                     fallback,
+                    success,
                     finally,
                 } => {
                     // The error is a code span naming the caught type; it is
@@ -621,9 +625,15 @@ impl Block {
                     } else if !crate::code_source::is_expression(error) {
                         return Err(format!("`{error}` is not a caught error type"));
                     }
+                    // A success arm runs when the attempt raised nothing: it
+                    // needs the handler that decides what raising means.
+                    if success.is_some() && error.trim().is_empty() {
+                        return Err("a `try` success arm needs a caught error type".to_string());
+                    }
                     for stmt in attempt
                         .iter()
                         .chain(fallback)
+                        .chain(success.iter().flatten())
                         .chain(finally.iter().flatten())
                     {
                         Block {
@@ -1043,10 +1053,12 @@ mod tests {
                     attempt,
                     error,
                     fallback,
+                    success,
                     finally,
                 },
             ] => {
                 assert_eq!(error, "ValueError");
+                assert!(success.is_none());
                 assert_eq!(attempt.len(), 1);
                 assert_eq!(fallback.len(), 1);
                 assert!(finally.is_none());
@@ -1063,6 +1075,7 @@ mod tests {
                 attempt: Vec::new(),
                 error: "ValueError(".to_string(),
                 fallback: Vec::new(),
+                success: None,
                 finally: None,
             }],
             tail: None,

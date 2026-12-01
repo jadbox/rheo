@@ -607,12 +607,16 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
         // bodies are the clause grammar's own block form, so nesting is the
         // same scan. `try` opens, `except` carries the caught type as its
         // subject, `endtry` closes — the same three-marker frame as a scope.
-        if let Some((attempt, handler, finally)) = try_parts(clause) {
+        if let Some((attempt, handler, success, finally)) = try_parts(clause) {
             effects.push(effect("try", "", "", "body", span));
             block_effects(&split_clauses(attempt), span, effects)?;
             if let Some((error, fallback)) = handler {
                 effects.push(effect("except", &fenced(error)?, "", "body", span));
                 block_effects(&split_clauses(fallback), span, effects)?;
+            }
+            if let Some(body) = success {
+                effects.push(effect("success", "", "", "body", span));
+                block_effects(&split_clauses(body), span, effects)?;
             }
             if let Some(closing) = finally {
                 effects.push(effect("finally", "", "", "body", span));
@@ -1098,7 +1102,12 @@ fn bracketed(text: &str) -> Option<&str> {
 /// finally [closing]`. A handler and a closing block are each optional, but
 /// at least one must be stated; the remainder must be empty, so a clause the
 /// source did not state is never read as one.
-type TryParts<'a> = (&'a str, Option<(&'a str, &'a str)>, Option<&'a str>);
+type TryParts<'a> = (
+    &'a str,
+    Option<(&'a str, &'a str)>,
+    Option<&'a str>,
+    Option<&'a str>,
+);
 
 fn try_parts(clause: &str) -> Option<TryParts<'_>> {
     let rest = clause.strip_prefix("try ")?;
@@ -1111,6 +1120,12 @@ fn try_parts(clause: &str) -> Option<TryParts<'_>> {
         handler = Some((error, fallback));
         rest = after;
     }
+    let mut success = None;
+    if let Some(after) = rest.strip_prefix("else ") {
+        let (body, after) = leading_block(after)?;
+        success = Some(body);
+        rest = after;
+    }
     let mut finally = None;
     if let Some(after) = rest.strip_prefix("finally ") {
         let (closing, after) = leading_block(after)?;
@@ -1120,7 +1135,7 @@ fn try_parts(clause: &str) -> Option<TryParts<'_>> {
     if !rest.is_empty() || (handler.is_none() && finally.is_none()) {
         return None;
     }
-    Some((attempt, handler, finally))
+    Some((attempt, handler, success, finally))
 }
 
 /// The leading `[ … ]` block: its inner clauses and the text after it. A

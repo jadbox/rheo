@@ -615,10 +615,12 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
                 .handler
                 .map(|(error, fallback)| body_clauses(fallback).map(|f| (error, f)))
                 .transpose()?;
+            let success = split.success.map(body_clauses).transpose()?;
             let finally = split.finally.map(body_clauses).transpose()?;
             out.push(try_clause(
                 &attempt,
                 handler.as_ref().map(|(error, f)| (*error, f.as_slice())),
+                success.as_deref(),
                 finally.as_deref(),
             ));
             at = split.next;
@@ -991,6 +993,7 @@ fn split_with_managers(text: &str) -> Vec<&str> {
 struct TrySplit<'a> {
     attempt: &'a [&'a str],
     handler: Option<(&'a str, &'a [&'a str])>,
+    success: Option<&'a [&'a str]>,
     finally: Option<&'a [&'a str]>,
     next: usize,
 }
@@ -1021,12 +1024,10 @@ fn try_split<'a>(block: &'a [&'a str], at: usize, indent: usize) -> Result<TrySp
         return Ok(TrySplit {
             attempt: &block[at + 1..attempt_end],
             handler: None,
+            success: None,
             finally: Some(&block[attempt_end + 1..finally_end]),
             next: finally_end,
         });
-    }
-    if header == "else" {
-        return Err("a Python `try` `else` is not declared".to_string());
     }
     if header == "except" {
         return Err("a Python bare `except:` is not declared; name its error type".to_string());
@@ -1062,19 +1063,17 @@ fn try_split<'a>(block: &'a [&'a str], at: usize, indent: usize) -> Result<TrySp
     }
     let fallback_end = indented_end(block, attempt_end, indent);
     let mut next = fallback_end;
-    let mut finally = None;
+    // An `else:` runs when the attempt raised nothing.
+    let mut success = None;
     if let Some(line) = block.get(fallback_end) {
         let text = line.trim();
         if !text.is_empty() && indent_of(line) <= indent {
             let head = text.strip_suffix(':').unwrap_or(text);
             match head {
-                "finally" => {
-                    let finally_end = indented_end(block, fallback_end, indent);
-                    finally = Some(&block[fallback_end + 1..finally_end]);
-                    next = finally_end;
-                }
                 "else" => {
-                    return Err("a Python `try` `else` is not declared".to_string());
+                    let else_end = indented_end(block, fallback_end, indent);
+                    success = Some(&block[fallback_end + 1..else_end]);
+                    next = else_end;
                 }
                 head if head == "except" || head.starts_with("except ") => {
                     return Err(
@@ -1085,9 +1084,22 @@ fn try_split<'a>(block: &'a [&'a str], at: usize, indent: usize) -> Result<TrySp
             }
         }
     }
+    let mut finally = None;
+    if let Some(line) = block.get(next) {
+        let text = line.trim();
+        if !text.is_empty()
+            && indent_of(line) <= indent
+            && text.strip_suffix(':') == Some("finally")
+        {
+            let finally_end = indented_end(block, next, indent);
+            finally = Some(&block[next + 1..finally_end]);
+            next = finally_end;
+        }
+    }
     Ok(TrySplit {
         attempt: &block[at + 1..attempt_end],
         handler: Some((error, &block[attempt_end + 1..fallback_end])),
+        success,
         finally,
         next,
     })
@@ -1099,6 +1111,7 @@ fn try_split<'a>(block: &'a [&'a str], at: usize, indent: usize) -> Result<TrySp
 fn try_clause(
     attempt: &[String],
     handler: Option<(&str, &[String])>,
+    success: Option<&[String]>,
     finally: Option<&[String]>,
 ) -> String {
     let mut clause = format!("try [{}]", attempt.join("; "));
@@ -1108,6 +1121,9 @@ fn try_clause(
             rheo_reason::adapter::fence(error),
             fallback.join("; ")
         ));
+    }
+    if let Some(body) = success {
+        clause.push_str(&format!(" else [{}]", body.join("; ")));
     }
     if let Some(closing) = finally {
         clause.push_str(&format!(" finally [{}]", closing.join("; ")));
@@ -1147,6 +1163,10 @@ fn block_clauses(block: &[&str], in_loop: bool) -> Result<Vec<String>, String> {
                 .handler
                 .map(|(error, fallback)| block_clauses(fallback, in_loop).map(|f| (error, f)))
                 .transpose()?;
+            let success = split
+                .success
+                .map(|body| block_clauses(body, in_loop))
+                .transpose()?;
             let finally = split
                 .finally
                 .map(|closing| block_clauses(closing, in_loop))
@@ -1154,6 +1174,7 @@ fn block_clauses(block: &[&str], in_loop: bool) -> Result<Vec<String>, String> {
             out.push(try_clause(
                 &attempt,
                 handler.as_ref().map(|(error, f)| (*error, f.as_slice())),
+                success.as_deref(),
                 finally.as_deref(),
             ));
             at = split.next;
@@ -1966,6 +1987,7 @@ fn py_stmt(stmt: &rheo_reason::adapter::Stmt, indent: usize) -> Result<String, S
             attempt,
             error,
             fallback,
+            success,
             finally,
         } => {
             // The caught type and every body are the source's; each body is
@@ -1975,6 +1997,10 @@ fn py_stmt(stmt: &rheo_reason::adapter::Stmt, indent: usize) -> Result<String, S
             if !error.is_empty() {
                 out.push_str(&format!("{pad}except {error}:\n"));
                 out.push_str(&py_sequence(fallback, indent + 1, None)?);
+            }
+            if let Some(body) = success {
+                out.push_str(&format!("{pad}else:\n"));
+                out.push_str(&py_sequence(body, indent + 1, None)?);
             }
             if let Some(closing) = finally {
                 out.push_str(&format!("{pad}finally:\n"));
@@ -3049,19 +3075,13 @@ def sign(x):
         // A caught type is a code span: a tuple reads exactly.
         let tuple = "def f(x):\n    try:\n        y = int(x)\n    except (ValueError, TypeError):\n        y = 0\n    return y\n";
         assert!(explain_function(tuple, "f").is_ok());
-        for (source, reason) in [
-            (
-                "def f(x):\n    try:\n        y = int(x)\n    except:\n        y = 0\n    return y\n",
-                "bare `except:`",
-            ),
-            (
-                "def f(x):\n    try:\n        y = int(x)\n    except ValueError:\n        y = 0\n    else:\n        y = 1\n",
-                "`else`",
-            ),
-        ] {
-            let error = explain_function(source, "f").expect_err("must refuse");
-            assert!(error.contains(reason), "{error}");
-        }
+        // The success arm is declared: `try [A] except `E` [B] else [C]`.
+        let success = "def f(x):\n    try:\n        y = int(x)\n    except ValueError:\n        y = 0\n    else:\n        y = 1\n    return y\n";
+        assert!(explain_function(success, "f").is_ok());
+        let bare =
+            "def f(x):\n    try:\n        y = int(x)\n    except:\n        y = 0\n    return y\n";
+        let error = explain_function(bare, "f").expect_err("must refuse");
+        assert!(error.contains("bare `except:`"), "{error}");
     }
 
     #[test]
