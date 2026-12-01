@@ -669,10 +669,28 @@ fn sequence(name: &str, prefix: &str, body: &str) -> Result<Option<String>, Stri
     if segments.len() < 2 {
         return Ok(None);
     }
-    let (tail, statements) = segments.split_last().expect("two segments");
-    if statements
-        .iter()
-        .all(|statement| statement.trim().is_empty())
+    // A block that ends in `return v;` ends at its exit: the source's `;`
+    // leaves an empty final segment, and `then `return v`` would be read as a
+    // pretend statement. Inside a block the grammar states a return as
+    // `returns v`, which projects to the return statement. At the function's
+    // own body the same clause is the value tail (the writer drops the
+    // keyword), so a top-level `return v;` keeps that named refusal.
+    let mut tail_at = segments.len() - 1;
+    if segments[tail_at].trim().is_empty()
+        && BODY_DEPTH.with(|depth| depth.get()) > 1
+        && let Some(at) = segments[..tail_at]
+            .iter()
+            .rposition(|segment| !segment.trim().is_empty())
+        && is_exit(segments[at].trim())
+    {
+        tail_at = at;
+    }
+    let tail = segments[tail_at];
+    let statements = &segments[..tail_at];
+    if prefix.trim().is_empty()
+        && statements
+            .iter()
+            .all(|statement| statement.trim().is_empty())
     {
         return Ok(None);
     }
@@ -689,7 +707,9 @@ fn sequence(name: &str, prefix: &str, body: &str) -> Result<Option<String>, Stri
         clauses.push(statement_clause(name, statement)?);
     }
     let tail = tail.trim();
-    if !tail.is_empty() {
+    if tail == "return" {
+        clauses.push("returns nothing".to_string());
+    } else if !tail.is_empty() {
         // The tail may itself be a block followed by an expression.
         if tail.contains(['{', '}'])
             || ["if ", "for ", "while ", "match "]
@@ -715,6 +735,11 @@ fn sequence(name: &str, prefix: &str, body: &str) -> Result<Option<String>, Stri
         return Ok(None);
     }
     Ok(Some(format!("`{name}` {}.", clauses.join("; "))))
+}
+
+/// A statement that leaves its block: `return` or `return v`.
+fn is_exit(statement: &str) -> bool {
+    statement == "return" || statement.starts_with("return ")
 }
 
 /// A non-tail statement of a sequence: a flat call is quoted; a binding or a
@@ -3212,6 +3237,36 @@ mod tests {
         assert!(text.contains("returns `\"one\"` when k is `1`"), "{text}");
         assert!(text.contains("when k is `2`"), "{text}");
         assert!(text.contains("otherwise `\"other\"`"), "{text}");
+    }
+
+    #[test]
+    fn a_composed_branch_that_ends_in_a_return_states_the_exit() {
+        // A branch with a binding is bracketed, so its trailing `return` is the
+        // block's exit: `returns a`, never a pretend `then return a` statement,
+        // which the writer must refuse.
+        let source = "fn f(x: u8) -> usize { if x == 0 { let a = 1; return a; } 0 }";
+        let text = explain_function(source).expect("branch exit");
+        assert_eq!(
+            text,
+            "f when `x == 0`, [binds a to `1`; returns a]; returns `0`."
+        );
+        let spec = rheo_reason::adapter::project_prose("f", &text).expect("project");
+        let made = crate::synth_with(&spec, Some("fn f(x: u8) -> usize")).expect("synth");
+        assert_eq!(
+            made.body.trim(),
+            "if x == 0 {\n    let a = 1;\n    return a;\n}\n0"
+        );
+    }
+
+    #[test]
+    fn a_composed_block_that_ends_in_a_bare_return_states_the_unit_exit() {
+        let text = explain_function("fn f(c: bool) { if c { let a = 1; touch(a); return; } }")
+            .expect("unit exit");
+        assert!(text.contains("returns nothing"), "{text}");
+        assert!(
+            rheo_reason::adapter::project_prose("f", &text).is_ok(),
+            "{text}"
+        );
     }
 
     #[test]

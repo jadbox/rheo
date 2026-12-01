@@ -56,7 +56,7 @@ named in `log.md` and are not re-measured here.
 | Capability tails **†** | Rust `Option` 2/2, `Result<Vec<_>>` 1/1, `impl Iterator` 1/1 exact; TS `this.items.push` appends; `else if` chains byte-exact | one local `RetKind` table (one consumer); the `otherwise when` cue carries the chain form |
 | Translator **†** | a natural phrase maps or refuses by name; only `NotAPhrase` reaches the clause projector | count classes map in Rust and TS; TS names the converted collection (`e8a69ac`) |
 | Authored / published TS | 63/63 and 233/233 exact, 0 refused | `scripts/scan-ts.py`, `scripts/scan-published-ts.sh` |
-| External Rust read-back | 493/495 exact · 2 refused | itoa lib.rs spot check 7/8; `format` is the `unsafe {…}` arm |
+| External Rust read-back | 493/495 exact · 2 refused | **itoa 11/11 byte-exact** (`let`+`return` block); `format` is the `unsafe {…}` arm |
 | Optimizer | Rust 5 laws · TS 3 fire on a covered package · Python a loop becomes `sum`; the inline law fires on real `daily-ts2`; `simplify`/`optimize` preview, `and save` copies, `and overwrite` writes | a print is spliced only behind a closed round trip and a covering test; `audit --dead-code` reports, it never rewrites |
 | Names **†** | a printed name resolves for `explain`/`write`/`check`, including a generic owner (`find<'a>` → `find`); a bare duplicate hints its qualified forms | repeated names print `Item.label`; `Item.label` resolves |
 | Dogfood crates | `storefront`, `session-store`, `rate-limit`, `rate-limit-ts`, `unit`, `unit-ts`, `opt-real`, `daily-rust`, `daily-ts`, `daily-rust2`, `daily-ts2`, `breadth` | each with its own tests; the 2026-12-01 findings are in the log |
