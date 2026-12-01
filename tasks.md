@@ -234,6 +234,9 @@ stays the single index of what moves.
 - **The LSP index budget is wall-clock.** `RHEO_LSP_READY_MS` (20 s default)
   bounds the wait for `cachePriming`; a cold graph on a loaded machine exceeds
   it. The refusal names the knob.
+- **The tail form of a returned binding** (fixed 2026-11-30): `inline_returns`
+  required `let x = v; return x;`, so the modern idiom `let x = v; x` was
+  "already canonical". Both spellings are one law now.
 - **A value chain of expressions renders** (fixed 2026-11-30): the claim render
   knew `if_value`/`if_default` but not the chain law's `arm`/`otherwise`, so
   `returns \`limit - used\` when \`used < limit\`; otherwise \`0\`` refused with

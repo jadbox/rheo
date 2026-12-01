@@ -25,14 +25,22 @@ pub fn inline_returns(text: &str) -> (String, usize) {
         let indent = &line[..line.len() - line.trim_start().len()];
         if let Some(b) = binding(line)
             && let Some(next) = lines.get(at + 1)
-            && next.trim_end() == format!("{indent}return {};", b.name)
             && !uses_elsewhere(&lines, &b.name, at)
             && form_allows(&lines, at, &b)
         {
-            out.push(format!("{indent}return {};", b.value));
-            inlined += 1;
-            at += 2;
-            continue;
+            // The result is stated two ways: an explicit `return x;`, and the
+            // tail expression `x` — the modern Rust form. One law, both.
+            let next = next.trim_end();
+            let tail = next == format!("{indent}{}", b.name);
+            let explicit = next == format!("{indent}return {};", b.name);
+            if tail || explicit {
+                let cue = if explicit { "return " } else { "" };
+                let end = if explicit { ";" } else { "" };
+                out.push(format!("{indent}{cue}{}{end}", b.value));
+                inlined += 1;
+                at += 2;
+                continue;
+            }
         }
         out.push(line.to_string());
         at += 1;
@@ -1085,6 +1093,18 @@ mod tests {
         let (text, n) = inline_returns("  const x = f();\n  return x;");
         assert_eq!(text, "  return f();");
         assert_eq!(n, 1);
+    }
+
+    #[test]
+    fn a_tail_binding_is_inlined_without_the_keyword() {
+        // The modern Rust form: the result is the tail expression, not a
+        // `return`. One law, both spellings.
+        let (text, n) = inline_returns("    let out = value * 2;\n    out");
+        assert_eq!(text, "    value * 2");
+        assert_eq!(n, 1);
+        // A returned expression that is not the binding stays.
+        let (_, n) = inline_returns("    let out = value * 2;\n    out + 1");
+        assert_eq!(n, 0);
     }
 
     #[test]
