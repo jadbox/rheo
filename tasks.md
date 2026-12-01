@@ -35,6 +35,34 @@ The previous ledger is archived at
 | Translator | 40/41 held-out sentences (1 honest refusal) | `code_phrase_holdout` |
 | Dogfood packages | **tinyglobby 20/20 `check`, 130/130 tests** · **app-cat-server 4/4 `check`, 2/2 tests, live 2→4** · nanoid **19/20 exact** · cookie **7/7** · tinyglobby · pathe · escape-html · rheo-ts-dogfood 14 functions (TS) · rheo-log-report 17 functions across 3 modules (TS) · rheo-tic-tac-toe 7 functions / 3 tests (Rust) · rheo-snake 256-line state/branching game / 8 tests (Rust) · rheo-wordcount 41-word file/stream CLI (Rust) · rheo-report-cli 3 modules / 9 functions / 10 tests (TS) · rheo-task-cli 4 modules / 14 functions / 6 tests (TS) — **23/23 byte-exact `check`, simplify 0 refused** — itoa · adler2 · rheo-marks10 · rheo-retry (Rust) | read + write; the retry program is generated, test-passing, and byte-identical on read-back; optimize gated by each suite |
 
+## Status — the last explain refusal needs the chooser (2026-11-30)
+
+`ask_scope_branch` remains the only `refused_explain`. Four more attempts were
+measured and reverted; every one moved bodies *between* buckets rather than
+into `exact`:
+
+| attempt | result |
+| --- | --- |
+| bracket every `binds` body in a guard/loop (`bracket_guard_body`, loop branch) | **3978–3980**, `differs 6`, `lossy 4` |
+| teach the projector the flat forms (`for each …, binds …`, `when c, binds …`) | **3925**, `lossy 36`: widening projection changes which sentence the chooser prefers |
+| quote a brace-bearing statement + bracket a closure binding | **3993**, but `refused_spec 1`, `lossy 1` |
+| quote any body nothing names (an all-observed fallback) | **3977**, `refused_spec 1`, `lossy 1` |
+
+The lesson is structural: **the chooser is the lever.** `explain_body` picks the
+first sentence that projects, so widening the projector or the reader re-ranks
+every body. The last body needs a chooser that prefers the sentence whose
+*synthesis round-trips* (explain → project → synth → explain), not the first
+one that projects. That is one change at the selection point, with the corpus
+as the gate; it is not another clause law.
+
+State held: **3990 exact · refused_explain 1 · refused_spec 0 · lossy 0 ·
+differs 0 · wrong 0**.
+
+**Dogfood: three functions from prose into a typed TypeScript module
+(2026-11-30).** `tmpagent/tasks` generates `openTasks` (filter), `labels`
+(map), and `overdue` (a comparison against a parameter) from prose into
+`model.ts`; `tsc` is clean and all three read back identical.
+
 ## Status — the let-else statement form (2026-11-30)
 
 **One of the two nested-loop refusals is closed, and the let-else has a
