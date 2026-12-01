@@ -40,7 +40,7 @@ named in `log.md` and are not re-measured here.
 
 | surface | figure | note |
 | --- | --- | --- |
-| Rust corpus **†** | **4068 · refused_synth 10 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; a clean checkout of `db9f570` measures **3931**, same guardrails — the gap is the untracked probability crate |
+| Rust corpus **†** | **4077 · refused_synth 10 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; a clean checkout of `db9f570` measures **3931**, same guardrails — the gap is the untracked probability crate |
 | Reading the workspace **†** | **3926/3926 explained, 0 refused** (24 crates, working tree) | `audit crates/*/src`; 142 duplicate bodies were silently collapsed before 2026-11-30 |
 | Prose claims **†** | README **15** · philosophy 5 · **0 contradictions over 252 documents** | 19 skipped in the README; the cap is the bracketed annotation |
 | Prose golds | holdout 46/46 · judgment **11/11, false_answers 0** · register **12/12** | strict under `RHEO_REQUIRE_INPUTS` |
@@ -62,13 +62,13 @@ named in `log.md` and are not re-measured here.
    exactly, and the bracket is a slot. Open: (b) the 30-doc contradiction gold,
    (d) doc-vs-code, (e) the second-surface refusal, and a finite-verb selector
    (the bracket sentence reads `blind`, not `is`).
-2. **Breadth for daily use.** On a real package Python reads **10/17**
-   (ordinary `if x: raise` and `try/except` refuse), Go has no adapter, a mixed
-   directory still skips a file it cannot read (a directory that reads *nothing*
-   now refuses), and `compact` has two meanings. The measured fix is one
-   adapter registry with per-verb capabilities and one refusal builder; the
-   bare-name hint, the shared miss message and the TypeScript write closure
-   landed on 2026-11-30.
+2. **Breadth for daily use.** The adapter registry landed (`2794276`): one
+   `Verb`/`Adapter` table answers `read`/`check`/`optimize`/`rebuild`/
+   `synthesize`, a Go file beside Rust is named and the directory fails, and
+   Python says it reads. Remaining: Python's ordinary shapes (`if x: raise`,
+   `try/except` — **10/17** on a real package), `compact`'s two meanings, and
+   wiring the registry into the service's own verb list (it is a library
+   caller).
 3. **The last 10 `refused_synth`.** All are real bodies; none is a harness
    artifact — corrected 2026-11-30, when the sample began printing the body's
    name. The shapes: a struct literal as a value (`loop_sentence` → `Loop {`,
@@ -261,10 +261,6 @@ writers are already `&[Stmt]`-shaped, which is what makes this cheap.
   `(`, `)`, `=`, `[`, `^`, `~` is rejected as non-prose, so `20/20 (1.00)` and
   the `46/46` row are never read. Relaxing that filter means reading equations;
   item 10 (c) is where it lands.
-- **A mixed directory still skips a file it cannot read.** A directory that
-  reads nothing now exits failure and names the adapters (Rust, TypeScript,
-  Python); beside a readable file, a `.go` file is silently omitted. The
-  adapter-capability registry is the fix in flight.
 - **The audit sentence is the clause echo, not the contract.** On a real
   TypeScript package, six explanations were faithful but shallow; `replay`'s
   sentence omitted its count and its partial-failure behaviour. The reader
