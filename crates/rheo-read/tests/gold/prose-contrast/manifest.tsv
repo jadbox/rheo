@@ -1,0 +1,30 @@
+doc-001	docs/tasks-archive/2026-11-25-tasks.md	seeded	392	583	- The Rumi library book is *107 stories and fables*, so a "poem" may not be the form it attests; rheo says so and offers a story/fable instead, or `Unknown`
+doc-002	docs/decisions/0151-arm-blocks.md	seeded	60	64	The gate is the 54-file scan, and the previous two composer prototypes both lost; this one needs a design that does not change the emitted form of any body that is already exact
+doc-003	docs/brainstorming/2026-11-21-query-time-schema.md	seeded	25	28	The cached text has 15 “wisdom” occurrences, mostly possessive, and no explicit “gave/give wisdom” sentence
+doc-004	docs/rheo-llm/docs/decisions/0009-heldout-translator.md	seeded	18	27	- **Gold:** 287 records total — 129 dev positives, 47 dev refusals, 41 held-out covered fields, 40 held-out complex refusals, 12 held-out uncovered fields, 15 held-out paraphrases, and 5 held-out undefined terms
+doc-005	docs/brainstorming/2026-11-21-branch-view.md	seeded	118	138	The order layer's first slice is a measured win: 102 held branches drop from **1.84 GiB to 4 KB** at identical state and proof hashes, with creation falling from **81.7 ms to 0.18 µs**
+doc-006	docs/brainstorming/2026-11-21-dynamic-relations-review.md	seeded	66	71	The only role-annotated corpus is 9 Dune events; the Hiley gold has no role triples
+doc-007	docs/decisions/0061-dune-narrative-corpus.md	seeded	100	102	- The corpus is a measurable artifact: 314 facts, 17 entities, 63 scenes, 6 events
+doc-008	docs/archive/tasks-2026-11-30.md	seeded	484	906	The demo `tmpagent/rheo-request-demo` holds 12 generated functions, its tests pass, and `check` reads all 10 **byte-exact**
+doc-009	docs/decisions/0031-argument-corpus.md	seeded	27	31	The fixture has **34 facts + 3 rules + 21 queries**
+doc-010	docs/decisions/0139-exact-compaction.md	seeded	24	42	- Every cut is gated: prose re-extracts a 1-diff ledger, code passes `cargo test` and is reversible, logic keeps `pointwise_hash` and verifies the proof
+doc-011	docs/brainstorming/2026-11-27-prover-consumer-and-contract-source.md	seeded	21	35	The strict v0-string slice is 18 pairs / 9 functions
+doc-012	docs/brainstorming/2026-11-21-rust-second-book.md	seeded	12	22	- The engine is exact and CPU-only: 190 tests, no training loop, no weights, no optimizer
+doc-013	docs/archive/tasks-2026-11-29.md	seeded	1653	2085	Not attempted this turn; prototype gate is the 54-file scan's exact count
+doc-014	docs/brainstorming/2026-11-22-robustness-next-phase.md	seeded	10	34	- The suite is **369 tests**, strict-green; daily 25/25; agent 32/32 citations, 0 false confirmations
+doc-015	docs/decisions/0046-two-domain-composition.md	seeded	31	35	- The union has **1 contradictions**
+doc-016	docs/brainstorming/2026-11-22-next-level.md	consistent	-	-	-
+doc-017	docs/decisions/0077-answer-qualifications.md	consistent	-	-	-
+doc-018	docs/decisions/0113-lsp-plugin.md	consistent	-	-	-
+doc-019	docs/decisions/0145-comment-free-corpus-measure.md	consistent	-	-	-
+doc-020	docs/archive/tasks-2026-11-21-pre-dynamic-relations.md	consistent	-	-	-
+doc-021	docs/decisions/0136-form-oracle-offline.md	consistent	-	-	-
+doc-022	docs/brainstorming/2026-11-21-layer-plan.md	consistent	-	-	-
+doc-023	docs/decisions/0004-geometric-bridge-falsified.md	consistent	-	-	-
+doc-024	docs/decisions/0013-model-proposer.md	consistent	-	-	-
+doc-025	docs/brainstorming/2026-11-28-ir-robustness-neon-reply.md	consistent	-	-	-
+doc-026	docs/decisions/0159-effect-classes.md	consistent	-	-	-
+doc-027	docs/brainstorming/2026-11-28-ir-robustness-neon-prompt.md	consistent	-	-	-
+doc-028	docs/decisions/0123-serve-crate.md	consistent	-	-	-
+doc-029	docs/brainstorming/2026-11-21-engine-review.md	consistent	-	-	-
+doc-030	docs/brainstorming/2026-11-21-end-user-ask.md	consistent	-	-	-

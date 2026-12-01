@@ -184,6 +184,8 @@ pub enum Role {
 pub struct Claim {
     pub section: String,
     pub sentence: String,
+    /// The source line the sentence begins on.
+    pub line: usize,
     pub unit: String,
     pub dimension: Dimension,
     pub value: Exact,
@@ -195,6 +197,25 @@ pub struct Claim {
     pub ratio: bool,
     /// An assertion of a value, as opposed to an accrual that joins a sum.
     pub declared: bool,
+}
+
+/// A cited sentence: the line it begins on and the sentence itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Span {
+    pub line: usize,
+    pub sentence: String,
+}
+
+/// Two assertions of one quantity for one subject that cannot both hold.
+///
+/// The overrun variant carries this proof so a reader that already matches the
+/// three declared finding kinds keeps compiling; a sum overrun never sets it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Disagreement {
+    pub subject: String,
+    pub unit: String,
+    pub low: Span,
+    pub high: Span,
 }
 
 impl Claim {
@@ -228,6 +249,8 @@ pub struct Overrun {
     pub cuts: Vec<Cut>,
     /// The subject both sides attribute the value to, when there is one.
     pub subject: Option<String>,
+    /// The pair proof when this is a disagreement, not a sum overrun.
+    pub disagreement: Option<Disagreement>,
 }
 
 impl Overrun {
@@ -340,6 +363,29 @@ impl Audit {
                     }
                 }
                 Finding::Overrun(overrun) => {
+                    if let (Some(pair), Some(&high)) =
+                        (&overrun.disagreement, overrun.parts.first())
+                    {
+                        out.push_str(&format!(
+                            "disagreement: `{}` states {} {} and {} {}\n",
+                            pair.subject,
+                            overrun.limit_text(),
+                            pair.unit,
+                            overrun.total_text(),
+                            pair.unit
+                        ));
+                        for index in [overrun.bound, high] {
+                            let claim = &self.claims[index];
+                            out.push_str(&format!(
+                                "  §{:<20} line {}: {}\n",
+                                claim.section, claim.line, claim.sentence
+                            ));
+                            if !sections.contains(&claim.section.as_str()) {
+                                sections.push(&claim.section);
+                            }
+                        }
+                        continue;
+                    }
                     let subject = overrun
                         .subject
                         .as_ref()
@@ -387,13 +433,13 @@ pub fn audit(text: &str) -> Audit {
     let mut found = Audit::default();
     for (section, body) in sections(text) {
         found.sections += 1;
-        for sentence in sentences(&body) {
+        for (sentence, line) in sentences(&body) {
             if !looks_like_prose(&sentence) {
                 continue;
             }
             let words = tokens(&sentence);
             let lower = bound_is_lower(&words);
-            let (claims, skipped, dim_errors) = read(&words, &sentence, &section, lower);
+            let (claims, skipped, dim_errors) = read(&words, &sentence, &section, line, lower);
             found.claims.extend(claims);
             found.skipped += skipped;
             found.findings.extend(dim_errors);
@@ -598,6 +644,7 @@ fn push_claim(
     claims: &mut Vec<Claim>,
     section: &str,
     sentence: &str,
+    line: usize,
     unit: units::Unit,
     value: Exact,
     role: Role,
@@ -608,6 +655,7 @@ fn push_claim(
     claims.push(Claim {
         section: section.to_string(),
         sentence: sentence.to_string(),
+        line,
         unit: unit.name.clone(),
         dimension: unit.dimension,
         value,
@@ -626,6 +674,7 @@ fn read(
     words: &[String],
     sentence: &str,
     section: &str,
+    line: usize,
     lower_bound: bool,
 ) -> (Vec<Claim>, usize, Vec<Finding>) {
     let mut claims: Vec<Claim> = Vec::new();
@@ -724,6 +773,7 @@ fn read(
                     &mut claims,
                     section,
                     sentence,
+                    line,
                     units::resolve("ratio"),
                     value,
                     role.unwrap_or(Role::Part),
@@ -865,6 +915,7 @@ fn read(
                     &mut claims,
                     section,
                     sentence,
+                    line,
                     unit.clone(),
                     value,
                     role.unwrap_or(Role::Part),
@@ -890,6 +941,7 @@ fn read(
                 &mut claims,
                 section,
                 sentence,
+                line,
                 unit.clone(),
                 value,
                 Role::Part,
@@ -938,6 +990,7 @@ fn read(
                         &mut claims,
                         section,
                         sentence,
+                        line,
                         unit.clone(),
                         value,
                         role.unwrap_or(Role::Part),
@@ -992,6 +1045,7 @@ fn read(
                 &mut claims,
                 section,
                 sentence,
+                line,
                 units::resolve("ratio"),
                 value,
                 role.unwrap_or(Role::Part),
@@ -1102,6 +1156,7 @@ fn overrun(claims: &[Claim], bound: usize, dimension: &Dimension) -> Option<Over
         bound,
         cuts,
         subject: None,
+        disagreement: None,
     })
 }
 
@@ -1168,6 +1223,20 @@ fn disagreements(claims: &[Claim]) -> Vec<Finding> {
         .into_iter()
         .filter(|group| group.low.0 != group.high.0)
         .map(|group| {
+            let low = &claims[group.low.1];
+            let high = &claims[group.high.1];
+            let pair = Disagreement {
+                subject: group.subject.clone(),
+                unit: group.unit.clone(),
+                low: Span {
+                    line: low.line,
+                    sentence: low.sentence.clone(),
+                },
+                high: Span {
+                    line: high.line,
+                    sentence: high.sentence.clone(),
+                },
+            };
             Finding::Overrun(Overrun {
                 unit: group.unit,
                 total: group.high.0,
@@ -1176,6 +1245,7 @@ fn disagreements(claims: &[Claim]) -> Vec<Finding> {
                 bound: group.low.1,
                 cuts: Vec::new(),
                 subject: Some(group.subject),
+                disagreement: Some(pair),
             })
         })
         .collect()
@@ -1187,20 +1257,20 @@ fn state_change(sentence: &str) -> bool {
         .any(|word| STATE.contains(&word.to_lowercase().as_str()))
 }
 
-/// Headings split the document; the body of each section is joined so a
-/// sentence can wrap across lines.
 /// Headings split the document; without headings a form feed (page break) is
 /// the next boundary, so a plain book reports `page N` rather than one
-/// nameless section. The body of each section is joined so a sentence can wrap.
-fn sections(text: &str) -> Vec<(String, String)> {
-    let mut out: Vec<(String, String)> = Vec::new();
+/// nameless section. Each body line keeps its source line so a sentence can
+/// carry the line it begins on.
+fn sections(text: &str) -> Vec<(String, Vec<(usize, String)>)> {
+    let mut out: Vec<(String, Vec<(usize, String)>)> = Vec::new();
     let mut heading = String::from("(preamble)");
     let mut page = 1usize;
-    let mut body = String::new();
-    for line in text.lines() {
+    let mut body: Vec<(usize, String)> = Vec::new();
+    for (offset, line) in text.lines().enumerate() {
+        let number = offset + 1;
         for (part, segment) in line.split('\u{c}').enumerate() {
             if part > 0 {
-                if !body.trim().is_empty() {
+                if !body.is_empty() {
                     out.push((std::mem::take(&mut heading), std::mem::take(&mut body)));
                 }
                 page += 1;
@@ -1224,7 +1294,7 @@ fn sections(text: &str) -> Vec<(String, String)> {
                         .chars()
                         .any(|c| matches!(c, '=' | '(' | ')' | '[' | ']' | '¢' | '∫'));
                 if plausible {
-                    if !body.trim().is_empty() {
+                    if !body.is_empty() {
                         out.push((std::mem::take(&mut heading), std::mem::take(&mut body)));
                     }
                     heading = title.to_string();
@@ -1234,11 +1304,10 @@ fn sections(text: &str) -> Vec<(String, String)> {
             if trimmed.is_empty() {
                 continue;
             }
-            body.push_str(trimmed);
-            body.push(' ');
+            body.push((number, trimmed.to_string()));
         }
     }
-    if !body.trim().is_empty() {
+    if !body.is_empty() {
         out.push((heading, body));
     }
     out
@@ -1248,18 +1317,29 @@ const ABBREVIATIONS: &[&str] = &[
     "e.g", "i.e", "etc", "vs", "fig", "sec", "no", "dr", "mr", "ms",
 ];
 
-fn sentences(text: &str) -> Vec<String> {
-    let chars: Vec<char> = text.chars().collect();
+/// Sentences in a section, each with the source line it begins on. Lines are
+/// joined with a space so a sentence can wrap; the line kept is where the
+/// sentence's first word sits.
+fn sentences(body: &[(usize, String)]) -> Vec<(String, usize)> {
+    let mut chars: Vec<(char, usize)> = Vec::new();
+    for (line, text) in body {
+        chars.extend(text.chars().map(|c| (c, *line)));
+        chars.push((' ', *line));
+    }
     let mut out = Vec::new();
     let mut current = String::new();
-    for (index, &c) in chars.iter().enumerate() {
+    let mut start = 0;
+    for (index, &(c, line)) in chars.iter().enumerate() {
+        if current.trim().is_empty() {
+            start = line;
+        }
         // A dot inside a token (`9.6`, `prompt-bank.tsv`, `rheo.dev`) does not
         // end a sentence.
         let decimal = c == '.'
             && index > 0
             && index + 1 < chars.len()
-            && chars[index - 1].is_alphanumeric()
-            && chars[index + 1].is_alphanumeric();
+            && chars[index - 1].0.is_alphanumeric()
+            && chars[index + 1].0.is_alphanumeric();
         let abbreviation = c == '.'
             && current
                 .split_whitespace()
@@ -1268,7 +1348,7 @@ fn sentences(text: &str) -> Vec<String> {
                 .unwrap_or(false);
         if matches!(c, '.' | '!' | '?' | '\n') && !decimal && !abbreviation {
             if !current.trim().is_empty() {
-                out.push(current.trim().to_string());
+                out.push((current.trim().to_string(), start));
             }
             current.clear();
         } else {
@@ -1276,7 +1356,7 @@ fn sentences(text: &str) -> Vec<String> {
         }
     }
     if !current.trim().is_empty() {
-        out.push(current.trim().to_string());
+        out.push((current.trim().to_string(), start));
     }
     out
 }
@@ -1534,6 +1614,14 @@ The project ships in 12 weeks.
         assert_eq!(found_overruns[0].limit_text(), "3");
         assert_eq!(found_overruns[0].subject.as_deref(), Some("bundle"));
         assert_eq!(found_overruns[0].conflict(&found.claims).len(), 2);
+        let pair = found_overruns[0]
+            .disagreement
+            .as_ref()
+            .expect("a pair proof");
+        assert_eq!(pair.subject, "bundle");
+        assert_eq!(pair.unit, "binary");
+        assert_eq!((pair.low.line, pair.high.line), (2, 3));
+        assert_ne!(found_overruns[0].total, found_overruns[0].limit);
     }
 
     #[test]
@@ -1587,5 +1675,10 @@ The project ships in 12 weeks.
         assert!(clean.render().contains("no numeric contradiction"));
         let conflicting = audit("# Budget\nThe sprint takes 5 weeks + 3 dollars.\n");
         assert!(conflicting.render().contains("dimension"));
+        let pair = audit("# Release\nThe bundle has 3 binaries.\nThe bundle has 201 binaries.\n");
+        let rendered = pair.render();
+        assert!(rendered.contains("disagreement: `bundle` states 3 binary and 201 binary"));
+        assert!(rendered.contains("line 2:"));
+        assert!(rendered.contains("line 3:"));
     }
 }
