@@ -1194,6 +1194,13 @@ only when its step is the writer's postfix increment (`i++`); a prefix
 (`++i`) or an additive update is a different source form and is not folded into
 the range, so the source's step survives.
 
+**The arm's form decides the collapse.** `otherwise [when c, then X]` is the
+source's `else if`: the projector marks that arm `chain`, and a writer with
+`else if` spells it. `otherwise [when c [ … ]]` is the source's
+`else { if … }`: a bracketed arm states a block, so it stays nested. The two
+spellings are one meaning, and the sentence — not the arm's body — says which
+one the source wrote.
+
 **A branch's form is its clause.** `returns a when c; otherwise b` is the
 expression form; a whole-body guard is read as the branch and re-emitted
 exactly. `when c [returns a]; returns b` is the statement form: a reader whose

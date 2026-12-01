@@ -534,3 +534,33 @@ fn a_binding_before_a_whole_body_loop_is_not_swallowed() {
     assert!(sentence.contains("binds a to `1`"), "{sentence}");
     assert!(sentence.contains("for each"), "{sentence}");
 }
+
+#[test]
+fn the_two_else_spellings_keep_their_form() {
+    // `else if c { … }` and `else { if c { … } }` are one meaning, two forms.
+    // The writer spells the source's: smallvec's `shrink_to_fit` writes
+    // `else if`, and the arm's body is an `unsafe` block (a composed clause).
+    let flattened = "fn shrink_like(&mut self, len: usize) {\n    if self.inline >= len {\n        unsafe {\n            self.capacity = len;\n        }\n    } else if self.capacity > len {\n        self.grow(len);\n    }\n}";
+    let sentence = explain_function(flattened).expect("explain");
+    let spec = project_prose("test", &sentence).expect("spec");
+    let made = synth_with(&spec, Some("fn shrink_like(&mut self, len: usize)")).expect("synth");
+    assert!(
+        made.body.contains("} else if self.capacity > len {"),
+        "{}",
+        made.body
+    );
+    assert!(!made.body.contains("else {\n        if "), "{}", made.body);
+
+    // The other form: a braced `else` holds a nested `if`/`else`. It must not
+    // be collapsed into a chain.
+    let braced = "fn take(iter: &mut I, out: &mut Vec<u8>) {\n    for _ in 0..2 {\n        if flag() {\n            out.push(1);\n        } else {\n            if let Some(pos) = iter.next_back() {\n                out.push(pos);\n            } else {\n                break;\n            }\n        }\n    }\n}";
+    let sentence = explain_function(braced).expect("explain");
+    let spec = project_prose("test", &sentence).expect("spec");
+    let made = synth_with(&spec, Some("fn take(iter: &mut I, out: &mut Vec<u8>)")).expect("synth");
+    assert!(
+        made.body.contains("} else {\n            if "),
+        "{}",
+        made.body
+    );
+    assert!(!made.body.contains("} else if "), "{}", made.body);
+}

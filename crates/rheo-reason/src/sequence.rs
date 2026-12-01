@@ -487,12 +487,15 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
                 effects.push(effect("otherwise", "", "", "", span));
                 let mark = effects.len();
                 block_effects(&list, span, effects)?;
-                // The arm inside an `otherwise` block is an else-if: the
-                // writer that has `else if` must collapse it, not nest a
-                // second `if` inside the `else`.
+                // A flat arm inside an `otherwise` block is an else-if: the
+                // reader states a flattened `else if` as `when c, then X`, and
+                // the writer collapses it rather than nesting a second `if`
+                // inside the `else`. A *bracketed* arm (`when c [ … ]`) is the
+                // source's `else { if … }` and keeps its block: the form the
+                // source wrote is the one the writer spells.
                 if let Some(when) = effects[mark..]
                     .iter_mut()
-                    .find(|effect| effect.kind == "when" && effect.form.is_empty())
+                    .find(|effect| effect.kind == "when" && effect.form == "flat")
                 {
                     when.form = "chain".to_string();
                 }
