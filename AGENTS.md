@@ -156,6 +156,10 @@ review rules for every change.
     existed only in the tree, and `HEAD` did not build. Build and gate `HEAD` in
     a separate checkout, and record a corpus figure beside the tree that
     produced it (working tree and clean checkout differ by untracked sources).
+    Staging a whole file stages another agent's hunks too: stage only a file you
+    own end-to-end, or `git add -p`, or the clean gate catches a dependency you
+    never meant to commit (a 96-line `ask.rs` from a concurrent agent was once
+    committed by a one-line visibility edit and `HEAD` stopped building).
 
 15. **A name the tool prints is a name it accepts.** `audit`/`explain` print a
     function's name; `check`, `optimize` and `edit` must resolve exactly that
