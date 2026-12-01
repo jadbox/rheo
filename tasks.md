@@ -40,7 +40,7 @@ named in `log.md` and are not re-measured here.
 
 | surface | figure | note |
 | --- | --- | --- |
-| Rust corpus **†** | **4214 · refused_synth 0 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; gate 227 at `8785747` measures **4076 / 0** clean |
+| Rust corpus **†** | **4214 · refused_synth 0 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; gate 229 at `8d37517` measures **4090 / 0** clean |
 | Reading the workspace **†** | **3926/3926 explained, 0 refused** (24 crates, working tree) | `audit crates/*/src`; 142 duplicate bodies were silently collapsed before 2026-11-30 |
 | Prose claims **†** | README **15** · philosophy 5 · **0 contradictions over 252 documents** | claim gold **40 docs / 1795 render-exact**, subject-on-line 1795 |
 | Prose golds | holdout 46/46 · judgment **11/11, false_answers 0** · register **12/12** | strict under `RHEO_REQUIRE_INPUTS` |
@@ -61,7 +61,7 @@ named in `log.md` and are not re-measured here.
 | Names **†** | a printed name resolves for `explain`/`write`/`check`, including a generic owner (`find<'a>` → `find`); a bare duplicate hints its qualified forms | repeated names print `Item.label`; `Item.label` resolves |
 | Dogfood crates | `storefront`, `session-store`, `rate-limit`, `rate-limit-ts`, `unit`, `unit-ts`, `opt-real`, `daily-rust`, `daily-ts`, `daily-rust2`, `daily-ts2`, `breadth` | each with its own tests; the 2026-12-01 findings are in the log |
 | Construct path | verified in the target's crate; a rejected body is reverted | `crates/rheo-cli/tests/revert.rs` |
-| Gate **†** | workspace, **exit 0** (gate 227, `8785747` clean checkout) | 240 binaries, 0 failures |
+| Gate **†** | workspace, **exit 0** (gate 229, `8d37517` clean checkout) | 241 binaries, 0 failures |
 | Warnings **†** | clippy **0** · build **0** (working tree) | `--workspace --all-targets`; 42 → 0 in `2be5765` |
 
 ## Next work (value order)
@@ -213,8 +213,8 @@ earlier one; the numbers are stable identifiers.
    `rheo_reason::adapter`, and `tests/adapter_ratchet.rs` holds the count at
    zero. Acceptance per phase: every corpus digit identical, one commit, no
    logic change.
-   **Status: phase 2 started:** `code_py` → `crates/rheo-py` (20 lib tests,
-   corpus identical, API two re-exports). Next: `code_prose`.
+   **Status: phase 2:** `code_py` → `rheo-py` (20 tests, corpus identical);
+   `code_prose` waits on a seam fix (`reader_seq` calls it → cycle).
 
 ## The surface (verbs)
 

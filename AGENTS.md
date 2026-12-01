@@ -281,7 +281,8 @@ machine before.
   the repository.
 - Extracted book text and OCR output live under `corpora/text/` (git-ignored).
 - Keep `/mnt/storage/opencode` under **10 GB**; prune failed windows whose
-  verdict is already recorded.
+  verdict is already recorded. A clean-gate worktree's `target/` is heavy
+  too: point `CARGO_TARGET_DIR` at storage or prune it; `/tmp` is tmpfs.
 - A single dense run may exceed the budget transiently; prune it before the
   next window.
 
