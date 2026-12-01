@@ -523,6 +523,12 @@ fn check_ts(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRepor
                         report.structural += 1;
                     }
                     report.exact.push(name);
+                } else if rheo_ts::squeeze(slice) == rheo_ts::squeeze(&made.source) {
+                    // Token-identical, layout different: a minified source
+                    // writes `function f(a){` where the writer writes
+                    // `function f(a) {`. The body is the same body.
+                    report.layout_only += 1;
+                    report.exact.push(name);
                 } else if rheo_ts::canonical_body(&made.source) == rheo_ts::canonical_body(slice) {
                     // One body, two spellings: a `var`/`let` declaration word
                     // or a trailing comma before `}`. The writer states the

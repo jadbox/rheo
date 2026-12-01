@@ -1881,6 +1881,13 @@ law claims a sentence only when nothing precedes the chain, or when the composer
 has already read what precedes it; a leading clause the sequence law cannot read
 refuses the whole sentence rather than being dropped.
 
+**Layout is not a body.** A minified source writes `function f(a){` where the
+writer writes `function f(a) {`; the tokens are the same, so the body is the
+same body and `check` counts it `layout_only`, not `not exact`. The token
+comparison (`squeeze`) is weaker than the normalised one, so it is asked first
+among the fallbacks: a body that differs only in layout is still the body the
+source wrote. `abort-controller`'s 31-function UMD bundle is the falsifier.
+
 **The comparison form belongs to the adapter.** `check` compares a body to
 the writer's body through the adapter's own normalisation, so the source's
 spellings that the writer must choose are not differences: a `var` and a `let`
