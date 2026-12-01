@@ -623,9 +623,14 @@ to one `predicate` `Effect`: the surface subject, relation, and object, and a
 line `Span`; `render` is its own sentence. The reader is line-aware — a
 heading, table row, code fence, question, claim-free sentence, or a subject
 crossing a hard wrap is a named `Skip`, never a silent omission. The relation
-is the caller's verb lexicon; the engine supplies no verb table, so a lexical
-misparse is still `Observed` and keeps its span. A hard wrap or a run of space
-is layout: the claim is the canonical sentence and the span is its first line.
+is the caller's verb lexicon, with one preference: an auxiliary or copula
+(`is`, `are`, `was`, `has`, `do`, a modal) is the relation when the sentence
+has one, so a plural noun that is also a finite verb form (`models`) never
+becomes the relation ahead of `are`. The lexicon supplies a content verb only
+when no auxiliary occurs. The engine supplies no verb table of its own, so a
+lexical misparse is still `Observed` and keeps its span. A hard wrap or a run
+of space is layout: the claim is the canonical sentence and the span is its
+first line.
 
 **Documented contracts.** A doc block's `# Safety` and `# Panics` sections are
 pre/postconditions. `# Safety` (an exact heading that states an obligation:

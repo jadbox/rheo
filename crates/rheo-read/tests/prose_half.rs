@@ -133,6 +133,27 @@ fn a_document_line_is_a_claim_effect_that_renders_itself() {
 
 #[test]
 fn the_bracketed_slot_is_part_of_the_object() {
+    // A one-line claim keeps the bracketed slot in its object.
+    let spec = project_claim("x.md", "The suite is green (20/20).", 1, &|word| {
+        word == "is"
+    })
+    .expect("claim");
+    let claim_effect = effect(&spec);
+    assert_eq!(
+        (
+            claim_effect.subject.as_str(),
+            claim_effect.relation.as_str(),
+            claim_effect.object.as_str()
+        ),
+        ("The suite", "is", "green (20/20)"),
+        "{:?}",
+        spec.claim
+    );
+    assert_eq!(render_prose(&spec).expect("render"), spec.claim);
+
+    // The README sentence wraps its subject. The auxiliary selector now
+    // names it `subject spans lines` instead of reading `blind` as the
+    // relation: a named skip, not a wrong claim.
     let Some(wordnet) = load_wordnet() else {
         eprintln!("skip: WordNet dict not found");
         return;
@@ -141,26 +162,27 @@ fn the_bracketed_slot_is_part_of_the_object() {
     let is_verb = |word: &str| verbs.contains(word);
     let text = fs::read_to_string(gold_dir().join("README.md")).expect("README fixture");
     let document = read_document("README.md", &text, &is_verb);
-    let bracket = document
-        .specs
-        .iter()
-        .find(|spec| effect(spec).object.contains("20/20 (1.00)"))
-        .expect("a claim keeps the bracketed slot in its object");
-    let effect = effect(bracket);
     let lines: Vec<&str> = text.lines().collect();
     let bracket_line = lines
         .iter()
         .position(|line| line.contains("20/20 (1.00)"))
         .expect("the bracket is on a line")
         + 1;
-    println!(
-        "bracket: line={} bracketed_line={bracket_line} subject={:?} relation={:?} object={:?}",
-        effect.span.line, effect.subject, effect.relation, effect.object
-    );
     assert_eq!(bracket_line, 674);
-    assert!(effect.span.line <= bracket_line);
-    assert!(effect.object.contains("(1.00)"));
-    assert_eq!(render_prose(bracket).expect("render"), bracket.claim);
+    assert!(
+        document.skipped.iter().any(|skip| {
+            skip.reason == "subject spans lines"
+                && (bracket_line.saturating_sub(1)..=bracket_line).contains(&skip.span.line)
+        }),
+        "the wrapped-subject claim is a named skip"
+    );
+    assert!(
+        !document
+            .specs
+            .iter()
+            .any(|spec| effect(spec).object.contains("20/20 (1.00)")),
+        "no wrong relation claims the bracketed line"
+    );
 }
 
 #[test]

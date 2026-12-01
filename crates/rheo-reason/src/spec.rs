@@ -4290,6 +4290,7 @@ fn claim_frame_with(
 ) -> Option<(String, String, String)> {
     let words: Vec<&str> = text.split_whitespace().collect();
     let mut from = 0usize;
+    let mut first: Option<(String, String, String)> = None;
     for (index, word) in words.iter().enumerate() {
         let at = text[from..]
             .find(word)
@@ -4315,9 +4316,51 @@ fn claim_frame_with(
         if object.is_empty() || matches!(object.as_str(), "a" | "an" | "the" | "not") {
             continue;
         }
-        return Some((subject, (*word).to_string(), object));
+        let frame = (subject, (*word).to_string(), object);
+        // A plural noun is also a finite verb form (`models`, `reserves`).
+        // The clause's verb is the auxiliary when the sentence has one:
+        // `The models are blind` is about `are`, not about `models`. The
+        // caller's verb set still decides a content verb when no auxiliary
+        // is present.
+        if auxiliary(bare) {
+            return Some(frame);
+        }
+        if first.is_none() {
+            first = Some(frame);
+        }
     }
-    None
+    first
+}
+
+/// The closed auxiliary/copula table: the words that carry a clause's
+/// relation when they occur. A content verb is the fallback, never the
+/// preferred split.
+fn auxiliary(word: &str) -> bool {
+    matches!(
+        word,
+        "is" | "are"
+            | "was"
+            | "were"
+            | "am"
+            | "be"
+            | "been"
+            | "being"
+            | "has"
+            | "have"
+            | "had"
+            | "do"
+            | "does"
+            | "did"
+            | "can"
+            | "could"
+            | "will"
+            | "would"
+            | "shall"
+            | "should"
+            | "may"
+            | "might"
+            | "must"
+    )
 }
 
 /// The head noun of an NP: the first content word, skipping determiners and
@@ -5342,5 +5385,40 @@ mod comparison_surface_tests {
                 "{clause}: {spec:?}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod claim_frame_tests {
+    use super::claim_frame_with;
+
+    #[test]
+    fn a_plural_noun_is_not_the_relation() {
+        let frame = claim_frame_with("The models are blind", &|word| {
+            matches!(word, "models" | "are")
+        })
+        .expect("frame");
+        assert_eq!(
+            frame,
+            (
+                "The models".to_string(),
+                "are".to_string(),
+                "blind".to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn a_content_verb_is_the_relation_when_no_auxiliary() {
+        let frame = claim_frame_with("The runner finished the race", &|word| word == "finished")
+            .expect("frame");
+        assert_eq!(
+            frame,
+            (
+                "The runner".to_string(),
+                "finished".to_string(),
+                "the race".to_string()
+            )
+        );
     }
 }

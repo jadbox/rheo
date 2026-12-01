@@ -195,6 +195,7 @@ fn flush(
             Some(spec) => {
                 // A claim must be citable on the line it names: a subject that
                 // crosses a line break has no single span, so it is refused.
+                // (A wrapped subject is a named skip, not a truncated claim.)
                 let subject = &spec.effects[0].subject;
                 if text.line_at(at + subject.len()) != line {
                     document.skipped.push(Skip {

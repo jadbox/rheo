@@ -67,15 +67,15 @@ named in `log.md` and are not re-measured here.
 ## Next work (value order)
 
 1. **The prose half** (program item 10) — **(a)–(e) landed.** A document line
-   is a `predicate` effect with a line span (40 docs / 2075 claims
+   is a `predicate` effect with a line span (40 docs / 1795 claims
    render-exact); the 30-doc contrast gold is **15/15 recall, wrong 0**; the
    bracket is a slot; `review <doc> against <code>` checks a function claim
    against its declaration and body payload (`35c368e`, `b1bbc61`); Python
    docstrings read with absolute lines or refuse by name (`cf691d2`), and a
-   non-English document refuses. Open: the claim reader's own caller still
-   takes the raw WordNet set, so the bracket sentence reads `blind`, not `is`;
-   the finite selector lives in the CLI gate. Docstring limits: bytes/f-strings
-   and exotic headers.
+   non-English document refuses. The claim relation now prefers the clause's
+   auxiliary (`models are blind` is about `are`), so a plural noun that is
+   also a finite form no longer becomes the relation; a wrapped subject is a
+   named skip. Docstring limits: bytes/f-strings and exotic headers.
 2. **Breadth for daily use.** The adapter registry landed (`2794276`): one
    `Verb`/`Adapter` table answers `read`/`check`/`optimize`/`rebuild`/
    `synthesize`, a Go file beside Rust is named and the directory fails, and
@@ -146,8 +146,8 @@ earlier one; the numbers are stable identifiers.
    30-doc gold is **15/15 recall, wrong 0**; `review <doc> against <code>`
    checks a function claim against its declaration and body payload
    (`35c368e`, `b1bbc61`); Python docstrings read with absolute lines or
-   refuse by name (`cf691d2`). Open: a finite selector for the claim reader's
-   own caller (the bracket sentence reads `blind`, not `is`). Design:
+   refuse by name (`cf691d2`). The claim relation prefers the auxiliary
+   (`models are blind` → `are`); a wrapped subject is a named skip. Design:
    [`docs/brainstorming/2026-11-30-prose-half-plan.md`](./docs/brainstorming/2026-11-30-prose-half-plan.md).
 
 3. **The seam.** Acceptance: each law moves to a template row, so a language is
