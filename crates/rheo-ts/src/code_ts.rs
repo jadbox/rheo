@@ -444,13 +444,16 @@ fn instantiate(template: &str, holes: &[(&str, String)]) -> Result<String, Strin
 /// this function: a top-level sequence and a loop body differ in their
 /// delimiters, not in their statements.
 fn statement_clause(statement: &TsStatement<'_>) -> Result<Vec<String>, String> {
-    // A declaration with a type is two clauses: the annotation is a fact about
-    // the name, the binding is the value.
+    // A declaration with a type is one clause: the annotation is part of the
+    // declaration, exactly as the Rust adapter spells `let mut total: i64`.
+    // Splitting it into `declares …; binds …` added a clause the fold law and
+    // the writer do not carry.
     if let TsStatement::Binding(binding, value, Some(annotation)) = statement {
-        return Ok(vec![
-            format!("declares {} to be {}", fence(binding), fence(annotation)),
-            format!("binds {} to {}", fence(binding), fence(value)),
-        ]);
+        return Ok(vec![format!(
+            "binds {} to {}",
+            fence(&format!("{binding}: {annotation}")),
+            fence(value)
+        )]);
     }
     let clause = match statement {
         TsStatement::Binding(binding, value, _) => {
@@ -635,14 +638,11 @@ fn explain_bound(
 ) -> Result<String, String> {
     let mut clauses = Vec::new();
     for (binding, value, annotation) in bindings {
-        if let Some(annotation) = annotation {
-            clauses.push(format!(
-                "declares {} to be {}",
-                fence(binding),
-                fence(annotation)
-            ));
-        }
-        clauses.push(format!("binds {} to {}", fence(binding), fence(value)));
+        let binding = match annotation {
+            Some(annotation) => format!("{binding}: {annotation}"),
+            None => binding.clone(),
+        };
+        clauses.push(format!("binds {} to {}", fence(&binding), fence(value)));
     }
     let prefix = clauses.join("; ");
     if rest.starts_with("for ")
@@ -3736,7 +3736,7 @@ mod tests {
         let text = explain_function(source, "rules").expect("block body");
         assert_eq!(
             text,
-            "`rules` declares `out` to be `string[]`; binds `out` to `[]`; for each `i` in `1..=3` [when `i & 1` [appends `'odd'` to `out`]; appends `'row'` to `out`]; returns `out.join('\\n')`."
+            "`rules` binds `out: string[]` to `[]`; for each `i` in `1..=3` [when `i & 1` [appends `'odd'` to `out`]; appends `'row'` to `out`]; returns `out.join('\\n')`."
         );
     }
 
@@ -4444,7 +4444,7 @@ export function unstyledTokens(length: number): number[] {
 }
 "#;
         let text = explain_function(REAL, "classNameFor").expect("sequence");
-        assert!(text.contains("binds `parts` to `[]`"), "{text}");
+        assert!(text.contains("binds `parts: string[]` to `[]`"), "{text}");
         assert!(
             text.contains("appends `` `mdhl-fg-${foreground}` `` to `parts`"),
             "{text}"
