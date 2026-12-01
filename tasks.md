@@ -40,7 +40,7 @@ named in `log.md` and are not re-measured here.
 
 | surface | figure | note |
 | --- | --- | --- |
-| Rust corpus **†** | **4136 · refused_synth 4 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; a clean checkout of `ce66bb9` measures **3999**, same guardrails — the gap is the untracked probability crate |
+| Rust corpus **†** | **4138 · refused_synth 3 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; a clean checkout of `ce66bb9` measures **3999**, same guardrails — the gap is the untracked probability crate |
 | Reading the workspace **†** | **3926/3926 explained, 0 refused** (24 crates, working tree) | `audit crates/*/src`; 142 duplicate bodies were silently collapsed before 2026-11-30 |
 | Prose claims **†** | README **15** · philosophy 5 · **0 contradictions over 252 documents** | 19 skipped in the README; the cap is the bracketed annotation |
 | Prose golds | holdout 46/46 · judgment **11/11, false_answers 0** · register **12/12** | strict under `RHEO_REQUIRE_INPUTS` |
@@ -79,12 +79,11 @@ named in `log.md` and are not re-measured here.
    Remaining: two decorators and a generator `yield`; `compact`'s two meanings;
    wiring the registry into the service's own verb list (it is a library
    caller).
-3. **The last 4 `refused_synth`.** All are real bodies; none is a harness
+3. **The last 3 `refused_synth`.** All are real bodies; none is a harness
    artifact. The shapes: a sentence leaking into code in a condition/value
-   (`collect_suggestions`, `rheo-read/src/field.rs:build` — a long body ending
-   in `Self { … }`); a guard that swallows its tail (`interval`); and
-   `read_document`'s tuple binding. The sample now names the file, because a
-   bare `build` was ambiguous (the lexicon one is exact). Struct patterns
+   (`collect_suggestions`); `rheo-read/src/field.rs:build` (comma scopes,
+   struct appends, a `Self { … }` tail); and `interval`'s guard tail.
+   `read_document` reads (`0106227`): a multi-arg `push` is a call. Struct patterns
    (`e6e99ac`), lifetimes/closures (`b8764c4`), a two-control guard (`4c4f60d`)
    and a nested-loop guard (`53e84ed`) now read. Blanket brackets (any
    multi-clause, any clause body, any nested control) were losers; the
