@@ -456,91 +456,146 @@ fn loop_tail(name: &str, prefix: &str, body: &str) -> Result<String, String> {
         .ok_or("a for loop needs `:`")?
         .split_once(" in ")
         .ok_or("a for loop needs ` in `")?;
-    let statement = block
-        .iter()
-        .map(|line| line.trim())
-        .find(|line| !line.is_empty())
-        .ok_or("an empty loop body")?;
-    // A guarded append is a filter that builds a list: `for x in xs:` /
-    // `    if c:` / `        out.append(v)` / `return out`.
-    let mut lines = block
-        .iter()
-        .map(|line| line.trim_end())
-        .filter(|line| !line.trim().is_empty());
-    if let (Some(first), Some(second), None) = (lines.next(), lines.next(), lines.next())
-        && second.starts_with(' ')
-        && let Some(condition) = first.trim().strip_prefix("if ")
-        && let Some((target, rest)) = second.trim().split_once(".append(")
+    // The body is a syntax map: each statement is a clause from the table,
+    // and a control block is a bracketed clause of its own. The shared grammar
+    // judges the mechanism; the adapter does not.
+    let clauses = block_clauses(&block)?;
+    if clauses.is_empty() {
+        return Err("an empty loop body".to_string());
+    }
+    let tail = tail_clause(tail)?;
+    let (lead, glue) = crate::prose::clause_lead(name, prefix);
+    let pattern = crate::prose::fence(pattern.trim());
+    let iter = crate::prose::fence(iter.trim());
+    // One accumulator with a returned value is the canonical flat sentence
+    // the fold law reads; anything else states its scope with brackets.
+    let body_form = if clauses.len() == 1 && accumulator_clause(&clauses[0]) && tail.is_some() {
+        format!("for each {pattern} in {iter}, {}", clauses[0])
+    } else {
+        format!("for each {pattern} in {iter} [{}]", clauses.join("; "))
+    };
+    let tail = tail.map(|clause| format!("; {clause}")).unwrap_or_default();
+    Ok(format!("{lead}{glue}{body_form}{tail}."))
+}
+
+/// A leaf statement's clause: the syntax table. The verbs are the clause
+/// grammar's; the operands are the source's. A statement the table does not
+/// name is a quoted step, so every leaf is attributed.
+fn python_clause(line: &str) -> String {
+    let line = line.trim();
+    if let Some((target, rest)) = line.split_once(".append(")
         && let Some(value) = rest.strip_suffix(')')
-        && let Some(ret) = tail.strip_prefix("return ")
     {
-        let (lead, glue) = crate::prose::clause_lead(name, prefix);
-        return Ok(format!(
-            "{lead}{glue}for each `{}` in `{}` [when `{}` [appends `{}` to `{}`]]; returns `{}`.",
-            pattern.trim(),
-            iter.trim(),
-            condition.trim_end_matches(':').trim(),
-            value.trim(),
-            target.trim(),
-            ret.trim()
-        ));
+        return format!(
+            "appends {} to {}",
+            crate::prose::fence(value.trim()),
+            crate::prose::fence(target.trim())
+        );
     }
-    // A guarded yield is a filtering generator: `for x in xs:` / `    if c:`
-    // / `        yield v`.
-    let mut lines = block
-        .iter()
-        .map(|line| line.trim_end())
-        .filter(|line| !line.trim().is_empty());
-    if let (Some(first), Some(second), None) = (lines.next(), lines.next(), lines.next())
-        && second.starts_with(' ')
-        && let Some(condition) = first.trim().strip_prefix("if ")
-        && let Some(value) = second.trim().strip_prefix("yield ")
-        && tail.trim().is_empty()
-    {
-        let (lead, glue) = crate::prose::clause_lead(name, prefix);
-        return Ok(format!(
-            "{lead}{glue}for each `{}` in `{}` [when `{}` [then `yield {}`]].",
-            pattern.trim(),
-            iter.trim(),
-            condition.trim_end_matches(':').trim(),
-            value.trim()
-        ));
-    }
-    if block.iter().filter(|line| !line.trim().is_empty()).count() > 1 {
-        return Err("a multi-statement loop body is not the shape".to_string());
-    }
-    // A generator's loop yields: the yielded expression is a quoted step, and
-    // the loop is the whole body (there is no returned accumulator). The step
-    // keeps its span, so a generator is attributed, not guessed.
-    if let Some(value) = statement.strip_prefix("yield ") {
-        if !tail.trim().is_empty() {
-            return Err("a yield loop with a tail is not the shape".to_string());
+    for (op, verb) in [
+        (" += ", "adds"),
+        (" -= ", "subtracts"),
+        (" *= ", "multiplies"),
+        (" /= ", "divides"),
+    ] {
+        if let Some((target, value)) = line.split_once(op) {
+            return crate::prose::loop_clause(verb, target.trim(), value.trim());
         }
-        let (lead, glue) = crate::prose::clause_lead(name, prefix);
-        return Ok(format!(
-            "{lead}{glue}for each `{}` in `{}` [then `yield {}`].",
-            pattern.trim(),
-            iter.trim(),
-            value.trim()
-        ));
     }
-    let (verb, target, value) = loop_statement(statement)?;
-    let ret = tail
+    if let Some((target, value)) = line.split_once(" = ") {
+        return format!(
+            "sets {} to {}",
+            crate::prose::fence(target.trim()),
+            crate::prose::fence(value.trim())
+        );
+    }
+    format!("then {}", crate::prose::fence(line))
+}
+
+/// A body block as clauses, one per top-level statement. A control header
+/// (`if`, `elif`, `else`, `for`) brackets its indented body; the delimiter is
+/// the syntax's, the mechanism is the grammar's.
+fn block_clauses(block: &[&str]) -> Result<Vec<String>, String> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    while at < block.len() {
+        let line = block[at];
+        if line.trim().is_empty() {
+            at += 1;
+            continue;
+        }
+        let indent = indent_of(line);
+        let text = line.trim();
+        // A control body is every following line that is more indented.
+        let mut end = at + 1;
+        while end < block.len() && (block[end].trim().is_empty() || indent_of(block[end]) > indent)
+        {
+            end += 1;
+        }
+        let Some(header) = text.strip_suffix(':') else {
+            out.push(python_clause(text));
+            at = end;
+            continue;
+        };
+        let inner = block_clauses(&block[at + 1..end])?.join("; ");
+        let clause = if let Some(condition) = header.strip_prefix("if ") {
+            format!("when {} [{inner}]", crate::prose::fence(condition.trim()))
+        } else if let Some(condition) = header.strip_prefix("elif ") {
+            format!(
+                "otherwise [when {} [{inner}]]",
+                crate::prose::fence(condition.trim())
+            )
+        } else if header == "else" {
+            format!("otherwise [{inner}]")
+        } else if let Some(header) = header.strip_prefix("for ") {
+            let (pattern, iter) = header.split_once(" in ").ok_or("a for loop needs ` in `")?;
+            format!(
+                "for each {} in {} [{inner}]",
+                crate::prose::fence(pattern.trim()),
+                crate::prose::fence(iter.trim())
+            )
+        } else {
+            return Err(format!(
+                "a Python control statement is not the shape: {header}"
+            ));
+        };
+        out.push(clause);
+        at = end;
+    }
+    Ok(out)
+}
+
+/// `self.balance += amount` -> `(target, op, value)`.
+fn compound(line: &str) -> Option<(&str, &str, &str)> {
+    for op in ["+=", "-=", "*=", "/="] {
+        if let Some((target, value)) = line.split_once(&format!(" {op} ")) {
+            return Some((target.trim(), op, value.trim()));
+        }
+    }
+    None
+}
+
+/// Whether a clause is an accumulator update: the flat loop sentence's row.
+fn accumulator_clause(clause: &str) -> bool {
+    ["adds ", "subtracts ", "multiplies ", "divides ", "appends "]
+        .iter()
+        .any(|cue| clause.starts_with(cue))
+}
+
+/// A loop's returned value, as a clause. An empty tail has none; a tail that
+/// is not a `return` is not this shape.
+fn tail_clause(tail: &str) -> Result<Option<String>, String> {
+    let tail = tail.trim();
+    if tail.is_empty() {
+        return Ok(None);
+    }
+    let value = tail
         .strip_prefix("return ")
         .ok_or("a loop needs a returned accumulator")?
         .trim()
         .trim_end_matches(';')
         .trim();
-    Ok(crate::prose::loop_sentence(crate::prose::Loop {
-        name,
-        prefix,
-        pattern: pattern.trim(),
-        iter: iter.trim(),
-        verb,
-        target: &target,
-        value: &value,
-        tail: ret,
-    }))
+    Ok(Some(format!("returns {}", crate::prose::fence(value))))
 }
 
 /// `try: return A` / `except E: return B` -> `returns `A`, or `B` when the
@@ -652,43 +707,6 @@ fn guarded_sequence(name: &str, body: &str) -> Option<String> {
         clauses.push(format!("returns {}", crate::prose::fence(value)));
     }
     Some(format!("`{name}` {}.", clauses.join("; ")))
-}
-
-/// `self.balance += amount` -> `(target, op, value)`.
-fn compound(line: &str) -> Option<(&str, &str, &str)> {
-    for op in ["+=", "-=", "*=", "/="] {
-        if let Some((target, value)) = line.split_once(&format!(" {op} ")) {
-            return Some((target.trim(), op, value.trim()));
-        }
-    }
-    None
-}
-
-fn loop_statement(statement: &str) -> Result<(&'static str, String, String), String> {
-    for (op, verb) in [
-        (" += ", "adds"),
-        (" *= ", "multiplies"),
-        (" -= ", "subtracts"),
-    ] {
-        if let Some((target, value)) = statement.split_once(op) {
-            return Ok((verb, target.trim().to_string(), value.trim().to_string()));
-        }
-    }
-    if let Some(inner) = statement
-        .strip_prefix(".append(")
-        .or_else(|| statement.split_once(".append(").map(|(_, rest)| rest))
-        .and_then(|rest| rest.strip_suffix(')'))
-    {
-        let target = statement
-            .split_once(".append(")
-            .map(|(target, _)| target.trim())
-            .unwrap_or("out");
-        return Ok(("appends", target.to_string(), inner.trim().to_string()));
-    }
-    if let Some((target, value)) = statement.split_once(" = ") {
-        return Ok(("sets", target.trim().to_string(), value.trim().to_string()));
-    }
-    Err("a loop statement is not an accumulator update".to_string())
 }
 
 /// `if x < 0:` / `    return -1` / `return 1`.
