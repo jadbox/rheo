@@ -51,7 +51,7 @@ named in `log.md` and are not re-measured here.
 | Documented contract **†** | `explain` prints holds / violated / refused for `# Safety`/`# Panics`/`# Errors` | Rust first (`62d8b08`); the body's own requirements are the next gap |
 | Body contract **†** | `explain` states an uncaught loop failure; the body does not undo earlier iterations | Rust: the `?`/`try!` expression (`2ee9822`); TS: any call, an exception is untyped; Python absent |
 | Declared contract **†** | `explain` prints `takes N arguments; returns the declared type`; an absent TS annotation refuses by name | rust 35/35, TS 22/24 stated on the dogfood crates (`52fe8b8`); one parser (`declared`) |
-| Translator **†** | a natural phrase maps or refuses by name; only `NotAPhrase` reaches the clause projector | a count class / non-name subject refuses in every adapter (`9568016`) |
+| Translator **†** | a natural phrase maps or refuses by name; only `NotAPhrase` reaches the clause projector | count classes map in Rust and TS; TS names the converted collection (`e8a69ac`) |
 | Authored / published TS | 63/63 and 233/233 exact, 0 refused | `scripts/scan-ts.py`, `scripts/scan-published-ts.sh` |
 | External Rust read-back | 493/495 exact · 2 refused | itoa lib.rs spot check 7/8; `format` is the `unsafe {…}` arm |
 | Optimizer | Rust 5 laws · TS 3 fire on a covered package | a print is spliced only behind a closed round trip (Rust and TS); the crate's tests are the second gate |
