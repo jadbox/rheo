@@ -368,9 +368,8 @@ fn claim_gate(file: &Path, text: &str) -> Result<(), String> {
     // The relation must be a finite verb: a WordNet lemma also names nouns
     // (`budget`, `reserve`), which is how the French probe read as English.
     // The finite set is this adapter's, not the engine's.
-    let document = rheo_read::query::prose::read_document(&label, text, &|word| {
-        verbs.contains(word)
-    });
+    let document =
+        rheo_read::query::prose::read_document(&label, text, &|word| verbs.contains(word));
     if std::env::var_os("RHEO_CLAIM_DEBUG").is_some() {
         eprintln!(
             "claim-gate: verbs={} specs={} skips={:?}",
@@ -407,6 +406,63 @@ fn claim_gate(file: &Path, text: &str) -> Result<(), String> {
     ))
 }
 
+/// The sentence's own contract in one line: the principal declared mechanism
+/// and nothing else. The vocabulary is the engine's effect table, not a second
+/// language; a sentence with no principal mechanism refuses by name.
+fn mechanism_summary(spec: &rheo_reason::spec::Spec) -> Result<String, String> {
+    let find = |kinds: &[&str]| {
+        spec.effects
+            .iter()
+            .find(|effect| kinds.contains(&effect.kind))
+    };
+    if let Some(effect) = find(&["fold", "reduce", "loop_sum", "loop_product"]) {
+        let op = match effect.kind {
+            "fold" | "reduce" => effect.object.as_str(),
+            "loop_sum" => "sum",
+            _ => "product",
+        };
+        return Ok(format!("{op} of `{}`", effect.relation));
+    }
+    if let Some(state) = find(&["state"]) {
+        let verb = match state.relation.as_str() {
+            "append" => "appends to",
+            "append_text" => "writes to",
+            "set" => "sets",
+            "add" => "accumulates",
+            "subtract" => "subtracts from",
+            "multiply" => "multiplies",
+            "divide" => "divides",
+            _ => "updates",
+        };
+        return Ok(match find(&["loop"]) {
+            Some(loop_) => format!("{verb} `{}` over `{}`", state.subject, loop_.relation),
+            None => format!("{verb} `{}`", state.subject),
+        });
+    }
+    if let Some(loop_) = find(&["loop"]) {
+        return Ok(format!("a loop over `{}`", loop_.relation));
+    }
+    if find(&["stmt"]).is_some() {
+        return Ok("a statement".to_string());
+    }
+    if find(&["compute"]).is_some() {
+        return Ok("an arithmetic value".to_string());
+    }
+    if find(&["when", "guard", "retif"]).is_some() {
+        return Ok("a guard".to_string());
+    }
+    if find(&["case", "dispatch", "match_value", "match_default"]).is_some() {
+        return Ok("a dispatch".to_string());
+    }
+    if find(&["quote", "return"]).is_some() {
+        return Ok("a value".to_string());
+    }
+    if find(&["bind"]).is_some() {
+        return Ok("a binding".to_string());
+    }
+    Err("the mechanism is not in the declared table".to_string())
+}
+
 /// `review <doc> against <code>`: every document claim that names a function is
 /// checked against its declaration. A mismatch names the field and both spans;
 /// a claim that names no function is not compared. Rust and TypeScript share
@@ -429,17 +485,11 @@ fn review_against(doc: &str, code: &str) -> Result<ExitCode, String> {
         }
     };
     let Some(verbs) = claim_verbs() else {
-        return Err(
-            "a document review needs the declared lexicon; set RHEO_LEXICONS".to_string(),
-        );
+        return Err("a document review needs the declared lexicon; set RHEO_LEXICONS".to_string());
     };
-    let text =
-        fs::read_to_string(doc).map_err(|error| format!("{doc}: {error}"))?;
-    let source =
-        fs::read_to_string(code).map_err(|error| format!("{code}: {error}"))?;
-    let document = rheo_read::query::prose::read_document(doc, &text, &|word| {
-        verbs.contains(word)
-    });
+    let text = fs::read_to_string(doc).map_err(|error| format!("{doc}: {error}"))?;
+    let source = fs::read_to_string(code).map_err(|error| format!("{code}: {error}"))?;
+    let document = rheo_read::query::prose::read_document(doc, &text, &|word| verbs.contains(word));
     let (mut compared, mut matches, mut mismatches, mut refused) = (0usize, 0usize, 0usize, 0usize);
     let (mut body_matches, mut body_mismatches) = (0usize, 0usize);
     for spec in &document.specs {
@@ -1376,9 +1426,32 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                     println!("{name}: {prose}");
                     // The declaration's own contract: what a caller may rely on
                     // without reading the mechanism.
+                    let mut returns = None;
                     match rheo_code::code_reader::declaration_contract(language, &source, &name) {
-                        Ok(line) => println!("  signature: {line}"),
+                        Ok(line) => {
+                            // "takes …; returns …" — the summary states the
+                            // same return clause once.
+                            returns = line
+                                .rsplit_once("; ")
+                                .map(|(_, ret)| ret.trim().to_string());
+                            println!("  signature: {line}");
+                        }
                         Err(reason) => println!("  signature: refused: {reason}"),
+                    }
+                    // The mechanism is the sentence's own contract in one
+                    // line: which declared mechanism, and the return kind. A
+                    // sentence outside the table refuses by name.
+                    match rheo_reason::spec::project_prose("explain", &prose) {
+                        Ok(spec) => match mechanism_summary(&spec) {
+                            Ok(mechanism) => println!(
+                                "  mechanism: {mechanism}; {}",
+                                returns
+                                    .as_deref()
+                                    .unwrap_or("its return kind is undeclared")
+                            ),
+                            Err(reason) => println!("  mechanism: refused: {reason}"),
+                        },
+                        Err(reason) => println!("  mechanism: refused: {reason}"),
                     }
                     // The documented contract is the other half of the audit:
                     // what the function requires and refuses, checked against
@@ -1673,5 +1746,30 @@ mod tests {
         assert!(!is_function_name("a.b::c"));
         assert!(!is_function_name(".put"));
         assert!(!is_function_name("a b"));
+    }
+
+    #[test]
+    fn a_mechanism_line_names_the_declared_mechanism() {
+        let summary = |sentence: &str| {
+            mechanism_summary(&rheo_reason::spec::project_prose("x", sentence).expect("spec"))
+        };
+        assert_eq!(
+            summary(
+                "`f` binds `let t` to `0`; for each `v` in `vs`, adds `v` to `t`; returns `t * 2`."
+            ),
+            Ok("sum of `vs`".to_string())
+        );
+        assert_eq!(
+            summary(
+                "`f` binds `counts: Record<string, number>` to `{}`; for each `v` in `vs` [adds `1` to `counts[v]`]; returns `counts`."
+            ),
+            Ok("accumulates `counts[v]` over `vs`".to_string())
+        );
+        // A literal expression is a quoted value; names are the arithmetic row.
+        assert_eq!(summary("`f` returns `1 + 2`."), Ok("a value".to_string()));
+        assert_eq!(
+            summary("`f` returns `a + b`."),
+            Ok("an arithmetic value".to_string())
+        );
     }
 }
