@@ -428,88 +428,30 @@ fn review_against(doc: &str, code: &str) -> Result<ExitCode, String> {
 fn prose_report(file: &Path) -> Result<ExitCode, String> {
     let text = fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
     claim_gate(file, &text)?;
-    let audit = plugin_lp::prose::audit(&text);
-    // The consistency law's classes, not only quantities: explicit
-    // positive/negative pairs, temporal conflicts, and narrative contrasts.
-    let mut pairs = 0usize;
-    let mut temporal = 0usize;
-    let mut contrasts = 0usize;
-    let mut claims: Vec<String> = Vec::new();
-    // A class the audit could not run is named, never called consistent.
-    let classified = claim_wordnet().is_some();
-    if let Some(wordnet) = claim_wordnet() {
-        let scope = rheo_read::query::Scope {
-            start: 1,
-            end: usize::MAX,
-            label: file.display().to_string(),
-        };
-        if let Ok(reply) = rheo_read::query::consistency::check(
-            "audit",
-            Some(&text),
-            &scope,
-            wordnet,
-            None,
-            rheo_read::query::ConsistencyKind::List,
-        ) && let rheo_read::query::Verdict::Consistency {
-            pairs: pair_list,
-            temporal: temporal_list,
-            contrasts: contrast_list,
-            ..
-        } = reply.verdict
-        {
-            for pair in &pair_list {
-                claims.push(format!(
-                    "  contradiction p{}: `{}` vs p{}: `{}`",
-                    pair.positive.page,
-                    pair.positive.quote,
-                    pair.negative.page,
-                    pair.negative.quote
-                ));
-            }
-            for conflict in &temporal_list {
-                claims.push(format!(
-                    "  temporal conflict: {} ({} p{} -> {} p{}): state `{}`",
-                    conflict.subject,
-                    conflict.earlier_year,
-                    conflict.earlier.page,
-                    conflict.later_year,
-                    conflict.later.page,
-                    conflict.state
-                ));
-            }
-            for contrast in &contrast_list {
-                claims.push(format!(
-                    "  contrast: {} (p{} vs p{})",
-                    contrast.subject, contrast.first.page, contrast.second.page
-                ));
-            }
-            pairs = pair_list.len();
-            temporal = temporal_list.len();
-            contrasts = contrast_list.len();
-        }
-    }
+    let (audit, classes) = claim_classes(&text, &file.display().to_string());
     println!(
         "{}: prose · {} sections · {} quantities · {} findings",
         file.display(),
         audit.sections,
         audit.claims.len(),
-        audit.findings.len() + pairs + temporal + contrasts
+        audit.findings.len() + classes.findings()
     );
     print!("{}", audit.render());
-    for claim in &claims {
-        println!("{claim}");
+    for line in &classes.lines {
+        println!("{line}");
     }
     println!(
         "scope: attested claims; numeric bounds, explicit pairs, and contrasts; prose is not rewritten"
     );
-    if !classified {
+    if !classes.classified {
         println!(
             "skipped: explicit pairs and contrasts need the declared lexicon; set RHEO_LEXICONS"
         );
     }
-    Ok(if audit.contradicts() || pairs > 0 {
+    Ok(if audit.contradicts() || classes.pairs > 0 {
         ExitCode::from(2)
-    } else if audit.clean() && temporal == 0 && contrasts == 0 && classified {
+    } else if audit.clean() && classes.temporal == 0 && classes.contrasts == 0 && classes.classified
+    {
         ExitCode::SUCCESS
     } else {
         ExitCode::from(1)
@@ -590,28 +532,111 @@ fn docstring_report(file: &Path) -> Result<ExitCode, String> {
     })
 }
 
+/// The audit's claim classes for one text: quantities, plus the consistency
+/// law's explicit pairs, temporal conflicts, and contrasts. A class the
+/// declared lexicon cannot run is named, never counted as consistent.
+struct ClaimClasses {
+    pairs: usize,
+    temporal: usize,
+    contrasts: usize,
+    classified: bool,
+    lines: Vec<String>,
+}
+
+impl ClaimClasses {
+    fn findings(&self) -> usize {
+        self.pairs + self.temporal + self.contrasts
+    }
+}
+
+fn claim_classes(text: &str, label: &str) -> (plugin_lp::prose::Audit, ClaimClasses) {
+    let audit = plugin_lp::prose::audit(text);
+    let mut classes = ClaimClasses {
+        pairs: 0,
+        temporal: 0,
+        contrasts: 0,
+        classified: claim_wordnet().is_some(),
+        lines: Vec::new(),
+    };
+    let Some(wordnet) = claim_wordnet() else {
+        return (audit, classes);
+    };
+    let scope = rheo_read::query::Scope {
+        start: 1,
+        end: usize::MAX,
+        label: label.to_string(),
+    };
+    let Ok(reply) = rheo_read::query::consistency::check(
+        "audit",
+        Some(text),
+        &scope,
+        wordnet,
+        None,
+        rheo_read::query::ConsistencyKind::List,
+    ) else {
+        return (audit, classes);
+    };
+    let rheo_read::query::Verdict::Consistency {
+        pairs,
+        temporal,
+        contrasts,
+        ..
+    } = reply.verdict
+    else {
+        return (audit, classes);
+    };
+    for pair in &pairs {
+        classes.lines.push(format!(
+            "  contradiction p{}: `{}` vs p{}: `{}`",
+            pair.positive.page, pair.positive.quote, pair.negative.page, pair.negative.quote
+        ));
+    }
+    for conflict in &temporal {
+        classes.lines.push(format!(
+            "  temporal conflict: {} ({} p{} -> {} p{}): state `{}`",
+            conflict.subject,
+            conflict.earlier_year,
+            conflict.earlier.page,
+            conflict.later_year,
+            conflict.later.page,
+            conflict.state
+        ));
+    }
+    for contrast in &contrasts {
+        classes.lines.push(format!(
+            "  contrast: {} (p{} vs p{})",
+            contrast.subject, contrast.first.page, contrast.second.page
+        ));
+    }
+    classes.pairs = pairs.len();
+    classes.temporal = temporal.len();
+    classes.contrasts = contrasts.len();
+    (audit, classes)
+}
+
 fn prose_summary(file: &Path) -> (usize, usize, usize) {
     let Ok(text) = fs::read_to_string(file) else {
         return (0, 0, 0);
     };
-    let audit = plugin_lp::prose::audit(&text);
-    let status = if audit.contradicts() {
+    let (audit, classes) = claim_classes(&text, &file.display().to_string());
+    let status = if audit.contradicts() || classes.pairs > 0 {
         "inconsistent"
-    } else if audit.clean() {
+    } else if audit.clean() && classes.temporal == 0 && classes.contrasts == 0 && classes.classified
+    {
         "consistent"
     } else {
         "ambiguous"
     };
     println!(
-        "  {}: prose {status} · {} claims · {} findings",
+        "  {}: prose {status} · {} quantities · {} findings",
         file.display(),
         audit.claims.len(),
-        audit.findings.len()
+        audit.findings.len() + classes.findings()
     );
     (
         audit.claims.len(),
-        audit.findings.len(),
-        usize::from(audit.contradicts()),
+        audit.findings.len() + classes.findings(),
+        usize::from(audit.contradicts() || classes.pairs > 0),
     )
 }
 
@@ -830,7 +855,7 @@ fn code_dir(dir: &Path, simplify: Option<SimplifyMode>) -> Result<ExitCode, Stri
     );
     if prose.0 > 0 {
         println!(
-            "prose: {} docs · {} claims · {} findings · {} contradictions · numeric claims only",
+            "prose: {} docs · {} quantities · {} findings · {} contradictions · pairs, temporal, and contrasts included",
             prose.0, prose.1, prose.2, prose.3
         );
     }
