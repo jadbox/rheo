@@ -562,8 +562,16 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
         if header == "try" {
             let split = try_split(block, at, indent)?;
             let attempt = body_clauses(split.attempt)?;
-            let fallback = body_clauses(split.fallback)?;
-            out.push(try_clause(&attempt, split.error, &fallback));
+            let handler = split
+                .handler
+                .map(|(error, fallback)| body_clauses(fallback).map(|f| (error, f)))
+                .transpose()?;
+            let finally = split.finally.map(body_clauses).transpose()?;
+            out.push(try_clause(
+                &attempt,
+                handler.as_ref().map(|(error, f)| (*error, f.as_slice())),
+                finally.as_deref(),
+            ));
             at = split.next;
             continue;
         }
@@ -866,8 +874,8 @@ fn with_clause(header: &str, inner: &[String]) -> Result<String, String> {
 /// typed handler refuses by name rather than guess a body.
 struct TrySplit<'a> {
     attempt: &'a [&'a str],
-    error: &'a str,
-    fallback: &'a [&'a str],
+    handler: Option<(&'a str, &'a [&'a str])>,
+    finally: Option<&'a [&'a str]>,
     next: usize,
 }
 
@@ -884,22 +892,32 @@ fn try_split<'a>(block: &'a [&'a str], at: usize, indent: usize) -> Result<TrySp
     let attempt_end = indented_end(block, at, indent);
     let handler = block.get(attempt_end).map(|line| line.trim()).unwrap_or("");
     if handler.is_empty() {
-        return Err("a Python `try` needs an `except`".to_string());
+        return Err("a Python `try` needs an `except` or a `finally`".to_string());
     }
     let Some(header) = handler.strip_suffix(':') else {
-        return Err(format!("a Python `try` needs an `except`, not `{handler}`"));
+        return Err(format!(
+            "a Python `try` needs an `except` or a `finally`, not `{handler}`"
+        ));
     };
-    match header {
-        "except" => {
-            return Err("a Python bare `except:` is not declared; name its error type".to_string());
-        }
-        "finally" => return Err("a Python `try` `finally` is not declared".to_string()),
-        "else" => return Err("a Python `try` `else` is not declared".to_string()),
-        _ => {}
+    // A `try`/`finally` has no caught type; the closing block is the scope.
+    if header == "finally" {
+        let finally_end = indented_end(block, attempt_end, indent);
+        return Ok(TrySplit {
+            attempt: &block[at + 1..attempt_end],
+            handler: None,
+            finally: Some(&block[attempt_end + 1..finally_end]),
+            next: finally_end,
+        });
+    }
+    if header == "else" {
+        return Err("a Python `try` `else` is not declared".to_string());
+    }
+    if header == "except" {
+        return Err("a Python bare `except:` is not declared; name its error type".to_string());
     }
     let Some(error) = header.strip_prefix("except ") else {
         return Err(format!(
-            "a Python `try` is followed by `{handler}`, not an `except`"
+            "a Python `try` is followed by `{handler}`, not an `except` or `finally`"
         ));
     };
     let error = error.trim();
@@ -913,40 +931,58 @@ fn try_split<'a>(block: &'a [&'a str], at: usize, indent: usize) -> Result<TrySp
         );
     }
     let fallback_end = indented_end(block, attempt_end, indent);
+    let mut next = fallback_end;
+    let mut finally = None;
     if let Some(line) = block.get(fallback_end) {
         let text = line.trim();
         if !text.is_empty() && indent_of(line) <= indent {
             let head = text.strip_suffix(':').unwrap_or(text);
-            if head == "finally" {
-                return Err("a Python `try` `finally` is not declared".to_string());
-            }
-            if head == "else" {
-                return Err("a Python `try` `else` is not declared".to_string());
-            }
-            if head == "except" || head.starts_with("except ") {
-                return Err(
-                    "a Python `try` with more than one `except` is not declared".to_string()
-                );
+            match head {
+                "finally" => {
+                    let finally_end = indented_end(block, fallback_end, indent);
+                    finally = Some(&block[fallback_end + 1..finally_end]);
+                    next = finally_end;
+                }
+                "else" => {
+                    return Err("a Python `try` `else` is not declared".to_string());
+                }
+                head if head == "except" || head.starts_with("except ") => {
+                    return Err(
+                        "a Python `try` with more than one `except` is not declared".to_string()
+                    );
+                }
+                _ => {}
             }
         }
     }
     Ok(TrySplit {
         attempt: &block[at + 1..attempt_end],
-        error,
-        fallback: &block[attempt_end + 1..fallback_end],
-        next: fallback_end,
+        handler: Some((error, &block[attempt_end + 1..fallback_end])),
+        finally,
+        next,
     })
 }
 
-/// The one clause a `try`/`except` body states: both bodies are the grammar's
-/// block form and the error is a code span.
-fn try_clause(attempt: &[String], error: &str, fallback: &[String]) -> String {
-    format!(
-        "try [{}] except {} [{}]",
-        attempt.join("; "),
-        rheo_reason::adapter::fence(error),
-        fallback.join("; ")
-    )
+/// The one clause a `try` body states: the attempt, an optional handler with
+/// its caught type, and an optional closing block; each body is the grammar's
+/// block form.
+fn try_clause(
+    attempt: &[String],
+    handler: Option<(&str, &[String])>,
+    finally: Option<&[String]>,
+) -> String {
+    let mut clause = format!("try [{}]", attempt.join("; "));
+    if let Some((error, fallback)) = handler {
+        clause.push_str(&format!(
+            " except {} [{}]",
+            rheo_reason::adapter::fence(error),
+            fallback.join("; ")
+        ));
+    }
+    if let Some(closing) = finally {
+        clause.push_str(&format!(" finally [{}]", closing.join("; ")));
+    }
+    clause
 }
 
 /// A body block as clauses, one per top-level statement. A control header
@@ -977,8 +1013,19 @@ fn block_clauses(block: &[&str], in_loop: bool) -> Result<Vec<String>, String> {
         if header == "try" {
             let split = try_split(block, at, indent)?;
             let attempt = block_clauses(split.attempt, in_loop)?;
-            let fallback = block_clauses(split.fallback, in_loop)?;
-            out.push(try_clause(&attempt, split.error, &fallback));
+            let handler = split
+                .handler
+                .map(|(error, fallback)| block_clauses(fallback, in_loop).map(|f| (error, f)))
+                .transpose()?;
+            let finally = split
+                .finally
+                .map(|closing| block_clauses(closing, in_loop))
+                .transpose()?;
+            out.push(try_clause(
+                &attempt,
+                handler.as_ref().map(|(error, f)| (*error, f.as_slice())),
+                finally.as_deref(),
+            ));
             at = split.next;
             continue;
         }
@@ -1787,13 +1834,20 @@ fn py_stmt(stmt: &rheo_reason::adapter::Stmt, indent: usize) -> Result<String, S
             attempt,
             error,
             fallback,
+            finally,
         } => {
-            // The caught type and both bodies are the source's; each body is
+            // The caught type and every body are the source's; each body is
             // re-indented one level under its header.
             let mut out = format!("{pad}try:\n");
             out.push_str(&py_sequence(attempt, indent + 1, None)?);
-            out.push_str(&format!("{pad}except {error}:\n"));
-            out.push_str(&py_sequence(fallback, indent + 1, None)?);
+            if !error.is_empty() {
+                out.push_str(&format!("{pad}except {error}:\n"));
+                out.push_str(&py_sequence(fallback, indent + 1, None)?);
+            }
+            if let Some(closing) = finally {
+                out.push_str(&format!("{pad}finally:\n"));
+                out.push_str(&py_sequence(closing, indent + 1, None)?);
+            }
             Ok(out)
         }
         Stmt::Loop {
@@ -2842,10 +2896,6 @@ def sign(x):
                 "except (A, B)",
             ),
             (
-                "def f(x):\n    try:\n        y = int(x)\n    except ValueError:\n        y = 0\n    finally:\n        print(y)\n",
-                "`finally`",
-            ),
-            (
                 "def f(x):\n    try:\n        y = int(x)\n    except ValueError:\n        y = 0\n    else:\n        y = 1\n",
                 "`else`",
             ),
@@ -2853,6 +2903,19 @@ def sign(x):
             let error = explain_function(source, "f").expect_err("must refuse");
             assert!(error.contains(reason), "{error}");
         }
+    }
+
+    #[test]
+    fn a_try_finally_round_trips_as_one_scope() {
+        // A `finally` is the recovery's guaranteed closing block, not trailing
+        // steps; the attempt and the closing are each the grammar's block.
+        let source =
+            "def closing(f):\n    try:\n        f()\n    finally:\n        print(\"done\")\n";
+        let text = explain_function(source, "closing").expect("try/finally");
+        assert!(text.contains("finally"), "{text}");
+        let spec = rheo_reason::adapter::project_prose("p", &text).expect("project");
+        let made = synthesize_spec("closing", "f", &spec).expect("emit");
+        assert_eq!(made.source, source);
     }
 
     #[test]

@@ -1319,8 +1319,12 @@ enum Frame {
         attempt: Vec<crate::block::Stmt>,
         error: String,
         fallback: Vec<crate::block::Stmt>,
+        /// The closing block, when the source stated one.
+        finally: Option<Vec<crate::block::Stmt>>,
         /// The `except` marker was seen; the next statements fill the fallback.
         in_fallback: bool,
+        /// The `finally` marker was seen; the next statements fill the closing.
+        in_finally: bool,
     },
     Arm {
         pattern: String,
@@ -1352,9 +1356,17 @@ impl Frame {
             Frame::Try {
                 attempt,
                 fallback,
+                finally,
                 in_fallback,
+                in_finally,
                 ..
-            } => Ok(if *in_fallback { fallback } else { attempt }),
+            } => Ok(if *in_finally {
+                finally.get_or_insert_with(Vec::new)
+            } else if *in_fallback {
+                fallback
+            } else {
+                attempt
+            }),
             // A dispatch holds arms; a bare statement is not one.
             Frame::Dispatch { .. } => Err("a dispatch carries arms, not statements".to_string()),
         }
@@ -1525,7 +1537,9 @@ fn build_sequence(
                 attempt: Vec::new(),
                 error: String::new(),
                 fallback: Vec::new(),
+                finally: None,
                 in_fallback: false,
+                in_finally: false,
             }),
             "except" => match frames.last_mut() {
                 Some(Frame::Try {
@@ -1536,16 +1550,29 @@ fn build_sequence(
                 }
                 _ => return Err("an `except` needs a `try`".to_string()),
             },
+            "finally" => match frames.last_mut() {
+                Some(Frame::Try {
+                    finally,
+                    in_finally,
+                    ..
+                }) => {
+                    *finally = Some(Vec::new());
+                    *in_finally = true;
+                }
+                _ => return Err("a `finally` needs a `try`".to_string()),
+            },
             "endtry" => match frames.pop() {
                 Some(Frame::Try {
                     attempt,
                     error,
                     fallback,
+                    finally,
                     ..
                 }) => open(&mut frames, &mut stmts)?.push(Stmt::Try {
                     attempt,
                     error,
                     fallback,
+                    finally,
                 }),
                 _ => return Err("an `endtry` needs a `try`".to_string()),
             },

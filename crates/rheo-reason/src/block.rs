@@ -50,13 +50,15 @@ pub enum Stmt {
         binder: String,
         body: Vec<Stmt>,
     },
-    /// A recovery region whose bodies are statements: `try … except E …`.
-    /// The error is a code span; both bodies are statement lists and either
-    /// may be empty.
+    /// A recovery region whose bodies are statements: `try … except E …
+    /// finally …`. The error is a code span (empty when there is no handler);
+    /// each body is a statement list and may be empty. `finally` is `Some`
+    /// when the source guaranteed the closing block, `None` when it did not.
     Try {
         attempt: Vec<Stmt>,
         error: String,
         fallback: Vec<Stmt>,
+        finally: Option<Vec<Stmt>>,
     },
     /// An effectful conditional: a guarded statement block, with an optional
     /// else block.
@@ -601,13 +603,26 @@ impl Block {
                     attempt,
                     error,
                     fallback,
+                    finally,
                 } => {
-                    // The error is a code span naming the caught type; both
-                    // bodies are statement lists and either may be empty.
-                    if error.trim().is_empty() || !crate::code_source::is_expression(error) {
+                    // The error is a code span naming the caught type; it is
+                    // empty only for a `try`/`finally` with no handler. Each
+                    // body is a statement list and may be empty.
+                    if error.trim().is_empty() {
+                        if !fallback.is_empty() || finally.is_none() {
+                            return Err(
+                                "a `try` without a caught error needs a `finally` and no fallback"
+                                    .to_string(),
+                            );
+                        }
+                    } else if !crate::code_source::is_expression(error) {
                         return Err(format!("`{error}` is not a caught error type"));
                     }
-                    for stmt in attempt.iter().chain(fallback) {
+                    for stmt in attempt
+                        .iter()
+                        .chain(fallback)
+                        .chain(finally.iter().flatten())
+                    {
                         Block {
                             stmts: vec![stmt.clone()],
                             tail: None,
@@ -1025,11 +1040,13 @@ mod tests {
                     attempt,
                     error,
                     fallback,
+                    finally,
                 },
             ] => {
                 assert_eq!(error, "ValueError");
                 assert_eq!(attempt.len(), 1);
                 assert_eq!(fallback.len(), 1);
+                assert!(finally.is_none());
             }
             other => panic!("{other:?}"),
         }
@@ -1043,6 +1060,7 @@ mod tests {
                 attempt: Vec::new(),
                 error: "ValueError(".to_string(),
                 fallback: Vec::new(),
+                finally: None,
             }],
             tail: None,
         };

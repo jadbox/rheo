@@ -596,11 +596,17 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
         // bodies are the clause grammar's own block form, so nesting is the
         // same scan. `try` opens, `except` carries the caught type as its
         // subject, `endtry` closes — the same three-marker frame as a scope.
-        if let Some((attempt, error, fallback)) = try_parts(clause) {
+        if let Some((attempt, handler, finally)) = try_parts(clause) {
             effects.push(effect("try", "", "", "body", span));
             block_effects(&split_clauses(attempt), span, effects)?;
-            effects.push(effect("except", &fenced(error)?, "", "body", span));
-            block_effects(&split_clauses(fallback), span, effects)?;
+            if let Some((error, fallback)) = handler {
+                effects.push(effect("except", &fenced(error)?, "", "body", span));
+                block_effects(&split_clauses(fallback), span, effects)?;
+            }
+            if let Some(closing) = finally {
+                effects.push(effect("finally", "", "", "body", span));
+                block_effects(&split_clauses(closing), span, effects)?;
+            }
             effects.push(effect("endtry", "", "", "", span));
             at += 1;
             continue;
@@ -1066,16 +1072,33 @@ fn bracketed(text: &str) -> Option<&str> {
     text.trim().strip_prefix('[')?.strip_suffix(']')
 }
 
-/// The parts of a recovery clause: `try [attempt] except `<E>` [fallback]`.
-/// Both bodies are block clauses; the remainder after the fallback must be
-/// empty, so a clause the source did not state is never read as one.
-fn try_parts(clause: &str) -> Option<(&str, &str, &str)> {
+/// The parts of a recovery clause: `try [attempt] except `<E>` [fallback]
+/// finally [closing]`. A handler and a closing block are each optional, but
+/// at least one must be stated; the remainder must be empty, so a clause the
+/// source did not state is never read as one.
+type TryParts<'a> = (&'a str, Option<(&'a str, &'a str)>, Option<&'a str>);
+
+fn try_parts(clause: &str) -> Option<TryParts<'_>> {
     let rest = clause.strip_prefix("try ")?;
     let (attempt, rest) = leading_block(rest)?;
-    let rest = rest.strip_prefix("except ")?;
-    let (error, rest) = leading_fenced(rest)?;
-    let (fallback, rest) = leading_block(rest)?;
-    rest.is_empty().then_some((attempt, error, fallback))
+    let mut rest = rest;
+    let mut handler = None;
+    if let Some(after) = rest.strip_prefix("except ") {
+        let (error, after) = leading_fenced(after)?;
+        let (fallback, after) = leading_block(after)?;
+        handler = Some((error, fallback));
+        rest = after;
+    }
+    let mut finally = None;
+    if let Some(after) = rest.strip_prefix("finally ") {
+        let (closing, after) = leading_block(after)?;
+        finally = Some(closing);
+        rest = after;
+    }
+    if !rest.is_empty() || (handler.is_none() && finally.is_none()) {
+        return None;
+    }
+    Some((attempt, handler, finally))
 }
 
 /// The leading `[ … ]` block: its inner clauses and the text after it. A

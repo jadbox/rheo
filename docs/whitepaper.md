@@ -1162,10 +1162,11 @@ spells it, and a bare fallthrough after the chain stays a sibling tail.
 **A scope is a clause with a block.** `with <resource> as <binder> [ … ]`
 binds a resource whose lifetime is the block: the header's operands are code
 spans, the body is the clause grammar's own block, and the adapter spells the
-scope. A **recovery** is the same law with two blocks: `try [attempt]
-except `<E>` [fallback]` opens, carries the caught type, and closes; the
-adapter spells `try:`/`except E:` and an adapter with no spelling refuses by
-name. Both are statements with a form and a close, not quoted strings. The
+scope. A **recovery** is the same law with up to three blocks: `try [attempt]
+except `<E>` [fallback] finally [closing]`; the handler and the closing are each
+optional (at least one is stated), the caught type is a code span, and the
+adapter spells `try:`/`except E:`/`finally:`; an adapter with no spelling
+refuses by name. Both are statements with a form and a close, not quoted strings. The
 binder is a single name, and one manager or one typed handler per clause is the
 declared limit this pass.
 
