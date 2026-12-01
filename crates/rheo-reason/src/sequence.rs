@@ -461,8 +461,37 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
         if let Some(tail) = clause.strip_prefix("otherwise ")
             && tail.contains('[')
         {
+            // An else-if arm: `otherwise [when c2 [B]]` followed by
+            // `otherwise [C]` is one if/elif/else. The inner when must absorb
+            // the following `otherwise` clauses, or it closes first and the
+            // trailing else is orphaned. The writer collapses a sole nested
+            // `When` to `elif`/`else`.
+            let parts = split_clauses(tail);
+            if let [only] = parts.as_slice()
+                && let Some(inner) = only
+                    .trim()
+                    .strip_prefix('[')
+                    .and_then(|rest| rest.strip_suffix(']'))
+                && inner.trim_start().starts_with("when ")
+            {
+                let mut list: Vec<String> = split_clauses(inner);
+                let mut consumed = 0usize;
+                while let Some(next) = clauses.get(at + 1 + consumed) {
+                    let next = next.trim().trim_end_matches('.');
+                    if !next.starts_with("otherwise ") {
+                        break;
+                    }
+                    list.push(next.to_string());
+                    consumed += 1;
+                }
+                effects.push(effect("otherwise", "", "", "", span));
+                block_effects(&list, span, effects)?;
+                effects.push(effect("endwhen", "", "", "", span));
+                at += 1 + consumed;
+                continue;
+            }
             effects.push(effect("otherwise", "", "", "", span));
-            for part in split_clauses(tail) {
+            for part in parts {
                 let part = part.trim();
                 if part.is_empty() {
                     continue;

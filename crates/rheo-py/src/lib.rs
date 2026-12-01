@@ -574,6 +574,7 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
             // The arm chain: consecutive if/elif, each one return, closed by a
             // bare return that ends the body.
             let mut arms: Vec<(String, String)> = Vec::new();
+            let mut any_elif = false;
             let mut cursor = at;
             while cursor < block.len() {
                 let candidate = block[cursor];
@@ -589,6 +590,9 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
                 else {
                     break;
                 };
+                if candidate_header.starts_with("elif ") {
+                    any_elif = true;
+                }
                 let mut candidate_end = cursor + 1;
                 while candidate_end < block.len()
                     && (block[candidate_end].trim().is_empty()
@@ -623,7 +627,31 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
                 // sequence tail, and the shared chain there is an expression in
                 // Rust's syntax; a statement must state the bracket form, or the
                 // writer emits `if c { … }` into Python.
-                if out.is_empty() {
+                if any_elif {
+                    // An `elif` is the else-if form, not a second `if`: state
+                    // the nested chain so the writer can spell `elif`/`else`.
+                    for (index, (condition, value)) in arms.iter().enumerate() {
+                        if index == 0 {
+                            out.push(format!(
+                                "when {} [returns {}]",
+                                rheo_reason::adapter::fence(condition),
+                                rheo_reason::adapter::fence(value)
+                            ));
+                        } else {
+                            out.push(format!(
+                                "otherwise [when {} [returns {}]]",
+                                rheo_reason::adapter::fence(condition),
+                                rheo_reason::adapter::fence(value)
+                            ));
+                        }
+                    }
+                    // A bare fallthrough is a sibling tail, not an `else:`
+                    // branch: the source kept the return after the chain.
+                    out.push(format!(
+                        "returns {}",
+                        rheo_reason::adapter::fence(value.trim())
+                    ));
+                } else if out.is_empty() {
                     for (condition, value) in &arms {
                         out.push(format!(
                             "returns {} when {}",
@@ -663,6 +691,9 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
             // form gap), never invalid Python.
             if let [only] = raw.as_slice()
                 && (only.starts_with("return ") || only.starts_with("raise "))
+                // An `elif` is the else-if arm; the nesting branch below
+                // states it, or a second `if` is written in its place.
+                && !header.starts_with("elif ")
             {
                 out.push(format!(
                     "when {}, then {}",
@@ -2350,12 +2381,17 @@ mod tests {
 
     #[test]
     fn an_elif_chain_and_a_guarded_append_explain() {
-        // `elif` is another arm, not a broken tail: the same value chain.
+        // `elif` is the else-if form, not a second `if`: the sentence nests
+        // the arm and keeps the bare fallthrough as the tail.
         let source = "def label(kind):\n    if kind == \"a\":\n        return \"alpha\"\n    elif kind == \"b\":\n        return \"beta\"\n    return \"other\"\n";
+        let text = explain_function(source, "label").expect("elif chain");
         assert_eq!(
-            explain_function(source, "label").expect("elif chain"),
-            "`label` returns `\"alpha\"` when `kind == \"a\"`; returns `\"beta\"` when `kind == \"b\"`; otherwise `\"other\"`."
+            text,
+            "`label` when `kind == \"a\"` [returns `\"alpha\"`]; otherwise [when `kind == \"b\"` [returns `\"beta\"`]]; returns `\"other\"`."
         );
+        let spec = rheo_reason::adapter::project_prose("p", &text).expect("project");
+        let made = synthesize_spec("label", "kind", &spec).expect("emit");
+        assert_eq!(made.source, source);
         // A guarded append is the same loop shape the Rust and TypeScript
         // readers state.
         let source = "def positive(values):\n    kept = []\n    for value in values:\n        if value > 0:\n            kept.append(value)\n    return kept\n";

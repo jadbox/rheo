@@ -1154,7 +1154,10 @@ expression form; a whole-body guard is read as the branch and re-emitted
 exactly. `when c [returns a]; returns b` is the statement form: a reader whose
 source returns states the bracket, and the sequence builder's `ReturnIf` spells
 it. Stating a statement as the value chain puts an expression in a statement
-position, which is how a Rust-shaped tail once reached Python.
+position, which is how a Rust-shaped tail once reached Python. An **else-if is a
+clause pair**: `otherwise [when c [..]]` followed by `otherwise [..]` nests, so
+one `when` chain is one `if`/`elif`/`else`; a writer that has `elif`/`else if`
+spells it, and a bare fallthrough after the chain stays a sibling tail.
 
 **A scope is a clause with a block.** `with <resource> as <binder> [ … ]`
 binds a resource whose lifetime is the block: the header's operands are code
