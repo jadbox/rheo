@@ -630,7 +630,9 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             fold_spec(&folded, &allowed).map(|fold| (prefix, fold))
         })
         .or_else(|| fold_spec(text, &[]).map(|fold| (Vec::new(), fold)));
-    if let Some((prefix, (name, acc, iter, var, value, op, tail, fallible, identity_text))) = fold {
+    // The owner name is no longer stated in the return effect; the claim carries it.
+    if let Some((prefix, (_name, acc, iter, var, value, op, tail, fallible, identity_text))) = fold
+    {
         let identity = !fallible && value.trim_start_matches('*').trim() == var;
         let mut looped = false;
         let bind_of = |subject: String, relation: String, declaration: String| Effect {
@@ -683,9 +685,11 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                 form: String::new(),
                 declaration: String::new(),
                 kind: "return",
-                subject: ident(&name),
-                relation: tail.clone(),
-                object: "then".to_string(),
+                // The clause law's orientation: `then` is the relation and
+                // the value is the object.
+                subject: String::new(),
+                relation: "then".to_string(),
+                object: tail.clone(),
                 span: span.clone(),
             });
         } else {
@@ -718,9 +722,9 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                 form: String::new(),
                 declaration: String::new(),
                 kind: "return",
-                subject: ident(&name),
-                relation: tail,
-                object: "then".to_string(),
+                subject: String::new(),
+                relation: "then".to_string(),
+                object: tail,
                 span,
             });
         }

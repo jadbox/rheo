@@ -920,7 +920,16 @@ fn loop_then_body(spec: &Spec) -> Result<Body, String> {
                     clean(&effect.object),
                 ));
             }
-            "return" => tail = Some(clean(&effect.relation)),
+            "return" => {
+                // Two producers, one shape: some write the value in `object`
+                // and `then` in `relation`, others the reverse.
+                let value = if effect.object == "then" {
+                    &effect.relation
+                } else {
+                    &effect.object
+                };
+                tail = Some(clean(value));
+            }
             other => return Err(format!("a loop continuation carries no `{other}`")),
         }
     }
@@ -977,7 +986,9 @@ fn fold_body(spec: &Spec) -> Result<Body, String> {
         .effects
         .iter()
         .find(|effect| effect.kind == "return")
-        .map(|effect| clean(&effect.relation))
+        // The clause law's orientation: `then` is the relation, the value the
+        // object.
+        .map(|effect| clean(&effect.object))
         .filter(|tail| *tail != iter);
     let acc = match &tail {
         Some(_) => Some(
