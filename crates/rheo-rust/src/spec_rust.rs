@@ -607,10 +607,9 @@ pub(crate) fn synth_rust_body(
                 Some(signature) => {
                     let (name, param, ret) = signature_parts(signature)
                         .ok_or("the signature has no function name, parameter, and return")?;
-                    let element = ret
-                        .strip_prefix("Vec<")
-                        .and_then(|rest| rest.strip_suffix('>'))
-                        .ok_or_else(|| format!("the signature returns `{ret}`, not a `Vec`"))?;
+                    let element = container_element(&ret).ok_or_else(|| {
+                        format!("the signature returns `{ret}`, not a `Vec` or a set")
+                    })?;
                     (
                         signature.to_string(),
                         name,
@@ -769,6 +768,16 @@ pub(crate) fn synth_rust_body(
             })
         }
     }
+}
+
+/// The element type of a declared collection return (`Vec<T>`, `BTreeSet<T>`,
+/// `HashSet<T>`, `VecDeque<T>`). A collection consumer states its own element;
+/// the container is the signature's, and `.collect()` infers it.
+fn container_element(ret: &str) -> Option<&str> {
+    let ret = ret.trim();
+    ["Vec<", "BTreeSet<", "HashSet<", "VecDeque<"]
+        .iter()
+        .find_map(|prefix| ret.strip_prefix(prefix)?.strip_suffix('>'))
 }
 
 /// The `Ok` type of a declared `Result<T, E>` return.
@@ -1356,13 +1365,32 @@ pub(crate) fn signature_parts(signature: &str) -> Option<(String, String, String
         .next()?
         .trim()
         .to_string();
-    let params = signature.split_once('(')?.1.split_once(')')?.0;
-    let first = params.split(',').next()?.trim();
-    let param = first
-        .split_once(':')?
-        .0
-        .trim()
-        .trim_start_matches("mut ")
+    // The list closes at the parenthesis that balances the first one: a
+    // parameter type (`&[u32]`, `Option<(A, B)>`) may carry its own.
+    let params = signature.split_once('(')?.1;
+    let mut depth = 1i32;
+    let mut end = params.len();
+    for (offset, ch) in params.char_indices() {
+        match ch {
+            '(' | '<' | '[' => depth += 1,
+            ')' | '>' | ']' => {
+                depth -= 1;
+                if depth == 0 {
+                    end = offset;
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    // A method's receiver is not a named parameter; a parameterless function
+    // has none at all, and its body may still be a collection projection.
+    let param = params[..end]
+        .split(',')
+        .filter_map(|part| part.split_once(':').map(|(name, _)| name))
+        .map(|name| name.trim().trim_start_matches("mut ").trim())
+        .find(|name| !name.is_empty() && !name.contains("self"))
+        .unwrap_or_default()
         .to_string();
     let ret = signature.rsplit_once("->")?.1.trim().to_string();
     Some((name, param, ret))
@@ -1619,6 +1647,14 @@ pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, Str
     Ok(made)
 }
 
+/// The closure pattern the sentence quoted for `param`: `maps each `&x` in
+/// …`. The spec's `ident` dropped the `&`, which is syntax, not a name.
+fn map_pattern(claim: &str, param: &str) -> Option<String> {
+    let rest = claim.split("maps each `").nth(1)?;
+    let quoted = &rest[..rest.find('`')?];
+    (quoted.strip_prefix('&') == Some(param)).then(|| quoted.to_string())
+}
+
 /// A backtick that is *code*: the reader's mask decides, so a backtick in a
 /// string, a char literal, a raw string, or a comment is data. Only one that
 /// survives as syntax is a leaked prose sentence.
@@ -1654,7 +1690,16 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
     // kind and nothing outside the body kinds. A refusal from the shared IR is
     // that row's own refusal — the value laws below never see this spec.
     if body_shaped(spec) {
-        let body = rheo_reason::adapter::from_spec(spec)?;
+        let mut body = rheo_reason::adapter::from_spec(spec)?;
+        // The spec canonicalizes a map variable (`&x` and `x` are one name),
+        // but the sentence quoted the source's closure pattern. A `&x` pattern
+        // destructures the reference; writing `|x|` states a different binding.
+        if let rheo_reason::adapter::Body::Transform(transform) = &mut body
+            && let Some((param, value)) = transform.map.take()
+        {
+            let pattern = map_pattern(&spec.claim, &param).unwrap_or(param);
+            transform.map = Some((pattern, value));
+        }
         // A chain has no generic emitter signature: the cases are the source's
         // own parameters, so the signature is inferred from the claim and the
         // outcomes when the caller declares none.
