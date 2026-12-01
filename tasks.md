@@ -269,10 +269,10 @@ writers are already `&[Stmt]`-shaped, which is what makes this cheap.
   is a `predicate` with a span, so a docstring report counts it while a
   sentence with no verb is a skip. It never produces a verdict; the count is
   inflated, not the judgment.
-- **The prose audit refuses the parenthesised golds.** A sentence carrying
-  `(`, `)`, `=`, `[`, `^`, `~` is rejected as non-prose, so `20/20 (1.00)` and
-  the `46/46` row are never read. Relaxing that filter means reading equations;
-  item 10 (c) is where it lands.
+- **A wrapped claim subject is skipped; the bracket is not the cause.** `46/46`
+  is already a claim; `20/20` is skipped because its subject crosses two lines
+  and a `Span` holds one. `plugin-lp` refuses bracket lines, but admitting them
+  yields no claim (measured): the fix is a line-range span, not the filter.
 - **Python's `check` is the emitter's declared subset; `write`/`optimize` are
   behaviour-gated.** 17/17 on the breadth package (7 byte-exact); a write or
   rewrite needs a covering test (unittest or a bare-function `test_*.py`) and
