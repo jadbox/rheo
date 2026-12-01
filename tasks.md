@@ -64,6 +64,10 @@ TypeScript `tmpagent/inbox` (4 hand-written shapes + 3 generated from prose):
   or equal/equal to), so the natural phrasing generates the same filter as the
   operator form.
 
+Rust `tmpagent/router` (a `match` whose arm is a nested `match`): explained as
+the restated match the nested-arm law produces, `check` identical, crate test
+green.
+
 Still outside the request grammar: `returns the entries whose score is at
 least min` (a lookup-shaped sentence, not the declared `keeps each … when …`
 clause).
