@@ -1,63 +1,63 @@
-# 0164 — A conditional tail is a value with a stated form
+# 0164 — A conditional tail is a branch, not a string
 
-**Status:** accepted; implementation pending (the reader form and the shared
-`Expr` are the work).
+**Status:** accepted; implementation pending (shared `Expr` row, reader tail,
+three emitters).
 
 ## Context
 
-A body that ends in a conditional has two source spellings:
+Two Python spellings are measured:
 
 ```python
-if step <= 0:            return 2 if step > 0 else 1
-    return 0
-return 1 + f(step)
+return 2 if n > 0 else 1              # quoted value: exact today
+if n > 0: return 0                    # a branch: invalid output today
+return 1 + f(n)
 ```
 
-The reader states both as `returns 0 when step <= 0; otherwise 1 + f(step)`.
-`sequence_body` then stringifies that tail with `chain_expression`, which
-spells Rust (`if c { a } else { b }`), and the Python emitter prints the
-string verbatim:
+The ternary is read as one quoted value (`returns `2 if n > 0 else 1``) and
+round-trips byte-exact; it needs no new law. The **branch** is read as the
+guard chain `returns 0 when n > 0; otherwise 1 + f(n)`. When a statement
+precedes it (a docstring is the common one), `sequence_body` stringifies the
+tail with `chain_expression`, which spells Rust, and the Python emitter prints:
 
 ```
-return if step <= 0 { 0 } else { 1 + f(step) }
+return if n > 0 { 0 } else { 1 + f(n) }
 ```
 
-That is invalid Python, and it is not refused — `check` reports `not exact`.
-A docstring makes the body a sequence, so the common docstring-plus-early-return
-function hits it. The scout measured it on a real package (`restock_depth`).
+Invalid Python, reported as `not exact`. The scout measured it on a real
+package (`restock_depth` with a docstring).
 
 ## Decision
 
-1. **The form is part of the sentence.** The reader records the source's
-   spelling in `Effect.form`: `branch` for a body-level `if` whose arms return,
-   `ternary` for a conditional expression. A sentence with no form refuses; the
-   writer never picks one.
-2. **The shared tail is a value, not a spelling.** `Body::Sequence.tail` and
-   `Block`'s tail carry a structured conditional (`Expr::Conditional { arms,
-   default, form }`), not a string in one language's syntax. `Block` already
-   has `Tail::Branch`; the expression row is its value form.
-3. **Each emitter spells the stated form.** TypeScript `c ? a : b`; Rust
-   `if c { a } else { b }`; Python `a if c else b` for `ternary`, and
-   `if c:` / `return a` / `return b` for `branch`.
+1. **The guard-chain sentence *is* the branch form.** The ternary is already a
+   quoted value, so a sentence `returns a when c; otherwise b` is unambiguous:
+   the source is the branch, and the writer must emit the branch. No new form
+   flag is needed; inventing one would have no reader.
+2. **The tail is structured.** `Body::Sequence.tail` carries a branch value
+   (`Expr::Branch { arms, default }`, the value twin of `Block`'s
+   `Tail::Branch`), never a string in one language's syntax.
+3. **The emitter spells the branch.** Python at a tail position writes the
+   early-return statements (`if c:` / `return a` / `return b`); Rust and
+   TypeScript write the branch expression they already use. The choice is the
+   adapter's syntax, not the engine's.
 
 ## Losers
 
-- **Print `chain_expression` everywhere** (today): invalid Python; the shared
-  IR carries Rust punctuation.
-- **Always write the ternary**: valid, but the branch source is not
-  byte-exact and the source form is lost, against the form law.
-- **Refuse every conditional tail**: sound, but drops the most common Python
-  early-return body.
+- **Keep `chain_expression` as a string tail** (today): Rust punctuation in
+  shared IR, invalid Python, `not exact`.
+- **Add a `ternary` form**: no reader produces it (the ternary is quoted);
+  dead vocabulary.
+- **Refuse every branch tail**: sound, but drops the ordinary Python
+  docstring-plus-early-return body.
 
 ## Falsifier
 
-A Python function with a docstring and an early-return branch is byte-exact;
-the same function written as a ternary is byte-exact; a sentence whose form is
-not stated (or is not one of the two) refuses by name. A TypeScript or Rust
-body that already round-trips keeps its form.
+A Python function with a docstring and an early-return branch is byte-exact; a
+Rust or TypeScript branch tail that round-trips today keeps its bytes; a
+quoted ternary stays exact. If any of the three regresses, the shape is not
+yet one law.
 
 ## Boundary
 
-`Effect.form` is set by the reader (Python/Rust/TypeScript), the projector
-carries it, `Expr::Conditional` lives in `block.rs`, and only the emitter
-spells it. No per-language branch in the shared law.
+`Expr::Branch` lives in `block.rs` (next to `Expr::Binary`/`Pipeline`); the
+projector builds it from the guard effects; each emitter spells it. No
+per-language branch in the shared law.
