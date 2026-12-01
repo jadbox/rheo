@@ -1013,6 +1013,48 @@ fn name_scan(
     candidates
 }
 
+/// `where is <name> used|referenced [in <path>]`: a text reference search.
+/// Single-file (and single-tree) verbs never use the LSP.
+fn where_used_prompt(prompt: &str) -> Option<(String, PathBuf)> {
+    let lower = prompt.to_lowercase();
+    let rest = lower.strip_prefix("where is ")?;
+    for suffix in [" used", " referenced"] {
+        if let Some((name, tail)) = rest.split_once(suffix) {
+            let start = "where is ".len();
+            let name = prompt.get(start..start + name.len())?.trim().to_string();
+            if !crate::route::is_function_name(&name) {
+                return None;
+            }
+            let tail = tail.trim();
+            let root = tail
+                .strip_prefix("in ")
+                .map(|path| PathBuf::from(path.trim()))
+                .unwrap_or_else(|| PathBuf::from("."));
+            return Some((name, root));
+        }
+    }
+    None
+}
+
+fn where_used(name: &str, root: &Path) -> Result<ExitCode, String> {
+    let mut files = Vec::new();
+    collect_code(root, &mut files)?;
+    let mut total = 0usize;
+    for file in &files {
+        let Ok(source) = fs::read_to_string(file) else {
+            continue;
+        };
+        for (at, line) in source.lines().enumerate() {
+            if word_count(line, name) > 0 {
+                total += 1;
+                println!("{}:{}  {}", file.display(), at + 1, line.trim());
+            }
+        }
+    }
+    println!("{name}: {total} line(s) in {}", root.display());
+    Ok(ExitCode::SUCCESS)
+}
+
 fn audit_file(path: &Path) -> Result<ExitCode, String> {
     // A document's claims are judged by the prose law, a body's by the code
     // reader. `audit` is one verb; the file decides the reader.
@@ -1409,6 +1451,11 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
             ));
         }
         let lower = trimmed.to_lowercase();
+        // A3: a text reference search, never an LSP query. The name is read
+        // from the prompt, the root from an optional `in <path>`.
+        if let Some((name, root)) = where_used_prompt(trimmed) {
+            return Ok(Some(where_used(&name, &root)?));
+        }
         // `review <doc> against <code>`: the document's claims meet the code's
         // declarations. Both paths must exist, so the ordinary `review <path>`
         // audit is not stolen.
