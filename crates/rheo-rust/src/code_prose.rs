@@ -2149,6 +2149,9 @@ struct ChainArm {
     leading: Vec<String>,
     terminated: bool,
     statements: bool,
+    /// The arm is a run of two or more statements. The flat chain form has
+    /// one clause per arm, so a run is a block: the writer brackets it.
+    multi: bool,
 }
 
 impl ChainArm {
@@ -2177,6 +2180,7 @@ fn chain_arm(condition: String, block: &str, otherwise: bool) -> Option<ChainArm
             leading,
             terminated,
             statements: false,
+            multi: false,
         });
     }
     let steps = steps(block).ok()?;
@@ -2191,6 +2195,7 @@ fn chain_arm(condition: String, block: &str, otherwise: bool) -> Option<ChainArm
         leading: Vec::new(),
         terminated: true,
         statements: true,
+        multi: steps.len() > 1,
     })
 }
 
@@ -2231,6 +2236,12 @@ pub(crate) fn if_chain_clause(body: &str) -> Option<Result<String, String>> {
             }
             None
         };
+        // An arm that is a run of statements is a block, not one clause: the
+        // flat form would put two `then`s inside one arm and the projector
+        // cannot state its scope.
+        if arms.iter().any(|arm| arm.multi) || otherwise.as_ref().is_some_and(|arm| arm.multi) {
+            return None;
+        }
         if arms.iter().all(ChainArm::is_statement)
             && otherwise.as_ref().is_none_or(ChainArm::is_statement)
         {

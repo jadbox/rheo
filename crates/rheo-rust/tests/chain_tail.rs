@@ -579,3 +579,15 @@ fn a_value_with_an_array_length_is_one_binding() {
         assert_eq!(spec.effects[0].kind, "bind", "{sentence}");
     }
 }
+
+#[test]
+fn a_chain_arm_that_is_a_run_is_a_block() {
+    // Each arm of this chain is two statements. The flat chain form has one
+    // clause per arm, so a run is bracketed: `when c [ … ]; otherwise [ … ]`.
+    let source = "fn add(bucket: usize, byte: u8) {\n    let lo = usize::from(byte);\n    if bucket < 8 {\n        mask[lo] |= 1 << bucket;\n        other[lo] |= 1 << bucket;\n    } else {\n        mask[lo] |= 1 << (bucket % 8);\n        other[lo] |= 1 << (bucket % 8);\n    }\n}";
+    let sentence = explain_function(source).expect("explain");
+    assert!(sentence.contains("]; otherwise ["), "{sentence}");
+    let spec = project_prose("test", &sentence).expect("spec");
+    let made = synth_with(&spec, Some("fn add(bucket: usize, byte: u8)")).expect("synth");
+    assert!(made.body.contains("} else {"), "{}", made.body);
+}

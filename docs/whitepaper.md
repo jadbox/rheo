@@ -1194,6 +1194,12 @@ only when its step is the writer's postfix increment (`i++`); a prefix
 (`++i`) or an additive update is a different source form and is not folded into
 the range, so the source's step survives.
 
+**An arm that is a run is a block.** The flat chain form states one clause per
+arm (`when c, then X`), so an arm with two statements is bracketed
+(`when c [then X; then Y]`). Written flat, the second statement reads as a second
+clause of the chain — `when c, then X, then Y` — and the projector cannot state
+its scope. The reader declines the flat form; the block law brackets it.
+
 **The arm's form decides the collapse.** `otherwise [when c, then X]` is the
 source's `else if`: the projector marks that arm `chain`, and a writer with
 `else if` spells it. `otherwise [when c [ … ]]` is the source's
