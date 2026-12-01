@@ -6,6 +6,72 @@
 //! shape is narrow on purpose.
 
 /// Explain a function whose body is a single `if`/`else`.
+/// The effects of a guard chain whose body is exactly
+/// `if c { return X } if d { A } else { B }`: a guarded return and a
+/// value chain, in the source's shape. `None` for any other body; the sentence
+/// law remains the fallback. This is structural — it reads the braces, not a
+/// flat sentence.
+pub fn guard_chain_effects(
+    slice: &str,
+    label: &str,
+) -> Option<Vec<crate::spec::Effect>> {
+    let (_, body) = function_body(slice).ok()?;
+    let (condition, first, tail) = if_block(body)?;
+    let value = first
+        .strip_prefix("return ")?
+        .trim()
+        .trim_end_matches(';')
+        .trim();
+    if value.is_empty() || value.contains(';') {
+        return None;
+    }
+    let (case, then_value, after) = if_block(tail)?;
+    let after = after.trim_start().strip_prefix("else")?.trim_start();
+    let open = after.find('{')?;
+    if !after[..open].trim().is_empty() {
+        return None;
+    }
+    let close = matching(after, open).ok()?;
+    if !after[close + 1..].trim().is_empty() || then_value.is_empty() {
+        return None;
+    }
+    let otherwise = after[open + 1..close].trim();
+    if otherwise.is_empty() {
+        return None;
+    }
+    let span = crate::spec::Span {
+        source: label.to_string(),
+        line: 1,
+    };
+    let effect = |kind: &'static str, subject: &str, relation: &str, object: &str| {
+        crate::spec::Effect {
+            kind,
+            subject: subject.to_string(),
+            relation: relation.to_string(),
+            object: object.to_string(),
+            declaration: String::new(),
+            form: String::new(),
+            span: span.clone(),
+        }
+    };
+    Some(vec![
+        effect("retif", condition, "then", value),
+        effect("if_value", case, "", then_value),
+        effect("if_default", "", "otherwise", otherwise),
+    ])
+}
+
+/// `if <condition> { <block> } <tail>`: the header, the block, and what follows.
+fn if_block(text: &str) -> Option<(&str, &str, &str)> {
+    let rest = text.trim_start().strip_prefix("if ")?;
+    let open = rest.find('{')?;
+    let condition = rest[..open].trim();
+    let close = matching(rest, open).ok()?;
+    let block = rest[open + 1..close].trim();
+    let tail = rest[close + 1..].trim();
+    Some((condition, block, tail))
+}
+
 pub fn explain_function(source: &str) -> Result<String, String> {
     let (name, body) = function_body(source)?;
     // A unit function's control/macro tail is a statement, not a returned
@@ -3209,6 +3275,20 @@ mod tests {
         )
         .expect("two loops");
         assert!(text.contains("when c ["), "{text}");
+    }
+
+    #[test]
+    fn a_guard_chain_is_built_from_the_body() {
+        let slice = "fn interval(lo: i64, hi: i64) -> Result<i64, E> { if lo > hi { return Err(E); } if lo == hi { Ok(lo) } else { Ok(hi) } }";
+        let effects = guard_chain_effects(slice, "p").expect("chain");
+        let kinds: Vec<&str> = effects.iter().map(|effect| effect.kind).collect();
+        assert_eq!(kinds, vec!["retif", "if_value", "if_default"]);
+        assert_eq!(effects[0].object, "Err(E)");
+        assert_eq!(effects[1].object, "Ok(lo)");
+        assert_eq!(effects[2].object, "Ok(hi)");
+        // A body that is not `if c { return X } if d { A } else { B }` has no
+        // structural chain.
+        assert!(guard_chain_effects("fn f(x: i64) -> i64 { x }", "p").is_none());
     }
 
     #[test]

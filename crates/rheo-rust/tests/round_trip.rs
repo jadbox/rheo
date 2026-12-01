@@ -599,7 +599,13 @@ fn workspace_bodies_round_trip_without_a_wrong() {
             if !seen.insert(format!("{name}\n{explanation}")) {
                 continue;
             }
-            let spec_result = project_prose("roundtrip", &explanation);
+            let spec_result = match rheo_reason::code_prose::guard_chain_effects(slice, "roundtrip") {
+                Some(effects) => Ok(rheo_reason::spec::Spec {
+                    claim: explanation.clone(),
+                    effects,
+                }),
+                None => project_prose("roundtrip", &explanation),
+            };
             let Ok(spec) = spec_result else {
                 refused_spec += 1;
                 let reason = spec_result

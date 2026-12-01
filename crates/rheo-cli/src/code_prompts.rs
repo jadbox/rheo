@@ -1519,9 +1519,15 @@ fn rebuild(file: &Path, name: &str) -> Result<ExitCode, String> {
         Err(reason) => return refused(&reason),
     };
     println!("{name}: {prose}");
-    let spec = match rheo_reason::spec::project_prose("rebuild", &prose) {
-        Ok(spec) => spec,
-        Err(reason) => return refused(&format!("projection: {reason}")),
+    let spec = match rheo_reason::code_prose::guard_chain_effects(slice, "rebuild") {
+        Some(effects) => rheo_reason::spec::Spec {
+            claim: prose.clone(),
+            effects,
+        },
+        None => match rheo_reason::spec::project_prose("rebuild", &prose) {
+            Ok(spec) => spec,
+            Err(reason) => return refused(&format!("projection: {reason}")),
+        },
     };
     let Some(signature) = signature_of(slice) else {
         return refused("the function has no declared signature");
