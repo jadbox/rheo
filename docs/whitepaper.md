@@ -851,7 +851,21 @@ name, so `T-Series YouTube channel` and `the YouTube channel` are the same
 work. The document topic is chosen by priority: a **unique subject name**, then a
 sentence-initial title, then a **unique proper name in object position that is
 not a source or a person introduction** (`reviewed The Night Before` is the
-work; `On Rotten Tomatoes` is a source), then a unique definite description. A **release statement** with a date (`will be released on 25 November 2015`) is
+work; `On Rotten Tomatoes` is a source), then a unique definite description.
+
+**A heading is a label, not a mention.** A Markdown heading is a sentence of its
+own so its words do not merge into the body, but it contributes no subject, no
+title, and no proper name to the document topic: `# Gate` over `The suite is not
+the scan` reads the subject `suite`, never `gate`. A heading names a section;
+only the prose names an entity.
+
+**A description's string is the span that decided it.** The span that judges
+"this is a definite description" is the span that supplies the string. Deriving
+the string from a second span can yield a clause (`suite is not the 54` for `the
+suite`), and a clause is not an entity: it never becomes the topic, and no bind
+may adopt it as a subject.
+
+A **release statement** with a date (`will be released on 25 November 2015`) is
 a dated measurement of `release` on the document's topic; two different dates
 for the same work contradict. A **coordinated sentence** (`while`, `but`, `;`) is measured clause by
 clause, each with its own subject, so `The PS4 … run at 60 fps , while

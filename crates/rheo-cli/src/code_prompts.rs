@@ -207,6 +207,24 @@ fn is_prose_doc(path: &Path) -> bool {
     )
 }
 
+/// The installed lexicon, loaded once, for the audit's pair/contrast classes.
+/// `None` means no lexicon is installed: those classes are named as skipped,
+/// never silently called consistent.
+fn claim_wordnet() -> Option<&'static rheo_read::wordnet::WordNet> {
+    static WORDNET: std::sync::OnceLock<Option<rheo_read::wordnet::WordNet>> =
+        std::sync::OnceLock::new();
+    WORDNET
+        .get_or_init(|| {
+            let (wordnet_dir, _) = crate::ask::find_lexicons()?;
+            rheo_read::wordnet::WordNet::load_cached(
+                &wordnet_dir,
+                Some(&rheo_read::wordnet::shared_cache_dir()),
+            )
+            .ok()
+        })
+        .as_ref()
+}
+
 /// The finite verbs of the declared lexicon, loaded once. `None` means no
 /// lexicon is installed; the numeric audit still runs, but a surface it cannot
 /// bind is not silently called consistent.
@@ -411,18 +429,87 @@ fn prose_report(file: &Path) -> Result<ExitCode, String> {
     let text = fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
     claim_gate(file, &text)?;
     let audit = plugin_lp::prose::audit(&text);
+    // The consistency law's classes, not only quantities: explicit
+    // positive/negative pairs, temporal conflicts, and narrative contrasts.
+    let mut pairs = 0usize;
+    let mut temporal = 0usize;
+    let mut contrasts = 0usize;
+    let mut claims: Vec<String> = Vec::new();
+    // A class the audit could not run is named, never called consistent.
+    let classified = claim_wordnet().is_some();
+    if let Some(wordnet) = claim_wordnet() {
+        let scope = rheo_read::query::Scope {
+            start: 1,
+            end: usize::MAX,
+            label: file.display().to_string(),
+        };
+        if let Ok(reply) = rheo_read::query::consistency::check(
+            "audit",
+            Some(&text),
+            &scope,
+            wordnet,
+            None,
+            rheo_read::query::ConsistencyKind::List,
+        ) && let rheo_read::query::Verdict::Consistency {
+            pairs: pair_list,
+            temporal: temporal_list,
+            contrasts: contrast_list,
+            ..
+        } = reply.verdict
+        {
+            for pair in &pair_list {
+                claims.push(format!(
+                    "  contradiction p{}: `{}` vs p{}: `{}`",
+                    pair.positive.page,
+                    pair.positive.quote,
+                    pair.negative.page,
+                    pair.negative.quote
+                ));
+            }
+            for conflict in &temporal_list {
+                claims.push(format!(
+                    "  temporal conflict: {} ({} p{} -> {} p{}): state `{}`",
+                    conflict.subject,
+                    conflict.earlier_year,
+                    conflict.earlier.page,
+                    conflict.later_year,
+                    conflict.later.page,
+                    conflict.state
+                ));
+            }
+            for contrast in &contrast_list {
+                claims.push(format!(
+                    "  contrast: {} (p{} vs p{})",
+                    contrast.subject, contrast.first.page, contrast.second.page
+                ));
+            }
+            pairs = pair_list.len();
+            temporal = temporal_list.len();
+            contrasts = contrast_list.len();
+        }
+    }
     println!(
-        "{}: prose · {} sections · {} claims · {} findings",
+        "{}: prose · {} sections · {} quantities · {} findings",
         file.display(),
         audit.sections,
         audit.claims.len(),
-        audit.findings.len()
+        audit.findings.len() + pairs + temporal + contrasts
     );
     print!("{}", audit.render());
-    println!("scope: numeric claims only; prose is not rewritten");
-    Ok(if audit.contradicts() {
+    for claim in &claims {
+        println!("{claim}");
+    }
+    println!(
+        "scope: attested claims; numeric bounds, explicit pairs, and contrasts; prose is not rewritten"
+    );
+    if !classified {
+        println!(
+            "skipped: explicit pairs and contrasts need the declared lexicon; set RHEO_LEXICONS"
+        );
+    }
+    Ok(if audit.contradicts() || pairs > 0 {
         ExitCode::from(2)
-    } else if audit.clean() {
+    } else if audit.clean() && temporal == 0 && contrasts == 0 && classified {
         ExitCode::SUCCESS
     } else {
         ExitCode::from(1)

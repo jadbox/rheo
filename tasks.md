@@ -276,10 +276,10 @@ writers are already `&[Stmt]`-shaped, which is what makes this cheap.
   behaviour-gated.** 17/17 on the breadth package (7 byte-exact); a write or
   rewrite needs a covering test (unittest or a bare-function `test_*.py`) and
   reverts on a new failure. A reduction after statements refuses by name; an `elif` chain is byte-exact (the else-if clause pair nests).
-- **The prose audit checks quantities; the consistency query also compares
-  explicit pairs.** A sentence with no quantity is invisible to the *audit*
-  (claims are still read: 2258 on the gold); a French document produced a false
-  contradiction (`150 EUR exceeds 100 EUR for `le``), exit 2. The design is in
+- **The prose audit runs the consistency law's classes, not only
+  quantities.** `audit <doc>` reports explicit pairs, temporal conflicts, and
+  contrasts with both spans cited; a pair exits 2. A French document still
+  produces a false contradiction (`150 EUR` for `le`), exit 2; the design is
   `docs/brainstorming/2026-11-30-prose-half-plan.md`.
 - `stripLiteral` refuses: two bindings before an accumulator loop; the emitter
   reads the first bind as the seed.

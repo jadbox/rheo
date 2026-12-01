@@ -3531,6 +3531,14 @@ fn document_topic(
             continue;
         }
         for sentence in crate::reader::sentences(&page.text) {
+            // A heading is a section label, not a claim: it names no subject
+            // the prose refers back to. Read as a sentence it donates its
+            // label as the document topic, and a later definite description
+            // then binds to the label instead of its own noun
+            // (`# Gate` + `The suite is not the scan` -> `gate`).
+            if sentence.trim_start().starts_with('#') {
+                continue;
+            }
             let tokens = crate::reader::tokenize(&sentence);
             let raw = crate::reader::split_words(&sentence);
             let Some((start, mut end)) = subject_span(&sentence, &tokens, verbs, wordnet) else {
@@ -3594,8 +3602,14 @@ fn document_topic(
             }
             if named {
                 names.insert(entity_name(&sentence, start, end).unwrap_or(subject));
-            } else if descriptive_subject(&sentence, verbs, wordnet).is_some() {
-                descriptions.insert(subject);
+            } else if let Some(description) = descriptive_subject(&sentence, verbs, wordnet)
+                && !clause_like(&description)
+            {
+                // The description's span is the predicate's own: re-deriving
+                // the string from a different span produced `suite is not the
+                // 54` for `the suite`, and a later bind adopted it as the
+                // subject.
+                descriptions.insert(description);
             }
         }
     }
@@ -3646,6 +3660,11 @@ fn object_names(document: &str, scope: &Scope) -> BTreeSet<String> {
             continue;
         }
         for sentence in crate::reader::sentences(&page.text) {
+            // A heading is a label: the words in it name a section, not an
+            // entity the prose mentions.
+            if sentence.trim_start().starts_with('#') {
+                continue;
+            }
             let raw = crate::reader::split_words(&sentence);
             let mut index = 0;
             while index < raw.len() {
