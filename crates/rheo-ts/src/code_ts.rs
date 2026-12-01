@@ -452,7 +452,7 @@ fn statement_clause(statement: &TsStatement<'_>) -> Result<Vec<String>, String> 
                     ("condition", fence(condition)),
                     (
                         "clause",
-                        rheo_reason::adapter::loop_clause("appends", target, &value),
+                        rheo_reason::adapter::loop_clause("appends", target, value),
                     ),
                 ],
             )?
@@ -468,7 +468,7 @@ fn statement_clause(statement: &TsStatement<'_>) -> Result<Vec<String>, String> 
             format!(
                 "when {}, then {}",
                 fence(condition),
-                fence(&format!("return {}", rheo_reason::adapter::flatten(&value)))
+                fence(&format!("return {}", rheo_reason::adapter::flatten(value)))
             )
         }
         TsStatement::Append(target, value) => render(
@@ -585,12 +585,12 @@ fn explain_after(name: &str, body: &str) -> Result<String, String> {
             }
         }
     }
-    if body.starts_with("switch ") {
-        if let Some(text) = switch_body(name, body) {
-            return Ok(text);
-        }
-        // A switch whose cases run statements is a statement, not a value
-        // dispatch: the sequence law restates it whole, keeping its span.
+    // A switch whose cases run statements is a statement, not a value
+    // dispatch: the sequence law restates it whole, keeping its span.
+    if body.starts_with("switch ")
+        && let Some(text) = switch_body(name, body)
+    {
+        return Ok(text);
     }
     if body.starts_with("for ") {
         // The fold or accumulator law when the loop ends the body; otherwise
@@ -1328,7 +1328,7 @@ fn block_clauses(block: &str) -> Result<Vec<String>, String> {
         // A returned tail closes the block: it is the last clause, as in any
         // other block.
         if let TsStatement::Tail(expr) = statement {
-            clauses.push(format!("returns {}", fence(&expr)));
+            clauses.push(format!("returns {}", fence(expr)));
             break;
         }
         clauses.extend(statement_clause(&statement)?);
@@ -1463,11 +1463,11 @@ fn strip_lead<'a>(name: &str, text: &'a str) -> Result<&'a str, String> {
         .ok_or_else(|| "an explanation did not lead with the name".to_string())
 }
 
+/// The declared name, its value, an optional annotation, and the text after.
+type LeadingBinding<'a> = ((String, String, Option<String>), &'a str);
+
 /// `let name[: Type] = value;` at the body's start.
-fn leading_binding<'a>(
-    after: &'a str,
-    keyword: &str,
-) -> Result<((String, String, Option<String>), &'a str), String> {
+fn leading_binding<'a>(after: &'a str, keyword: &str) -> Result<LeadingBinding<'a>, String> {
     let eq = after
         .find(" = ")
         .ok_or_else(|| "a binding has no `=`".to_string())?;
@@ -1954,12 +1954,11 @@ fn switch_body(name: &str, body: &str) -> Option<String> {
             let (value, next) = arm_return(&after[colon + 1..])?;
             arms.push((key, value));
             cursor = next;
-        } else if let Some(after) = cursor.strip_prefix("default:") {
+        } else {
+            let after = cursor.strip_prefix("default:")?;
             let (value, next) = arm_return(after)?;
             default = Some(value);
             cursor = next;
-        } else {
-            return None;
         }
     }
     if arms.is_empty() {
@@ -2091,17 +2090,17 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
         normalized = flat(expr);
         normalized.as_str()
     };
-    if let Some((base, item, condition)) = find_index_call(&expr) {
+    if let Some((base, item, condition)) = find_index_call(expr) {
         return Ok(rheo_reason::adapter::first_index_sentence(
             name, &item, &base, &condition, "-1",
         ));
     }
-    if let Some((base, item, condition)) = find_call(&expr) {
+    if let Some((base, item, condition)) = find_call(expr) {
         return Ok(rheo_reason::adapter::first_sentence(
             name, &item, &base, &condition, "None",
         ));
     }
-    if let Some((base, op, init)) = reduction_parts(&expr) {
+    if let Some((base, op, init)) = reduction_parts(expr) {
         let noun = match op {
             "+" if init == "0" => "sum",
             "*" if init == "1" => "product",
@@ -2143,7 +2142,7 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
             return Ok(rheo_reason::adapter::reduce_sentence(name, noun, &base));
         }
     }
-    if let Some(transform) = transforms(&expr) {
+    if let Some(transform) = transforms(expr) {
         let base = flat(&transform.base);
         return Ok(match transform.map {
             Some((param, value)) => rheo_reason::adapter::composition_sentence(
@@ -2161,12 +2160,12 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
             ),
         });
     }
-    if let Some((base, params, value, separator)) = map_join(&expr) {
+    if let Some((base, params, value, separator)) = map_join(expr) {
         return Ok(rheo_reason::adapter::render_sentence(
             name, &params, &base, &value, &separator,
         ));
     }
-    if let Some((base, param, value)) = map_only(&expr) {
+    if let Some((base, param, value)) = map_only(expr) {
         return Ok(rheo_reason::adapter::map_sentence(
             name,
             &flat(&base),
@@ -2192,11 +2191,11 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
     // A value the laws do not name (a parameter, a literal, a spread) is still
     // read: it is quoted, so the provenance is the code span. Whether it can
     // be synthesized is the projection's decision.
-    if rheo_reason::adapter::is_expression(&expr) {
+    if rheo_reason::adapter::is_expression(expr) {
         return Ok(format!(
             "{} returns {}.",
             rheo_reason::adapter::fence(name),
-            rheo_reason::adapter::fence(&expr)
+            rheo_reason::adapter::fence(expr)
         ));
     }
     // A returned closure is one value, even when its own body is a ternary:
@@ -2205,7 +2204,7 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
         return Ok(format!(
             "{} returns {}.",
             rheo_reason::adapter::fence(name),
-            rheo_reason::adapter::fence(&expr)
+            rheo_reason::adapter::fence(expr)
         ));
     }
     Err("a TypeScript expression is outside the declared mechanisms".to_string())
@@ -2525,8 +2524,6 @@ fn matching(text: &str, open: usize, open_ch: char, close_ch: char) -> Option<us
     }
     None
 }
-
-/// Remove `/* … */` outside strings.
 
 /// A TypeScript function synthesized from the same `Spec` as Rust.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -3175,12 +3172,12 @@ fn count_header(pattern: &str, iter: &str) -> Option<String> {
 
 /// A binding's keyword and its name. The sentence carries the keyword when it
 /// has one; otherwise the mutation scan names it.
-fn declaration_word<'a>(decl: &'a str, mutated: bool) -> (&'a str, &'a str) {
+fn declaration_word(decl: &str, mutated: bool) -> (&str, &str) {
     for keyword in ["let", "const", "var"] {
-        if let Some(rest) = decl.strip_prefix(keyword) {
-            if let Some(rest) = rest.strip_prefix(' ') {
-                return (keyword, rest.trim());
-            }
+        if let Some(rest) = decl.strip_prefix(keyword)
+            && let Some(rest) = rest.strip_prefix(' ')
+        {
+            return (keyword, rest.trim());
         }
     }
     (if mutated { "let" } else { "const" }, decl.trim())
@@ -3272,13 +3269,6 @@ fn ts_sequence_with_tail(
             }
         }
     }
-    let keyword = |decl: &str| {
-        if mutated.iter().any(|name| name == decl) {
-            "let"
-        } else {
-            "const"
-        }
-    };
     let mut out = String::new();
     let value = |value: &Option<Expr>| -> Result<String, String> {
         match value {
@@ -3488,9 +3478,9 @@ fn ts_expression(body: &rheo_reason::adapter::Body) -> Result<String, String> {
                 "empty" => "''",
                 other => other,
             };
-            return Ok(format!(
+            Ok(format!(
                 "{collection}.map(({param}) => {value}).join({separator})"
-            ));
+            ))
         }
         Body::FirstIndex {
             item,

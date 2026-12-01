@@ -190,25 +190,3 @@ mod tests {
     }
 }
 "#;
-
-/// A fallible element: the reduction sums into a `Result` and unwraps it.
-const FALLIBLE: &str = r#"pub fn total(items: &[String]) -> Result<i64, std::num::ParseIntError> {
-    let mut total = 0;
-    for item in items {
-        total += item.parse::<i64>()?;
-    }
-    Ok(total)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn totals() {
-        let values = ["1".to_string(), "2".to_string()];
-        assert_eq!(total(&values), Ok(3));
-        assert!(total(&["x".to_string()]).is_err());
-    }
-}
-"#;

@@ -374,9 +374,8 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
                 && let Some(tail) = else_arm
                 && bracket(tail).is_none()
             {
-                for index in at..end {
-                    let (condition, then) =
-                        flat_when_arm(clauses[index].trim().trim_end_matches('.'))?;
+                for clause in clauses.iter().take(end).skip(at) {
+                    let (condition, then) = flat_when_arm(clause.trim().trim_end_matches('.'))?;
                     let mut when = effect(
                         "when",
                         &crate::prose::flatten(&fenced(condition)?),

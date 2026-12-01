@@ -219,7 +219,6 @@ thread_local! {
 }
 
 /// A body (not a whole function): leading bindings, then the rest.
-
 fn explain_body(name: &str, body: &str) -> Result<String, String> {
     BODY_DEPTH.with(|depth| depth.set(depth.get() + 1));
     let made = explain_body_inner(name, body);
@@ -2056,9 +2055,11 @@ pub(crate) fn if_chain_clause(body: &str) -> Option<Result<String, String>> {
     }
 }
 
-fn if_else(
-    body: &str,
-) -> Result<(String, String, Option<String>, String, Option<String>, bool), String> {
+/// A conditional's two outcomes and the steps leading each, plus whether the
+/// source is a bare guard with a tail.
+type IfElseParts = (String, String, Option<String>, String, Option<String>, bool);
+
+fn if_else(body: &str) -> Result<IfElseParts, String> {
     let rest = body.strip_prefix("if ").ok_or("not a single conditional")?;
     let open = crate::reader_seq::block_open(rest).ok_or("no then block")?;
     let condition = rest[..open]
@@ -2319,10 +2320,10 @@ fn statement_position(clause: String) -> String {
     };
     if let Some((head, tail)) = clause.rsplit_once("; ")
         && let Some(tail) = tail.strip_prefix(cue)
-            && let Some(made) = convert(head, tail)
-        {
-            return made;
-        }
+        && let Some(made) = convert(head, tail)
+    {
+        return made;
+    }
     if let Some(value) = clause.strip_prefix(cue)
         && let Some(made) = convert("", value)
     {

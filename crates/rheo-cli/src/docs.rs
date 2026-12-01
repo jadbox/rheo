@@ -14,11 +14,9 @@ use plugin_lp::prose::{Audit, Role};
 struct Bound {
     value: String,
     section: String,
-    sentence: String,
 }
 
 struct Doc {
-    path: PathBuf,
     audit: Audit,
     bounds: BTreeMap<String, Bound>,
 }
@@ -44,15 +42,10 @@ fn load(path: &Path) -> Result<Doc, String> {
             Bound {
                 value: claim.value_text(),
                 section: claim.section.clone(),
-                sentence: claim.sentence.clone(),
             },
         );
     }
-    Ok(Doc {
-        path: path.to_path_buf(),
-        audit,
-        bounds,
-    })
+    Ok(Doc { audit, bounds })
 }
 
 fn status(audit: &Audit) -> (&'static str, u8) {

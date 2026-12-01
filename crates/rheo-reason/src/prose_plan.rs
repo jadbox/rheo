@@ -44,7 +44,7 @@ impl Plan {
                 span: step.span.clone(),
             });
         }
-        for index in 1..steps.len() {
+        for (index, step) in steps.iter().enumerate().skip(1) {
             effects.push(Effect {
                 form: String::new(),
                 declaration: String::new(),
@@ -54,7 +54,7 @@ impl Plan {
                 // one edge to a promise the merge may not break.
                 relation: "next".to_string(),
                 object: format!("visit {index}"),
-                span: steps[index].span.clone(),
+                span: step.span.clone(),
             });
         }
         Plan {

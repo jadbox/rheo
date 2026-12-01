@@ -108,22 +108,6 @@ pub(crate) fn resolve_target(text: &str) -> Result<Target, String> {
     Err(format!("{} is not a file or a directory", text))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_qualified_name_is_a_function_name() {
-        // The audit prints `PriceCache.put`; the selector must accept it.
-        assert!(is_function_name("put"));
-        assert!(is_function_name("PriceCache.put"));
-        assert!(is_function_name("Counter::bump"));
-        assert!(!is_function_name("a.b::c"));
-        assert!(!is_function_name(".put"));
-        assert!(!is_function_name("a b"));
-    }
-}
-
 /// Every code file under a directory, skipping build and dependency trees.
 fn collect_code(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
     let mut stack = vec![dir.to_path_buf()];
@@ -1233,4 +1217,20 @@ fn body_of(slice: &str) -> Option<&str> {
 /// difference. The round trip and `optimize` already compare this way.
 fn flat(text: &str) -> String {
     rheo_reason::code_source::normalize_code(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_qualified_name_is_a_function_name() {
+        // The audit prints `PriceCache.put`; the selector must accept it.
+        assert!(is_function_name("put"));
+        assert!(is_function_name("PriceCache.put"));
+        assert!(is_function_name("Counter::bump"));
+        assert!(!is_function_name("a.b::c"));
+        assert!(!is_function_name(".put"));
+        assert!(!is_function_name("a b"));
+    }
 }

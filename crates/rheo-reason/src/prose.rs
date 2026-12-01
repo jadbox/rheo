@@ -606,9 +606,7 @@ pub fn flatten(text: &str) -> String {
             out.push(' ');
         }
         space = false;
-        if ch == '"' {
-            quote = Some(ch);
-        } else if ch == APOSTROPHE && crate::code_source::closes_char(text, at) {
+        if ch == '"' || (ch == APOSTROPHE && crate::code_source::closes_char(text, at)) {
             quote = Some(ch);
         }
         out.push(ch);

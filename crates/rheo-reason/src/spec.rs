@@ -2636,9 +2636,6 @@ fn binder_copy(text: &str) -> (&str, &'static str) {
     (text, "")
 }
 
-/// `returns the product of xs` / `sum` / `largest` / `smallest` / `count`.
-/// `returns `<callee>(<args>)`.` with one balanced call. A conditional or a
-
 /// A two-value return: an integer/boolean guard (`x < 0`) or a closed string
 /// predicate (`subject.ends_with('s')`). `None` when the condition is outside
 /// both vocabularies.

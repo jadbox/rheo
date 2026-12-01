@@ -9,10 +9,10 @@ impl Lexicon for TsLexicon {
     fn sole_slot(&self, line: &str, name: &str) -> Option<String> {
         let text = line.trim();
         let rest = text.strip_prefix("return ")?.strip_suffix(';')?.trim();
-        if let Some(inner) = rest.strip_prefix('{').and_then(|v| v.strip_suffix('}')) {
-            if inner.trim() == name {
-                return Some("field:object".to_string());
-            }
+        if let Some(inner) = rest.strip_prefix('{').and_then(|v| v.strip_suffix('}'))
+            && inner.trim() == name
+        {
+            return Some("field:object".to_string());
         }
         let open = rest.find('(')?;
         if !rest.ends_with(')') {

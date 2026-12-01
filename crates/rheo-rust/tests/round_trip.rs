@@ -649,7 +649,7 @@ fn workspace_bodies_round_trip_without_a_wrong() {
                     static SHOWN: AtomicUsize = AtomicUsize::new(0);
                     if SHOWN.fetch_add(1, Ordering::Relaxed) < 400 {
                         let kinds: Vec<&str> = spec.effects.iter().map(|e| e.kind).collect();
-                        eprintln!("synth-sample: kinds={kinds:?} :: {reason} :: {explanation}");
+                        eprintln!("synth-sample: {name} kinds={kinds:?} :: {reason} :: {explanation}");
                     }
                 }
                 let kind = spec

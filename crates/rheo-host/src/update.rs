@@ -240,7 +240,7 @@ fn check_ts(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRepor
         };
         let made = rheo_ts::explain_function(source, &name).and_then(|explanation| {
             rheo_reason::spec::project_prose("body", &explanation).and_then(|spec| {
-                ts_synth(&spec, &header, &source, slice).map(|made| (made, explanation))
+                ts_synth(&spec, &header, source, slice).map(|made| (made, explanation))
             })
         });
         match made {
@@ -736,7 +736,7 @@ fn file_classes_rust(
     source: &str,
     crate_classes: &rheo_reason::effect::Declared,
 ) -> rheo_reason::effect::Declared {
-    use rheo_reason::effect::{CalleeClass, Class};
+    use rheo_reason::effect::CalleeClass;
     let mut classes = declared_rust_classes(source);
     let local: std::collections::BTreeSet<String> =
         rheo_reason::code_source::library_function_names(source)
@@ -914,7 +914,7 @@ fn file_classes_ts(
             .trim_start_matches('{')
             .trim_end_matches('}');
         for part in inner.split(',') {
-            let mut words = part.trim().split_whitespace();
+            let mut words = part.split_whitespace();
             let original = words.next().unwrap_or("");
             let local_name = if part.contains(" as ") {
                 words.last().unwrap_or(original)
@@ -1613,7 +1613,7 @@ pub fn write_ts(file: &Path, name: &str, sentence: Option<&str>) -> Result<Write
         Err(_) => attempt(sentence)?,
     };
     let made =
-        ts_synth(&spec, &header, &source, slice).map_err(|reason| format!("{name}: {reason}"))?;
+        ts_synth(&spec, header, &source, slice).map_err(|reason| format!("{name}: {reason}"))?;
     let mut spliced = source.clone();
     spliced.replace_range(start..end, made.source.trim_end_matches('\n'));
     let backup = backup_path(file);
@@ -1935,18 +1935,15 @@ fn patch_text(current: &str, generated: &str) -> Option<String> {
         let ahead = generated_lines[at..]
             .iter()
             .position(|candidate| normalize_body(candidate) == normalize_body(line));
-        match ahead {
-            Some(inserted) => {
-                for candidate in &generated_lines[at..at + inserted] {
-                    out.push((*candidate).to_string());
-                }
-                out.push((*line).to_string());
-                at += inserted + 1;
-                matched = true;
+        if let Some(inserted) = ahead {
+            for candidate in &generated_lines[at..at + inserted] {
+                out.push((*candidate).to_string());
             }
-            // The law removed this line.
-            None => {}
+            out.push((*line).to_string());
+            at += inserted + 1;
+            matched = true;
         }
+        // A line the law removed is skipped.
     }
     for candidate in &generated_lines[at..] {
         out.push((*candidate).to_string());
