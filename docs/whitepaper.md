@@ -609,6 +609,15 @@ refuses if it states a different sentence than the one it was given. A
 directory that reads no file with an adapter refuses rather than reporting
 zero, because a silent omission is a false answer.
 
+**A document sentence is a predicate effect.** A declarative sentence projects
+to one `predicate` `Effect`: the surface subject, relation, and object, and a
+line `Span`; `render` is its own sentence. The reader is line-aware — a
+heading, table row, code fence, question, claim-free sentence, or a subject
+crossing a hard wrap is a named `Skip`, never a silent omission. The relation
+is the caller's verb lexicon; the engine supplies no verb table, so a lexical
+misparse is still `Observed` and keeps its span. A hard wrap or a run of space
+is layout: the claim is the canonical sentence and the span is its first line.
+
 **Documented contracts.** A doc block's `# Safety` and `# Panics` sections are
 pre/postconditions. `# Safety` (an exact heading that states an obligation:
 `must`, UB, a valid pointer, the caller) requires `unsafe fn`. `# Panics`
