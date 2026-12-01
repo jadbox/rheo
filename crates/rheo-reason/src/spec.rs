@@ -3712,28 +3712,20 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
         return Ok(format!("returns `{}`.", then_effect.relation));
     }
     // A value chain: `returns `V` when `C`; …; otherwise `D`.`. The arms are
-    // the reader's own form (`if_value`/`if_default`).
-    if spec
-        .effects
-        .iter()
-        .any(|effect| effect.kind == "if_value" || effect.kind == "if_value_block")
-    {
+    // the reader's own form (`if_value`/`if_default`), and the chain law's
+    // (`arm`/`otherwise`) — one sentence, two producers.
+    let arm_kind = |kind: &str| matches!(kind, "if_value" | "if_value_block" | "arm");
+    if spec.effects.iter().any(|effect| arm_kind(effect.kind)) {
         let mut clauses = Vec::new();
-        for arm in spec
-            .effects
-            .iter()
-            .filter(|effect| effect.kind == "if_value" || effect.kind == "if_value_block")
-        {
-            clauses.push(format!(
-                "returns `{}` when `{}`",
-                arm.object, arm.subject
-            ));
+        for arm in spec.effects.iter().filter(|effect| arm_kind(effect.kind)) {
+            clauses.push(format!("returns `{}` when `{}`", arm.object, arm.subject));
         }
-        if let Some(default) = spec
-            .effects
-            .iter()
-            .find(|effect| effect.kind == "if_default" || effect.kind == "if_default_block")
-        {
+        if let Some(default) = spec.effects.iter().find(|effect| {
+            matches!(
+                effect.kind,
+                "if_default" | "if_default_block" | "otherwise"
+            )
+        }) {
             clauses.push(format!("otherwise `{}`", default.object));
         }
         return Ok(format!("{}.", clauses.join("; ")));

@@ -234,6 +234,10 @@ stays the single index of what moves.
 - **The LSP index budget is wall-clock.** `RHEO_LSP_READY_MS` (20 s default)
   bounds the wait for `cachePriming`; a cold graph on a loaded machine exceeds
   it. The refusal names the knob.
+- **A value chain of expressions renders** (fixed 2026-11-30): the claim render
+  knew `if_value`/`if_default` but not the chain law's `arm`/`otherwise`, so
+  `returns \`limit - used\` when \`used < limit\`; otherwise \`0\`` refused with
+  "no action to render". One sentence, two producers.
 - **A generated two-parameter test can be unsigned** (fixed 2026-11-30): the
   derived sample took `-7` for a `u32` and the verifier ran a plain
   `cargo check`, which does not compile `#[cfg(test)]`. The verifier now runs
