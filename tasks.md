@@ -40,7 +40,7 @@ named in `log.md` and are not re-measured here.
 
 | surface | figure | note |
 | --- | --- | --- |
-| Rust corpus **†** | **4094 · refused_synth 10 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; a clean checkout of `b6053ea` measures **3957**, same guardrails — the gap is the untracked probability crate |
+| Rust corpus **†** | **4096 · refused_synth 10 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; a clean checkout of `b6053ea` measures **3957**, same guardrails — the gap is the untracked probability crate |
 | Reading the workspace **†** | **3926/3926 explained, 0 refused** (24 crates, working tree) | `audit crates/*/src`; 142 duplicate bodies were silently collapsed before 2026-11-30 |
 | Prose claims **†** | README **15** · philosophy 5 · **0 contradictions over 252 documents** | 19 skipped in the README; the cap is the bracketed annotation |
 | Prose golds | holdout 46/46 · judgment **11/11, false_answers 0** · register **12/12** | strict under `RHEO_REQUIRE_INPUTS` |
@@ -61,13 +61,13 @@ named in `log.md` and are not re-measured here.
 1. **The prose half** (program item 10) — (a), (b) and (c) landed: a document
    line is a `predicate` effect with a line span (40 docs / 2075 claims
    render-exact), the 30-doc contrast gold is **15/15 recall, wrong 0**, and the
-   bracket is a slot. Open: (d) doc-vs-code and the rest of (e) — the CLI
-   prose audit now refuses a document with no finite-verb claim (`e403bc7`;
-   the French probe exits 3, the English pair and all 40 gold docs still
-   report), but Python docstrings and a translated document are not yet a
-   declared surface. The claim reader's own caller still takes the raw WordNet
-   set, so the bracket sentence reads `blind`, not `is`; the finite selector
-   lives in the CLI gate.
+   bracket is a slot. (d)'s first bridge landed (`de7261e`): a document claim
+   naming a function is compared with its declaration, and a mismatch names
+   the field and both spans. Open: (d)'s CLI verb and body-kind comparison;
+   (e)'s CLI refusal landed (`e403bc7`) but Python docstrings and a translated
+   document are not yet a declared surface. The claim reader's own caller still
+   takes the raw WordNet set, so the bracket sentence reads `blind`, not `is`;
+   the finite selector lives in the CLI gate.
 2. **Breadth for daily use.** The adapter registry landed (`2794276`): one
    `Verb`/`Adapter` table answers `read`/`check`/`optimize`/`rebuild`/
    `synthesize`, a Go file beside Rust is named and the directory fails, and
@@ -144,11 +144,13 @@ earlier one; the numbers are stable identifiers.
    README's `**20/20 (1.00)**` is a claim whose object keeps the slot
    (673–674). The contrast gold: **30 docs, 446 claims, 15 pairs, recall 15/15,
    wrong 0**, all 15 consistent docs silent, every finding replayed from both
-   cited lines. Open: (d) doc-vs-code and the rest of (e): the CLI prose audit
-   refuses a surface with no finite-verb claim (`e403bc7`), but Python
-   docstrings and a translated document are not a declared surface, and the
-   claim reader's own caller uses the raw WordNet set (the bracket sentence
-   reads `blind`, not `is`). Design:
+   cited lines. (d)'s first bridge landed (`de7261e`): `compare_claim` checks a
+   document claim against a function declaration, with the field and both
+   spans on a mismatch. Open: (d)'s CLI verb and body-kind comparison, and the
+   rest of (e): the CLI prose audit refuses a surface with no finite-verb claim
+   (`e403bc7`), but Python docstrings and a translated document are not a
+   declared surface, and the claim reader's own caller uses the raw WordNet set
+   (the bracket sentence reads `blind`, not `is`). Design:
    [`docs/brainstorming/2026-11-30-prose-half-plan.md`](./docs/brainstorming/2026-11-30-prose-half-plan.md).
 
 3. **The seam.** Acceptance: each law moves to a template row, so a language is
