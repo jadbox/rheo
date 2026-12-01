@@ -198,6 +198,46 @@ fn flush(
     }
 }
 
+/// Compare a document claim with a function declaration. The claim names the
+/// function in a backticked token (in its subject or object); its own render is
+/// the prose side, so the verdict is between what the document said and what
+/// the code declares. `None` when the claim names no function at all.
+pub fn compare_claim(
+    spec: &Spec,
+    source: &str,
+) -> Option<rheo_reason::signature::Verdict> {
+    let effect = spec.effects.first()?;
+    let name = backticked(&effect.subject).or_else(|| backticked(&effect.object))?;
+    if name.is_empty()
+        || !name
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '.')
+    {
+        return None;
+    }
+    let sentence = rheo_reason::spec::render_prose(spec).ok()?;
+    let doc = rheo_reason::signature::from_doc(&sentence).ok()?;
+    // A claim states only what it states: `returns a string` does not claim an
+    // arity, so the comparison is the fields the prose carries.
+    let partial = rheo_reason::signature::PartialSignature {
+        name: name.to_string(),
+        arity: None,
+        ret: (doc.ret != rheo_reason::signature::ReturnKind::Unknown).then_some(doc.ret),
+    };
+    Some(rheo_reason::signature::compare_partial(
+        &partial,
+        source,
+        &format!("{}:{}", effect.span.source, effect.span.line),
+    ))
+}
+
+/// The first backticked token of a phrase.
+fn backticked(text: &str) -> Option<&str> {
+    let mut parts = text.split('`');
+    parts.next();
+    parts.next()
+}
+
 /// Byte ranges of the sentences in one paragraph. A period splits only before
 /// a capital or an opening mark, so a path, a decimal, or an abbreviation does
 /// not invent a sentence.
