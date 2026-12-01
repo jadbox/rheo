@@ -795,6 +795,23 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
         ));
         return Some(());
     }
+    // A reduction is the value tail of a clause sequence, read through the
+    // mechanism law's own clause grammar: `returns the count of `data``. The
+    // sequence supplies the statements; the reduction supplies the value.
+    if let Some((name, op, iter)) = crate::spec::reduction(clause)
+        && name.is_empty()
+        && !iter.is_empty()
+    {
+        // The same fields the whole-body reduction clause carries: subject is
+        // the collection, relation is the operation, and the object is the
+        // stated-value marker (the identity is the reduction's own).
+        let mut reduce = effect("reduce", &iter, &op, "value", span);
+        // The tail form: a reduction that is the sequence's value, not the
+        // whole body's mechanism.
+        reduce.form = "tail".to_string();
+        effects.push(reduce);
+        return Some(());
+    }
     if let Some(value) = clause.strip_prefix("otherwise ")
         && bracketed(value).is_none()
     {
@@ -1154,6 +1171,22 @@ mod tests {
         assert_eq!(effects[0].subject, "lines");
         assert_eq!(effects[0].declaration, "mut");
         assert!(effects[1].object.contains("lines.extend("));
+    }
+
+    #[test]
+    fn a_reduction_clause_is_the_sequence_tail() {
+        let effects = sequence_spec(
+            "`Store.load` binds `res` to `await fetch(url)`; binds `data` to `(await res.json()) as Item[]`; then `data.forEach((item) => this.add(item))`; returns the count of `data`.",
+            &span(),
+        )
+        .expect("sequence");
+        let kinds: Vec<&str> = effects.iter().map(|effect| effect.kind).collect();
+        // The reduction is its own clause, not a returned quoted phrase.
+        assert_eq!(kinds, vec!["bind", "bind", "stmt", "reduce"]);
+        let tail = effects.last().expect("tail");
+        assert_eq!(tail.subject, "data");
+        assert_eq!(tail.relation, "count");
+        assert_eq!(tail.form, "tail");
     }
 
     #[test]

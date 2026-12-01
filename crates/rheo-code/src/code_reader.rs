@@ -478,12 +478,15 @@ pub fn mechanism_summary(spec: &rheo_reason::spec::Spec) -> Result<String, Strin
             .find(|effect| kinds.contains(&effect.kind))
     };
     if let Some(effect) = find(&["fold", "reduce", "loop_sum", "loop_product"]) {
-        let op = match effect.kind {
-            "fold" | "reduce" => effect.object.as_str(),
-            "loop_sum" => "sum",
-            _ => "product",
+        // A fold states the accumulator, the iter, and the op; a reduce clause
+        // places the collection in the subject and the op in the relation.
+        let (op, collection) = match effect.kind {
+            "fold" => (effect.object.as_str(), effect.relation.as_str()),
+            "reduce" => (effect.relation.as_str(), effect.subject.as_str()),
+            "loop_sum" => ("sum", effect.relation.as_str()),
+            _ => ("product", effect.relation.as_str()),
         };
-        return Ok(format!("{op} of `{}`", effect.relation));
+        return Ok(format!("{op} of `{collection}`"));
     }
     if let Some(first) = find(&["first", "first_index"]) {
         let verb = if first.kind == "first" {

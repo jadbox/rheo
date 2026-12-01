@@ -1130,6 +1130,9 @@ fn py_source(
             identity,
             ..
         } => {
+            if !transform.prefix.is_empty() {
+                return Err("a reduction after statements is not declared for Python".to_string());
+            }
             let collection = &transform.collection;
             let simple = transform.filter.is_none() && transform.map.is_none();
             let expression = match (reduction, simple) {

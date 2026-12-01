@@ -2774,7 +2774,7 @@ fn ts_switch(body: &rheo_reason::adapter::Body) -> Result<String, String> {
     Ok(out)
 }
 
-fn ts_statements(body: &rheo_reason::adapter::Body) -> Option<String> {
+fn ts_statements(body: &rheo_reason::adapter::Body) -> Result<Option<String>, String> {
     use rheo_reason::adapter::Body;
     match body {
         Body::Guards { arms, otherwise } => {
@@ -2785,7 +2785,7 @@ fn ts_statements(body: &rheo_reason::adapter::Body) -> Option<String> {
                 ));
             }
             out.push_str(&format!("  return {otherwise};\n"));
-            Some(out)
+            Ok(Some(out))
         }
         Body::Sequence { stmts, tail } => {
             // One early return and a tail is a conditional expression:
@@ -2793,20 +2793,20 @@ fn ts_statements(body: &rheo_reason::adapter::Body) -> Option<String> {
             if let ([rheo_reason::adapter::Stmt::ReturnIf { cond, value }], Some(tail)) =
                 (stmts.as_slice(), tail)
             {
-                return Some(format!(
+                return Ok(Some(format!(
                     "  return {cond} ? {value} : {tail};
 "
-                ));
+                )));
             }
             // The function body sits one level in, as the block variants
             // already assume (their lines start at two spaces).
             // A quoted tail can mutate a captured binding: scan it before the
             // statements are spelled, or `pool` becomes `const pool`.
-            let mut out = ts_sequence_with_tail(stmts, 1, tail.as_deref()).ok()?;
+            let mut out = ts_sequence_with_tail(stmts, 1, tail.as_deref())?;
             if let Some(tail) = tail {
                 out.push_str(&format!("  return {tail};\n"));
             }
-            Some(out)
+            Ok(Some(out))
         }
         Body::LoopThen {
             seed,
@@ -2831,7 +2831,7 @@ fn ts_statements(body: &rheo_reason::adapter::Body) -> Option<String> {
                 out.push_str(&format!("  {word} {name} = {value};\n"));
             }
             out.push_str(&format!("  return {tail};\n"));
-            Some(out)
+            Ok(Some(out))
         }
         Body::Restate { steps, tail } => {
             let mut out = String::new();
@@ -2840,7 +2840,7 @@ fn ts_statements(body: &rheo_reason::adapter::Body) -> Option<String> {
                 out.push_str(&format!("  {word} {name} = {value};\n"));
             }
             out.push_str(&format!("  return {tail};\n"));
-            Some(out)
+            Ok(Some(out))
         }
         Body::State(steps) => {
             let mut out = String::new();
@@ -2862,9 +2862,19 @@ fn ts_statements(body: &rheo_reason::adapter::Body) -> Option<String> {
                     None => out.push_str(&format!("  {call}\n")),
                 }
             }
-            Some(out)
+            Ok(Some(out))
         }
-        _ => None,
+        // A reduction whose collection is established by statements: the
+        // clauses are the block before the value, and the value is the
+        // reduction spelled by `ts_expression`. Without a prefix the body is
+        // one expression and stays on the expression path.
+        Body::Reduce { transform, .. } if !transform.prefix.is_empty() => {
+            let mut out = ts_sequence(&transform.prefix, 1)?;
+            let expression = ts_expression(body)?;
+            out.push_str(&format!("  return {expression};\n"));
+            Ok(Some(out))
+        }
+        _ => Ok(None),
     }
 }
 
@@ -3145,7 +3155,7 @@ fn synthesize_braced(
     // The same two projections as a request: a statement body or an
     // expression body. The header is the file's own, so a refactor keeps its
     // signature, annotations, and name.
-    if let Some(statements) = ts_statements(&body) {
+    if let Some(statements) = ts_statements(&body)? {
         let source = format!("{header} {{\n{statements}{}\n", close_for(header));
         return Ok(GeneratedTs {
             source: source.clone(),
@@ -5244,6 +5254,42 @@ mod flat_form_tests {
         let made = synthesize_spec(&spec, "export function f(c: boolean): void").expect("emit");
         assert!(made.source.contains("if (c) a();"), "{}", made.source);
         assert!(made.source.contains("else b();"), "{}", made.source);
+    }
+}
+
+#[cfg(test)]
+mod reduction_tail_tests {
+    use super::*;
+
+    #[test]
+    fn a_class_method_ending_in_a_count_is_byte_exact() {
+        let source = "export class Store {\n  async load(url: string): Promise<number> {\n    const res = await fetch(url);\n    const data = (await res.json()) as Item[];\n    data.forEach((item) => this.add(item));\n    return data.length;\n  }\n}\n";
+        let (start, end) = function_range(source, "Store.load").expect("range");
+        let slice = &source[start..end];
+        let header = function_header(slice).expect("header");
+        let prose = explain_function(source, "Store.load").expect("explain");
+        // The reader states a reduction clause, not a quoted phrase.
+        assert!(prose.ends_with("returns the count of `data`."), "{prose}");
+        let spec = rheo_reason::adapter::project_prose("body", &prose).expect("project");
+        let made = synthesize_spec_in(&spec, &header, false)
+            .expect("emit")
+            .in_unit(indent_unit(source));
+        assert_eq!(
+            normalize_body(&made.source),
+            normalize_body(slice),
+            "{}",
+            made.source
+        );
+        // The count is the collection's own length, not a quoted sentence.
+        assert!(
+            made.source.contains("return data.length;"),
+            "{}",
+            made.source
+        );
+        // And the body it wrote reads back to the same sentence.
+        let wrapped = format!("export class Store {{\n{}\n}}\n", made.source);
+        let again = explain_function(&wrapped, "Store.load").expect("re-explain");
+        assert_eq!(again, prose);
     }
 }
 

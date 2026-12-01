@@ -293,7 +293,7 @@ fn generic_args(text: &str) -> Option<Vec<&str>> {
 }
 
 /// The text before a top-level `where` token, or the whole text.
-fn before_where(text: &str) -> &str {
+pub(crate) fn before_where(text: &str) -> &str {
     for (at, _) in text.match_indices("where") {
         let before = text[..at].chars().last();
         let after = text[at + "where".len()..].chars().next();
@@ -942,6 +942,14 @@ mod tests {
         let found = declared("largest", header, true, true).expect("declared");
         assert_eq!(found.ret_text, "Option<&'a T>");
         assert_eq!(found.arity, 1);
+    }
+
+    #[test]
+    fn a_multiline_where_clause_is_not_the_return_type() {
+        let header =
+            "pub fn summarise<T>(rows: &[T]) -> String\nwhere\n    T: Restock + fmt::Debug,";
+        let found = declared("summarise", header, true, true).expect("declared");
+        assert_eq!(found.ret_text, "String");
     }
 
     #[test]

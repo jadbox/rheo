@@ -145,6 +145,11 @@ pub struct Transform {
     /// collection. The chain writes `.cloned()`, where a copied element would
     /// be copied before the filter instead.
     pub cloned: bool,
+    /// The statements the collection depends on: the clauses of the sequence
+    /// whose value tail is the reduction (`binds `res` to …; binds `data` to
+    /// …; returns the count of `data``). The reduction is the body's value;
+    /// this prefix is the block before it, in the sentence's order.
+    pub prefix: Vec<crate::block::Stmt>,
 }
 
 impl Transform {
@@ -525,9 +530,18 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
         return loop_then_body(spec);
     }
     // A computed fold is a map plus a reduce; its seed binding is the
-    // reduction's identity, not a restatement.
-    if spec.effects.iter().any(|effect| effect.kind == "reduce") {
+    // reduction's identity, not a restatement. A reduction that is the
+    // *value tail* of a clause sequence is the sequence law's: the clauses
+    // before it are its prefix statements, not the mechanism's inputs.
+    if spec
+        .effects
+        .iter()
+        .any(|effect| effect.kind == "reduce" && effect.form != "tail")
+    {
         return reduce_body(spec);
+    }
+    if spec.effects.iter().any(|effect| effect.kind == "reduce") {
+        return sequence_body(spec);
     }
     // A run of clauses (bindings, restated statements, guarded statements,
     // loops with a body) is one statement sequence.
@@ -720,6 +734,7 @@ fn reduce_body(spec: &Spec) -> Result<Body, String> {
         fallible,
         copied: filter_copied,
         cloned: filter_cloned,
+        prefix: Vec::new(),
     };
     if std::env::var_os("RHEO_SPEC_DEBUG").is_some() {
         eprintln!("transform: {transform:?}");
@@ -1126,6 +1141,17 @@ fn chain_expression(effects: &[crate::spec::Effect]) -> String {
 }
 
 fn sequence_body(spec: &Spec) -> Result<Body, String> {
+    // A reduction that is the sequence's value tail: the clauses before it
+    // are statements, the reduction is the body's value. One body, not a
+    // statement list with a quoted phrase for a tail.
+    if let Some(reduce) = spec
+        .effects
+        .iter()
+        .find(|effect| effect.kind == "reduce" && effect.form == "tail")
+        .cloned()
+    {
+        return reduce_sequence_body(spec, &reduce);
+    }
     let mut effects = spec.effects.clone();
     let mut tail = None;
     if let Some(at) = effects
@@ -1176,6 +1202,44 @@ fn sequence_body(spec: &Spec) -> Result<Body, String> {
         stmts,
         tail: body_tail.or(tail),
     })
+}
+
+/// A reduction whose collection is established by the clauses before it. The
+/// value is the reduction; the statements are its prefix, in the sentence's
+/// order. The mechanism clause (`returns the count of `data``) is the same
+/// grammar the whole-body reduction uses; only its position differs.
+fn reduce_sequence_body(spec: &Spec, reduce: &crate::spec::Effect) -> Result<Body, String> {
+    let prefix: Vec<crate::spec::Effect> = spec
+        .effects
+        .iter()
+        .filter(|effect| !(effect.kind == "reduce" && effect.form == "tail"))
+        .cloned()
+        .collect();
+    let (stmts, tail) = build_sequence(&prefix)?;
+    if tail.is_some() {
+        return Err("a reduction tail follows a returned value".to_string());
+    }
+    let only = Spec {
+        claim: spec.claim.clone(),
+        effects: vec![reduce.clone()],
+    };
+    match reduce_body(&only)? {
+        Body::Reduce {
+            collection,
+            reduction,
+            mut transform,
+            identity,
+        } => {
+            transform.prefix = stmts;
+            Ok(Body::Reduce {
+                collection,
+                reduction,
+                transform,
+                identity,
+            })
+        }
+        other => Err(format!("a reduction clause became {other:?}")),
+    }
 }
 
 /// A block frame: a branch or a loop. A scope is a frame; a frame is pushed,
@@ -1731,7 +1795,41 @@ fn identifier(text: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Body, body_from_spec};
+    use super::{Body, Reduction, body_from_spec};
+
+    #[test]
+    fn a_reduction_tail_carries_its_statements() {
+        let spec = crate::spec::project_prose(
+            "body",
+            "`Store.load` binds `res` to `await fetch(url)`; binds `data` to `(await res.json()) as Item[]`; then `data.forEach((item) => this.add(item))`; returns the count of `data`.",
+        )
+        .expect("spec");
+        let body = body_from_spec(&spec).expect("body");
+        let Body::Reduce {
+            reduction,
+            transform,
+            ..
+        } = &body
+        else {
+            panic!("a reduction tail is a reduction, not {body:?}");
+        };
+        assert_eq!(*reduction, Reduction::Count);
+        assert_eq!(transform.collection, "data");
+        // The clauses before the reduction are its statements, in order.
+        assert_eq!(transform.prefix.len(), 3);
+        // The block is the sentence's: statements and a pipeline value tail.
+        let block = crate::block::Block::from_body(&body).expect("block");
+        assert_eq!(block.stmts.len(), 3);
+        assert!(matches!(
+            block.tail.as_ref(),
+            Some(crate::block::Tail::Value(crate::block::Expr::Pipeline {
+                reduction: Some(Reduction::Count),
+                ..
+            }))
+        ));
+        // The lowering is its own inverse.
+        assert_eq!(block.to_body().expect("inverse"), body);
+    }
 
     #[test]
     fn a_pure_conditional_chain_is_a_value_return() {
@@ -1785,6 +1883,7 @@ mod tests {
                     fallible: false,
                     copied: false,
                     cloned: false,
+                    prefix: Vec::new(),
                 },
                 identity: "0".to_string(),
             }

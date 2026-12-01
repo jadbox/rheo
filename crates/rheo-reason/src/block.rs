@@ -197,7 +197,9 @@ impl Block {
                 transform,
                 identity,
             } => Block {
-                stmts: Vec::new(),
+                // The clauses before the reduction are the block's statements;
+                // the reduction is its value tail.
+                stmts: transform.prefix.clone(),
                 tail: Some(Tail::Value(Expr::Pipeline {
                     transform: transform.clone(),
                     reduction: Some(*reduction),
@@ -334,6 +336,23 @@ impl Block {
             });
         }
         if !self.stmts.is_empty() {
+            // Statements and a collection pipeline tail: the clauses before a
+            // reduction. The statements are its prefix, not a restatement.
+            if let Some(Tail::Value(Expr::Pipeline {
+                transform,
+                reduction: Some(reduction),
+                identity,
+            })) = self.tail.as_ref()
+            {
+                let mut transform = transform.clone();
+                transform.prefix = self.stmts.clone();
+                return Ok(Body::Reduce {
+                    collection: transform.collection.clone(),
+                    reduction: *reduction,
+                    transform,
+                    identity: identity.clone(),
+                });
+            }
             let plain = self
                 .stmts
                 .iter()

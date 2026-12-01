@@ -1237,6 +1237,15 @@ edit is a new failure. Rust's own gate names the test only (`cargo test`'s
 `failures:` block); a changed panic message under the same name is a named
 limit, partly covered because a body that does not compile is refused outright.
 
+**An operand is code, and a reduction is a value.** A clause operand written
+bare is data, not prose: `expense.amount` keeps its dot, and a bare predicate
+is a predicate when it carries a comparison or logical operator — the fence is
+a spelling, not the grammar. A `returns the <sum|product|largest|smallest|
+count> of `expr`` clause inside a sequence is the sequence's value tail, not a
+quoted string; the clauses before it are its statements. The TypeScript emitter
+spells the tail (`data.length`); Python and Rust refuse a reduction after
+statements by name rather than drop the prefix.
+
 **A value is parenthesized by its position, not its last byte.** A ternary or
 binary value in a member position is grouped: `a ? b : f()` ends in `)`, yet
 `a ? b : f().replace(…)` rebinds the access to the false branch. Inside a call

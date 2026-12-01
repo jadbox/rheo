@@ -2896,6 +2896,16 @@ mod tests {
     use super::{check_file, edit_clause, optimize_function};
 
     #[test]
+    fn a_ts_reduction_tail_is_a_value_not_a_quoted_phrase() {
+        let source = "export type Item = { id: string; tags: string[]; score: number };\n\nexport class Store {\n  private items = new Map<string, Item>();\n\n  add(item: Item): void {\n    if (this.items.has(item.id)) {\n      throw new Error(`duplicate ${item.id}`);\n    }\n    this.items.set(item.id, item);\n  }\n\n  top(n: number): Item[] {\n    return [...this.items.values()]\n      .filter((item) => item.score > 0)\n      .sort((a, b) => b.score - a.score)\n      .slice(0, n);\n  }\n\n  tagCounts(): Record<string, number> {\n    const counts: Record<string, number> = {};\n    for (const item of this.items.values()) {\n      for (const tag of item.tags) {\n        counts[tag] = (counts[tag] ?? 0) + 1;\n      }\n    }\n    return counts;\n  }\n\n  async load(url: string): Promise<number> {\n    const res = await fetch(url);\n    const data = (await res.json()) as Item[];\n    data.forEach((item) => this.add(item));\n    return data.length;\n  }\n}\n";
+        let report = crate::update::check_ts(source, None).expect("check");
+        assert!(report.not_exact.is_empty(), "{report:?}");
+        assert!(report.refused.is_empty(), "{report:?}");
+        assert_eq!(report.byte_exact, 4, "{report:?}");
+        assert_eq!(report.exact.len(), 4, "{report:?}");
+    }
+
+    #[test]
     fn a_ts_loop_sum_is_one_canonical_body() {
         let source = "export function total(xs: number[]): number {\n  let total = 0;\n  for (const x of xs) {\n    total += x;\n  }\n  return total;\n}\n";
         let report = crate::update::check_ts(source, None).expect("check");
@@ -2983,6 +2993,13 @@ mod tests {
         assert!(report.unchanged);
         let _ = std::fs::remove_dir_all(&dir);
     }
+    #[test]
+    fn a_where_clause_is_not_the_return_type() {
+        let source = "pub fn summarise<T>(rows: &[T]) -> String\nwhere\n    T: Restock + fmt::Debug,\n{\n    rows.iter().map(|r| r.label()).collect::<Vec<_>>().join(\"; \")\n}\n";
+        let report = crate::update::check_rust(source, None).expect("check");
+        assert!(report.refused.is_empty(), "{report:?}");
+    }
+
     #[test]
     fn a_ts_failure_signature_carries_its_code() {
         // Two failing tests are not one failure: TAP's `code:` separates an

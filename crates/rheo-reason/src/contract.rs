@@ -1111,7 +1111,7 @@ impl TypeTerm {
 }
 
 /// The declared return type text after the parameter list.
-fn return_text(header: &str) -> Option<&str> {
+pub(crate) fn return_text(header: &str) -> Option<&str> {
     let bytes = header.as_bytes();
     let mut depth = 0i32;
     let mut closed = false;
@@ -1134,7 +1134,7 @@ fn return_text(header: &str) -> Option<&str> {
         index += 1;
     }
     let rest = &header[arrow?..];
-    let rest = rest.split(" where ").next().unwrap_or(rest).trim();
+    let rest = crate::signature::before_where(rest).trim();
     (!rest.is_empty()).then_some(rest)
 }
 
@@ -2384,6 +2384,13 @@ mod tests {
             "Each connection yielded by the iterator can fail.",
         ]));
         assert!(!errors_contract(&["# Panics", "Panics if empty."]));
+    }
+
+    #[test]
+    fn a_multiline_where_clause_is_not_the_return_type() {
+        let header =
+            "pub fn summarise<T>(rows: &[T]) -> String\nwhere\n    T: Restock + fmt::Debug,";
+        assert_eq!(return_text(header), Some("String"));
     }
 
     #[test]

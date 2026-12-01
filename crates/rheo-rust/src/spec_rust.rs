@@ -806,6 +806,12 @@ pub(crate) fn synth_rust_body(
             transform,
             identity,
         } => {
+            // The prefix is the clause sequence before the value. This emitter
+            // does not carry it, and dropping it would drop the binds the
+            // collection depends on: refuse by name rather than emit them away.
+            if !transform.prefix.is_empty() {
+                return Err("a reduction after statements is not declared for Rust".to_string());
+            }
             let expected = match reduction {
                 Reduction::Count => "usize",
                 Reduction::Average => "f64",
@@ -1670,7 +1676,7 @@ pub(crate) fn signature_parts(signature: &str) -> Option<(String, String, String
         .find(|name| !name.is_empty() && !name.contains("self"))
         .unwrap_or_default()
         .to_string();
-    let ret = signature.rsplit_once("->")?.1.trim().to_string();
+    let ret = rheo_reason::adapter::declared_return(signature)?;
     Some((name, param, ret))
 }
 
@@ -1734,7 +1740,7 @@ pub(crate) fn signature_one_param(signature: &str) -> Option<(String, String, St
         return None;
     }
     let (param, ty) = params.split_once(':')?;
-    let ret = signature.rsplit_once("->")?.1.trim().to_string();
+    let ret = rheo_reason::adapter::declared_return(signature)?;
     Some((
         name,
         param.trim().trim_start_matches("mut ").to_string(),
@@ -1761,7 +1767,7 @@ fn signature_two_params(signature: &str) -> Option<(String, Vec<String>, String)
         }
         names.push(name.trim().trim_start_matches("mut ").to_string());
     }
-    let ret = signature.rsplit_once("->")?.1.trim().to_string();
+    let ret = rheo_reason::adapter::declared_return(signature)?;
     (names.len() == 2).then_some((name, names, ret))
 }
 
@@ -2615,7 +2621,7 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
 /// wins; the synthesized name is the fallback.
 pub fn request_loop(text: &str) -> Result<(Generated, Spec, String), String> {
     use crate::code_prose::explain_function;
-use rheo_reason::adapter::{Language, certify_mechanism, translate};
+    use rheo_reason::adapter::{Language, certify_mechanism, translate};
     let (requested, signature, clause) = rheo_reason::adapter::request_clause(text)?;
     // A natural phrase goes through the language's translator. A clause that
     // is already code, or that opens with a declared clause cue, is the

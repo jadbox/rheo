@@ -300,7 +300,13 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             || (effects.iter().any(|effect| effect.kind == "bind")
                 && effects.iter().any(|effect| {
                     matches!(effect.kind, "state" | "guard" | "type_hint")
-                }));
+                }))
+            // A reduction that is the sequence's value tail is a body: the
+            // clauses before it are its statements, and a binding alone is
+            // still the clause sequence the sentence states.
+            || effects
+                .iter()
+                .any(|effect| effect.kind == "reduce" && effect.form == "tail");
         if carries {
             return Ok(Spec {
                 claim: lowered.trim().to_string(),
@@ -581,21 +587,6 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             ],
         });
     }
-    // A predicate filter: `keeps the xs when `x % 2 == 0``.
-    if let Some((iter, predicate, binder, copy)) = predicate_filter_clause(&lowered) {
-        return Ok(Spec {
-            claim: lowered.trim().to_string(),
-            effects: vec![Effect {
-                form: copy.to_string(),
-                declaration: binder,
-                kind: "filter",
-                subject: collection_slot(&iter),
-                relation: "predicate".to_string(),
-                object: predicate,
-                span,
-            }],
-        });
-    }
     // A filter: `keeps each x in xs when x > 0`.
     if let Some((iter, relation, threshold, binder, copy)) = filter_clause(&lowered) {
         return Ok(Spec {
@@ -609,6 +600,22 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                 subject: collection_slot(&iter),
                 relation,
                 object: literal_or_ident(&threshold),
+                span,
+            }],
+        });
+    }
+    // A predicate filter: `keeps the xs when `x % 2 == 0``. Tried after the
+    // simple-comparison law, so `x > 0` keeps its `gt` relation.
+    if let Some((iter, predicate, binder, copy)) = predicate_filter_clause(&lowered) {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects: vec![Effect {
+                form: copy.to_string(),
+                declaration: binder,
+                kind: "filter",
+                subject: collection_slot(&iter),
+                relation: "predicate".to_string(),
+                object: predicate,
                 span,
             }],
         });
@@ -1631,6 +1638,17 @@ fn normalize_prose(text: &str) -> String {
             continue;
         }
         match ch {
+            // A member access is code, not a sentence break: `expense.amount`
+            // keeps its dot when both neighbours are identifier characters.
+            // A sentence's full stop is followed by a space or ends the text,
+            // so it is still punctuation.
+            '.' if at > 1
+                && at < chars.len()
+                && (chars[at - 2].is_ascii_alphanumeric() || chars[at - 2] == '_')
+                && (chars[at].is_ascii_alphanumeric() || chars[at] == '_') =>
+            {
+                out.push('.')
+            }
             '.' | ',' | ';' | ':' | '(' | ')' => out.push(' '),
             other => out.extend(other.to_lowercase()),
         }
@@ -2691,9 +2709,18 @@ fn strip_owner(text: &str) -> &str {
     }
 }
 
+/// The operators a bare predicate must carry to be code rather than prose.
+/// One table: `condition` reads the same spellings, so a comparison the
+/// sentence can state is a comparison the filter can read.
+const PREDICATE_OPERATORS: [&str; 11] = [
+    " == ", " != ", " === ", " !== ", " >= ", " <= ", " < ", " > ", " && ", " || ", "!",
+];
+
 /// `keeps the xs when `x % 2 == 0``: the predicate is one code span, not a
 /// prose comparison. The span is an expression; the emitter binds its first
-/// identifier as the element.
+/// identifier as the element. The fence is a spelling, not the grammar: a bare
+/// `expense.amount > 10` is the same predicate, and the operator is what
+/// separates it from a bare noun.
 fn predicate_filter_clause(lowered: &str) -> Option<(String, String, String, String)> {
     let lowered = strip_owner(lowered);
     let rest = lowered
@@ -2715,11 +2742,18 @@ fn predicate_filter_clause(lowered: &str) -> Option<(String, String, String, Str
     if condition.contains(" and maps each ") || condition.contains(" and returns ") {
         return None;
     }
-    if !(condition.starts_with('`') && condition.ends_with('`') && condition.len() > 2) {
+    let fenced = condition.starts_with('`') && condition.ends_with('`') && condition.len() > 2;
+    let predicate = if fenced {
+        condition.trim_matches('`').trim()
+    } else {
+        condition
+    };
+    if predicate.is_empty() || !crate::code_source::is_expression(predicate) {
         return None;
     }
-    let predicate = condition.trim_matches('`').trim();
-    if predicate.is_empty() || !crate::code_source::is_expression(predicate) {
+    // A bare noun is a name, not a predicate; prose does not carry these
+    // operators. The fence is the only alternative spelling.
+    if !fenced && !PREDICATE_OPERATORS.iter().any(|op| predicate.contains(op)) {
         return None;
     }
     Some((
@@ -3145,7 +3179,11 @@ fn binary_return(text: &str) -> Option<(String, String, String)> {
         .then(|| (left, op.to_string(), right))
 }
 
-fn reduction(text: &str) -> Option<(String, String, String)> {
+/// The one reduction clause: `<name> returns the <sum|product|largest|
+/// smallest|count|number> of <collection>`. A clause of a sequence passes an
+/// empty name; the whole-sentence law passes its own. One grammar, so the
+/// tail clause and the mechanism clause cannot drift.
+pub(crate) fn reduction(text: &str) -> Option<(String, String, String)> {
     let lower = text.to_lowercase();
     let cue = "returns the ";
     let at = lower.find(cue)?;
@@ -5440,5 +5478,3 @@ mod claim_frame_tests {
         );
     }
 }
-
-
