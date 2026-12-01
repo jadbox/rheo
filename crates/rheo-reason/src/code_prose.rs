@@ -11,10 +11,7 @@
 /// value chain, in the source's shape. `None` for any other body; the sentence
 /// law remains the fallback. This is structural — it reads the braces, not a
 /// flat sentence.
-pub fn guard_chain_effects(
-    slice: &str,
-    label: &str,
-) -> Option<Vec<crate::spec::Effect>> {
+pub fn guard_chain_effects(slice: &str, label: &str) -> Option<Vec<crate::spec::Effect>> {
     let (_, body) = function_body(slice).ok()?;
     let (condition, first, tail) = if_block(body)?;
     let value = first
@@ -43,8 +40,8 @@ pub fn guard_chain_effects(
         source: label.to_string(),
         line: 1,
     };
-    let effect = |kind: &'static str, subject: &str, relation: &str, object: &str| {
-        crate::spec::Effect {
+    let effect =
+        |kind: &'static str, subject: &str, relation: &str, object: &str| crate::spec::Effect {
             kind,
             subject: subject.to_string(),
             relation: relation.to_string(),
@@ -52,8 +49,7 @@ pub fn guard_chain_effects(
             declaration: String::new(),
             form: String::new(),
             span: span.clone(),
-        }
-    };
+        };
     Some(vec![
         effect("retif", condition, "then", value),
         effect("if_value", case, "", then_value),
@@ -801,7 +797,16 @@ fn state_mutation(statement: &str) -> Option<(String, &'static str, String)> {
             if split_top(args, ',').len() > 1 {
                 return None;
             }
-            Some((receiver.to_string(), "append", value(args)?))
+            // A struct literal is one element, not a block: `out.push(S { … })`
+            // appends `S { … }`. The brace is balanced and the argument is an
+            // expression, so the append keeps its step.
+            let args = args.trim();
+            let element = if args.contains(['{', '}']) {
+                crate::code_source::is_expression(args).then(|| args.to_string())
+            } else {
+                value(args)
+            };
+            Some((receiver.to_string(), "append", element?))
         }
         ("pop", "") => Some((receiver.to_string(), "drop_last", String::new())),
         ("pop" | "remove", "0") | ("shift", "") => {
@@ -1389,7 +1394,14 @@ fn bracket_guard_body(then: String, then_composed: bool, inner: &str) -> String 
     });
     let multiple_controls = top_level_controls(inner) >= 2;
     let nested_control = first_control_has_nested(inner);
-    if tail_binding || nested || multiple_controls || nested_control {
+    // A guard whose branch is itself a clause form (`for each … , then …`)
+    // has a comma inside the branch; the flat `when c, <branch>` spelling
+    // cannot say where the condition ends. The bracketed arm is the same
+    // statement in the grammar's own delimiter.
+    let branch_clause = ["for each ", "while ", "loop "]
+        .iter()
+        .any(|cue| then.starts_with(cue));
+    if tail_binding || nested || multiple_controls || nested_control || branch_clause {
         format!("[{then}]")
     } else {
         then
@@ -2329,10 +2341,17 @@ fn block_then_tail(name: &str, prefix: &str, body: &str) -> Result<Option<String
             let clause = statement_position(format!("returns {value}"));
             format!("for each `{pattern}` in `{iter}` [{clause}]")
         } else {
-            let then = if tail.is_empty()
-                && then_composed
-                && then.starts_with("binds ")
-                && then.contains("; returns ")
+            // A loop body is bracketed when it is itself a clause form (a
+            // nested loop or guard) or a composed run: a flat
+            // `for each … , a; b` has no delimiter between the loop's scope
+            // and the clause run.
+            let clause_form = ["for each ", "while ", "loop ", "when "]
+                .iter()
+                .any(|cue| then.starts_with(cue));
+            let then = if clause_form
+                || (tail.is_empty()
+                    && then_composed
+                    && crate::prose::split_outside_fences(&then, "; ").is_some())
             {
                 format!("[{then}]")
             } else {
@@ -3270,11 +3289,45 @@ mod tests {
 
     #[test]
     fn a_guard_with_two_top_level_controls_is_bracketed() {
-        let text = explain_function(
-            "fn f(c: bool) -> i64 { if c { for x in a { } for y in b { } } 0 }",
-        )
-        .expect("two loops");
+        let text =
+            explain_function("fn f(c: bool) -> i64 { if c { for x in a { } for y in b { } } 0 }")
+                .expect("two loops");
         assert!(text.contains("when c ["), "{text}");
+    }
+
+    #[test]
+    fn a_guard_whose_branch_is_a_loop_is_bracketed() {
+        // The guard's branch is a loop clause with its own comma; the flat
+        // `when c, for each …` form puts the loop outside the guard.
+        let text = explain_function(
+            "fn f(c: bool, xs: &[i64], out: &mut Vec<i64>) { if c { for x in xs { out.push(*x); } } }",
+        )
+        .expect("loop branch");
+        assert!(text.contains("when c [for each "), "{text}");
+        assert!(crate::spec::project_prose("p", &text).is_ok(), "{text}");
+    }
+
+    #[test]
+    fn a_nested_loop_body_is_bracketed_even_with_a_tail() {
+        // A loop whose body is another loop is one clause form: flat, the outer
+        // iterator swallows the inner `for each`.
+        let text = explain_function(
+            "fn f(xs: &[i64], ys: &[i64]) -> i64 { for x in xs { for y in ys { g(x, y); } } total() }",
+        )
+        .expect("nested loops");
+        assert!(text.contains("[for each "), "{text}");
+        assert!(crate::spec::project_prose("p", &text).is_ok(), "{text}");
+    }
+
+    #[test]
+    fn a_struct_literal_push_is_an_append() {
+        // A struct literal is one element; the brace is not a block.
+        let text = explain_function(
+            "fn f(span: &S, out: &mut Vec<Fix>) { out.push(Fix { file: span.file.clone(), line: 0 }); }",
+        )
+        .expect("struct push");
+        assert!(text.contains("appends `Fix {"), "{text}");
+        assert!(crate::spec::project_prose("p", &text).is_ok(), "{text}");
     }
 
     #[test]
