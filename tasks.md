@@ -70,10 +70,16 @@ same way.
 
 **The buckets now reconcile.** The corpus counts `differs`: a body that
 synthesizes to a different text but re-reads to the same sentence — the form
-the writer chose, not a mechanism lost. It was the invisible bucket the
-`.iter()` defect hid in. Current: **differs 0**, so
+the writer chose, not a mechanism lost. It was the one invisible bucket, and
+it is where a form drift would hide. Current: **differs 0**, so
 `exact 3988 + differs 0 + lossy 0 + refused_explain 2 + refused_synth 25 +
 inconclusive 0 = 4015` rows, every one accounted for.
+
+The counter is honest about its own reach: restoring the `.iter()` guess does
+not move any corpus row (the corpus has no plain `for x in xs` with a tail), so
+the iteration-form law is verified by dogfood — `tmpagent/ledger`'s `balance`
+and `positive_total` — not by the corpus. A metric with no row is not
+evidence; the dogfood is.
 
 The next attempt needs a statement form for a let-else in the clause grammar
 (bind + else block, or a restated statement) and one measurement per step; the
