@@ -384,7 +384,16 @@ pub fn declaration_contract(
             // TypeScript infers an unannotated return: that is not `()`.
             declared(name, &header, false, false).map_err(|reason| reason.label())?
         }
-        Language::Python => return Err("Python has no declaration contract yet".to_string()),
+        Language::Python => {
+            let (start, _end) = rheo_reason::code_py::function_range(source, name)
+                .ok_or_else(|| format!("no source declaration for `{name}`"))?;
+            let rest = &source[start..];
+            // The `def` line is the declaration; the trailing `:` opens the
+            // body, not part of the return annotation.
+            let header = rest.lines().next().unwrap_or(rest).trim_end();
+            let header = header.strip_suffix(':').unwrap_or(header);
+            declared(name, header, true, false).map_err(|reason| reason.label())?
+        }
     };
     let arguments = match found.arity {
         0 => "no arguments".to_string(),
@@ -408,6 +417,10 @@ pub fn declaration_contract(
         if language == Language::Rust {
             // Rust's absent annotation is `()`.
             "returns nothing".to_string()
+        } else if language == Language::Python {
+            // An unannotated Python return is the language's own unknown, not
+            // a refusal: the declaration truly says nothing.
+            "no declared return".to_string()
         } else {
             return Err(format!("`{name}` declares no return type"));
         }
@@ -621,6 +634,20 @@ mod tests {
     }
 
     #[test]
+    fn a_python_declaration_states_its_own_contract() {
+        let source = "def squares(values):\n    return [value * value for value in values]\n";
+        assert_eq!(
+            declaration_contract(Language::Python, source, "squares").as_deref(),
+            Ok("takes 1 argument; no declared return")
+        );
+        let source = "def count(self, xs: list[int]) -> int:\n    return len(xs)\n";
+        assert_eq!(
+            declaration_contract(Language::Python, source, "count").as_deref(),
+            Ok("takes 1 argument; returns `int`")
+        );
+    }
+
+    #[test]
     fn a_declaration_states_its_own_contract() {
         let source = "pub fn with(pairs: &[(&str, u32)]) -> Result<MemoryStock, OrderError> { Ok(MemoryStock::new()) }";
         assert_eq!(
@@ -641,8 +668,8 @@ mod tests {
             Ok("takes no arguments; returns `&[Line]`")
         );
         assert_eq!(
-            declaration_contract(Language::Python, "def f(x):\n    return x\n", "f"),
-            Err("Python has no declaration contract yet".to_string())
+            declaration_contract(Language::Python, "def f(x):\n    return x\n", "f").as_deref(),
+            Ok("takes 1 argument; no declared return")
         );
     }
 

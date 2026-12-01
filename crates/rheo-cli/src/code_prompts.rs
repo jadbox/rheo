@@ -423,6 +423,21 @@ fn mechanism_summary(spec: &rheo_reason::spec::Spec) -> Result<String, String> {
         };
         return Ok(format!("{op} of `{}`", effect.relation));
     }
+    if let Some(map) = find(&["map", "map_ref"]) {
+        return Ok(format!(
+            "maps each `{}` in `{}` to `{}`",
+            map.relation, map.subject, map.object
+        ));
+    }
+    if let Some(filter) = find(&["filter"]) {
+        let condition = match filter.relation.as_str() {
+            "lt" => format!("is below `{}`", filter.object),
+            "gt" => format!("is above `{}`", filter.object),
+            "eq" => format!("equals `{}`", filter.object),
+            _ => filter.object.clone(),
+        };
+        return Ok(format!("keeps `{}` when `{condition}`", filter.subject));
+    }
     if let Some(state) = find(&["state"]) {
         let verb = match state.relation.as_str() {
             "append" => "appends to",
@@ -462,6 +477,12 @@ fn mechanism_summary(spec: &rheo_reason::spec::Spec) -> Result<String, String> {
     }
     if find(&["case", "dispatch", "match_value", "match_default"]).is_some() {
         return Ok("a dispatch".to_string());
+    }
+    if let Some(recover) = find(&["recover"]) {
+        return Ok(format!(
+            "the attempt falls back to `{}` on `{}`",
+            recover.object, recover.relation
+        ));
     }
     if let Some(quote) = find(&["quote"]) {
         return Ok(value_summary(&quote.object).to_string());
@@ -1816,6 +1837,20 @@ mod tests {
                 "`f` binds `counts: Record<string, number>` to `{}`; for each `v` in `vs` [adds `1` to `counts[v]`]; returns `counts`."
             ),
             Ok("accumulates `counts[v]` over `vs`".to_string())
+        );
+        assert_eq!(
+            summary("`squares` maps each `value` in `values` to `value * value`."),
+            Ok("maps each `value` in `values` to `value * value`".to_string())
+        );
+        assert_eq!(
+            summary("`evens` keeps each `value` in `values` when `value % 2 == 0`."),
+            Ok("keeps `values` when `value % 2 == 0`".to_string())
+        );
+        assert_eq!(
+            summary(
+                "`summary` returns `f\"{self.owner}: {self.balance}\"`, or `\"unknown\"` when the attempt raises `AttributeError`."
+            ),
+            Ok("the attempt falls back to `\"unknown\"` on `AttributeError`".to_string())
         );
         // A literal expression is a literal value; names are the arithmetic row.
         assert_eq!(summary("`f` returns `1 + 2`."), Ok("a literal".to_string()));
