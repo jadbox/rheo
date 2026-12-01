@@ -1194,6 +1194,12 @@ only when its step is the writer's postfix increment (`i++`); a prefix
 (`++i`) or an additive update is a different source form and is not folded into
 the range, so the source's step survives.
 
+**A guard arm that carries a block statement is bracketed.** `if c {
+  reserve(); unsafe { push() } return; } tail` reads as a run whose `; ` would
+  end the guard after the first clause, so the arm states the bracket
+  (`when c [then …; then …]`); a flat `when c, then X; then Y` runs the rest
+  unconditionally. A run without a block statement keeps the flat form.
+
 **A guarded binding is a bracketed arm.** `if c { let x = f(); }` states the
 guard and the binding: the reader writes `when c [binds x to f()]`, not the flat
 `when c, then binds x to f()`. The flat form has no projector law — the binding

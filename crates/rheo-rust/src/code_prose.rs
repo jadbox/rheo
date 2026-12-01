@@ -1472,7 +1472,19 @@ fn bracket_guard_body(then: String, then_composed: bool, inner: &str) -> String 
     let branch_clause = ["for each ", "while ", "loop "]
         .iter()
         .any(|cue| then.starts_with(cue));
-    if tail_binding || nested || multiple_controls || nested_control || branch_clause {
+    // A run whose arm carries a block statement (`unsafe { … }`) needs the
+    // bracket: the `; ` after its first clause would end the guard and the
+    // rest would run unconditionally (probe9 `f`, probe11 `cc`).
+    let block_stmt = then.contains("unsafe {");
+    let multi_clause =
+        block_stmt && rheo_reason::adapter::split_outside_fences(&then, "; ").is_some();
+    if tail_binding
+        || nested
+        || multiple_controls
+        || nested_control
+        || branch_clause
+        || multi_clause
+    {
         format!("[{then}]")
     } else {
         then

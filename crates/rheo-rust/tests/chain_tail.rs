@@ -635,3 +635,21 @@ fn a_binding_inside_a_guard_keeps_its_guard() {
     assert!(made.body.contains("if !p.ready {"), "{}", made.body);
     assert!(made.body.contains("let _ = p.go()"), "{}", made.body);
 }
+
+#[test]
+fn a_guard_arm_that_is_a_run_keeps_its_scope() {
+    // The arm carries a block statement; the `; ` after the first clause would
+    // end the guard and the rest would run unconditionally. The arm brackets.
+    let source = "fn f(c: bool, out: &mut Vec<u32>) {\n    if c {\n        out.reserve_exact(1);\n        unsafe { out.push(2) }\n        return;\n    }\n    out.push(3);\n}";
+    let sentence = explain_function(source).expect("explain");
+    // The arm is bracketed: a flat `when c, then X; then Y` would end the
+    // guard at the first `; `.
+    assert!(
+        sentence.contains("[then `out.reserve_exact(1)`"),
+        "{sentence}"
+    );
+    let spec = project_prose("test", &sentence).expect("spec");
+    let made = synth_with(&spec, Some("fn f(c: bool, out: &mut Vec<u32>)")).expect("synth");
+    assert!(made.body.contains("if c {"), "{}", made.body);
+    assert!(made.body.contains("out.push(3)"), "{}", made.body);
+}
