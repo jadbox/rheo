@@ -2186,12 +2186,10 @@ fn return_conditional(lowered: &str) -> Option<(String, String, String, String)>
     let (condition, otherwise) = after.split_once(" otherwise ")?;
     // A request ends with the target file: `otherwise -1 to src/lib.rs`.
     let otherwise = otherwise.split(" to ").next().unwrap_or(otherwise);
-    let clean = |text: &str| {
-        text.trim()
-            .trim_matches(['`', '"', '\''])
-            .trim()
-            .to_string()
-    };
+    // The sentence fences its values with backticks; a quote is the value's
+    // own syntax (`"pos"` is a string, `pos` is a name). Stripping it turned
+    // a valid string return into an identifier the writer emitted unquoted.
+    let clean = |text: &str| text.trim().trim_matches('`').trim().to_string();
     Some((name, clean(then), clean(condition), clean(otherwise)))
 }
 
@@ -2773,7 +2771,13 @@ fn value_return_spec(
         ]
     };
     if let Some((subject, relation, object)) = condition(condition_text) {
-        let mut effects = vec![guard(ident(&subject), relation, literal_or_ident(&object))];
+        // A literal keeps its own syntax: `'X'` is a char, `X` is a name.
+        let object = if literal_kind(&object).is_some() {
+            object
+        } else {
+            literal_or_ident(&object)
+        };
+        let mut effects = vec![guard(ident(&subject), relation, object)];
         effects.extend(returns(ident(name)));
         return Some(Spec {
             claim: String::new(),
@@ -5111,5 +5115,26 @@ mod clause_boundary_tests {
         // is still one binding.
         assert!(bind_return("`f` binds `x` to `\"a; b\"` and returns `x`.").is_some());
         assert!(bind_return("`f` binds `x` to `if c { a(); b() }` and returns `x`.").is_some());
+    }
+}
+
+#[cfg(test)]
+mod string_value_tests {
+    use super::project_prose;
+
+    #[test]
+    fn a_conditionals_string_values_keep_their_quotes() {
+        let spec = project_prose(
+            "p",
+            "`simpleIf` returns `\"pos\"` when `n > 0`; otherwise `\"neg\"`.",
+        )
+        .expect("conditional");
+        let returns: Vec<&str> = spec
+            .effects
+            .iter()
+            .filter(|effect| effect.kind == "return")
+            .map(|effect| effect.relation.as_str())
+            .collect();
+        assert_eq!(returns, vec!["\"pos\"", "\"neg\""], "{spec:?}");
     }
 }

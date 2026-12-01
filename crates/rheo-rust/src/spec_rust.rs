@@ -698,7 +698,21 @@ pub(crate) fn synth_rust_body(
                 .as_ref()
                 .and_then(|filter| filter.variable())
                 .is_some_and(|binder| !is_identifier(binder));
-            let copied = transform.copied || (primitive && !pattern_binder);
+            // A predicate the source wrote with its own deref (`**value`) is
+            // a reference read: adding `.copied()` would make the same text a
+            // double deref of an owned integer (E0614). Keep the source's
+            // borrowed chain; the map and its reference arithmetic compile.
+            let deref_predicate = transform
+                .filter
+                .as_ref()
+                .and_then(|filter| filter.predicate())
+                .is_some_and(|predicate| predicate.trim_start().starts_with('*'));
+            if transform.copied && deref_predicate {
+                return Err(
+                    "a copied chain carries an owned predicate; state the deref form".to_string(),
+                );
+            }
+            let copied = transform.copied || (primitive && !pattern_binder && !deref_predicate);
             let cloned = transform.cloned;
             // A borrowed slice filtered into an owned collection needs a copy
             // form: `Vec<T>` has no `FromIterator<&T>`, so a plain `.collect()`
@@ -904,7 +918,11 @@ fn rust_chain(
                         .to_string(),
                 );
             }
-            let by_value = destructures && !transform.cloned;
+            // A predicate that keeps the source's own deref (`*x`, `**x`) is
+            // bound by the source's name: `|&x|` would remove one reference
+            // under a deref the source already wrote.
+            let by_value =
+                destructures && !transform.cloned && !predicate.trim_start().starts_with('*');
             match filter.variable() {
                 // The sentence's binder may already be the pattern.
                 Some(var) if !is_identifier(var) => {
@@ -2551,4 +2569,25 @@ pub fn lsp_request(text: &str) -> Result<Option<String>, String> {
     // function carries its string literal through `\"`.
     let escaped = function.replace('\\', "\\\\").replace('"', "\\\"");
     Ok(Some(format!("add a function \"{escaped}\" to {file}")))
+}
+
+#[cfg(test)]
+mod deref_chain_tests {
+    use super::synth_with;
+
+    #[test]
+    fn a_deref_predicate_keeps_the_borrowed_chain() {
+        let spec = rheo_reason::adapter::project_prose(
+            "p",
+            "`f` maps each `value` in `values` to `value * 2` when `**value % 2 == 0`.",
+        )
+        .expect("spec");
+        let made = synth_with(&spec, Some("pub fn f(values: &[i64]) -> Vec<i64>")).expect("emit");
+        assert!(!made.body.contains(".copied()"), "{}", made.body);
+        assert!(
+            made.body.contains(".filter(|value| **value % 2 == 0)"),
+            "{}",
+            made.body
+        );
+    }
 }
