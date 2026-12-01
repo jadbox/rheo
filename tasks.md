@@ -259,10 +259,10 @@ writers are already `&[Stmt]`-shaped, which is what makes this cheap.
 - **The LSP index budget is wall-clock.** `RHEO_LSP_READY_MS` (20 s default)
   bounds the wait for `cachePriming`; a cold graph on a loaded machine exceeds
   it. The refusal names the knob.
-- **A fold after an unrelated binding refuses to project.** Splitting the
-  prefix at the seed projects it, but the writer drops or reorders the tail
-  (`sum * 2` emitted as `sum`), so the law declines: it needs a writer tail,
-  not a projector patch. The place accumulator/no-bind fixes stand.
+- **A fold after an unrelated binding refuses to project.** The prefix law
+  projects, but the writers drop the unrelated bind, emitting `return t * k`
+  without `k`; only the tail half is fixed (`eb041d8`). It needs the emitters
+  to state the extra binds, not a projector patch.
 - **The claim review counts a noun-phrase summary as a claim.** `A quiet plan`
   is a `predicate` with a span, so a docstring report counts it while a
   sentence with no verb is a skip. It never produces a verdict; the count is
