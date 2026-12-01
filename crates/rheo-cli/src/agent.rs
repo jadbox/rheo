@@ -631,6 +631,13 @@ fn run_plan(
                 } else if !outcome.ok {
                     execution.verified = false;
                     execution.exit = 1;
+                    // A check that rejects the body must not leave it: the
+                    // mutation is applied before the compiler speaks, so the
+                    // pre-edit files are restored here.
+                    if let Some(backup) = &backup {
+                        backup.restore(root)?;
+                        println!("reverted: the edit did not verify");
+                    }
                 }
                 verification = outcome;
             }

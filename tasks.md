@@ -29,6 +29,7 @@ and [`docs/archive/tasks-2026-11-30.md`](./docs/archive/tasks-2026-11-30.md)
 | Optimizer | 5 laws; two fresh dogfood rewrites (guarded fold, search) | each gated by the crate's own tests |
 | TS request door | constructs verify with `tsc`; signature types import as types | `tmpagent/inbox` 7/7 identical |
 | Dogfood | 23/23 byte-exact `check` across 14 packages | the dated record is in `log.md` |
+| Construct path | verified in the target's crate; a rejected body is **reverted** | regression `crates/rheo-cli/tests/revert.rs` |
 | Gate | ~40 s, 201 binaries | `scripts/test-parallel.sh` |
 
 ## Next work
@@ -38,16 +39,13 @@ and [`docs/archive/tasks-2026-11-30.md`](./docs/archive/tasks-2026-11-30.md)
    an action match with a return, a dispatch with no declared parameter, and
    two flat-clause shapes. Each needs one measured law, not a patch; the log
    holds the attempts.
-2. **A refused construct leaves its edit.** The mutation applies, `cargo check`
-   fails, and the file keeps the bad body with no backup. Apply-then-verify
-   must restore on failure, as `optimize` does.
-3. **The third copy form.** `keeps each note in notes` into `Vec<Note>` from
+2. **The third copy form.** `keeps each note in notes` into `Vec<Note>` from
    `&[Note]` needs `.cloned()`; the sentence states no copy, so the emitter
    refuses by name until the form can be said (`keeps each cloned x`).
-4. **Program items 3–8** below: the seam's last two rows, the translator's one
+3. **Program items 3–8** below: the seam's last two rows, the translator's one
    refusal, the crate split, and the tooling (`docs/plantools.md`, gated on
    `tasks-erg.md`).
-5. **External counterexamples** (`write_mantissa`, `vtable`, `macros`, bytes
+4. **External counterexamples** (`write_mantissa`, `vtable`, `macros`, bytes
    `drop`/`put`): the corpora are not local; re-run when they are.
 
 Every body the reader accepts now round-trips; the only write-direction gap is
