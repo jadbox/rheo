@@ -1314,11 +1314,48 @@ fn bracket_guard_body(then: String, then_composed: bool, inner: &str) -> String 
             .any(|cue| statement.trim_start().starts_with(cue))
     });
     let multiple_controls = top_level_controls(inner) >= 2;
-    if tail_binding || nested || multiple_controls {
+    let nested_control = first_control_has_nested(inner);
+    if tail_binding || nested || multiple_controls || nested_control {
         format!("[{then}]")
     } else {
         then
     }
+}
+
+/// Whether the first top-level control of a block contains another control.
+/// `for decl in .. { for sort in .. { if .. } }` is a nested scope; a single
+/// `for x in .. { push(x) }` is a flat loop and stays flat.
+fn first_control_has_nested(inner: &str) -> bool {
+    let lines: Vec<&str> = inner
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .collect();
+    let indent_of = |line: &str| line.chars().take_while(|ch| *ch == ' ').count();
+    let Some(base) = lines.iter().map(|line| indent_of(line)).min() else {
+        return false;
+    };
+    let any_control = |text: &str| {
+        ["for ", "while ", "if ", "match ", "loop "]
+            .iter()
+            .any(|cue| text.starts_with(cue))
+    };
+    // A nested *loop* is the scope-changing case; an `if` inside one loop is
+    // a flat guard body the corpus already round-trips.
+    let loop_control = |text: &str| {
+        ["for ", "while ", "loop "]
+            .iter()
+            .any(|cue| text.starts_with(cue))
+    };
+    let Some(at) = lines
+        .iter()
+        .position(|line| indent_of(line) == base && any_control(line.trim_start()))
+    else {
+        return false;
+    };
+    lines[at + 1..]
+        .iter()
+        .take_while(|line| indent_of(line) > base)
+        .any(|line| loop_control(line.trim_start()))
 }
 
 /// Top-level control statements in a block: the lines at the block's own
@@ -3143,6 +3180,18 @@ mod tests {
             text,
             "`note` when `!self.order.contains(&name)` [then `self.order.push(name)`]."
         );
+    }
+
+    #[test]
+    fn a_guard_with_a_nested_loop_is_bracketed() {
+        // The guard's block is one loop whose body is another loop; the
+        // comma form would put the inner loop outside the guard.
+        let text = explain_function(
+            "fn f(c: bool) -> i64 { if c { for a in xs { for b in ys { return 1; } } } 0 }",
+        )
+        .expect("nested loop");
+        assert!(text.contains("when c ["), "{text}");
+        assert!(crate::spec::project_prose("p", &text).is_ok(), "{text}");
     }
 
     #[test]
