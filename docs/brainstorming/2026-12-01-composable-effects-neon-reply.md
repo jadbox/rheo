@@ -1,0 +1,86 @@
+Model: gemini-4-neon (Hydrogen/Neon, via agy) | Date: 2026-12-01 | Command: agy -p "$(cat docs/brainstorming/2026-12-01-composable-effects-neon-prompt.md)" --model gemini-4-neon --mode plan
+
+### 1. Registry topology
+
+**Ruling: Two registries (`CliRegistry` vs. artifact catalog) with an explicit composition-root bridge; inside the artifact catalog, one closed namespace and one hash with two definition bodies (`EffectDefinition` and `FragmentDefinition`).**
+
+Do **not** merge prompt-phase capabilities ([plugin-api/src/lib.rs](file:///home/jdunlap/github/jadbox/implicate_order/rheo-llm/crates/plugin-api/src/lib.rs), [CliRegistry](file:///home/jdunlap/github/jadbox/implicate_order/rheo-llm/crates/rheo-cli/src/plugin_host.rs#L24-L32)) with the artifact catalog ([tasks-erg.md](file:///home/jdunlap/github/jadbox/implicate_order/rheo-llm/tasks-erg.md#L121-L177)).
+
+**Laws and measured facts:**
+- **Distinct dispatch laws (`0118` vs. `0087` / E2).** `CliRegistry` is *ordered, first-wins* (`find_map` over `pre`, `fallback`, `help`, `actions` in [plugin_host.rs](file:///home/jdunlap/github/jadbox/implicate_order/rheo-llm/crates/rheo-cli/src/plugin_host.rs#L143-L203); [0118-plugin-foundation.md](file:///home/jdunlap/github/jadbox/implicate_order/rheo-llm/docs/decisions/0118-plugin-foundation.md#L29-L31)), because prompt routing requires explicit precedence (`ProbabilityPlugin` before `CalcPlugin`, `LspPlugin` before `AgentPlugin` — [plugins.rs](file:///home/jdunlap/github/jadbox/implicate_order/rheo-llm/crates/rheo-cli/src/plugins.rs#L15-L34)). The artifact catalog is *unordered and ambiguity-refusing* ([tasks-erg.md](file:///home/jdunlap/github/jadbox/implicate_order/rheo-llm/tasks-erg.md#L164-L169): *"unique kinds... Run all providers; more than one match refuses"*). Per [0163-one-adaptation-fold.md](file:///home/jdunlap/github/jadbox/implicate_order/rheo-llm/docs/decisions/0163-one-adaptation-fold.md#L47-L52), *"do not fold distinct predicates into one abstraction."*
+- **Deliberate process/crate split ([whitepaper.md](file:///home/jdunlap/github/jadbox/implicate_order/rheo-llm/docs/whitepaper.md#L380-L405)).** `rheo-reason` links no plugins; `rheo-build` and `rheo-serve`'s `rheo_build` path are pure/offline (no host writes, no `StepHost`, no `SandboxPolicy`, no `Verifier`). Prompt-only plugins (`FormalitiesPlugin`, `LspPlugin`, `AgentPlugin`, `CargoVerifier`) have zero artifact definitions, and `BuildPlugin` is an `ActionPlugin` that *consumes* the artifact catalog.
+- **How the bridge avoids Cartesian atomism (`AGENTS.md` Values) and engine branches:** One domain crate owns its law once and exports both projections — e.g., [world-plugin](file:///home/jdunlap/github/jadbox/implicate_order/rheo-llm/crates/world-plugin/src/lib.rs) owns `civil_from_days`, [rheo-probability](file:///home/jdunlap/github/jadbox/implicate_order/rheo-llm/crates/rheo-probability/src/plugin.rs) owns `SplitMix64`, [personality-plugin](file:///home/jdunlap/github/jadbox/implicate_order/rheo-llm/crates/personality-plugin/src/lib.rs) owns `NAME`. The composition root ([plugins.rs](file:///home/jdunlap/github/jadbox/implicate_order/rheo-llm/crates/rheo-cli/src/plugins.rs), shared with `rheo-serve` per [0140-one-answer-path.md](file:///home/jdunlap/github/jadbox/implicate_order/rheo-llm/docs/decisions/0140-one-answer-path.md)) registers each plugin into `CliRegistry` and/or the artifact catalog builder, closes the catalog (checking unique `kind`, schema/hole validity, and policy), and hands the closed catalog to `rheo-build`. Neither `rheo-reason` nor `rheo-build` ever matches on a plugin or effect kind.
+- **Inside the artifact catalog, keep `EffectDefinition` and `FragmentDefinition` in ONE catalog and ONE `kind` namespace** (with two distinct body types): both share `PagePart` and the `[[...]]` placeholder surface, so splitting them into two artifact catalogs would allow cross-catalog placeholder shadowing and violate E2's "more than one match refuses" rule.
+- **Hash granularity for third-party ecosystems:** Carry the closed `catalog_hash` for host audit, **and** pin the per-kind definition/row hashes actually referenced by the artifact. Otherwise installing an unrelated third-party plugin invalidates every existing artifact's hash (compare [.rheom](file:///home/jdunlap/github/jadbox/implicate_order/rheo-llm/crates/rheo-reason/src/rheom.rs#L35-L47), which hashes the closed program's own rules/facts, not the whole library).
+
+**Failure modes of the rejected design (one merged prompt + artifact catalog):**
+1. **Precedence/ambiguity collision:** Merging first-wins prompt routing with ambiguity-refusing artifact parsing either makes third-party effect collisions silently depend on registration order (violating Law 2 / `0087`) or breaks required prompt precedence (`probability` before `calc`).
+2. **Theater hashing (violates Law 11):** Prompt plugins (`LspPlugin`, `AgentPlugin`, `Verifier`) are opaque Rust code with no declarative rows. Hashing their names into the artifact's `catalog_hash` creates a hash that cannot be structurally checked, while unrelated CLI plugin changes spuriously invalidate artifact certificates.
+3. **Boundary leakage (`0118` finding 11, Whitepaper §7):** Pulling `ActionContext`/`StepHost`/`Verifier` into `rheo-effect` breaks the pure offline boundary that `rheo-build` and `rheo-serve` rely on.
+
+---
+
+### 2. Learned effects (E8)
+
+**Ruling: A `.rheom`-style deductive proof is not possible for arbitrary target code, and must not be claimed; a checkable *promotion certificate* (the `PlanCertificate` + `0159` discipline, checked statically and by deterministic conformance) IS required.**
+
+**Why not a `.rheom` proof:**
+- `.rheom` ([rheom.rs](file:///home/jdunlap/github/jadbox/implicate_order/rheo-llm/crates/rheo-reason/src/rheom.rs#L3-L6), Whitepaper §4–6) verifies steps of a decidable, function-free Datalog fragment. General semantic equivalence of emitted Rust/JS code is outside the fragment ([whitepaper.md](file:///home/jdunlap/github/jadbox/implicate_order/rheo-llm/docs/whitepaper.md#L982-L984): *"A value postcondition ... is not checked"*). Calling a compiled template gate a formal proof would violate `AGENTS.md` ("Keep the claim bounded") and [philosophy.md](file:///home/jdunlap/github/jadbox/implicate_order/rheo-llm/docs/philosophy.md#L139-L155) ("evidence is not imagination").
+- Instead, follow the repo's two existing non-Datalog gates: [PlanCertificate](file:///home/jdunlap/github/jadbox/implicate_order/rheo-llm/crates/rheo-host/src/lib.rs#L62-L139) (provenance checkable against the cited book) and [0159-effect-classes.md](file:///home/jdunlap/github/jadbox/implicate_order/rheo-llm/docs/decisions/0159-effect-classes.md#L84-L108) (declared contract + static guard + deterministic test oracle, never trusting a name or self-claim).
+
+**Minimal sound promotion record (and what the gate must check, not trust — Law 11):**
+1. **Admission boundary (Whitepaper §8, `tests/translator_admission.rs`):** A library-extracted candidate enters as `Hypothesized` with `Basis::Book` — never loaded into the live `EffectCatalog` and never on the answer path until explicitly promoted through the gate and pinned. A book row never upgrades to `Declared` ("observed never upgrades").
+2. **Static / structural certificate fields (re-checkable offline without running a proposer):**
+   - `kind` (unique, non-colliding with existing live kinds) + `class` (`Value | State`) + `env` requirements (`now`, `seed`, `state`).
+   - `args` schema (closed typed `ArgValue` kinds and bounds) with 1-to-1 hole coverage against the template (every hole declared; no unused arg silently dropped — E3, Law 16).
+   - `capabilities` (`StdOnly`, `NoNetwork`, `ReadOnly`, `State`, `Browser`), **mechanically verified, not merely declared**: compile in a zero-external-dependency std-only harness for `StdOnly`, forbid undeclared host/network/state primitives by AST/import check + `bwrap` network isolation during conformance for `NoNetwork` (mirroring `0159`: an unverified claim refuses).
+3. **Bounded behavioral witness:**
+   - Deterministic conformance cases: `(args, fixed_env { seed, now, state }, expected_output)` **plus negative/refusal cases** (invalid arg type/bounds), compiled and executed with zero ambient clock/RNG/network (E4).
+   - Recorded toolchain/target profile and conformance digest, re-runnable on `--rebuild` (matching `check-reader --text` vs. `--rebuild` in [README.md](file:///home/jdunlap/github/jadbox/implicate_order/rheo-llm/README.md#L78-L80)).
+
+**What prevents a changed book listing from silently mutating a row:**
+A silent mutation happens if either (a) the answer path re-extracts code from the live book file, or (b) a promoted row is overwritten in place without changing its identity/hash. Prevent both with **four pinned digests and one immutability law**:
+1. **Pinned source provenance:** `book_id`, `book_hash` (full canonical source hash, as in [plugin_api::Source::hash](file:///home/jdunlap/github/jadbox/implicate_order/rheo-llm/crates/plugin-api/src/lib.rs#L178-L243)), `page` + `region` span, and `listing_hash` (hash of the exact quoted listing bytes).
+2. **Pinned immutable row payload:** Store the verbatim promoted row (template, helpers, holes, env, capabilities, args schema, conformance cases) inside the promoted catalog record alongside `row_hash = hash(canonical_row_payload)`. **The answer path reads only the pinned payload**, verifying `hash(payload) == row_hash`; editing the book on disk cannot touch live behavior.
+3. **Content-addressed identity:** Key promoted rows by `(kind, target, row_hash)` (never mutable `(kind, target)`). A changed book listing cannot overwrite an existing row; it can only enter as a new `Hypothesized` candidate and, if promoted, produce a new `row_hash` and new `catalog_hash`.
+4. **Source-audit check (`check --source`, like `PlanCertificate::check`):** Re-hash the book and re-check `page_has(page, listing)` against `book_hash` and `listing_hash`. A mismatch marks the promoted row `stale` (naming old vs. new hashes) and refuses silent re-promotion.
+
+---
+
+### 3. Authority (E10 / C1 / R2)
+
+**Ruling: Pure source-as-authority is incompatible with composable typed effects. Use one provenance-driven authority law (the repo's existing Edit Law) with two mutually exclusive session states — never two synchronized authorities.**
+
+First, separate the two meanings of **"re-render"** that E10 currently conflates:
+- **Runtime re-rendering** (two HTTP GETs to a generated server running `format_utc(now)` or `roll(&mut rng, 2, 6)`): **compatible** with storing source, because the runtime effect is already lowered into executable source code.
+- **Construction-time re-rendering** (composing a second effect onto a session's page, editing an effect's args, removing an effect cleanly, or re-checking/refreshing a `Fragment` with its `Basis`): **incompatible** with discarding the typed artifact.
+
+**Why pure source-as-authority fails for composable effects:**
+1. **Composition breaks without a reverse-parser.** Turn 1 (`"hello [[Roll 2d6]]"`) lowers to `fn page(seed: u64)` ([rheo-build/src/lib.rs](file:///home/jdunlap/github/jadbox/implicate_order/rheo-llm/crates/rheo-build/src/lib.rs#L1091)). Turn 2 (*"add a server UTC clock"* or *"add a view counter"*) changes the signature to `page_at(seed, now, state)` (E4), adds helpers/imports/handlers/tests, and alters `serve()`. Raw source cannot compose a third-party effect without parsing generated code back into `Page` or writing per-effect surgical injectors (violating "no engine branches"). Notably, [apply_followup](file:///home/jdunlap/github/jadbox/implicate_order/rheo-llm/crates/rheo-build/src/lib.rs#L420-L448) already exhibits this smell: it re-parses the previous prompt text just to recover `Goal`.
+2. **Provenance erasure.** Once a `MarkdownDocument` with `Fragment`s (`agent.name`, `library.answer`, Phase F) or a server using `Basis::Book` rows is flattened to a string and the typed artifact is dropped, `Basis`, `spec`, and `catalog_hash` are lost — conflicting with A4 (`artifact { spec, rendered, basis }` in [rheo-effect/src/lib.rs](file:///home/jdunlap/github/jadbox/implicate_order/rheo-llm/crates/rheo-effect/src/lib.rs#L74-L77), [tasks-erg.md](file:///home/jdunlap/github/jadbox/implicate_order/rheo-llm/tasks-erg.md#L73-L81)) and [philosophy.md](file:///home/jdunlap/github/jadbox/implicate_order/rheo-llm/docs/philosophy.md#L197-L199).
+3. **Why pure spec-as-authority ALSO fails once files are edited on disk:** The moment a user writes the artifact (`--write`) and hand-edits it (adding comments, formatting, or custom code), re-rendering from `spec` silently drops user bytes — violating [whitepaper.md](file:///home/jdunlap/github/jadbox/implicate_order/rheo-llm/docs/whitepaper.md#L1207-L1224) (*"A rewrite may not drop what the sentence cannot carry"*) and [tasks.md](file:///home/jdunlap/github/jadbox/implicate_order/rheo-llm/tasks.md#L233-L240) (*"The edit law (edit, not reprint)"*).
+
+**The simple law (direct projection of `tasks.md` §"The edit law" + C2's hash guard):**
+A session holds **exactly one active authority**, selected by provenance, with a one-way transition and **zero sync hooks** and **zero revision-log replay engine**:
+
+| Session state | Authority | Derived / Provenance | Allowed edits | Undo |
+|---|---|---|---|---|
+| **Constructed** (initial; `disk_hash == rendered_hash`) | Typed artifact (`spec`, `basis`, `catalog_hash`) | `rendered_source = render(catalog, spec)` + `rendered_hash` | Compose/modify/remove any `PagePart::{Text, Effect, Fragment}` and re-render deterministically | Previous session snapshot (plus file backup on `--write`) |
+| **Detached** (opened from existing file, or `disk_hash != rendered_hash`, or raw text/LSP edit applied) | Source file (`path`, `text`, `hash`) | Prior `spec` demoted to read-only provenance (dropped as authority) | Span-based patches (`R1` text edits, `B1`/`B4` AST/LSP edits, `rheo-simplify` dead-code prune) | File backup (`C1`/`R1`) |
+
+- **Volatile effects stay sound:** In *Constructed*, `clock` and `chance` still render to source (`format_utc(now)`, `roll(&mut rng, ...)`), never frozen runtime values. Two requests to the compiled server still differ with identical source.
+- **Edits, removal, and undo stay sound without a second revision engine:**
+  - Removing a counter (or *any* third-party effect) in a *Constructed* session removes its `PagePart` and re-renders — state, handler, imports, and tests disappear cleanly by construction, with zero reverse-parsing.
+  - Modifying the file externally flips the C2 hash guard (`disk_hash != rendered_hash`): Rheo refuses silent overwrite (C2) and, if the user continues editing that file, transitions explicitly to *Detached* — preserving every hand-edited byte and comment. Asking a *Detached* session for a typed effect composition that raw patching cannot express soundly refuses by name.
+
+---
+
+### 4. Proposed abstractions lacking a consumer or falsifier (and one collision)
+
+Per the review constraint:
+1. **`contribution hints` in E6 / R2 ([tasks-erg.md](file:///home/jdunlap/github/jadbox/implicate_order/rheo-llm/tasks-erg.md#L427-L429)).** Designed solely to reverse-locate counter code inside raw source text because E10 threw away the typed `Page`. Under the two-state authority law above, *Constructed* removal deletes the `PagePart` directly, and *Detached* dead-code pruning belongs to `rheo-simplify`'s general liveness/dead-code compaction law ([whitepaper.md](file:///home/jdunlap/github/jadbox/implicate_order/rheo-llm/docs/whitepaper.md#L44-L64), `audit --dead-code`), not per-effect hints. **Recommendation:** drop `contribution hints`; it is a sync hook with no independent consumer.
+2. **E8 candidate-effect promotion machinery ([tasks-erg.md](file:///home/jdunlap/github/jadbox/implicate_order/rheo-llm/tasks-erg.md#L224-L238)).** Has zero consumers and zero book-extracted effect fixtures today (`tasks-erg.md` rightly defers it to step 9). Preserve the pinning invariants in E1–E3 (immutable rows, content hashes, `Basis`), but do **not** implement the candidate pipeline until at least two built-in effects (`clock`, `counter`) and one real book-extracted row fixture exist as a falsifier.
+3. **Full E7 capability lattice (`StdOnly`, `NoNetwork`, `ReadOnly`, `State`, `Browser`).** Until at least `counter` (`State`) and client `clock` (`Browser`) land, keep it as a small checked allowlist enforced at load/compile time (as `tasks-erg.md` §"Minimum slice" notes), not a general policy engine.
+4. **Naming collision to settle before E1:** `rheo-reason` already defines `Effect` and `EffectClass` (`pure` / `idempotent` / `observable` / `fallible` / `Unknown`) in [0159-effect-classes.md](file:///home/jdunlap/github/jadbox/implicate_order/rheo-llm/docs/decisions/0159-effect-classes.md#L13-L24) for program analysis, whereas `tasks-erg.md` E1 uses `EffectClass` (`Value | State`) in `rheo-effect` for artifact rendering structure. Keep these distinct (e.g., `RenderClass` / `SlotClass` vs. `0159`'s behavioral `EffectClass`), or the vocabulary will drift when both meet in `rheo-build`.
+
+[exit code: 0]
