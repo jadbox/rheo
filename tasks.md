@@ -40,23 +40,23 @@ named in `log.md` and are not re-measured here.
 
 | surface | figure | note |
 | --- | --- | --- |
-| Rust corpus **†** | **4139 · refused_synth 3 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; a clean checkout of `15be2cf` measures **4002 / 2**, same hard guardrails — the gap is the untracked probability crate |
+| Rust corpus **†** | **4144 · refused_synth 0 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; gate 174 at `99aecd9` measures **4007 / 0** clean — no synth refusal |
 | Reading the workspace **†** | **3926/3926 explained, 0 refused** (24 crates, working tree) | `audit crates/*/src`; 142 duplicate bodies were silently collapsed before 2026-11-30 |
 | Prose claims **†** | README **15** · philosophy 5 · **0 contradictions over 252 documents** | 19 skipped in the README; the cap is the bracketed annotation |
 | Prose golds | holdout 46/46 · judgment **11/11, false_answers 0** · register **12/12** | strict under `RHEO_REQUIRE_INPUTS` |
 | Prose contrast **†** | **15/15 recall · wrong 0** · 446 claims · 298 skipped | 15 seeded + 15 consistent docs; each finding cites both lines |
 | TS reading | **21/21 explained, 21/21 identical**; nanoid 20/20, tinyglobby 20/20 | class methods, async, generics, `+=`, terminated calls |
-| Python reading **†** | **14/17 explained** on the breadth package (values, owner names, exit guards, a recovery) | no `check`/`optimize` pass; two decorators and a generator `yield` still refuse |
+| Python reading **†** | **16/17 explained** on the breadth package (values, owner names, guards, a recovery, nested `def` as a declaration step) | no `check`/`optimize` pass; a generator `yield` still refuses |
 | Python docstrings **†** | **claims with absolute lines; a claim-free docstring refuses by name** | `audit <file.py> --docstring`; `"""`/`'''`, one-line, prefixed `r`; bytes/f-strings and exotic headers are named limits |
 | Documented contract **†** | `explain` prints holds / violated / refused for `# Safety`/`# Panics`/`# Errors` | Rust first (`62d8b08`); the body's own requirements are the next gap |
-| Body contract **†** | `explain` states an uncaught loop-call failure; the body does not undo earlier iterations | Rust/TS (`2c58f0c`); a Python call loop is not yet in the line |
+| Body contract **†** | `explain` states an uncaught loop failure; the body does not undo earlier iterations | Rust: the `?`/`try!` expression (`2ee9822`); TS: any call, an exception is untyped; Python absent |
 | Authored / published TS | 63/63 and 233/233 exact, 0 refused | `scripts/scan-ts.py`, `scripts/scan-published-ts.sh` |
 | External Rust read-back | 493/495 exact · 2 refused | itoa lib.rs spot check 7/8; `format` is the `unsafe {…}` arm |
-| Optimizer | Rust 5 laws · TS 3 fire on a covered package | each rewrite gated by the crate's own tests |
+| Optimizer | Rust 5 laws · TS 3 fire on a covered package | a print is spliced only behind a closed round trip (Rust and TS); the crate's tests are the second gate |
 | Names **†** | a printed name resolves for `check`/`explain`/`optimize`/`edit`/`write`; a bare duplicate hints its qualified forms | repeated names print `Item.label`; `Item.label` resolves |
-| Dogfood crates | `storefront`, `session-store`, `rate-limit`, `rate-limit-ts`, `unit`, `unit-ts`, `opt-real`, `daily-rust`, `daily-ts`, `breadth` | each with its own tests; the 2026-11-30 findings are in the log |
+| Dogfood crates | `storefront`, `session-store`, `rate-limit`, `rate-limit-ts`, `unit`, `unit-ts`, `opt-real`, `daily-rust`, `daily-ts`, `daily-rust2`, `daily-ts2`, `breadth` | each with its own tests; the 2026-12-01 findings are in the log |
 | Construct path | verified in the target's crate; a rejected body is reverted | `crates/rheo-cli/tests/revert.rs` |
-| Gate **†** | workspace, **exit 0** (gate 172, `15be2cf` clean checkout) | 235 binaries, 0 failures |
+| Gate **†** | workspace, **exit 0** (gate 174, `99aecd9` clean checkout) | 235 binaries, 0 failures |
 | Warnings **†** | clippy **0** · build **0** (working tree) | `--workspace --all-targets`; 42 → 0 in `2be5765` |
 
 ## Next work (value order)
@@ -74,22 +74,19 @@ named in `log.md` and are not re-measured here.
 2. **Breadth for daily use.** The adapter registry landed (`2794276`): one
    `Verb`/`Adapter` table answers `read`/`check`/`optimize`/`rebuild`/
    `synthesize`, a Go file beside Rust is named and the directory fails, and
-   Python says it reads. Python's exit guard + sequence (`b6053ea`) and a
-   try/except recovery (`acdcf16`) landed: **14/17** on the real package.
-   Remaining: two decorators and a generator `yield`; `compact`'s two meanings;
-   wiring the registry into the service's own verb list (it is a library
-   caller).
-3. **The last 3 `refused_synth`.** All are real bodies; none is a harness
-   artifact. The shapes: a sentence leaking into code in a condition/value
-   (`collect_suggestions`); `rheo-read/src/field.rs:build` (comma scopes,
-   struct appends, a `Self { … }` tail); and `units.rs:combine` (the chain
-   matches, its struct value leaks). `interval` reads (`15be2cf`). Struct patterns
-   (`e6e99ac`), lifetimes/closures (`b8764c4`), a two-control guard (`4c4f60d`)
-   and a nested-loop guard (`53e84ed`) now read. Blanket brackets (any
-   multi-clause, any clause body, any nested control) were losers; the
-   precise loop-only rules are kept. Two attempts to move them are measured
-   losers (log): bracketing a control-block arm, and promoting the step law to
-   nested bodies. The metric is honest; these are the shapes to earn.
+   Python says it reads. Python's exit guard + sequence (`b6053ea`), a
+   try/except recovery (`acdcf16`), and a nested `def` as a declaration step
+   (`9d40a60`) landed: **16/17** on the real package. Remaining: a generator
+   `yield` (a stream relation is absent); `compact`'s two meanings; wiring the
+   registry into the service's own verb list (it is a library caller).
+3. **`refused_synth` is 0** (working tree and the clean gate). The last two —
+   `collect_suggestions` and `field.rs:build` — read (`ecd7edd`): a guard or
+   loop whose body is itself a clause form is bracketed, and a struct-literal
+   `push` is an append. `interval` was built structurally (`15be2cf`). Struct
+   patterns (`e6e99ac`), lifetimes/closures (`b8764c4`), a two-control guard
+   (`4c4f60d`) and a nested-loop guard (`53e84ed`) also read. Blanket brackets
+   were losers; the precise clause-form rules are kept. Keep the figure at 0:
+   a new refusal is a named target, not a count to absorb.
 4. **External counterexamples** (`write_mantissa`, `vtable`, `macros`, bytes
    `drop`/`put`): the corpora are not local; re-run when they are.
 
@@ -261,10 +258,13 @@ writers are already `&[Stmt]`-shaped, which is what makes this cheap.
 - **The LSP index budget is wall-clock.** `RHEO_LSP_READY_MS` (20 s default)
   bounds the wait for `cachePriming`; a cold graph on a loaded machine exceeds
   it. The refusal names the knob.
-- **A nested terminated call is stated as a value** (round trip green). Inside a
-  loop or guard body, `out.push(x);` reads "returns `out.push(x)`" — the
-  enclosing law owns that scope, and promoting it cost 2 exact and 2 lossy
-  bodies. The sentence is semantically wrong even though the round trip is exact.
+- **The claim review counts a noun-phrase summary as a claim.** `A quiet plan`
+  is a `predicate` with a span, so a docstring report counts it while a
+  sentence with no verb is a skip. It never produces a verdict; the count is
+  inflated, not the judgment.
+- **TypeScript has no `review <doc> against <code>`.** The contract adapter is
+  Rust declarations; a TS document refuses by name. The same declaration/body
+  comparison is the next adapter.
 - **The prose audit refuses the parenthesised golds.** A sentence carrying
   `(`, `)`, `=`, `[`, `^`, `~` is rejected as non-prose, so `20/20 (1.00)` and
   the `46/46` row are never read. Relaxing that filter means reading equations;
@@ -275,8 +275,8 @@ writers are already `&[Stmt]`-shaped, which is what makes this cheap.
   sentence itself still echoes clauses; a real TypeScript `replay` omits its
   count/return contract.
 - **Python has no `check`/`optimize`.** `explain` reads it; the write path and
-  the name selector refuse by contract. On a real 17-function package, 10 read;
-  `if x: raise` and `try/except` refuse by name.
+  the name selector refuse by contract. On the breadth package, 16/17 read; a
+  generator `yield` refuses by name.
 - **The prose reader counts quantities, not sentences, and reads no language
   branch.** A sentence with no quantity is invisible; a French document produced
   a false contradiction (`150 EUR exceeds 100 EUR for `le``), exit 2. The
