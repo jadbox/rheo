@@ -788,7 +788,10 @@ fn match_arms(block: &str) -> Option<Vec<String>> {
             }
             format!("[{}]", clauses.join("; "))
         } else {
-            if !looks_like_statement(value) {
+            // A nested `match` is a value, not a statement: the inline arm
+            // keeps its expression position, and the dispatcher's braced form
+            // would re-read as a block. The outer match is quoted instead.
+            if !looks_like_statement(value) || value.starts_with("match ") {
                 // A bare expression is the arm's value, not a statement.
                 return None;
             }
@@ -1379,6 +1382,18 @@ mod tests {
         // A guard on an arm is not this clause.
         assert!(
             explain_sequence("f", "match x { n if n > 0 => return 1, _ => return 2 }").is_none()
+        );
+    }
+
+    #[test]
+    fn a_nested_match_arm_is_a_value() {
+        // A match expression in an arm keeps its expression position: the
+        // inline value is not a statement, so the outer match is restated
+        // whole rather than dispatched into a braced block.
+        let body = "match x { P => match y { Q => return 1, _ => return 2 }, _ => step() }\n    3";
+        assert_eq!(
+            explain_sequence("f", body).expect("nested match"),
+            "`f` then `match x { P => match y { Q => return 1, _ => return 2 }, _ => step() }`; returns `3`."
         );
     }
 

@@ -65,14 +65,14 @@ clause).
 
 ## Current state and the next item (2026-11-30)
 
-Corpus **3990 exact · refused_explain 1 · refused_spec 0 · lossy 0 · differs 0
-· inconclusive 0 · wrong 0**. The one refusal is `ask_scope_branch`: a loop
-body composes a struct-literal push as a return, so the body cannot round-trip.
-The next change is the **projector soundness rule** in `sequence.rs` — a
-sentence projects only if its synthesis is the form it names — with the corpus
-as the gate. The measured attempts and their figures are in
-[`log.md`](./log.md); so are the past statuses, decisions, and dated dogfood
-records this file used to carry.
+Corpus **3993 exact · refused_explain 0 · refused_spec 0 · lossy 0 · differs 0
+· inconclusive 0 · wrong 0**. Every body the reader accepts now round-trips;
+the read direction's last hole (a nested `match` value in an arm) closed. The
+next work is the **write direction's 25 `refused_synth`** (scattered: map
+signatures, dispatch keys, odd quoted bindings — no dominant law) and the
+external composer counterexamples below. The measured attempts and their
+figures are in [`log.md`](./log.md); so are the past statuses, decisions, and
+dated dogfood records this file used to carry.
 
 ## The self-corpus write direction (measured 2026-11-30)
 
@@ -340,12 +340,10 @@ states are `yes`; a document with no formalizable claim is `unknown`, never
 `logical`. This is the first gate that measures judgment rather than
 definitional lookup.
 
-**Open polarity gap.** `does this document contradict itself?` answers a
-contradiction with an unlabeled `1 inconsistency(ies) …` and a clean document
-with `none: …`. A polar question needs a polar verdict: `yes` when the findings
-exist and `no` when clean, while `is it logical?` keeps its own polarity. The
-findings are the same; the label is the question's. This is the next prose
-law.
+**Polarity — closed.** `does this document contradict itself?` answers `yes`
+when the findings exist and `no` when clean, while `is it logical?` keeps its
+own polarity (`no` / `yes`). The findings are the same; the label is the
+question's. `a_polarity_judgment_is_yes_or_no` pins it.
 
 ## One condition grammar: decision 0160 — the contract
 
@@ -358,11 +356,18 @@ once; a loop body uses the same clause producer and is flat only for one
 append; the writer's form is part of the law — a bracketed chain or loop
 re-reads to the same sentence.
 
-## Next task (2026-11-30): close the composer/projector grammar
+## Compose/project closure — the self-corpus half is met (2026-11-30)
 
-The largest remaining general defect is a **closure failure**: the sentence
-composer can emit a clause sequence the projector rejects. The invariant is
-one grammar, two directions:
+**Holding:** `refused_spec 0`, `refused_explain 0`, `lossy 0`, `wrong 0` over
+3993 exact bodies. The last body (`ask_scope_branch`) closed with the
+**nested-arm law**: a `match` in an arm keeps its expression position, so
+`match_arms` declines the dispatch and the statement law restates the whole
+match — spliced verbatim, sentence-stable. Attempt 1 (widen the projector to a
+nested `dispatch` at any depth) was the loser: 3992 exact but `lossy 1`,
+because the writer emits the nested match as a braced arm and the re-read
+sentence gains a bracket. The external counterexamples remain below.
+
+The invariant is one grammar, two directions:
 
 ```text
 explain_sequence(body) = Some(sentence)  ⇒  project_prose(sentence) = Ok(spec)
