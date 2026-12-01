@@ -3537,20 +3537,36 @@ fn ts_fold_statements(body: &rheo_reason::adapter::Body) -> Result<Option<String
         iter,
         method,
         init,
-        acc: Some(acc),
-        tail: Some(tail),
+        acc,
+        tail,
+        prefix,
     } = body
     else {
         return Ok(None);
     };
+    // A plain fold is one expression; a prefix or a tail is statements.
+    if prefix.is_empty() && tail.is_none() {
+        return Ok(None);
+    }
     let op = match method.as_str() {
         "sum" => "+",
         "product" => "*",
         other => return Err(format!("no TypeScript fold for `{other}`")),
     };
-    Ok(Some(format!(
-        "  const {acc} = {iter}.reduce((a, b) => a {op} b, {init});\n  return {tail};\n"
-    )))
+    let mut out = String::new();
+    for (keyword, name, value) in prefix {
+        let keyword = if keyword == "const" { "const" } else { "let" };
+        out.push_str(&format!("  {keyword} {name} = {value};\n"));
+    }
+    match (acc, tail) {
+        (Some(acc), Some(tail)) => out.push_str(&format!(
+            "  const {acc} = {iter}.reduce((a, b) => a {op} b, {init});\n  return {tail};\n"
+        )),
+        _ => out.push_str(&format!(
+            "  return {iter}.reduce((a, b) => a {op} b, {init});\n"
+        )),
+    }
+    Ok(Some(out))
 }
 
 fn ts_expression(body: &rheo_reason::adapter::Body) -> Result<String, String> {
@@ -4755,6 +4771,18 @@ mod closure_tests {
 #[cfg(test)]
 mod locator_tests {
     use super::*;
+
+    #[test]
+    fn a_prefixed_fold_states_its_extra_bind() {
+        // The tail may name a binding stated before the accumulator; the
+        // writer must state it, or the tail is a ReferenceError.
+        let sentence = "`scaled` binds `let t: number` to `0`; binds `let k: number` to `2`; for each `v` in `vs`, adds `v` to `t`; returns `t * k`.";
+        let spec = rheo_reason::adapter::project_prose("x", sentence).expect("project");
+        let made =
+            synthesize_spec(&spec, "export function scaled(vs: number[]): number").expect("emit");
+        assert!(made.source.contains("let k = 2"), "{}", made.source);
+        assert!(made.source.contains("return t * k"), "{}", made.source);
+    }
 
     #[test]
     fn a_fold_with_a_tail_keeps_its_tail() {

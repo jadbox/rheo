@@ -615,21 +615,42 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     // An accumulating fold, the form code→prose emits for a loop:
     // `` `total` binds `sum` to `0`; for each `x` in `xs`, adds `x` to `sum`;
     // returns `sum`. ``
-    if let Some((name, acc, iter, var, value, op, tail, fallible, identity_text)) = fold_spec(text)
-    {
+    // A fold may follow unrelated bindings: `binds factor to 2; binds total
+    // to 0; for each …`. The seed is stated first (the writer reads the first
+    // bind as the reduction's identity); the other binds keep their order.
+    let fold = split_fold_prefix(text)
+        .and_then(|(prefix, folded)| {
+            let allowed: Vec<String> = prefix
+                .iter()
+                .map(|(decl, _)| {
+                    let (_, name) = crate::code_source::declaration(decl);
+                    name.split(':').next().unwrap_or(&name).trim().to_string()
+                })
+                .collect();
+            fold_spec(&folded, &allowed).map(|fold| (prefix, fold))
+        })
+        .or_else(|| fold_spec(text, &[]).map(|fold| (Vec::new(), fold)));
+    if let Some((prefix, (name, acc, iter, var, value, op, tail, fallible, identity_text))) = fold {
         let identity = !fallible && value.trim_start_matches('*').trim() == var;
         let mut looped = false;
-        let mut effects = vec![Effect {
+        let bind_of = |subject: String, relation: String, declaration: String| Effect {
             form: String::new(),
-            declaration: String::new(),
+            declaration,
             kind: "bind",
-            subject: ident(&acc),
-            // The sentence states the identity: `0` for a sum, `1` for a
-            // product, `""` for a string concatenation.
-            relation: identity_text.clone(),
+            subject,
+            relation,
             object: "let".to_string(),
             span: span.clone(),
-        }];
+        };
+        let mut effects = vec![bind_of(ident(&acc), identity_text.clone(), String::new())];
+        for (decl, value) in prefix {
+            let (keyword, name) = crate::code_source::declaration(&decl);
+            effects.push(bind_of(
+                name.split(':').next().unwrap_or(&name).trim().to_string(),
+                value,
+                keyword.to_string(),
+            ));
+        }
         if identity {
             effects.push(Effect {
                 form: String::new(),
@@ -3054,13 +3075,21 @@ fn reduction(text: &str) -> Option<(String, String, String)> {
 /// The accumulating-loop form: `binds sum to 0; for each x in xs, adds x to
 /// sum; returns sum`. Only the plain sum is admitted.
 /// A tail that is a closed term over the accumulator alone, or a constant.
-fn tail_term(tail: &str, acc: &str) -> bool {
-    match crate::term::SpannedTerm::parse(tail) {
-        Some(term) => match term.slot() {
-            Some(slot) => slot == acc,
-            None => term.atoms().is_empty(),
-        },
-        None => false,
+fn tail_term(tail: &str, acc: &str, allowed: &[String]) -> bool {
+    let Some(term) = crate::term::SpannedTerm::parse(tail) else {
+        return false;
+    };
+    match term.slot() {
+        Some(slot) => slot == acc,
+        // Several names: the accumulator and the bindings stated before it.
+        // A call is not a closed term over the accumulator.
+        None => {
+            !tail.contains('(')
+                && term.atoms().iter().all(|atom| match atom.slot() {
+                    Some(name) => name == acc || allowed.iter().any(|bound| bound == name),
+                    None => true,
+                })
+        }
     }
 }
 
@@ -3100,7 +3129,74 @@ type Fold = (
     String,
 );
 
-fn fold_spec(text: &str) -> Option<Fold> {
+/// Split a fold sentence after unrelated leading bindings:
+/// `binds factor to 2; binds total to 0; for each …` -> the `factor` bind and
+/// the fold text. `None` when there is no prefix, so the plain fold is read by
+/// `fold_spec` unchanged. The seed is the binding whose name the loop
+/// accumulates into and must be stated first; a prefix bind that precedes it
+/// would reorder the declarations, so that shape declines.
+fn split_fold_prefix(text: &str) -> Option<(Vec<(String, String)>, String)> {
+    let body = text.trim().trim_end_matches('.');
+    let parts: Vec<&str> = body.split("; ").collect();
+    let loop_at = parts
+        .iter()
+        .position(|part| part.trim_start().starts_with("for each "))?;
+    if loop_at == 0 {
+        return None;
+    }
+    let tail = parts.last()?.trim();
+    let loop_clause = parts[loop_at];
+    let target = loop_target(loop_clause)?;
+    let first = parts[0];
+    let owner_at = first.to_lowercase().find(" binds ");
+    let owner = owner_at.map(|at| first[..at].trim().to_string());
+    let mut binds: Vec<(String, String)> = Vec::new();
+    for (at, part) in parts[..loop_at].iter().enumerate() {
+        let rest = if at == 0 {
+            match owner_at {
+                Some(pos) => part[pos + " binds ".len()..].trim(),
+                None => part.trim().strip_prefix("binds ")?,
+            }
+        } else {
+            part.trim().strip_prefix("binds ")?
+        };
+        let (decl, value) = rest.split_once(" to ")?;
+        // The sentence fences the declaration and the value; the bind effect
+        // carries the bare text (a quoted value keeps its quotes).
+        binds.push((
+            decl.trim().trim_matches('`').trim().to_string(),
+            value.trim().trim_matches('`').trim().to_string(),
+        ));
+    }
+    let seed = binds.iter().position(|(decl, _)| {
+        let (_, name) = crate::code_source::declaration(decl);
+        name.split(':').next().unwrap_or(&name).trim() == target
+    })?;
+    if seed != 0 || binds.len() < 2 {
+        return None;
+    }
+    let (seed_decl, seed_value) = binds[seed].clone();
+    let extras: Vec<(String, String)> = binds.into_iter().skip(1).collect();
+    let head = match owner {
+        Some(owner) => format!("{owner} binds {seed_decl} to {seed_value}"),
+        None => format!("binds {seed_decl} to {seed_value}"),
+    };
+    Some((extras, format!("{head}; {loop_clause}; {tail}")))
+}
+
+/// The place a loop clause accumulates into: `adds v to T` / `multiplies T by
+/// v`.
+fn loop_target(clause: &str) -> Option<String> {
+    if let Some((_, rest)) = clause.split_once(", adds ") {
+        let (_, target) = rest.rsplit_once(" to ")?;
+        return Some(target.trim().trim_matches('`').trim().to_string());
+    }
+    let (_, rest) = clause.split_once(", multiplies ")?;
+    let (target, _) = rest.split_once(" by ")?;
+    Some(target.trim().trim_matches('`').trim().to_string())
+}
+
+fn fold_spec(text: &str, allowed: &[String]) -> Option<Fold> {
     let clean = |text: &str| {
         text.trim()
             .trim_end_matches('.')
@@ -3246,7 +3342,7 @@ fn fold_spec(text: &str) -> Option<Fold> {
     // The tail is the accumulator itself, `Ok(acc)` for a fallible fold, or a
     // closed term over it (`sum * 2`): a loop that computes a value and then
     // transforms it.
-    if !tail_ok && tail != acc && !tail_term(&tail, &acc) {
+    if !tail_ok && tail != acc && !tail_term(&tail, &acc, allowed) {
         return None;
     }
     // The emitted identity is code, not the fenced span: a string fold starts

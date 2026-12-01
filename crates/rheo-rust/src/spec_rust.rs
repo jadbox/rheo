@@ -6,8 +6,8 @@
 use rheo_reason::adapter::Value;
 use rheo_reason::adapter::{
     Effect, Generated, Spec, bridge_relation, declared_signature, ident, literal_kind,
-    normalize_mechanism, plain_ident, project_prose, render_prose, slot_name,
-    state_guard, state_name, type_kind,
+    normalize_mechanism, plain_ident, project_prose, render_prose, slot_name, state_guard,
+    state_name, type_kind,
 };
 use std::collections::BTreeMap;
 
@@ -437,6 +437,7 @@ pub(crate) fn synth_rust_body(
             init: _,
             acc,
             tail,
+            prefix,
         } => {
             let signature = signature.ok_or("a fold needs the declared signature")?;
             let name = signature
@@ -445,18 +446,30 @@ pub(crate) fn synth_rust_body(
                 .and_then(|rest| rest.split('(').next())
                 .map(|name| name.trim().to_string())
                 .ok_or("the signature has no function name")?;
+            // The bindings the sentence stated before the accumulator. The
+            // tail may name them, so the body states them in order.
+            let mut lead = String::new();
+            for (keyword, name, value) in prefix {
+                let keyword = match keyword.as_str() {
+                    "mut" => "let mut",
+                    "const" | "static" => keyword.as_str(),
+                    _ => "let",
+                };
+                lead.push_str(&format!("{keyword} {name} = {value};\n"));
+            }
             let (body, source) = match (acc, tail) {
                 (Some(acc), Some(tail)) => {
                     let term = rheo_reason::adapter::SpannedTerm::parse(tail)
                         .ok_or("a fold tail must be a closed term")?
                         .emit_rust();
-                    let body =
-                        format!("let {acc} = {iter}.iter().copied().{method}::<i64>();\n{term}");
+                    let body = format!(
+                        "{lead}let {acc} = {iter}.iter().copied().{method}::<i64>();\n{term}"
+                    );
                     let source = function_source(signature, &body);
                     (body, source)
                 }
                 _ => {
-                    let body = format!("{iter}.iter().copied().{method}()");
+                    let body = format!("{lead}{iter}.iter().copied().{method}()");
                     let source = function_source(signature, &body);
                     (body, source)
                 }

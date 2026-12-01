@@ -232,6 +232,10 @@ pub enum Body {
         acc: Option<String>,
         /// The tail term over the accumulator, cleaned of its fence.
         tail: Option<String>,
+        /// Bindings stated before the accumulator, in the sentence's order:
+        /// `(keyword, name, value)`. A fold with a tail may use them, and the
+        /// source stated them, so the writer states them too.
+        prefix: Vec<(String, String, String)>,
     },
     /// A value return: a conditional expression as the body's value. One row,
     /// three spellings — an `if`/`else` expression, an early-return chain, or a
@@ -951,7 +955,21 @@ fn fold_body(spec: &Spec) -> Result<Body, String> {
         .ok_or("a fold body needs a fold")?;
     let iter = clean(&fold.relation);
     let method = fold.object.clone();
-    let bind = spec.effects.iter().find(|effect| effect.kind == "bind");
+    let mut binds = spec.effects.iter().filter(|effect| effect.kind == "bind");
+    let bind = binds.next();
+    let prefix: Vec<(String, String, String)> = binds
+        .map(|effect| {
+            (
+                if effect.declaration.is_empty() {
+                    "let".to_string()
+                } else {
+                    effect.declaration.clone()
+                },
+                clean(&effect.subject),
+                clean(&effect.relation),
+            )
+        })
+        .collect();
     let init = bind
         .map(|effect| clean(&effect.relation))
         .unwrap_or_else(|| "0".to_string());
@@ -974,6 +992,7 @@ fn fold_body(spec: &Spec) -> Result<Body, String> {
         init,
         acc,
         tail,
+        prefix,
     })
 }
 
@@ -1675,7 +1694,10 @@ mod tests {
         )
         .expect("chain");
         assert!(
-            matches!(body_from_spec(&spec).expect("body"), Body::ValueReturn { .. }),
+            matches!(
+                body_from_spec(&spec).expect("body"),
+                Body::ValueReturn { .. }
+            ),
             "a pure chain is a value return, not a statement sequence"
         );
     }
