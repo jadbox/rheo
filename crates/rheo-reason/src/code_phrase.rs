@@ -207,7 +207,31 @@ fn term_predicate(term: &str, element: &str) -> Option<String> {
     }
 }
 
-pub fn translate(language: Language, text: &str) -> Result<String, String> {
+/// A phrase the translator recognised but could not map, or no phrase at all.
+/// A recognised refusal must not be bypassed by the raw-sentence projector: it
+/// is the translator stage's answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TranslateError {
+    /// The sentence is not a declared phrase; another law may read it.
+    NotAPhrase,
+    /// A declared phrase whose term or class is not mapped.
+    Refused(String),
+}
+
+impl std::fmt::Display for TranslateError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotAPhrase => write!(f, "not a declared phrase"),
+            Self::Refused(reason) => write!(f, "{reason}"),
+        }
+    }
+}
+
+/// The marker a translator returns when no row matched. A NUL cannot occur in
+/// a sentence, so it cannot collide with a user's input.
+const NOT_A_PHRASE: &str = "\u{0}not a declared phrase";
+
+pub fn translate(language: Language, text: &str) -> Result<String, TranslateError> {
     // The projector's own filter/map/reduce grammar may be written without
     // fences. The words that delimit each code part are fixed, so fencing is a
     // parse of the declared grammar, not a phrase table.
@@ -216,9 +240,38 @@ pub fn translate(language: Language, text: &str) -> Result<String, String> {
     {
         return Ok(sentence);
     }
-    match language {
+    // A count phrase names a class. An unknown class is the translator's
+    // refusal in every language, including one with no count row of its own:
+    // the raw projector would otherwise read the phrase as a value.
+    if let Some((class, owner)) = count_phrase(text) {
+        if !COUNT_CLASSES
+            .iter()
+            .any(|(name, _, _)| *name == class.trim())
+        {
+            return Err(TranslateError::Refused(format!(
+                "an unmapped count class: {}",
+                class.trim()
+            )));
+        }
+        let owner = owner.trim().trim_matches('`').trim();
+        if owner.is_empty()
+            || !owner
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        {
+            return Err(TranslateError::Refused(format!(
+                "the subject is not a name: {owner}"
+            )));
+        }
+    }
+    let mapped = match language {
         Language::Rust => translate_rust(text),
         Language::TypeScript => translate_ts(text),
+    };
+    match mapped {
+        Ok(sentence) => Ok(sentence),
+        Err(reason) if reason == NOT_A_PHRASE => Err(TranslateError::NotAPhrase),
+        Err(reason) => Err(TranslateError::Refused(reason)),
     }
 }
 
@@ -560,7 +613,7 @@ pub fn translate_ts(text: &str) -> Result<String, String> {
             }
         }
     }
-    Err(format!("no TypeScript spelling: {text}"))
+    Err(NOT_A_PHRASE.to_string())
 }
 
 fn translate_rust(text: &str) -> Result<String, String> {
@@ -722,6 +775,15 @@ fn translate_rust(text: &str) -> Result<String, String> {
                 .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
         {
             let property = property.trim();
+            // A reduction is the clause grammar's own sentence
+            // (`returns the sum of `values``); the translator must not claim
+            // it as an unmapped property.
+            if matches!(
+                property,
+                "sum" | "product" | "largest" | "smallest" | "count"
+            ) {
+                return Err(NOT_A_PHRASE.to_string());
+            }
             // An average is not a total function: refuse with the reason.
             if property == "average" {
                 return Err(format!(
@@ -995,7 +1057,7 @@ fn translate_rust(text: &str) -> Result<String, String> {
     if let Some(expression) = call_phrase(text) {
         return Ok(format!("returns `{expression}`."));
     }
-    Err(format!("an unmapped phrase: {text}"))
+    Err(NOT_A_PHRASE.to_string())
 }
 
 #[cfg(test)]

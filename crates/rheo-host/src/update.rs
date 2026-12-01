@@ -1596,12 +1596,17 @@ fn write_rust_checked(
     // A natural phrase maps through the declared lexicon first; a sentence that
     // is already in the clause grammar is used as it stands. The direct error
     // is the answer when both decline.
+    use rheo_reason::code_phrase::TranslateError;
     let (made, spec) = match rheo_reason::code_phrase::translate(
         rheo_reason::code_phrase::Language::Rust,
         sentence,
     ) {
         Ok(mapped) => attempt(&mapped).or_else(|_| attempt(sentence))?,
-        Err(_) => attempt(sentence)?,
+        // The sentence is already in the clause grammar; another law reads it.
+        Err(TranslateError::NotAPhrase) => attempt(sentence)?,
+        // A recognised phrase the translator cannot map is its own refusal:
+        // the raw projector must not invent a clause from plain English.
+        Err(TranslateError::Refused(reason)) => return Err(format!("{name}: {reason}")),
     };
     // The synthesized source carries its own test module; the file already has
     // its tests, so only the function is spliced.
@@ -1704,12 +1709,14 @@ pub fn write_ts(file: &Path, name: &str, sentence: Option<&str>) -> Result<Write
         rheo_reason::spec::project_prose("write", text)
             .map_err(|reason| format!("{name}: {reason}"))
     };
+    use rheo_reason::code_phrase::TranslateError;
     let spec = match rheo_reason::code_phrase::translate(
         rheo_reason::code_phrase::Language::TypeScript,
         sentence,
     ) {
         Ok(mapped) => attempt(&mapped).or_else(|_| attempt(sentence))?,
-        Err(_) => attempt(sentence)?,
+        Err(TranslateError::NotAPhrase) => attempt(sentence)?,
+        Err(TranslateError::Refused(reason)) => return Err(format!("{name}: {reason}")),
     };
     let made =
         ts_synth(&spec, header, &source, slice).map_err(|reason| format!("{name}: {reason}"))?;

@@ -1,7 +1,7 @@
 //! The code-phrase translator: a natural phrase to a clause sentence, through
 //! a closed lexicon, with a named refusal for anything unmapped.
 
-use rheo_reason::code_phrase::{Language, translate};
+use rheo_reason::code_phrase::{Language, TranslateError, translate};
 
 const NATURAL: &str = "returns the first even value in `xs`, or `None` when there is none";
 const CLAUSE: &str =
@@ -14,27 +14,39 @@ fn a_natural_phrase_maps_to_the_reader_clause() {
     assert!(rheo_reason::spec::project_prose("t", CLAUSE).is_ok());
 }
 
+/// The translator's reason, or its "no phrase" marker, for an assertion.
+fn refusal(error: TranslateError) -> String {
+    match error {
+        TranslateError::Refused(reason) => reason,
+        TranslateError::NotAPhrase => "not a declared phrase".to_string(),
+    }
+}
+
 #[test]
 fn an_unmapped_phrase_refuses_by_name() {
+    // A sentence with no declared phrase is not a phrase; another law may read
+    // it, so it is not a translator refusal.
     let error = translate(Language::Rust, "does something clever").unwrap_err();
-    assert!(error.contains("unmapped phrase"), "{error}");
-    let term = translate(
-        Language::Rust,
-        "returns the first prime value in `xs`, or `None` when there is none",
-    )
-    .unwrap_err();
+    assert_eq!(error, TranslateError::NotAPhrase, "{error:?}");
+    let term = refusal(
+        translate(
+            Language::Rust,
+            "returns the first prime value in `xs`, or `None` when there is none",
+        )
+        .unwrap_err(),
+    );
     assert!(term.contains("unmapped term"), "{term}");
 }
 
 #[test]
 fn a_property_outside_the_table_refuses_by_name() {
-    let error = translate(Language::Rust, "returns the sum of `values`").unwrap_err();
+    let error = refusal(translate(Language::Rust, "returns the area of `shape`").unwrap_err());
     assert!(error.contains("unmapped property"), "{error}");
 }
 
 #[test]
 fn a_count_class_outside_the_table_refuses_by_name() {
-    let error = translate(Language::Rust, "counts the vowels in `text`").unwrap_err();
+    let error = refusal(translate(Language::Rust, "counts the vowels in `text`").unwrap_err());
     assert!(error.contains("unmapped count class"), "{error}");
 }
 
@@ -42,10 +54,10 @@ fn a_count_class_outside_the_table_refuses_by_name() {
 fn a_call_template_needs_its_words_and_names() {
     // A literal word differs: no template matches, so the phrase is unmapped.
     let error = translate(Language::Rust, "clamps `value` between `lo` and").unwrap_err();
-    assert!(error.contains("unmapped phrase"), "{error}");
+    assert_eq!(error, TranslateError::NotAPhrase, "{error:?}");
     // A placeholder that is not a name refuses the whole pattern.
     let error = translate(Language::Rust, "repeats `a.b` `times` times").unwrap_err();
-    assert!(error.contains("unmapped phrase"), "{error}");
+    assert_eq!(error, TranslateError::NotAPhrase, "{error:?}");
 }
 
 #[test]
@@ -130,7 +142,8 @@ fn typescript_predicates_use_their_own_spellings() {
     // A phrase with no TypeScript spelling refuses rather than emitting a
     // Rust call.
     let error = translate(Language::TypeScript, "returns how many vowels `text` has").unwrap_err();
-    assert!(error.contains("no TypeScript spelling"), "{error}");
+    // No TypeScript row and no clause spelling: not a translator phrase.
+    assert_eq!(error, TranslateError::NotAPhrase, "{error:?}");
 }
 
 #[test]
@@ -143,7 +156,8 @@ fn how_many_uses_the_count_classes() {
         translate(Language::Rust, "returns how many lines `text` has").unwrap(),
         "returns `text.lines().count()`."
     );
-    let error = translate(Language::Rust, "returns how many vowels `text` has").unwrap_err();
+    let error =
+        refusal(translate(Language::Rust, "returns how many vowels `text` has").unwrap_err());
     assert!(error.contains("unmapped count class"), "{error}");
 }
 
@@ -157,7 +171,7 @@ fn a_conversion_names_its_target() {
         translate(Language::Rust, "turns `text` into uppercase").unwrap(),
         "returns `text.to_uppercase()`."
     );
-    let error = translate(Language::Rust, "turns `text` into titlecase").unwrap_err();
+    let error = refusal(translate(Language::Rust, "turns `text` into titlecase").unwrap_err());
     assert!(error.contains("unmapped conversion"), "{error}");
 }
 
@@ -171,13 +185,14 @@ fn a_trim_and_a_character_class_quantifier_map() {
         translate(Language::Rust, "returns whether `text` has any digits").unwrap(),
         "returns `text.chars().any(|c| c.is_ascii_digit())`."
     );
-    let error = translate(Language::Rust, "returns whether `text` has any emoji").unwrap_err();
+    let error =
+        refusal(translate(Language::Rust, "returns whether `text` has any emoji").unwrap_err());
     assert!(error.contains("unmapped character class"), "{error}");
 }
 
 #[test]
 fn an_average_refuses_with_its_reason() {
-    let error = translate(Language::Rust, "returns the average of `values`").unwrap_err();
+    let error = refusal(translate(Language::Rust, "returns the average of `values`").unwrap_err());
     assert!(error.contains("not a total function"), "{error}");
 }
 
