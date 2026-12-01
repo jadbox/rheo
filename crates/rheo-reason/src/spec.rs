@@ -3628,7 +3628,17 @@ fn bind_return(text: &str) -> Option<Bindings> {
         };
         text.trim_matches(['`', ',', ';']).trim().to_string()
     };
-    let name = clean(&text[..at]);
+    // The owner is a name, never a clause: `when c, then binds x to v` is a
+    // guarded binding, and reading it here would drop the guard.
+    let owner = &text[..at];
+    let owner_lower = owner.to_lowercase();
+    if [" when ", " then ", " otherwise ", " else "]
+        .iter()
+        .any(|cue| owner_lower.contains(cue))
+    {
+        return None;
+    }
+    let name = clean(owner);
     let rest = &text[at + " binds ".len()..];
     // Every binding before the tail, not just the first: a value never spans
     // another ` binds ` clause.

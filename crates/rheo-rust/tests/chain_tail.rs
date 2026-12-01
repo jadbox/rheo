@@ -621,3 +621,17 @@ fn an_else_if_chain_with_a_run_arm_is_one_chain() {
     let made = synth_with(&spec, Some("fn c(x: u32)")).expect("synth");
     assert!(made.body.contains("} else if x == 1 {"), "{}", made.body);
 }
+
+#[test]
+fn a_binding_inside_a_guard_keeps_its_guard() {
+    // `if c { let x = f(); }` is a guarded binding, not an unguarded one. The
+    // arm is bracketed, and the writer keeps the `if` (base64
+    // `EncoderWriter::drop` lost it).
+    let source = "fn f(p: &S) {\n    if !p.ready {\n        let _ = p.go();\n    }\n}";
+    let sentence = explain_function(source).expect("explain");
+    assert!(sentence.contains("when `!p.ready` ["), "{sentence}");
+    let spec = project_prose("test", &sentence).expect("spec");
+    let made = synth_with(&spec, Some("fn f(p: &S)")).expect("synth");
+    assert!(made.body.contains("if !p.ready {"), "{}", made.body);
+    assert!(made.body.contains("let _ = p.go()"), "{}", made.body);
+}

@@ -1194,6 +1194,13 @@ only when its step is the writer's postfix increment (`i++`); a prefix
 (`++i`) or an additive update is a different source form and is not folded into
 the range, so the source's step survives.
 
+**A guarded binding is a bracketed arm.** `if c { let x = f(); }` states the
+guard and the binding: the reader writes `when c [binds x to f()]`, not the flat
+`when c, then binds x to f()`. The flat form has no projector law — the binding
+runs unconditionally — so a sentence that keeps the guard states the bracket.
+A test that pins the flat spelling pins a sentence the engine cannot keep
+scoped; the projection is the check.
+
 **One chain arm is a clause list.** The two reader laws that state an `if`
 chain compose an arm the same way: a run of statements is one bracket joined
 with `; `, never a comma run — a comma join puts two `then` clauses in one arm,

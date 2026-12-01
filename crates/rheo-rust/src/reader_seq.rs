@@ -452,7 +452,9 @@ fn guarded_clause(statement: &str) -> Option<String> {
             return Some(format!("when {}, then {}", fence(condition), clause));
         }
         if let Some(clause) = bind_clause(inner) {
-            return Some(format!("when {}, then {}", fence(condition), clause));
+            // A binding is a statement, not the guard's value: bracket it, so
+            // the projector keeps the guard (`if c { let x = f(); }`).
+            return Some(format!("when {} [{}]", fence(condition), clause));
         }
     }
     // A nested block: the guard scopes a clause sequence, and the same
@@ -1461,9 +1463,21 @@ mod tests {
     #[test]
     fn a_guarded_binding_is_scoped() {
         let body = "if active { let _ = setup(); }\n    Self { active }";
+        let sentence = explain_sequence("new", body).expect("guarded binding");
+        // The arm is bracketed: the flat `when c, then binds x to v` form has
+        // no projector law and the binding would run unguarded.
         assert_eq!(
-            explain_sequence("new", body).expect("guarded binding"),
-            "`new` when `active`, then binds `_` to `setup()`; returns `Self { active }`."
+            sentence,
+            "`new` when `active` [binds `_` to `setup()`]; returns `Self { active }`."
+        );
+        let spec = rheo_reason::spec::project_prose("test", &sentence).expect("spec");
+        assert!(
+            spec.effects.iter().any(|effect| effect.kind == "when"),
+            "the guard must survive projection: {:?}",
+            spec.effects
+                .iter()
+                .map(|effect| effect.kind)
+                .collect::<Vec<_>>()
         );
     }
 
