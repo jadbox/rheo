@@ -40,34 +40,35 @@ named in `log.md` and are not re-measured here.
 
 | surface | figure | note |
 | --- | --- | --- |
-| Rust corpus **†** | **4106 · refused_synth 10 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; a clean checkout of `b1bbc61` measures **3969**, same guardrails — the gap is the untracked probability crate |
+| Rust corpus **†** | **4121 · refused_synth 10 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; a clean checkout of `cf691d2` measures **3984**, same guardrails — the gap is the untracked probability crate |
 | Reading the workspace **†** | **3926/3926 explained, 0 refused** (24 crates, working tree) | `audit crates/*/src`; 142 duplicate bodies were silently collapsed before 2026-11-30 |
 | Prose claims **†** | README **15** · philosophy 5 · **0 contradictions over 252 documents** | 19 skipped in the README; the cap is the bracketed annotation |
 | Prose golds | holdout 46/46 · judgment **11/11, false_answers 0** · register **12/12** | strict under `RHEO_REQUIRE_INPUTS` |
 | Prose contrast **†** | **15/15 recall · wrong 0** · 446 claims · 298 skipped | 15 seeded + 15 consistent docs; each finding cites both lines |
 | TS reading | **21/21 explained, 21/21 identical**; nanoid 20/20, tinyglobby 20/20 | class methods, async, generics, `+=`, terminated calls |
 | Python reading **†** | **13/17 explained** on the breadth package (values, owner names, exit guards) | no `check`/`optimize` pass; try/except, decorators and a generator `yield` still refuse |
+| Python docstrings **†** | **claims with absolute lines; a claim-free docstring refuses by name** | `audit <file.py> --docstring`; `"""`/`'''`, one-line, prefixed `r`; bytes/f-strings and exotic headers are named limits |
 | Authored / published TS | 63/63 and 233/233 exact, 0 refused | `scripts/scan-ts.py`, `scripts/scan-published-ts.sh` |
 | External Rust read-back | 493/495 exact · 2 refused | itoa lib.rs spot check 7/8; `format` is the `unsafe {…}` arm |
 | Optimizer | Rust 5 laws · TS 3 fire on a covered package | each rewrite gated by the crate's own tests |
 | Names **†** | a printed name resolves for `check`/`explain`/`optimize`/`edit`/`write`; a bare duplicate hints its qualified forms | repeated names print `Item.label`; `Item.label` resolves |
 | Dogfood crates | `storefront`, `session-store`, `rate-limit`, `rate-limit-ts`, `unit`, `unit-ts`, `opt-real`, `daily-rust`, `daily-ts`, `breadth` | each with its own tests; the 2026-11-30 findings are in the log |
 | Construct path | verified in the target's crate; a rejected body is reverted | `crates/rheo-cli/tests/revert.rs` |
-| Gate **†** | workspace, **exit 0** (gate 161, `b1bbc61` clean checkout) | 233 binaries, 0 failures |
+| Gate **†** | workspace, **exit 0** (gate 162, `cf691d2` clean checkout) | 234 binaries, 0 failures |
 | Warnings **†** | clippy **0** · build **0** (working tree) | `--workspace --all-targets`; 42 → 0 in `2be5765` |
 
 ## Next work (value order)
 
-1. **The prose half** (program item 10) — (a), (b) and (c) landed: a document
-   line is a `predicate` effect with a line span (40 docs / 2075 claims
-   render-exact), the 30-doc contrast gold is **15/15 recall, wrong 0**, and the
-   bracket is a slot. (d) landed (`35c368e`, `b1bbc61`): a claim naming a
-   function is compared with its Rust declaration and its body payload
-   (`Some("x")` under `Option<i32>` is a finding the declaration cannot see);
-   another language refuses by name. Open: (e)'s Python docstrings and a
-   translated document. The claim reader's own caller still takes the raw
-   WordNet set, so the bracket sentence reads `blind`, not `is`; the finite
-   selector lives in the CLI gate.
+1. **The prose half** (program item 10) — **(a)–(e) landed.** A document line
+   is a `predicate` effect with a line span (40 docs / 2075 claims
+   render-exact); the 30-doc contrast gold is **15/15 recall, wrong 0**; the
+   bracket is a slot; `review <doc> against <code>` checks a function claim
+   against its declaration and body payload (`35c368e`, `b1bbc61`); Python
+   docstrings read with absolute lines or refuse by name (`cf691d2`), and a
+   non-English document refuses. Open: the claim reader's own caller still
+   takes the raw WordNet set, so the bracket sentence reads `blind`, not `is`;
+   the finite selector lives in the CLI gate. Docstring limits: bytes/f-strings
+   and exotic headers.
 2. **Breadth for daily use.** The adapter registry landed (`2794276`): one
    `Verb`/`Adapter` table answers `read`/`check`/`optimize`/`rebuild`/
    `synthesize`, a Go file beside Rust is named and the directory fails, and
@@ -136,12 +137,12 @@ earlier one; the numbers are stable identifiers.
    docstrings, a translated document) reads or refuses by name — no silent
    English-only branch. Falsifier: a finding a reader cannot check, or a claim
    that projects back to a different sentence.
-   **Status: (a)–(d) landed.** 40 docs / 2075 claims render-exact; the
+   **Status: (a)–(e) landed.** 40 docs / 2075 claims render-exact; the
    30-doc gold is **15/15 recall, wrong 0**; `review <doc> against <code>`
-   checks a function claim against its declaration and its body payload
-   (`35c368e`, `b1bbc61`). Open: (e) Python docstrings and a translated
-   document; a finite selector for the claim reader's own caller (the bracket
-   sentence reads `blind`, not `is`). Design:
+   checks a function claim against its declaration and body payload
+   (`35c368e`, `b1bbc61`); Python docstrings read with absolute lines or
+   refuse by name (`cf691d2`). Open: a finite selector for the claim reader's
+   own caller (the bracket sentence reads `blind`, not `is`). Design:
    [`docs/brainstorming/2026-11-30-prose-half-plan.md`](./docs/brainstorming/2026-11-30-prose-half-plan.md).
 
 3. **The seam.** Acceptance: each law moves to a template row, so a language is
