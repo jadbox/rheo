@@ -217,7 +217,19 @@ fn explain_body(name: &str, body: &str) -> Result<String, String> {
         if let Some(text) = guard_chain(name, rest) {
             return Ok(with_prefix(text, &prefix));
         }
-        return guard(name, rest).map(|text| with_prefix(text, &prefix));
+        match guard(name, rest) {
+            Ok(text) => return Ok(with_prefix(text, &prefix)),
+            Err(reason) => {
+                // An exit guard followed by more statements is a sequence, not
+                // a value conditional: `if amount > balance: return False` then
+                // a mutation and a return. The guard laws decline; the guarded
+                // sequence reads it.
+                if let Some(text) = guarded_sequence(name, rest) {
+                    return Ok(with_prefix(text, &prefix));
+                }
+                return Err(reason);
+            }
+        }
     }
     if let Some(expr) = rest.strip_prefix("return ") {
         return expression(name, expr.trim()).map(|text| with_prefix(text, &prefix));
@@ -472,6 +484,81 @@ fn loop_tail(name: &str, prefix: &str, body: &str) -> Result<String, String> {
         value: &value,
         tail: ret,
     }))
+}
+
+/// An exit guard followed by a sequence: `if c: return/raise` then statements
+/// and an optional value tail. The sentence is the shared sequence's
+/// (`when c, then ...; ...; returns ...`); Python's indentation parser reads
+/// it, and the clause that names a compound update is the one relation both
+/// readers use.
+fn guarded_sequence(name: &str, body: &str) -> Option<String> {
+    let mut lines = body.lines();
+    let header = lines.next()?.trim();
+    let condition = header.strip_prefix("if ")?.strip_suffix(':')?.trim();
+    let mut block: Vec<&str> = Vec::new();
+    let mut tail: Vec<&str> = Vec::new();
+    let mut after = false;
+    for line in lines {
+        if !after && (line.starts_with(' ') || line.starts_with('\t') || line.trim().is_empty()) {
+            if !line.trim().is_empty() {
+                block.push(line.trim());
+            }
+        } else {
+            after = true;
+            tail.push(line);
+        }
+    }
+    let [exit] = block.as_slice() else {
+        return None;
+    };
+    if !(exit.starts_with("return ") || exit.starts_with("raise ")) {
+        return None;
+    }
+    if tail.iter().all(|line| line.trim().is_empty()) {
+        return None;
+    }
+    let mut clauses = vec![format!(
+        "when {}, then {}",
+        crate::prose::fence(condition),
+        crate::prose::fence(exit)
+    )];
+    let mut lines: Vec<&str> = tail
+        .iter()
+        .map(|line| line.trim())
+        .filter(|line| !line.is_empty())
+        .collect();
+    let last = lines.pop()?;
+    let returned = match last.strip_prefix("return ") {
+        Some(value) => Some(value.trim()),
+        None => {
+            lines.push(last);
+            None
+        }
+    };
+    for line in lines {
+        if let Some((target, op, value)) = compound(line) {
+            clauses.push(crate::code_prose::compound_place_clause(target, op, value)?);
+        } else if line.contains('(') && line.ends_with(')') {
+            // A terminated call is a step (AGENTS 16), not a value.
+            clauses.push(format!("then {}", crate::prose::fence(line)));
+        } else {
+            return None;
+        }
+    }
+    if let Some(value) = returned {
+        clauses.push(format!("returns {}", crate::prose::fence(value)));
+    }
+    Some(format!("`{name}` {}.", clauses.join("; ")))
+}
+
+/// `self.balance += amount` -> `(target, op, value)`.
+fn compound(line: &str) -> Option<(&str, &str, &str)> {
+    for op in ["+=", "-=", "*=", "/="] {
+        if let Some((target, value)) = line.split_once(&format!(" {op} ")) {
+            return Some((target.trim(), op, value.trim()));
+        }
+    }
+    None
 }
 
 fn loop_statement(statement: &str) -> Result<(&'static str, String, String), String> {
@@ -1101,6 +1188,25 @@ def sign(x):
         let sum_of =
             synthesize("add a function named sumOf that returns the sum of values").expect("case");
         assert!(sum_of.source.contains("def sumOf("), "{}", sum_of.source);
+    }
+
+    #[test]
+    fn an_exit_guard_then_a_sequence_is_one_clause_list() {
+        let withdraw = "def withdraw(self, amount):\n    if amount > self.balance:\n        return False\n    self.balance -= amount\n    return True\n";
+        assert_eq!(
+            explain_function(withdraw, "withdraw").expect("guard then tail"),
+            "`withdraw` when `amount > self.balance`, then `return False`; subtracts `amount` from `self.balance`; returns `True`."
+        );
+        let deposit = "def deposit(self, amount):\n    if amount <= 0:\n        raise ValueError(\"bad\")\n    self.balance += amount\n";
+        assert_eq!(
+            explain_function(deposit, "deposit").expect("guard raise then mutation"),
+            "`deposit` when `amount <= 0`, then `raise ValueError(\"bad\")`; adds `amount` to `self.balance`."
+        );
+        let transfer = "def transfer_to(self, other, amount):\n    if not self.withdraw(amount):\n        return False\n    other.deposit(amount)\n    return True\n";
+        assert_eq!(
+            explain_function(transfer, "transfer_to").expect("guard then call"),
+            "`transfer_to` when `not self.withdraw(amount)`, then `return False`; then `other.deposit(amount)`; returns `True`."
+        );
     }
 
     #[test]
