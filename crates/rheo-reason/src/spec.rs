@@ -1898,18 +1898,24 @@ fn default_arm(text: &str) -> Option<(String, Option<String>)> {
 }
 
 fn expression_chain(text: &str) -> Option<ExpressionChain> {
-    let at = text.find(" returns ")?;
-    // A chain is a whole-body form: the text before ` returns ` is the
-    // function's name and nothing else. A preceding clause (`binds x to v;`)
-    // belongs to the sequence law, which composes it with the chain — read
-    // here, it is silently dropped and the spec loses its binding.
-    if text[..at].contains(';') {
-        return None;
-    }
-    let rest = text[at + " returns ".len()..]
-        .trim()
-        .trim_end_matches('.')
-        .trim();
+    // An imperative request has no owner: `returns A when C; otherwise B`.
+    // Without this, `find(" returns ")` misses the first arm (there is no
+    // leading space) and a whole request form refuses.
+    let trimmed = text.trim_start();
+    let rest = if let Some(rest) = trimmed.strip_prefix("returns ") {
+        rest
+    } else {
+        let at = text.find(" returns ")?;
+        // A chain is a whole-body form: the text before ` returns ` is the
+        // function's name and nothing else. A preceding clause (`binds x to v;`)
+        // belongs to the sequence law, which composes it with the chain — read
+        // here, it is silently dropped and the spec loses its binding.
+        if text[..at].contains(';') {
+            return None;
+        }
+        &text[at + " returns ".len()..]
+    };
+    let rest = rest.trim().trim_end_matches('.').trim();
     // Arms are separated by '; ' or, when the sentence has no semicolon, by a
     // comma outside a span: `returns A when C, B when D, otherwise E`.
     let mut flat_default = false;
@@ -3695,6 +3701,33 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
             ));
         }
         return Ok(format!("returns `{}`.", then_effect.relation));
+    }
+    // A value chain: `returns `V` when `C`; …; otherwise `D`.`. The arms are
+    // the reader's own form (`if_value`/`if_default`).
+    if spec
+        .effects
+        .iter()
+        .any(|effect| effect.kind == "if_value" || effect.kind == "if_value_block")
+    {
+        let mut clauses = Vec::new();
+        for arm in spec
+            .effects
+            .iter()
+            .filter(|effect| effect.kind == "if_value" || effect.kind == "if_value_block")
+        {
+            clauses.push(format!(
+                "returns `{}` when `{}`",
+                arm.object, arm.subject
+            ));
+        }
+        if let Some(default) = spec
+            .effects
+            .iter()
+            .find(|effect| effect.kind == "if_default" || effect.kind == "if_default_block")
+        {
+            clauses.push(format!("otherwise `{}`", default.object));
+        }
+        return Ok(format!("{}.", clauses.join("; ")));
     }
     let action = spec
         .effects
