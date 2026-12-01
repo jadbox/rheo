@@ -34,13 +34,155 @@ pub fn language_of(path: &Path) -> Language {
     }
 }
 
-/// Whether the engine has a code adapter for this path. The CLI walks with
-/// this predicate, so a new language is one arm here, not another list.
-pub fn is_code_path(path: &Path) -> bool {
-    matches!(
-        path.extension().and_then(|ext| ext.to_str()),
-        Some("rs" | "ts" | "tsx" | "js" | "mjs" | "cjs" | "py")
+/// A verb an adapter answers. Capability is declared once, in [`adapter_for`],
+/// so a refusal names what the adapter has instead of guessing from an
+/// extension list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verb {
+    Read,
+    Check,
+    Optimize,
+    Rebuild,
+    Synthesize,
+}
+
+impl Verb {
+    /// The lowercase name a refusal quotes (`no `check` pass`).
+    pub fn name(self) -> &'static str {
+        match self {
+            Verb::Read => "read",
+            Verb::Check => "check",
+            Verb::Optimize => "optimize",
+            Verb::Rebuild => "rebuild",
+            Verb::Synthesize => "synthesize",
+        }
+    }
+
+    fn third_person(self) -> &'static str {
+        match self {
+            Verb::Read => "reads",
+            Verb::Check => "checks",
+            Verb::Optimize => "optimizes",
+            Verb::Rebuild => "rebuilds",
+            Verb::Synthesize => "synthesizes",
+        }
+    }
+}
+
+/// One source adapter: the reader language it projects to, and the verbs it
+/// answers. `language` is `None` for source the engine recognises but does not
+/// read; `verbs` is then empty and the adapter still has a name to report.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Adapter {
+    pub name: &'static str,
+    pub language: Option<Language>,
+    pub verbs: &'static [Verb],
+}
+
+impl Adapter {
+    pub fn has(self, verb: Verb) -> bool {
+        self.verbs.contains(&verb)
+    }
+
+    /// `<Name> <verbs it has>`: the true half of a capability refusal.
+    /// `Python reads`, `Go has no adapter yet`.
+    pub fn capabilities(self) -> String {
+        let mut names = self.verbs.iter().map(|verb| verb.third_person());
+        let Some(first) = names.next() else {
+            return format!("{} has no adapter yet", self.name);
+        };
+        let tail: Vec<&str> = names.collect();
+        if tail.is_empty() {
+            format!("{} {first}", self.name)
+        } else {
+            format!("{} {first}, {}", self.name, tail.join(", "))
+        }
+    }
+}
+
+const READ: &[Verb] = &[Verb::Read];
+const NONE: &[Verb] = &[];
+const ALL: &[Verb] = &[
+    Verb::Read,
+    Verb::Check,
+    Verb::Optimize,
+    Verb::Rebuild,
+    Verb::Synthesize,
+];
+
+/// The one table: extension -> adapter. An extension absent here is not source
+/// (config, data, docs, images). A recognised source with no reader still names
+/// itself, so a walk reports what it cannot read instead of omitting it.
+const ADAPTERS: &[(&[&str], Adapter)] = &[
+    (
+        &["rs"],
+        Adapter {
+            name: "Rust",
+            language: Some(Language::Rust),
+            verbs: ALL,
+        },
+    ),
+    (
+        &["ts", "tsx", "js", "mjs", "cjs"],
+        Adapter {
+            name: "TypeScript",
+            language: Some(Language::TypeScript),
+            verbs: ALL,
+        },
+    ),
+    (
+        &["py"],
+        Adapter {
+            name: "Python",
+            language: Some(Language::Python),
+            verbs: READ,
+        },
+    ),
+    unread(&["go"], "Go"),
+    unread(&["c"], "C"),
+    unread(&["cc", "cpp", "hpp"], "C++"),
+    unread(&["h"], "C"),
+    unread(&["java"], "Java"),
+    unread(&["rb"], "Ruby"),
+    unread(&["php"], "PHP"),
+    unread(&["cs"], "C#"),
+    unread(&["swift"], "Swift"),
+    unread(&["kt"], "Kotlin"),
+    unread(&["scala"], "Scala"),
+];
+
+/// A recognised source with no reader: it names its language and answers
+/// nothing, so every verb refuses with a true clause.
+const fn unread(
+    extensions: &'static [&'static str],
+    name: &'static str,
+) -> (&'static [&'static str], Adapter) {
+    (
+        extensions,
+        Adapter {
+            name,
+            language: None,
+            verbs: NONE,
+        },
     )
+}
+
+/// The adapter for this path, or `None` when the path is not source. This is
+/// the verb table: a capability question is answered here, never by a second
+/// extension list.
+pub fn adapter_for(path: &Path) -> Option<Adapter> {
+    let extension = path.extension().and_then(|ext| ext.to_str())?;
+    ADAPTERS
+        .iter()
+        .find(|(extensions, _)| extensions.contains(&extension))
+        .map(|(_, adapter)| *adapter)
+}
+
+/// Whether the engine has a code adapter for this path. The CLI walks with
+/// this predicate, so a new language is one arm here, not another list. It
+/// agrees with `adapter_for(path).language.is_some()`.
+pub fn is_code_path(path: &Path) -> bool {
+    adapter_for(path).is_some_and(|adapter| adapter.language.is_some())
 }
 
 /// Whether the engine reads this path as prose.
@@ -63,12 +205,23 @@ pub struct FunctionAudit {
 /// function. The CLI and the service print this same text, so a file cannot
 /// read differently on the two surfaces.
 pub fn audit_report(path: &Path) -> Result<String, String> {
-    if !is_code_path(path) {
+    let Some(adapter) = adapter_for(path) else {
         return Err(format!("{} has no code adapter", path.display()));
-    }
+    };
+    let no_read = || {
+        format!(
+            "{}: no `read` pass for {}; {}",
+            path.display(),
+            adapter.name,
+            adapter.capabilities()
+        )
+    };
+    let Some(language) = adapter.language.filter(|_| adapter.has(Verb::Read)) else {
+        return Err(no_read());
+    };
     let source =
         std::fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
-    let report = audit(language_of(path), &source);
+    let report = audit(language, &source);
     let explained = report
         .iter()
         .filter(|function| function.outcome.is_ok())
@@ -231,5 +384,47 @@ mod tests {
             assert!(!is_code_path(Path::new(path)), "{path} is not code");
         }
         assert!(!is_code_path(Path::new("a.json")));
+    }
+
+    #[test]
+    fn the_registry_is_the_one_verb_table() {
+        use std::path::Path;
+        let all = &[
+            Verb::Read,
+            Verb::Check,
+            Verb::Optimize,
+            Verb::Rebuild,
+            Verb::Synthesize,
+        ];
+        for path in ["a.rs", "a.ts", "a.tsx", "a.js", "a.mjs", "a.cjs"] {
+            let adapter = adapter_for(Path::new(path)).unwrap_or_else(|| panic!("{path}"));
+            assert_eq!(adapter.verbs, &all[..], "{path}");
+            assert!(adapter.has(Verb::Read), "{path} reads");
+            // The walk predicate and the registry cannot drift.
+            assert_eq!(is_code_path(Path::new(path)), adapter.language.is_some());
+        }
+        let python = adapter_for(Path::new("a.py")).expect("Python reads");
+        assert_eq!(python.language, Some(Language::Python));
+        assert_eq!(python.verbs, &[Verb::Read][..]);
+        assert_eq!(python.capabilities(), "Python reads");
+
+        for path in ["a.go", "a.c", "a.cc", "a.cpp", "a.h", "a.hpp", "a.java"] {
+            let adapter = adapter_for(Path::new(path)).unwrap_or_else(|| panic!("{path}"));
+            assert!(adapter.language.is_none(), "{path} has no reader");
+            assert!(adapter.verbs.is_empty(), "{path} answers no verb");
+            assert!(!is_code_path(Path::new(path)), "{path} is unread");
+            assert!(
+                adapter.capabilities().ends_with("has no adapter yet"),
+                "{path}: {}",
+                adapter.capabilities()
+            );
+        }
+
+        // Config, data, and documents are not source: no adapter at all.
+        for path in [
+            "a.toml", "a.lock", "a.json", "a.yaml", "a.md", "a.txt", "a.pdf",
+        ] {
+            assert!(adapter_for(Path::new(path)).is_none(), "{path}");
+        }
     }
 }

@@ -189,20 +189,27 @@ pub fn check_file_lines(
 ) -> Result<CheckReport, String> {
     let source =
         std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
-    // The JavaScript ecosystem ships `.mjs`/`.cjs` and `.tsx`; the adapter's
-    // own language table already knows them, and the verb must agree.
-    match file.extension().and_then(|ext| ext.to_str()) {
-        Some("ts" | "tsx" | "js" | "mjs" | "cjs") => check_ts(&source, lines),
-        Some("rs") => check_rust(&source, lines),
-        _ => {
-            let language = rheo_code::code_reader::language_of(file);
-            Err(format!(
-                "`check` has no {} pass yet; it is declared for Rust and TypeScript, \
-                 and `explain {}` reads it",
-                language.name(),
-                file.display()
-            ))
-        }
+    // The verb asks the adapter, not an extension list: the registry is the
+    // one declaration of which languages answer `check`.
+    let Some(adapter) = rheo_code::code_reader::adapter_for(file) else {
+        return Err(format!("{} has no code adapter", file.display()));
+    };
+    let no_pass = || {
+        format!(
+            "`check` has no {} pass yet; {}",
+            adapter.name,
+            adapter.capabilities()
+        )
+    };
+    if !adapter.has(rheo_code::code_reader::Verb::Check) {
+        return Err(no_pass());
+    }
+    match adapter.language {
+        Some(rheo_code::code_reader::Language::TypeScript) => check_ts(&source, lines),
+        Some(rheo_code::code_reader::Language::Rust) => check_rust(&source, lines),
+        // A `Check` verb with no dispatch is a registry error, not a crash:
+        // refuse it with the same true clause.
+        _ => Err(no_pass()),
     }
 }
 
@@ -1106,13 +1113,11 @@ fn collect_ts(dir: &Path, out: &mut Vec<PathBuf>) {
         }
         if path.is_dir() {
             collect_ts(&path, out);
-        } else if path
-            .extension()
-            .and_then(|ext| ext.to_str())
+        } else if rheo_code::code_reader::adapter_for(&path).is_some_and(|adapter| {
             // A test may be any file the TypeScript adapter reads; a
             // `.mjs` suite is as much a test as a `.ts` one.
-            .is_some_and(|ext| matches!(ext, "ts" | "tsx" | "js" | "mjs" | "cjs"))
-        {
+            adapter.language == Some(rheo_code::code_reader::Language::TypeScript)
+        }) {
             out.push(path);
         }
     }
@@ -1226,24 +1231,35 @@ pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
 
 /// One named function in a Rust file. The report carries that function only.
 pub fn optimize_function(file: &Path, name: &str) -> Result<OptimizeReport, String> {
-    if rheo_code::code_reader::language_of(file) == rheo_code::code_reader::Language::TypeScript {
+    let typescript = rheo_code::code_reader::adapter_for(file).is_some_and(|adapter| {
+        adapter.has(rheo_code::code_reader::Verb::Optimize)
+            && adapter.language == Some(rheo_code::code_reader::Language::TypeScript)
+    });
+    if typescript {
         return optimize_ts_with(file, Some(name));
     }
     optimize_file_with(file, Some(name))
 }
 
 fn optimize_file_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport, String> {
-    // The write pass is declared for Rust and TypeScript; a reading-only
-    // adapter still explains the file. Name the adapter that is missing, not
-    // one language as if it were the only one.
-    let language = rheo_code::code_reader::language_of(file);
-    if language != rheo_code::code_reader::Language::Rust {
-        return Err(format!(
-            "optimize has no {} write pass yet; Rust and TypeScript have one, \
-             and `review {}` reads it",
-            language.name(),
-            file.display()
-        ));
+    // The write pass is declared by the adapter, not by an extension list: a
+    // reading-only adapter still explains the file, and the refusal names the
+    // verb it does have.
+    let Some(adapter) = rheo_code::code_reader::adapter_for(file) else {
+        return Err(format!("{} has no code adapter", file.display()));
+    };
+    let no_pass = || {
+        format!(
+            "optimize has no {} write pass yet; {}",
+            adapter.name,
+            adapter.capabilities()
+        )
+    };
+    if !adapter.has(rheo_code::code_reader::Verb::Optimize) {
+        return Err(no_pass());
+    }
+    if adapter.language != Some(rheo_code::code_reader::Language::Rust) {
+        return Err(no_pass());
     }
     let source =
         std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
@@ -1569,13 +1585,14 @@ fn write_rust_checked(
             &owned
         }
     };
-    let attempt = |text: &str| -> Result<(rheo_reason::spec::Generated, rheo_reason::spec::Spec), String> {
-        let spec = rheo_reason::spec::project_prose("write", text)
-            .map_err(|reason| format!("{name}: {reason}"))?;
-        let made = rheo_rust::synth_with(&spec, Some(signature))
-            .map_err(|reason| format!("{name}: {reason}"))?;
-        Ok((made, spec))
-    };
+    let attempt =
+        |text: &str| -> Result<(rheo_reason::spec::Generated, rheo_reason::spec::Spec), String> {
+            let spec = rheo_reason::spec::project_prose("write", text)
+                .map_err(|reason| format!("{name}: {reason}"))?;
+            let made = rheo_rust::synth_with(&spec, Some(signature))
+                .map_err(|reason| format!("{name}: {reason}"))?;
+            Ok((made, spec))
+        };
     // A natural phrase maps through the declared lexicon first; a sentence that
     // is already in the clause grammar is used as it stands. The direct error
     // is the answer when both decline.
@@ -1684,7 +1701,8 @@ pub fn write_ts(file: &Path, name: &str, sentence: Option<&str>) -> Result<Write
     // A natural phrase maps through the declared TypeScript lexicon first; a
     // sentence already in the clause grammar is used as it stands.
     let attempt = |text: &str| -> Result<rheo_reason::spec::Spec, String> {
-        rheo_reason::spec::project_prose("write", text).map_err(|reason| format!("{name}: {reason}"))
+        rheo_reason::spec::project_prose("write", text)
+            .map_err(|reason| format!("{name}: {reason}"))
     };
     let spec = match rheo_reason::code_phrase::translate(
         rheo_reason::code_phrase::Language::TypeScript,
@@ -1695,9 +1713,7 @@ pub fn write_ts(file: &Path, name: &str, sentence: Option<&str>) -> Result<Write
     };
     let made =
         ts_synth(&spec, header, &source, slice).map_err(|reason| format!("{name}: {reason}"))?;
-    if let Err(mismatch) =
-        states_the_sentence(rheo_ts::explain_slice(&made.source, name), &spec)
-    {
+    if let Err(mismatch) = states_the_sentence(rheo_ts::explain_slice(&made.source, name), &spec) {
         return Err(format!(
             "{name}: the emitted body does not restate the sentence it was given \
              ({mismatch}); refused before writing"
@@ -2200,7 +2216,43 @@ fn run_test(dir: &Path, filter: Option<&str>) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::edit_clause;
+    use super::{check_file, edit_clause, optimize_function};
+
+    #[test]
+    fn a_python_check_and_optimize_name_the_reader() {
+        let dir = std::env::temp_dir().join(format!("rheo-host-py-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("account.py");
+        std::fs::write(&file, "def deposit(amount):\n    return amount\n").unwrap();
+        assert_eq!(
+            check_file(&file).unwrap_err(),
+            "`check` has no Python pass yet; Python reads"
+        );
+        assert_eq!(
+            optimize_function(&file, "deposit").unwrap_err(),
+            "optimize has no Python write pass yet; Python reads"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_unread_source_is_named_by_its_language() {
+        let dir = std::env::temp_dir().join(format!("rheo-host-go-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("stats.go");
+        std::fs::write(&file, "package main\n").unwrap();
+        assert_eq!(
+            check_file(&file).unwrap_err(),
+            "`check` has no Go pass yet; Go has no adapter yet"
+        );
+        assert_eq!(
+            optimize_function(&file, "top").unwrap_err(),
+            "optimize has no Go write pass yet; Go has no adapter yet"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn an_old_compound_clause_finds_the_new_sentence() {

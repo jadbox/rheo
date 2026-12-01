@@ -125,7 +125,7 @@ fn collect_code(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
                     continue;
                 }
                 stack.push(path);
-            } else if rheo_code::code_reader::is_code_path(&path)
+            } else if rheo_code::code_reader::adapter_for(&path).is_some()
                 || rheo_code::code_reader::is_prose_path(&path)
             {
                 out.push(path);
@@ -379,7 +379,11 @@ fn print_optimize_report(file: &Path, report: &rheo_host::update::OptimizeReport
 }
 
 fn optimize_code_file(file: &Path) -> Result<rheo_host::update::OptimizeReport, String> {
-    if rheo_code::code_reader::language_of(file) == rheo_code::code_reader::Language::TypeScript {
+    let typescript = rheo_code::code_reader::adapter_for(file).is_some_and(|adapter| {
+        adapter.has(rheo_code::code_reader::Verb::Optimize)
+            && adapter.language == Some(rheo_code::code_reader::Language::TypeScript)
+    });
+    if typescript {
         rheo_host::update::optimize_ts(file)
     } else {
         rheo_host::update::optimize_file(file)
@@ -395,8 +399,15 @@ pub(crate) fn optimize_path(path: &str) -> Result<ExitCode, String> {
     if is_prose_doc(file) {
         return prose_report(file);
     }
-    if !rheo_code::code_reader::is_code_path(file) {
+    let Some(adapter) = rheo_code::code_reader::adapter_for(file) else {
         return Err(format!("{} has no code adapter", file.display()));
+    };
+    if !adapter.has(rheo_code::code_reader::Verb::Optimize) {
+        return Err(format!(
+            "optimize has no {} write pass yet; {}",
+            adapter.name,
+            adapter.capabilities()
+        ));
     }
     let report = optimize_code_file(file)?;
     print_optimize_report(file, &report);
@@ -502,18 +513,42 @@ pub(crate) fn map_path(path: &str) -> Result<ExitCode, String> {
     if root.is_dir() {
         collect(root, &mut files);
     } else {
-        if !rheo_code::code_reader::is_code_path(root) {
+        let Some(adapter) = rheo_code::code_reader::adapter_for(root) else {
             return Err(format!("{} has no code adapter", root.display()));
+        };
+        if !adapter.has(rheo_code::code_reader::Verb::Read) {
+            return Err(format!(
+                "{}: no `read` pass for {}; {}",
+                root.display(),
+                adapter.name,
+                adapter.capabilities()
+            ));
         }
         files.push(root.to_path_buf());
     }
     files.sort();
     let (mut total, mut explained, mut refused) = (0usize, 0usize, 0usize);
+    let mut unread = false;
     for file in &files {
+        let Some(adapter) = rheo_code::code_reader::adapter_for(file) else {
+            continue;
+        };
+        let readable = adapter
+            .language
+            .filter(|_| adapter.has(rheo_code::code_reader::Verb::Read));
+        let Some(language) = readable else {
+            eprintln!(
+                "{}: no `read` pass for {}; {}",
+                file.display(),
+                adapter.name,
+                adapter.capabilities()
+            );
+            unread = true;
+            continue;
+        };
         let Ok(source) = fs::read_to_string(file) else {
             continue;
         };
-        let language = rheo_code::code_reader::language_of(file);
         for function in rheo_code::code_reader::audit(language, &source) {
             total += 1;
             match &function.outcome {
@@ -529,7 +564,11 @@ pub(crate) fn map_path(path: &str) -> Result<ExitCode, String> {
         }
     }
     eprintln!("{total} functions: {explained} mapped, {refused} refused");
-    Ok(ExitCode::SUCCESS)
+    Ok(if unread {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    })
 }
 
 fn audit_dir(dir: &Path, explain: bool) -> Result<ExitCode, String> {
@@ -537,11 +576,29 @@ fn audit_dir(dir: &Path, explain: bool) -> Result<ExitCode, String> {
     collect(dir, &mut files);
     files.sort();
     let (mut functions, mut explained, mut refused) = (0usize, 0usize, 0usize);
+    let mut unread = false;
     for file in &files {
+        let Some(adapter) = rheo_code::code_reader::adapter_for(file) else {
+            continue;
+        };
+        let readable = adapter
+            .language
+            .filter(|_| adapter.has(rheo_code::code_reader::Verb::Read));
+        let Some(language) = readable else {
+            // A recognised source with no reader is named, never omitted: a
+            // zero-function total would hide it behind a success exit.
+            println!(
+                "{}: no `read` pass for {}; {}",
+                file.strip_prefix(dir).unwrap_or(file).display(),
+                adapter.name,
+                adapter.capabilities()
+            );
+            unread = true;
+            continue;
+        };
         let Ok(source) = fs::read_to_string(file) else {
             continue;
         };
-        let language = rheo_code::code_reader::language_of(file);
         let report = rheo_code::code_reader::audit(language, &source);
         if report.is_empty() {
             continue;
@@ -571,8 +628,9 @@ fn audit_dir(dir: &Path, explain: bool) -> Result<ExitCode, String> {
     }
     // A zero is not an answer. A directory of a language without an adapter
     // must say so, not report "0 functions" and exit success: a silent
-    // omission is a false answer.
-    if functions == 0 {
+    // omission is a false answer. A recognised source that was reported
+    // unread has already named itself; its total is zero but the exit fails.
+    if functions == 0 && !unread {
         return Err(format!(
             "{} holds no code file with an adapter (Rust, TypeScript, Python); \
              a prose document is read with `audit <file>`",
@@ -580,7 +638,11 @@ fn audit_dir(dir: &Path, explain: bool) -> Result<ExitCode, String> {
         ));
     }
     println!("total: {functions} functions, {explained} explained, {refused} refused");
-    Ok(ExitCode::SUCCESS)
+    Ok(if unread {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    })
 }
 
 fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -598,7 +660,7 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
                 continue;
             }
             collect(&path, out);
-        } else if rheo_code::code_reader::is_code_path(&path) {
+        } else if rheo_code::code_reader::adapter_for(&path).is_some() {
             out.push(path);
         }
     }
@@ -827,17 +889,24 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
             // TypeScript write uses the same sentence law, with the package's
             // own `node --test` in place of `cargo test`.
             let path = std::path::Path::new(path.trim());
-            // One language decision for every verb: the reader already maps
-            // an extension to a language, and a second list here drifts
-            // (`.mjs` was sent to the Rust writer).
-            let typescript = matches!(
-                rheo_code::code_reader::language_of(path),
-                rheo_code::code_reader::Language::TypeScript
-            );
-            let report = if typescript {
-                rheo_host::update::write_ts(path, name.trim(), sentence)?
-            } else {
-                rheo_host::update::write_rust(path, name.trim(), sentence)?
+            // One language decision for every verb: the reader registry maps
+            // an extension to an adapter and declares the write verb. A
+            // reading-only adapter is refused, not handed to the Rust writer.
+            let Some(adapter) = rheo_code::code_reader::adapter_for(path) else {
+                return Err(format!("{} has no code adapter", path.display()));
+            };
+            if !adapter.has(rheo_code::code_reader::Verb::Synthesize) {
+                return Err(format!(
+                    "`write` has no {} pass yet; {}",
+                    adapter.name,
+                    adapter.capabilities()
+                ));
+            }
+            let report = match adapter.language {
+                Some(rheo_code::code_reader::Language::TypeScript) => {
+                    rheo_host::update::write_ts(path, name.trim(), sentence)?
+                }
+                _ => rheo_host::update::write_rust(path, name.trim(), sentence)?,
             };
             println!("wrote {}; backup {}", report.name, report.backup.display());
             if !report.preexisting.is_empty() {
@@ -1085,23 +1154,25 @@ fn simplify_target(target: &str) -> Result<ExitCode, String> {
 /// `rebuild <path>:<fn>`: explain the function, project the sentence, and
 /// synthesize it back. A report, never a rewrite: source is untouched.
 fn rebuild(file: &Path, name: &str) -> Result<ExitCode, String> {
-    if !rheo_code::code_reader::is_code_path(file) {
-        return Err(format!(
-            "rebuild is declared for source files; {} has no adapter",
-            file.display()
-        ));
+    let Some(adapter) = rheo_code::code_reader::adapter_for(file) else {
+        return Err(format!("{} has no code adapter", file.display()));
+    };
+    let no_pass = || {
+        format!(
+            "`rebuild` has no {} pass yet; {}",
+            adapter.name,
+            adapter.capabilities()
+        )
+    };
+    if !adapter.has(rheo_code::code_reader::Verb::Rebuild) {
+        return Err(no_pass());
     }
     let source =
         fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
-    match rheo_code::code_reader::language_of(file) {
-        rheo_code::code_reader::Language::Rust => {}
-        rheo_code::code_reader::Language::TypeScript => return rebuild_ts(&source, name),
-        rheo_code::code_reader::Language::Python => {
-            return Err(format!(
-                "`rebuild` has no Python pass yet; `explain {}:<fn>` reads it",
-                file.display()
-            ));
-        }
+    match adapter.language {
+        Some(rheo_code::code_reader::Language::Rust) => {}
+        Some(rheo_code::code_reader::Language::TypeScript) => return rebuild_ts(&source, name),
+        _ => return Err(no_pass()),
     }
     let slice = function_slice(&source, name).ok_or_else(|| {
         rheo_code::code_reader::not_a_function(

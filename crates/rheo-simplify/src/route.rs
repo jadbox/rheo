@@ -118,11 +118,8 @@ fn explain_target(prompt: &str) -> Option<String> {
 /// shapes is an engine refusal, not a routing refusal.
 fn explain_function(file: &Path, name: &str, json: bool) -> Result<ExitCode, String> {
     let source = fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
-    let answer = rheo_code::code_reader::explain(
-        rheo_code::code_reader::language_of(file),
-        &source,
-        name,
-    );
+    let answer =
+        rheo_code::code_reader::explain(rheo_code::code_reader::language_of(file), &source, name);
     match answer {
         Ok(prose) => {
             if json {
@@ -214,8 +211,8 @@ fn anonymous(mut spec: rheo_reason::spec::Spec) -> rheo_reason::spec::Spec {
         .cloned()
     {
         spec.effects = vec![rheo_reason::spec::Effect {
-        form: String::new(),
-        declaration: String::new(),
+            form: String::new(),
+            declaration: String::new(),
             kind: "reduce",
             subject: fold.relation,
             relation: fold.object,
@@ -517,6 +514,37 @@ fn refuse_code_query(
     ExitCode::from(1)
 }
 
+/// A recognised source the reader does not read. `audit` denies this file, so
+/// pointing at it would be a circle; name the verb the adapter lacks instead.
+fn refuse_unread(
+    file: &Path,
+    adapter: rheo_code::code_reader::Adapter,
+    intent: AskIntent,
+    json: bool,
+) -> ExitCode {
+    let target = file.display().to_string();
+    let message = format!(
+        "refused: `{target}`: no `read` pass for {}; {}",
+        adapter.name,
+        adapter.capabilities()
+    );
+    if json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "status": "refused",
+                "target_kind": "code_file",
+                "target": target,
+                "intent": format!("{intent:?}"),
+                "reason": message,
+            })
+        );
+    } else {
+        println!("{message}");
+    }
+    ExitCode::from(1)
+}
+
 /// Execute a routed simplify/condense or code-audit request.
 /// Returns `Ok(None)` when the request belongs to the standard `ask` query path.
 pub fn execute(
@@ -554,6 +582,14 @@ pub fn execute(
         TargetKind::CodeFile(file) => {
             let kind_label = "code_file";
             let target_str = file.display().to_string();
+            // A file the adapter recognises but cannot read is not a routing
+            // question: say which verb is missing, not "use audit" when audit
+            // denies the same file.
+            if let Some(adapter) = rheo_code::code_reader::adapter_for(file)
+                && !adapter.has(rheo_code::code_reader::Verb::Read)
+            {
+                return Ok(Some(refuse_unread(file, adapter, req.intent, req.json)));
+            }
             if let Some(name) = explain_target(req.prompt)
                 .or_else(|| req.prompts.iter().find_map(|prompt| explain_target(prompt)))
             {
