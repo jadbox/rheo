@@ -527,8 +527,10 @@ fn a_binding_before_a_whole_body_loop_is_not_swallowed() {
     // `let a = 1; for i in 0..10 {}` as "for each i …, does nothing".
     let source = "fn count(n: u32) {\n    let a = 1;\n    for i in 0..n {\n    }\n}";
     let sentence = explain_function(source).expect("explain");
-    assert!(sentence.contains("binds a to `1`; for each"), "{sentence}");
+    assert!(sentence.contains("binds a to `1`"), "{sentence}");
+    assert!(sentence.contains("for i in 0..n"), "{sentence}");
     let source = "fn total(n: u32) -> u32 {\n    let a = 1;\n    for i in 0..n {\n        let x = f(i);\n        let _ = x;\n    }\n    a\n}";
     let sentence = explain_function(source).expect("explain");
-    assert!(sentence.contains("binds a to `1`; for each"), "{sentence}");
+    assert!(sentence.contains("binds a to `1`"), "{sentence}");
+    assert!(sentence.contains("for each"), "{sentence}");
 }

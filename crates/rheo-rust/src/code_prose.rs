@@ -933,6 +933,22 @@ fn statement_clause(name: &str, statement: &str) -> Result<String, String> {
     if clause.is_empty() {
         return Err("an empty statement clause".to_string());
     }
+    // This function phrases a statement, and a statement is a step. A place
+    // update with a block value (`total += if c { 1 } else { 2 }`) and a
+    // control clause (`if c { … }`) have no value law, so the quoted fallback
+    // says `returns`; the writer would then emit `return total += …`.
+    if let Some(value) = clause.strip_prefix("returns ") {
+        let inner = value.trim().trim_matches('`');
+        let place_update = [" += ", " -= ", " *= ", " /= ", " = "]
+            .iter()
+            .any(|op| inner.contains(op));
+        let control = ["if ", "match ", "for ", "while "]
+            .iter()
+            .any(|cue| inner.starts_with(cue));
+        if place_update || control {
+            return Ok(format!("then {value}"));
+        }
+    }
     Ok(clause)
 }
 
@@ -2412,12 +2428,13 @@ fn block_then_tail(name: &str, prefix: &str, body: &str) -> Result<Option<String
             let clause_form = ["for each ", "while ", "loop ", "when "]
                 .iter()
                 .any(|cue| then.starts_with(cue));
-            let then = if clause_form
-                || (tail.is_empty()
-                    && then_composed
-                    && rheo_reason::adapter::split_outside_fences(&then, "; ").is_some())
-            {
-                format!("[{then}]")
+            let bracketed = clause_form
+                || (tail.is_empty() && then_composed)
+                || rheo_reason::adapter::split_outside_fences(&then, "; ").is_some();
+            // A bracket is a statement block: its last clause is a step, so a
+            // `returns` from a value law would emit `return …`.
+            let then = if bracketed {
+                format!("[{}]", statement_step(&then))
             } else {
                 then
             };
@@ -2582,6 +2599,18 @@ fn then_chain(steps: &[String]) -> String {
         .map(|step| format!("then `{step}`"))
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+/// A clause sequence in a statement position: its last clause is `then`, not
+/// `returns`, because the block discards its value.
+fn statement_step(clause: &str) -> String {
+    match clause.rsplit_once("; returns ") {
+        Some((head, tail)) => format!("{head}; then {tail}"),
+        None => match clause.strip_prefix("returns ") {
+            Some(tail) => format!("then {tail}"),
+            None => clause.to_string(),
+        },
+    }
 }
 
 fn block_otherwise(name: &str, text: &str) -> Result<String, String> {

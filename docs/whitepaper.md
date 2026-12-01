@@ -1197,6 +1197,14 @@ clause pair**: `otherwise [when c [..]]` followed by `otherwise [..]` nests, so
 one `when` chain is one `if`/`elif`/`else`; a writer that has `elif`/`else if`
 spells it, and a bare fallthrough after the chain stays a sibling tail.
 
+**A bracket is a statement block.** `for each x in R [ … ]` states that the
+body is a statement run: a loop discards its value, so the last clause inside
+the bracket is `then`, never `returns`. A clause phrased `returns` for a place
+update (`total += if c { 1 } else { 2 }`) or a control statement (`if c { … }`)
+would make the writer emit `return …`, so the reader states the step. The same
+law governs a one-statement body: `for i in 0..n { let x = f(i); }` is
+`for each i in 0..n [then binds x …]`, and the writer keeps the loop.
+
 **A body's statements before its whole-body block are clauses of the same
 body.** When the last statement is a control block (`for`, `while`, the guard
 chain), the block's own clause is the body's head, and the statements before it
