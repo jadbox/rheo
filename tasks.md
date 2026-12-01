@@ -40,26 +40,27 @@ named in `log.md` and are not re-measured here.
 
 | surface | figure | note |
 | --- | --- | --- |
-| Rust corpus **†** | **4174 · refused_synth 0 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; gate 213 at `eb6da82` measures **4036 / 0** clean |
+| Rust corpus **†** | **4186 · refused_synth 0 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; gate 214 at `e9b200a` measures **4048 / 0** clean |
 | Reading the workspace **†** | **3926/3926 explained, 0 refused** (24 crates, working tree) | `audit crates/*/src`; 142 duplicate bodies were silently collapsed before 2026-11-30 |
 | Prose claims **†** | README **15** · philosophy 5 · **0 contradictions over 252 documents** | 19 skipped in the README; the cap is the bracketed annotation |
 | Prose golds | holdout 46/46 · judgment **11/11, false_answers 0** · register **12/12** | strict under `RHEO_REQUIRE_INPUTS` |
 | Prose contrast **†** | **15/15 recall · wrong 0** · 446 claims · 298 skipped | 15 seeded + 15 consistent docs; each finding cites both lines |
 | TS reading | **21/21 explained, 21/21 identical**; nanoid 20/20, tinyglobby 20/20; daily-ts2 **24/24** | class methods, async, generics, `+=`, place accumulators |
-| Cross-language breadth **†** | **Rust 3/3, TypeScript 5/5, Python 17/17 exact, 0 refused** | `tmpagent/breadth`; `eaten * 10` is one canonical term; the Python loop is one fold |
-| Python reading **†** | **17/17 explained**; **check 17/17 exact (1 canonical), 0 refused**; **write** and **optimize** are behaviour-gated; **explain states a signature** | `check`/`write`/`optimize` are explain→project→`from_spec`→`py_source`; a `try`/`except` is one `recover` body |
+| Cross-language breadth **†** | **Rust 3/3, TypeScript 5/5, Python 17/17 exact, 0 refused**; comparison surfaces `===`/`!==`/`>=`/`<=` exact | `tmpagent/breadth`; `eaten * 10` is one canonical term; a Python loop is one fold |
+| Python reading **†** | **17/17 explained**; **check 17/17 exact (7 byte-exact, 1 canonical), 0 refused**; **write** and **optimize** are behaviour-gated; **explain states a signature** | a generator with a tail/second loop is a sequence (`yield` is an expression); a `try`/`except` is one `recover` body |
 | Python docstrings **†** | **claims with absolute lines; a claim-free docstring refuses by name** | `audit <file.py> --docstring`; `"""`/`'''`, one-line, prefixed `r`; bytes/f-strings and exotic headers are named limits |
 | Documented contract **†** | `explain` prints holds / violated / refused for `# Safety`/`# Panics`/`# Errors` | Rust first (`62d8b08`); the body's own requirements are the next gap |
 | Body contract **†** | `explain` states an uncaught loop failure; the body does not undo earlier iterations | Rust: the `?`/`try!` expression (`2ee9822`); TS: any call, an exception is untyped; Python absent |
 | Declared contract **†** | `explain` prints `takes N arguments; returns the declared type`; a TS constructor states its class | rust 35/35, TS 24/24 stated on the dogfood crates (`e61f9ca`); one parser (`declared`) |
+| Audit contract **†** | `audit` states arity + declared return + mechanism; `map` keeps the replayable sentence | `mechanism_summary` lives in `rheo-code`, so `explain` and `audit` cannot drift; `--dead-code` is a read-only name-reference report (0162) |
 | Translator **†** | a natural phrase maps or refuses by name; only `NotAPhrase` reaches the clause projector | count classes map in Rust and TS; TS names the converted collection (`e8a69ac`) |
 | Authored / published TS | 63/63 and 233/233 exact, 0 refused | `scripts/scan-ts.py`, `scripts/scan-published-ts.sh` |
 | External Rust read-back | 493/495 exact · 2 refused | itoa lib.rs spot check 7/8; `format` is the `unsafe {…}` arm |
-| Optimizer | Rust 5 laws · TS 3 fire on a covered package · Python a loop becomes `sum` | a print is spliced only behind a closed round trip and a covering test; the project's tests are the second gate |
+| Optimizer | Rust 5 laws · TS 3 fire on a covered package · Python a loop becomes `sum` | a print is spliced only behind a closed round trip and a covering test; `audit --dead-code` reports, it never rewrites |
 | Names **†** | a printed name resolves for `explain`/`write`/`check`, including a generic owner (`find<'a>` → `find`); a bare duplicate hints its qualified forms | repeated names print `Item.label`; `Item.label` resolves |
 | Dogfood crates | `storefront`, `session-store`, `rate-limit`, `rate-limit-ts`, `unit`, `unit-ts`, `opt-real`, `daily-rust`, `daily-ts`, `daily-rust2`, `daily-ts2`, `breadth` | each with its own tests; the 2026-12-01 findings are in the log |
 | Construct path | verified in the target's crate; a rejected body is reverted | `crates/rheo-cli/tests/revert.rs` |
-| Gate **†** | workspace, **exit 0** (gate 213, `eb6da82` clean checkout) | 235 binaries, 0 failures |
+| Gate **†** | workspace, **exit 0** (gate 214, `e9b200a` clean checkout) | 236 binaries, 0 failures |
 | Warnings **†** | clippy **0** · build **0** (working tree) | `--workspace --all-targets`; 42 → 0 in `2be5765` |
 
 ## Next work (value order)
@@ -80,8 +81,8 @@ named in `log.md` and are not re-measured here.
    Python says it reads. Python's exit guard + sequence (`b6053ea`), a
    try/except recovery (`acdcf16`), and a nested `def` as a declaration step
    (`9d40a60`) and a generator's yield as a quoted step (`ea40417`) landed:
-   **17/17** on the real package. Remaining: `compact`'s two meanings; wiring
-   the registry into the service's own verb list (it is a library caller).
+   **17/17** on the real package. Remaining: preview-first `simplify`
+   (0162); wiring the registry into the service's own verb list.
 3. **`refused_synth` is 0** (working tree and the clean gate). The last two —
    `collect_suggestions` and `field.rs:build` — read (`ecd7edd`): a guard or
    loop whose body is itself a clause form is bracketed, and a struct-literal
@@ -222,8 +223,8 @@ me about it*. The verbs follow those promises, not the implementation.
 | action | `simplify <file\|dir>` | file, directory | yes (backup + covering test) |
 | report | `audit <file\|dir>` | file, directory | no |
 
-**Still to do:** `compact` has two meanings (alias, dead-code audit) — keep one
-and move the other to `audit --dead-code`.
+**Still to do:** `simplify` writes immediately while the condensation verbs
+preview; make preview the default and the write explicit (0162).
 
 ## The edit law (edit, not reprint)
 
@@ -268,13 +269,10 @@ writers are already `&[Stmt]`-shaped, which is what makes this cheap.
   `(`, `)`, `=`, `[`, `^`, `~` is rejected as non-prose, so `20/20 (1.00)` and
   the `46/46` row are never read. Relaxing that filter means reading equations;
   item 10 (c) is where it lands.
-- **The audit sentence is the clause echo, not the contract.** The `# Safety`
-  verdict (`62d8b08`), the failure point (`2c58f0c`), the signature
-  (`8c2bc9f`) and the mechanism line (`9b14967`) print; it still echoes.
 - **Python's `check` is the emitter's declared subset; `write`/`optimize` are
-  behaviour-gated.** 17/17 on the breadth package; a write or rewrite needs a
-  covering test (unittest or a bare-function `test_*.py`) and reverts on a new
-  failure. A `yield` loop with a tail still refuses by name.
+  behaviour-gated.** 17/17 on the breadth package (7 byte-exact); a write or
+  rewrite needs a covering test (unittest or a bare-function `test_*.py`) and
+  reverts on a new failure. A generator with a tail is now a sequence.
 - **The prose reader counts quantities, not sentences, and reads no language
   branch.** A sentence with no quantity is invisible; a French document produced
   a false contradiction (`150 EUR exceeds 100 EUR for `le``), exit 2. The
