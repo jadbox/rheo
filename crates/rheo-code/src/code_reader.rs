@@ -134,9 +134,9 @@ const ADAPTERS: &[(&[&str], Adapter)] = &[
         Adapter {
             name: "Python",
             language: Some(Language::Python),
-            // The Python emitter consumes the shared body IR; `check` is the
-            // first pass it joins.
-            verbs: &[Verb::Read, Verb::Check],
+            // The Python emitter consumes the shared body IR; `check` and
+            // `write` are the passes it joins.
+            verbs: &[Verb::Read, Verb::Check, Verb::Synthesize],
         },
     ),
     unread(&["go"], "Go"),
@@ -722,8 +722,8 @@ mod tests {
         }
         let python = adapter_for(Path::new("a.py")).expect("Python reads");
         assert_eq!(python.language, Some(Language::Python));
-        assert_eq!(python.verbs, &[Verb::Read, Verb::Check][..]);
-        assert_eq!(python.capabilities(), "Python reads, checks");
+        assert_eq!(python.verbs, &[Verb::Read, Verb::Check, Verb::Synthesize][..]);
+        assert_eq!(python.capabilities(), "Python reads, checks, synthesizes");
 
         for path in ["a.go", "a.c", "a.cc", "a.cpp", "a.h", "a.hpp", "a.java"] {
             let adapter = adapter_for(Path::new(path)).unwrap_or_else(|| panic!("{path}"));

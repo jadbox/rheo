@@ -890,8 +890,39 @@ fn py_source(
         crate::synth_body::Body::ValueReturn { .. } => {
             Err("a value return is not declared for Python".to_string())
         }
-        crate::synth_body::Body::Fold { .. } => {
-            Err("a fold is not declared for Python".to_string())
+        crate::synth_body::Body::Fold {
+            iter,
+            method,
+            init,
+            acc,
+            tail,
+            prefix,
+        } => {
+            // The reduction's identity and tail: a sum is Python's `sum`, a
+            // product refuses by name (there is no import-free spelling).
+            let expression = match method.as_str() {
+                "sum" => format!("sum({iter})"),
+                other => {
+                    return Err(format!("a Python `{other}` fold is not declared"));
+                }
+            };
+            let mut lead = String::new();
+            for (keyword, name, value) in prefix {
+                let _ = keyword;
+                lead.push_str(&format!("    {name} = {value}\n"));
+            }
+            match (acc, tail) {
+                (Some(acc), Some(tail)) => {
+                    let source = format!(
+                        "def {name}({params}):\n{lead}    {acc} = {expression}\n    return {tail}\n"
+                    );
+                    Ok((source.clone(), source))
+                }
+                _ => {
+                    let _ = init;
+                    Ok((py_function(name, params, &expression), expression))
+                }
+            }
         }
         crate::synth_body::Body::First { .. } => {
             Err("a first-match is not declared for Python".to_string())

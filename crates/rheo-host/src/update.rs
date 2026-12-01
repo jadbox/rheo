@@ -1830,6 +1830,74 @@ fn write_rust_checked(
 /// `write <path>:<fn> from "<sentence>"` for TypeScript: the same sentence
 /// law and the same splice as `edit_ts`, with the package's `node --test` as
 /// the oracle. A new failure restores the file from the backup.
+/// `write <file>:<fn>` for Python: the same sentence law, the shared body IR,
+/// and the Python emitter. The restate gate is the same; the contract check is
+/// `python3 -m py_compile` (there is no Python test runner in this pass).
+pub fn write_py(file: &Path, name: &str, sentence: Option<&str>) -> Result<WriteReport, String> {
+    let source =
+        std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
+    let Some((start, end)) = rheo_reason::code_py::function_range(&source, name) else {
+        return Err(format!("`{name}` is not a function in {}", file.display()));
+    };
+    let slice = &source[start..end];
+    let params = rheo_reason::code_py::function_params(&source, name)
+        .ok_or_else(|| format!("`{name}` has no parameter list"))?;
+    let owned;
+    let sentence = match sentence {
+        Some(sentence) => sentence,
+        None => {
+            owned = rheo_reason::code_py::explain_function(&source, name)?;
+            &owned
+        }
+    };
+    let spec = rheo_reason::spec::project_prose("write", sentence)
+        .map_err(|reason| format!("{name}: {reason}"))?;
+    let made = rheo_reason::code_py::synthesize_spec(name, &params, &spec)
+        .map_err(|reason| format!("{name}: {reason}"))?;
+    if let Err(mismatch) = states_the_sentence(
+        rheo_reason::code_py::explain_function(&made.source, name),
+        &spec,
+    ) {
+        return Err(format!(
+            "{name}: the emitted body does not restate the sentence it was given \
+             ({mismatch}); refused before writing"
+        ));
+    }
+    let mut spliced = source.clone();
+    spliced.replace_range(start..end, made.source.trim_end_matches('\n'));
+    py_compile(&spliced)?;
+    let backup = backup_path(file);
+    std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
+    std::fs::write(file, &spliced).map_err(|error| format!("{}: {error}", file.display()))?;
+    Ok(WriteReport {
+        name: name.to_string(),
+        backup,
+        unchanged: made.source.trim() == slice.trim(),
+        preexisting: Vec::new(),
+    })
+}
+
+/// A Python syntax gate: the spliced source must compile before it is kept.
+fn py_compile(source: &str) -> Result<(), String> {
+    let path = std::env::temp_dir().join(format!("rheo-write-{}.py", std::process::id()));
+    std::fs::write(&path, source).map_err(|error| format!("{}: {error}", path.display()))?;
+    let output = Command::new("python3")
+        .arg("-m")
+        .arg("py_compile")
+        .arg(&path)
+        .output()
+        .map_err(|error| format!("python3 -m py_compile: {error}"))?;
+    let _ = std::fs::remove_file(&path);
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "python3 -m py_compile failed\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        ))
+    }
+}
+
 pub fn write_ts(file: &Path, name: &str, sentence: Option<&str>) -> Result<WriteReport, String> {
     let source =
         std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
@@ -2382,6 +2450,42 @@ mod tests {
     use super::{check_file, edit_clause, optimize_function};
 
     #[test]
+    fn a_python_write_re_emits_compiles_and_refuses_a_different_body() {
+        let dir = std::env::temp_dir().join(format!("rheo-host-pywrite-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("sample.py");
+        std::fs::write(
+            &file,
+            "def squares(values):\n    return [value * value for value in values]\n",
+        )
+        .unwrap();
+        let report = crate::update::write_py(
+            &file,
+            "squares",
+            Some("maps each `value` in `values` to `value + 1`."),
+        )
+        .expect("write");
+        assert_eq!(report.name, "squares");
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(text.contains("value + 1"), "{text}");
+        // A sentence whose body does not restate refuses before writing, and
+        // the file is untouched.
+        let before = text.clone();
+        let error = match crate::update::write_py(
+            &file,
+            "squares",
+            Some("returns the largest of `values`."),
+        ) {
+            Ok(_) => panic!("a different body must refuse"),
+            Err(error) => error,
+        };
+        assert!(error.contains("does not restate"), "{error}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_python_check_and_optimize_name_the_reader() {
         let dir = std::env::temp_dir().join(format!("rheo-host-py-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -2396,7 +2500,7 @@ mod tests {
         assert!(report.refused.is_empty(), "{report:?}");
         assert_eq!(
             optimize_function(&file, "deposit").unwrap_err(),
-            "optimize has no Python write pass yet; Python reads, checks"
+            "optimize has no Python write pass yet; Python reads, checks, synthesizes"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -1293,6 +1293,9 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                 Some(rheo_code::code_reader::Language::TypeScript) => {
                     rheo_host::update::write_ts(path, name.trim(), sentence)?
                 }
+                Some(rheo_code::code_reader::Language::Python) => {
+                    rheo_host::update::write_py(path, name.trim(), sentence)?
+                }
                 _ => rheo_host::update::write_rust(path, name.trim(), sentence)?,
             };
             println!("wrote {}; backup {}", report.name, report.backup.display());
