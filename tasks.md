@@ -40,21 +40,22 @@ named in `log.md` and are not re-measured here.
 
 | surface | figure | note |
 | --- | --- | --- |
-| Rust corpus **†** | **4121 · refused_synth 10 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; a clean checkout of `cf691d2` measures **3984**, same guardrails — the gap is the untracked probability crate |
+| Rust corpus **†** | **4124 · refused_synth 10 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; a clean checkout of `62d8b08` measures **3986**, same guardrails — the gap is the untracked probability crate |
 | Reading the workspace **†** | **3926/3926 explained, 0 refused** (24 crates, working tree) | `audit crates/*/src`; 142 duplicate bodies were silently collapsed before 2026-11-30 |
 | Prose claims **†** | README **15** · philosophy 5 · **0 contradictions over 252 documents** | 19 skipped in the README; the cap is the bracketed annotation |
 | Prose golds | holdout 46/46 · judgment **11/11, false_answers 0** · register **12/12** | strict under `RHEO_REQUIRE_INPUTS` |
 | Prose contrast **†** | **15/15 recall · wrong 0** · 446 claims · 298 skipped | 15 seeded + 15 consistent docs; each finding cites both lines |
 | TS reading | **21/21 explained, 21/21 identical**; nanoid 20/20, tinyglobby 20/20 | class methods, async, generics, `+=`, terminated calls |
-| Python reading **†** | **13/17 explained** on the breadth package (values, owner names, exit guards) | no `check`/`optimize` pass; try/except, decorators and a generator `yield` still refuse |
+| Python reading **†** | **14/17 explained** on the breadth package (values, owner names, exit guards, a recovery) | no `check`/`optimize` pass; two decorators and a generator `yield` still refuse |
 | Python docstrings **†** | **claims with absolute lines; a claim-free docstring refuses by name** | `audit <file.py> --docstring`; `"""`/`'''`, one-line, prefixed `r`; bytes/f-strings and exotic headers are named limits |
+| Documented contract **†** | `explain` prints holds / violated / refused for `# Safety`/`# Panics`/`# Errors` | Rust first (`62d8b08`); the body's own requirements are the next gap |
 | Authored / published TS | 63/63 and 233/233 exact, 0 refused | `scripts/scan-ts.py`, `scripts/scan-published-ts.sh` |
 | External Rust read-back | 493/495 exact · 2 refused | itoa lib.rs spot check 7/8; `format` is the `unsafe {…}` arm |
 | Optimizer | Rust 5 laws · TS 3 fire on a covered package | each rewrite gated by the crate's own tests |
 | Names **†** | a printed name resolves for `check`/`explain`/`optimize`/`edit`/`write`; a bare duplicate hints its qualified forms | repeated names print `Item.label`; `Item.label` resolves |
 | Dogfood crates | `storefront`, `session-store`, `rate-limit`, `rate-limit-ts`, `unit`, `unit-ts`, `opt-real`, `daily-rust`, `daily-ts`, `breadth` | each with its own tests; the 2026-11-30 findings are in the log |
 | Construct path | verified in the target's crate; a rejected body is reverted | `crates/rheo-cli/tests/revert.rs` |
-| Gate **†** | workspace, **exit 0** (gate 162, `cf691d2` clean checkout) | 234 binaries, 0 failures |
+| Gate **†** | workspace, **exit 0** (gate 163, `62d8b08` clean checkout) | 235 binaries, 0 failures |
 | Warnings **†** | clippy **0** · build **0** (working tree) | `--workspace --all-targets`; 42 → 0 in `2be5765` |
 
 ## Next work (value order)
@@ -72,10 +73,11 @@ named in `log.md` and are not re-measured here.
 2. **Breadth for daily use.** The adapter registry landed (`2794276`): one
    `Verb`/`Adapter` table answers `read`/`check`/`optimize`/`rebuild`/
    `synthesize`, a Go file beside Rust is named and the directory fails, and
-   Python says it reads. Python's exit guard + sequence landed (`b6053ea`):
-   **13/17** on the real package. Remaining: `try/except`, two decorators and a
-   generator `yield`; `compact`'s two meanings; wiring the registry into the
-   service's own verb list (it is a library caller).
+   Python says it reads. Python's exit guard + sequence (`b6053ea`) and a
+   try/except recovery (`acdcf16`) landed: **14/17** on the real package.
+   Remaining: two decorators and a generator `yield`; `compact`'s two meanings;
+   wiring the registry into the service's own verb list (it is a library
+   caller).
 3. **The last 10 `refused_synth`.** All are real bodies; none is a harness
    artifact — corrected 2026-11-30, when the sample began printing the body's
    name. The shapes: a struct literal as a value (`loop_sentence` → `Loop {`,
@@ -265,11 +267,11 @@ writers are already `&[Stmt]`-shaped, which is what makes this cheap.
   `(`, `)`, `=`, `[`, `^`, `~` is rejected as non-prose, so `20/20 (1.00)` and
   the `46/46` row are never read. Relaxing that filter means reading equations;
   item 10 (c) is where it lands.
-- **The audit sentence is the clause echo, not the contract.** On a real
-  TypeScript package, six explanations were faithful but shallow; `replay`'s
-  sentence omitted its count and its partial-failure behaviour. The reader
-  states what the body does, not what it requires or refuses. The essential
-  function (item 6, and the north star's code→prose half) is the lever.
+- **The audit sentence is the clause echo, not the contract.** The declared
+  half landed (`62d8b08`): `explain` prints the `# Safety`/`# Panics`/
+  `# Errors` verdict. The body's own requirements (preconditions, partial
+  failure) are still unstated; a real TypeScript `replay` omitted its count
+  and partial failure.
 - **Python has no `check`/`optimize`.** `explain` reads it; the write path and
   the name selector refuse by contract. On a real 17-function package, 10 read;
   `if x: raise` and `try/except` refuse by name.
