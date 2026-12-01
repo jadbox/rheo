@@ -230,39 +230,76 @@ fn even_sum_maps_to_filter_then_sum_in_both_adapters() {
 }
 
 #[test]
-fn first_negative_and_its_index_map_in_both_adapters() {
+fn first_negative_and_its_index_map_in_rust() {
     let first =
         "returns the first `value` in `values` when `value < 0`, or `None` when there is none.";
     let index = "for each `(index, value)` in `values.iter().enumerate()` [when `*value < 0`, then `return Some(index)`]; returns `None`.";
-    for language in [Language::Rust, Language::TypeScript] {
-        assert_eq!(
-            translate(
-                language,
-                "returns the first negative value in `values`, or `None` when there is none"
-            )
-            .unwrap(),
-            first
-        );
-        assert_eq!(
-            translate(
-                language,
-                "returns the index of the first negative value in `values`, or `None` when there is none"
-            )
-            .unwrap(),
-            index
-        );
-    }
+    assert_eq!(
+        translate(
+            Language::Rust,
+            "returns the first negative value in `values`, or `None` when there is none"
+        )
+        .unwrap(),
+        first
+    );
+    assert_eq!(
+        translate(
+            Language::Rust,
+            "returns the index of the first negative value in `values`, or `None` when there is none"
+        )
+        .unwrap(),
+        index
+    );
 }
 
 #[test]
-fn smallest_and_largest_is_one_two_accumulator_law() {
-    let expected = "binds `mut min` to `xs[0]`; binds `mut max` to `xs[0]`; for each x in `xs` [when `*x < min`, then sets `min` to `*x`; when `*x > max`, then sets `max` to `*x`]; returns `(min, max)`.";
-    for language in [Language::Rust, Language::TypeScript] {
-        assert_eq!(
-            translate(language, "returns the smallest and largest values in `xs`").unwrap(),
-            expected
-        );
-    }
+fn a_stated_shape_refuses_when_the_adapter_has_no_sentence_for_it() {
+    // `iter().enumerate()` and `Some(index)` are Rust's spelling. A translator
+    // that emitted them for TypeScript produced `*value` and `(min, max)` in a
+    // file that then did not compile; the adapter must refuse instead.
+    assert!(
+        translate(
+            Language::TypeScript,
+            "returns the first negative value in `values`, or `None` when there is none"
+        )
+        .is_err()
+    );
+    assert!(
+        translate(
+            Language::TypeScript,
+            "returns the index of the first negative value in `values`, or `None` when there is none"
+        )
+        .is_err()
+    );
+    // The shape TypeScript does state: `findIndex` with `-1`.
+    assert_eq!(
+        translate(
+            Language::TypeScript,
+            "returns the index of the first negative value in `values`, or -1 when there is none"
+        )
+        .unwrap(),
+        "returns the index of the first `value` in `values` when `value < 0`, or `-1` when there is none."
+    );
+}
+
+#[test]
+fn smallest_and_largest_is_one_law_with_each_language_spelling() {
+    assert_eq!(
+        translate(
+            Language::Rust,
+            "returns the smallest and largest values in `xs`"
+        )
+        .unwrap(),
+        "binds `mut min` to `xs[0]`; binds `mut max` to `xs[0]`; for each x in `xs` [when `*x < min`, then sets `min` to `*x`; when `*x > max`, then sets `max` to `*x`]; returns `(min, max)`."
+    );
+    assert_eq!(
+        translate(
+            Language::TypeScript,
+            "returns the smallest and largest values in `xs`"
+        )
+        .unwrap(),
+        "binds `let min` to `xs[0]`; binds `let max` to `xs[0]`; for each `x` in `xs` [when `x < min`, then sets `min` to `x`; when `x > max`, then sets `max` to `x`]; returns `[min, max]`."
+    );
 }
 
 #[test]

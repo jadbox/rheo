@@ -341,16 +341,8 @@ const PRODUCTIONS: &[Production] = &[
         template: "divides {target} by {value}",
     },
     Production {
-        tag: "writes",
-        template: "writes {value} to {target}",
-    },
-    Production {
         tag: "guarded_sets",
         template: "when {condition}, then sets {target} to {value}",
-    },
-    Production {
-        tag: "guarded_adds",
-        template: "when {condition}, then writes {value} to {target}",
     },
     Production {
         // The append half stays the shared loop clause; the row spells only
@@ -393,9 +385,7 @@ fn compound_clause(kind: Assign, target: &str, value: &str) -> Result<String, St
             "divides",
             &[("target", fence(target)), ("value", fence(value))],
         ),
-        Assign::Set | Assign::Text => {
-            Err("a compound clause needs an arithmetic operator".to_string())
-        }
+        Assign::Set => Err("a compound clause needs an arithmetic operator".to_string()),
     }
 }
 
@@ -490,18 +480,6 @@ fn statement_clause(statement: &TsStatement<'_>) -> Result<Vec<String>, String> 
                 ],
             )?
         }
-        TsStatement::Adds(target, value) => render(
-            "writes",
-            &[("value", fence(value)), ("target", fence(target))],
-        )?,
-        TsStatement::GuardedAdds(condition, target, value) => render(
-            "guarded_adds",
-            &[
-                ("condition", fence(condition)),
-                ("value", fence(value)),
-                ("target", fence(target)),
-            ],
-        )?,
         TsStatement::GuardedSets(condition, target, value) => render(
             "guarded_sets",
             &[
@@ -778,14 +756,10 @@ enum TsStatement<'a> {
     /// A compound place update: `this.count += v`. The kind is the operator's
     /// verb, so the sentence carries the spelling.
     Compound(String, String, Assign),
-    /// A text accumulation: `out += v`.
-    Adds(String, String),
     /// A guarded assignment: `if (c) { index = 1; }`.
     GuardedSets(String, String, String),
     /// A guarded compound place update: `if (c) { this.x += 1; }`.
     GuardedCompound(String, String, String, Assign),
-    /// A guarded text accumulation: `if (c) { out += v; }`.
-    GuardedAdds(String, String, String),
     /// A guarded block of clauses: `if (c) { a(); b(); }`.
     GuardedBlock(String, Vec<String>),
     /// A branch with two arms: `if (c) { a(); } else { b(); }`. The two
@@ -807,8 +781,6 @@ enum Assign {
     Subtract,
     Multiply,
     Divide,
-    /// `out += v` on a bare name: text accumulation.
-    Text,
 }
 
 /// One statement of a TypeScript sequence: a guarded push, a guarded return,
@@ -923,7 +895,6 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
             {
                 return Ok((
                     match kind {
-                        Assign::Text => TsStatement::GuardedAdds(condition, target, value),
                         Assign::Set => TsStatement::GuardedSets(condition, target, value),
                         compound => {
                             TsStatement::GuardedCompound(condition, target, value, compound)
@@ -1058,7 +1029,6 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
     if let Some((target, value, next, kind)) = assignment(text) {
         return Ok((
             match kind {
-                Assign::Text => TsStatement::Adds(target, value),
                 Assign::Set => TsStatement::Sets(target, value),
                 compound => TsStatement::Compound(target, value, compound),
             },
@@ -1529,17 +1499,14 @@ fn assignment(text: &str) -> Option<(String, String, &str, Assign)> {
             if target.is_empty() || value.is_empty() || !rheo_reason::adapter::place(target) {
                 return None;
             }
-            // A bare name is the text-accumulation law (`out += v`); a place
-            // has its own verb, so the sentence carries the operator.
-            let bare = target
-                .chars()
-                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '$');
-            let kind = match (op, bare) {
-                ("+=", true) => Assign::Text,
-                ("+=", false) => Assign::Add,
-                ("-=", false) => Assign::Subtract,
-                ("*=", false) => Assign::Multiply,
-                ("/=", false) => Assign::Divide,
+            // One relation for `+=` whatever the target's shape: it is a
+            // read-modify-write, true of a number and of a string. The
+            // adapter must not guess a type from a bare name.
+            let kind = match op {
+                "+=" => Assign::Add,
+                "-=" => Assign::Subtract,
+                "*=" => Assign::Multiply,
+                "/=" => Assign::Divide,
                 _ => return None,
             };
             return Some((target.to_string(), value.to_string(), next, kind));
@@ -4015,7 +3982,7 @@ mod tests {
         let sentence = explain_function(source, "skipSpaces").expect("while loop");
         assert_eq!(
             sentence,
-            "`skipSpaces` binds `let index` to `0`; while `index < text.length` [when `!/\\s/.test(text[index])` [then `break`]; writes `1` to `index`]; returns `index`."
+            "`skipSpaces` binds `let index` to `0`; while `index < text.length` [when `!/\\s/.test(text[index])` [then `break`]; adds `1` to `index`]; returns `index`."
         );
         let spec = rheo_reason::adapter::project_prose("t", &sentence).expect("spec");
         let made = synthesize_spec(&spec, "export function skipSpaces(text: string): number")
@@ -4475,16 +4442,10 @@ export function unstyledTokens(length: number): number[] {
                 "multiplies `this.count` by `2`",
             ),
             ("divides", "this.count /= 2;", "divides `this.count` by `2`"),
-            ("writes", "out += v;", "writes `v` to `out`"),
             (
                 "guarded_sets",
                 "if (c) count = count + 1;",
                 "when `c`, then sets `count` to `count + 1`",
-            ),
-            (
-                "guarded_adds",
-                "if (c) out += v;",
-                "when `c`, then writes `v` to `out`",
             ),
             (
                 "guarded_append",

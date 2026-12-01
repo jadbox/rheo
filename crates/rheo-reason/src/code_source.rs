@@ -8,8 +8,22 @@
 /// Every literal `fn <name>` item, once, in source order. A `fn` inside a
 /// string or comment is not an item.
 pub fn function_names(source: &str) -> Vec<String> {
+    function_entries(source)
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect()
+}
+
+/// A function item's printed name and the byte offset of its `fn`.
+///
+/// The name is the audit's name, so the tool cannot print a name it cannot
+/// then resolve: a name that occurs more than once is qualified by its owner
+/// (`Item.label`), because a bare duplicate silently drops a body. A name
+/// that occurs once stays bare (`get`), not `Store.get`.
+fn function_entries(source: &str) -> Vec<(String, usize)> {
     let code = crate::test_contract::code_only(source);
-    let mut out = Vec::new();
+    let owners = owner_blocks(source);
+    let mut found: Vec<(String, usize)> = Vec::new();
     let mut from = 0usize;
     while let Some(at) = code[from..].find("fn ") {
         let at = from + at;
@@ -30,33 +44,174 @@ pub fn function_names(source: &str) -> Vec<String> {
             .chars()
             .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
             .collect();
-        if !name.is_empty() && !out.contains(&name) {
-            out.push(name);
+        if !name.is_empty() {
+            found.push((name, at));
+        }
+    }
+    let mut counts: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    for (name, _) in &found {
+        *counts.entry(name.clone()).or_default() += 1;
+    }
+    let mut out: Vec<(String, usize)> = Vec::new();
+    for (name, at) in found {
+        let printed = if counts.get(&name).copied().unwrap_or(0) > 1 {
+            match enclosing_owner(&owners, at) {
+                Some(owner) => format!("{owner}.{name}"),
+                None => name,
+            }
+        } else {
+            name
+        };
+        if !out.iter().any(|(known, _)| known == &printed) {
+            out.push((printed, at));
         }
     }
     out
 }
 
+/// An `impl`/`trait` block: the owner name the audit prints and its extent.
+struct OwnerBlock {
+    name: String,
+    open: usize,
+    close: usize,
+}
+
+/// The innermost `impl`/`trait` block containing `at`.
+fn enclosing_owner(blocks: &[OwnerBlock], at: usize) -> Option<&str> {
+    blocks
+        .iter()
+        .filter(|block| block.open < at && at < block.close)
+        .max_by_key(|block| block.open)
+        .map(|block| block.name.as_str())
+}
+
+/// Every `impl`/`trait` block with the owner's printed name.
+fn owner_blocks(source: &str) -> Vec<OwnerBlock> {
+    let mask = code_mask(source);
+    let mut out = Vec::new();
+    let mut from = 0usize;
+    while let Some((at, keyword)) = next_owner(source, &mask, from) {
+        from = at + keyword.len();
+        let Some(open) = find_code(source, &mask, "{", from) else {
+            break;
+        };
+        // A declaration (`impl Trait for T;`) has no block.
+        if find_code(source, &mask, ";", from).is_some_and(|semi| semi < open) {
+            from = open + 1;
+            continue;
+        }
+        let header = &source[at + keyword.len()..open];
+        let Some(name) = owner_name(header) else {
+            from = open + 1;
+            continue;
+        };
+        let Some(close) = matching_brace(source, &mask, open) else {
+            break;
+        };
+        out.push(OwnerBlock { name, open, close });
+        from = open + 1;
+    }
+    out
+}
+
+/// The next `impl`/`trait` keyword at a token boundary.
+fn next_owner<'a>(source: &'a str, mask: &[bool], from: usize) -> Option<(usize, &'a str)> {
+    let impl_at = keyword_at(source, mask, "impl", from);
+    let trait_at = keyword_at(source, mask, "trait", from);
+    match (impl_at, trait_at) {
+        (Some(left), Some(right)) if left < right => Some((left, "impl")),
+        (Some(_), Some(right)) => Some((right, "trait")),
+        (Some(left), None) => Some((left, "impl")),
+        (None, Some(right)) => Some((right, "trait")),
+        (None, None) => None,
+    }
+}
+
+/// A keyword in code, with an identifier boundary on both sides.
+fn keyword_at(source: &str, mask: &[bool], needle: &str, from: usize) -> Option<usize> {
+    let mut at = from;
+    loop {
+        let found = find_code(source, mask, needle, at)?;
+        at = found + needle.len();
+        let before = !source[..found].ends_with(|ch: char| ch.is_alphanumeric() || ch == '_');
+        let after = source[at..].chars().next();
+        let after = after.is_none_or(|ch| ch.is_whitespace() || ch == '<');
+        if before && after {
+            return Some(found);
+        }
+    }
+}
+
+/// The owner a header names: the target of `impl … for X`, else the type the
+/// trait or inherent block is for. A path takes its last segment.
+fn owner_name(header: &str) -> Option<String> {
+    let target = match header.rsplit_once(" for ") {
+        Some((_, target)) => target,
+        None => {
+            let text = header.trim_start();
+            if text.starts_with('<') {
+                skip_generics(text).unwrap_or(text)
+            } else {
+                text
+            }
+        }
+    };
+    let name: String = target
+        .trim_start()
+        .chars()
+        .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_' || *ch == ':')
+        .collect();
+    let name = name.rsplit("::").next().unwrap_or(&name);
+    (!name.is_empty()).then(|| name.to_string())
+}
+
+/// The brace extent of the block opened at `open`.
+fn matching_brace(source: &str, mask: &[bool], open: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (offset, ch) in source[open..].char_indices() {
+        if !mask[open + offset] {
+            continue;
+        }
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return Some(open + offset);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 /// The literal functions outside `#[cfg(test)]` modules.
 pub fn library_function_names(source: &str) -> Vec<String> {
+    library_entries(source)
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect()
+}
+
+/// The printed names of the literal functions outside tests and macro
+/// templates. The offset is the item's own, not `source.find(slice)`: two
+/// bodies may read alike, and a test range must be judged per occurrence.
+fn library_entries(source: &str) -> Vec<(String, usize)> {
     let tests = cfg_test_ranges(source);
     // A `fn` inside `macro_rules!` is template text, not a function: its body
     // is a fragment and its braces are the macro's.
     let templates = block_ranges(source, "macro_rules!");
-    function_names(source)
+    function_entries(source)
         .into_iter()
-        .filter(|name| function_slice(source, name).is_some())
-        .filter(|name| {
-            // The definition, not a mention in a comment: the same law as
-            // `function_slice`.
-            let at = function_slice(source, name)
-                .and_then(|slice| source.find(slice))
-                .unwrap_or(0);
-            !tests.iter().any(|(start, end)| at >= *start && at <= *end)
+        .filter(|(_, at)| {
+            !tests.iter().any(|(start, end)| at >= start && at <= end)
                 && !templates
                     .iter()
-                    .any(|(start, end)| at >= *start && at <= *end)
+                    .any(|(start, end)| at >= start && at <= end)
         })
+        // A declaration with no body (a trait method) is not a function here.
+        .filter(|(_, at)| cut_function(source, *at).is_some())
         .collect()
 }
 
@@ -141,87 +296,40 @@ fn skip_generics(text: &str) -> Option<&str> {
 }
 
 pub fn function_slice<'a>(source: &'a str, name: &str) -> Option<&'a str> {
-    let needle = format!("fn {name}");
-    // A mention in a doc comment or a string is not the definition: the text
-    // before `fn` on its own line is a declaration prefix, nothing else.
-    let mut from = 0usize;
+    // Resolve the printed name exactly: `Item.label` is the body inside
+    // `Item`'s block, and a bare `label` that occurs twice is not a name the
+    // audit prints, so it refuses instead of silently dropping a body.
+    let at = function_entries(source)
+        .into_iter()
+        .find(|(printed, _)| printed == name)?
+        .1;
+    cut_function(source, at)
+}
+
+/// The item at a `fn` offset, through its closing brace. A trait signature
+/// ends at `;` and has no slice.
+fn cut_function(source: &str, at: usize) -> Option<&str> {
     let mask = code_mask(source);
-    let (at, open) = loop {
-        let found = from + source[from..].find(&needle)?;
-        from = found + needle.len();
-        // A `fn` inside a string or a comment is data, not a definition: a
-        // multi-line fixture in a test string starts at column zero and would
-        // otherwise pass the declaration test.
-        if !mask[found] {
-            continue;
-        }
-        // A generic list sits between the name and the parameter list:
-        // `fn retry<T, F>(…)`. A name prefix (`fn retry_all`) is not this
-        // function.
-        let after_name = &source[found + needle.len()..];
-        let mut rest = after_name.trim_start();
-        if let Some(after_generic) = skip_generics(rest) {
-            rest = after_generic.trim_start();
-        }
-        if !rest.starts_with('(') {
-            continue;
-        }
-        let line_start = source[..found]
-            .rfind('\n')
-            .map(|index| index + 1)
-            .unwrap_or(0);
-        let prefix = source[line_start..found].trim();
-        let declaration = prefix.split_whitespace().all(|word| {
-            matches!(
-                word,
-                "pub" | "pub(crate)" | "async" | "const" | "unsafe" | "extern" | "default"
-            )
-        });
-        if !declaration {
-            continue;
-        }
-        // A trait method ends at `;`: it has no body, and the next `{` is
-        // somebody else's (a macro template's, often). A `;` inside a type
-        // (`[i64; 2]`) is not a terminator.
-        let mut depth = 0i32;
-        let mut opened = None;
-        for (offset, ch) in source[found..].char_indices() {
-            if !mask[found + offset] {
-                continue;
-            }
-            match ch {
-                '(' | '[' => depth += 1,
-                ')' | ']' => depth -= 1,
-                '{' if depth <= 0 => {
-                    opened = Some(found + offset);
-                    break;
-                }
-                ';' if depth <= 0 => break,
-                _ => {}
-            }
-        }
-        match opened {
-            Some(open) => break (found, open),
-            None => continue,
-        }
-    };
-    let mut depth = 0usize;
-    for (offset, ch) in source[open..].char_indices() {
-        if !mask[open + offset] {
+    let mut depth = 0i32;
+    let mut open = None;
+    for (offset, ch) in source[at..].char_indices() {
+        if !mask[at + offset] {
             continue;
         }
         match ch {
-            '{' => depth += 1,
-            '}' => {
-                depth = depth.saturating_sub(1);
-                if depth == 0 {
-                    return Some(&source[at..=open + offset]);
-                }
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth -= 1,
+            '{' if depth <= 0 => {
+                open = Some(at + offset);
+                break;
             }
+            ';' if depth <= 0 => return None,
             _ => {}
         }
     }
-    None
+    let open = open?;
+    let close = matching_brace(source, &mask, open)?;
+    Some(&source[at..=close])
 }
 
 /// The declared parameter names of the function slice, in order.
@@ -287,6 +395,28 @@ mod tests {
         assert!(declares_unit("fn a() -> () "));
         assert!(!declares_unit("fn a() -> i32 {"));
         assert!(!declares_unit("fn a() -> Result<(), E> {"));
+    }
+
+    #[test]
+    fn a_repeated_name_is_qualified_by_its_owner() {
+        let source = "trait Priced {\n    fn label(&self) -> String { String::new() }\n}\n\
+                      impl Priced for Item {\n    fn label(&self) -> String { String::from(\"i\") }\n}\n\
+                      impl Priced for Service {\n    fn label(&self) -> String { String::from(\"s\") }\n}\n";
+        assert_eq!(
+            library_function_names(source),
+            vec![
+                "Priced.label".to_string(),
+                "Item.label".to_string(),
+                "Service.label".to_string()
+            ]
+        );
+        // A bare duplicate is not a name the audit prints, so it refuses
+        // rather than silently dropping the other two bodies.
+        assert!(function_slice(source, "label").is_none());
+        assert!(function_slice(source, "Item.label").is_some_and(|slice| slice.contains("\"i\"")));
+        assert!(
+            function_slice(source, "Service.label").is_some_and(|slice| slice.contains("\"s\""))
+        );
     }
 
     #[test]
@@ -366,9 +496,10 @@ pub fn strip_block_comments(body: &str) -> String {
 pub(crate) fn declaration(text: &str) -> (&'static str, String) {
     for keyword in ["let", "const", "var", "mut"] {
         if let Some(rest) = text.trim().strip_prefix(keyword)
-            && let Some(rest) = rest.strip_prefix(' ') {
-                return (keyword, rest.trim().to_string());
-            }
+            && let Some(rest) = rest.strip_prefix(' ')
+        {
+            return (keyword, rest.trim().to_string());
+        }
     }
     ("", text.trim().to_string())
 }

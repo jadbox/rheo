@@ -11,6 +11,39 @@ use std::process::Command;
 
 use rheo_rust::update_request;
 
+/// A write is closed when the emitted body, read back, states the same
+/// sentence it was given. A body that says something else is not a success:
+/// the translator once emitted Rust idioms into a TypeScript file, and the
+/// write reported success on code that did not compile.
+fn states_the_sentence(
+    explained: Result<String, String>,
+    name: &str,
+    sentence: &str,
+) -> Result<(), String> {
+    let explained = explained.map_err(|reason| format!("the body does not read back: {reason}"))?;
+    let prefix = format!("`{name}` ");
+    let rest = explained.strip_prefix(&prefix).unwrap_or(&explained);
+    let clean = |text: &str| text.trim().trim_end_matches('.').trim().to_string();
+    if clean(rest) == clean(sentence) {
+        Ok(())
+    } else {
+        Err(format!("the body states `{rest}`"))
+    }
+}
+
+/// One miss message for every verb that takes a function name. A bare member
+/// name is answered with the qualified form the audit printed, never with a
+/// dead end; `check`, `optimize`, `edit` and `write` must phrase it alike.
+fn not_a_function(file: &Path, source: &str, name: &str) -> String {
+    let context = file.display().to_string();
+    rheo_code::code_reader::not_a_function(
+        rheo_code::code_reader::language_of(file),
+        source,
+        name,
+        &context,
+    )
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Mode {
     /// Same behavior: the crate's tests are the oracle; a failure reverts.
@@ -308,7 +341,7 @@ pub fn edit_rust(file: &Path, name: &str, old: &str, new: &str) -> Result<WriteR
     let source =
         std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let slice = rheo_reason::code_source::function_slice(&source, name)
-        .ok_or_else(|| format!("`{name}` is not a function in {}", file.display()))?;
+        .ok_or_else(|| not_a_function(file, &source, name))?;
     let sentence = rheo_reason::code_prose::explain_function(slice)?;
     let (old, new) = edit_clause(&sentence, old, new)?;
     let edited = sentence.replacen(&old, &new, 1);
@@ -416,7 +449,7 @@ pub fn edit_ts(file: &Path, name: &str, old: &str, new: &str) -> Result<WriteRep
     let (old, new) = edit_clause(&sentence, old, new)?;
     let edited = sentence.replacen(&old, &new, 1);
     let (start, end) = rheo_ts::function_range(&source, name)
-        .ok_or_else(|| format!("`{name}` is not a function in {}", file.display()))?;
+        .ok_or_else(|| not_a_function(file, &source, name))?;
     let slice = &source[start..end];
     let header = rheo_ts::function_header(slice).ok_or_else(|| format!("`{name}` has no body"))?;
     let spec = rheo_reason::spec::project_prose("write", &edited)?;
@@ -1175,11 +1208,15 @@ pub fn optimize_function(file: &Path, name: &str) -> Result<OptimizeReport, Stri
 }
 
 fn optimize_file_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport, String> {
-    // The file-scope pass is declared for Rust: its splice, covering-test
-    // rule, and `cargo test` oracle are Rust's. `review` covers every adapter.
-    if rheo_code::code_reader::language_of(file) != rheo_code::code_reader::Language::Rust {
+    // The write pass is declared for Rust and TypeScript; a reading-only
+    // adapter still explains the file. Name the adapter that is missing, not
+    // one language as if it were the only one.
+    let language = rheo_code::code_reader::language_of(file);
+    if language != rheo_code::code_reader::Language::Rust {
         return Err(format!(
-            "optimize is declared for Rust only; `review {}` explains the other adapters",
+            "optimize has no {} adapter yet; Rust and TypeScript have a write pass, \
+             and `review {}` reads it",
+            language.name(),
             file.display()
         ));
     }
@@ -1319,10 +1356,7 @@ fn optimize_file_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport,
     if let Some(wanted) = only
         && !seen
     {
-        return Err(format!(
-            "`{wanted}` is not a function in {}",
-            file.display()
-        ));
+        return Err(not_a_function(file, &source, wanted));
     }
     if candidates.is_empty() {
         return Ok(report);
@@ -1474,7 +1508,7 @@ pub fn write_rust(file: &Path, name: &str, sentence: Option<&str>) -> Result<Wri
     let source =
         std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let slice = rheo_reason::code_source::function_slice(&source, name)
-        .ok_or_else(|| format!("`{name}` is not a function in {}", file.display()))?;
+        .ok_or_else(|| not_a_function(file, &source, name))?;
     let open = slice.find('{').ok_or("the function has no body")?;
     // `function_slice` starts at `fn`; the declaration may carry `pub`, so the
     // signature begins at the start of its line.
@@ -1498,15 +1532,17 @@ pub fn write_rust(file: &Path, name: &str, sentence: Option<&str>) -> Result<Wri
             &owned
         }
     };
-    let attempt = |text: &str| -> Result<rheo_reason::spec::Generated, String> {
+    let attempt = |text: &str| -> Result<(rheo_reason::spec::Generated, String), String> {
         let spec = rheo_reason::spec::project_prose("write", text)
             .map_err(|reason| format!("{name}: {reason}"))?;
-        rheo_rust::synth_with(&spec, Some(signature)).map_err(|reason| format!("{name}: {reason}"))
+        let made = rheo_rust::synth_with(&spec, Some(signature))
+            .map_err(|reason| format!("{name}: {reason}"))?;
+        Ok((made, text.to_string()))
     };
     // A natural phrase maps through the declared lexicon first; a sentence that
     // is already in the clause grammar is used as it stands. The direct error
     // is the answer when both decline.
-    let made = match rheo_reason::code_phrase::translate(
+    let (made, canonical) = match rheo_reason::code_phrase::translate(
         rheo_reason::code_phrase::Language::Rust,
         sentence,
     ) {
@@ -1521,6 +1557,16 @@ pub fn write_rust(file: &Path, name: &str, sentence: Option<&str>) -> Result<Wri
         .next()
         .unwrap_or(&made.source)
         .trim_end();
+    if let Err(mismatch) = states_the_sentence(
+        rheo_reason::code_prose::explain_function(function),
+        name,
+        &canonical,
+    ) {
+        return Err(format!(
+            "{name}: the emitted body does not restate the sentence it was given \
+             ({mismatch}); refused before writing"
+        ));
+    }
     let indented = function
         .lines()
         .map(|line| {
@@ -1585,7 +1631,7 @@ pub fn write_ts(file: &Path, name: &str, sentence: Option<&str>) -> Result<Write
         std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let package = package_root(file)?;
     let (start, end) = rheo_ts::function_range(&source, name)
-        .ok_or_else(|| format!("`{name}` is not a function in {}", file.display()))?;
+        .ok_or_else(|| not_a_function(file, &source, name))?;
     let slice = &source[start..end];
     let header =
         rheo_ts::function_declaration(slice).ok_or_else(|| format!("`{name}` has no body"))?;
@@ -1601,11 +1647,12 @@ pub fn write_ts(file: &Path, name: &str, sentence: Option<&str>) -> Result<Write
     };
     // A natural phrase maps through the declared TypeScript lexicon first; a
     // sentence already in the clause grammar is used as it stands.
-    let attempt = |text: &str| -> Result<rheo_reason::spec::Spec, String> {
-        rheo_reason::spec::project_prose("write", text)
-            .map_err(|reason| format!("{name}: {reason}"))
+    let attempt = |text: &str| -> Result<(rheo_reason::spec::Spec, String), String> {
+        let spec = rheo_reason::spec::project_prose("write", text)
+            .map_err(|reason| format!("{name}: {reason}"))?;
+        Ok((spec, text.to_string()))
     };
-    let spec = match rheo_reason::code_phrase::translate(
+    let (spec, canonical) = match rheo_reason::code_phrase::translate(
         rheo_reason::code_phrase::Language::TypeScript,
         sentence,
     ) {
@@ -1614,6 +1661,14 @@ pub fn write_ts(file: &Path, name: &str, sentence: Option<&str>) -> Result<Write
     };
     let made =
         ts_synth(&spec, header, &source, slice).map_err(|reason| format!("{name}: {reason}"))?;
+    if let Err(mismatch) =
+        states_the_sentence(rheo_ts::explain_slice(&made.source, name), name, &canonical)
+    {
+        return Err(format!(
+            "{name}: the emitted body does not restate the sentence it was given \
+             ({mismatch}); refused before writing"
+        ));
+    }
     let mut spliced = source.clone();
     spliced.replace_range(start..end, made.source.trim_end_matches('\n'));
     let backup = backup_path(file);
@@ -1848,10 +1903,7 @@ fn optimize_ts_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport, S
     if let Some(wanted) = only
         && !seen
     {
-        return Err(format!(
-            "`{wanted}` is not a function in {}",
-            file.display()
-        ));
+        return Err(not_a_function(file, &source, wanted));
     }
     if candidates.is_empty() {
         return Ok(report);
@@ -2018,7 +2070,11 @@ fn package_root(file: &Path) -> Result<PathBuf, String> {
         }
         dir = current.parent();
     }
-    Err("no package.json above the TypeScript file".to_string())
+    Err(
+        "no package.json above the TypeScript file; the write pass roots the package there \
+         and runs `node --test`"
+            .to_string(),
+    )
 }
 
 fn run_node_test(dir: &Path) -> Result<(), String> {

@@ -453,9 +453,11 @@ pub fn translate_ts(text: &str) -> Result<String, String> {
     if let Some(rest) = text.strip_prefix("returns the smallest and largest values in ")
         && let Some(owner) = name_only(rest)
     {
+        // The clause carries this language's idioms, not Rust's: `*element`
+        // and a tuple would be emitted verbatim and would not compile.
         let element = singular(&owner);
         return Ok(format!(
-            "binds `mut min` to `{owner}[0]`; binds `mut max` to `{owner}[0]`; for each {element} in `{owner}` [when `*{element} < min`, then sets `min` to `*{element}`; when `*{element} > max`, then sets `max` to `*{element}`]; returns `(min, max)`."
+            "binds `let min` to `{owner}[0]`; binds `let max` to `{owner}[0]`; for each `{element}` in `{owner}` [when `{element} < min`, then sets `min` to `{element}`; when `{element} > max`, then sets `max` to `{element}`]; returns `[min, max]`."
         ));
     }
     if let Some(rest) = text.strip_prefix("returns the sum of the ")
@@ -488,36 +490,33 @@ pub fn translate_ts(text: &str) -> Result<String, String> {
             .ok_or_else(|| format!("an unmapped phrase: {text}"))?
             .trim()
             .trim_matches('`');
-        // A stated integer empty value is the neutral index row; `None` is
-        // the Rust Option spelling.
+        // TypeScript spells a predicate index as `findIndex`, whose empty
+        // value is `-1`. Any other default has no adapter row and refuses;
+        // the Rust `iter().enumerate()` / `Some(index)` spelling is not this
+        // language's sentence.
         if default.parse::<i64>().is_ok() {
             let predicate = predicate.strip_prefix('*').unwrap_or(&predicate);
             return Ok(format!(
                 "returns the index of the first `{element}` in `{collection}` when `{predicate}`, or `{default}` when there is none."
             ));
         }
-        return Ok(format!(
-            "for each `(index, {element})` in `{collection}.iter().enumerate()` [when `{predicate}`, then `return Some(index)`]; returns `{default}`."
+        return Err(format!(
+            "an index with the empty value `{default}` has no TypeScript shape; \
+             a `findIndex` returns `-1`"
         ));
     }
     if let Some(rest) = text.strip_prefix("returns the first ")
         && let Some((term, rest)) = rest.split_once(" value in ")
-        && let Some((collection, default)) = rest.split_once(", or ")
+        && let Some((collection, _default)) = rest.split_once(", or ")
     {
         let collection = name_only(collection)
             .ok_or_else(|| format!("the collection is not a name: {collection}"))?;
         let element = singular(&collection);
         let predicate = term_predicate(term, &element)
             .ok_or_else(|| format!("an unmapped term: {}", term.trim()))?;
-        let default = default
-            .trim()
-            .strip_suffix(" when there is none")
-            .ok_or_else(|| format!("an unmapped phrase: {text}"))?
-            .trim()
-            .trim_matches('`');
-        let predicate = predicate.strip_prefix('*').unwrap_or(&predicate);
-        return Ok(format!(
-            "returns the first `{element}` in `{collection}` when `{predicate}`, or `{default}` when there is none."
+        return Err(format!(
+            "a first `{element}` in `{collection}` ({predicate}) has no TypeScript sentence yet; \
+             a `find` expression is restated verbatim"
         ));
     }
     for (word, clause) in [("largest", "largest"), ("smallest", "smallest")] {

@@ -569,6 +569,16 @@ fn audit_dir(dir: &Path, explain: bool) -> Result<ExitCode, String> {
             }
         }
     }
+    // A zero is not an answer. A directory of a language without an adapter
+    // must say so, not report "0 functions" and exit success: a silent
+    // omission is a false answer.
+    if functions == 0 {
+        return Err(format!(
+            "{} holds no code file with an adapter (Rust, TypeScript, Python); \
+             a prose document is read with `audit <file>`",
+            dir.display()
+        ));
+    }
     println!("total: {functions} functions, {explained} explained, {refused} refused");
     Ok(ExitCode::SUCCESS)
 }
@@ -764,12 +774,15 @@ pub(crate) fn maybe_program_plan(prompt: &str) -> Result<Option<ExitCode>, Strin
     let Some(rest) = lower.strip_prefix("plan ") else {
         return Ok(None);
     };
-    // `plan` is the grid-program verb. A request without a grid is a code
-    // plan the engine cannot state yet, not a document question: refuse by
-    // name instead of falling through to the library.
+    // `plan` is the grid-program verb. A request without a grid is a general
+    // code plan the engine cannot state yet, not a document question: name
+    // that boundary and the verbs that do reach a body, instead of a dead end.
     if !rheo_reason::program_plan::has_grid(rest) {
         return Err(
-            "a program plan needs a stated grid: `<width>x<height>` (e.g. `a 30x15 snake`)"
+            "`plan` states a grid program (e.g. `plan a 30x15 snake`). A general \
+             feature request has no plan law yet: `write <path>:<fn> from \
+             \"<sentence>\"` replaces an existing body from the clause grammar, \
+             and `audit`/`explain` read what exists"
                 .to_string(),
         );
     }
@@ -1090,8 +1103,14 @@ fn rebuild(file: &Path, name: &str) -> Result<ExitCode, String> {
             ));
         }
     }
-    let slice = function_slice(&source, name)
-        .ok_or_else(|| format!("`{name}` is not a function in {}", file.display()))?;
+    let slice = function_slice(&source, name).ok_or_else(|| {
+        rheo_code::code_reader::not_a_function(
+            rheo_code::code_reader::Language::Rust,
+            &source,
+            name,
+            &file.display().to_string(),
+        )
+    })?;
     // A refusal is the answer, not a crash: print it and exit with failure,
     // the way `explain` reports an unnamed body.
     let refused = |reason: &str| {
@@ -1151,7 +1170,12 @@ fn rebuild_ts(source: &str, name: &str) -> Result<ExitCode, String> {
         Ok(ExitCode::FAILURE)
     };
     let Some((start, end)) = rheo_ts::function_range(source, name) else {
-        return refused(&format!("`{name}` is not a function in this source"));
+        return refused(&rheo_code::code_reader::not_a_function(
+            rheo_code::code_reader::Language::TypeScript,
+            source,
+            name,
+            "this source",
+        ));
     };
     let slice = &source[start..end];
     let Some(header) = rheo_ts::function_header(slice) else {

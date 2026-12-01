@@ -1412,32 +1412,6 @@ fn call_expression(flat: &str) -> Option<(String, String)> {
     Some((callee.to_string(), args.to_string()))
 }
 
-/// A call that mutates its receiver and returns no value: `a.extend(b)`,
-/// `self.items.push(v)`, `m.entries.sort()`. Reading one as a returned value
-/// claims a result the function does not have.
-fn is_effect_call(call: &(String, String)) -> bool {
-    let Some((receiver, method)) = call.0.rsplit_once('.') else {
-        return false;
-    };
-    !receiver.is_empty()
-        && crate::block::place(receiver)
-        && matches!(
-            method,
-            "extend"
-                | "insert"
-                | "push"
-                | "append"
-                | "sort"
-                | "sort_by"
-                | "reverse"
-                | "clear"
-                | "retain"
-                | "truncate"
-                | "fill"
-                | "dedup"
-        )
-}
-
 fn render_call(call: &(String, String)) -> String {
     format!("{}({})", call.0, call.1)
 }
@@ -1514,10 +1488,13 @@ pub(crate) fn expression(name: &str, body: &str) -> Option<String> {
     if let Some(text) = slice_transform(name, flat) {
         return Some(text);
     }
-    // A single call: `g(a)` / `self.g(a)` / `T::f(a)`. A call that mutates
-    // its receiver is a statement, not the function's value.
+    // A single call: `g(a)` / `self.g(a)` / `T::f(a)`. The source's own
+    // terminator decides the clause: `f(x);` is a step, `f(x)` is the body's
+    // value. A method name is not a return type — `HashMap::insert` returns
+    // the old value while `Vec::insert` returns `()` — so the adapter must
+    // not guess an effect from the name and drop the value the source has.
     if let Some(call) = call_expression(flat) {
-        if terminated || is_effect_call(&call) {
+        if terminated {
             return Some(format!(
                 "`{name}` then {}.",
                 crate::prose::fence(&render_call(&call))
@@ -3101,6 +3078,28 @@ mod tests {
         assert_eq!(
             text,
             "`note` when `!self.order.contains(&name)` [then `self.order.push(name)`]."
+        );
+    }
+
+    #[test]
+    fn a_tail_call_is_a_value_even_when_its_name_sounds_like_a_mutation() {
+        // `HashMap::insert` returns the old value; a method name is not a
+        // return type. The source's own terminator decides the clause.
+        let value = explain_function(
+            "fn insert(&mut self, item: Item) -> Option<Item> { self.items.insert(item.sku.clone(), item) }",
+        )
+        .expect("tail call");
+        assert_eq!(
+            value,
+            "`insert` returns `self.items.insert(item.sku.clone(), item)`."
+        );
+        let step = explain_function(
+            "fn insert(&mut self, item: Item) { self.items.insert(item.sku.clone(), item); }",
+        )
+        .expect("terminated call");
+        assert_eq!(
+            step,
+            "`insert` then `self.items.insert(item.sku.clone(), item)`."
         );
     }
 

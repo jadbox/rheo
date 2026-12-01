@@ -13,6 +13,17 @@ pub enum Language {
     Python,
 }
 
+impl Language {
+    /// The adapter's own name, for a refusal that must say what it read.
+    pub fn name(self) -> &'static str {
+        match self {
+            Language::Rust => "Rust",
+            Language::TypeScript => "TypeScript",
+            Language::Python => "Python",
+        }
+    }
+}
+
 /// A file's language from its extension. An unknown extension is Rust: the
 /// first adapter, and the one the CLI's contract paths already assume.
 pub fn language_of(path: &Path) -> Language {
@@ -79,14 +90,7 @@ pub fn audit_report(path: &Path) -> Result<String, String> {
 
 /// Every function in `source`, with the explainer's verdict and its reason.
 pub fn audit(language: Language, source: &str) -> Vec<FunctionAudit> {
-    let names = match language {
-        // The same enumeration `check` uses: library functions, not test
-        // modules or macro templates, so the two verbs count one file alike.
-        Language::Rust => rheo_reason::adapter::library_function_names(source),
-        Language::TypeScript => rheo_ts::function_names(source),
-        Language::Python => rheo_reason::code_py::function_names(source),
-    };
-    names
+    function_names(language, source)
         .into_iter()
         // A declaration with no body (a trait method, a `declare function`) is
         // not a function to explain. It is skipped, not reported as a refusal:
@@ -99,6 +103,65 @@ pub fn audit(language: Language, source: &str) -> Vec<FunctionAudit> {
         .collect()
 }
 
+/// The names an adapter prints for this source. One enumeration serves the
+/// audit, `check`, and the name hint, so the tool cannot print a name it
+/// cannot then resolve.
+pub fn function_names(language: Language, source: &str) -> Vec<String> {
+    match language {
+        // The same enumeration `check` uses: library functions, not test
+        // modules or macro templates, so the two verbs count one file alike.
+        Language::Rust => rheo_reason::adapter::library_function_names(source),
+        Language::TypeScript => rheo_ts::function_names(source),
+        Language::Python => rheo_reason::code_py::function_names(source),
+    }
+}
+
+/// The qualified forms a bare member name could mean (`put` ->
+/// `PriceCache.put`). The audit prints the qualified name, so a refusal that
+/// names it is the difference between a dead end and the string to type.
+/// Silent when the bare name is itself a function, or nothing ends in it.
+pub fn name_hint(language: Language, source: &str, wanted: &str) -> Option<String> {
+    if wanted.contains('.') || wanted.contains("::") {
+        return None;
+    }
+    let names = function_names(language, source);
+    if names.iter().any(|name| name == wanted) {
+        return None;
+    }
+    let suffix_dot = format!(".{wanted}");
+    let suffix_colon = format!("::{wanted}");
+    let mut matches: Vec<&str> = names
+        .iter()
+        .filter(|name| name.ends_with(&suffix_dot) || name.ends_with(&suffix_colon))
+        .map(String::as_str)
+        .collect();
+    matches.sort_unstable();
+    matches.dedup();
+    match matches.as_slice() {
+        [] => None,
+        [only] => Some(format!("did you mean `{only}`?")),
+        many => Some(format!(
+            "did you mean one of {}?",
+            many.iter()
+                .map(|name| format!("`{name}`"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )),
+    }
+}
+
+/// One refusal for an unknown function name: the context the caller knows
+/// (a file, or `this source`) and, when the adapter can see it, the qualified
+/// form the audit printed. Every verb that takes a name calls this, so `check`,
+/// `optimize`, `edit`, `write`, and `explain` cannot phrase one miss two ways.
+pub fn not_a_function(language: Language, source: &str, name: &str, context: &str) -> String {
+    let base = format!("`{name}` is not a function in {context}");
+    match name_hint(language, source, name) {
+        Some(hint) => format!("{base}; {hint}"),
+        None => base,
+    }
+}
+
 /// Whether the file has a definition with a body under this name.
 fn defined(language: Language, source: &str, name: &str) -> bool {
     match language {
@@ -108,11 +171,16 @@ fn defined(language: Language, source: &str, name: &str) -> bool {
     }
 }
 
-/// Explain the function `name` in `source` with the language's adapter.
+/// Explain the function `name` in `source` with the language's adapter. A
+/// name the adapter cannot see refuses through the one miss message, so a
+/// bare member name is never answered with a dead end.
 pub fn explain(language: Language, source: &str, name: &str) -> Result<String, String> {
+    if !defined(language, source, name) {
+        return Err(not_a_function(language, source, name, "the file"));
+    }
     match language {
         Language::Rust => rheo_reason::adapter::function_slice(source, name)
-            .ok_or_else(|| format!("no function `{name}` in the file"))
+            .ok_or_else(|| not_a_function(language, source, name, "the file"))
             .and_then(rheo_reason::code_prose::explain_function),
         Language::TypeScript => rheo_ts::explain_function(source, name),
         Language::Python => rheo_reason::code_py::explain_function(source, name),
@@ -130,6 +198,25 @@ mod tests {
         let names: Vec<&str> = audit.iter().map(|entry| entry.name.as_str()).collect();
         assert_eq!(names, vec!["g"], "{names:?}");
         assert!(audit[0].outcome.is_ok(), "{:?}", audit[0].outcome);
+    }
+
+    #[test]
+    fn a_bare_member_name_hints_the_qualified_name_the_audit_prints() {
+        let source = "class PriceCache {\n  put(symbol: string) {}\n}\n";
+        assert_eq!(
+            name_hint(Language::TypeScript, source, "put").as_deref(),
+            Some("did you mean `PriceCache.put`?")
+        );
+        assert_eq!(
+            not_a_function(Language::TypeScript, source, "put", "this source"),
+            "`put` is not a function in this source; did you mean `PriceCache.put`?"
+        );
+        // A name already the tool's own, and one nothing ends in, are silent.
+        assert_eq!(
+            name_hint(Language::TypeScript, source, "PriceCache.put"),
+            None
+        );
+        assert_eq!(name_hint(Language::TypeScript, source, "missing"), None);
     }
 
     #[test]
