@@ -33,7 +33,7 @@ dated record, attempt, loser and status narrative lives in
 | --- | --- | --- |
 | Rust corpus | **4021 · refused_synth 13 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | the action-match shape closed |
 | Authored / published TS | **63/63** and **233/233 exact**, 0 refused | `scripts/scan-ts.py`, `scripts/scan-published-ts.sh` |
-| External Rust read-back | 493/495 exact · 2 refused | memchr 326/326, either 118/119, itoa 6/6, ryu 43/44 |
+| External Rust read-back | 493/495 exact · 2 refused | itoa lib.rs spot check: 7/8, `format` is the `unsafe {…}` arm |
 | Prose golds | holdout 46/46 · judgment **11/11, false_answers 0** · register **12/12** | strict under `RHEO_REQUIRE_INPUTS` |
 | Optimizer | Rust 5 laws · TS 3 fire on a covered package | each rewrite gated by the crate's own tests |
 | TS reading | **21/21 explained, 21/21 identical**; nanoid **20/20**, tinyglobby **20/20** | class methods, async, generics, `+=`, terminated calls |
