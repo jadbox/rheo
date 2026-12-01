@@ -1907,6 +1907,12 @@ refuses the whole sentence rather than being dropped.
 terminated segments as steps; a macro invocation (`println!("{}")`) keeps its own
 law and its own phrasing.
 
+**A mutation inside a block is a statement of that block.** A whole body that
+is one mutation is the state law's; the same clause inside a loop, a guard, or a
+scope is a step of that block, with the same relation (`appends`, `drop_last`,
+`sets`). Declining it there means a loop whose only body is a `pop` cannot be
+read at all.
+
 **A conditional loop is a statement.** `while c [ … ]` is the shared grammar's
 form; every adapter spells its own `while`/`for` header and the body's clauses.
 A loop with no iterable (`while queue:`) is not an unknown control shape, and a

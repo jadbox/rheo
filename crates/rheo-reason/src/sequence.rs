@@ -1077,8 +1077,12 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
         ));
         return Some(());
     }
-    if clause.starts_with("drops the last ") {
-        return None;
+    if let Some(target) = clause.strip_prefix("drops the last ") {
+        // A drop inside a block is a statement of that block: the same state
+        // relation `appends` carries, with no value.
+        let target = target.trim().trim_end_matches(" element").trim();
+        effects.push(effect("state", &fenced(target)?, "drop_last", "", span));
+        return Some(());
     }
     // A clause outside the closed grammar: this law declines.
     None
