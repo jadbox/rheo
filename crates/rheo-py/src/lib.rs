@@ -1221,8 +1221,16 @@ fn py_source(
         rheo_reason::adapter::Body::ValueDispatch { .. } => {
             Err("a value dispatch is not declared for Python".to_string())
         }
-        rheo_reason::adapter::Body::ValueReturn { .. } => {
-            Err("a value return is not declared for Python".to_string())
+        rheo_reason::adapter::Body::ValueReturn { arms, default } => {
+            // A guard chain is a branch: each arm returns, and the default is
+            // the function's tail. This is Python's spelling of a value whose
+            // source form is the early return.
+            let mut out = format!("{head}\n");
+            for (condition, value) in arms {
+                out.push_str(&format!("    if {condition}:\n        return {value}\n"));
+            }
+            out.push_str(&format!("    return {default}\n"));
+            Ok((out.clone(), out))
         }
         rheo_reason::adapter::Body::Recover {
             attempt,
@@ -2344,6 +2352,16 @@ def sign(x):
         let sum_of =
             synthesize("add a function named sumOf that returns the sum of values").expect("case");
         assert!(sum_of.source.contains("def sumOf("), "{}", sum_of.source);
+    }
+
+    #[test]
+    fn a_guard_chain_is_an_early_return_in_python() {
+        let source = "def classify(score: int) -> str:\n    if score >= 90:\n        return \"A\"\n    if score >= 80:\n        return \"B\"\n    return \"C\"\n";
+        let text = explain_function(source, "classify").expect("explain");
+        let spec = rheo_reason::adapter::project_prose("p", &text).expect("spec");
+        let made =
+            synthesize_spec_with("classify", "score: int", Some("str"), &spec).expect("emit");
+        assert_eq!(normalize_source(&made.source), normalize_source(source));
     }
 
     #[test]
