@@ -661,6 +661,52 @@ mod char_mask_tests {
 }
 
 #[cfg(test)]
+mod raw_mask_tests {
+    use super::code_mask;
+
+    #[test]
+    fn a_quote_inside_a_raw_string_is_data() {
+        let text = r##"let a = r#"say "hi" and `x`"#; let z = 1;"##;
+        let mask = code_mask(text);
+        for needle in [r#""hi""#, "`x`"] {
+            let at = text.find(needle).expect(needle);
+            assert!(!mask[at], "{needle} read as code:\n{text}");
+        }
+        let z = text.find("let z").expect("code after");
+        assert!(mask[z], "the code after the raw string is masked:\n{text}");
+    }
+
+    #[test]
+    fn a_raw_string_has_no_escapes() {
+        let text = r##"let a = r"c:\"; let `x` = 1;"##;
+        let mask = code_mask(text);
+        let tick = text.find('`').expect("backtick");
+        assert!(
+            mask[tick],
+            "a backtick after the literal is masked:\n{text}"
+        );
+        let content = text.find("c:\\").expect("content");
+        assert!(!mask[content], "the raw string content is code:\n{text}");
+    }
+
+    #[test]
+    fn a_byte_raw_string_is_one_literal() {
+        let text = r##"let a = br#"`y`"#; let b = 2;"##;
+        let mask = code_mask(text);
+        let tick = text.find('`').expect("backtick");
+        assert!(
+            !mask[tick],
+            "a backtick in a byte raw string is code:\n{text}"
+        );
+        let b = text.find("let b").expect("code after");
+        assert!(
+            mask[b],
+            "the code after the byte raw string is masked:\n{text}"
+        );
+    }
+}
+
+#[cfg(test)]
 mod slice_tests {
     use super::{function_slice, library_function_names};
 
@@ -762,8 +808,123 @@ pub fn has_block_comment(text: &str) -> bool {
         .any(|(at, byte)| byte == b'/' && mask[at] && text.as_bytes().get(at + 1) == Some(&b'*'))
 }
 
-/// True where a byte is code: false inside a string, a char literal, or a
-/// comment. A brace inside `"{}"` or `'{'` is data, not a block delimiter.
+/// The end (one past the closing hash run) of a raw string literal whose
+/// prefix sits at `at`: `r"…"`, `r#"…"#`, `r##"…"##`, and the `b`/`c`
+/// prefixed forms. A raw string has no escapes, and a `"` is content unless a
+/// `#` run of the opening's length follows it. An unterminated literal masks
+/// the rest of the text: the conservative reading.
+fn raw_string_end(bytes: &[u8], at: usize) -> Option<usize> {
+    let start = match bytes[at] {
+        b'r' => at,
+        b'b' | b'c' if bytes.get(at + 1) == Some(&b'r') => at + 1,
+        _ => return None,
+    };
+    // A literal opens a token: `var` is not `v` then a raw string.
+    if at > 0 && (bytes[at - 1].is_ascii_alphanumeric() || bytes[at - 1] == b'_') {
+        return None;
+    }
+    let mut cursor = start + 1;
+    let mut hashes = 0usize;
+    while bytes.get(cursor) == Some(&b'#') {
+        hashes += 1;
+        cursor += 1;
+    }
+    if bytes.get(cursor) != Some(&b'"') {
+        return None;
+    }
+    cursor += 1;
+    while cursor < bytes.len() {
+        if bytes[cursor] == b'"'
+            && (0..hashes).all(|index| bytes.get(cursor + 1 + index) == Some(&b'#'))
+        {
+            return Some(cursor + 1 + hashes);
+        }
+        cursor += 1;
+    }
+    Some(bytes.len())
+}
+
+/// True where a byte may delimit a block: the code mask, with every macro
+/// argument hidden. `json!({ … })` and `format!("{}")` are token trees, not
+/// blocks; their braces and brackets are data at any nesting depth.
+pub fn block_brace_mask(text: &str) -> Vec<bool> {
+    let mut mask = code_mask(text);
+    let bytes = text.as_bytes();
+    let mut at = 0usize;
+    while at < bytes.len() {
+        // A macro call is a name then `!` then a delimiter (`ident ! ( … )` is
+        // legal); a `!` before `=` is a comparison and never opens a tree.
+        if !mask[at]
+            || bytes[at] != b'!'
+            || !bytes
+                .get(at.wrapping_sub(1))
+                .is_some_and(|prev| prev.is_ascii_alphanumeric() || *prev == b'_' || *prev == b'>')
+        {
+            at += 1;
+            continue;
+        }
+        let mut open = at + 1;
+        while open < bytes.len() && bytes[open].is_ascii_whitespace() {
+            open += 1;
+        }
+        let close = match bytes.get(open) {
+            Some(b'(') => b')',
+            Some(b'[') => b']',
+            Some(b'{') => b'}',
+            _ => {
+                at += 1;
+                continue;
+            }
+        };
+        let mut stack = vec![close];
+        let mut end = None;
+        let mut cursor = open + 1;
+        while cursor < bytes.len() {
+            if !mask[cursor] {
+                cursor += 1;
+                continue;
+            }
+            match bytes[cursor] {
+                b'(' => stack.push(b')'),
+                b'[' => stack.push(b']'),
+                b'{' => stack.push(b'}'),
+                b')' | b']' | b'}' => {
+                    if stack.last() == Some(&bytes[cursor]) {
+                        stack.pop();
+                    }
+                    if stack.is_empty() {
+                        end = Some(cursor);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+            cursor += 1;
+        }
+        if let Some(end) = end {
+            for slot in mask.iter_mut().take(end + 1).skip(open) {
+                *slot = false;
+            }
+            at = end + 1;
+        } else {
+            at += 1;
+        }
+    }
+    mask
+}
+
+/// Whether `text` carries a brace that delimits a block, not a macro argument.
+pub fn has_block_brace(text: &str) -> bool {
+    let mask = block_brace_mask(text);
+    text.bytes()
+        .enumerate()
+        .any(|(at, byte)| matches!(byte, b'{' | b'}') && mask[at])
+}
+
+/// True where a byte is code: false inside a string, a raw string, a char
+/// literal, or a comment. A brace inside `"{}"`, `r#"…"#`, or `'{'` is data,
+/// not a block delimiter. A raw string has no escapes and ends only at a `"`
+/// followed by its own `#` run, so a `"` in its content is data too.
 pub fn code_mask(text: &str) -> Vec<bool> {
     let bytes = text.as_bytes();
     let mut mask = vec![true; bytes.len()];
@@ -787,6 +948,16 @@ pub fn code_mask(text: &str) -> Vec<bool> {
                 }
                 at += 1;
             }
+        } else if let Some(end) = raw_string_end(bytes, at) {
+            // The prefix (`r`, `br`, `cr`) stays code: the explainer finds a
+            // raw string by its prefix and swaps it for a placeholder before
+            // any fence scan. Its delimiter, content, and closing hash run are
+            // data.
+            let start = if bytes[at] == b'r' { at } else { at + 1 };
+            for slot in mask.iter_mut().take(end).skip(start + 1) {
+                *slot = false;
+            }
+            at = end;
         } else if bytes[at] == b'"' {
             mask[at] = false;
             at += 1;
