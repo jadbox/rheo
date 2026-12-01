@@ -18,19 +18,20 @@ struct Case {
 const OPEN_DIVERGENCES: usize = 0;
 
 const CASES: &[Case] = &[
-    // A mutation of a place is one law, not a restated span.
+    // A mutation of a place is one law, not a restated span. A compound update
+    // is its own clause, and both adapters state the same verb.
     Case {
         language: Language::Rust,
         source: "struct S { counts: Vec<i64> }\nfn bump(s: &mut S, i: usize) { s.counts[i] += 1; }",
         name: "bump",
-        expect: "sets `s.counts[i]`",
-        open: true,
+        expect: "adds `1` to `s.counts[i]`",
+        open: false,
     },
     Case {
         language: Language::TypeScript,
         source: "export function bump(s, i) { s.counts[i] += 1; }",
         name: "bump",
-        expect: "sets `s.counts[i]`",
+        expect: "adds `1` to `s.counts[i]`",
         open: false,
     },
     // A trailing loop is a statement, never a returned value.

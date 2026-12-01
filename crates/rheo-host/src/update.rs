@@ -310,13 +310,8 @@ pub fn edit_rust(file: &Path, name: &str, old: &str, new: &str) -> Result<WriteR
     let slice = rheo_reason::code_source::function_slice(&source, name)
         .ok_or_else(|| format!("`{name}` is not a function in {}", file.display()))?;
     let sentence = rheo_reason::code_prose::explain_function(slice)?;
-    let occurrences = sentence.matches(old).count();
-    if occurrences != 1 {
-        return Err(format!(
-            "the clause `{old}` occurs {occurrences} times in: {sentence}"
-        ));
-    }
-    let edited = sentence.replacen(old, new, 1);
+    let (old, new) = edit_clause(&sentence, old, new)?;
+    let edited = sentence.replacen(&old, &new, 1);
     // Name a no-op: the canonical body may already be the file's body.
     if let Ok(spec) = rheo_reason::spec::project_prose("write", &edited)
         && let Some(open) = slice.find('{')
@@ -349,6 +344,68 @@ pub fn edit_rust(file: &Path, name: &str, old: &str, new: &str) -> Result<WriteR
     write_rust(file, name, Some(&edited))
 }
 
+/// The `old`/`new` a sentence actually carries. A prompt may still be written
+/// in the pre-compound wording (`sets t to t + v`), which now reads as a plain
+/// assignment: on a miss, retry it as `adds v to t` and read the replacement
+/// the same way, so one edit keeps the compound form.
+fn edit_clause(sentence: &str, old: &str, new: &str) -> Result<(String, String), String> {
+    if sentence.matches(old).count() == 1 {
+        return Ok((old.to_string(), new.to_string()));
+    }
+    if let Some(compound) = compound_from_sets(old)
+        && sentence.matches(&compound).count() == 1
+    {
+        let new = compound_from_sets(new).unwrap_or_else(|| new.to_string());
+        return Ok((compound, new));
+    }
+    Err(format!(
+        "the clause `{old}` occurs {} times in: {sentence}",
+        sentence.matches(old).count()
+    ))
+}
+
+/// `sets `t` to `t + v`` in the older wording is `adds `v` to `t`` in the
+/// current one. The sentence builder is the reader's, so an edit prompt cannot
+/// drift from the vocabulary the seam holds.
+fn compound_from_sets(clause: &str) -> Option<String> {
+    let rest = clause.trim().strip_prefix("sets ")?;
+    let (target, value) = rest.split_once(" to ")?;
+    let target = unfence(target);
+    if target.is_empty() {
+        return None;
+    }
+    let value = unfence(value);
+    let (left, rest) = value.split_once(' ')?;
+    if unfence(left) != target {
+        return None;
+    }
+    let (symbol, right) = rest.trim_start().split_once(' ')?;
+    let op = match symbol {
+        "+" => "+=",
+        "-" => "-=",
+        "*" => "*=",
+        "/" => "/=",
+        _ => return None,
+    };
+    let right = right.trim();
+    if right.is_empty() {
+        return None;
+    }
+    rheo_reason::code_prose::compound_place_clause(target, op, right)
+}
+
+/// Strip one code fence: a leading and a trailing run of backticks.
+fn unfence(text: &str) -> &str {
+    let text = text.trim();
+    let open = text.find(|ch| ch != '`').unwrap_or(text.len());
+    if open == 0 {
+        return text;
+    }
+    let rest = &text[open..];
+    let close = rest.rfind(|ch| ch != '`').map(|at| at + 1).unwrap_or(0);
+    rest[..close].trim()
+}
+
 /// `edit` for TypeScript: one clause of the reader's sentence, re-emitted
 /// through the package's own tests, with a backup and a revert.
 pub fn edit_ts(file: &Path, name: &str, old: &str, new: &str) -> Result<WriteReport, String> {
@@ -356,13 +413,8 @@ pub fn edit_ts(file: &Path, name: &str, old: &str, new: &str) -> Result<WriteRep
         std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let package = package_root(file)?;
     let sentence = rheo_ts::explain_function(&source, name)?;
-    let occurrences = sentence.matches(old).count();
-    if occurrences != 1 {
-        return Err(format!(
-            "the clause `{old}` occurs {occurrences} times in: {sentence}"
-        ));
-    }
-    let edited = sentence.replacen(old, new, 1);
+    let (old, new) = edit_clause(&sentence, old, new)?;
+    let edited = sentence.replacen(&old, &new, 1);
     let (start, end) = rheo_ts::function_range(&source, name)
         .ok_or_else(|| format!("`{name}` is not a function in {}", file.display()))?;
     let slice = &source[start..end];
@@ -1212,9 +1264,16 @@ fn optimize_file_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport,
         let (lawed, discarded) = rheo_reason::optimize::drop_dead_discards(&lawed, &classes);
         let (lawed, folded) = rheo_reason::optimize::fold_loops(&lawed);
         let (lawed, searched) = rheo_reason::optimize::find_loops(&lawed);
-        let lawed_changed =
-            inlined + guarded + called + built + dropped + collapsed + dead + discarded + folded
-                + searched;
+        let lawed_changed = inlined
+            + guarded
+            + called
+            + built
+            + dropped
+            + collapsed
+            + dead
+            + discarded
+            + folded
+            + searched;
         // When the line laws are silent, the sentence's own writer is the
         // rewrite: a closed round trip (`explain(synth) == explain(source)`)
         // proves the printed body is the same mechanism, not the writer's
@@ -2049,5 +2108,32 @@ fn run_test(dir: &Path, filter: Option<&str>) -> Result<(), String> {
             dir.display(),
             String::from_utf8_lossy(&output.stderr)
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::edit_clause;
+
+    #[test]
+    fn an_old_compound_clause_finds_the_new_sentence() {
+        let sentence = "`skip` binds `mut index` to `0`; while `index < text.len()` [adds `1` to `index`]; returns `index`.";
+        let (old, new) = edit_clause(
+            sentence,
+            "sets `index` to `index + 1`",
+            "sets `index` to `index + 2`",
+        )
+        .expect("the old wording finds the clause");
+        assert_eq!(old, "adds `1` to `index`");
+        assert_eq!(new, "adds `2` to `index`");
+    }
+
+    #[test]
+    fn a_plain_assignment_still_matches_literally() {
+        let sentence = "`f` binds `mut x` to `0`; sets `x` to `x + 1`; returns `x`.";
+        let (old, new) = edit_clause(sentence, "sets `x` to `x + 1`", "sets `x` to `x + 2`")
+            .expect("a plain assignment is literal");
+        assert_eq!(old, "sets `x` to `x + 1`");
+        assert_eq!(new, "sets `x` to `x + 2`");
     }
 }
