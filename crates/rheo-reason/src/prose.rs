@@ -124,6 +124,21 @@ pub(crate) fn harmonize(sentence: &str) -> String {
     out
 }
 
+/// The lead of a clause sentence: the owner's name, with its bindings when
+/// there are any. The separator is a space when the name is the first clause
+/// and `; ` when the loop or guard is a later one. One assembly law for every
+/// adapter: the name is not itself a clause.
+pub fn clause_lead(name: &str, prefix: &str) -> (String, &'static str) {
+    if prefix.trim().is_empty() {
+        (fence(name), " ")
+    } else {
+        (
+            format!("{} {}", fence(name), prefix.trim().trim_end_matches(';')),
+            "; ",
+        )
+    }
+}
+
 pub fn fence(text: &str) -> String {
     // The delimiter run must be longer than any run inside the span, or the
     // span closes early: a literal `a``b` needs three, not two. A run longer

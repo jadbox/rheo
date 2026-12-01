@@ -1650,11 +1650,7 @@ fn loop_tail(name: &str, prefix: &str, body: &str) -> Result<String, String> {
             .chars()
             .all(|ch| ch.is_ascii_alphanumeric() || ch == '_');
         if steps.is_empty() {
-            let lead = if prefix.is_empty() {
-                rheo_reason::adapter::fence(name)
-            } else {
-                format!("{} {prefix}", rheo_reason::adapter::fence(name))
-            };
+            let (lead, glue) = rheo_reason::adapter::clause_lead(name, prefix);
             let clause = rheo_reason::adapter::loop_clause(verb, &target, &value);
             let body_form = if place {
                 format!(
@@ -1671,19 +1667,13 @@ fn loop_tail(name: &str, prefix: &str, body: &str) -> Result<String, String> {
                     clause
                 )
             };
-            // The name is not a clause: an empty prefix glues with a space,
-            // so the sentence has no empty clause after it.
-            let glue = if prefix.is_empty() { " " } else { "; " };
+            // The name is not a clause: `clause_lead` supplies the glue.
             return Ok(format!(
                 "{lead}{glue}{body_form}; returns {}.",
                 rheo_reason::adapter::fence(&flat(ret))
             ));
         }
-        let lead = if prefix.is_empty() {
-            rheo_reason::adapter::fence(name)
-        } else {
-            format!("{} {prefix}", rheo_reason::adapter::fence(name))
-        };
+        let (lead, glue) = rheo_reason::adapter::clause_lead(name, prefix);
         let clause = rheo_reason::adapter::loop_clause(verb, &target, &value);
         let body_form = if place {
             format!(
@@ -1712,9 +1702,7 @@ fn loop_tail(name: &str, prefix: &str, body: &str) -> Result<String, String> {
             "returns {}",
             rheo_reason::adapter::fence(&flat(ret))
         ));
-        // The name is not a clause: it glues to the first one, so the sentence
-        // has no empty clause after it.
-        let glue = if prefix.is_empty() { " " } else { "; " };
+        // The name is not a clause: `clause_lead` supplies the glue.
         let head = format!("{}{glue}{}", clauses[0], clauses[1]);
         let rest = clauses[2..].join("; ");
         return Ok(format!("{head}; {rest}."));
@@ -1753,14 +1741,7 @@ fn loop_block(
     if clauses.is_empty() {
         return Err("an empty loop body".to_string());
     }
-    let (lead, glue) = if prefix.is_empty() {
-        (rheo_reason::adapter::fence(name), " ")
-    } else {
-        (
-            format!("{} {prefix}", rheo_reason::adapter::fence(name)),
-            "; ",
-        )
-    };
+    let (lead, glue) = rheo_reason::adapter::clause_lead(name, prefix);
     Ok(format!(
         "{lead}{glue}for each {} in {} [{}]; returns {}.",
         rheo_reason::adapter::fence(pattern),

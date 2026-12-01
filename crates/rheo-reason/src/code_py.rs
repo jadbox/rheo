@@ -448,20 +448,6 @@ fn guard_chain(name: &str, body: &str) -> Option<String> {
 }
 
 /// `for value in values:` / `    total += value` / `return total`.
-/// The sentence lead: the name alone, or the name with its bindings. The
-/// separator is a space when there is no binding, a `; ` when the loop is a
-/// later clause.
-fn lead_and_glue(name: &str, prefix: &str) -> (String, &'static str) {
-    if prefix.trim().is_empty() {
-        (format!("`{name}`"), " ")
-    } else {
-        (
-            format!("`{name}` {}", prefix.trim().trim_end_matches(';')),
-            "; ",
-        )
-    }
-}
-
 fn loop_tail(name: &str, prefix: &str, body: &str) -> Result<String, String> {
     let (header, block, tail) = first_block(body)?;
     let header = header.strip_prefix("for ").ok_or("not a for loop")?;
@@ -488,7 +474,7 @@ fn loop_tail(name: &str, prefix: &str, body: &str) -> Result<String, String> {
         && let Some(value) = rest.strip_suffix(')')
         && let Some(ret) = tail.strip_prefix("return ")
     {
-        let (lead, glue) = lead_and_glue(name, prefix);
+        let (lead, glue) = crate::prose::clause_lead(name, prefix);
         return Ok(format!(
             "{lead}{glue}for each `{}` in `{}` [when `{}` [appends `{}` to `{}`]]; returns `{}`.",
             pattern.trim(),
@@ -511,7 +497,7 @@ fn loop_tail(name: &str, prefix: &str, body: &str) -> Result<String, String> {
         && let Some(value) = second.trim().strip_prefix("yield ")
         && tail.trim().is_empty()
     {
-        let (lead, glue) = lead_and_glue(name, prefix);
+        let (lead, glue) = crate::prose::clause_lead(name, prefix);
         return Ok(format!(
             "{lead}{glue}for each `{}` in `{}` [when `{}` [then `yield {}`]].",
             pattern.trim(),
@@ -530,7 +516,7 @@ fn loop_tail(name: &str, prefix: &str, body: &str) -> Result<String, String> {
         if !tail.trim().is_empty() {
             return Err("a yield loop with a tail is not the shape".to_string());
         }
-        let (lead, glue) = lead_and_glue(name, prefix);
+        let (lead, glue) = crate::prose::clause_lead(name, prefix);
         return Ok(format!(
             "{lead}{glue}for each `{}` in `{}` [then `yield {}`].",
             pattern.trim(),

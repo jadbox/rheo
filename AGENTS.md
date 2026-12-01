@@ -145,6 +145,14 @@ This section is the standing review rule for every reasoner change.
    refuse. No new Rust-only rule without a second surface or an explicit
    bounded claim.
 
+   **Adapter thinness.** An adapter owns syntax: lexing, block structure, and
+   the surface→clause table. It does not decide mechanisms. A branch that
+   reads one idiom as a mechanism is a smell: either the sentence belongs to
+   the shared clause grammar, or the rule is syntax and must be a table row,
+   not a law. A new language is a lexer, a block splitter, and a statement
+   table — not a second reader. When an adapter grows a law, ask what the
+   shared grammar is missing.
+
 ## Laws the gate has measured
 
 Each of these was learned by a measured failure, not by preference. They are
