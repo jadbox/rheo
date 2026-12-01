@@ -7,9 +7,9 @@
 //! contradicts itself and the sentences that carry the numbers are the
 //! conflict.
 //!
-//! Reading is one forward pass over a sentence. A role verb sets the role of
-//! the numbers that follow it, a run of numbers separated by commas or `and`
-//! shares one unit and sums, and the unit ends the run. That is the whole
+//! Reading is one forward pass over a sentence. A verb sets the role of the
+//! numbers that follow it, a run of numbers separated by commas or `and`
+//! shares one unit and sums, and a unit ends the run. That is the whole
 //! grammar; everything it cannot place is counted as skipped rather than
 //! guessed:
 //!
@@ -18,6 +18,22 @@
 //! - a hedged part (`about 5 weeks`) has no exact value, so it is not summed;
 //! - two upper bounds in one dimension leave the parts unattributable, and the
 //!   audit says so instead of assigning them to both.
+//!
+//! Three clause forms are read:
+//!
+//! - **accrual / bound**: a role verb plus a physical quantity (`takes 5 weeks`,
+//!   `ships in 12 weeks`); parts in one dimension sum against the bound.
+//! - **count assertion**: an integer and a plural kind (`201 binaries`,
+//!   `the bundle has 201 binaries`); the declared subject is carried with the
+//!   claim.
+//! - **ratio**: `n/m` or `n of m` and an optional kind (`30/30 exact`,
+//!   `1 of 10 quantities`); it is a fraction, not a count.
+//!
+//! Count and ratio claims are compared only when they share a subject, a unit
+//! kind, a role, and a section. A different value for the same subject in one
+//! scope is a contradiction; the same pair across sections is a state change,
+//! not a contradiction. A range (`1–2 hours`) and an open bound (`70+`) have no
+//! exact value and refuse.
 
 use rheo_math::exact::{Exact, format_exact};
 use rheo_math::units::{self, Dimension};
@@ -38,6 +54,93 @@ const HEDGE: &[&str] = &[
     "almost",
 ];
 const LOWER: &[&str] = &["least", "minimum", "earlier", "fewer"];
+
+/// A verb that asserts a value (`the release has 3 binaries`, `the suite is
+/// 807 tests`). It sets the subject but never opens an accrual run.
+const DECLARATIVE: &[&str] = &[
+    "is",
+    "are",
+    "was",
+    "were",
+    "has",
+    "have",
+    "had",
+    "contains",
+    "contain",
+    "includes",
+    "include",
+    "holds",
+    "hold",
+    "reports",
+    "report",
+    "totals",
+    "total",
+    "comprises",
+    "comprise",
+    "counts",
+    "count",
+    "remains",
+    "remain",
+];
+
+/// A cue that the value is not exact. A range, an open bound, or a hedge has
+/// no single value, so it refuses rather than joining a comparison.
+const INEXACT: &[&str] = &[
+    "up",
+    "most",
+    "more",
+    "less",
+    "fewer",
+    "over",
+    "under",
+    "some",
+    "several",
+    "many",
+    "about",
+    "approximately",
+    "roughly",
+    "around",
+    "nearly",
+    "almost",
+];
+
+/// A cue that the sentence reports another state, so two values are a
+/// revision, not a contradiction.
+const STATE: &[&str] = &[
+    "before",
+    "after",
+    "previously",
+    "formerly",
+    "earlier",
+    "later",
+    "now",
+    "currently",
+    "revised",
+    "updated",
+    "was",
+    "were",
+    "used",
+];
+
+const PREPOSITIONS: &[&str] = &[
+    "of", "to", "in", "on", "at", "by", "for", "from", "with", "without", "into", "onto", "over",
+    "under", "about", "across", "within", "per", "as", "via", "through", "between", "among",
+];
+
+/// Function words that cannot head a subject or name a counted kind.
+const STOP: &[&str] = &[
+    "a", "an", "the", "this", "that", "these", "those", "it", "its", "they", "them", "their",
+    "there", "we", "our", "you", "your", "he", "him", "his", "she", "her", "i", "me", "my", "us",
+    "is", "are", "was", "were", "be", "been", "being", "has", "have", "had", "do", "does", "did",
+    "done", "can", "could", "should", "would", "will", "shall", "may", "might", "must", "and",
+    "or", "but", "nor", "so", "if", "then", "than", "as", "of", "to", "in", "on", "at", "by",
+    "for", "with", "without", "from", "into", "onto", "over", "under", "about", "across", "within",
+    "per", "not", "no", "yes", "all", "any", "some", "each", "every", "both", "either", "neither",
+    "more", "most", "less", "least", "fewer", "many", "much", "such", "only", "also", "still",
+    "now", "just", "very", "too", "again", "here", "when", "where", "which", "who", "whom",
+    "whose", "what", "why", "how", "one", "two", "three", "four", "five", "six", "seven", "eight",
+    "nine", "ten",
+];
 
 const NUMBERS: &[(&str, i64)] = &[
     ("one", 1),
@@ -85,6 +188,13 @@ pub struct Claim {
     pub dimension: Dimension,
     pub value: Exact,
     pub role: Role,
+    /// The noun phrase the clause attributes the value to, when the sentence
+    /// states one. A claim without a subject is read but never compared.
+    pub subject: Option<String>,
+    /// A fraction (`n/m`, `n of m`), not a count of the subject.
+    pub ratio: bool,
+    /// An assertion of a value, as opposed to an accrual that joins a sum.
+    pub declared: bool,
 }
 
 impl Claim {
@@ -116,6 +226,8 @@ pub struct Overrun {
     pub parts: Vec<usize>,
     pub bound: usize,
     pub cuts: Vec<Cut>,
+    /// The subject both sides attribute the value to, when there is one.
+    pub subject: Option<String>,
 }
 
 impl Overrun {
@@ -228,8 +340,13 @@ impl Audit {
                     }
                 }
                 Finding::Overrun(overrun) => {
+                    let subject = overrun
+                        .subject
+                        .as_ref()
+                        .map(|subject| format!(" for `{subject}`"))
+                        .unwrap_or_default();
                     out.push_str(&format!(
-                        "contradiction: {} {} exceeds {} {}\n",
+                        "contradiction: {} {} exceeds {} {}{subject}\n",
                         overrun.total_text(),
                         overrun.unit,
                         overrun.limit_text(),
@@ -283,6 +400,7 @@ pub fn audit(text: &str) -> Audit {
         }
     }
     found.findings.extend(findings(&found.claims));
+    found.findings.extend(disagreements(&found.claims));
     found
 }
 
@@ -339,15 +457,171 @@ fn number(token: &str) -> Option<Exact> {
     Some(Exact::from_integer(word.into()))
 }
 
+fn unmark(word: &str) -> &str {
+    word.trim_matches(|c: char| matches!(c, '*' | '`' | '_' | '"' | '\''))
+}
+
+/// A number, a `n/m` fraction, or a `n-noun` count compound. The flag is true
+/// for a fraction.
+fn quantity(word: &str) -> Option<(Exact, bool)> {
+    // A numeral inside a code span is an example or an identifier (`0100`),
+    // not a claim about the document.
+    if word.contains('`') {
+        return None;
+    }
+    let word = unmark(word);
+    if let Some((numerator, denominator)) = word.split_once('/')
+        && !numerator.is_empty()
+        && !denominator.is_empty()
+        && numerator.chars().all(|c| c.is_ascii_digit())
+        && denominator.chars().all(|c| c.is_ascii_digit())
+    {
+        let numerator = rheo_math::exact::parse(numerator).ok()?;
+        let denominator = rheo_math::exact::parse(denominator).ok()?;
+        if denominator == Exact::from_integer(0.into()) {
+            return None;
+        }
+        return Some((numerator / denominator, true));
+    }
+    number(word).map(|value| (value, false))
+}
+
+/// `1–2`, `1-2`, `70+`, `~40`: a range or an open bound has no exact value.
+fn is_inexact_number(word: &str) -> bool {
+    if word.contains('`') {
+        return false;
+    }
+    let word = unmark(word);
+    if word.starts_with('~') || word.ends_with('+') {
+        return word.chars().any(|c| c.is_ascii_digit());
+    }
+    if word.contains('–') || word.contains('—') {
+        return word.chars().any(|c| c.is_ascii_digit());
+    }
+    if let Some((left, right)) = word.split_once('-') {
+        return !left.is_empty()
+            && !right.is_empty()
+            && left.chars().all(|c| c.is_ascii_digit())
+            && right.chars().all(|c| c.is_ascii_digit());
+    }
+    false
+}
+
+/// `45-case`, `30-prompt`: an integer and the kind it counts.
+fn compound(word: &str) -> Option<(Exact, String)> {
+    if word.contains('`') {
+        return None;
+    }
+    let word = unmark(word);
+    let (left, right) = word.split_once('-')?;
+    if left.is_empty()
+        || right.len() < 2
+        || right.contains('-')
+        || !left.chars().all(|c| c.is_ascii_digit())
+        || !right.chars().all(|c| c.is_alphabetic())
+    {
+        return None;
+    }
+    Some((
+        rheo_math::exact::parse(left).ok()?,
+        units::singularize(right),
+    ))
+}
+
+/// A physical unit. Named resources are counts, handled by `count_kind`.
 fn unit_of(word: &str) -> Option<units::Unit> {
-    let unit = units::resolve(word);
+    let unit = units::resolve(unmark(word));
     (!matches!(unit.dimension, Dimension::Named(_))).then_some(unit)
 }
 
-/// One forward pass: role verbs set the role, numbers accumulate into a run,
-/// and a unit closes the run. Adjacent sums (`+`, `plus`, or `and` in a role
-/// clause) reduce when dimensions match and emit `DimensionError` when they
-/// differ.
+/// A plural kind a number counts (`tests`, `binaries`, `laws`).
+fn count_kind(word: &str) -> Option<String> {
+    let word = stem(unmark(word));
+    if word.len() < 4 || !word.chars().all(|c| c.is_alphabetic()) || STOP.contains(&word) {
+        return None;
+    }
+    let plural = word.ends_with('s')
+        && !word.ends_with("ss")
+        && !word.ends_with("us")
+        && !word.ends_with("is")
+        && !word.ends_with("ous");
+    plural.then(|| units::singularize(word))
+}
+
+/// The kind a fraction is about (`30/30 exact`, `3763/3763 explained`).
+fn kind_word(word: &str) -> Option<String> {
+    let word = stem(unmark(word));
+    if word.len() < 2 || !word.chars().all(|c| c.is_alphabetic()) || STOP.contains(&word) {
+        return None;
+    }
+    Some(units::singularize(word))
+}
+
+fn is_modifier(word: &str) -> bool {
+    let word = stem(unmark(word));
+    word.len() >= 2 && word.chars().all(|c| c.is_alphabetic()) && !STOP.contains(&word)
+}
+
+fn declares(word: &str) -> bool {
+    DECLARATIVE.contains(&stem(unmark(word)))
+}
+
+fn opens_clause(word: &str) -> bool {
+    classify(word).is_some() || declares(word)
+}
+
+fn content_word(word: &str) -> Option<String> {
+    let word = stem(unmark(word));
+    if word.len() < 2 || STOP.contains(&word) || word.chars().any(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    word.chars()
+        .all(|c| c.is_alphabetic() || matches!(c, '-' | '_' | '.' | '/'))
+        .then(|| word.to_string())
+}
+
+/// The noun phrase before a clause verb, without determiners (`The release` ->
+/// `release`). A missing subject is `None`, and a claim without one is never
+/// compared.
+fn subject_of(clause: &[String]) -> Option<String> {
+    let tail: Vec<&String> = clause.iter().rev().take(4).rev().collect();
+    (!tail.is_empty()).then(|| {
+        tail.into_iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .join(" ")
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn push_claim(
+    claims: &mut Vec<Claim>,
+    section: &str,
+    sentence: &str,
+    unit: units::Unit,
+    value: Exact,
+    role: Role,
+    subject: Option<String>,
+    ratio: bool,
+    declared: bool,
+) {
+    claims.push(Claim {
+        section: section.to_string(),
+        sentence: sentence.to_string(),
+        unit: unit.name.clone(),
+        dimension: unit.dimension,
+        value,
+        role,
+        subject,
+        ratio,
+        declared,
+    });
+}
+
+/// One forward pass: a verb sets the role and the subject, numbers accumulate
+/// into a run, and a unit closes the run. Adjacent sums (`+`, `plus`, or `and`
+/// in a role clause) reduce when dimensions match and emit `DimensionError`
+/// when they differ. Count and ratio kinds close a run without a role verb.
 fn read(
     words: &[String],
     sentence: &str,
@@ -358,16 +632,67 @@ fn read(
     let mut skipped = 0;
     let mut dim_errors = Vec::new();
     let mut role: Option<Role> = None;
+    let mut declared = false;
     let mut run: Option<Exact> = None;
+    let mut run_label: Option<String> = None;
+    let mut ratio = false;
+    let mut partitive: Option<Exact> = None;
     let mut hedged = false;
+    let mut subject: Option<String> = None;
+    let mut clause: Vec<String> = Vec::new();
+    let mut modifiers = 0usize;
     let mut last_qty: Option<(units::Unit, bool)> = None;
     let mut pending_sum = false;
     for (index, word) in words.iter().enumerate() {
-        if let Some(value) = number(word) {
-            run = Some(match run {
-                Some(sum) => sum + value,
-                None => value,
-            });
+        if is_inexact_number(word) {
+            skipped += 1;
+            run = None;
+            run_label = None;
+            ratio = false;
+            partitive = None;
+            modifiers = 0;
+            last_qty = None;
+            pending_sum = false;
+            continue;
+        }
+        if let Some((value, is_ratio)) = quantity(word) {
+            // `phase one takes`: a number in front of the verb labels the
+            // subject; it is not a quantity.
+            if !is_ratio
+                && let Some(next) = words.get(index + 1)
+                && opens_clause(next)
+            {
+                let label = content_word(word).or_else(|| {
+                    let word = stem(unmark(word));
+                    word.chars()
+                        .all(|c| c.is_alphabetic())
+                        .then(|| word.to_string())
+                });
+                if let Some(label) = label {
+                    clause.push(label);
+                }
+                run = None;
+                run_label = None;
+                ratio = false;
+                partitive = None;
+                modifiers = 0;
+                continue;
+            }
+            if partitive.is_none() && !is_ratio && !ratio {
+                run = Some(match run {
+                    Some(sum) => sum + value,
+                    None => value,
+                });
+                run_label = Some(match &run {
+                    Some(value) => format_exact(value),
+                    None => stem(unmark(word)).to_string(),
+                });
+            } else {
+                run = Some(value);
+                run_label = Some(stem(unmark(word)).to_string());
+                ratio = is_ratio;
+            }
+            modifiers = 0;
             continue;
         }
         if matches!(word.as_str(), "+" | "plus") {
@@ -383,93 +708,301 @@ fn read(
             continue;
         }
         if matches!(word.as_str(), "," | "&") {
+            // A held modifier does not bridge a list boundary: `one order,
+            // one ledger` is a list, not a sum. A plain number run does
+            // (`5, 6, and 4 weeks`).
+            if modifiers > 0 {
+                run = None;
+                run_label = None;
+                partitive = None;
+                modifiers = 0;
+            }
+            // A fraction with no kind is still a claim (`0/2`).
+            if ratio && let Some(value) = run.take() {
+                partitive = None;
+                push_claim(
+                    &mut claims,
+                    section,
+                    sentence,
+                    units::resolve("ratio"),
+                    value,
+                    role.unwrap_or(Role::Part),
+                    subject.clone(),
+                    true,
+                    true,
+                );
+                last_qty = Some((units::resolve("ratio"), true));
+            }
+            subject = None;
+            clause.clear();
             continue;
         }
-        if HEDGE.contains(&word.as_str()) {
+        if HEDGE.contains(&word.as_str()) || INEXACT.contains(&word.as_str()) {
             hedged = true;
+            continue;
+        }
+        if word == "of" {
+            if let Some(value) = run.take() {
+                if value.is_integer() {
+                    partitive = Some(value);
+                    modifiers = 0;
+                    continue;
+                }
+                skipped += 1;
+            }
+            subject = None;
+            clause.clear();
+            modifiers = 0;
+            ratio = false;
+            last_qty = None;
+            pending_sum = false;
             continue;
         }
         if let Some(found) = classify(word) {
             // A verb opens a new clause: a number before it belongs to the
             // previous one (`phase one` is a label, not a quantity).
             run = None;
+            run_label = None;
+            ratio = false;
+            partitive = None;
+            modifiers = 0;
             last_qty = None;
             pending_sum = false;
+            subject = subject_of(&clause);
+            clause.clear();
             role = Some(found);
+            declared = false;
+            hedged = false;
             continue;
         }
-        // `a week` is one week when the next word is a unit.
+        // A declarative sets the subject, but never overrides a bound that a
+        // word already stated (`the budget is 2000 dollars`).
+        if declares(word) && role.is_none() {
+            run = None;
+            run_label = None;
+            ratio = false;
+            partitive = None;
+            modifiers = 0;
+            last_qty = None;
+            pending_sum = false;
+            subject = subject_of(&clause);
+            clause.clear();
+            role = Some(Role::Part);
+            declared = true;
+            hedged = false;
+            continue;
+        }
+        // `a week` is one week when the next word is a unit that ends the
+        // phrase. `a second question` is an ordinal, not a duration.
         if matches!(word.as_str(), "a" | "an")
             && role.is_some()
             && words
                 .get(index + 1)
                 .and_then(|next| unit_of(next))
                 .is_some()
+            && words
+                .get(index + 2)
+                .and_then(|after| content_word(after))
+                .is_none()
         {
             run = Some(Exact::from_integer(1.into()));
+            run_label = Some("1".to_string());
             continue;
         }
-        let Some(unit) = unit_of(word) else {
-            // Any other word closes the run: `12 sections` is not a quantity.
-            run = None;
-            last_qty = None;
-            pending_sum = false;
-            continue;
-        };
-        let Some(value) = run.take() else {
-            last_qty = None;
-            pending_sum = false;
-            continue;
-        };
-        if pending_sum && let Some((prev_unit, prev_claimed)) = last_qty.take() {
-            pending_sum = false;
-            if prev_unit.dimension == unit.dimension {
-                if prev_claimed
-                    && let Some(last) = claims.last_mut()
-                    && let Ok((converted, _)) = units::convert(&value, &unit, &prev_unit)
-                {
-                    last.value += converted;
-                    last_qty = Some((prev_unit, true));
-                } else {
-                    last_qty = Some((prev_unit, false));
+        if let Some(unit) = unit_of(word)
+            && let Some(value) = run.take()
+        {
+            run_label = None;
+            let value = if let Some(numerator) = partitive.take() {
+                ratio = true;
+                numerator / value
+            } else {
+                value
+            };
+            if pending_sum && let Some((prev_unit, prev_claimed)) = last_qty.take() {
+                pending_sum = false;
+                if prev_unit.dimension == unit.dimension {
+                    if prev_claimed
+                        && let Some(last) = claims.last_mut()
+                        && let Ok((converted, _)) = units::convert(&value, &unit, &prev_unit)
+                    {
+                        last.value += converted;
+                        last_qty = Some((prev_unit, true));
+                    } else {
+                        last_qty = Some((prev_unit, false));
+                    }
+                    hedged = false;
+                    continue;
                 }
-                hedged = false;
-                continue;
+                // Different named kinds are separate counts, not a type error.
+                if !matches!(prev_unit.dimension, Dimension::Named(_))
+                    && !matches!(unit.dimension, Dimension::Named(_))
+                {
+                    dim_errors.push(Finding::DimensionError {
+                        section: section.to_string(),
+                        sentence: sentence.to_string(),
+                        left_unit: prev_unit.name,
+                        left_dimension: prev_unit.dimension,
+                        right_unit: unit.name,
+                        right_dimension: unit.dimension,
+                    });
+                    hedged = false;
+                    continue;
+                }
             }
-            dim_errors.push(Finding::DimensionError {
-                section: section.to_string(),
-                sentence: sentence.to_string(),
-                left_unit: prev_unit.name,
-                left_dimension: prev_unit.dimension,
-                right_unit: unit.name,
-                right_dimension: unit.dimension,
-            });
+            pending_sum = false;
+            let placeable = !ratio
+                && !hedged
+                && match role {
+                    // A declared physical value is a count-style assertion,
+                    // read only when its unit kind is named.
+                    Some(Role::Part) => !declared,
+                    Some(Role::Bound) => !lower_bound,
+                    None => false,
+                };
+            if placeable {
+                push_claim(
+                    &mut claims,
+                    section,
+                    sentence,
+                    unit.clone(),
+                    value,
+                    role.unwrap_or(Role::Part),
+                    subject.clone(),
+                    false,
+                    declared,
+                );
+                last_qty = Some((unit, true));
+            } else {
+                skipped += 1;
+                last_qty = Some((unit, false));
+            }
             hedged = false;
             continue;
         }
-        pending_sum = false;
-        let placeable = match role {
-            Some(Role::Part) => !hedged,
-            Some(Role::Bound) => !lower_bound,
-            None => false,
-        };
-        if placeable {
-            claims.push(Claim {
-                section: section.to_string(),
-                sentence: sentence.to_string(),
-                unit: unit.name.clone(),
-                dimension: unit.dimension.clone(),
+        // A count (`201 binaries`) or a fraction kind (`30/30 exact`) closes
+        // the run. A compound (`45-case`) is a count with its kind fused.
+        if run.is_none()
+            && let Some((value, kind)) = compound(word)
+        {
+            let unit = units::resolve(&kind);
+            push_claim(
+                &mut claims,
+                section,
+                sentence,
+                unit.clone(),
                 value,
-                role: role.unwrap_or(Role::Part),
-            });
+                Role::Part,
+                subject.clone(),
+                false,
+                true,
+            );
             last_qty = Some((unit, true));
+            continue;
+        }
+        if let Some(value) = run.take() {
+            let value = if let Some(numerator) = partitive.take() {
+                ratio = true;
+                numerator / value
+            } else {
+                value
+            };
+            let kind = if ratio {
+                kind_word(word)
+            } else if value.is_integer() {
+                count_kind(word)
+            } else {
+                None
+            };
+            // `three phases take`: the count labels the subject.
+            if !ratio
+                && let Some(kind) = &kind
+                && let Some(next) = words.get(index + 1)
+                && opens_clause(next)
+            {
+                if let Some(label) = run_label.take() {
+                    clause.push(label);
+                }
+                clause.push(kind.clone());
+                run = None;
+                ratio = false;
+                partitive = None;
+                modifiers = 0;
+                continue;
+            }
+            if let Some(kind) = kind {
+                let assertion = declared || role.is_none();
+                let unit = units::resolve(&kind);
+                if !hedged && assertion {
+                    push_claim(
+                        &mut claims,
+                        section,
+                        sentence,
+                        unit.clone(),
+                        value,
+                        role.unwrap_or(Role::Part),
+                        subject.clone(),
+                        ratio,
+                        assertion,
+                    );
+                    last_qty = Some((unit, true));
+                } else {
+                    skipped += 1;
+                    last_qty = Some((unit, false));
+                }
+                ratio = false;
+                partitive = None;
+                modifiers = 0;
+                hedged = false;
+                continue;
+            }
+            // Hold a modifier (`false` in `0 false answers`) for two words.
+            if !ratio && partitive.is_none() && modifiers < 2 && is_modifier(word) {
+                run = Some(value);
+                modifiers += 1;
+                continue;
+            }
+            run = None;
+        }
+        ratio = false;
+        partitive = None;
+        modifiers = 0;
+        pending_sum = false;
+        if PREPOSITIONS.contains(&stem(unmark(word))) {
+            subject = None;
+            clause.clear();
+            continue;
+        }
+        if let Some(content) = content_word(word) {
+            clause.push(content);
+            if clause.len() > 8 {
+                clause.remove(0);
+            }
+        }
+    }
+    if let Some(value) = run.take() {
+        let value = if let Some(numerator) = partitive.take() {
+            ratio = true;
+            numerator / value
+        } else {
+            value
+        };
+        if ratio {
+            push_claim(
+                &mut claims,
+                section,
+                sentence,
+                units::resolve("ratio"),
+                value,
+                role.unwrap_or(Role::Part),
+                subject,
+                true,
+                true,
+            );
         } else {
             skipped += 1;
-            last_qty = Some((unit, false));
         }
-        hedged = false;
-    }
-    if run.is_some() {
+    } else if partitive.is_some() {
         skipped += 1;
     }
     (claims, skipped, dim_errors)
@@ -479,7 +1012,12 @@ fn findings(claims: &[Claim]) -> Vec<Finding> {
     let mut out = Vec::new();
     let mut bounds: Vec<(Dimension, Vec<usize>)> = Vec::new();
     for (index, claim) in claims.iter().enumerate() {
-        if claim.role != Role::Bound {
+        // Accruals sum against a physical bound. A named kind is a count, and
+        // a declared value is compared directly, never accumulated.
+        if claim.role != Role::Bound
+            || claim.declared
+            || matches!(claim.dimension, Dimension::Named(_))
+        {
             continue;
         }
         match bounds
@@ -512,7 +1050,11 @@ fn overrun(claims: &[Claim], bound: usize, dimension: &Dimension) -> Option<Over
         .iter()
         .enumerate()
         .filter(|(index, other)| {
-            *index != bound && other.role == Role::Part && &other.dimension == dimension
+            *index != bound
+                && other.role == Role::Part
+                && !other.declared
+                && !matches!(other.dimension, Dimension::Named(_))
+                && &other.dimension == dimension
         })
         .map(|(index, _)| index)
         .collect();
@@ -559,7 +1101,90 @@ fn overrun(claims: &[Claim], bound: usize, dimension: &Dimension) -> Option<Over
         parts,
         bound,
         cuts,
+        subject: None,
     })
+}
+
+/// Two assertions of the same quantity for one subject that cannot both hold.
+///
+/// A comparison needs all of: the same section (the discourse scope), the same
+/// subject, the same role, the same fraction status, and the same unit kind.
+/// A state-change cue in either sentence makes the pair a revision, not a
+/// contradiction. A claim with no stated subject is read but never compared.
+fn disagreements(claims: &[Claim]) -> Vec<Finding> {
+    struct Group {
+        section: String,
+        subject: String,
+        kind: String,
+        ratio: bool,
+        role: Role,
+        unit: String,
+        low: (Exact, usize),
+        high: (Exact, usize),
+    }
+    let mut groups: Vec<Group> = Vec::new();
+    for (index, claim) in claims.iter().enumerate() {
+        let Some(subject) = claim.subject.as_ref() else {
+            continue;
+        };
+        if state_change(&claim.sentence) {
+            continue;
+        }
+        let kind = match &claim.dimension {
+            Dimension::Named(name) => format!("named:{name}"),
+            other => format!("{other:?}"),
+        };
+        let Some(group) = groups.iter_mut().find(|group| {
+            group.section == claim.section
+                && &group.subject == subject
+                && group.kind == kind
+                && group.ratio == claim.ratio
+                && group.role == claim.role
+        }) else {
+            groups.push(Group {
+                section: claim.section.clone(),
+                subject: subject.clone(),
+                kind,
+                ratio: claim.ratio,
+                role: claim.role,
+                unit: claim.unit.clone(),
+                low: (claim.value.clone(), index),
+                high: (claim.value.clone(), index),
+            });
+            continue;
+        };
+        let target = units::resolve(&group.unit);
+        let from = units::resolve(&claim.unit);
+        let Ok((value, _)) = units::convert(&claim.value, &from, &target) else {
+            continue;
+        };
+        if value < group.low.0 {
+            group.low = (value, index);
+        } else if value > group.high.0 {
+            group.high = (value, index);
+        }
+    }
+    groups
+        .into_iter()
+        .filter(|group| group.low.0 != group.high.0)
+        .map(|group| {
+            Finding::Overrun(Overrun {
+                unit: group.unit,
+                total: group.high.0,
+                limit: group.low.0,
+                parts: vec![group.high.1],
+                bound: group.low.1,
+                cuts: Vec::new(),
+                subject: Some(group.subject),
+            })
+        })
+        .collect()
+}
+
+fn state_change(sentence: &str) -> bool {
+    sentence
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|word| STATE.contains(&word.to_lowercase().as_str()))
 }
 
 /// Headings split the document; the body of each section is joined so a
@@ -628,11 +1253,13 @@ fn sentences(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut current = String::new();
     for (index, &c) in chars.iter().enumerate() {
+        // A dot inside a token (`9.6`, `prompt-bank.tsv`, `rheo.dev`) does not
+        // end a sentence.
         let decimal = c == '.'
             && index > 0
             && index + 1 < chars.len()
-            && chars[index - 1].is_ascii_digit()
-            && chars[index + 1].is_ascii_digit();
+            && chars[index - 1].is_alphanumeric()
+            && chars[index + 1].is_alphanumeric();
         let abbreviation = c == '.'
             && current
                 .split_whitespace()
@@ -662,7 +1289,9 @@ fn tokens(sentence: &str) -> Vec<String> {
         .split_whitespace()
         .map(|token| {
             token
-                .trim_matches(|c: char| matches!(c, '.' | ';' | ':' | '(' | ')' | '[' | ']' | '"'))
+                .trim_matches(|c: char| {
+                    matches!(c, '.' | ';' | ':' | '(' | ')' | '[' | ']' | '"' | '*' | '_')
+                })
                 .to_string()
         })
         .filter(|token| !token.is_empty())
@@ -772,10 +1401,13 @@ mod tests {
     }
 
     #[test]
-    fn a_number_without_a_unit_is_not_a_quantity() {
-        let found = audit("There are 12 sections and 40 pages.\n");
-        assert!(found.claims.is_empty());
-        assert_eq!(found.skipped, 0);
+    fn a_bare_number_is_not_a_quantity_but_a_count_is() {
+        let bare = audit("There are 12 of them.\n");
+        assert!(bare.claims.is_empty());
+        let counted = audit("There are 12 sections and 40 pages.\n");
+        assert_eq!(counted.claims.len(), 2);
+        assert_eq!(counted.claims[0].unit, "section");
+        assert_eq!(counted.claims[1].unit, "page");
     }
 
     #[test]
@@ -844,6 +1476,103 @@ The project ships in 12 weeks.
         let found = audit(text);
         assert!(found.clean(), "unexpected error: {:?}", found.findings);
         assert_eq!(found.claims.len(), 2);
+    }
+
+    #[test]
+    fn a_count_claim_carries_its_subject_and_span() {
+        let text = "# Release\nThe bundle has 201 binaries.\n";
+        let found = audit(text);
+        assert_eq!(found.claims.len(), 1);
+        let claim = &found.claims[0];
+        assert_eq!(claim.section, "Release");
+        assert_eq!(claim.sentence, "The bundle has 201 binaries");
+        assert_eq!(claim.unit, "binary");
+        assert_eq!(claim.value_text(), "201");
+        assert_eq!(claim.subject.as_deref(), Some("bundle"));
+        assert!(!claim.ratio);
+    }
+
+    #[test]
+    fn a_ratio_claim_carries_its_kind_and_span() {
+        let found = audit("The suite is 3763/3763 explained.\n");
+        assert_eq!(found.claims.len(), 1);
+        let claim = &found.claims[0];
+        assert_eq!(claim.unit, "explained");
+        assert_eq!(claim.value_text(), "1");
+        assert_eq!(claim.subject.as_deref(), Some("suite"));
+        assert!(claim.ratio);
+        assert!(claim.sentence.contains("3763/3763 explained"));
+    }
+
+    #[test]
+    fn a_partitive_ratio_is_a_fraction_not_a_count() {
+        let found = audit("The suite is 1 of 10 quantities.\n");
+        assert_eq!(found.claims.len(), 1);
+        let claim = &found.claims[0];
+        assert_eq!(claim.unit, "quantity");
+        assert_eq!(claim.value_text(), "0.1");
+        assert!(claim.ratio);
+    }
+
+    #[test]
+    fn a_compound_count_names_its_kind() {
+        let found = audit("A 45-case bank runs.\n");
+        assert_eq!(found.claims.len(), 1);
+        assert_eq!(found.claims[0].unit, "case");
+        assert_eq!(found.claims[0].value_text(), "45");
+        assert!(found.claims[0].sentence.contains("45-case"));
+    }
+
+    #[test]
+    fn one_subject_with_two_counts_contradicts() {
+        let text = "# Release\nThe bundle has 3 binaries.\nThe bundle has 201 binaries.\n";
+        let found = audit(text);
+        assert!(found.contradicts(), "expected a contradiction");
+        let found_overruns = overruns(&found);
+        assert_eq!(found_overruns.len(), 1);
+        assert_eq!(found_overruns[0].total_text(), "201");
+        assert_eq!(found_overruns[0].limit_text(), "3");
+        assert_eq!(found_overruns[0].subject.as_deref(), Some("bundle"));
+        assert_eq!(found_overruns[0].conflict(&found.claims).len(), 2);
+    }
+
+    #[test]
+    fn a_consistent_document_does_not_contradict() {
+        let text = "# Release\nThe bundle has 201 binaries.\nThe bundle has 201 binaries.\n";
+        let found = audit(text);
+        assert!(found.clean(), "expected clean, got {:?}", found.findings);
+        assert_eq!(found.claims.len(), 2);
+    }
+
+    #[test]
+    fn a_state_change_is_not_a_contradiction() {
+        let text = "# Release\nThe bundle has 3 binaries.\nThe bundle has 201 binaries now.\n";
+        let found = audit(text);
+        assert!(found.clean(), "expected clean, got {:?}", found.findings);
+    }
+
+    #[test]
+    fn different_units_of_one_subject_never_contradict() {
+        let found = audit("The bundle has 40 files and 40 binaries.\n");
+        assert_eq!(found.claims.len(), 2);
+        assert!(found.clean(), "expected clean, got {:?}", found.findings);
+        let mixed = audit("The bundle has 40 s and 40 files.\n");
+        assert!(mixed.clean(), "expected clean, got {:?}", mixed.findings);
+    }
+
+    #[test]
+    fn an_unknown_unit_is_skipped_not_guessed() {
+        let found = audit("The bundle has 40 quux.\n");
+        assert!(found.claims.is_empty());
+        assert_eq!(found.skipped, 1);
+        assert!(found.clean());
+    }
+
+    #[test]
+    fn a_range_and_an_open_bound_are_skipped() {
+        let found = audit("The build takes 1–2 hours and 70+ languages.\n");
+        assert!(found.claims.is_empty(), "{:?}", found.claims);
+        assert_eq!(found.skipped, 2);
     }
 
     #[test]
