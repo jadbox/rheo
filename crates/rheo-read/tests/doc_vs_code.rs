@@ -2,7 +2,7 @@
 //! declaration and either agrees or names the counter-clause (the field and
 //! both spans).
 
-use rheo_read::query::prose::{compare_claim, read_document};
+use rheo_read::query::prose::{compare_claim, compare_claim_body, read_document};
 use rheo_reason::signature::Verdict;
 
 const STR: &str = "fn first_word(s: &String) -> &str {\n    &s[..]\n}";
@@ -47,4 +47,37 @@ fn a_claim_that_names_no_function_is_not_compared() {
     );
     assert_eq!(document.specs.len(), 1);
     assert_eq!(compare_claim(&document.specs[0], STR), None);
+}
+
+#[test]
+fn a_claim_is_confirmed_by_the_payload_the_body_constructs() {
+    let claim = |sentence: &str| {
+        let document = read_document(
+            "body.md",
+            &format!("# Contract\n\n{sentence}\n"),
+            &|word| word == "returns",
+        );
+        document.specs[0].clone()
+    };
+    let number = claim("`pack` returns a number.");
+    assert_eq!(
+        compare_claim_body(&number, "Some(1)"),
+        Some(Verdict::Match),
+        "the payload of Some(1) is a number"
+    );
+    assert_eq!(compare_claim_body(&number, "1"), Some(Verdict::Match));
+    match compare_claim_body(&claim("`pack` returns a string."), "Some(1)") {
+        Some(Verdict::Mismatch { field, doc, source, .. }) => {
+            assert_eq!(field, "return");
+            assert_eq!(doc, "string");
+            assert_eq!(source, "number");
+        }
+        other => panic!("expected a payload mismatch, got {other:?}"),
+    }
+    assert_eq!(
+        compare_claim_body(&number, "self.value()"),
+        Some(Verdict::Refusal(
+            "the body kind is not in the kind table".to_string()
+        ))
+    );
 }

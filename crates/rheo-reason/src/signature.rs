@@ -456,6 +456,31 @@ pub fn kind_from_body(body: &str) -> ReturnKind {
     }
 }
 
+/// The payload a body constructs, unwrapped: `Some(1)` -> number, `Ok(())` ->
+/// unit, `(a, b)` -> tuple. The declaration says the wrapper; the prose names
+/// the payload, so a body check must compare the value, not only `option`.
+pub fn payload_from_body(body: &str) -> ReturnKind {
+    let Some(value) = single_body_value(body) else {
+        return kind_from_body(body);
+    };
+    for prefix in ["Some(", "Ok(", "Err("] {
+        if let Some(rest) = value.strip_prefix(prefix)
+            && let Some(inner) = rest.strip_suffix(')')
+        {
+            return kind_of_expression(inner.trim());
+        }
+    }
+    kind_from_body(body)
+}
+
+/// The body when it is one value expression (a tail or a single `return`).
+fn single_body_value(body: &str) -> Option<&str> {
+    let text = body.trim();
+    let text = text.strip_prefix("return ").unwrap_or(text).trim();
+    let text = text.trim_end_matches(';').trim();
+    (!text.is_empty() && !text.contains(';') && !text.contains('\n')).then_some(text)
+}
+
 /// A prose summary names the success payload; `Option`/`Result` realizes it.
 pub fn kinds_agree(doc: ReturnKind, code: ReturnKind) -> bool {
     if doc == code {
@@ -717,6 +742,17 @@ mod tests {
             kind_from_body("return true;\nreturn 3;"),
             ReturnKind::Unknown
         );
+    }
+
+    #[test]
+    fn a_payload_is_the_value_the_wrapper_carries() {
+        assert_eq!(payload_from_body("Some(1)"), ReturnKind::Number);
+        assert_eq!(payload_from_body("Ok(3)"), ReturnKind::Number);
+        assert_eq!(payload_from_body("Err(true)"), ReturnKind::Bool);
+        assert_eq!(payload_from_body("return Some(\"done\");"), ReturnKind::String);
+        assert_eq!(payload_from_body("(a, b)"), ReturnKind::Tuple);
+        // A body that is not one value expression has no payload to compare.
+        assert_eq!(payload_from_body("self.len()"), ReturnKind::Unknown);
     }
 
     #[test]

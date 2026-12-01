@@ -106,3 +106,28 @@ fn another_language_names_the_missing_contract_adapter() {
     assert!(stderr.contains("TypeScript has no contract adapter"), "{stderr}");
     let _ = fs::remove_dir_all(dir);
 }
+const PACK: &str = "fn pack() -> Option<i32> {\n    Some(1)\n}\n";
+const BAD: &str = "fn pack() -> Option<i32> {\n    Some(\"x\")\n}\n";
+
+#[test]
+fn a_body_that_constructs_another_payload_is_a_finding() {
+    let Some(lexicon) = require_lexicon() else {
+        return;
+    };
+    let dir = fixture("body", PACK);
+    fs::write(
+        dir.join("contract.md"),
+        "# Contract\n\nThe `pack` function returns a number.\n",
+    )
+    .expect("contract");
+    let (stdout, stderr, code) = review(&dir, &lexicon, "contract.md", "lib.rs");
+    assert_eq!(code, Some(0), "{stdout:?} {stderr:?}");
+    assert!(stdout.contains("body 1 agree"), "{stdout}");
+    fs::write(dir.join("lib.rs"), BAD).expect("bad body");
+    let (stdout, stderr, code) = review(&dir, &lexicon, "contract.md", "lib.rs");
+    assert_eq!(code, Some(2), "{stdout:?} {stderr:?}");
+    assert!(stdout.contains("body mismatch"), "{stdout}");
+    assert!(stdout.contains("constructs `string`"), "{stdout}");
+    let _ = fs::remove_dir_all(dir);
+}
+

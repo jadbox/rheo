@@ -436,6 +436,7 @@ fn review_against(doc: &str, code: &str) -> Result<ExitCode, String> {
         verbs.contains(word)
     });
     let (mut compared, mut matches, mut mismatches, mut refused) = (0usize, 0usize, 0usize, 0usize);
+    let (mut body_matches, mut body_mismatches) = (0usize, 0usize);
     for spec in &document.specs {
         let Some(verdict) = rheo_read::query::prose::compare_claim(spec, &source) else {
             continue;
@@ -465,10 +466,30 @@ fn review_against(doc: &str, code: &str) -> Result<ExitCode, String> {
                 println!("  refused {}:{}: {reason}", span.source, span.line);
             }
         }
+        // The declaration names the wrapper; the body constructs the payload.
+        // A body that constructs a different payload is a finding the
+        // declaration cannot see (`Some("x")` under `Option<i32>`).
+        if let Some(name) = rheo_read::query::prose::claim_function(spec)
+            && let Some(slice) = rheo_reason::code_source::function_slice(&source, name)
+            && let (Some(open), Some(close)) = (slice.find('{'), slice.rfind('}'))
+        {
+            let body = &slice[open + 1..close];
+            match rheo_read::query::prose::compare_claim_body(spec, body) {
+                Some(rheo_reason::signature::Verdict::Match) => body_matches += 1,
+                Some(rheo_reason::signature::Verdict::Mismatch { source, .. }) => {
+                    body_mismatches += 1;
+                    println!(
+                        "  body mismatch {}:{}: the body constructs `{source}`",
+                        span.source, span.line
+                    );
+                }
+                _ => {}
+            }
+        }
     }
     println!(
         "review: {} claims, {compared} compared, {matches} match, {mismatches} mismatch, \
-         {refused} refused",
+         {refused} refused; body {body_matches} agree, {body_mismatches} disagree",
         document.specs.len()
     );
     if compared == 0 {
@@ -476,7 +497,7 @@ fn review_against(doc: &str, code: &str) -> Result<ExitCode, String> {
             "no claim in {doc} names a function in {code}; nothing to compare"
         ));
     }
-    Ok(if mismatches > 0 {
+    Ok(if mismatches + body_mismatches > 0 {
         ExitCode::from(2)
     } else if refused > 0 {
         ExitCode::from(1)

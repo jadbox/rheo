@@ -207,14 +207,7 @@ pub fn compare_claim(
     source: &str,
 ) -> Option<rheo_reason::signature::Verdict> {
     let effect = spec.effects.first()?;
-    let name = backticked(&effect.subject).or_else(|| backticked(&effect.object))?;
-    if name.is_empty()
-        || !name
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '.')
-    {
-        return None;
-    }
+    let name = claim_name(effect)?;
     let sentence = rheo_reason::spec::render_prose(spec).ok()?;
     let doc = rheo_reason::signature::from_doc(&sentence).ok()?;
     // A claim states only what it states: `returns a string` does not claim an
@@ -229,6 +222,63 @@ pub fn compare_claim(
         source,
         &format!("{}:{}", effect.span.source, effect.span.line),
     ))
+}
+
+/// Compare a document claim's stated return kind with the value the body
+/// constructs. The declaration names the wrapper; the prose names the payload,
+/// so `Some(1)` is a number, not only an option. A body the scan cannot
+/// classify is a refusal, not a guess.
+pub fn compare_claim_body(
+    spec: &Spec,
+    body: &str,
+) -> Option<rheo_reason::signature::Verdict> {
+    use rheo_reason::signature::{ReturnKind, Verdict, from_doc, kind_from_body, payload_from_body};
+    let effect = spec.effects.first()?;
+    let _name = claim_name(effect)?;
+    let sentence = rheo_reason::spec::render_prose(spec).ok()?;
+    let doc = from_doc(&sentence).ok()?;
+    if doc.ret == ReturnKind::Unknown {
+        return None;
+    }
+    let body_kind = kind_from_body(body);
+    if body_kind == ReturnKind::Unknown {
+        return Some(Verdict::Refusal(
+            "the body kind is not in the kind table".to_string(),
+        ));
+    }
+    let payload = payload_from_body(body);
+    let span = format!("{}:{}", effect.span.source, effect.span.line);
+    let agree = if matches!(doc.ret, ReturnKind::Option | ReturnKind::Result) {
+        doc.ret == body_kind
+    } else {
+        doc.ret == payload
+    };
+    if agree {
+        Some(Verdict::Match)
+    } else {
+        Some(Verdict::Mismatch {
+            field: "return",
+            doc: doc.ret.label().to_string(),
+            source: payload.label().to_string(),
+            doc_span: span,
+            source_span: "body".to_string(),
+        })
+    }
+}
+
+/// The function a claim names, if the token is an identifier.
+pub fn claim_function(spec: &Spec) -> Option<&str> {
+    claim_name(spec.effects.first()?)
+}
+
+/// The function a claim names, if the token is an identifier.
+fn claim_name(effect: &rheo_reason::spec::Effect) -> Option<&str> {
+    let name = backticked(&effect.subject).or_else(|| backticked(&effect.object))?;
+    (!name.is_empty()
+        && name
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '.'))
+    .then_some(name)
 }
 
 /// The first backticked token of a phrase.
