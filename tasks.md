@@ -144,12 +144,18 @@ accepts an ownerless prefix) and renders (`render_prose` renders
 Verified on a fresh crate (`pick`: `cargo check` 0, read back identical);
 regression `crates/rheo-rust/tests/request_chain.rs`.
 
-**Loser: declining a bind value that spans a clause boundary (2026-11-30).**
-`bind_return` accepting `binds x to match … { … }; then return …` looked like
-the `action_verb` defect, but a top-level `; ` check did not close that body
-(synth still refused) and its only measured gain was its own helper entering
-the self-corpus (4012 → 4013). Reverted. `action_verb` needs the clause split
-itself traced, not another guard.
+**The `action_verb` trace, and the loser (2026-11-30).** The bind effect's
+value is `match verb { … } ``; then `return Ok(format!(…))`` — the *producer is
+`bind_return`*, whose `clean` strips only the leading fence of a double-fenced
+value, so the next `; then` clause is folded into the value and `restate_body`
+refuses it as "not an expression". Declining that shape with a top-level `; `
+test on the raw defs (fence-aware, before cleaning) reaches **4015 exact,
+refused_synth 13**, but the sentence then falls to the sequence path, which
+synthesizes a *wrong* body (`made.name = to_match_open`, body `true`) and sets
+**`lossy 1`**. Reverted: a decline is not a fix when the next reading is wrong.
+The next attempt must teach the sequence path the flat guard whose body is a
+*bind run* (`when C, binds x to v; then …; binds y to w; …; otherwise D`), so
+the clause separator survives the value's own fence.
 
 ## The program
 
