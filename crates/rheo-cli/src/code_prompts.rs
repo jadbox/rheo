@@ -423,6 +423,17 @@ fn mechanism_summary(spec: &rheo_reason::spec::Spec) -> Result<String, String> {
         };
         return Ok(format!("{op} of `{}`", effect.relation));
     }
+    if let Some(first) = find(&["first", "first_index"]) {
+        let verb = if first.kind == "first" {
+            "the first"
+        } else {
+            "the index of the first"
+        };
+        return Ok(format!(
+            "{verb} `{}` in `{}` when `{}`",
+            first.form, first.subject, first.relation
+        ));
+    }
     if let Some(map) = find(&["map", "map_ref"]) {
         return Ok(format!(
             "maps each `{}` in `{}` to `{}`",
@@ -516,11 +527,14 @@ fn value_summary(text: &str) -> &'static str {
     if first.is_ascii_digit() || first == '"' || first == '\'' || matches!(text, "true" | "false") {
         return "a literal";
     }
-    if [
-        " == ", " != ", " === ", " !== ", " < ", " > ", " <= ", " >= ", " && ", " || ",
-    ]
-    .iter()
-    .any(|op| text.contains(op))
+    // A closure argument (`find(|i| i.sku == sku)`) carries a comparison
+    // inside a call; the call is the value's form.
+    if !text.contains('|')
+        && [
+            " == ", " != ", " === ", " !== ", " < ", " > ", " <= ", " >= ", " && ", " || ",
+        ]
+        .iter()
+        .any(|op| text.contains(op))
     {
         return "a comparison";
     }
@@ -1860,6 +1874,16 @@ mod tests {
                 "`wrap` returns `limit - 1` when `value < 0`; returns `0` when `value >= limit`; otherwise `value`."
             ),
             Ok("a guard chain".to_string())
+        );
+        assert_eq!(
+            summary(
+                "`find` returns the first `i` in `items` when `i.sku === sku`, or `None` when there is none."
+            ),
+            Ok("the first `i` in `items` when `i.sku === sku`".to_string())
+        );
+        assert_eq!(
+            summary("`find` returns `items.iter().find(|i| i.sku == sku)`."),
+            Ok("a call".to_string())
         );
         // A literal expression is a literal value; names are the arithmetic row.
         assert_eq!(summary("`f` returns `1 + 2`."), Ok("a literal".to_string()));
