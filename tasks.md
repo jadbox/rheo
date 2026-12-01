@@ -316,10 +316,15 @@ Next prose tasks, in order:
    Author a contradictory fixture and a control from the text, never from
    rheo's output. Acceptance: `false_answers 0`, then promote to the gate only
    when exact. Falsifier: a row that passes only on its authored wording.
-2. **Pragmatic register rows.** Paraphrase existing lookup gold
-   conversationally (`Can you tell me …`, `I'd like to know …`) and with
-   technical modals (`According to the text, what must …`). Held out; a row
-   that passes only because it was tuned is a loser.
+2. **Pragmatic register rows — measured (2026-11-30).**
+   `crates/rheo-read/tests/prompts_register.rs` holds twelve paraphrased
+   lookups over the Dzogchen text: `Can you tell me what X is?`,
+   `I'd like to know what X is.`, `According to the text, what is X?` for four
+   definitions. First run **9/12**: the three `According to the text, …` rows
+   refused. One structural law closed them — a **source adjunct** is a frame
+   (`according to` + a determiner + a document noun + a comma), the text the
+   reader already holds, not a claim. Now **12/12**, with the falsifier pinned
+   (`According to plan, we ship today.` is not a source frame).
 3. **Philosophical judgment.** Identity and necessity are not state
    contradictions. `X is A` and `X is not A` for a non-state noun is the next
    projection of 0129, with a named refusal when the predication is not

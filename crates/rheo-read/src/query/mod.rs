@@ -109,8 +109,11 @@ pub fn reply_with_plugins(
     let registry = context.registry;
     let roster = context.roster;
     let normalized = registry.normalize(question);
-    // An indirect question carries one clause: its complement. The matrix
-    // clause is a frame (politeness, a speech act), not a second claim.
+    // A source adjunct (`according to the text, …`) names the document the
+    // reader already holds: it is a frame, not a claim. Then an indirect
+    // question carries one clause: its complement. The matrix clause is a
+    // frame (politeness, a speech act), not a second claim.
+    let normalized = source_adjunct(&normalized).unwrap_or(normalized);
     let normalized = embedded_question(&normalized).unwrap_or(normalized);
     let question = normalized.as_str();
     if let Some(mut reply) = registry.resolve_pre(&crate::plugin::PreContext { question, document })
@@ -655,6 +658,31 @@ const PROPERTY_CUES: &[&str] = &[
 /// left alone. Falsifier: a direct question whose main wh-word follows a
 /// matrix verb but is not its complement (`what did the text say about what
 /// the basis is?`).
+/// A source adjunct is a frame: `according to the text, what is X?` asks
+/// about X, and the text is the document the reader already holds. The class
+/// is structural — `according to` + a determiner + a document noun + a comma —
+/// so a per-question table is not needed. Falsifier: a phrase that introduces
+/// a claim rather than a source (`according to the report, the basis is
+/// empty.`), which is not an interrogative and is not answered here.
+pub fn source_adjunct(question: &str) -> Option<String> {
+    const NOUNS: [&str; 7] = ["text", "source", "document", "passage", "book", "author", "reading"];
+    let question = question.trim();
+    let lower = question.to_ascii_lowercase();
+    let rest = lower.strip_prefix("according to ")?;
+    let comma = rest.find(',')?;
+    let source = question["according to ".len().."according to ".len() + comma].trim();
+    let words: Vec<&str> = source.split_whitespace().collect();
+    let determiner = matches!(words.first(), Some(&"the") | Some(&"this") | Some(&"that") | Some(&"a"));
+    let noun = words
+        .last()
+        .is_some_and(|word| NOUNS.contains(&word.trim_end_matches(',')));
+    if !determiner || !noun {
+        return None;
+    }
+    let after = question["according to ".len() + comma + 1..].trim();
+    (!after.is_empty()).then(|| after.to_string())
+}
+
 pub fn embedded_question(question: &str) -> Option<String> {
     const MATRIX_VERBS: [&str; 7] = ["tell", "explain", "say", "show", "know", "ask", "wonder"];
     const WH_WORDS: [&str; 10] = [
@@ -5582,5 +5610,20 @@ mod embedded_question_tests {
             embedded_question("Do you know whether the basis is pure?").as_deref(),
             Some("whether the basis is pure")
         );
+    }
+
+    #[test]
+    fn a_source_adjunct_carries_the_question() {
+        assert_eq!(
+            source_adjunct("According to the text, what is rigpa?").as_deref(),
+            Some("what is rigpa?")
+        );
+        assert_eq!(
+            source_adjunct("according to this document, what is rigpa?").as_deref(),
+            Some("what is rigpa?")
+        );
+        // A prefix that is not a source frame is left alone.
+        assert_eq!(source_adjunct("According to plan, we ship today."), None);
+        assert_eq!(source_adjunct("What is rigpa?"), None);
     }
 }
