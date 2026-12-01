@@ -2,13 +2,13 @@
 //! and check that every backticked span occurs in the body (comments excluded).
 //!
 //! Run:
-//! `cargo run -q -p rheo-reason --example ext_scan -- <crate-dir> [...]`
+//! `cargo run -q -p rheo-rust --example ext_scan -- <crate-dir> [...]`
 //!
 //! `#[cfg(test)]` ranges are skipped so the count is library code. The scan is
 //! coverage, not derivation: a verbatim quote passes, and the round trip is
 //! the bar for an explanation.
 
-use rheo_reason::code_prose::{explain_function, strip_comments};
+use rheo_rust::code_prose::{explain_function, strip_comments};
 use rheo_reason::test_contract::code_only;
 use std::path::{Path, PathBuf};
 

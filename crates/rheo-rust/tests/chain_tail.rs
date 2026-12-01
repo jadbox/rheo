@@ -2,7 +2,7 @@
 //! `is` arm is a match, not an equality; a nested control block keeps its
 //! scope; a guard with a tail is a statement.
 
-use rheo_reason::code_prose::explain_function;
+use rheo_rust::code_prose::explain_function;
 use rheo_reason::spec::project_prose;
 use rheo_rust::synth_with;
 

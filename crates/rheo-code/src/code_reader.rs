@@ -348,7 +348,7 @@ pub fn explain(language: Language, source: &str, name: &str) -> Result<String, S
     match language {
         Language::Rust => rheo_reason::adapter::function_slice(source, name)
             .ok_or_else(|| not_a_function(language, source, name, "the file"))
-            .and_then(rheo_reason::code_prose::explain_function),
+            .and_then(rheo_rust::code_prose::explain_function),
         Language::TypeScript => rheo_ts::explain_function(source, name),
         Language::Python => rheo_py::explain_function(source, name),
     }

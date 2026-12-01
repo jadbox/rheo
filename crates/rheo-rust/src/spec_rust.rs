@@ -2614,7 +2614,8 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
 /// A request -> checked function and its prose explanation. The requested name
 /// wins; the synthesized name is the fallback.
 pub fn request_loop(text: &str) -> Result<(Generated, Spec, String), String> {
-    use rheo_reason::adapter::{Language, certify_mechanism, explain_function, translate};
+    use crate::code_prose::explain_function;
+use rheo_reason::adapter::{Language, certify_mechanism, translate};
     let (requested, signature, clause) = rheo_reason::adapter::request_clause(text)?;
     // A natural phrase goes through the language's translator. A clause that
     // is already code, or that opens with a declared clause cue, is the

@@ -72,7 +72,7 @@ fn a_present_state_guard_round_trips() {
 
 #[test]
 fn a_return_conditional_round_trips_from_code_prose() {
-    let prose = rheo_reason::code_prose::explain_function(
+    let prose = rheo_rust::code_prose::explain_function(
         "fn sign(x: i64) -> i64 { if x < 0 { return -1; } 1 }",
     )
     .expect("explain");
@@ -308,7 +308,7 @@ fn a_computed_fold_is_the_loop_it_states() {
 #[test]
 fn an_empty_body_does_nothing() {
     let sentence =
-        rheo_reason::code_prose::explain_function("pub fn noop() {\n    // nothing\n}\n")
+        rheo_rust::code_prose::explain_function("pub fn noop() {\n    // nothing\n}\n")
             .expect("empty body");
     assert_eq!(sentence, "`noop` does nothing.");
     let spec = project_prose("t", &sentence).expect("spec");
@@ -638,7 +638,7 @@ fn every_emitted_mechanism_sentence_projects() {
         ),
     ];
     for (source, kind) in cases {
-        let prose = rheo_reason::code_prose::explain_function(source).expect("explain");
+        let prose = rheo_rust::code_prose::explain_function(source).expect("explain");
         let spec = project_prose("t", &prose).unwrap_or_else(|error| panic!("{prose}: {error}"));
         assert_eq!(spec.effects[0].kind, kind, "{prose}: {:?}", spec.effects);
     }
@@ -698,7 +698,7 @@ fn every_binding_before_the_tail_projects() {
     assert!(made.source.contains("let a = x + 1;"), "{}", made.source);
     assert!(made.source.contains("let b = a * 2;"), "{}", made.source);
     // A control value is quoted whole: the body keeps `let m = if …`.
-    let control = rheo_reason::code_prose::explain_function(
+    let control = rheo_rust::code_prose::explain_function(
         "fn f(c: bool) -> i64 { let m = if c { 1 } else { 2 }; m }",
     )
     .expect("control binding");
@@ -737,7 +737,7 @@ fn a_binding_and_return_is_a_restatement() {
 
 #[test]
 fn a_boolean_return_conditional_synthesizes() {
-    let prose = rheo_reason::code_prose::explain_function(
+    let prose = rheo_rust::code_prose::explain_function(
         "fn is_positive(x: i64) -> bool { if x > 0 { true } else { false } }",
     )
     .expect("explain");
@@ -1026,7 +1026,7 @@ fn a_state_mutation_projects_to_state_effects() {
 #[test]
 fn a_guard_chain_round_trips_with_any_integer_type() {
     let source = "fn wrap(value: i32, limit: i32) -> i32 {\n    if value < 0 {\n        limit - 1\n    } else if value >= limit {\n        0\n    } else {\n        value\n    }\n}\n";
-    let explanation = rheo_reason::code_prose::explain_function(source).expect("explain");
+    let explanation = rheo_rust::code_prose::explain_function(source).expect("explain");
     let spec = project_prose("body", &explanation).expect("project");
     let made = synth_with(&spec, Some("fn wrap(value: i32, limit: i32) -> i32")).expect("synth");
     assert_eq!(
@@ -1046,7 +1046,7 @@ fn a_guard_chain_round_trips_with_any_integer_type() {
 #[test]
 fn a_pattern_arm_round_trips() {
     let source = "fn as_str(&self) -> Option<&str> {\n    match self {\n        Self::String(value) => Some(value),\n        _ => None,\n    }\n}\n";
-    let explanation = rheo_reason::code_prose::explain_function(source).expect("explain");
+    let explanation = rheo_rust::code_prose::explain_function(source).expect("explain");
     let spec = project_prose("body", &explanation).expect("project");
     let made = synth_with(&spec, Some("fn as_str(&self) -> Option<&str>")).expect("synth");
     assert_eq!(
@@ -1058,7 +1058,7 @@ fn a_pattern_arm_round_trips() {
 #[test]
 fn an_if_else_value_round_trips() {
     let source = "fn float(value: f64) -> Self {\n    if value.is_finite() {\n        Self::Number(format!(\"{value:.6}\"))\n    } else {\n        Self::Null\n    }\n}\n";
-    let explanation = rheo_reason::code_prose::explain_function(source).expect("explain");
+    let explanation = rheo_rust::code_prose::explain_function(source).expect("explain");
     let spec = project_prose("body", &explanation).expect("project");
     let made = synth_with(&spec, Some("fn float(value: f64) -> Self")).expect("synth");
     assert_eq!(
@@ -1070,7 +1070,7 @@ fn an_if_else_value_round_trips() {
 #[test]
 fn a_let_else_pattern_binding_round_trips() {
     let source = "fn first(values: &[i64]) -> i64 {\n    let Some(value) = values.first() else {\n        return 0;\n    };\n    *value\n}\n";
-    let explanation = rheo_reason::code_prose::explain_function(source).expect("explain");
+    let explanation = rheo_rust::code_prose::explain_function(source).expect("explain");
     assert!(explanation.contains("Some(value)"), "{explanation}");
     let spec = project_prose("body", &explanation).expect("project");
     let made = synth_with(&spec, Some("fn first(values: &[i64]) -> i64")).expect("synth");
@@ -1081,7 +1081,7 @@ fn a_let_else_pattern_binding_round_trips() {
 #[test]
 fn a_state_mutation_round_trips() {
     let source = "fn advance(snake: &mut Vec<(i32, i32)>, head: (i32, i32), grow: bool) {\n    snake.insert(0, head);\n    if !grow {\n        snake.pop();\n    }\n}\n";
-    let explanation = rheo_reason::code_prose::explain_function(source).expect("explain");
+    let explanation = rheo_rust::code_prose::explain_function(source).expect("explain");
     let spec = project_prose("body", &explanation).expect("project");
     let made = synth_with(
         &spec,

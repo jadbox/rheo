@@ -1338,3 +1338,20 @@ mod span_cue_tests {
         );
     }
 }
+
+/// A compound update of a place: `t += v` -> `adds `v` to `t``. One clause for
+/// both readers and for an edit prompt written in the older `sets t to t + v`
+/// wording.
+pub fn compound_place_clause(target: &str, op: &str, value: &str) -> Option<String> {
+    if !crate::block::place(target) {
+        return None;
+    }
+    let (target, value) = (crate::prose::fence(target), crate::prose::fence(value));
+    Some(match op {
+        "+=" => format!("adds {value} to {target}"),
+        "-=" => format!("subtracts {value} from {target}"),
+        "*=" => format!("multiplies {target} by {value}"),
+        "/=" => format!("divides {target} by {value}"),
+        _ => return None,
+    })
+}

@@ -2037,12 +2037,12 @@ fn rebuild(file: &Path, name: &str) -> Result<ExitCode, String> {
         println!("{name}: refused: {reason}");
         Ok(ExitCode::FAILURE)
     };
-    let prose = match rheo_reason::code_prose::explain_function(slice) {
+    let prose = match rheo_rust::code_prose::explain_function(slice) {
         Ok(prose) => prose,
         Err(reason) => return refused(&reason),
     };
     println!("{name}: {prose}");
-    let spec = match rheo_reason::code_prose::guard_chain_effects(slice, "rebuild") {
+    let spec = match rheo_rust::code_prose::guard_chain_effects(slice, "rebuild") {
         Some(effects) => rheo_reason::spec::Spec {
             claim: prose.clone(),
             effects,
@@ -2062,7 +2062,7 @@ fn rebuild(file: &Path, name: &str) -> Result<ExitCode, String> {
     let body = body_of(slice).ok_or("the function has no body")?;
     // The reader strips comments before any law and never quotes them; the
     // verdict compares the code it actually read, as the corpus does.
-    let body = rheo_reason::code_prose::strip_comments(body);
+    let body = rheo_rust::code_prose::strip_comments(body);
     let original = flat(&body);
     let rebuilt = flat(&made.body);
     if original == rebuilt {

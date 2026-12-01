@@ -349,7 +349,7 @@ fn check_rust(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRep
             continue;
         }
         let body = &slice[open + 1..close];
-        let made = rheo_reason::code_prose::explain_function(slice)
+        let made = rheo_rust::code_prose::explain_function(slice)
             .and_then(|explanation| {
                 rheo_reason::spec::project_prose("body", &explanation)
                     .map(|spec| (spec, explanation))
@@ -548,7 +548,7 @@ pub fn edit_rust(file: &Path, name: &str, old: &str, new: &str) -> Result<WriteR
         std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let slice = rheo_reason::code_source::function_slice(&source, name)
         .ok_or_else(|| not_a_function(file, &source, name))?;
-    let sentence = rheo_reason::code_prose::explain_function(slice)?;
+    let sentence = rheo_rust::code_prose::explain_function(slice)?;
     let (old, new) = edit_clause(&sentence, old, new)?;
     let edited = sentence.replacen(&old, &new, 1);
     // Name a no-op: the canonical body may already be the file's body.
@@ -630,7 +630,7 @@ fn compound_from_sets(clause: &str) -> Option<String> {
     if right.is_empty() {
         return None;
     }
-    rheo_reason::code_prose::compound_place_clause(target, op, right)
+    rheo_reason::adapter::compound_place_clause(target, op, right)
 }
 
 /// Strip one code fence: a leading and a trailing run of backticks.
@@ -1668,7 +1668,7 @@ fn optimize_file_with(
         // reason to refuse a *change*, not to refuse a body that is already
         // canonical: the equality test below is comment-blind, so a commented
         // body the laws would not alter is `unchanged`, not a refusal.
-        let explanation = match rheo_reason::code_prose::explain_function(slice) {
+        let explanation = match rheo_rust::code_prose::explain_function(slice) {
             Ok(explanation) => explanation,
             Err(reason) => {
                 report.refused.push((name, reason));
@@ -1733,7 +1733,7 @@ fn optimize_file_with(
             // so comments and layout survive by construction.
             dedent(lawed.trim_matches('\n'))
         } else {
-            let closed = rheo_reason::code_prose::explain_function(&generated.source)
+            let closed = rheo_rust::code_prose::explain_function(&generated.source)
                 .is_ok_and(|text| text == explanation);
             let candidate = generated.body.trim_matches('\n').to_string();
             if !closed || squeezed(&candidate) == squeezed(current) {
@@ -1949,7 +1949,7 @@ fn write_rust_checked(
     let sentence = match sentence {
         Some(sentence) => sentence,
         None => {
-            owned = rheo_reason::code_prose::explain_function(slice)?;
+            owned = rheo_rust::code_prose::explain_function(slice)?;
             &owned
         }
     };
@@ -1986,7 +1986,7 @@ fn write_rust_checked(
         .trim_end();
     if verify
         && let Err(mismatch) =
-            states_the_sentence(rheo_reason::code_prose::explain_function(function), &spec)
+            states_the_sentence(rheo_rust::code_prose::explain_function(function), &spec)
     {
         return Err(format!(
             "{name}: the emitted body does not restate the sentence it was given \
@@ -2710,7 +2710,7 @@ fn squeezed(body: &str) -> String {
 }
 
 fn has_comment(body: &str) -> bool {
-    rheo_reason::code_prose::strip_comments(body) != body
+    rheo_rust::code_prose::strip_comments(body) != body
         || rheo_reason::code_source::strip_block_comments(body) != body
 }
 
@@ -2718,7 +2718,7 @@ fn normalize_body(body: &str) -> String {
     // The reader strips comments before any law and never quotes them, so the
     // comparison sees the code it actually read (decision 0145). Both comment
     // forms: a block comment is as invisible to a law as a line one.
-    let body = rheo_reason::code_prose::strip_comments(body);
+    let body = rheo_rust::code_prose::strip_comments(body);
     let body = rheo_reason::code_source::strip_block_comments(&body);
     let body = rheo_reason::code_source::normalize_code(&body);
     // A terminator is the emitter's, not the meaning's: `x()` and `x();` are

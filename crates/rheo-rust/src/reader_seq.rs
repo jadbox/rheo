@@ -1,7 +1,7 @@
 //! The reader's sequence composer: a statement body → one clause per
 //! statement.
 //!
-//! The projection ([`crate::sequence`]) accepts `binds …; then …; when …;
+//! The projection ([`the sequence module`]) accepts `binds …; then …; when …;
 //! for each …; returns …`. This module is its mirror: it splits a body at its
 //! top-level statements, classifies each, and writes the clause. A statement
 //! outside the closed clause set makes the whole body decline, so the older
@@ -114,7 +114,7 @@ pub fn explain_sequence(name: &str, body: &str) -> Option<String> {
                 && !statement.starts_with("return ")
                 && !is_control(statement)
                 && assignment_clause(statement).is_none()
-                && crate::code_source::is_expression(&flat(statement))
+                && rheo_reason::adapter::is_expression(&flat(statement))
             {
                 // A declared expression law owns the copied-slice idiom (the
                 // synthesizer's convention). A borrowed iterator keeps the
@@ -319,14 +319,14 @@ fn assignment_clause(statement: &str) -> Option<String> {
         if let Some((target, value)) = statement.split_once(&format!(" {op} ")) {
             let target = target.trim();
             // A pure place is read twice; a call in it would run twice.
-            if target.is_empty() || !crate::block::place(target) || target.contains('(') {
+            if target.is_empty() || !rheo_reason::adapter::place(target) || target.contains('(') {
                 return None;
             }
             let value = value.trim();
             if value.is_empty() {
                 return None;
             }
-            return crate::code_prose::compound_place_clause(target, op, &flat(value));
+            return rheo_reason::adapter::compound_place_clause(target, op, &flat(value));
         }
     }
     // A compound operator outside the four is not the `sets` shape: the
@@ -344,7 +344,7 @@ fn assignment_clause(statement: &str) -> Option<String> {
     if target.is_empty() || value.is_empty() || value.contains(" = ") {
         return None;
     }
-    if !crate::block::place(target) || target.contains('(') {
+    if !rheo_reason::adapter::place(target) || target.contains('(') {
         return None;
     }
     Some(format!("sets {} to {}", fence(target), fence(&flat(value))))
@@ -353,7 +353,7 @@ fn assignment_clause(statement: &str) -> Option<String> {
 /// Whether the `'` at `at` opens a char literal: a closing `'` follows
 /// within a few bytes, and the content is one char or an escape.
 fn closes_char(body: &str, at: usize) -> bool {
-    crate::code_source::closes_char(body, at)
+    rheo_reason::adapter::closes_char(body, at)
 }
 
 /// Split at the first standalone `=` at the top level: a rustfmt line break
@@ -590,7 +590,7 @@ pub(crate) fn block_open(text: &str) -> Option<usize> {
 /// Whether a code `{` opens before `at`: a `let` after a block's brace is
 /// inside the body, not in the condition.
 fn opens_before(text: &str, at: usize) -> bool {
-    let mask = crate::code_source::code_mask(text);
+    let mask = rheo_reason::adapter::code_mask(text);
     text[..at]
         .char_indices()
         .any(|(index, ch)| ch == '{' && mask.get(index).copied().unwrap_or(true))
@@ -598,7 +598,7 @@ fn opens_before(text: &str, at: usize) -> bool {
 
 /// The first `let ` keyword outside a string or comment, in any position.
 fn let_position(text: &str) -> Option<usize> {
-    let mask = crate::code_source::code_mask(text);
+    let mask = rheo_reason::adapter::code_mask(text);
     let bytes = text.as_bytes();
     let mut from = 0usize;
     while let Some(found) = text[from..].find("let ") {
@@ -931,7 +931,7 @@ fn let_else(statement: &str) -> bool {
     {
         return false;
     }
-    let mask = crate::code_source::code_mask(value);
+    let mask = rheo_reason::adapter::code_mask(value);
     let mut depth = 0i32;
     for (at, ch) in value.char_indices() {
         match ch {
@@ -1034,7 +1034,7 @@ fn clause_of_uncached(statement: &str, nested: bool) -> Option<String> {
     let item = local_item(statement);
     if !item
         && statement.contains(['{', '}'])
-        && !crate::code_source::is_expression(&flat(statement))
+        && !rheo_reason::adapter::is_expression(&flat(statement))
     {
         return None;
     }
@@ -1218,11 +1218,11 @@ fn statements(body: &str) -> Vec<(String, bool)> {
 }
 
 fn flat(text: &str) -> String {
-    crate::prose::flatten(text)
+    rheo_reason::adapter::flatten(text)
 }
 
 fn fence(text: &str) -> String {
-    crate::prose::fence(text)
+    rheo_reason::adapter::fence(text)
 }
 
 #[cfg(test)]

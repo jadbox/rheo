@@ -341,7 +341,7 @@ fn a_pattern_arm_synthesizes_and_a_non_pattern_refuses() {
 #[test]
 fn a_closed_string_predicate_lowers_and_a_negated_guard_is_caught() {
     use rheo_reason::code_eval::{Value, evaluate};
-    use rheo_reason::code_prose::explain_function;
+    use rheo_rust::code_prose::explain_function;
     let source = "fn copula(subject: &str) -> &'static str { if subject.ends_with('s') && !subject.ends_with(\"ss\") { return \"are\"; } \"is\" }";
     let explanation = explain_function(source).expect("explain");
     // A guard with a tail is a statement: the sentence says so, and the

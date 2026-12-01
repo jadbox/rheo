@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use rheo_reason::code_eval::{FnDef, Value, evaluate_with};
-use rheo_reason::code_prose::explain_function;
+use rheo_rust::code_prose::explain_function;
 use rheo_reason::spec::{declared_signature, project_prose};
 use rheo_rust::synth_with;
 
@@ -599,7 +599,7 @@ fn workspace_bodies_round_trip_without_a_wrong() {
             if !seen.insert(format!("{name}\n{explanation}")) {
                 continue;
             }
-            let spec_result = match rheo_reason::code_prose::guard_chain_effects(slice, "roundtrip") {
+            let spec_result = match rheo_rust::code_prose::guard_chain_effects(slice, "roundtrip") {
                 Some(effects) => Ok(rheo_reason::spec::Spec {
                     claim: explanation.clone(),
                     effects,
@@ -707,7 +707,7 @@ fn workspace_bodies_round_trip_without_a_wrong() {
             // A comment is not code: the reader strips it before any law and
             // never quotes it. The round trip is measured against the code the
             // reader actually saw, not against text no sentence can carry.
-            let body = rheo_reason::code_prose::strip_comments(body);
+            let body = rheo_rust::code_prose::strip_comments(body);
             let body = body.as_str();
             if body_of(slice).is_some_and(|raw| raw != body) {
                 commented += 1;

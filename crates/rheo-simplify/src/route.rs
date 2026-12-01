@@ -264,7 +264,7 @@ fn check_contract(file: &Path, name: Option<&str>, json: bool) -> Result<ExitCod
                 ));
             }
         };
-        let body = match rheo_reason::code_prose::explain_function(slice)
+        let body = match rheo_rust::code_prose::explain_function(slice)
             .and_then(|explanation| rheo_reason::spec::project_prose("body", &explanation))
         {
             Ok(spec) => anonymous(spec),

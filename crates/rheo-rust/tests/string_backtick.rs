@@ -2,7 +2,7 @@
 //! including a multi-line macro argument. A backtick that survives the mask is
 //! a prose sentence that leaked into the body, and still refuses.
 
-use rheo_reason::code_prose::explain_function;
+use rheo_rust::code_prose::explain_function;
 use rheo_reason::spec::{Effect, Span, Spec, project_prose};
 use rheo_rust::synth_with;
 

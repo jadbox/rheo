@@ -59,7 +59,7 @@ pub(crate) fn bare_owner(text: &str) -> Option<&str> {
 
 /// The display policy, in one place: a code span that is one letter reads
 /// better bare (`f returns x`). Every emitted sentence passes here.
-pub(crate) fn harmonize(sentence: &str) -> String {
+pub fn harmonize(sentence: &str) -> String {
     let chars: Vec<char> = sentence.chars().collect();
     let mut out = String::with_capacity(sentence.len());
     let mut at = 0usize;
@@ -197,7 +197,7 @@ pub fn loop_clause(verb: &str, target: &str, value: &str) -> String {
     }
 }
 
-pub(crate) fn guard_block_sentence(
+pub fn guard_block_sentence(
     name: &str,
     condition: &str,
     then: &str,
@@ -514,7 +514,7 @@ pub fn split_outside_fences<'a>(text: &'a str, needle: &str) -> Option<(&'a str,
 
 /// The last `needle` outside a code span. A returned value may quote
 /// ` when ` (`contains(" when ")`); that is data, not a postfix guard.
-pub(crate) fn rsplit_outside_fences<'a>(text: &'a str, needle: &str) -> Option<(&'a str, &'a str)> {
+pub fn rsplit_outside_fences<'a>(text: &'a str, needle: &str) -> Option<(&'a str, &'a str)> {
     let mut at = 0usize;
     let mut fence = 0usize;
     let mut found = None;

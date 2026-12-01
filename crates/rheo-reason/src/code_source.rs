@@ -1170,7 +1170,7 @@ pub fn code_mask(text: &str) -> Vec<bool> {
 }
 
 /// Whether the `'` at `at` opens a char literal rather than a lifetime.
-pub(crate) fn closes_char(text: &str, at: usize) -> bool {
+pub fn closes_char(text: &str, at: usize) -> bool {
     let rest = &text[at + 1..];
     let Some(first) = rest.chars().next() else {
         return false;

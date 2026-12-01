@@ -4,7 +4,7 @@
 //! author it. A wrong explanation (a part that is not in the function) is a
 //! failure. Run: `cargo test -p rheo-reason --test code_prose_transfer -- --nocapture`
 
-use rheo_reason::code_prose::explain_function;
+use rheo_rust::code_prose::explain_function;
 use std::path::{Path, PathBuf};
 
 /// A `fn ` occurrence that starts a function item: the line prefix is empty
@@ -96,7 +96,7 @@ fn workspace_functions_explain_without_a_wrong() {
                             .filter(|ch| !ch.is_whitespace())
                             .collect::<String>()
                     };
-                    let code = rheo_reason::code_prose::strip_comments(slice);
+                    let code = rheo_rust::code_prose::strip_comments(slice);
                     // The clause grammar states `x += v` as `sets x to x + v`
                     // (one evaluation of the name). That spelling is attested
                     // by the compound assignment, not absent from the source.
