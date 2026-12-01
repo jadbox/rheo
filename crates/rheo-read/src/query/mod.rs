@@ -5612,6 +5612,12 @@ mod embedded_question_tests {
         );
     }
 
+}
+
+#[cfg(test)]
+mod adjunct_tests {
+    use super::source_adjunct;
+
     #[test]
     fn a_source_adjunct_carries_the_question() {
         assert_eq!(
