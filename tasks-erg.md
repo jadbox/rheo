@@ -5,6 +5,11 @@ Review 2026-12-01 (Neon, decision 0167): two registries with one artifact
 catalog and per-row hashes; a checked promotion certificate; one authority by
 provenance (Constructed/Detached, amending E10); `Value | State` is
 `RenderClass`; R2's contribution hints are dropped.
+Foundation review (same date): prompt capabilities stay a separate ordered
+registry and the composition root registers both projections (a falsifier test,
+not a sync hook); `Basis` is reconciled to one type before E2; E1 first moves
+the seed types to `rheo-effect`; the session store is its own crate; no
+contribution hints anywhere.
 Tracks: **A** request model (W1 + W4), **E** artifact/effect seam (W5),
 **B** daily verbs (W2), **C** bounded source sessions (W3), **R** source edits
 and logical removal.
@@ -137,8 +142,9 @@ Type homes: `rheo-effect` owns `Page`, `PagePart`
 `RenderRow`, and `Basis`.
 `CounterSpec` and `ClockSpec` are catalog schemas, not Rust types. `rheo-build`
 owns the construction grammar, the revision fold, the document templates, and
-the target contribution renderers. The session store lives in
-`rheo-cli`/`rheo-serve`. `plugin-api` is the prompt-capability protocol, not
+the target contribution renderers. The session store lives in its own small
+crate used by both surfaces — not in `rheo-cli`, or the service grows a second
+parser. `plugin-api` is the prompt-capability protocol, not
 the artifact IR; plugins depend on `rheo-effect` for parsers, resolvers, and
 rows.
 
@@ -152,8 +158,10 @@ rows.
       catalog entries, not Rust variants; `CounterSpec`/`ClockSpec` are schemas,
       not types. `RustServer { route: Option<String>, page: Page }`; no
       `RustRollServer`. Landed: `Page`, `PagePart`, `Effect::UniformDice`,
-      route/page. Remaining: the class/catalog split, the `Fragment` part, and
-      the clock/chance/counter definitions.
+      route/page. First move the seed `Page`/`PagePart`/`Effect` from
+      `rheo-build` to `rheo-effect` (one commit, corpus unchanged) so plugins
+      depend on `rheo-effect` alone. Remaining: the class/catalog split, the
+      `Fragment` part, and the clock/chance/counter definitions.
       Files: `crates/rheo-build/src/lib.rs`, `crates/rheo-effect/src/lib.rs`.
       Gate: `RustRollServer` is absent; a page with text and two effects parses;
       a static page renders unchanged; the catalog rejects an unknown kind;
@@ -166,11 +174,16 @@ rows.
       `EffectParser { parse(text) -> Result<Effect, Refusal> }`;
       `FragmentResolver { resolve(args, ctx) -> Result<Fragment, Refusal> }`.
       The catalog is closed at load: unique kinds, schemas, classes, rows,
-      resolvers, and a catalog hash in the artifact. Books supply rows and
-      proposals; they do not add a live kind. A placeholder is atomic: the
+      resolvers, a closed catalog hash for audit, and the per-kind
+      definition/row hashes the artifact references — an unrelated plugin must
+      not invalidate an artifact. Books supply rows and proposals; they do not
+      add a live kind. A placeholder is atomic: the
       parser receives the whole inner text and consumes it or refuses. Run all
       providers; more than one match refuses. Plugins register definitions,
-      parsers, resolvers, and rows, not engine branches.
+      parsers, resolvers, and rows, not engine branches. Prompt-phase
+      capabilities stay a separate, ordered registry; one composition root
+      registers a domain crate into both. Falsifier: the root carries no
+      per-effect branch and both projections call one implementation.
       Files: `crates/rheo-effect`, `crates/rheo-cli/src/plugins.rs`,
       `crates/rheo-probability`, `world-plugin`, `personality-plugin`.
       Gate: the probability provider parses `Roll 1d6 * 2 + Roll 2d6`; the
@@ -248,7 +261,11 @@ rows.
 
 - [ ] **E9. Shared `Basis` / envelope.**
       One `Basis`/`Source` type for A4/A9, effect rows, and fragments:
-      `Declared | Book { name, page, region } | Library { entry }`.
+      `Declared | Book { name, page, region } | Library { entry } |
+      Explicit { target } | Attested { source, line } | None`, one JSON shape.
+      The code today has `Library/Explicit/Attested/None`; add `Declared`/`Book`
+      and settle the variants before E2, independently of the blocked A4
+      wiring.
       Order: delivered with A4/A9, before E1.
       Gate: the same request returns the same `source` shape in `--json` and
       the service; an effect row shows its declared or book basis.
@@ -263,9 +280,10 @@ rows.
       snapshot/backup, never a revision-log replay. There is no second
       authority and no sync hook.
       Order: delivered with C1/C3, after E1–E7.
-      Gate: a clock source is stored once and two responses differ with
-      identical source; a hand-edited file flips the state exactly once; a
-      Detached session refuses a typed composition by name.
+      Gate: a clock source is stored once; two renders of a clock artifact
+      under different `now` values have identical bytes; a hand-edited file
+      flips the state exactly once; a Detached session refuses a typed
+      composition by name.
 
 ---
 
@@ -506,7 +524,8 @@ tier.
    `library.answer`; `MarkdownDocument { title, metadata, parts }`.
 3. **F1–F4** — fragment contract, personality name, library citation/unknown,
    Markdown/review document.
-4. **E5–E6** — clock and counter as catalog entries with contribution hints.
+4. **E5–E6** — clock and counter as catalog entries (contribution hints are
+   dropped).
 5. **C1/R1–R3** — source session + backup, text edits, logical counter removal
    and dead-code prune.
 
@@ -516,7 +535,7 @@ Defer:
 - A5–A10, B1–B6, and the full capability policy (use a simple allowlist first).
 
 The dynamic catalog’s guard is schema validation, a closed load, typed
-`ArgValue`, unique kinds, contribution hints, and a catalog hash. Do **not**
+`ArgValue`, unique kinds, per-row hashes, and a closed catalog hash. Do **not**
 defer fragment `Basis`, explicit `Unknown`/refusal, catalog hashes, or the
 single `Request` model; those are the robustness core.
 
