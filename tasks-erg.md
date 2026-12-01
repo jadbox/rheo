@@ -1,6 +1,10 @@
 # Ergonomics and artifact tasks — `ask` CLI, service, and effects
 
-Status: proposed (updated 2026-11-30).
+Status: proposed (updated 2026-11-30; reviewed 2026-12-01).
+Review 2026-12-01 (Neon, decision 0167): two registries with one artifact
+catalog and per-row hashes; a checked promotion certificate; one authority by
+provenance (Constructed/Detached, amending E10); `Value | State` is
+`RenderClass`; R2's contribution hints are dropped.
 Tracks: **A** request model (W1 + W4), **E** artifact/effect seam (W5),
 **B** daily verbs (W2), **C** bounded source sessions (W3), **R** source edits
 and logical removal.
@@ -126,7 +130,7 @@ plugin parses its own effect language; the declarative table spells each effect
 per target; the session stores the typed artifact, not runtime output.
 
 Type homes: `rheo-effect` owns `Page`, `PagePart`
-(`Text | Effect | Fragment`), `Effect { id, kind, args }`, `EffectClass`
+(`Text | Effect | Fragment`), `Effect { id, kind, args }`, `RenderClass`
 (`Value | State`), `EffectDefinition` (`kind`, `class`, `args` schema),
 `Fragment`/`FragmentSource`, `FragmentDefinition` (resolver + policy),
 `FragmentResolver`, `Args`/`ArgValue`, `EffectId`, `Revision`, `EffectParser`,
@@ -143,7 +147,7 @@ rows.
       `PagePart::{Text, Effect, Fragment}`. An `Effect` is runtime; a
       `Fragment` is resolved at construction time and carries `Basis`.
       `Effect { id, kind, args }`; `kind` is a catalog key; `args` is a typed
-      record validated by the effect’s schema. `EffectClass` is the small law:
+      record validated by the effect’s schema. `RenderClass` is the small law:
       `Value | State` (non-exhaustive). `counter`, `clock`, and `chance` are
       catalog entries, not Rust variants; `CounterSpec`/`ClockSpec` are schemas,
       not types. `RustServer { route: Option<String>, page: Page }`; no
@@ -228,8 +232,13 @@ rows.
       idiom falls back to a declared row or refuses; no guessing.
       A book may propose a **new candidate effect**, never a live kind. The
       candidate must declare its class, args schema, conformance, and
-      capability, then pass the gate before it enters the catalog. The answer
-      path never admits an unpromoted candidate.
+      capability, then pass the gate before it enters the catalog. The gate is a
+      checked certificate (0167): 1:1 hole coverage, capabilities verified
+      mechanically (not declared), deterministic conformance with refusal
+      cases, and `book_hash`/`listing_hash`/`row_hash` pinned; identity is
+      `(kind, target, row_hash)`. The answer path never admits an unpromoted
+      candidate. Build the pipeline only when a book-extracted row fixture
+      exists.
       Catalog and book hashes are recorded; a changed listing is a new row,
       not a silent mutation.
       Files: `crates/rheo-effect`, `crates/rheo-library`.
@@ -244,16 +253,19 @@ rows.
       Gate: the same request returns the same `source` shape in `--json` and
       the service; an effect row shows its declared or book basis.
 
-- [ ] **E10. Source artifact and volatile rendering.**
-      The session stores the generated **source** and the request, not runtime
-      output. A clock effect is source (`format_utc(now)`); two requests differ
-      at runtime with the same source. Edits are source edits; there is no typed
-      revision fold. The typed catalog is a generation aid, not the session
-      authority.
+- [ ] **E10. One authority, selected by provenance.**
+      A **Constructed** session (typed artifact authoritative; `rendered =
+      render(catalog, spec)`; `disk_hash == rendered_hash`) composes and
+      re-renders. A hand edit, an opened file, or `disk_hash != rendered_hash`
+      flips it once to **Detached**: source is authoritative and the prior spec
+      is read-only provenance; typed composition refuses by name. Volatile
+      effects are source in both states (`format_utc(now)`); undo is a
+      snapshot/backup, never a revision-log replay. There is no second
+      authority and no sync hook.
       Order: delivered with C1/C3, after E1–E7.
-      Gate: a clock source is stored once; two responses differ in time with
-      identical source; an edit changes the source without reparsing the whole
-      prompt.
+      Gate: a clock source is stored once and two responses differ with
+      identical source; a hand-edited file flips the state exactly once; a
+      Detached session refuses a typed composition by name.
 
 ---
 
@@ -425,8 +437,9 @@ dogfooding the code reader, not a replay engine.
       handler, imports, and tests. If no remaining read, remove them. If a read
       remains, keep the state and report “display removed; state kept.”
       Ambiguous counters require an anchor; a missing counter refuses. The
-      effect definition’s contribution hints (state symbol, display, handler)
-      locate the regions; the source use-def is the authority.
+      source use-def is the authority (contribution hints are dropped, 0167:
+      a Constructed removal deletes the `PagePart`; a Detached prune is the
+      general dead-code law).
       Interim boundary: while the counter is a whole-goal template, the
       logical removal refuses by name; never text-delete template code.
       Gate: one counter is removed completely; two counters require an anchor;
