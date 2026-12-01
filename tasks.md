@@ -234,6 +234,10 @@ stays the single index of what moves.
 - **The LSP index budget is wall-clock.** `RHEO_LSP_READY_MS` (20 s default)
   bounds the wait for `cachePriming`; a cold graph on a loaded machine exceeds
   it. The refusal names the knob.
+- **A generated two-parameter test can be unsigned** (fixed 2026-11-30): the
+  derived sample took `-7` for a `u32` and the verifier ran a plain
+  `cargo check`, which does not compile `#[cfg(test)]`. The verifier now runs
+  `cargo check --tests`.
 - **A terminated call reads as a value (Rust only).** `self.sessions.insert(…);`
   ends a unit body and is read "returns `…`", so the writer drops the `;`
   (`tmpagent/session-store`: `put`). TypeScript already says "then

@@ -520,7 +520,7 @@ pub(crate) fn synth_rust_body(
                 .filter(|side| is_identifier(side))
                 .cloned()
                 .collect();
-            let (signature_text, name, declared) = match signature {
+            let (signature_text, name, declared, ret) = match signature {
                 Some(signature) => {
                     let (name, declared, ret) = match identifiers.len() {
                         1 => {
@@ -547,7 +547,7 @@ pub(crate) fn synth_rust_body(
                     if rheo_reason::adapter::type_kind(&ret) != Some("int") {
                         return Err(format!("the signature returns `{ret}`, not an integer"));
                     }
-                    (signature.to_string(), name, declared)
+                    (signature.to_string(), name, declared, ret)
                 }
                 None => {
                     let signature_text = match identifiers.as_slice() {
@@ -561,12 +561,24 @@ pub(crate) fn synth_rust_body(
                             );
                         }
                     };
-                    (signature_text, "computed".to_string(), identifiers.clone())
+                    (
+                        signature_text,
+                        "computed".to_string(),
+                        identifiers.clone(),
+                        "i64".to_string(),
+                    )
                 }
             };
             // The declared signature binds the prose slots positionally:
             // `a + b` with `(x, y)` is `x + y`.
             let mapped = |side: &str| -> String {
+                // A prose slot that names a declared parameter *is* that
+                // parameter: `limit - used` must not be swapped into the
+                // signature's order. Only a generic slot (`a + b`) binds
+                // positionally.
+                if declared.iter().any(|param| param == side) {
+                    return side.to_string();
+                }
                 identifiers
                     .iter()
                     .position(|identifier| identifier == side)
@@ -583,8 +595,8 @@ pub(crate) fn synth_rust_body(
             let body = term.emit_rust();
             let mut source = format!("{signature_text} {{\n    {body}\n}}\n");
             let test = match declared.as_slice() {
-                [param] => derived_unary_test(&name, param, &body),
-                [first, second] => derived_binary_test(&name, first, second, &body),
+                [param] => derived_unary_test(&name, param, &body, &ret),
+                [first, second] => derived_binary_test(&name, first, second, &body, &ret),
                 _ => None,
             };
             if let Some(test) = test {
@@ -1389,7 +1401,10 @@ fn is_identifier(text: &str) -> bool {
 }
 
 /// A derived test for one integer parameter: evaluate the body at 3.
-fn derived_unary_test(name: &str, param: &str, body: &str) -> Option<String> {
+fn derived_unary_test(name: &str, param: &str, body: &str, ret: &str) -> Option<String> {
+    // A sample must be a literal the declared type accepts: `3` is valid for
+    // every integer width, so a unary sample needs no type test beyond int.
+    let _ = ret;
     let outcome =
         rheo_reason::adapter::evaluate(body, &[(param, Value::Int(3))], &BTreeMap::new()).ok()?;
     let Value::Int(expected) = outcome.value else {
@@ -1532,15 +1547,31 @@ fn signature_two_params(signature: &str) -> Option<(String, Vec<String>, String)
 
 /// A test module for a derived binary body; expected values come from the
 /// evaluator on two integer samples that avoid a zero divisor.
-fn derived_binary_test(name: &str, left: &str, right: &str, body: &str) -> Option<String> {
+fn derived_binary_test(
+    name: &str,
+    left: &str,
+    right: &str,
+    body: &str,
+    ret: &str,
+) -> Option<String> {
     let consts = std::collections::BTreeMap::new();
+    // The declared width is the sample's law: an unsigned parameter cannot
+    // take `-7`, and an unsigned subtraction cannot take a negative result.
+    let unsigned = ret.trim().starts_with('u');
+    // Both orders: a subtraction is safe only when the left slot is the
+    // larger, and the sample must not panic in debug.
+    let pairs: &[(i64, i64)] = if unsigned {
+        &[(6, 3), (3, 6), (9, 2), (2, 9)]
+    } else {
+        &[(6, 3), (-7, 2)]
+    };
     let mut lines = Vec::new();
-    for (a, b) in [(6, 3), (-7, 2)] {
+    for (a, b) in pairs {
         let out = rheo_reason::adapter::evaluate(
             body,
             &[
-                (left, rheo_reason::adapter::Value::Int(a)),
-                (right, rheo_reason::adapter::Value::Int(b)),
+                (left, rheo_reason::adapter::Value::Int(*a)),
+                (right, rheo_reason::adapter::Value::Int(*b)),
             ],
             &consts,
         )
@@ -1549,7 +1580,13 @@ fn derived_binary_test(name: &str, left: &str, right: &str, body: &str) -> Optio
         let rheo_reason::adapter::Value::Int(expected) = out else {
             return None;
         };
+        if unsigned && expected < 0 {
+            continue;
+        }
         lines.push(format!("assert_eq!({name}({a}, {b}), {expected});"));
+    }
+    if lines.is_empty() {
+        return None;
     }
     Some(format!(
         "\n#[cfg(test)]\nmod {name}_tests {{\n    use super::*;\n    #[test]\n    fn derived() {{\n        {}\n    }}\n}}\n",

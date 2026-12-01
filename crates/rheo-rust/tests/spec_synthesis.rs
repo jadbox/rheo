@@ -624,3 +624,20 @@ fn an_ownerless_dispatch_renders_without_empty_backticks() {
     assert!(text.starts_with("returns "), "{text}");
     assert!(!text.contains("``"), "{text}");
 }
+
+#[test]
+fn a_declared_parameter_keeps_its_operand_order() {
+    // `limit - used` is not `used - limit`: a prose slot that names a declared
+    // parameter is that parameter, and only a generic slot binds positionally.
+    let spec = project_prose("body", "`remaining` returns `limit - used`.").expect("compute");
+    let made = synth_with(
+        &spec,
+        Some("pub fn remaining(used: u32, limit: u32) -> u32"),
+    )
+    .expect("synth");
+    assert!(made.body.contains("limit - used"), "{}", made.body);
+    // The derived test uses a literal an unsigned type accepts, and no sample
+    // underflows (a debug build would panic).
+    assert!(!made.source.contains("-7"), "{}", made.source);
+    assert!(made.source.contains("remaining(3, 6), 3"), "{}", made.source);
+}

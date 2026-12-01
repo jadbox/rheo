@@ -1498,8 +1498,11 @@ fn verify_rust_in_crate(source: &str, target: Option<&Path>) -> Result<(), Strin
         path: module.clone(),
         original,
     };
+    // `--tests` too: a derived test lives under `#[cfg(test)]`, which a plain
+    // `cargo check` does not compile — a signed literal in an unsigned test
+    // passed verification and failed `cargo test`.
     let checked = std::process::Command::new("cargo")
-        .args(["check", "--quiet"])
+        .args(["check", "--quiet", "--tests"])
         .current_dir(&root)
         .output()
         .map_err(|error| format!("a certified construct needs cargo: {error}"))?;
