@@ -8,6 +8,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use rheo_rust::update_request;
 
@@ -408,20 +409,37 @@ fn check_rust(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRep
 
 fn check_py(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckReport, String> {
     let mut report = CheckReport::default();
-    for name in rheo_py::function_names(source) {
+    let names = rheo_py::function_names(source);
+    // A file that spells functions but yields no body is a refusal, not a
+    // clean pass: a scan that reads nothing is not a pass (law 19).
+    if names.is_empty() && rheo_py::declares_a_function(source) {
+        report.refused.push((
+            "<file>".to_string(),
+            "the file names functions but none was read".to_string(),
+        ));
+        return Ok(report);
+    }
+    for name in names {
         let Some((start, end)) = rheo_py::function_range(source, &name) else {
+            report.refused.push((
+                name,
+                "the printer named a body its own range cannot find".to_string(),
+            ));
             continue;
         };
         if !in_scope(source, start, end, lines) {
             continue;
         }
         let slice = &source[start..end];
+        // The printed name carries its owner and decorator; the writer emits
+        // the source's own `def` spelling.
+        let bare = rheo_py::bare_name(&name).to_string();
         let made = rheo_py::explain_function(source, &name).and_then(|explanation| {
             let spec = rheo_reason::spec::project_prose("body", &explanation)?;
             let params = rheo_py::function_params(source, &name)
                 .ok_or_else(|| "the function has no parameter list".to_string())?;
             let ret = rheo_py::function_return(source, &name);
-            let made = rheo_py::synthesize_spec_with(&name, &params, ret.as_deref(), &spec)?;
+            let made = rheo_py::synthesize_spec_with(&bare, &params, ret.as_deref(), &spec)?;
             Ok((spec, made))
         });
         match made {
@@ -1533,15 +1551,22 @@ fn optimize_py_with(
         }
         seen = true;
         let Some((start, end)) = rheo_py::function_range(&source, &name) else {
+            report.refused.push((
+                name,
+                "the printer named a body its own range cannot find".to_string(),
+            ));
             continue;
         };
         let slice = &source[start..end];
+        // The printed name carries its owner and decorator; the writer emits
+        // the source's own `def` spelling.
+        let bare = rheo_py::bare_name(&name).to_string();
         let made = rheo_py::explain_function(&source, &name).and_then(|prose| {
             let spec = rheo_reason::spec::project_prose("optimize", &prose)?;
             let params = rheo_py::function_params(&source, &name)
                 .ok_or_else(|| "the function has no parameter list".to_string())?;
             let ret = rheo_py::function_return(&source, &name);
-            rheo_py::synthesize_spec_with(&name, &params, ret.as_deref(), &spec)
+            rheo_py::synthesize_spec_with(&bare, &params, ret.as_deref(), &spec)
         });
         match made {
             Ok(made) => {
@@ -1552,14 +1577,20 @@ fn optimize_py_with(
                 // A rewrite is applied only when the project's own tests run
                 // and name the function; otherwise it is a no-test skip. A
                 // preview still shows it, marked as one overwrite would skip.
-                let covered = py_covering_test(root, &name) && (preview || ran > 0);
+                let covered = py_covering_test(root, &bare) && (preview || ran > 0);
                 if !covered {
                     report.no_test.push(name.clone());
                     if !preview {
                         continue;
                     }
                 }
-                candidates.push((start, end, name, made.source, covered));
+                candidates.push((
+                    start,
+                    end,
+                    name,
+                    indented_at(&source, start, &made.source),
+                    covered,
+                ));
             }
             Err(reason) => report.refused.push((name, reason)),
         }
@@ -2056,6 +2087,31 @@ fn write_rust_checked(
     }
 }
 
+/// A writer's top-level `def` re-spelled at the owner's indentation. A method
+/// spliced back into a class must keep the class indent on every body line.
+fn indented_at(source: &str, start: usize, text: &str) -> String {
+    let line_start = source[..start]
+        .rfind('\n')
+        .map(|index| index + 1)
+        .unwrap_or(0);
+    let indent = &source[line_start..start];
+    let text = text.trim_end_matches('\n');
+    if indent.is_empty() {
+        return text.to_string();
+    }
+    let mut out = String::with_capacity(text.len() + indent.len() * 4);
+    for (index, line) in text.split('\n').enumerate() {
+        if index > 0 {
+            out.push('\n');
+            if !line.is_empty() {
+                out.push_str(indent);
+            }
+        }
+        out.push_str(line);
+    }
+    out
+}
+
 /// `write <path>:<fn> from "<sentence>"` for TypeScript: the same sentence
 /// law and the same splice as `edit_ts`, with the package's `node --test` as
 /// the oracle. A new failure restores the file from the backup.
@@ -2069,6 +2125,9 @@ pub fn write_py(file: &Path, name: &str, sentence: Option<&str>) -> Result<Write
         return Err(format!("`{name}` is not a function in {}", file.display()));
     };
     let slice = &source[start..end];
+    // The printed name carries its owner and decorator; the writer emits the
+    // source's own `def` spelling.
+    let bare = rheo_py::bare_name(name).to_string();
     let params = rheo_py::function_params(&source, name)
         .ok_or_else(|| format!("`{name}` has no parameter list"))?;
     let owned;
@@ -2082,9 +2141,10 @@ pub fn write_py(file: &Path, name: &str, sentence: Option<&str>) -> Result<Write
     let spec = rheo_reason::spec::project_prose("write", sentence)
         .map_err(|reason| format!("{name}: {reason}"))?;
     let ret = rheo_py::function_return(&source, name);
-    let made = rheo_py::synthesize_spec_with(name, &params, ret.as_deref(), &spec)
+    let made = rheo_py::synthesize_spec_with(&bare, &params, ret.as_deref(), &spec)
         .map_err(|reason| format!("{name}: {reason}"))?;
-    if let Err(mismatch) = states_the_sentence(rheo_py::explain_function(&made.source, name), &spec)
+    if let Err(mismatch) =
+        states_the_sentence(rheo_py::explain_function(&made.source, &bare), &spec)
     {
         return Err(format!(
             "{name}: the emitted body does not restate the sentence it was given \
@@ -2092,14 +2152,15 @@ pub fn write_py(file: &Path, name: &str, sentence: Option<&str>) -> Result<Write
         ));
     }
     let mut spliced = source.clone();
-    spliced.replace_range(start..end, made.source.trim_end_matches('\n'));
+    let emitted = indented_at(&source, start, &made.source);
+    spliced.replace_range(start..end, &emitted);
     // The behavioural gate: a covering test must exist, and only a *new*
     // failure reverts the write. A project's pre-existing failure is not this
     // write's defect.
     let root = file
         .parent()
         .ok_or_else(|| format!("{} has no parent directory", file.display()))?;
-    if !py_covering_test(root, name) {
+    if !py_covering_test(root, &bare) {
         return Err(format!(
             "no Python test covers `{name}`; refused before writing"
         ));
@@ -2129,7 +2190,7 @@ pub fn write_py(file: &Path, name: &str, sentence: Option<&str>) -> Result<Write
     Ok(WriteReport {
         name: name.to_string(),
         backup,
-        unchanged: made.source.trim() == slice.trim(),
+        unchanged: emitted.trim_end() == slice.trim_end(),
         preexisting,
     })
 }
@@ -2261,7 +2322,12 @@ fn py_unittest_report(root: &Path) -> Result<(Vec<String>, usize), String> {
 
 /// A Python syntax gate: the spliced source must compile before it is kept.
 fn py_compile(source: &str) -> Result<(), String> {
-    let path = std::env::temp_dir().join(format!("rheo-write-{}.py", std::process::id()));
+    // One path per call: a test suite runs these concurrently, and a file
+    // named only by the process id is shared state between two writes.
+    static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+    let sequence = SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let path =
+        std::env::temp_dir().join(format!("rheo-write-{}-{sequence}.py", std::process::id()));
     std::fs::write(&path, source).map_err(|error| format!("{}: {error}", path.display()))?;
     let output = Command::new("python3")
         .arg("-m")
@@ -3107,6 +3173,63 @@ mod tests {
         // `optimize` is a Python pass now: a value body is already canonical.
         let report = optimize_function(&file, "deposit").expect("python optimize");
         assert_eq!(report.unchanged, vec!["deposit".to_string()], "{report:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_python_file_that_names_functions_but_reads_none_refuses() {
+        // `def broken` has no parameter list, so the scan yields no body. A
+        // silent 0/0 pass is not a pass (law 19). A genuinely empty file is.
+        let report = crate::update::check_py("def broken\n", None).expect("check");
+        assert!(report.exact.is_empty(), "{report:?}");
+        assert_eq!(report.refused.len(), 1, "{report:?}");
+        assert!(
+            report.refused[0]
+                .1
+                .contains("names functions but none was read"),
+            "{report:?}"
+        );
+        let report = crate::update::check_py("", None).expect("empty file");
+        assert!(report.refused.is_empty(), "{report:?}");
+    }
+
+    #[test]
+    fn a_python_body_with_no_block_is_a_refusal_not_a_pass() {
+        let report = crate::update::check_py("def f(x):\n", None).expect("check");
+        assert!(report.exact.is_empty(), "{report:?}");
+        assert_eq!(report.refused.len(), 1, "{report:?}");
+        assert_eq!(report.refused[0].0, "f", "{report:?}");
+    }
+
+    #[test]
+    fn a_python_duplicate_method_name_counts_two_bodies() {
+        let source = "class A:\n    def plain(self):\n        return 1\n\n\nclass B:\n    def plain(self):\n        return 2\n";
+        let report = crate::update::check_py(source, None).expect("check");
+        assert!(report.refused.is_empty(), "{report:?}");
+        assert_eq!(
+            report.exact,
+            vec!["A.plain".to_string(), "B.plain".to_string()],
+            "{report:?}"
+        );
+    }
+
+    #[test]
+    fn a_python_write_resolves_a_class_method_name() {
+        let dir = std::env::temp_dir().join(format!("rheo-host-pymethod-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("sample.py");
+        let source = "class A:\n    def plain(self):\n        return 1\n";
+        std::fs::write(&file, source).unwrap();
+        std::fs::write(
+            dir.join("test_sample.py"),
+            "import unittest\nfrom sample import A\n\nclass T(unittest.TestCase):\n    def test_plain(self):\n        self.assertEqual(A().plain(), 1)\n",
+        )
+        .unwrap();
+        let report = crate::update::write_py(&file, "A.plain", Some("returns `1`."))
+            .expect("a printed class method name is accepted");
+        assert!(report.unchanged, "{}", report.name);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), source);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

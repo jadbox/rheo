@@ -13,34 +13,84 @@ pub fn explain_function(source: &str, name: &str) -> Result<String, String> {
 
 /// Every `def <name>(` item, once, in source order (methods included).
 ///
-/// A name that occurs once is printed bare. A name that occurs more than once
-/// (two classes each with `put`) is printed with its class, `Left.put`: Python
-/// indentation is the owner, and a bare duplicate would let one body vanish.
+/// A method is printed with its owner, `Left.put`: Python indentation is the
+/// owner, and a bare name would let one body vanish. Two definitions of one
+/// attribute in the same class are named by the decorator, which is the
+/// source's own spelling: the property getter `A.x` and the setter
+/// `A.x.setter` (also `.deleter`). A spelling repeated at one owner with one
+/// role is a redefinition: the later binding is the function.
 pub fn function_names(source: &str) -> Vec<String> {
-    let found = defs(source);
-    let mut out: Vec<String> = Vec::new();
-    for (name, class) in &found {
-        let repeated = found.iter().filter(|(other, _)| other == name).count() > 1;
-        let printed = match (repeated, class) {
-            (true, Some(class)) => format!("{class}.{name}"),
-            _ => name.clone(),
-        };
-        if !out.contains(&printed) {
-            out.push(printed);
-        }
-    }
-    out
+    printed_defs(source)
+        .into_iter()
+        .map(|(name, _, _)| name)
+        .collect()
 }
 
-/// `(name, enclosing class)` for every `def`, in source order. The class is
-/// the nearest `class X:` line above the `def` at a smaller indent.
-fn defs(source: &str) -> Vec<(String, Option<String>)> {
-    let lines: Vec<&str> = source.lines().collect();
+/// The source's own `def` spelling of a printed name: `A.x.setter` -> `x`.
+pub fn bare_name(name: &str) -> &str {
+    let name = name
+        .strip_suffix(".setter")
+        .or_else(|| name.strip_suffix(".deleter"))
+        .unwrap_or(name);
+    name.rsplit('.').next().unwrap_or(name)
+}
+
+/// Whether the source spells a `def`/`async def`, even one whose name cannot
+/// be read (`def broken`, with no parameter list). A file that names functions
+/// but yields no body must refuse, not report a clean pass.
+pub fn declares_a_function(source: &str) -> bool {
+    source.lines().any(|line| {
+        let text = line.trim_start();
+        text.strip_prefix("async def ")
+            .or_else(|| text.strip_prefix("def "))
+            .is_some()
+    })
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Role {
+    Plain,
+    Setter,
+    Deleter,
+}
+
+/// One `def` and its owner. `start` is the `def` keyword, so a range never
+/// carries the decorator line; `end` is the block's last content byte.
+struct Def {
+    name: String,
+    class: Option<String>,
+    role: Role,
+    start: usize,
+    end: usize,
+}
+
+/// Every `def`, in source order. The class is the nearest `class X:` line
+/// above the `def` at a smaller indent; the role is the nearest decorator
+/// group, so `@x.setter` and `@x.deleter` are the source's own spelling.
+fn defs(source: &str) -> Vec<Def> {
     let mut out = Vec::new();
     let mut classes: Vec<(usize, String)> = Vec::new();
-    for line in lines {
-        let indent = line.chars().take_while(|ch| *ch == ' ').count();
-        let text = line.trim_start();
+    let mut decorators: Vec<(usize, String)> = Vec::new();
+    let mut at = 0usize;
+    for line in source.split_inclusive('\n') {
+        let line_start = at;
+        at += line.len();
+        let text_line = line.trim_end_matches('\n');
+        let indent = text_line.chars().take_while(|ch| *ch == ' ').count();
+        let text = text_line.trim_start();
+        if text.is_empty() || text.starts_with('#') {
+            continue;
+        }
+        if text.starts_with('@') {
+            if decorators
+                .first()
+                .is_some_and(|(outer, _)| *outer != indent)
+            {
+                decorators.clear();
+            }
+            decorators.push((indent, text.to_string()));
+            continue;
+        }
         if let Some(rest) = text.strip_prefix("class ") {
             let name: String = rest
                 .chars()
@@ -50,90 +100,132 @@ fn defs(source: &str) -> Vec<(String, Option<String>)> {
                 classes.retain(|(outer, _)| *outer < indent);
                 classes.push((indent, name));
             }
+            decorators.clear();
             continue;
         }
-        let Some(rest) = text
-            .strip_prefix("async def ")
-            .or_else(|| text.strip_prefix("def "))
-        else {
-            continue;
+        let (rest, keyword) = match text.strip_prefix("async def ") {
+            Some(rest) => (rest, 6),
+            None => match text.strip_prefix("def ") {
+                Some(rest) => (rest, 0),
+                None => {
+                    decorators.clear();
+                    continue;
+                }
+            },
         };
         let name: String = rest
             .chars()
             .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
             .collect();
         let opens = rest[name.len()..].trim_start().starts_with('(');
+        let role = if decorators.iter().any(|(_, text)| text.ends_with(".setter")) {
+            Role::Setter
+        } else if decorators
+            .iter()
+            .any(|(_, text)| text.ends_with(".deleter"))
+        {
+            Role::Deleter
+        } else {
+            Role::Plain
+        };
+        decorators.clear();
         if name.is_empty() || !opens {
             continue;
         }
         classes.retain(|(outer, _)| *outer < indent);
         let class = classes.last().map(|(_, name)| name.clone());
-        out.push((name, class));
+        let start = line_start + (text_line.len() - text.len()) + keyword;
+        out.push(Def {
+            name,
+            class,
+            role,
+            start,
+            end: block_end(source, start),
+        });
     }
     out
 }
 
-/// The span of `class <name>:` from its line to the last line indented deeper.
-fn class_block(source: &str, class: &str) -> Option<(usize, usize)> {
-    let needle = format!("class {class}");
-    let at = source.find(&needle)?;
+/// The last content byte of the block opened by the `def` at `at`.
+fn block_end(source: &str, at: usize) -> usize {
     let line_start = source[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
     let indent = source[line_start..at]
         .chars()
         .take_while(|ch| *ch == ' ')
         .count();
-    let mut end = line_start;
-    let mut body = false;
-    for (offset, line) in source[line_start..].split_inclusive('\n').enumerate() {
-        let _ = offset;
-        let start = end;
-        end += line.len();
-        if !body {
-            body = true;
+    let Some(offset) = source[at..].find('\n').map(|offset| at + offset) else {
+        return source.len();
+    };
+    let mut last = offset;
+    let mut next = offset + 1;
+    while next < source.len() {
+        let rest = &source[next..];
+        let line = rest.split_once('\n').map_or(rest, |(line, _)| line);
+        if line.trim().is_empty() {
+            next += line.len() + 1;
             continue;
         }
-        let deep = line.chars().take_while(|ch| *ch == ' ').count();
-        if !line.trim().is_empty() && deep <= indent {
-            return Some((line_start, start));
+        let line_indent = line.chars().take_while(|ch| *ch == ' ').count();
+        if line_indent <= indent {
+            break;
         }
+        last = next + line.len();
+        next += line.len() + 1;
     }
-    Some((line_start, source.len()))
+    last
 }
 
-/// The dedented body of `def name(…):` and its indented block.
+/// The printed name, start, and end of every body. A shared spelling at one
+/// owner is a redefinition, so the later body replaces the earlier one.
+fn printed_defs(source: &str) -> Vec<(String, usize, usize)> {
+    let found = defs(source);
+    let mut out: Vec<(String, usize, usize)> = Vec::new();
+    for def in &found {
+        let shared = found
+            .iter()
+            .filter(|other| other.name == def.name && other.class == def.class)
+            .count()
+            > 1;
+        let owner = match &def.class {
+            Some(class) => format!("{class}.{}", def.name),
+            None => def.name.clone(),
+        };
+        let printed = match (shared, def.role) {
+            (true, Role::Setter) => format!("{owner}.setter"),
+            (true, Role::Deleter) => format!("{owner}.deleter"),
+            _ => owner,
+        };
+        out.retain(|(name, _, _)| *name != printed);
+        out.push((printed, def.start, def.end));
+    }
+    out
+}
+
+/// The dedented body of the function a printed name resolves to.
 fn function_body(source: &str, name: &str) -> Result<String, String> {
-    // `Class.method` is the member inside that class's block; indentation is
-    // the owner, so the block ends at the next line indented no deeper.
-    let (name, source) = match name.rsplit_once('.') {
-        Some((class, member)) => {
-            let (start, end) = class_block(source, class)
-                .ok_or_else(|| format!("no class `{class}` in the file"))?;
-            (member.to_string(), &source[start..end])
-        }
-        None => (name.to_string(), source),
-    };
-    let name = name.as_str();
-    let needle = format!("def {name}(");
-    let at = source
-        .find(&needle)
-        .ok_or_else(|| format!("no function `{name}` in the file"))?;
-    let line_start = source[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
-    let indent = source[line_start..at]
+    let (start, end) =
+        function_range(source, name).ok_or_else(|| format!("no function `{name}` in the file"))?;
+    let line_start = source[..start]
+        .rfind('\n')
+        .map(|index| index + 1)
+        .unwrap_or(0);
+    let indent = source[line_start..start]
         .chars()
         .take_while(|ch| *ch == ' ')
         .count();
-    let from_paren = &source[at + needle.len() - 1..];
-    let close = close_paren(from_paren).ok_or("unbalanced parameters")?;
-    let after = &from_paren[close + 1..];
+    let text = &source[start..end];
+    let at = text.find('(').ok_or("the function has no parameter list")?;
+    let close = close_paren(&text[at..]).ok_or("unbalanced parameters")?;
+    let after = &text[at + close + 1..];
     let colon = after.find(':').ok_or("no body")?;
-    let body_from = at + needle.len() - 1 + close + 1 + colon + 1;
-    let body_start = source[body_from..]
+    let body_from = at + close + 1 + colon + 1;
+    let body_start = text[body_from..]
         .find('\n')
         .map(|index| body_from + index + 1)
         .ok_or("no body")?;
     let mut lines = Vec::new();
     let mut body_indent = None;
-    for line in source[body_start..].lines() {
+    for line in text[body_start..].lines() {
         if line.trim().is_empty() {
             lines.push(String::new());
             continue;
@@ -863,33 +955,27 @@ fn strip_hash_comments(body: &str) -> String {
     out
 }
 
-/// The byte range of `def <name>(…)` and its indented block.
+/// The byte range of the body the printer names: `def` line through its last
+/// content byte. Every string `function_names` prints resolves; a bare member
+/// name resolves when exactly one owner has it, and is `None` when it is
+/// ambiguous.
 pub fn function_range(source: &str, name: &str) -> Option<(usize, usize)> {
-    let needle = format!("def {name}(");
-    let at = source.find(&needle)?;
-    let line_start = source[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
-    let indent = source[line_start..at]
-        .chars()
-        .take_while(|ch| *ch == ' ')
-        .count();
-    let mut end = source[at..]
-        .find('\n')
-        .map(|offset| at + offset + 1)
-        .unwrap_or(source.len());
-    let mut last_content = at;
-    for line in source[end..].lines() {
-        if line.trim().is_empty() {
-            end += line.len() + 1;
-            continue;
-        }
-        let line_indent = line.chars().take_while(|ch| *ch == ' ').count();
-        if line_indent <= indent {
-            break;
-        }
-        last_content = end + line.len();
-        end += line.len() + 1;
+    let found = printed_defs(source);
+    if let Some((_, start, end)) = found.iter().find(|(printed, _, _)| printed == name) {
+        return Some((*start, *end));
     }
-    Some((at, last_content))
+    if name.contains('.') {
+        return None;
+    }
+    let suffix = format!(".{name}");
+    let mut bare = found
+        .iter()
+        .filter(|(printed, _, _)| printed.ends_with(&suffix));
+    let (_, start, end) = bare.next()?;
+    if bare.next().is_some() {
+        return None;
+    }
+    Some((*start, *end))
 }
 
 /// A Python function synthesized from the same `Spec` as Rust and TypeScript.
@@ -900,21 +986,23 @@ pub struct GeneratedPy {
     pub body: String,
 }
 
-/// The declared parameter list of `def <name>(…)`: the source's own spelling,
-/// between the balanced parentheses.
+/// The declared parameter list of the function a printed name resolves to:
+/// the source's own spelling, between the balanced parentheses.
 pub fn function_params(source: &str, name: &str) -> Option<String> {
-    let needle = format!("def {name}(");
-    let at = source.find(&needle)? + needle.len() - 1;
-    let close = close_paren(&source[at..])?;
-    Some(source[at + 1..at + close].trim().to_string())
+    let (start, _) = function_range(source, name)?;
+    let rest = &source[start..];
+    let at = rest.find('(')?;
+    let close = close_paren(&rest[at..])?;
+    Some(rest[at + 1..at + close].trim().to_string())
 }
 
 /// The declared return annotation of `name`, without the `->` or the colon.
 pub fn function_return(source: &str, name: &str) -> Option<String> {
-    let needle = format!("def {name}(");
-    let at = source.find(&needle)? + needle.len() - 1;
-    let close = close_paren(&source[at..])?;
-    let after = source[at + close + 1..].trim_start();
+    let (start, _) = function_range(source, name)?;
+    let rest = &source[start..];
+    let at = rest.find('(')?;
+    let close = close_paren(&rest[at..])?;
+    let after = rest[at + close + 1..].trim_start();
     let ret = after.strip_prefix("->")?.trim_start();
     let end = ret.find(':')?;
     let ret = ret[..end].trim();
@@ -2141,6 +2229,56 @@ def sign(x):
     fn an_async_def_is_enumerated() {
         let source = "async def fetch_all(xs):\n    return xs\n";
         assert_eq!(function_names(source), vec!["fetch_all".to_string()]);
+    }
+
+    #[test]
+    fn two_classes_with_one_method_name_resolve_to_their_own_bodies() {
+        let source = "class A:\n    def plain(self):\n        return 1\n\n\nclass B:\n    def plain(self):\n        return 2\n";
+        assert_eq!(
+            function_names(source),
+            vec!["A.plain".to_string(), "B.plain".to_string()]
+        );
+        let (start, end) = function_range(source, "A.plain").expect("A.plain range");
+        assert!(
+            source[start..end].contains("return 1"),
+            "{}",
+            &source[start..end]
+        );
+        let (start, end) = function_range(source, "B.plain").expect("B.plain range");
+        assert!(
+            source[start..end].contains("return 2"),
+            "{}",
+            &source[start..end]
+        );
+    }
+
+    #[test]
+    fn a_property_setter_is_named_by_its_decorator() {
+        let source = "class A:\n    @property\n    def x(self):\n        return self._x\n\n    @x.setter\n    def x(self, value):\n        try:\n            self._x = int(value)\n        except ValueError:\n            self._x = 0\n";
+        assert_eq!(
+            function_names(source),
+            vec!["A.x".to_string(), "A.x.setter".to_string()]
+        );
+        let (start, end) = function_range(source, "A.x").expect("getter range");
+        assert!(
+            source[start..end].contains("return self._x"),
+            "{}",
+            &source[start..end]
+        );
+        let (start, end) = function_range(source, "A.x.setter").expect("setter range");
+        let setter = &source[start..end];
+        assert!(setter.contains("try"), "{setter}");
+        assert!(setter.contains("self._x = int(value)"), "{setter}");
+        assert_eq!(bare_name("A.x.setter"), "x");
+        assert_eq!(bare_name("A.x"), "x");
+    }
+
+    #[test]
+    fn a_def_with_no_parameter_list_still_names_a_function() {
+        let source = "def broken\n";
+        assert!(function_names(source).is_empty());
+        assert!(declares_a_function(source));
+        assert!(!declares_a_function(""));
     }
 
     #[test]
