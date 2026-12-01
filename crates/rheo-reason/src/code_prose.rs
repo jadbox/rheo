@@ -1313,11 +1313,35 @@ fn bracket_guard_body(then: String, then_composed: bool, inner: &str) -> String 
             .iter()
             .any(|cue| statement.trim_start().starts_with(cue))
     });
-    if tail_binding || nested {
+    let multiple_controls = top_level_controls(inner) >= 2;
+    if tail_binding || nested || multiple_controls {
         format!("[{then}]")
     } else {
         then
     }
+}
+
+/// Top-level control statements in a block: the lines at the block's own
+/// minimum indent that start with `for`/`while`/`if`/`match`/`loop`. A guard
+/// whose block has two of them must be bracketed; one is a plain branch.
+fn top_level_controls(inner: &str) -> usize {
+    let lines: Vec<&str> = inner
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .collect();
+    let indent_of = |line: &str| line.chars().take_while(|ch| *ch == ' ').count();
+    let Some(base) = lines.iter().map(|line| indent_of(line)).min() else {
+        return 0;
+    };
+    lines
+        .iter()
+        .filter(|line| {
+            indent_of(line) == base
+                && ["for ", "while ", "if ", "match ", "loop "]
+                    .iter()
+                    .any(|cue| line.trim_start().starts_with(cue))
+        })
+        .count()
 }
 
 /// Split match arms at top-level commas (not inside calls, lists, or strings).
@@ -3119,6 +3143,15 @@ mod tests {
             text,
             "`note` when `!self.order.contains(&name)` [then `self.order.push(name)`]."
         );
+    }
+
+    #[test]
+    fn a_guard_with_two_top_level_controls_is_bracketed() {
+        let text = explain_function(
+            "fn f(c: bool) -> i64 { if c { for x in a { } for y in b { } } 0 }",
+        )
+        .expect("two loops");
+        assert!(text.contains("when c ["), "{text}");
     }
 
     #[test]
