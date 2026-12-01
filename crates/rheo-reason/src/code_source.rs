@@ -422,6 +422,17 @@ mod tests {
     }
 
     #[test]
+    fn a_closure_is_an_expression() {
+        assert!(is_expression("|x: i64| ScopeWitness { x }"));
+        assert!(is_expression("|x: &str| { let y = x; y }"));
+        assert!(is_expression("move |x: i64| x + 1"));
+        // A lifetime is not a char literal: `&'static str` must not swallow
+        // the closure's body.
+        assert!(is_expression("|x: &'static str| x"));
+        assert!(is_expression("Option<&'a str>"));
+    }
+
+    #[test]
     fn mentions_is_the_one_dependency_test() {
         // The optimizer's shape: a statement names a binding.
         assert!(mentions("let x = 1;", "x"));
@@ -729,6 +740,14 @@ pub fn is_expression(text: &str) -> bool {
             previous = ch;
         }
         match ch {
+            // A Rust lifetime (`&'static str`, `'a`) is not a character
+            // literal: it has no closing quote. Reading one as a quote
+            // swallows the rest of the value and refuses a closure.
+            '\'' if lifetime_at(&chars, at) => {
+                evidence = true;
+                previous = '\'';
+                continue;
+            }
             '"' | '\'' | '`' => {
                 quote = Some(ch);
                 evidence = true;
@@ -768,6 +787,25 @@ pub fn is_expression(text: &str) -> bool {
             .is_some_and(|(left, right)| !left.trim().is_empty() && !right.trim().is_empty())
     });
     depth == 0 && quote.is_none() && (single || evidence || cast || keyword_operator)
+}
+
+/// Whether the `'` before `at` opens a lifetime, not a char literal. A char
+/// literal closes after one char (`'a'`); a lifetime runs to a non-identifier.
+fn lifetime_at(chars: &[char], at: usize) -> bool {
+    let Some(first) = chars.get(at) else {
+        return false;
+    };
+    if !(first.is_ascii_alphabetic() || *first == '_') {
+        return false;
+    }
+    let mut end = at + 1;
+    while chars
+        .get(end)
+        .is_some_and(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
+    {
+        end += 1;
+    }
+    chars.get(end) != Some(&'\'')
 }
 
 #[cfg(test)]
