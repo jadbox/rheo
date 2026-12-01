@@ -30,6 +30,14 @@ impl Status {
 /// Where an answer came from. The basis is attribution, not confidence.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Basis {
+    /// A declared source: a catalog row or a host declaration.
+    Declared,
+    /// A book row: the book's name, its page, and the listing region.
+    Book {
+        name: String,
+        page: usize,
+        region: String,
+    },
     /// A library entry, named.
     Library { entry: String },
     /// An explicit target the request named.
@@ -43,6 +51,13 @@ pub enum Basis {
 impl Basis {
     pub fn json(&self) -> Json {
         match self {
+            Self::Declared => Json::object(vec![("kind", Json::string("declared"))]),
+            Self::Book { name, page, region } => Json::object(vec![
+                ("kind", Json::string("book")),
+                ("name", Json::string(name)),
+                ("page", Json::number(*page)),
+                ("region", Json::string(region)),
+            ]),
             Self::Library { entry } => Json::object(vec![
                 ("kind", Json::string("library")),
                 ("entry", Json::string(entry)),
@@ -222,5 +237,59 @@ fn render_json(json: &Json) -> String {
                 .collect::<Vec<_>>()
                 .join(",")
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn basis_has_one_json_shape_per_variant() {
+        // Provenance is one type with six variants; the JSON is the surface.
+        assert_eq!(
+            render_json(&Basis::Declared.json()),
+            r#"{"kind":"declared"}"#
+        );
+        assert_eq!(
+            render_json(
+                &Basis::Book {
+                    name: "rust-book".to_string(),
+                    page: 12,
+                    region: "Listing 3-2".to_string(),
+                }
+                .json()
+            ),
+            r#"{"kind":"book","name":"rust-book","page":12,"region":"Listing 3-2"}"#
+        );
+        assert_eq!(
+            render_json(
+                &Basis::Library {
+                    entry: "dzogchen".to_string()
+                }
+                .json()
+            ),
+            r#"{"kind":"library","entry":"dzogchen"}"#
+        );
+        assert_eq!(
+            render_json(
+                &Basis::Explicit {
+                    target: "src/lib.rs".to_string()
+                }
+                .json()
+            ),
+            r#"{"kind":"explicit","target":"src/lib.rs"}"#
+        );
+        assert_eq!(
+            render_json(
+                &Basis::Attested {
+                    source: "a.md".to_string(),
+                    line: 7
+                }
+                .json()
+            ),
+            r#"{"kind":"attested","source":"a.md","line":7}"#
+        );
+        assert_eq!(render_json(&Basis::None.json()), r#"{"kind":"none"}"#);
     }
 }
