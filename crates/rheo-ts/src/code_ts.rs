@@ -3550,6 +3550,9 @@ fn ts_sequence_with_tail(
             Stmt::With { .. } => {
                 return Err("a with scope is not declared for TypeScript".to_string());
             }
+            Stmt::Try { .. } => {
+                return Err("a try recovery is not declared for TypeScript".to_string());
+            }
             Stmt::Loop {
                 pattern,
                 iter,

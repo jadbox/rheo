@@ -1,7 +1,7 @@
 # 0166 — A scoped statement is a clause with a block
 
-**Status:** accepted design; implementation pending. `with` and a statement
-`try` are the first two projections.
+**Status:** implemented (2026-12-01): `with` and a statement `try` are the
+first two projections.
 
 ## Context
 

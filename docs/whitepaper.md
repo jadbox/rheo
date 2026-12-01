@@ -1159,9 +1159,12 @@ position, which is how a Rust-shaped tail once reached Python.
 **A scope is a clause with a block.** `with <resource> as <binder> [ … ]`
 binds a resource whose lifetime is the block: the header's operands are code
 spans, the body is the clause grammar's own block, and the adapter spells the
-scope. A scope is a statement with a form (`with`) and a close, not a quoted
-string; an adapter with no spelling refuses by name. The binder is a single
-name and one manager per clause is the declared limit this pass.
+scope. A **recovery** is the same law with two blocks: `try [attempt]
+except `<E>` [fallback]` opens, carries the caught type, and closes; the
+adapter spells `try:`/`except E:` and an adapter with no spelling refuses by
+name. Both are statements with a form and a close, not quoted strings. The
+binder is a single name, and one manager or one typed handler per clause is the
+declared limit this pass.
 
 **A TypeScript adapter is the same law.** `code_ts::explain_function` reads a
 `.ts`/`.js` file and recognizes the same shapes in TypeScript syntax: a

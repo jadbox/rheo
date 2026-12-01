@@ -50,6 +50,14 @@ pub enum Stmt {
         binder: String,
         body: Vec<Stmt>,
     },
+    /// A recovery region whose bodies are statements: `try … except E …`.
+    /// The error is a code span; both bodies are statement lists and either
+    /// may be empty.
+    Try {
+        attempt: Vec<Stmt>,
+        error: String,
+        fallback: Vec<Stmt>,
+    },
     /// An effectful conditional: a guarded statement block, with an optional
     /// else block.
     When {
@@ -589,6 +597,24 @@ impl Block {
                         .validate()?;
                     }
                 }
+                Stmt::Try {
+                    attempt,
+                    error,
+                    fallback,
+                } => {
+                    // The error is a code span naming the caught type; both
+                    // bodies are statement lists and either may be empty.
+                    if error.trim().is_empty() || !crate::code_source::is_expression(error) {
+                        return Err(format!("`{error}` is not a caught error type"));
+                    }
+                    for stmt in attempt.iter().chain(fallback) {
+                        Block {
+                            stmts: vec![stmt.clone()],
+                            tail: None,
+                        }
+                        .validate()?;
+                    }
+                }
                 Stmt::When {
                     cond,
                     then,
@@ -765,6 +791,7 @@ fn step_of_stmt(stmt: &Stmt) -> Result<StateStep, String> {
         Stmt::Loop { .. }
         | Stmt::While { .. }
         | Stmt::With { .. }
+        | Stmt::Try { .. }
         | Stmt::When { .. }
         | Stmt::Fold { .. }
         | Stmt::Store { .. }
@@ -983,6 +1010,43 @@ mod tests {
             }),
         };
         assert!(tail_less_arm.validate().unwrap_err().contains("no value"));
+    }
+
+    #[test]
+    fn a_try_recovery_round_trips_its_statement_bodies() {
+        let prose = "`parse_int` try [sets `value` to `int(text)`] except `ValueError` [sets `value` to `0`]; returns `value`.";
+        let spec = project_prose("t", prose).expect("spec");
+        let old = crate::synth_body::body_from_spec(&spec).expect("body");
+        let block = Block::from_spec(&spec).expect("block");
+        block.validate().expect("valid");
+        match block.stmts.as_slice() {
+            [
+                Stmt::Try {
+                    attempt,
+                    error,
+                    fallback,
+                },
+            ] => {
+                assert_eq!(error, "ValueError");
+                assert_eq!(attempt.len(), 1);
+                assert_eq!(fallback.len(), 1);
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(block.to_body().expect("inverse"), old);
+    }
+
+    #[test]
+    fn a_try_without_a_code_error_refuses_by_name() {
+        let broken = Block {
+            stmts: vec![Stmt::Try {
+                attempt: Vec::new(),
+                error: "ValueError(".to_string(),
+                fallback: Vec::new(),
+            }],
+            tail: None,
+        };
+        assert!(broken.validate().unwrap_err().contains("caught error type"));
     }
 
     #[test]

@@ -559,6 +559,14 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
             at = end;
             continue;
         };
+        if header == "try" {
+            let split = try_split(block, at, indent)?;
+            let attempt = body_clauses(split.attempt)?;
+            let fallback = body_clauses(split.fallback)?;
+            out.push(try_clause(&attempt, split.error, &fallback));
+            at = split.next;
+            continue;
+        }
         if let Some(condition) = header
             .strip_prefix("if ")
             .or_else(|| header.strip_prefix("elif "))
@@ -809,6 +817,94 @@ fn with_clause(header: &str, inner: &[String]) -> Result<String, String> {
     ))
 }
 
+/// A `try` block: its attempt body, its caught error, its fallback body, and
+/// the index of the next top-level line. A `try` this pass cannot read as one
+/// typed handler refuses by name rather than guess a body.
+struct TrySplit<'a> {
+    attempt: &'a [&'a str],
+    error: &'a str,
+    fallback: &'a [&'a str],
+    next: usize,
+}
+
+/// The first line after `at` that is not more indented than `indent`.
+fn indented_end(block: &[&str], at: usize, indent: usize) -> usize {
+    let mut end = at + 1;
+    while end < block.len() && (block[end].trim().is_empty() || indent_of(block[end]) > indent) {
+        end += 1;
+    }
+    end
+}
+
+fn try_split<'a>(block: &'a [&'a str], at: usize, indent: usize) -> Result<TrySplit<'a>, String> {
+    let attempt_end = indented_end(block, at, indent);
+    let handler = block.get(attempt_end).map(|line| line.trim()).unwrap_or("");
+    if handler.is_empty() {
+        return Err("a Python `try` needs an `except`".to_string());
+    }
+    let Some(header) = handler.strip_suffix(':') else {
+        return Err(format!("a Python `try` needs an `except`, not `{handler}`"));
+    };
+    match header {
+        "except" => {
+            return Err("a Python bare `except:` is not declared; name its error type".to_string());
+        }
+        "finally" => return Err("a Python `try` `finally` is not declared".to_string()),
+        "else" => return Err("a Python `try` `else` is not declared".to_string()),
+        _ => {}
+    }
+    let Some(error) = header.strip_prefix("except ") else {
+        return Err(format!(
+            "a Python `try` is followed by `{handler}`, not an `except`"
+        ));
+    };
+    let error = error.trim();
+    if error.is_empty() {
+        return Err("a Python bare `except:` is not declared; name its error type".to_string());
+    }
+    if error.starts_with('(') || error.contains(',') {
+        return Err(
+            "a Python `except (A, B)` tuple handler is not declared; name one error type"
+                .to_string(),
+        );
+    }
+    let fallback_end = indented_end(block, attempt_end, indent);
+    if let Some(line) = block.get(fallback_end) {
+        let text = line.trim();
+        if !text.is_empty() && indent_of(line) <= indent {
+            let head = text.strip_suffix(':').unwrap_or(text);
+            if head == "finally" {
+                return Err("a Python `try` `finally` is not declared".to_string());
+            }
+            if head == "else" {
+                return Err("a Python `try` `else` is not declared".to_string());
+            }
+            if head == "except" || head.starts_with("except ") {
+                return Err(
+                    "a Python `try` with more than one `except` is not declared".to_string()
+                );
+            }
+        }
+    }
+    Ok(TrySplit {
+        attempt: &block[at + 1..attempt_end],
+        error,
+        fallback: &block[attempt_end + 1..fallback_end],
+        next: fallback_end,
+    })
+}
+
+/// The one clause a `try`/`except` body states: both bodies are the grammar's
+/// block form and the error is a code span.
+fn try_clause(attempt: &[String], error: &str, fallback: &[String]) -> String {
+    format!(
+        "try [{}] except {} [{}]",
+        attempt.join("; "),
+        rheo_reason::adapter::fence(error),
+        fallback.join("; ")
+    )
+}
+
 /// A body block as clauses, one per top-level statement. A control header
 /// (`if`, `elif`, `else`, `for`) brackets its indented body; the delimiter is
 /// the syntax's, the mechanism is the grammar's.
@@ -834,6 +930,14 @@ fn block_clauses(block: &[&str], in_loop: bool) -> Result<Vec<String>, String> {
             at = end;
             continue;
         };
+        if header == "try" {
+            let split = try_split(block, at, indent)?;
+            let attempt = block_clauses(split.attempt, in_loop)?;
+            let fallback = block_clauses(split.fallback, in_loop)?;
+            out.push(try_clause(&attempt, split.error, &fallback));
+            at = split.next;
+            continue;
+        }
         let inner = block_clauses(&block[at + 1..end], in_loop)?;
         let inner_text = inner.join("; ");
         let guarded = |condition: &str| match condition.strip_prefix("not ") {
@@ -1633,6 +1737,19 @@ fn py_stmt(stmt: &rheo_reason::adapter::Stmt, indent: usize) -> Result<String, S
             // The header is the source's own scope; the body is re-indented.
             let mut out = format!("{pad}with {resource} as {binder}:\n");
             out.push_str(&py_sequence(body, indent + 1, None)?);
+            Ok(out)
+        }
+        Stmt::Try {
+            attempt,
+            error,
+            fallback,
+        } => {
+            // The caught type and both bodies are the source's; each body is
+            // re-indented one level under its header.
+            let mut out = format!("{pad}try:\n");
+            out.push_str(&py_sequence(attempt, indent + 1, None)?);
+            out.push_str(&format!("{pad}except {error}:\n"));
+            out.push_str(&py_sequence(fallback, indent + 1, None)?);
             Ok(out)
         }
         Stmt::Loop {
@@ -2613,6 +2730,61 @@ def sign(x):
             "{}",
             made.source
         );
+    }
+
+    #[test]
+    fn a_try_with_statement_bodies_round_trips() {
+        let parse = "def parse_int(text: str) -> int:\n    try:\n        value = int(text)\n    except ValueError:\n        value = 0\n    return value\n";
+        assert_eq!(
+            explain_function(parse, "parse_int").expect("statement try"),
+            "`parse_int` try [sets `value` to `int(text)`] except `ValueError` [sets `value` to `0`]; returns `value`."
+        );
+        let any = "def any_int(texts: list[str]) -> list[int]:\n    out = []\n    for text in texts:\n        try:\n            out.append(int(text))\n        except ValueError:\n            out.append(0)\n    return out\n";
+        assert_eq!(
+            explain_function(any, "any_int").expect("loop try"),
+            "`any_int` binds `out` to `[]`; for each `text` in `texts` [try [appends `int(text)` to `out`] except `ValueError` [appends `0` to `out`]]; returns `out`."
+        );
+        for (source, name, ret) in [
+            (parse, "parse_int", Some("int")),
+            (any, "any_int", Some("list[int]")),
+        ] {
+            let params = function_params(source, name).expect("params");
+            let sentence = explain_function(source, name).expect("explain");
+            let spec = rheo_reason::adapter::project_prose("p", &sentence).expect("spec");
+            let made = synthesize_spec_with(name, &params, ret, &spec).expect("synthesize");
+            let (start, end) = function_range(source, name).expect("range");
+            assert_eq!(
+                normalize_source(&made.source),
+                normalize_source(&source[start..end]),
+                "{}",
+                made.source
+            );
+        }
+    }
+
+    #[test]
+    fn a_try_the_statement_reader_cannot_read_refuses_by_name() {
+        for (source, reason) in [
+            (
+                "def f(x):\n    try:\n        y = int(x)\n    except:\n        y = 0\n    return y\n",
+                "bare `except:`",
+            ),
+            (
+                "def f(x):\n    try:\n        y = int(x)\n    except (ValueError, TypeError):\n        y = 0\n    return y\n",
+                "except (A, B)",
+            ),
+            (
+                "def f(x):\n    try:\n        y = int(x)\n    except ValueError:\n        y = 0\n    finally:\n        print(y)\n",
+                "`finally`",
+            ),
+            (
+                "def f(x):\n    try:\n        y = int(x)\n    except ValueError:\n        y = 0\n    else:\n        y = 1\n",
+                "`else`",
+            ),
+        ] {
+            let error = explain_function(source, "f").expect_err("must refuse");
+            assert!(error.contains(reason), "{error}");
+        }
     }
 
     #[test]

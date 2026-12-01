@@ -59,6 +59,7 @@ pub fn sequence_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
             || only.starts_with("for each ")
             || only.starts_with("with ")
             || only.starts_with("while ")
+            || only.starts_with("try [")
             || (only.starts_with("when ") && only.contains('['))
             || (only.starts_with("when ") && flat_mutation)
             || lone_statement)
@@ -552,6 +553,19 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
             at += 1;
             continue;
         }
+        // A recovery region: `try [attempt] except `<E>` [fallback]`. The
+        // bodies are the clause grammar's own block form, so nesting is the
+        // same scan. `try` opens, `except` carries the caught type as its
+        // subject, `endtry` closes — the same three-marker frame as a scope.
+        if let Some((attempt, error, fallback)) = try_parts(clause) {
+            effects.push(effect("try", "", "", "body", span));
+            block_effects(&split_clauses(attempt), span, effects)?;
+            effects.push(effect("except", &fenced(error)?, "", "body", span));
+            block_effects(&split_clauses(fallback), span, effects)?;
+            effects.push(effect("endtry", "", "", "", span));
+            at += 1;
+            continue;
+        }
         // A value chain after earlier clauses: the sequence ends in a
         // conditional expression, not in a guard. Collect every `else if` arm
         // before the closing `otherwise`, or the chain loses its middle.
@@ -1013,6 +1027,84 @@ fn bracketed(text: &str) -> Option<&str> {
     text.trim().strip_prefix('[')?.strip_suffix(']')
 }
 
+/// The parts of a recovery clause: `try [attempt] except `<E>` [fallback]`.
+/// Both bodies are block clauses; the remainder after the fallback must be
+/// empty, so a clause the source did not state is never read as one.
+fn try_parts(clause: &str) -> Option<(&str, &str, &str)> {
+    let rest = clause.strip_prefix("try ")?;
+    let (attempt, rest) = leading_block(rest)?;
+    let rest = rest.strip_prefix("except ")?;
+    let (error, rest) = leading_fenced(rest)?;
+    let (fallback, rest) = leading_block(rest)?;
+    rest.is_empty().then_some((attempt, error, fallback))
+}
+
+/// The leading `[ … ]` block: its inner clauses and the text after it. A
+/// bracket inside a fenced span is data; a nested block closes its own pair.
+fn leading_block(text: &str) -> Option<(&str, &str)> {
+    let text = text.trim_start();
+    let rest = text.strip_prefix('[')?;
+    let bytes = rest.as_bytes();
+    let mut depth = 1i32;
+    let mut index = 0usize;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'`' => {
+                let run = bytes[index..].iter().take_while(|b| **b == b'`').count();
+                let mut end = index + run;
+                while end < bytes.len() {
+                    if bytes[end] == b'`' {
+                        let close = bytes[end..].iter().take_while(|b| **b == b'`').count();
+                        end += close;
+                        if close == run {
+                            break;
+                        }
+                        continue;
+                    }
+                    end += 1;
+                }
+                index = end;
+            }
+            b'[' => {
+                depth += 1;
+                index += 1;
+            }
+            b']' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some((rest[..index].trim(), rest[index + 1..].trim()));
+                }
+                index += 1;
+            }
+            _ => index += 1,
+        }
+    }
+    None
+}
+
+/// The leading fenced span and the text after it (`\`E\` …`).
+fn leading_fenced(text: &str) -> Option<(&str, &str)> {
+    let text = text.trim_start();
+    let open = text.chars().take_while(|ch| *ch == '`').count();
+    if open == 0 {
+        return None;
+    }
+    let bytes = text.as_bytes();
+    let mut index = open;
+    while index < bytes.len() {
+        if bytes[index] == b'`' {
+            let run = bytes[index..].iter().take_while(|b| **b == b'`').count();
+            if run == open {
+                return Some((text[open..index].trim(), text[index + run..].trim_start()));
+            }
+            index += run;
+        } else {
+            index += 1;
+        }
+    }
+    None
+}
+
 fn bracket(text: &str) -> Option<(&str, &str)> {
     // The block delimiter is the first `[` *outside* a fenced span: an iter
     // may be `iters[0]`, whose bracket is part of the code, not the body.
@@ -1295,6 +1387,24 @@ mod tests {
         assert_eq!(effects[0].form, "with");
         assert_eq!(effects[0].subject, "open(path)");
         assert_eq!(effects[0].relation, "handle");
+    }
+
+    #[test]
+    fn a_try_recovery_is_a_block_statement() {
+        let effects = sequence_spec(
+            "`parse_int` try [sets `value` to `int(text)`] except `ValueError` [sets `value` to `0`]; returns `value`.",
+            &span(),
+        )
+        .expect("try recovery");
+        let kinds: Vec<&str> = effects.iter().map(|effect| effect.kind).collect();
+        // The recovery opens, names its caught type, brackets each body, and
+        // closes — the same frame shape as a scope.
+        assert_eq!(
+            kinds,
+            vec!["try", "state", "except", "state", "endtry", "return"]
+        );
+        assert_eq!(effects[2].subject, "ValueError");
+        assert_eq!(effects[2].relation, "");
     }
 
     #[test]

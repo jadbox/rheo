@@ -1170,3 +1170,15 @@ fn a_code_trace_and_a_prose_mechanism_share_the_effect_shape() {
             .all(|effect| effect.span.source == "pump")
     );
 }
+
+#[test]
+fn a_python_try_recovery_refuses_by_name_for_rust() {
+    let spec = project_prose(
+        "p",
+        "`parse_int` try [sets `value` to `int(text)`] except `ValueError` [sets `value` to `0`]; returns `value`.",
+    )
+    .expect("try spec");
+    assert!(body_shaped(&spec), "{spec:?}");
+    let error = synth_with(&spec, Some("fn parse_int(text: &str) -> i64")).expect_err("refusal");
+    assert_eq!(error, "a try recovery is not declared for Rust");
+}

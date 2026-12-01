@@ -1278,6 +1278,13 @@ enum Frame {
         binder: String,
         body: Vec<crate::block::Stmt>,
     },
+    Try {
+        attempt: Vec<crate::block::Stmt>,
+        error: String,
+        fallback: Vec<crate::block::Stmt>,
+        /// The `except` marker was seen; the next statements fill the fallback.
+        in_fallback: bool,
+    },
     Arm {
         pattern: String,
         body: Vec<crate::block::Stmt>,
@@ -1305,6 +1312,12 @@ impl Frame {
                 Ok(body)
             }
             Frame::With { body, .. } => Ok(body),
+            Frame::Try {
+                attempt,
+                fallback,
+                in_fallback,
+                ..
+            } => Ok(if *in_fallback { fallback } else { attempt }),
             // A dispatch holds arms; a bare statement is not one.
             Frame::Dispatch { .. } => Err("a dispatch carries arms, not statements".to_string()),
         }
@@ -1471,6 +1484,34 @@ fn build_sequence(
                 }),
                 _ => return Err("an `endwith` needs a `with`".to_string()),
             },
+            "try" => frames.push(Frame::Try {
+                attempt: Vec::new(),
+                error: String::new(),
+                fallback: Vec::new(),
+                in_fallback: false,
+            }),
+            "except" => match frames.last_mut() {
+                Some(Frame::Try {
+                    error, in_fallback, ..
+                }) => {
+                    *error = effect.subject.clone();
+                    *in_fallback = true;
+                }
+                _ => return Err("an `except` needs a `try`".to_string()),
+            },
+            "endtry" => match frames.pop() {
+                Some(Frame::Try {
+                    attempt,
+                    error,
+                    fallback,
+                    ..
+                }) => open(&mut frames, &mut stmts)?.push(Stmt::Try {
+                    attempt,
+                    error,
+                    fallback,
+                }),
+                _ => return Err("an `endtry` needs a `try`".to_string()),
+            },
             "endloop" => match frames.pop() {
                 Some(Frame::Loop {
                     pattern,
@@ -1553,6 +1594,7 @@ fn build_sequence(
             Frame::Loop { .. } => "loop",
             Frame::While { .. } => "while",
             Frame::With { .. } => "with",
+            Frame::Try { .. } => "try",
             Frame::Arm { .. } => "arm",
             Frame::Dispatch { .. } => "dispatch",
         };

@@ -1322,6 +1322,9 @@ fn rust_sequence(
             Stmt::With { .. } => {
                 return Err("a with scope is not declared for Rust".to_string());
             }
+            Stmt::Try { .. } => {
+                return Err("a try recovery is not declared for Rust".to_string());
+            }
             Stmt::Loop {
                 pattern,
                 iter,
@@ -1901,6 +1904,9 @@ pub(crate) const BODY_KINDS: &[&str] = &[
     "while",
     "endwhile",
     "endwith",
+    "try",
+    "except",
+    "endtry",
     "loop_sum",
     "loop_product",
     "quote",
