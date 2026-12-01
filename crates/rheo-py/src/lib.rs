@@ -648,7 +648,11 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
                 .filter(|line| !line.is_empty())
                 .collect();
             let inner_clauses = body_clauses(&block[at + 1..end])?;
-            // One exit guard followed by statements is the flat form.
+            // One exit guard followed by statements is the flat form. A
+            // return is quoted here rather than bracketed: the pair
+            // `otherwise [when …]; otherwise …` (else-if then else) has no
+            // reader yet, so an `elif` chain is canonically `if` (a named
+            // form gap), never invalid Python.
             if let [only] = raw.as_slice()
                 && (only.starts_with("return ") || only.starts_with("raise "))
             {

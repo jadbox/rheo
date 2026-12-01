@@ -276,7 +276,7 @@ writers are already `&[Stmt]`-shaped, which is what makes this cheap.
 - **Python's `check` is the emitter's declared subset; `write`/`optimize` are
   behaviour-gated.** 17/17 on the breadth package (7 byte-exact); a write or
   rewrite needs a covering test (unittest or a bare-function `test_*.py`) and
-  reverts on a new failure. A reduction after statements refuses by name (Python, Rust); TypeScript emits it.
+  reverts on a new failure. A reduction after statements refuses by name; an `elif` chain is canonically `if` (the else-if+else clause pair has no reader).
 - **The prose reader counts quantities, not sentences, and reads no language
   branch.** A sentence with no quantity is invisible; a French document produced
   a false contradiction (`150 EUR exceeds 100 EUR for `le``), exit 2. The
