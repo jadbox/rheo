@@ -1912,11 +1912,15 @@ fn mutation(statement: &str) -> Option<(&'static str, String, String)> {
 
 /// Sequential guarded returns and a final return: the chain law.
 fn guard_chain(name: &str, body: &str) -> Option<String> {
+    // (continued by `else if`, condition, value)
     let mut arms = Vec::new();
     let mut rest = body.trim();
     loop {
         // An `else if` continues the same chain: `else` is the connective, and
-        // the arm after it is one more returned value.
+        // the arm after it is one more returned value. The connective is the
+        // source's form, so the sentence must carry it: a separate `if` is a
+        // different shape with the same values.
+        let continued = rest.starts_with("else if ");
         let branch = rest
             .strip_prefix("else ")
             .map(str::trim_start)
@@ -1931,7 +1935,7 @@ fn guard_chain(name: &str, body: &str) -> Option<String> {
             .trim()
             .trim_end_matches(';')
             .trim();
-        arms.push((flat(&condition), soft_flat(returned)));
+        arms.push((continued, flat(&condition), soft_flat(returned)));
         rest = block[close + 1..].trim_start();
         if !rest.starts_with("if ") && !rest.starts_with("else if ") {
             break;
@@ -1945,14 +1949,27 @@ fn guard_chain(name: &str, body: &str) -> Option<String> {
     if arms.len() == 1 {
         return Some(rheo_reason::adapter::guard_sentence(
             name,
-            &arms[0].0,
             &arms[0].1,
+            &arms[0].2,
             &soft_flat(otherwise),
         ));
     }
+    // A flat arm is `returns V when C`; an arm the source chained is
+    // `otherwise when C, returns V`. The cue is outside the code spans, so a
+    // value or condition quoting `, returns ` cannot be mistaken for one.
     let clauses = arms
         .iter()
-        .map(|(condition, outcome)| format!("returns {} when {}", fence(outcome), fence(condition)))
+        .map(|(continued, condition, outcome)| {
+            if *continued {
+                format!(
+                    "otherwise when {}, returns {}",
+                    fence(condition),
+                    fence(outcome)
+                )
+            } else {
+                format!("returns {} when {}", fence(outcome), fence(condition))
+            }
+        })
         .collect::<Vec<_>>()
         .join("; ");
     Some(format!(
@@ -3019,28 +3036,44 @@ fn synthesize_braced(
     {
         let flat_chain = default.form == "flat";
         let mut body = String::new();
+        // A chained arm names its connective (`else if`), so the brace it
+        // closes is the source's own. A flat arm stays a separate `if`.
+        let mut open = false;
         for effect in spec
             .effects
             .iter()
             .filter(|effect| effect.kind == "if_value")
         {
-            // The chain's word is the source's guard form: `else` is a flat
-            // arm, `otherwise` a braced one.
             if flat_chain {
                 body.push_str(&format!(
                     "  if ({}) return {};
 ",
                     effect.subject, effect.object
                 ));
-            } else {
+                continue;
+            }
+            if effect.form == "else_if" && open {
                 body.push_str(&format!(
-                    "  if ({}) {{
+                    " else if ({}) {{
     return {};
-  }}
-",
+  }}",
                     effect.subject, effect.object
                 ));
+                continue;
             }
+            if open {
+                body.push('\n');
+            }
+            body.push_str(&format!(
+                "  if ({}) {{
+    return {};
+  }}",
+                effect.subject, effect.object
+            ));
+            open = true;
+        }
+        if open {
+            body.push('\n');
         }
         body.push_str(&format!(
             "  return {};
@@ -4173,9 +4206,20 @@ mod tests {
     #[test]
     fn an_else_if_chain_is_one_returned_value_chain() {
         let source = r#"export function elseIfChain(n: number): string { if (n === 1) { return "one"; } else if (n === 2) { return "two"; } return "many"; }"#;
+        // The connective is the source's form: an `else if` arm says so.
         assert_eq!(
             explain_function(source, "elseIfChain").expect("chain"),
-            "`elseIfChain` returns `\"one\"` when `n === 1`; returns `\"two\"` when `n === 2`; otherwise `\"many\"`."
+            "`elseIfChain` returns `\"one\"` when `n === 1`; otherwise when `n === 2`, returns `\"two\"`; otherwise `\"many\"`."
+        );
+    }
+
+    #[test]
+    fn a_flat_chain_has_no_else_if_cue() {
+        let source = r#"export function wrap(value: number, limit: number): number { if (value < 0) { return limit - 1; } if (value >= limit) { return 0; } return value; }"#;
+        // Separate `if` arms are a different form: no `otherwise when`.
+        assert_eq!(
+            explain_function(source, "wrap").expect("chain"),
+            "`wrap` returns `limit - 1` when `value < 0`; returns `0` when `value >= limit`; otherwise `value`."
         );
     }
 

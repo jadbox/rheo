@@ -28,8 +28,9 @@ pub struct Effect {
     /// field because the keyword belongs to the declaration and the name to
     /// the binding; sharing a slot is what broke the Rust round trip.
     pub declaration: String,
-    /// The shape the source gave the construct: empty, `flat`, `braced`. One
-    /// field for one question, so no language has to invent a word for it.
+    /// The shape the source gave the construct: empty, `flat`, `braced`, or
+    /// `else_if` for a chained arm. One field for one question, so no language
+    /// has to invent a word for it.
     pub form: String,
     pub span: Span,
 }
@@ -898,8 +899,8 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         let mut effects: Vec<Effect> = chain
             .arms
             .into_iter()
-            .map(|(key, value, after)| Effect {
-                form: String::new(),
+            .map(|(key, value, after, form)| Effect {
+                form,
                 declaration: String::new(),
                 kind: if after.is_some() {
                     "if_value_block"
@@ -1988,8 +1989,8 @@ fn imperative_mechanism(clause: &str) -> String {
 struct ExpressionChain {
     pattern: bool,
     slot: String,
-    /// (condition, value, statements before the value)
-    arms: Vec<(String, String, Option<String>)>,
+    /// (condition, value, statements before the value, connective form)
+    arms: Vec<(String, String, Option<String>, String)>,
     /// (value, statements before the value)
     default: Option<(String, Option<String>)>,
     /// The source wrote a flat guard (`else`), not a braced one.
@@ -2082,18 +2083,30 @@ fn expression_chain(text: &str) -> Option<ExpressionChain> {
     let mut slot = String::new();
     let mut arms = Vec::new();
     for clause in &arms_text {
-        let clause = clause
-            .trim()
-            .strip_prefix("returns ")
-            .unwrap_or(clause)
-            .trim();
-        let (value, rest) = clause.split_once(" when ")?;
-        let value = value.trim().trim_matches('`').trim();
+        let clause = clause.trim();
+        // An `else if` arm states its connective: `otherwise when C, returns V`.
+        // A flat arm keeps `returns V when C`. The cue lies outside the code
+        // spans, so a span quoting `, returns ` is data, not a connective.
+        let (form, clause) = match clause.strip_prefix("otherwise when ") {
+            Some(rest) => ("else_if", rest.trim()),
+            None => ("", clause.strip_prefix("returns ").unwrap_or(clause).trim()),
+        };
+        let (value, rest) = if form == "else_if" {
+            let (condition, value) = crate::prose::split_outside_fences(clause, ", returns ")?;
+            (value.trim(), condition.trim())
+        } else {
+            let (value, rest) = clause.split_once(" when ")?;
+            (value.trim(), rest.trim())
+        };
+        let value = value.trim_matches('`').trim();
         if !crate::code_source::is_expression(value) {
             return None;
         }
-        let rest = rest.trim();
-        if let Some((subject, key)) = rest.split_once(" is ") {
+        // A chained arm is a predicate, never a pattern: the reader's cue says
+        // `if`, and a `match` arm has no `else`.
+        if form != "else_if"
+            && let Some((subject, key)) = rest.split_once(" is ")
+        {
             if pattern == Some(false) {
                 return None;
             }
@@ -2108,7 +2121,7 @@ fn expression_chain(text: &str) -> Option<ExpressionChain> {
             } else if slot != subject {
                 return None;
             }
-            arms.push((key.to_string(), value.to_string(), None));
+            arms.push((key.to_string(), value.to_string(), None, form.to_string()));
         } else {
             if pattern == Some(true) {
                 return None;
@@ -2146,7 +2159,12 @@ fn expression_chain(text: &str) -> Option<ExpressionChain> {
             {
                 return None;
             }
-            arms.push((condition.to_string(), value.to_string(), after));
+            arms.push((
+                condition.to_string(),
+                value.to_string(),
+                after,
+                form.to_string(),
+            ));
         }
     }
     if std::env::var_os("RHEO_SPEC_DEBUG").is_some() {
@@ -2224,6 +2242,11 @@ fn return_conditional(lowered: &str) -> Option<(String, String, String, String)>
     let (then, after) = rest.split_once(" when ")?;
     // A sentence with a second `when` is a chain: the arms law owns it.
     if after.matches(" when ").count() > 1 {
+        return None;
+    }
+    // Two `otherwise` arms are a chain too: `otherwise when C, returns V;
+    // otherwise D` states an `else if`, and the arms law carries its form.
+    if after.matches(" otherwise ").count() > 1 {
         return None;
     }
     let (condition, otherwise) = after.split_once(" otherwise ")?;

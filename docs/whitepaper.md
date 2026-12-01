@@ -1429,11 +1429,18 @@ and the writer reproduces it. A bare pattern is `const`; a body that rebinds
 the pattern forces `let`. The adapter neither tightens a mutable binding to
 immutable nor loosens an immutable one.
 
-A **conditional value chain** (`if a { x } else if b { y } else { z }`) is one
-conditional law: "returns `x` when `a`; returns `y` when `b`; otherwise `z`." A
-plain `if`/`else` is the same chain with one arm. A chain that ends the body is
-its value; a chain that follows earlier statements is the **sequence tail**, and
-the sentence and the writer both keep those statements before it. An arm may run
+A **conditional value chain** is one conditional law, and its connective is
+part of the form. A flat chain (`if a { x } if b { y }`, or a plain
+`if`/`else`) states `returns x when a; returns y when b; otherwise z`. An
+`else if` arm states `otherwise when b, returns y` and carries
+`form = else_if`; the writer joins the previous brace (`} else if b {`), so an
+`else if` source re-emits byte-exact. A mixed chain keeps each arm's own
+connective, and a flat source keeps its separate `if`s. A trailing
+`else { return z; }` block and an arm whose block is not a single return are
+not read as a chain: they stay restated or refuse by name, so the writer never
+invents a connective. A chain that ends the body is its value; a chain that
+follows earlier statements is the **sequence tail**, and the sentence and the
+writer both keep those statements before it. An arm may run
 statements before its value, read as ``returns `x` when `a` after `S` `` and
 carried as `if_value_block` (`if_default_block` for the closing `otherwise`).
 The writer emits the same row in the adapter's own spelling (`if a { S; x } else

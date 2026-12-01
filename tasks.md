@@ -53,7 +53,7 @@ named in `log.md` and are not re-measured here.
 | Body contract **†** | `explain` states an uncaught loop failure; the body does not undo earlier iterations | Rust: the `?`/`try!` expression (`2ee9822`); TS: any call, an exception is untyped; Python absent |
 | Declared contract **†** | `explain` prints `takes N arguments; returns the declared type`; a TS constructor states its class | rust 35/35, TS 24/24 stated on the dogfood crates (`e61f9ca`); one parser (`declared`) |
 | Audit contract **†** | `audit` states arity + declared return + mechanism; `map` keeps the replayable sentence | `mechanism_summary` lives in `rheo-code`, so `explain` and `audit` cannot drift; `--dead-code` is a read-only name-reference report (0162) |
-| Capability tails **†** | Rust `Option` 2/2, `Result<Vec<_>>` 1/1, `impl Iterator` 1/1 exact; TS `this.items.push` appends | one local `RetKind` table (one consumer); the shared `place` predicate at every receiver |
+| Capability tails **†** | Rust `Option` 2/2, `Result<Vec<_>>` 1/1, `impl Iterator` 1/1 exact; TS `this.items.push` appends; `else if` chains byte-exact | one local `RetKind` table (one consumer); the `otherwise when` cue carries the chain form |
 | Translator **†** | a natural phrase maps or refuses by name; only `NotAPhrase` reaches the clause projector | count classes map in Rust and TS; TS names the converted collection (`e8a69ac`) |
 | Authored / published TS | 63/63 and 233/233 exact, 0 refused | `scripts/scan-ts.py`, `scripts/scan-published-ts.sh` |
 | External Rust read-back | 493/495 exact · 2 refused | itoa lib.rs spot check 7/8; `format` is the `unsafe {…}` arm |
@@ -274,9 +274,6 @@ writers are already `&[Stmt]`-shaped, which is what makes this cheap.
   behaviour-gated.** 17/17 on the breadth package (7 byte-exact); a write or
   rewrite needs a covering test (unittest or a bare-function `test_*.py`) and
   reverts on a new failure. A generator with a tail is now a sequence.
-- **An `else if` return chain is flat in the writer.** The reader states one
-  value chain and behavior is exact; the IR has no `else` connective, so
-  `check` is `not exact` until the form is carried (a named gap, not wrong).
 - **The prose reader counts quantities, not sentences, and reads no language
   branch.** A sentence with no quantity is invisible; a French document produced
   a false contradiction (`150 EUR exceeds 100 EUR for `le``), exit 2. The
