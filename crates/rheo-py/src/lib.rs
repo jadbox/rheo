@@ -19,6 +19,12 @@ pub fn explain_function(source: &str, name: &str) -> Result<String, String> {
 /// source's own spelling: the property getter `A.x` and the setter
 /// `A.x.setter` (also `.deleter`). A spelling repeated at one owner with one
 /// role is a redefinition: the later binding is the function.
+/// Whether the function is an entry point in Python: pytest calls `test_*` by
+/// convention, so a test body is never a dead candidate.
+pub fn entry_point(_source: &str, name: &str) -> bool {
+    name.rsplit('.').next().unwrap_or(name).starts_with("test_")
+}
+
 pub fn function_names(source: &str) -> Vec<String> {
     printed_defs(source)
         .into_iter()
@@ -322,7 +328,10 @@ fn logical_lines(body: &str) -> Result<Vec<String>, String> {
             }
         }
         track_brackets(line, &mut quoting, &mut open);
+        // A triple-quoted span spans physical lines: it is one logical line
+        // until its closing quote, or the clause grammar sees two fragments.
         if open.is_empty()
+            && quoting == Quoting::None
             && let Some(done) = current.take()
         {
             out.push(done);
@@ -573,6 +582,15 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
         }
         let indent = indent_of(line);
         let text = line.trim();
+        // A docstring is the body's documentation: a null statement with no
+        // effect on the mechanism. It stays as one quoted step so `explain`
+        // states the body it read; `check` marks the body unverifiable, because
+        // the sentence carries the span on one line.
+        if out.is_empty() && (text.starts_with("\"\"\"") || text.starts_with("'''")) {
+            out.push(format!("then {}", rheo_reason::adapter::fence(text)));
+            at += 1;
+            continue;
+        }
         let mut end = at + 1;
         while end < block.len() && (block[end].trim().is_empty() || indent_of(block[end]) > indent)
         {

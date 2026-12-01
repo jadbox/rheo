@@ -1925,6 +1925,12 @@ header at the first newline cuts the parameter list and refuses a body it could
 read. A leading docstring is the source's first statement; it is refused by name
 rather than dropped or flattened, because neither spelling re-emits it.
 
+**An entry point is a spelling; the law is one line.** The dead-code candidate
+set is the engine's (`rheo-code`), and each adapter owns what "called from
+outside the file" looks like in its language: `pub` and a non-inert attribute in
+Rust, `export` in TypeScript, `test_` in Python. A table of those spellings
+inside the router is the leak the ratchet closes.
+
 **An entry point is not a candidate.** `audit --dead-code` reports a body no
 name calls; a function the test harness or a consumer calls from outside the file
 is not one. The spellings are the adapter's: `pub`/`pub(crate)` and any

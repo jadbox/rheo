@@ -188,6 +188,20 @@ fn strip_comments(body: &str) -> String {
 }
 
 /// Every `function <name>` item, once, in source order.
+/// Whether the function is an entry point in TypeScript/JavaScript: `export`
+/// makes it the module's API, called from outside the file, so it is never a
+/// dead candidate.
+pub fn entry_point(source: &str, name: &str) -> bool {
+    let bare = name.rsplit('.').next().unwrap_or(name);
+    source.lines().any(|line| {
+        let trimmed = line.trim_start();
+        trimmed.starts_with("export ")
+            && (trimmed.contains(&format!("function {bare}"))
+                || trimmed.contains(&format!("{bare} ="))
+                || trimmed.contains(&format!("class {bare}")))
+    })
+}
+
 pub fn function_names(source: &str) -> Vec<String> {
     // The parse tree is authoritative, and the string scan is a floor: a
     // grammar that cannot read a dialect must not hide a function the older

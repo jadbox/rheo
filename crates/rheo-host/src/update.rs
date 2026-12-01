@@ -417,6 +417,26 @@ fn check_rust(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRep
     Ok(report)
 }
 
+/// Whether a Python body carries a triple-quoted span that crosses a line. A
+/// one-line docstring re-emits exactly; a spanning one cannot, because the
+/// sentence states it on one line.
+fn multiline_docstring(body: &str) -> bool {
+    for quote in ["\"\"\"", "'''"] {
+        if let Some(start) = body.find(quote) {
+            let rest = &body[start + quote.len()..];
+            match rest.find(quote) {
+                Some(end) => {
+                    if rest[..end].contains('\n') {
+                        return true;
+                    }
+                }
+                None => return true,
+            }
+        }
+    }
+    false
+}
+
 fn check_py(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckReport, String> {
     let mut report = CheckReport::default();
     let names = rheo_py::function_names(source);
@@ -441,6 +461,17 @@ fn check_py(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRepor
             continue;
         }
         let slice = &source[start..end];
+        // A docstring spans lines; the sentence carries it on one, so its
+        // layout cannot be verified: refuse it by name rather than report a
+        // rewrite. `explain` still states the body's mechanism.
+        if multiline_docstring(slice) {
+            report.refused.push((
+                name,
+                "a docstring spans lines; the sentence carries it on one, so its layout is not verifiable"
+                    .to_string(),
+            ));
+            continue;
+        }
         // The printed name carries its owner and decorator; the writer emits
         // the source's own `def` spelling.
         let bare = rheo_py::bare_name(&name).to_string();
