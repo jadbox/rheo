@@ -1142,6 +1142,39 @@ a guard.
 The statement writers are already `&[Stmt]`-shaped (`rust_sequence`,
 `ts_sequence_with_tail`), which is what makes this cheap.
 
+## Construct path: two real defects found by the notes dogfood (2026-11-30)
+
+Building `tmpagent/notes` (a Rust CLI: a `Note` type, three functions generated
+into `src/filter.rs`) found two defects the corpus could not see.
+
+**Fixed — the target is the last ` to <file>`.** `lsp_request` split the prompt
+at the last ` to ` and then re-requested only the `head`, so a mechanism
+ending in a call (`maps each note in notes to note.title.clone()`) had its
+value read as a *file target* and stripped. `titles` refused; now it generates
+`notes.iter().map(|note| note.title.clone()).collect()` and the crate compiles.
+Regression: `crates/rheo-rust/tests/lsp_request.rs`.
+
+**Fixed — the verifier checks the target's crate.** The plan's `cargo check`
+ran in the request root (`.`), not where the file lives, so a construct with a
+wrong body into a separate crate printed `verify: cargo check: ok` and wrote
+invalid code. `verify_root` now picks the crate that owns the target (the
+nearest `Cargo.toml`); the same request now prints `cargo check: 1 error` and
+exits 1 instead of writing a broken body. Regression:
+`verify_root_tests::a_target_in_another_crate_is_checked_there`.
+
+**Open — a refused verification leaves the edit.** The mutation applies, the
+check fails, and the file keeps the bad body (no backup, no revert). The next
+fix: apply-then-verify must restore on failure, as `optimize` already does.
+
+**Open — an owned element needs a stated copy form.** `keeps each note in
+notes` into `Vec<Note>` (from `&[Note]`) is ambiguous: the iterator yields
+`&Note`, so the body needs `.cloned()`, but the sentence states no copy.
+Emitting `.cloned()` fabricated a form the reader cannot re-read (the
+construct's re-projection refused), so it was reverted. The design is the
+third copy form: `keeps each cloned \`x\` in \`xs\` when \`c\`` (beside
+`copied`), read back by `slice_transform`; then the emitter may choose it only
+when the sentence states it.
+
 ## Open defects (named, not fixed)
 
 - `stripLiteral` (strip-literal) refuses: two bindings before an accumulator

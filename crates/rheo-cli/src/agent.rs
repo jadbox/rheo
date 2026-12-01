@@ -613,7 +613,11 @@ fn run_plan(
         && steps.iter().any(|step| step.needs_verification())
         && let Some(verifier) = verifier
     {
-        match verify_and_repair(request, root, verifier) {
+        // The compiler that judges a construct is the one where the file
+        // lives: a target in another crate (a tmpagent project, a second
+        // workspace) is checked in that crate, not in the request's root.
+        let verify_root = verify_root(request, root);
+        match verify_and_repair(request, &verify_root, verifier) {
             Ok(outcome) => {
                 execution.edits.extend(
                     outcome
@@ -1013,6 +1017,24 @@ impl VerifyOutcome {
 }
 
 const MAX_REPAIR_ROUNDS: u32 = 2;
+
+/// The directory whose `cargo check` judges the edited file: the crate that
+/// owns the request's target, or the request root when it names no file.
+fn verify_root(request: &Request, root: &Path) -> std::path::PathBuf {
+    let Some(target) = construct_target(&request.prompt) else {
+        return root.to_path_buf();
+    };
+    let target = Path::new(&target);
+    let target = if target.is_absolute() {
+        target.to_path_buf()
+    } else {
+        root.join(target)
+    };
+    target
+        .parent()
+        .and_then(crate_root)
+        .unwrap_or_else(|| root.to_path_buf())
+}
 
 fn verify_and_repair(
     request: &Request,
@@ -1645,5 +1667,40 @@ mod import_dedupe_tests {
         let merged = without_duplicate_imports(made, existing);
         assert!(merged.contains("import { Unread } from \"./model\";"), "{merged}");
         assert!(!merged.contains("Entry,"), "{merged}");
+    }
+}
+
+#[cfg(test)]
+mod verify_root_tests {
+    use super::verify_root;
+    use std::fs;
+
+    /// The request struct is private to the module; build one through the
+    /// parser the CLI uses.
+    fn request(prompt: &str, root: &std::path::Path) -> super::Request {
+        let mut request = super::parse_request(&["-p".to_string(), prompt.to_string()])
+            .expect("parse")
+            .expect("request");
+        request.root = Some(root.to_path_buf());
+        request
+    }
+
+    #[test]
+    fn a_target_in_another_crate_is_checked_there() {
+        let dir = std::env::temp_dir().join(format!("rheo-verify-root-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("app/src")).unwrap();
+        fs::write(dir.join("app/Cargo.toml"), "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n").unwrap();
+        fs::write(dir.join("app/src/lib.rs"), "pub fn f() {}\n").unwrap();
+        let prompt = format!(
+            "add a function named g() -> i64 that returns 1 to {}",
+            dir.join("app/src/lib.rs").display()
+        );
+        let req = request(&prompt, &dir);
+        assert_eq!(verify_root(&req, &dir), dir.join("app").canonicalize().unwrap_or_else(|_| dir.join("app")));
+        // A request naming no file is checked at the request root.
+        let plain = request("add a function named g() -> i64 that returns 1", &dir);
+        assert_eq!(verify_root(&plain, &dir), dir);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

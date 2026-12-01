@@ -2412,7 +2412,11 @@ pub fn lsp_request(text: &str) -> Result<Option<String>, String> {
     if file.is_empty() || !file.ends_with(".rs") {
         return Ok(None);
     }
-    let (generated, _, _) = request_loop(head)?;
+    // The whole request, not the ` to <file>` head: the mechanism may itself
+    // end in a ` to <call>` (`maps each note in notes to note.title.clone()`),
+    // and only the full text lets the clause stripper find the real target.
+    let _ = head;
+    let (generated, _, _) = request_loop(trimmed)?;
     // The function and its generated test travel together, one line so the
     // quoted-source mutation accepts them.
     let function = generated
