@@ -2428,8 +2428,12 @@ fn block_then_tail(name: &str, prefix: &str, body: &str) -> Result<Option<String
             let clause_form = ["for each ", "while ", "loop ", "when "]
                 .iter()
                 .any(|cue| then.starts_with(cue));
+            // An empty body after a binding needs the bracket (the prefix and
+            // the loop are two clauses); a bare `for … {}` keeps the comma
+            // form, whose `does nothing` is the projector's unit clause.
+            let empty_body = then == "does nothing";
             let bracketed = clause_form
-                || (tail.is_empty() && then_composed)
+                || (tail.is_empty() && then_composed && (!empty_body || !prefix.trim().is_empty()))
                 || rheo_reason::adapter::split_outside_fences(&then, "; ").is_some();
             // A bracket is a statement block: its last clause is a step, so a
             // `returns` from a value law would emit `return …`.
