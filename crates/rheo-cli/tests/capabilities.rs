@@ -71,12 +71,10 @@ fn python_check_and_optimize_name_the_reader_not_a_missing_adapter() {
     assert!(!stderr.contains("no adapter"), "{stderr}");
     assert!(stdout.contains("functions,"), "{stdout}");
 
-    let (_, stderr, code) = ask(&format!("optimize {}", file.display()), None);
-    assert_ne!(code, Some(0), "{stderr}");
-    assert!(
-        stderr.contains("optimize has no Python write pass yet; Python reads"),
-        "{stderr}"
-    );
+    // `optimize` is a Python pass now: a value body is already canonical.
+    let (stdout, stderr, code) = ask(&format!("optimize {}", file.display()), None);
+    assert_eq!(code, Some(0), "{stdout:?} {stderr:?}");
+    assert!(stdout.contains("0 rewritten"), "{stdout}");
     assert!(!stderr.contains("no adapter"), "{stderr}");
     let _ = fs::remove_dir_all(dir);
 }

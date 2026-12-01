@@ -1384,7 +1384,123 @@ pub fn optimize_function(file: &Path, name: &str) -> Result<OptimizeReport, Stri
     if typescript {
         return optimize_ts_with(file, Some(name));
     }
+    let python = rheo_code::code_reader::adapter_for(file).is_some_and(|adapter| {
+        adapter.has(rheo_code::code_reader::Verb::Optimize)
+            && adapter.language == Some(rheo_code::code_reader::Language::Python)
+    });
+    if python {
+        return optimize_py_with(file, Some(name));
+    }
     optimize_file_with(file, Some(name))
+}
+
+/// `optimize <file>` for Python: explain, project, re-emit each function from
+/// the shared body IR, and apply the rewrites a covering test runs. The batch
+/// is backed up once; a new failure restores it.
+pub fn optimize_py(file: &Path) -> Result<OptimizeReport, String> {
+    optimize_py_with(file, None)
+}
+
+fn optimize_py_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport, String> {
+    let Some(adapter) = rheo_code::code_reader::adapter_for(file) else {
+        return Err(format!("{} has no code adapter", file.display()));
+    };
+    let no_pass = || {
+        format!(
+            "optimize has no {} write pass yet; {}",
+            adapter.name,
+            adapter.capabilities()
+        )
+    };
+    if !adapter.has(rheo_code::code_reader::Verb::Optimize) {
+        return Err(no_pass());
+    }
+    if adapter.language != Some(rheo_code::code_reader::Language::Python) {
+        return Err(no_pass());
+    }
+    let source =
+        std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
+    let root = file
+        .parent()
+        .ok_or_else(|| format!("{} has no parent directory", file.display()))?;
+    let (preexisting, ran) = py_test_report(root)?;
+    let mut report = OptimizeReport {
+        rewritten: Vec::new(),
+        unchanged: Vec::new(),
+        no_test: Vec::new(),
+        refused: Vec::new(),
+        backup: None,
+    };
+    let mut candidates: Vec<(usize, usize, String, String)> = Vec::new();
+    let mut seen = false;
+    for name in rheo_reason::code_py::function_names(&source) {
+        if only.is_some_and(|wanted| wanted != name) {
+            continue;
+        }
+        seen = true;
+        let Some((start, end)) = rheo_reason::code_py::function_range(&source, &name) else {
+            continue;
+        };
+        let slice = &source[start..end];
+        let made = rheo_reason::code_py::explain_function(&source, &name).and_then(|prose| {
+            let spec = rheo_reason::spec::project_prose("optimize", &prose)?;
+            let params = rheo_reason::code_py::function_params(&source, &name)
+                .ok_or_else(|| "the function has no parameter list".to_string())?;
+            rheo_reason::code_py::synthesize_spec(&name, &params, &spec)
+        });
+        match made {
+            Ok(made) => {
+                if rheo_reason::code_py::normalize_source(&made.source)
+                    == rheo_reason::code_py::normalize_source(slice)
+                {
+                    report.unchanged.push(name);
+                    continue;
+                }
+                // A rewrite is applied only when the project's own tests run
+                // and name the function; otherwise it is a no-test skip.
+                if ran == 0 || !py_covering_test(root, &name) {
+                    report.no_test.push(name);
+                    continue;
+                }
+                candidates.push((start, end, name, made.source));
+            }
+            Err(reason) => report.refused.push((name, reason)),
+        }
+    }
+    if let Some(wanted) = only
+        && !seen
+    {
+        return Err(format!(
+            "`{wanted}` is not a function in {}",
+            file.display()
+        ));
+    }
+    if candidates.is_empty() {
+        return Ok(report);
+    }
+    let mut spliced = source.clone();
+    for (start, end, _, text) in candidates.iter().rev() {
+        spliced.replace_range(*start..*end, text.trim_end_matches('\n'));
+    }
+    py_compile(&spliced)?;
+    let backup = backup_path(file);
+    std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
+    std::fs::write(file, &spliced).map_err(|error| format!("{}: {error}", file.display()))?;
+    let (after, _) = py_test_report(root)?;
+    let new: Vec<String> = after
+        .into_iter()
+        .filter(|failure| !preexisting.contains(failure))
+        .collect();
+    if !new.is_empty() {
+        std::fs::copy(&backup, file).map_err(|error| format!("{}: {error}", file.display()))?;
+        return Err(format!(
+            "batch reverted: new failing tests: {}",
+            new.join(", ")
+        ));
+    }
+    report.rewritten = candidates.into_iter().map(|(_, _, name, _)| name).collect();
+    report.backup = Some(backup);
+    Ok(report)
 }
 
 fn optimize_file_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport, String> {
@@ -2576,6 +2692,32 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
     #[test]
+    fn a_python_optimize_rewrites_a_loop_the_tests_cover() {
+        let dir = std::env::temp_dir().join(format!("rheo-host-pyopt-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("sample.py");
+        std::fs::write(
+            &file,
+            "def total(prices):\n    total = 0\n    for price in prices:\n        total += price\n    return total\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("test_sample.py"),
+            "import unittest\nfrom sample import total\n\nclass T(unittest.TestCase):\n    def test_total(self):\n        self.assertEqual(total([1, 2, 3]), 6)\n",
+        )
+        .unwrap();
+        let report = crate::update::optimize_py(&file).expect("optimize");
+        assert_eq!(report.rewritten, vec!["total".to_string()], "{report:?}");
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(text.contains("return sum(prices)"), "{text}");
+        // The test the optimizer ran still passes.
+        let (_, ran) = crate::update::py_test_report(&dir).expect("tests");
+        assert!(ran > 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_python_check_and_optimize_name_the_reader() {
         let dir = std::env::temp_dir().join(format!("rheo-host-py-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -2588,10 +2730,9 @@ mod tests {
         assert_eq!(report.exact, vec!["deposit"], "{report:?}");
         assert!(report.not_exact.is_empty(), "{report:?}");
         assert!(report.refused.is_empty(), "{report:?}");
-        assert_eq!(
-            optimize_function(&file, "deposit").unwrap_err(),
-            "optimize has no Python write pass yet; Python reads, checks, synthesizes"
-        );
+        // `optimize` is a Python pass now: a value body is already canonical.
+        let report = optimize_function(&file, "deposit").expect("python optimize");
+        assert_eq!(report.unchanged, vec!["deposit".to_string()], "{report:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -759,10 +759,16 @@ fn optimize_code_file(file: &Path) -> Result<rheo_host::update::OptimizeReport, 
             && adapter.language == Some(rheo_code::code_reader::Language::TypeScript)
     });
     if typescript {
-        rheo_host::update::optimize_ts(file)
-    } else {
-        rheo_host::update::optimize_file(file)
+        return rheo_host::update::optimize_ts(file);
     }
+    let python = rheo_code::code_reader::adapter_for(file).is_some_and(|adapter| {
+        adapter.has(rheo_code::code_reader::Verb::Optimize)
+            && adapter.language == Some(rheo_code::code_reader::Language::Python)
+    });
+    if python {
+        return rheo_host::update::optimize_py(file);
+    }
+    rheo_host::update::optimize_file(file)
 }
 
 /// `rheo ask "optimize <path>"`: one pass over the file's canonical bodies.
