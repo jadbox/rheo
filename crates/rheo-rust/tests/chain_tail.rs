@@ -2,8 +2,8 @@
 //! `is` arm is a match, not an equality; a nested control block keeps its
 //! scope; a guard with a tail is a statement.
 
-use rheo_rust::code_prose::explain_function;
 use rheo_reason::spec::project_prose;
+use rheo_rust::code_prose::explain_function;
 use rheo_rust::synth_with;
 
 #[test]
@@ -477,4 +477,45 @@ fn a_lazy_iterator_tail_is_the_chain_itself() {
     .expect("synth");
     assert_eq!(made.body, "values.iter().copied().filter(|v| v % 2 == 0)");
     assert!(!made.source.contains("#[cfg(test)]"), "{}", made.source);
+}
+
+#[test]
+fn a_terminated_return_is_a_statement_not_the_value_tail() {
+    // The source's `;` decides: `return a;` is a step; only an unterminated
+    // tail expression is the body's value.
+    for (source, signature, sentence, body) in [
+        (
+            "pub fn j(a: usize) -> usize {\n    return a;\n}",
+            "pub fn j(a: usize) -> usize",
+            "then `return a`",
+            "return a;",
+        ),
+        (
+            "pub fn k(a: usize) -> usize {\n    let _ = a;\n    return a;\n}",
+            "pub fn k(a: usize) -> usize",
+            "binds _ to a; then `return a`",
+            "let _ = a;\nreturn a;",
+        ),
+        (
+            "pub fn unit(a: usize) {\n    let _ = a;\n    return;\n}",
+            "pub fn unit(a: usize)",
+            "binds _ to a; then `return`",
+            "let _ = a;\nreturn;",
+        ),
+    ] {
+        let explained = explain_function(source).expect("explain");
+        assert!(explained.contains(sentence), "{explained}");
+        let spec = project_prose("test", &explained).expect("project");
+        let made = synth_with(&spec, Some(signature)).expect("synth");
+        assert_eq!(made.body, body);
+    }
+}
+
+#[test]
+fn a_body_that_is_one_expression_is_still_the_value_tail() {
+    let source = "pub fn a(x: usize) -> usize {\n    x\n}";
+    let sentence = explain_function(source).expect("explain");
+    let spec = project_prose("test", &sentence).expect("project");
+    let made = synth_with(&spec, Some("pub fn a(x: usize) -> usize")).expect("synth");
+    assert_eq!(made.body, "x");
 }

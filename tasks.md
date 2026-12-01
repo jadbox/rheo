@@ -107,7 +107,7 @@ contracts this file tracks are:
 - **Copy forms are stated, not guessed.** `keeps each cloned x` carries the
   form; an owned collect with no stated form refuses by name (`Vec<T>` has no
   `FromIterator<&T>`).
-- **A value in statement position is a statement.** A terminated call is a step;
+- **A value in statement position is a statement.** A terminated call or `return` is a step;
   a branch that ends in an exit is bracketed, and one scan (`split_clauses`)
   decides where a clause ends.
 

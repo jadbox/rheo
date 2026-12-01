@@ -1491,6 +1491,14 @@ fn build_sequence(
                 }
                 _ => return Err("an `enddispatch` needs a `dispatch`".to_string()),
             },
+            // A statement the source terminated with `return`: a step, never
+            // the block's value tail. The form names the statement; every
+            // other `stmt` is a restated store.
+            "stmt" if effect.form == "return" => {
+                open(&mut frames, &mut stmts)?.push(Stmt::Return {
+                    value: effect.object.clone(),
+                })
+            }
             "stmt" | "state" => {
                 let made = node(effect)?;
                 open(&mut frames, &mut stmts)?.push(scoped(made, &mut guard));

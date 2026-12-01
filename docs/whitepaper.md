@@ -1197,7 +1197,10 @@ so a change must be diffed per function.
 **A statement is one syntactic unit.** An `else` belongs to its branch and a
 `catch` or `finally` to its `try`, so the reader never cuts between them: an
 if/else chain is one statement and restates whole. A control statement is a
-statement by its head, braced or flat, terminated or not. A restated span
+statement by its head, braced or flat, terminated or not. A terminated
+`return v;` is a statement too: the source's `;` decides that it is a step, not
+the body's value, and the form names the exit so the writer re-emits the
+keyword; only the unterminated tail expression is the value. A restated span
 carries no final terminator — the emitter owns punctuation — so a flat control
 statement is validated by its head and terminated on the way out.
 

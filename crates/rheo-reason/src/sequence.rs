@@ -647,6 +647,21 @@ fn flat_when_arm(clause: &str) -> Option<(&str, &str)> {
     Some((condition, then))
 }
 
+/// A `return` span in statement position: `return v` or a bare `return`.
+/// The source terminated it, so it is a step, not the value tail — the same
+/// law that makes a terminated call a step. The kind is the statement the
+/// source wrote; the form names which statement, so the body builder emits
+/// `return`, never a restated store and never the block's value.
+fn return_statement(inner: &str, span: &Span) -> Option<Effect> {
+    let (relation, value) = match inner {
+        "return" | "return nothing" => ("", ""),
+        _ => ("then", inner.strip_prefix("return ")?.trim()),
+    };
+    let mut returned = effect("stmt", "", relation, value, span);
+    returned.form = "return".to_string();
+    Some(returned)
+}
+
 /// One flat branch arm. A cue clause (`binds`, `appends`, …) keeps its
 /// meaning; anything else is a restated statement, which is what the reader
 /// writes when the source arm ends in `;`.
@@ -654,12 +669,8 @@ fn branch_effects(then: &str, span: &Span, effects: &mut Vec<Effect>) -> Option<
     let inner = fenced(then)?;
     // A return is control flow, not a restated statement: inside a branch it
     // is the block's (or the unit) return.
-    if inner == "return" || inner == "return nothing" {
-        effects.push(effect("return", "", "", "", span));
-        return Some(());
-    }
-    if let Some(value) = inner.strip_prefix("return ") {
-        effects.push(effect("return", "", "then", value.trim(), span));
+    if let Some(returned) = return_statement(&inner, span) {
+        effects.push(returned);
         return Some(());
     }
     if [
@@ -730,7 +741,13 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
         return Some(());
     }
     if let Some(statement) = clause.strip_prefix("then ") {
-        effects.push(effect("stmt", "", "then", &fenced(statement)?, span));
+        let inner = fenced(statement)?;
+        // A `return` span is control flow in statement position too: the
+        // source terminated it, so it is a step, not the value tail.
+        effects.push(
+            return_statement(&inner, span)
+                .unwrap_or_else(|| effect("stmt", "", "then", &inner, span)),
+        );
         return Some(());
     }
     if let Some(guarded) = clause.strip_prefix("when ") {
@@ -1299,6 +1316,45 @@ mod tests {
     }
 
     #[test]
+    fn a_statement_return_is_a_step_not_the_tail() {
+        // The source terminated it, so `return a` is a statement: the form
+        // carries the exit, and the value is the statement's own.
+        let effects = sequence_spec("`j` then `return a`.", &span()).expect("statement return");
+        assert_eq!(effects.len(), 1);
+        assert_eq!(effects[0].kind, "stmt");
+        assert_eq!(effects[0].form, "return");
+        assert_eq!(effects[0].object, "a");
+        let spec = crate::spec::Spec {
+            claim: "`j` then `return a`.".to_string(),
+            effects,
+        };
+        let block = crate::block::Block::from_spec(&spec).expect("block");
+        assert_eq!(
+            block.stmts,
+            vec![crate::block::Stmt::Return {
+                value: "a".to_string()
+            }]
+        );
+        assert!(block.tail.is_none());
+    }
+
+    #[test]
+    fn a_bare_statement_return_is_the_unit_step() {
+        let effects =
+            sequence_spec("`f` binds `x` to `a`; then `return`.", &span()).expect("bare return");
+        assert_eq!(effects[1].kind, "stmt");
+        assert_eq!(effects[1].form, "return");
+        assert!(effects[1].object.is_empty());
+    }
+
+    #[test]
+    fn a_value_tail_is_not_a_sequence() {
+        // `returns v` is the value law's; only a terminated `return v` is a
+        // statement, so the two can never be read as one body.
+        assert!(sequence_spec("`j` returns `a`.", &span()).is_none());
+    }
+
+    #[test]
     fn a_bracketed_guard_run_is_a_branch_and_a_tail() {
         // An early return closes the branch, so the bind run is bracketed and
         // the clauses after the bracket are the outer sequence's tail.
@@ -1312,11 +1368,12 @@ mod tests {
             kinds,
             vec!["when", "bind", "stmt", "endwhen", "bind", "return"]
         );
-        // The branch's statement keeps the return the source wrote.
-        assert_eq!(
-            effects[2].object,
-            "return Ok(format!(\"{cue} the {object}\"))"
-        );
+        // The branch's return is a statement: its form names the exit, and the
+        // object is the value the source returned, without the keyword the
+        // writer re-emits.
+        assert_eq!(effects[2].kind, "stmt");
+        assert_eq!(effects[2].form, "return");
+        assert_eq!(effects[2].object, "Ok(format!(\"{cue} the {object}\"))");
         // The tail is the function's value, not a second branch step.
         assert_eq!(effects[5].object, "Ok(cue.to_string())");
     }
