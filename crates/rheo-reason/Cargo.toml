@@ -12,10 +12,4 @@ description = "Exact, provenance-native reasoning over a discourse complex."
 # consumes it by path and never modifies it.
 rheo-algebra = { path = "../../../dzog3d/crates/rheo-algebra", default-features = false }
 unicode-segmentation = "1"
-# A real syntax front end for JavaScript/TypeScript: an in-process parser with
-# byte spans. The clause law is unchanged; only the tree the adapter reads.
-tree-sitter = "0.25"
-tree-sitter-javascript = "0.23"
-tree-sitter-typescript = "0.23"
-
 # Keep the test surface dependency-free.

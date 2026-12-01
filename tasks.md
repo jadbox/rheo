@@ -1,11 +1,12 @@
 # Tasks — rheo-llm
 
 > **Keep this file under 300 lines.** It is an index, not a ledger: the state
-> table, the next work, the live laws, one acceptance and one status line per
-> program item, and the open defects. Any dated record, measurement narrative,
-> attempt or loser goes to [`log.md`](./log.md); anything finished and settled
-> goes to the current `docs/archive/tasks-YYYY-MM-DD.md`. When a section grows,
-> move its history out rather than adding a subsection.
+> table, the next work in value order, the live contracts, one acceptance and one
+> status line per program item, and the open defects. A dated record, a
+> measurement narrative, an attempt or a loser goes to [`log.md`](./log.md);
+> settled work goes to the current `docs/archive/tasks-YYYY-MM-DD.md`. A status
+> names a measured figure **and its tree**; "in progress" without a number is not
+> a status.
 
 **North star.** Generalized intelligence over Rust, code in general, and prose:
 a feature request becomes a checked program; a body becomes its contract in
@@ -18,87 +19,85 @@ magnitude. Observed never upgrades; inference is labelled; unknown abstains.
 
 **Gate.** `RHEO_REQUIRE_INPUTS=1 python3 scripts/test-parallel.sh` over the
 package list, plus `cargo clippy --workspace --all-targets`, clean before a
-commit. Format by explicit `-p` crate list, never `cargo fmt --all`. Run the
-gate without `CARGO_TARGET_DIR` (the script scrubs it) and with a raised
-`RHEO_LSP_READY_MS` when the machine is busy — see [`docs/testing.md`](./docs/testing.md).
+commit — **from a clean checkout**, never only in the shared tree
+([AGENTS.md](./AGENTS.md) rule 14). Format by explicit `-p` crate list, never
+`cargo fmt --all`. Run the gate without `CARGO_TARGET_DIR` (the script scrubs
+it) and with a raised `RHEO_LSP_READY_MS` when the machine is busy — see
+[`docs/testing.md`](./docs/testing.md).
 
 Archives: [`docs/archive/tasks-2026-11-29.md`](./docs/archive/tasks-2026-11-29.md),
-[`docs/archive/tasks-2026-11-30.md`](./docs/archive/tasks-2026-11-30.md). Every
-dated record, attempt, loser and status narrative lives in
-[`log.md`](./log.md), including three "Moved from tasks.md" blocks.
+[`docs/archive/tasks-2026-11-30.md`](./docs/archive/tasks-2026-11-30.md); every
+dated record and loser is in [`log.md`](./log.md), including three "Moved from
+tasks.md" blocks.
 
 ## Where we are (2026-11-30)
 
+Rows marked **†** were re-measured at this commit; the others are from the run
+named in `log.md` and are not re-measured here.
+
 | surface | figure | note |
 | --- | --- | --- |
-| Rust corpus | **4042 · refused_synth 9 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; a clean checkout of HEAD measures **3905** — the gap is the untracked probability crate, not a regression |
-| Authored / published TS | **63/63** and **233/233 exact**, 0 refused | `scripts/scan-ts.py`, `scripts/scan-published-ts.sh` |
-| External Rust read-back | 493/495 exact · 2 refused | itoa lib.rs spot check: 7/8, `format` is the `unsafe {…}` arm |
+| Rust corpus **†** | **4042 · refused_synth 9 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; a clean checkout of HEAD measures **3905** — the gap is the untracked probability crate |
+| Reading the workspace **†** | **3784/3784 explained, 0 refused** (24 crates, working tree) | `audit crates/*/src` |
+| Prose claims **†** | README **15** · philosophy 5 · **0 contradictions over 252 documents** | 19 skipped in the README; the cap is the bracketed annotation |
 | Prose golds | holdout 46/46 · judgment **11/11, false_answers 0** · register **12/12** | strict under `RHEO_REQUIRE_INPUTS` |
-| Optimizer | Rust 5 laws · TS 3 fire on a covered package | each rewrite gated by the crate's own tests |
-| TS reading | **21/21 explained, 21/21 identical**; nanoid **20/20**, tinyglobby **20/20** | class methods, async, generics, `+=`, terminated calls |
+| TS reading | **21/21 explained, 21/21 identical**; nanoid 20/20, tinyglobby 20/20 | class methods, async, generics, `+=`, terminated calls |
 | Python reading | **3/3 + 3/3 explained** (values, owner names) | no `check`/`optimize` adapter yet |
-| Reading the workspace | **3763/3763 explained, 0 refused** (23 crates) | `audit crates/*/src` |
+| Authored / published TS | 63/63 and 233/233 exact, 0 refused | `scripts/scan-ts.py`, `scripts/scan-published-ts.sh` |
+| External Rust read-back | 493/495 exact · 2 refused | itoa lib.rs spot check 7/8; `format` is the `unsafe {…}` arm |
+| Optimizer | Rust 5 laws · TS 3 fire on a covered package | each rewrite gated by the crate's own tests |
 | Names | a printed name resolves for `check`/`optimize`/`edit` | repeated names print `Left.get` |
-| Dogfood crates | `storefront` (TS), `session-store`, `rate-limit`, `rate-limit-ts`, `unit`, `unit-ts`, `opt-real` | each with its own tests; the log holds the findings |
+| Dogfood crates | `storefront`, `session-store`, `rate-limit`, `rate-limit-ts`, `unit`, `unit-ts`, `opt-real` | each with its own tests; the findings are in the log |
 | Construct path | verified in the target's crate; a rejected body is reverted | `crates/rheo-cli/tests/revert.rs` |
-| Gate | ~40 s, 201 binaries | `scripts/test-parallel.sh` |
+| Gate **†** | workspace, **exit 0** (gate 152) | `scripts/test-parallel.sh --workspace` |
 
-## Next work
+## Next work (value order)
 
-1. **The remaining 9 `refused_synth`.** The backtick class closed:
-   `refuse_code_query`, `emit_verdict`, and `owner_only` are `identical`, and
-   the leak gate was never the defect — a `{` in a macro argument was read as a
-   block brace. Four rows left are harness artifacts (struct literals, closures
-   picked up as functions); the rest are a guard arm that is a loop, and
-   `interval`'s guard swallowing its tail. Two attempts are measured losers
-   (log): bracketing a control-block arm and promoting the step law to nested
+1. **The prose half** (program item 10) — the weakest surface. Its numeric shapes
+   read, but no document is a `Spec`, there is no gold document set, and the
+   bracketed annotation is refused. (a)–(e) are open.
+2. **Breadth for daily use.** Python has no `check`/`optimize`; a *bare* member
+   name refuses without naming its qualified form; `check` and `optimize` phrase
+   one miss differently, and `optimize` still says "Rust only" while TypeScript
+   works; `compact` has two meanings.
+3. **The last 9 `refused_synth`.** Two real shapes (a guard arm that is a loop,
+   `interval`'s guard swallowing its tail) and four harness artifacts to delete
+   from the corpus — a metric fix, not a law. Two attempts are measured losers
+   (log): bracketing a control-block arm, and promoting the step law to nested
    bodies.
-2. **Names and the missing Python verbs.** The owner law is in both adapters;
-   open: a *bare* member name refuses without naming its qualified form, one
-   refusal still says "optimize is declared for Rust only" while TypeScript
-   works, and Python has no `check`/`optimize` path at all.
-3. **Program items 3–10** below: the seam, the translator, the crate split,
-   ergonomics (`tasks-erg.md`), the tooling that follows it, and the prose half.
-4. **External counterexamples** (`write_mantissa`, `vtable`, `macros`, bytes
-   `drop`/`put`): the corpora are not local; re-run when they are.
-5. **Zero warnings.** `cargo clippy --workspace --all-targets` reports **69**
+4. **Zero warnings.** `cargo clippy --workspace --all-targets` reports **69**
    (15 needless borrow, 8 unneeded `return`, 7 collapsible `if`, 3
    `useless format!`, 3 `?`-able blocks, 2 complex types, 2 items after a test
    module, …) plus rustc's dead code and unused deps (`ternary`, `reduction`,
-   `tree-sitter*` in `rheo-ts`, `project_request`, `keyword`). Acceptance: 0
-   warnings on that command and on `cargo build --workspace`, with the corpus
-   digit and every guardrail unchanged; a removal is proved dead by
-   `--all-targets`, never by eye.
+   `tree-sitter*` in `rheo-ts`, `project_request`, `keyword`). Acceptance: 0 on
+   that command and on `cargo build --workspace`, corpus digit and every
+   guardrail unchanged; a removal is proved dead by `--all-targets`, not by eye.
+5. **External counterexamples** (`write_mantissa`, `vtable`, `macros`, bytes
+   `drop`/`put`): the corpora are not local; re-run when they are.
 
-## Laws that are live contracts
+## Live contracts
+
+The standing review laws are [AGENTS.md](./AGENTS.md) rules 1–17; the design
+contracts this file tracks are:
 
 - **One condition grammar** — decision
   [0160](./docs/decisions/0160-condition-and-loop-grammar.md): a body is a
   clause list with a value tail; a condition is one grammar (code expression |
   prose comparison | pattern membership), normalized once; the writer's form is
-  part of the law — a bracketed chain or loop must re-read to the same sentence.
-- **A name the tool prints is a name it accepts.** One identifier with one
-  separator style (`.`, or `::`); a slice a caller has already bounded *is* the
-  function (`rheo_ts::explain_slice`); a repeated name is qualified by its owner
-  (`Left.get`), because a bare duplicate would silently drop a body.
+  part of the law.
 - **Copy forms are stated, not guessed.** `keeps each cloned x` carries the
   form; an owned collect with no stated form refuses by name (`Vec<T>` has no
   `FromIterator<&T>`).
-- **A branch's scope is stated, not inferred.** A composed run that ends in an
-  exit (a returned value or a `return` statement) is bracketed, because spliced
-  flat it would be read as the outer sequence's tail; the bracket is both the
-  reader's form and the writer's, and one scan (`split_clauses`) decides where a
-  clause ends.
-- **A decline is not a fix when the next reading is wrong.** A shape the reader
-  hands to another law must round-trip there, or stay refused.
+- **A value in statement position is a statement.** A terminated call is a step;
+  a branch that ends in an exit is bracketed, and one scan (`split_clauses`)
+  decides where a clause ends.
 
 ## The program
 
 Items 1–2 (reading authored code; refusals on published code) are done; their
-records are in [`log.md`](./log.md). The live items follow, each with its
-acceptance and falsifier. Do not start a later item to dodge a failing earlier
-one.
+records are in [`log.md`](./log.md). **Work order: 10 → 3 → 8 → 9; items 4, 5 and
+6 are continuous; item 7 waits until the IR stops moving.** Do not start a later
+item to dodge a failing earlier one.
 
 | # | item | state |
 | --- | --- | --- |
@@ -116,7 +115,7 @@ one.
    row without touching the shared IR.
    **Status: 4 of 6 rows** — `render`, `dispatch`, `fold`, `value-return`.
    Remaining: **predicate** (a claim, not a program; may need no row) and
-   **mutation**, which is still inline.
+   **mutation**, still inline.
 4. **Optimization.** Laws are stated on the statement sequence and gated by the
    covering test. Acceptance: a law with a measured real-file win; a law that
    never fires on real code is recorded as a loser. The rewrite is a **line
@@ -136,8 +135,7 @@ one.
    dead-write law and the plan's supplies check share one predicate
    (`code_source::mentions`).
    **Status: phases 1–4 done.** Remaining: the falsifier — one predicate serves
-   both sides, and no new plan law gets its own test. Falsifier of the design: a
-   plan whose merge is unsound and the law allows it.
+   both sides, and no new plan law gets its own test.
 7. **The crate split.** Target: `rheo-reason` (IR, grammar, projector, laws),
    `rheo-rust`/`rheo-ts`/`rheo-py` (parse, project, emit), `rheo-code`
    (dispatch/audit/explain), `rheo-host` (files, tests, splice gates),
@@ -145,7 +143,7 @@ one.
    `rheo_reason::adapter`, and `tests/adapter_ratchet.rs` holds the count at
    zero. Acceptance per phase: every corpus digit identical, one commit, no
    logic change.
-   **Status: phase 1 done** (`spec_rust` and `assemble` out; corpus gate in
+   **Status: phase 1 done** (`spec_rust` and `assemble` out; the corpus gate is
    `crates/rheo-rust/tests/round_trip.rs`). Next: `code_prose` and `code_py`.
 8. **Ergonomics.** Land [`tasks-erg.md`](./tasks-erg.md) in its stated order:
    **A1–A4** (one request model and envelope), **E1–E4 + F1** (typed effect IR,
@@ -156,15 +154,15 @@ one.
    Acceptance: each phase green under its own gate, with a fixture, a p95 and a
    falsifier; a phase without all three is not green. Falsifier: a verb that
    needs a second parser, or a target the one `Request` cannot name.
-   **Status: proposed; no workstream landed.** The page/effect seed is in (Rust
-   roll server 3/3 live); the provider interface, renderer table,
+   **Status: proposed; no workstream landed.** The page/effect seed is in (the
+   Rust roll server is 3/3 live); the provider interface, renderer table,
    `clock`/`counter`, environment injection, source sessions, and the shared
    `Basis` are not.
 9. **Tooling.** Implement the tooling proposal in `docs/plantools.md`.
    **Prerequisite:** item 8 — at minimum A1–A4, F1–F3, C1–C3, R1–R3. Plantools
    reuses the shared `Request`/`Intent` and envelope, the `rheo-code::transform`
    IR, the fragment/document resolver, and the source apply path; it does not use
-   the effect catalog, and its Phase 0 is that shared seam.
+   the effect catalog, and its Phase 0 is that seam.
    **Status: not started; needs item 8.** Re-read the document when it is
    worked, review it against the measured state, then implement with the usual
    gate. Do not let it displace items 1–2.
@@ -230,46 +228,19 @@ so it can say "may project, not compose". Not done: no measured consumer yet.
 an *expression* row (`Fold`, `ValueDispatch`, `Quote`, `Compute`). The statement
 writers are already `&[Stmt]`-shaped, which is what makes this cheap.
 
-## Task tracking
-
-Every program item carries a **Status:** line, updated in the same commit as the
-work it describes. A status names a measured figure and its corpus; "in
-progress" without a number is not a status. A new track (a proposal, a
-migration, a corpus) gets its own `##` section and status line, so this list
-stays the single index of what moves.
-
-## Open defects (named, not fixed)
+## Open defects (open only; fixed records are in the log)
 
 - **The LSP index budget is wall-clock.** `RHEO_LSP_READY_MS` (20 s default)
   bounds the wait for `cachePriming`; a cold graph on a loaded machine exceeds
   it. The refusal names the knob.
-- **The tail form of a returned binding** (fixed 2026-11-30): `inline_returns`
-  required `let x = v; return x;`, so the modern idiom `let x = v; x` was
-  "already canonical". Both spellings are one law now.
-- **A value chain of expressions renders** (fixed 2026-11-30): the claim render
-  knew `if_value`/`if_default` but not the chain law's `arm`/`otherwise`, so
-  `returns \`limit - used\` when \`used < limit\`; otherwise \`0\`` refused with
-  "no action to render". One sentence, two producers.
-- **A generated two-parameter test can be unsigned** (fixed 2026-11-30): the
-  derived sample took `-7` for a `u32` and the verifier ran a plain
-  `cargo check`, which does not compile `#[cfg(test)]`. The verifier now runs
-  `cargo check --tests`.
 - **A nested terminated call is stated as a value** (round trip green). Inside a
-  loop or guard body, `out.push(x);` still reads "returns `out.push(x)`" — the
+  loop or guard body, `out.push(x);` reads "returns `out.push(x)`" — the
   enclosing law owns that scope, and promoting it cost 2 exact and 2 lossy
-  bodies. The sentence is semantically wrong even though the round trip is
-  measured exact; the function's own body is fixed.
-- **The prose audit still refuses the parenthesised golds.** `audit README.md`
-  reads **15 claims** (was 1) with 19 skipped, and the cap is a stated one: a
-  sentence carrying `(`, `)`, `=`, `[`, `^`, `~` is rejected as non-prose, so
-  `20/20 (1.00)` and the `46/46` row are never read. Relaxing that filter means
-  reading equations; not done.
-- **Compound place updates keep their spelling** (fixed 2026-11-30): `t += v`
-  and `t = t + v` were one sentence (`sets t to t + v`) and the writer
-  normalised both to `+=`, so a `=` source lost. A compound update on a place
-  is now its own clause (`adds v to t`) with a relation per operator (`Add`,
-  `Subtract`, `Multiply`, `Divide`); an operator outside those four is restated
-  whole. `adapter::compound_update` no longer decides the emitted form.
+  bodies. The sentence is semantically wrong even though the round trip is exact.
+- **The prose audit refuses the parenthesised golds.** A sentence carrying
+  `(`, `)`, `=`, `[`, `^`, `~` is rejected as non-prose, so `20/20 (1.00)` and
+  the `46/46` row are never read. Relaxing that filter means reading equations;
+  item 10 (c) is where it lands.
 - **A bare member name is refused without a hint.** `check file.ts:put` while
   `PriceCache.put` exists says "not a function"; the refusal should name the
   qualified form it can see.
@@ -277,10 +248,8 @@ stays the single index of what moves.
   unknown name differently; `optimize` also says "Rust only" while TypeScript
   works, and that a TS optimize needs a `package.json` is unstated.
 - **Python has no `check`/`optimize`.** `explain` reads it; the write path and
-  the name selector refuse by contract. Its reader now handles a plain value
-  return (`return value`, `return 1`) and owner-qualified methods; the sharp
-  shapes still refuse by name (`a conditional needs a returned tail`, `a
-  multi-statement loop body is not the shape`).
+  the name selector refuse by contract. Plain value returns and owner-qualified
+  methods read; the sharp shapes still refuse by name.
 - `stripLiteral` refuses: two bindings before an accumulator loop; the emitter
   reads the first bind as the seed.
 - `stripLiteralFromToken` refuses: a clause sequence dump.
