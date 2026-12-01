@@ -1013,6 +1013,62 @@ fn name_scan(
     candidates
 }
 
+/// A3: the formatter table. A language with no installed formatter refuses
+/// by name instead of pretending the file was formatted.
+fn formatter(
+    language: rheo_code::code_reader::Language,
+) -> (&'static str, &'static [&'static str]) {
+    use rheo_code::code_reader::Language;
+    match language {
+        Language::Rust => ("rustfmt", &["--edition", "2024"]),
+        Language::TypeScript => ("prettier", &["--write"]),
+        Language::Python => ("black", &["-q"]),
+    }
+}
+
+fn format_path(target: &str) -> Result<ExitCode, String> {
+    let target = unquote(target);
+    let path = Path::new(&target);
+    if !path.is_file() {
+        return Err(format!("format takes one existing file, not `{target}`"));
+    }
+    let Some(adapter) = rheo_code::code_reader::adapter_for(path) else {
+        return Err(format!("{} has no code adapter", path.display()));
+    };
+    let Some(language) = adapter.language else {
+        return Err(format!("{} has no language", path.display()));
+    };
+    let (program, args) = formatter(language);
+    let before = fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let output = std::process::Command::new(program)
+        .args(args)
+        .arg(path)
+        .output()
+        .map_err(|error| {
+            format!(
+                "{program}: {error} (no {} formatter installed)",
+                adapter.name
+            )
+        })?;
+    if !output.status.success() {
+        return Err(format!(
+            "{program} failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    let after = fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    println!(
+        "{}: {}",
+        path.display(),
+        if before == after {
+            "already formatted"
+        } else {
+            "formatted"
+        }
+    );
+    Ok(ExitCode::SUCCESS)
+}
+
 /// `where is <name> used|referenced [in <path>]`: a text reference search.
 /// Single-file (and single-tree) verbs never use the LSP.
 fn where_used_prompt(prompt: &str) -> Option<(String, PathBuf)> {
@@ -1456,6 +1512,13 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
             ));
         }
         let lower = trimmed.to_lowercase();
+        // A3: one formatter per language, no LSP; absent is a named refusal.
+        if lower.starts_with("format ") {
+            let target = trimmed["format ".len()..].trim();
+            if !target.is_empty() {
+                return Ok(Some(format_path(target)?));
+            }
+        }
         // A3: a text reference search, never an LSP query. The name is read
         // from the prompt, the root from an optional `in <path>`.
         if let Some((name, root)) = where_used_prompt(trimmed) {
