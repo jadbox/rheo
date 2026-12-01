@@ -81,8 +81,10 @@ named in `log.md` and are not re-measured here.
    caller).
 3. **The last 4 `refused_synth`.** All are real bodies; none is a harness
    artifact. The shapes: a sentence leaking into code in a condition/value
-   (`collect_suggestions`, `build`); a guard that swallows its tail
-   (`interval`); and `read_document`'s tuple binding. Struct patterns
+   (`collect_suggestions`, `rheo-read/src/field.rs:build` — a long body ending
+   in `Self { … }`); a guard that swallows its tail (`interval`); and
+   `read_document`'s tuple binding. The sample now names the file, because a
+   bare `build` was ambiguous (the lexicon one is exact). Struct patterns
    (`e6e99ac`), lifetimes/closures (`b8764c4`), a two-control guard (`4c4f60d`)
    and a nested-loop guard (`53e84ed`) now read. Blanket brackets (any
    multi-clause, any clause body, any nested control) were losers; the
