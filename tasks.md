@@ -40,7 +40,7 @@ named in `log.md` and are not re-measured here.
 
 | surface | figure | note |
 | --- | --- | --- |
-| Rust corpus **†** | **4204 · refused_synth 0 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; gate 222 at `0a0ef27` measures **4066 / 0** clean |
+| Rust corpus **†** | **4205 · refused_synth 0 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; gate 223 at `a0ae03b` measures **4067 / 0** clean |
 | Reading the workspace **†** | **3926/3926 explained, 0 refused** (24 crates, working tree) | `audit crates/*/src`; 142 duplicate bodies were silently collapsed before 2026-11-30 |
 | Prose claims **†** | README **15** · philosophy 5 · **0 contradictions over 252 documents** | claim gold **40 docs / 1795 render-exact**, subject-on-line 1795 |
 | Prose golds | holdout 46/46 · judgment **11/11, false_answers 0** · register **12/12** | strict under `RHEO_REQUIRE_INPUTS` |
@@ -61,7 +61,7 @@ named in `log.md` and are not re-measured here.
 | Names **†** | a printed name resolves for `explain`/`write`/`check`, including a generic owner (`find<'a>` → `find`); a bare duplicate hints its qualified forms | repeated names print `Item.label`; `Item.label` resolves |
 | Dogfood crates | `storefront`, `session-store`, `rate-limit`, `rate-limit-ts`, `unit`, `unit-ts`, `opt-real`, `daily-rust`, `daily-ts`, `daily-rust2`, `daily-ts2`, `breadth` | each with its own tests; the 2026-12-01 findings are in the log |
 | Construct path | verified in the target's crate; a rejected body is reverted | `crates/rheo-cli/tests/revert.rs` |
-| Gate **†** | workspace, **exit 0** (gate 222, `0a0ef27` clean checkout) | 238 binaries, 0 failures |
+| Gate **†** | workspace, **exit 0** (gate 223, `a0ae03b` clean checkout) | 238 binaries, 0 failures |
 | Warnings **†** | clippy **0** · build **0** (working tree) | `--workspace --all-targets`; 42 → 0 in `2be5765` |
 
 ## Next work (value order)
@@ -120,7 +120,7 @@ earlier one; the numbers are stable identifiers.
 | # | item | state |
 | --- | --- | --- |
 | 10 | The prose half (one grammar, judged) | numeric shapes only; no document is a `Spec` |
-| 3 | The seam (a law → a template row) | 5 of 6 rows |
+| 3 | The seam (a law → a template row) | complete: 5 program rows; `predicate` is a claim, not a program |
 | 8 | Ergonomics (`tasks-erg.md`): A, E, F, B, C, R | proposed; no workstream landed |
 | 9 | Tooling (`docs/plantools.md`) | not started; needs item 8 (A1–A4, F1–F3, C1–C3, R1–R3) |
 | 4 | Optimization (statement-sequence laws) | 5 Rust laws, 3 fire in TS |
@@ -153,10 +153,11 @@ earlier one; the numbers are stable identifiers.
 3. **The seam.** Acceptance: each law moves to a template row, so a language is
    two tables and two verbs. Falsifier: a second emitter (Python) reproduces the
    row without touching the shared IR.
-   **Status: 5 of 6 rows** — `render`, `dispatch`, `fold`, `value-return`,
-   **mutation** (one `state_call` table per adapter; Rust's inline match was
-   the last holdout). Remaining: **predicate** (a claim, not a program; it may
-   need no row).
+   **Status: complete** — five program rows (`render`, `dispatch`, `fold`,
+   `value-return`, `mutation`; one `state_call` table per adapter) and one
+   non-program effect: `predicate` is a claim, rendered by `render_prose`, and
+   has no statement template. The falsifier is a new program op touching only
+   the adapter tables, not the clause grammar.
 
 8. **Ergonomics.** Land [`tasks-erg.md`](./tasks-erg.md) in its stated order:
    **A1–A4** (one request model and envelope), **E1–E4 + F1** (typed effect IR,
