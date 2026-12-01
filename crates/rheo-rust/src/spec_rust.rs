@@ -174,11 +174,11 @@ pub(crate) fn synth_rust_body(
                 .and_then(|rest| rest.split('(').next())
                 .map(|name| name.trim().to_string())
                 .ok_or("the signature has no function name")?;
-            let collection = if rheo_reason::adapter::place(iter) && !iter.contains('(') {
-                format!("{iter}.iter()")
-            } else {
-                iter.clone()
-            };
+            // The sentence carries the source's iterator: `for each x in xs`
+            // and `for each x in xs.iter()` are different forms, and the
+            // reader states each one. Appending `.iter()` here rewrote every
+            // plain `for x in xs` into a form the source did not have.
+            let collection = iter.clone();
             let op = if *sum { "+=" } else { "*=" };
             let mut text = format!("let mut {seed} = {init};\n");
             text.push_str(&format!(

@@ -211,13 +211,14 @@ pub fn strip_comments(body: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// A body (not a whole function): leading bindings, then the rest.
 thread_local! {
     /// How many bodies the current explanation has opened. A law that only
     /// holds for the function's own body (`lone_loop`) reads this; a nested
     /// block keeps the restatement its parent composes.
     static BODY_DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
+
+/// A body (not a whole function): leading bindings, then the rest.
 
 fn explain_body(name: &str, body: &str) -> Result<String, String> {
     BODY_DEPTH.with(|depth| depth.set(depth.get() + 1));

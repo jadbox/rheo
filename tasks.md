@@ -35,6 +35,34 @@ The previous ledger is archived at
 | Translator | 40/41 held-out sentences (1 honest refusal) | `code_phrase_holdout` |
 | Dogfood packages | **tinyglobby 20/20 `check`, 130/130 tests** · **app-cat-server 4/4 `check`, 2/2 tests, live 2→4** · nanoid **19/20 exact** · cookie **7/7** · tinyglobby · pathe · escape-html · rheo-ts-dogfood 14 functions (TS) · rheo-log-report 17 functions across 3 modules (TS) · rheo-tic-tac-toe 7 functions / 3 tests (Rust) · rheo-snake 256-line state/branching game / 8 tests (Rust) · rheo-wordcount 41-word file/stream CLI (Rust) · rheo-report-cli 3 modules / 9 functions / 10 tests (TS) · rheo-task-cli 4 modules / 14 functions / 6 tests (TS) — **23/23 byte-exact `check`, simplify 0 refused** — itoa · adler2 · rheo-marks10 · rheo-retry (Rust) | read + write; the retry program is generated, test-passing, and byte-identical on read-back; optimize gated by each suite |
 
+## Status — the iteration form, and the nested clause (2026-11-30)
+
+**1. The loop's iteration form — done.** The writer appended `.iter()` to any
+plain-place iterator, so `for x in xs` came back as `for x in xs.iter()`. The
+sentence already carries the source's iterator (`for each x in xs` vs `for
+each x in xs.iter()`), so the append was a guess: removed. `tmpagent/ledger`'s
+`balance` is identical; corpus **3987 → 3988** exact, `lossy 0`,
+`refused_spec 0`, `wrong 0`. Regression:
+`a_loop_keeps_the_iterator_the_source_wrote` (both spellings) and the projector
+expectation `a_computed_fold_is_the_loop_it_states`.
+
+**2. The two nested-loop refusals — blocked; four measured losers.** Both
+`ask_scope_branch` and `state_body` fail on the same shape: a loop body whose
+first clause is a `let-else` or an `if` with several statements. The inner body
+composes as a value (`returns members.push(…)`), so the loop's clause sequence
+does not project. Each attempt below was measured and reverted:
+
+| attempt | result |
+| --- | --- |
+| quote a brace-bearing statement as `then` | exact 3988 → 3990, but `refused_spec 0 → 2` |
+| decline a pattern binding in `bind_clause` | 3989 → **3833** (`refused_explain` 139): the binding law is on every path |
+| a let-else guard in `leading_bindings` | 3976, `refused_explain` 15: an `if/else` value also has a top-level `else` |
+| struct-literal appends (`xs.push(Item { … })`) | 3989, `refused_spec 1`: it exposes the let-else bind |
+
+The next attempt needs a statement form for a let-else in the clause grammar
+(bind + else block, or a restated statement) and one measurement per step; the
+binding law must not be narrowed globally.
+
 ## Status — the next two tasks (2026-11-30)
 
 ### 1. Explain refusals: 8 → 2

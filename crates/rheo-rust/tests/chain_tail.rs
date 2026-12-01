@@ -290,3 +290,22 @@ fn a_nested_loop_step_is_not_the_blocks_value() {
         flat(&source[source.find('{').unwrap() + 1..source.rfind('}').unwrap()])
     );
 }
+
+#[test]
+fn a_loop_keeps_the_iterator_the_source_wrote() {
+    // The sentence carries `for each x in <iter>`; the writer must not add
+    // `.iter()` to a plain `for x in xs`, nor drop one the source wrote.
+    for iter in ["entries", "entries.iter()"] {
+        let source = format!(
+            "fn f(entries: &[E]) -> i64 {{\n    let mut sum = 0;\n    for entry in {iter} {{\n        sum += entry.amount;\n    }}\n    sum\n}}"
+        );
+        let sentence = explain_function(&source).expect("explain");
+        let spec = project_prose("test", &sentence).expect("project");
+        let made = synth_with(&spec, Some("fn f(entries: &[E]) -> i64")).expect("synth");
+        assert!(
+            made.body.contains(&format!("for entry in {iter} {{")),
+            "the iterator form is the sentence's: {}\n{sentence}",
+            made.body
+        );
+    }
+}

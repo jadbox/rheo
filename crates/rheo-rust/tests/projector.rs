@@ -270,7 +270,9 @@ fn a_computed_fold_is_the_loop_it_states() {
     let made = synth_with(&spec, Some("fn mag(items: &[i64]) -> i64")).expect("synth");
     assert_eq!(
         made.body,
-        "let mut total = 0;\nfor item in items.iter() {\n    total += item.abs();\n}\ntotal"
+        // The sentence says `for each item in items`: the writer keeps the
+        // source's iterator instead of adding `.iter()`.
+        "let mut total = 0;\nfor item in items {\n    total += item.abs();\n}\ntotal"
     );
     // The identity fold keeps the copied chain; no map is declared.
     let prose =
