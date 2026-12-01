@@ -1848,6 +1848,15 @@ law claims a sentence only when nothing precedes the chain, or when the composer
 has already read what precedes it; a leading clause the sequence law cannot read
 refuses the whole sentence rather than being dropped.
 
+**The comparison form belongs to the adapter.** `check` compares a body to
+the writer's body through the adapter's own normalisation, so the source's
+spellings that the writer must choose are not differences: a `var` and a `let`
+declare the same thing, and a statement's terminator is punctuation where it
+is not data (`'.EXE;.CMD'`). The adapter's scanner, not the shared mask, decides
+what is a literal: a regex (`/\./`) is a literal the shared mask takes for an
+unterminated string, and every later `;` would then read as data. A body that
+differs only in such a spelling is `canonical`, never `not exact`.
+
 **A fence is a run of backticks.** A quoted span that itself contains a
 backtick (`format!("`{}`", x)`) is written `` ``…`` ``; the reader treats a run
 of backticks as one delimiter, so normalization cannot open and close on the

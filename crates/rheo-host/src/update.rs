@@ -523,6 +523,12 @@ fn check_ts(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRepor
                         report.structural += 1;
                     }
                     report.exact.push(name);
+                } else if rheo_ts::canonical_body(&made.source) == rheo_ts::canonical_body(slice) {
+                    // One body, two spellings: a `var`/`let` declaration word
+                    // or a trailing comma before `}`. The writer states the
+                    // canonical spelling; the source's is optional punctuation.
+                    report.canonical += 1;
+                    report.exact.push(name);
                 } else if spec
                     .effects
                     .iter()

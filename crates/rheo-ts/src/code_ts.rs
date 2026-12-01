@@ -48,6 +48,39 @@ pub fn normalize_body(body: &str) -> String {
     strip_terminators(&body)
 }
 
+/// `normalize_body` with the source's optional spelling folded: a `var` and a
+/// `let` declare the same thing, so a body that differs only there is one body
+/// in two spellings. `check` calls it canonical, not not-exact.
+pub fn canonical_body(body: &str) -> String {
+    let body = normalize_body(body);
+    let mask = rheo_reason::adapter::code_mask(&body);
+    let chars: Vec<char> = body.chars().collect();
+    let mut out = String::with_capacity(body.len());
+    let mut at = 0usize;
+    while at < chars.len() {
+        let ch = chars[at];
+        // `var` as a declaration word: a masked token boundary on both sides.
+        if (ch == 'v' || ch == 'V')
+            && chars.get(at + 1) == Some(&'a')
+            && chars.get(at + 2) == Some(&'r')
+            && mask.get(at).copied().unwrap_or(false)
+            && (at == 0 || !is_word(chars[at - 1]))
+            && chars.get(at + 3).is_none_or(|next| !is_word(*next))
+        {
+            out.push_str("let");
+            at += 3;
+            continue;
+        }
+        out.push(ch);
+        at += 1;
+    }
+    out
+}
+
+fn is_word(ch: char) -> bool {
+    ch.is_alphanumeric() || ch == '_' || ch == '$'
+}
+
 /// `normalize_body` with whitespace gone: the token stream's text.
 pub fn squeeze(body: &str) -> String {
     normalize_body(body)
@@ -56,12 +89,41 @@ pub fn squeeze(body: &str) -> String {
         .collect()
 }
 
+/// Drop statement terminators, keeping a `;` that is data inside a string,
+/// template, or char literal. The shared code mask stops at a regex literal
+/// (`/\./`), which then looks like an unterminated string and leaves every
+/// later `;` in place; the adapter's own scanner knows the difference.
 fn strip_terminators(body: &str) -> String {
-    let mask = rheo_reason::adapter::code_mask(body);
-    body.char_indices()
-        .filter(|(at, ch)| !(*ch == ';' && mask.get(*at).copied().unwrap_or(true)))
-        .map(|(_, ch)| ch)
-        .collect()
+    let chars: Vec<char> = body.chars().collect();
+    let mut out = String::with_capacity(body.len());
+    let mut at = 0usize;
+    while at < chars.len() {
+        let ch = chars[at];
+        if matches!(ch, '"' | '\'' | '`') {
+            let quote = ch;
+            out.push(ch);
+            at += 1;
+            while at < chars.len() {
+                out.push(chars[at]);
+                if chars[at] == '\\' {
+                    at += 1;
+                    if at < chars.len() {
+                        out.push(chars[at]);
+                    }
+                } else if chars[at] == quote {
+                    at += 1;
+                    break;
+                }
+                at += 1;
+            }
+            continue;
+        }
+        if ch != ';' {
+            out.push(ch);
+        }
+        at += 1;
+    }
+    out
 }
 
 /// Remove `// …` and `/* … */` outside strings, templates, and regex
