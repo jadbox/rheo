@@ -752,7 +752,7 @@ fn binding_pattern(text: &str) -> bool {
             .chars()
             .next()
             .is_some_and(|ch| ch.is_ascii_uppercase())
-            && text.contains('('))
+            && (text.contains('(') || text.contains('{')))
 }
 
 fn declared(effect: &crate::spec::Effect) -> String {
@@ -1654,6 +1654,18 @@ fn identifier(text: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::binding_pattern;
+
+    #[test]
+    fn a_struct_pattern_is_a_binding_pattern() {
+        // `let Loop { name, .. } = parts;` is legal Rust; the pattern is
+        // written verbatim and the binders are the compiler's to check.
+        assert!(binding_pattern("Loop { name, prefix }"));
+        assert!(binding_pattern("Build { parts }"));
+        assert!(binding_pattern("E::V { x }"));
+        assert!(!binding_pattern("loop { name }"));
+    }
+
     use super::*;
     use crate::spec::project_request;
 
