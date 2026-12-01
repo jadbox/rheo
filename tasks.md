@@ -52,7 +52,7 @@ named in `log.md` and are not re-measured here.
 | Documented contract **†** | `explain` prints holds / violated / refused for `# Safety`/`# Panics`/`# Errors` | Rust first (`62d8b08`); the body's own requirements are the next gap |
 | Body contract **†** | `explain` states an uncaught loop failure; the body does not undo earlier iterations | Rust: the `?`/`try!` expression (`2ee9822`); TS: any call, an exception is untyped; Python absent |
 | Declared contract **†** | `explain` prints `takes N arguments; returns the declared type`; a TS constructor states its class | rust 35/35, TS 24/24 stated on the dogfood crates (`e61f9ca`); one parser (`declared`) |
-| Audit contract **†** | `audit` states arity + declared return + mechanism; `map` keeps the replayable sentence | `mechanism_summary` lives in `rheo-code`, so `explain` and `audit` cannot drift; `--dead-code` is a read-only name-reference report (0162) |
+| Audit contract **†** | `audit` states arity + declared return + mechanism; `map` keeps the replayable sentence | `mechanism_summary` lives in `rheo-code`, so `explain` and `audit` cannot drift; `--dead-code` is LSP-reference-aware with a labelled name-scan guard/fallback (0162) |
 | Capability tails **†** | Rust `Option` 2/2, `Result<Vec<_>>` 1/1, `impl Iterator` 1/1 exact; TS `this.items.push` appends; `else if` chains byte-exact | one local `RetKind` table (one consumer); the `otherwise when` cue carries the chain form |
 | Translator **†** | a natural phrase maps or refuses by name; only `NotAPhrase` reaches the clause projector | count classes map in Rust and TS; TS names the converted collection (`e8a69ac`) |
 | Authored / published TS | 63/63 and 233/233 exact, 0 refused | `scripts/scan-ts.py`, `scripts/scan-published-ts.sh` |

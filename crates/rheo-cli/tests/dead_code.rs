@@ -23,6 +23,8 @@ fn dead_code_names_an_unreferenced_function() {
     assert!(stdout.contains("lib.rs:unused  candidate"), "{stdout}");
     assert!(!stdout.contains("lib.rs:used  candidate"), "{stdout}");
     assert!(stdout.contains("unreferenced candidate"), "{stdout}");
+    // No manifest above a temp dir: the report says it is the name scan.
+    assert!(stdout.contains("name scan"), "{stdout}");
     let _ = fs::remove_dir_all(dir);
 }
 

@@ -54,9 +54,11 @@ essentials.” Should they differ by verb, and where does the write live?
 
 ## Limit
 
-`audit --dead-code` is a **name-reference scan**, not a call graph: a function
-is a candidate when its bare name occurs no more than once in the searched
-code files (its own declaration). A public function used only outside the
-root, a name reached through a macro, or two same-named methods are named
-limits, not hidden guesses. Zero references is evidence, not proof; the report
-says `candidate`.
+`audit --dead-code` prefers the language server's workspace references
+(`textDocument/rename` at the symbol), which see other files and other crates.
+The name scan is a **guard**: an LSP-zero symbol the text still references is
+not called dead, and the report states how many it guarded. Without a manifest
+or a server, the scan is the labelled fallback. A symbol the server cannot
+answer is `unresolved`, never a candidate. The scan's own limits remain: a
+public item used only outside the search root, a name reached through a macro,
+or two same-named methods are named limits; the report says `candidate`.

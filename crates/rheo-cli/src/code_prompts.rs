@@ -921,11 +921,192 @@ fn dead_code_path(path: &Path) -> Result<ExitCode, String> {
             root.display()
         ));
     }
-    let mut total = 0usize;
-    let mut candidates = 0usize;
-    for (file, language, source) in &sources {
+    let total: usize = sources
+        .iter()
+        .map(|(_, language, source)| {
+            rheo_code::code_reader::function_names(*language, source).len()
+        })
+        .sum();
+    let language = sources.first().map(|(_, language, _)| *language);
+    let homogeneous =
+        language.is_some_and(|only| sources.iter().all(|(_, other, _)| *other == only));
+    // The LSP answers workspace-wide references (other files, other crates).
+    // Its absence is not a verdict: the name scan is the labelled fallback.
+    let project = language.filter(|_| homogeneous).and_then(|language| {
+        lsp_project(path).filter(|(_, manifest_language)| *manifest_language == language)
+    });
+    let (candidates, unresolved, guarded, mode) = match (project, language) {
+        (Some((project, _)), Some(language)) => match lsp_dead_code(&project, &sources, language) {
+            Ok((candidates, unresolved)) => {
+                // A file outside the server's project model is invisible to
+                // the LSP. A name the text still references is not dead: the
+                // scan is a guard, not a competitor.
+                let mut kept = Vec::new();
+                let mut guarded = 0usize;
+                for (file, name, references) in candidates {
+                    let bare = name
+                        .rsplit(['.', ':'])
+                        .next()
+                        .unwrap_or(name.as_str())
+                        .trim();
+                    let scanned: usize = sources
+                        .iter()
+                        .map(|(_, _, text)| word_count(text, bare))
+                        .sum();
+                    if scanned > 1 {
+                        guarded += 1;
+                    } else {
+                        kept.push((file, name, references));
+                    }
+                }
+                (
+                    kept,
+                    unresolved,
+                    guarded,
+                    format!("LSP workspace + name-scan guard: {}", project.display()),
+                )
+            }
+            Err(reason) => {
+                eprintln!("note: LSP unavailable for dead-code ({reason}); using the name scan");
+                (
+                    name_scan(&sources, &root),
+                    0,
+                    0,
+                    format!("name scan in {}", root.display()),
+                )
+            }
+        },
+        _ => (
+            name_scan(&sources, &root),
+            0,
+            0,
+            format!("name scan in {}", root.display()),
+        ),
+    };
+    for (file, name, references) in &candidates {
+        println!(
+            "{}:{name}  candidate ({references} reference(s); {mode})",
+            file.display()
+        );
+    }
+    if unresolved > 0 {
+        println!("{unresolved} function(s) unresolved by the LSP (not called dead)");
+    }
+    if guarded > 0 {
+        println!("{guarded} LSP candidate(s) reached by the name scan (not called dead)");
+    }
+    println!(
+        "{total} functions, {} unreferenced candidate(s) ({mode})",
+        candidates.len()
+    );
+    Ok(ExitCode::SUCCESS)
+}
+
+/// The manifest that makes a language server useful, searched upward.
+fn lsp_project(start: &Path) -> Option<(PathBuf, rheo_code::code_reader::Language)> {
+    use rheo_code::code_reader::Language;
+    let mut dir = if start.is_dir() {
+        start.to_path_buf()
+    } else {
+        start.parent()?.to_path_buf()
+    };
+    for _ in 0..8 {
+        if dir.join("Cargo.toml").is_file() {
+            return Some((dir, Language::Rust));
+        }
+        if dir.join("package.json").is_file() {
+            return Some((dir, Language::TypeScript));
+        }
+        if dir.join("pyproject.toml").is_file() || dir.join("setup.py").is_file() {
+            return Some((dir, Language::Python));
+        }
+        dir = dir.parent()?.to_path_buf();
+    }
+    None
+}
+
+/// `(file, printed name, references)` for one dead-code candidate.
+type DeadCandidate = (PathBuf, String, usize);
+
+/// Workspace references through the language server. A symbol the server
+/// cannot answer is `unresolved`, never a candidate: silence is not evidence.
+fn lsp_dead_code(
+    root: &Path,
+    sources: &[(PathBuf, rheo_code::code_reader::Language, String)],
+    language: rheo_code::code_reader::Language,
+) -> Result<(Vec<DeadCandidate>, usize), String> {
+    use rheo_code::code_reader::Language;
+    let profile = match language {
+        Language::Rust => plugin_lsp::RUST,
+        Language::TypeScript => plugin_lsp::TYPESCRIPT,
+        Language::Python => plugin_lsp::PYTHON,
+    };
+    let mut session = plugin_lsp::Session::open_with(root, profile)?;
+    let mut candidates = Vec::new();
+    let mut unresolved = 0usize;
+    for (file, _, source) in sources {
+        let symbols = match session.document_symbols(file) {
+            Ok(symbols) => symbols,
+            Err(_) => {
+                unresolved += rheo_code::code_reader::function_names(language, source).len();
+                continue;
+            }
+        };
+        for name in rheo_code::code_reader::function_names(language, source) {
+            let (container, bare) = name
+                .rsplit_once(['.', ':'])
+                .map_or((None, name.as_str()), |(head, tail)| (Some(head), tail));
+            let symbol = symbols.iter().find(|symbol| {
+                symbol.name == bare
+                    && container
+                        .map(|head| symbol.container.as_deref() == Some(head))
+                        .unwrap_or(true)
+            });
+            let Some(symbol) = symbol else {
+                unresolved += 1;
+                continue;
+            };
+            let position = plugin_lsp::Position {
+                line: symbol.line,
+                character: symbol.character,
+            };
+            match session.rename(file, position, "__rheo_dead_probe__") {
+                Ok(edits) => {
+                    let mut references = 0usize;
+                    for file_edit in &edits {
+                        for edit in &file_edit.edits {
+                            if file_edit.path == *file && edit.range.start.line == symbol.line {
+                                continue;
+                            }
+                            references += 1;
+                        }
+                    }
+                    if references == 0 {
+                        candidates.push((file.clone(), name, references));
+                    }
+                }
+                Err(_) => unresolved += 1,
+            }
+        }
+    }
+    session.shutdown();
+    Ok((candidates, unresolved))
+}
+
+fn word_count(text: &str, needle: &str) -> usize {
+    text.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
+        .filter(|word| *word == needle)
+        .count()
+}
+
+/// The labelled fallback: a whole-word count over the searched files.
+fn name_scan(
+    sources: &[(PathBuf, rheo_code::code_reader::Language, String)],
+    root: &Path,
+) -> Vec<DeadCandidate> {
+    let mut candidates = Vec::new();
+    for (file, language, source) in sources {
         for name in rheo_code::code_reader::function_names(*language, source) {
-            total += 1;
             let bare = name
                 .rsplit(['.', ':'])
                 .next()
@@ -936,26 +1117,12 @@ fn dead_code_path(path: &Path) -> Result<ExitCode, String> {
                 .map(|(_, _, text)| word_count(text, bare))
                 .sum();
             if references <= 1 {
-                candidates += 1;
-                println!(
-                    "{}:{name}  candidate ({references} reference(s) in {})",
-                    file.display(),
-                    root.display()
-                );
+                candidates.push((file.clone(), name, references));
             }
         }
     }
-    println!(
-        "{total} functions, {candidates} unreferenced candidate(s) in {}",
-        root.display()
-    );
-    Ok(ExitCode::SUCCESS)
-}
-
-fn word_count(text: &str, needle: &str) -> usize {
-    text.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
-        .filter(|word| *word == needle)
-        .count()
+    let _ = root;
+    candidates
 }
 
 fn audit_file(path: &Path) -> Result<ExitCode, String> {
