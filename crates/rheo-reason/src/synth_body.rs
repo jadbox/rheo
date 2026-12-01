@@ -1498,8 +1498,10 @@ fn state_body(spec: &Spec) -> Result<Body, String> {
                     if !crate::block::place(&effect.subject) {
                         return Err("an assignment needs a place".to_string());
                     }
-                } else if !identifier(&effect.subject) {
-                    return Err("the collection is not a parameter name".to_string());
+                } else if !crate::block::place(&effect.subject) {
+                    // A collection may be a field path (`this.items`): the
+                    // sentence carries the place, and the writer spells it.
+                    return Err("the collection is not a place".to_string());
                 }
                 let value = effect.object.trim().to_string();
                 match relation {

@@ -575,8 +575,9 @@ impl Block {
                         if !place(collection) {
                             return Err("an assignment needs a place".to_string());
                         }
-                    } else if !identifier(collection) {
-                        return Err("a mutation needs a collection name".to_string());
+                    } else if !place(collection) {
+                        // A collection may be a field path (`this.items`).
+                        return Err("a mutation needs a collection place".to_string());
                     }
                     match (op, value) {
                         (

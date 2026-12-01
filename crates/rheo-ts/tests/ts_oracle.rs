@@ -2,7 +2,7 @@
 //! a `node:test` file, run `node --test`, and require success.
 //!
 //! Ignored by default (it needs `node`): run
-//! `cargo test -p rheo-reason --test ts_oracle -- --ignored --nocapture`.
+//! `cargo test -p rheo-ts --test ts_oracle -- --ignored --nocapture`.
 
 use rheo_ts::synthesize;
 use std::fs;
@@ -94,4 +94,44 @@ fn typescript_synthesis_passes_a_node_oracle() {
         let _ = fs::remove_dir_all(&dir);
     }
     println!("ts-oracle: 10/10 passed");
+}
+
+#[test]
+#[ignore = "runs node; execute explicitly"]
+fn reader_sentences_run_under_node() {
+    if Command::new("node").arg("--version").output().is_err() {
+        eprintln!("skip: node not found");
+        return;
+    }
+    let dir = case("reader");
+    // A returned chain: the reader's sentence, then the writer's body.
+    let source = r#"export function elseIfChain(n: number): string { if (n === 1) { return "one"; } else if (n === 2) { return "two"; } return "many"; }"#;
+    let sentence = rheo_ts::explain_function(source, "elseIfChain").expect("explain");
+    let spec = rheo_reason::adapter::project_prose("fixture", &sentence).expect("project");
+    let made = rheo_ts::synthesize_spec(&spec, "export function elseIfChain(n: number): string")
+        .expect("emit");
+    fs::write(dir.join("chain.ts"), &made.source).unwrap();
+    // The adapter has no class emitter, so the method is wrapped by hand; its
+    // body is the call the reader named.
+    fs::write(
+        dir.join("cart.ts"),
+        "interface Item { sku: string }\n\nexport class Cart {\n  items: Item[] = [];\n\n  add(item: Item): void {\n    this.items.push(item);\n  }\n}\n",
+    )
+    .unwrap();
+    let test = "import test from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { elseIfChain } from \"./chain.ts\";\nimport { Cart } from \"./cart.ts\";\n\ntest(\"reader\", () => {\n  assert.equal(elseIfChain(1), \"one\");\n  assert.equal(elseIfChain(2), \"two\");\n  assert.equal(elseIfChain(3), \"many\");\n  const cart = new Cart();\n  cart.add({ sku: \"a\" });\n  assert.deepEqual(cart.items, [{ sku: \"a\" }]);\n});\n";
+    fs::write(dir.join("reader.test.ts"), test).unwrap();
+    let output = Command::new("node")
+        .arg("--test")
+        .current_dir(&dir)
+        .output()
+        .expect("run node");
+    assert!(
+        output.status.success(),
+        "--- source ---\n{}\n--- stdout ---\n{}\n--- stderr ---\n{}",
+        made.source,
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let _ = fs::remove_dir_all(&dir);
+    println!("ts-oracle: reader 1/1 passed");
 }

@@ -849,12 +849,12 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
         if let Some(after) = next.strip_prefix(';') {
             next = after.trim_start();
         }
-        // `if (c) { A } else { B }` is one branch with two arms. An else-if
-        // chain is not this law and refuses by name.
+        // `if (c) { A } else { B }` is one branch with two arms.
         if let Some(after_else) = next.strip_prefix("else") {
             let after_else = after_else.trim_start();
-            // An else-if chain has no two-arm clause; it is restated whole,
-            // which keeps its span.
+            // An else-if chain of returned values is the chain law's sentence
+            // (`explain_after` tries it first). Any other chain has no two-arm
+            // clause, so it is restated whole, which keeps its span.
             if after_else.starts_with("if ") {
                 return restate_block(text);
             }
@@ -1173,16 +1173,14 @@ fn statement_end(text: &str) -> Option<(usize, usize)> {
     (!text.is_empty()).then_some((text.len(), text.len()))
 }
 
-/// `target.push(value)` → `(target, value)` when the target is a name.
+/// `target.push(value)` → `(target, value)` when the target is a place.
 fn push_of(statement: &str) -> Option<(String, String)> {
     let statement = statement.trim().trim_end_matches(';').trim();
     let (target, after) = statement.rsplit_once(".push(")?;
     let target = target.trim();
-    if target.is_empty()
-        || !target
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
-    {
+    // The receiver is a place: a field path, an index, a deref. A call or an
+    // optional chain (`a?.b`) is not.
+    if !rheo_reason::adapter::place(target) {
         return None;
     }
     // The argument list closes with the statement's own last `)`. Counting
@@ -1893,14 +1891,14 @@ fn state_body(name: &str, body: &str) -> Option<String> {
 
 /// One element mutation in TypeScript spelling.
 fn mutation(statement: &str) -> Option<(&'static str, String, String)> {
-    let (target, call) = statement.trim().trim_end_matches(';').split_once('.')?;
-    let (method, args) = call.split_once('(')?;
+    let statement = statement.trim().trim_end_matches(';').trim();
+    // The method call opens at the statement's first `(`; its receiver is the
+    // last `.` before it, so a field path (`this.items`) is one place.
+    let (head, args) = statement.split_once('(')?;
     let args = args.trim().strip_suffix(')')?.trim();
+    let (target, method) = head.rsplit_once('.')?;
     let target = target.trim();
-    if !target
-        .chars()
-        .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
-    {
+    if !rheo_reason::adapter::place(target) {
         return None;
     }
     match (method.trim(), args) {
@@ -1917,7 +1915,13 @@ fn guard_chain(name: &str, body: &str) -> Option<String> {
     let mut arms = Vec::new();
     let mut rest = body.trim();
     loop {
-        let after = rest.strip_prefix("if ")?;
+        // An `else if` continues the same chain: `else` is the connective, and
+        // the arm after it is one more returned value.
+        let branch = rest
+            .strip_prefix("else ")
+            .map(str::trim_start)
+            .unwrap_or(rest);
+        let after = branch.strip_prefix("if ")?;
         let (condition, after) = parens(after.trim_start()).ok()?;
         let block = after.trim_start();
         let close = matching(block, 0, '{', '}')?;
@@ -1929,7 +1933,7 @@ fn guard_chain(name: &str, body: &str) -> Option<String> {
             .trim();
         arms.push((flat(&condition), soft_flat(returned)));
         rest = block[close + 1..].trim_start();
-        if !rest.starts_with("if ") {
+        if !rest.starts_with("if ") && !rest.starts_with("else if ") {
             break;
         }
     }
@@ -4164,6 +4168,70 @@ mod tests {
             made.body.split_whitespace().collect::<Vec<_>>().join(" "),
             "let index = 0; while (index < text.length) { if (!/\\s/.test(text[index])) { break; } index += 1; } return index;"
         );
+    }
+
+    #[test]
+    fn an_else_if_chain_is_one_returned_value_chain() {
+        let source = r#"export function elseIfChain(n: number): string { if (n === 1) { return "one"; } else if (n === 2) { return "two"; } return "many"; }"#;
+        assert_eq!(
+            explain_function(source, "elseIfChain").expect("chain"),
+            "`elseIfChain` returns `\"one\"` when `n === 1`; returns `\"two\"` when `n === 2`; otherwise `\"many\"`."
+        );
+    }
+
+    #[test]
+    fn a_field_receiver_is_a_mutation_place() {
+        // `this.items` is a place, so the push is the append clause; an
+        // optional chain is still not a place and stays restated.
+        assert_eq!(
+            push_of("this.items.push(item)"),
+            Some(("this.items".to_string(), "item".to_string()))
+        );
+        assert_eq!(push_of("a?.b.push(v)"), None);
+        let (statement, rest) = next_statement("this.items.push(item);").expect("append");
+        assert!(rest.trim().is_empty());
+        assert_eq!(
+            statement_clause(&statement).expect("a clause"),
+            vec!["appends `item` to `this.items`".to_string()]
+        );
+    }
+
+    #[test]
+    fn a_state_sentence_with_a_field_target_synthesizes() {
+        let source = r#"interface Item { sku: string }
+
+export class Cart {
+  items: Item[] = [];
+
+  add(item: Item): void {
+    this.items.push(item);
+  }
+}
+"#;
+        assert_eq!(
+            explain_function(source, "Cart.add").expect("state"),
+            "`Cart.add` appends `item` to `this.items`."
+        );
+        let sentence = "`add` appends `item` to `this.items`.";
+        let spec = rheo_reason::adapter::project_prose("t", sentence).expect("spec");
+        assert_eq!(spec.effects.len(), 1, "{spec:?}");
+        let effect = &spec.effects[0];
+        assert_eq!(
+            (
+                effect.kind,
+                effect.subject.as_str(),
+                effect.relation.as_str(),
+                effect.object.as_str()
+            ),
+            ("state", "this.items", "append", "item")
+        );
+        let body = rheo_reason::adapter::from_spec(&spec).expect("state body");
+        assert!(
+            matches!(body, rheo_reason::adapter::Body::State(_)),
+            "{body:?}"
+        );
+        let made = synthesize_spec(&spec, "export function add(item: Item): void").expect("emit");
+        assert_eq!(made.body.trim(), "this.items.push(item);");
     }
 
     #[test]

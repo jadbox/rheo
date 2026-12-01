@@ -770,13 +770,15 @@ pub fn compound_place_clause(target: &str, op: &str, value: &str) -> Option<Stri
 
 fn state_mutation(statement: &str) -> Option<(String, &'static str, String)> {
     let statement = statement.trim().trim_end_matches(';').trim();
-    let (receiver, call) = statement.split_once('.')?;
+    // The call opens at the statement's first `(`; its receiver is the last
+    // `.` before it, so a field path (`self.items`) is one place.
+    let (head, args) = statement.split_once('(')?;
+    let args = args.trim().strip_suffix(')')?.trim();
+    let (receiver, method) = head.rsplit_once('.')?;
     let receiver = receiver.trim();
-    if !plain(receiver) {
+    if !crate::block::place(receiver) {
         return None;
     }
-    let (method, args) = call.split_once('(')?;
-    let args = args.trim().strip_suffix(')')?.trim();
     let value = |text: &str| {
         (!text.is_empty() && !text.contains([';', '{', '}'])).then(|| text.to_string())
     };
@@ -3264,14 +3266,16 @@ mod tests {
 
     #[test]
     fn a_lone_terminated_guard_is_one_clause() {
-        // The `if` has type `()`: one guarded statement, no value law.
+        // The `if` has type `()`: one guarded statement, no value law. The
+        // receiver is a place, so the push is the append clause and the guard
+        // scopes it.
         let text = explain_function(
             "fn note(&mut self, name: &'static str) { if !self.order.contains(&name) { self.order.push(name); } }",
         )
         .expect("guarded body");
         assert_eq!(
             text,
-            "`note` when `!self.order.contains(&name)` [then `self.order.push(name)`]."
+            "`note` appends `name` to `self.order` when `!self.order.contains(&name)`."
         );
     }
 

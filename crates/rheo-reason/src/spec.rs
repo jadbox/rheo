@@ -1560,7 +1560,10 @@ fn state_clause_effect(clause: &str) -> Option<(String, String, String)> {
         ["drops", "the", "first", collection, "element"] => ("drop_first", *collection, ""),
         _ => return None,
     };
-    if !plain_ident(collection) || (!value.is_empty() && !plain_ident(value)) {
+    // The target is a place: a bare name, a field path (`this.items`), an
+    // index. The value stays a plain token; a code span is quoted by the
+    // emitter, a request may not be.
+    if !crate::block::place(collection) || (!value.is_empty() && !plain_ident(value)) {
         return None;
     }
     Some((
