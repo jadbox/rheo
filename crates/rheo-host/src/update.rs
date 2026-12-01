@@ -1865,16 +1865,80 @@ pub fn write_py(file: &Path, name: &str, sentence: Option<&str>) -> Result<Write
     }
     let mut spliced = source.clone();
     spliced.replace_range(start..end, made.source.trim_end_matches('\n'));
+    // The behavioural gate: a covering test must exist, and only a *new*
+    // failure reverts the write. A project's pre-existing failure is not this
+    // write's defect.
+    let root = file
+        .parent()
+        .ok_or_else(|| format!("{} has no parent directory", file.display()))?;
+    if !py_covering_test(root, name) {
+        return Err(format!(
+            "no Python test covers `{name}`; refused before writing"
+        ));
+    }
+    let (preexisting, ran) = py_test_report(root)?;
+    if ran == 0 {
+        return Err(format!(
+            "no Python test ran under `unittest discover` for `{name}`; refused before writing"
+        ));
+    }
     py_compile(&spliced)?;
     let backup = backup_path(file);
     std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
     std::fs::write(file, &spliced).map_err(|error| format!("{}: {error}", file.display()))?;
+    let (after, _) = py_test_report(root)?;
+    let new: Vec<String> = after
+        .into_iter()
+        .filter(|failure| !preexisting.contains(failure))
+        .collect();
+    if !new.is_empty() {
+        std::fs::copy(&backup, file).map_err(|error| format!("{}: {error}", file.display()))?;
+        return Err(format!(
+            "write reverted: new failing tests: {}",
+            new.join(", ")
+        ));
+    }
     Ok(WriteReport {
         name: name.to_string(),
         backup,
         unchanged: made.source.trim() == slice.trim(),
-        preexisting: Vec::new(),
+        preexisting,
     })
+}
+
+/// The failing Python tests under `unittest discover`, by test name. A
+/// collection error is a failure too, so a broken harness is visible.
+fn py_test_report(root: &Path) -> Result<(Vec<String>, usize), String> {
+    let output = Command::new("python3")
+        .args(["-m", "unittest", "discover", "-s", ".", "-p", "test*.py"])
+        .current_dir(root)
+        .output()
+        .map_err(|error| format!("python3 -m unittest: {error}"))?;
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let mut failures: Vec<String> = Vec::new();
+    let mut ran = 0usize;
+    for line in text.lines() {
+        if let Some(rest) = line
+            .strip_prefix("FAIL: ")
+            .or_else(|| line.strip_prefix("ERROR: "))
+        {
+            let name = rest.split(" (").next().unwrap_or(rest).trim().to_string();
+            if !failures.contains(&name) {
+                failures.push(name);
+            }
+        }
+        if let Some(rest) = line.trim().strip_prefix("Ran ")
+            && let Some(count) = rest.split(' ').next()
+            && let Ok(count) = count.parse::<usize>()
+        {
+            ran = count;
+        }
+    }
+    Ok((failures, ran))
 }
 
 /// A Python syntax gate: the spliced source must compile before it is kept.
@@ -2450,7 +2514,7 @@ mod tests {
     use super::{check_file, edit_clause, optimize_function};
 
     #[test]
-    fn a_python_write_re_emits_compiles_and_refuses_a_different_body() {
+    fn a_python_write_needs_a_covering_test_and_reverts_a_new_failure() {
         let dir = std::env::temp_dir().join(format!("rheo-host-pywrite-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -2460,18 +2524,42 @@ mod tests {
             "def squares(values):\n    return [value * value for value in values]\n",
         )
         .unwrap();
-        let report = crate::update::write_py(
+        // No test covers the function: refused before writing.
+        let error = match crate::update::write_py(&file, "squares", None) {
+            Ok(_) => panic!("a write without a covering test must refuse"),
+            Err(error) => error,
+        };
+        assert!(error.contains("no Python test covers"), "{error}");
+        // A real assertion: a body that changes the value is reverted.
+        // A pytest-style bare function is not discovered by unittest: the
+        // gate refuses rather than passing with zero tests.
+        std::fs::write(
+            dir.join("test_sample.py"),
+            "from sample import squares\n\ndef test_squares():\n    assert squares([2, 3]) == [4, 9]\n",
+        )
+        .unwrap();
+        let error = match crate::update::write_py(&file, "squares", None) {
+            Ok(_) => panic!("no unittest test must refuse"),
+            Err(error) => error,
+        };
+        assert!(error.contains("no Python test ran"), "{error}");
+        std::fs::write(
+            dir.join("test_sample.py"),
+            "import unittest\nfrom sample import squares\n\nclass SampleTest(unittest.TestCase):\n    def test_squares(self):\n        self.assertEqual(squares([2, 3]), [4, 9])\n",
+        )
+        .unwrap();
+        let before = std::fs::read_to_string(&file).unwrap();
+        let error = match crate::update::write_py(
             &file,
             "squares",
             Some("maps each `value` in `values` to `value + 1`."),
-        )
-        .expect("write");
-        assert_eq!(report.name, "squares");
-        let text = std::fs::read_to_string(&file).unwrap();
-        assert!(text.contains("value + 1"), "{text}");
-        // A sentence whose body does not restate refuses before writing, and
-        // the file is untouched.
-        let before = text.clone();
+        ) {
+            Ok(_) => panic!("a body that fails the test must revert"),
+            Err(error) => error,
+        };
+        assert!(error.contains("write reverted"), "{error}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+        // A sentence whose body does not restate refuses before writing.
         let error = match crate::update::write_py(
             &file,
             "squares",
@@ -2482,9 +2570,11 @@ mod tests {
         };
         assert!(error.contains("does not restate"), "{error}");
         assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+        // The function's own sentence re-emits the same body; the tests pass.
+        let report = crate::update::write_py(&file, "squares", None).expect("own sentence");
+        assert!(report.unchanged);
         let _ = std::fs::remove_dir_all(&dir);
     }
-
     #[test]
     fn a_python_check_and_optimize_name_the_reader() {
         let dir = std::env::temp_dir().join(format!("rheo-host-py-{}", std::process::id()));
