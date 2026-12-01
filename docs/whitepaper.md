@@ -467,6 +467,15 @@ a paraphrase maps to the same predicate only when the definition matches,
 otherwise the translator refuses. There is no string similarity, stemming, or
 embedding fallback.
 
+The translator is also the gate between a natural phrase and a clause
+sentence. Its answer is **three-way**: a mapped sentence, `NotAPhrase` (no row
+matched, so another law may read the sentence as a clause), or a refusal for a
+phrase it *recognised* but cannot map. Only `NotAPhrase` reaches the raw
+clause projector; a recognised refusal is final, so plain English can never be
+re-read as an invented clause. The rows that are language-neutral (a count
+class, a non-name subject) refuse in every adapter, so a language without the
+row cannot silently invent one.
+
 A definition discovered in the document can license a new constant:
 `discover_definition(sentence, predicate, evidence)` parses `X is/means/refers
 to Y`, and `DefinitionalGate::from_discovered` attests the
