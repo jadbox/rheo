@@ -3513,10 +3513,12 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
             ));
         }
         clauses.push(format!("otherwise `{}`", default.object));
+        // An ownerless request has no name to print: `returns 0 when …`, not
+        // an empty pair of backticks.
         let prefix = spec
             .effects
             .iter()
-            .find(|effect| effect.kind == "name")
+            .find(|effect| effect.kind == "name" && !effect.subject.trim().is_empty())
             .map(|effect| format!("`{}` ", effect.subject))
             .unwrap_or_default();
         return Ok(format!("{prefix}{}.", clauses.join("; ")));

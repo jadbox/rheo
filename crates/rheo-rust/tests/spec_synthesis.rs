@@ -612,3 +612,15 @@ fn a_method_dispatch_matches_its_own_scrutinee() {
     assert!(made.body.contains("match self.outcome()"), "{}", made.body);
     assert!(made.body.contains("\"unknown\" => \"no_attested_answer\""), "{}", made.body);
 }
+
+#[test]
+fn an_ownerless_dispatch_renders_without_empty_backticks() {
+    let spec = project_prose(
+        "body",
+        "returns `0` when `kind` is `\"a\"`; otherwise `5`.",
+    )
+    .expect("dispatch");
+    let text = rheo_reason::adapter::render_prose(&spec).expect("render");
+    assert!(text.starts_with("returns "), "{text}");
+    assert!(!text.contains("``"), "{text}");
+}
