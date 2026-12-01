@@ -46,11 +46,14 @@ dated record, attempt, loser and status narrative lives in
 
 ## Next work
 
-1. **The remaining 9 `refused_synth`.** Six say "the body is a sentence, not
-   code": a value containing a backtick — inside a string, or fenced by the
-   reader — is read as a leaked sentence (`leaked_at`). The rest are long mixed
-   bodies and two harness artifacts (a closure body, a struct literal picked up
-   as a function). One law at a time; the log holds the attempts and losers.
+1. **The remaining 9 `refused_synth`.** The backtick class closed:
+   `refuse_code_query`, `emit_verdict`, and `owner_only` are `identical`, and
+   the leak gate was never the defect — a `{` in a macro argument was read as a
+   block brace. Four rows left are harness artifacts (struct literals, closures
+   picked up as functions); the rest are a guard arm that is a loop, and
+   `interval`'s guard swallowing its tail. Two attempts are measured losers
+   (log): bracketing a control-block arm and promoting the step law to nested
+   bodies.
 2. **Names and the missing Python verbs.** The owner law is in both adapters;
    open: a *bare* member name refuses without naming its qualified form, one
    refusal still says "optimize is declared for Rust only" while TypeScript
