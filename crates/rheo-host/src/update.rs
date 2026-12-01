@@ -1836,6 +1836,15 @@ fn optimize_file_with(
             }
             candidate
         };
+        // The proof obligation: a rewrite may not erase a binding that names a
+        // computation. `let x = 1;` is a literal and may go; `let program =
+        // parse(&input)?;` is a step the source named.
+        if let Some(erased) = rheo_reason::optimize::erased_binding(current, &rewritten_body) {
+            report
+                .refused
+                .push((name, format!("the rewrite erases the binding `{erased}`")));
+            continue;
+        }
         let covered = covering_test(&crate_dir, &name);
         if !covered {
             report.no_test.push(name.clone());

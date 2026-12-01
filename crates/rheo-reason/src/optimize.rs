@@ -10,7 +10,91 @@
 //! next write reads the place. That is the prose plan's merge test
 //! (`prose_plan::simplify`) with one consumer here and one there.
 
-/// `let x = e;` (or `const x = e;`) followed by `return x;` becomes
+/// A rewrite's proof obligation: it must not erase a binding that names a
+/// computation. `let x = 1;` is a literal and may be folded away; `let program
+/// = parse(&input)?;` is a step the source named, and collapsing it into one
+/// 179-character line is not a simplification. Returns the first erased name.
+pub fn erased_binding(before: &str, after: &str) -> Option<String> {
+    for line in before.lines() {
+        let line = line.trim();
+        let Some(rest) = line
+            .strip_prefix("let ")
+            .or_else(|| line.strip_prefix("const "))
+        else {
+            continue;
+        };
+        let Some((pattern, value)) = rest.split_once('=') else {
+            continue;
+        };
+        if literal_value(value) {
+            continue;
+        }
+        let name = pattern
+            .trim()
+            .trim_start_matches("mut ")
+            .split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
+            .next()
+            .unwrap_or("")
+            .to_string();
+        if name.is_empty() {
+            continue;
+        }
+        let kept = after.lines().any(|other| {
+            let other = other.trim();
+            other.starts_with(&format!("let {name}"))
+                || other.starts_with(&format!("let mut {name}"))
+                || other.starts_with(&format!("const {name}"))
+                || other.contains(&format!("let {name} "))
+        });
+        if !kept {
+            return Some(name);
+        }
+    }
+    None
+}
+
+/// A value that carries no computation: a number, a string, `true`/`false`.
+fn literal_value(value: &str) -> bool {
+    let value = value.trim().trim_end_matches(';').trim();
+    if value.is_empty() {
+        return true;
+    }
+    if matches!(value, "true" | "false") {
+        return true;
+    }
+    if value.trim_start_matches(['-', '+']).parse::<f64>().is_ok() {
+        return true;
+    }
+    let first = value.chars().next().unwrap_or(' ');
+    if matches!(first, '"' | '\'') {
+        return true;
+    }
+    // A structure the source names once and reads as documentation
+    // (`String::new()`, `Vec::new()`, `0.0`) is a default, not a step.
+    if matches!(
+        value,
+        "String::new()" | "Vec::new()" | "None" | "false" | "true" | "Default::default()"
+    ) {
+        return true;
+    }
+    // No call and no `?`: the value computes nothing, whatever its shape
+    // (`[0; 4]`, `width`, `self.width`). A call -- `read(path)?` -- is a step.
+    if !value.contains('(') && !value.contains('?') {
+        return true;
+    }
+    // A bare name or a field path (`width`, `self.width`) is an alias: inlining
+    // it changes nothing but the name. A call is a step.
+    value.split('.').all(|part| {
+        part.chars()
+            .next()
+            .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_')
+            && part
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    })
+}
+
+/// `let x = e;` (or `const x = e;`) followed by `return x;` becomes/// `let x = e;` (or `const x = e;`) followed by `return x;` becomes
 /// `return e;`. A name used anywhere else in the body is left alone, so the
 /// rewrite cannot drop a use.
 pub fn inline_returns(text: &str) -> (String, usize) {
@@ -1055,6 +1139,34 @@ fn fold_loop(window: &[&str]) -> Option<(usize, String)> {
     }
     chain.push_str(&format!(".{reduce}()"));
     Some((consumed, format!("{indent}{chain}")))
+}
+
+#[cfg(test)]
+mod proof_obligation_tests {
+    use super::*;
+
+    #[test]
+    fn a_rewrite_may_not_erase_a_step() {
+        // Two named fallible steps collapsed into one line: the source named
+        // them, so the rewrite loses the structure it was reading.
+        let before = "let input = read(path)?;\nlet program = parse(&input)?;\npaint(program);";
+        assert_eq!(
+            erased_binding(before, "paint(parse(&read(path)?)?);"),
+            Some("input".to_string())
+        );
+        // A bare-name alias may inline: the name was the only thing it added.
+        assert_eq!(
+            erased_binding("let w = width;\npaint(w);", "paint(width);"),
+            None
+        );
+        // A literal may go.
+        assert_eq!(erased_binding("let n = 1;\npaint(n);", "paint(1);"), None);
+        // A field path is an alias too.
+        assert_eq!(
+            erased_binding("let w = self.width;\npaint(w);", "paint(self.width);"),
+            None
+        );
+    }
 }
 
 #[cfg(test)]

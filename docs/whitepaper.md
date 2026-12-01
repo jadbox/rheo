@@ -1907,6 +1907,13 @@ refuses the whole sentence rather than being dropped.
 terminated segments as steps; a macro invocation (`println!("{}")`) keeps its own
 law and its own phrasing.
 
+**A rewrite proves it does not erase a step.** The optimizer may inline an alias
+(`let w = width;`), a literal (`let n = 1;`, `let bytes = [0; 4];`) or a default
+constructor; it may not erase a binding whose value is a computation (a call, a
+`?`), because the source named that step and collapsing it changes what a reader
+can see. A rewrite that would erase one is refused with the binding's name. The
+obligation is the shared law's; the laws keep their own heuristic.
+
 **A mutation inside a block is a statement of that block.** A whole body that
 is one mutation is the state law's; the same clause inside a loop, a guard, or a
 scope is a step of that block, with the same relation (`appends`, `drop_last`,
