@@ -2025,6 +2025,71 @@ pub fn write_py(file: &Path, name: &str, sentence: Option<&str>) -> Result<Write
 /// The failing Python tests under `unittest discover`, by test name. A
 /// collection error is a failure too, so a broken harness is visible.
 fn py_test_report(root: &Path) -> Result<(Vec<String>, usize), String> {
+    let (failures, ran) = py_unittest_report(root)?;
+    if ran > 0 {
+        return Ok((failures, ran));
+    }
+    // A pytest-style project keeps bare `test_*` functions that `unittest`
+    // does not discover; the harness runs them.
+    py_function_harness(root)
+}
+
+/// The bare-function harness: import each `test*.py`, call every `test_*`
+/// function, and report the failures and the count. No pytest dependency.
+const PY_FUNCTION_HARNESS: &str = r#"
+import importlib.util, inspect, pathlib, sys
+sys.path.insert(0, ".")
+ran = 0
+for path in sorted(pathlib.Path(".").rglob("test*.py")):
+    if any(part in (".venv", "__pycache__", ".git") for part in path.parts):
+        continue
+    try:
+        spec = importlib.util.spec_from_file_location(path.stem, path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+    except Exception as error:
+        print(f"FAIL {path}::<import>: {type(error).__name__}: {error}")
+        continue
+    for name, fn in inspect.getmembers(mod, inspect.isfunction):
+        if name.startswith("test"):
+            ran += 1
+            try:
+                fn()
+            except Exception as error:
+                print(f"FAIL {path}::{name}: {type(error).__name__}: {error}")
+print(f"RAN {ran}")
+"#;
+
+fn py_function_harness(root: &Path) -> Result<(Vec<String>, usize), String> {
+    let output = Command::new("python3")
+        .args(["-c", PY_FUNCTION_HARNESS])
+        .current_dir(root)
+        .output()
+        .map_err(|error| format!("python3 test harness: {error}"))?;
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let mut failures: Vec<String> = Vec::new();
+    let mut ran = 0usize;
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix("FAIL ") {
+            let name = rest.split(": ").next().unwrap_or(rest).trim().to_string();
+            if !failures.contains(&name) {
+                failures.push(name);
+            }
+        }
+        if let Some(rest) = line.strip_prefix("RAN ")
+            && let Ok(count) = rest.trim().parse::<usize>()
+        {
+            ran = count;
+        }
+    }
+    Ok((failures, ran))
+}
+
+fn py_unittest_report(root: &Path) -> Result<(Vec<String>, usize), String> {
     let output = Command::new("python3")
         .args(["-m", "unittest", "discover", "-s", ".", "-p", "test*.py"])
         .current_dir(root)
@@ -2646,22 +2711,23 @@ mod tests {
             Err(error) => error,
         };
         assert!(error.contains("no Python test covers"), "{error}");
-        // A real assertion: a body that changes the value is reverted.
-        // A pytest-style bare function is not discovered by unittest: the
-        // gate refuses rather than passing with zero tests.
+        // A test file that names the function but runs no test refuses
+        // rather than passing with zero tests.
         std::fs::write(
             dir.join("test_sample.py"),
-            "from sample import squares\n\ndef test_squares():\n    assert squares([2, 3]) == [4, 9]\n",
+            "from sample import squares\n\ndef helper():\n    squares([1])\n",
         )
         .unwrap();
         let error = match crate::update::write_py(&file, "squares", None) {
-            Ok(_) => panic!("no unittest test must refuse"),
+            Ok(_) => panic!("no test must refuse"),
             Err(error) => error,
         };
         assert!(error.contains("no Python test ran"), "{error}");
+        // A pytest-style bare function is discovered by the harness: a body
+        // that changes the value is reverted.
         std::fs::write(
             dir.join("test_sample.py"),
-            "import unittest\nfrom sample import squares\n\nclass SampleTest(unittest.TestCase):\n    def test_squares(self):\n        self.assertEqual(squares([2, 3]), [4, 9])\n",
+            "from sample import squares\n\ndef test_squares():\n    assert squares([2, 3]) == [4, 9]\n",
         )
         .unwrap();
         let before = std::fs::read_to_string(&file).unwrap();
