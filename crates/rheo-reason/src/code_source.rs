@@ -400,6 +400,26 @@ mod tests {
     }
 
     #[test]
+    fn a_block_doc_example_is_not_a_declaration() {
+        // `/ ** … * /` (no space in the real text) nests, and a `fn` inside a
+        // shown example is data: bitflags declares 33 functions in traits.rs,
+        // its doc example declares none.
+        let source = "pub trait Flags {\n    /**\n    ```\n    fn bits(&self) -> u8 { self.0 }\n    fn from_bits(bits: u8) -> Self { Self(bits) }\n    ```\n    */\n    fn empty() -> Self;\n}\n";
+        assert_eq!(
+            function_entries(source),
+            vec![("empty".to_string(), source.find("fn empty").unwrap())]
+        );
+        let nested = "/* outer /* inner */ fn ghost() {} */\nfn real() {}\n";
+        assert_eq!(
+            function_entries(nested)
+                .into_iter()
+                .map(|(name, _)| name)
+                .collect::<Vec<_>>(),
+            vec!["real".to_string()]
+        );
+    }
+
+    #[test]
     fn a_repeated_name_is_qualified_by_its_owner() {
         let source = "trait Priced {\n    fn label(&self) -> String { String::new() }\n}\n\
                       impl Priced for Item {\n    fn label(&self) -> String { String::from(\"i\") }\n}\n\

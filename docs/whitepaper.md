@@ -859,7 +859,13 @@ title, and no proper name to the document topic: `# Gate` over `The suite is not
 the scan` reads the subject `suite`, never `gate`. A heading names a section;
 only the prose names an entity.
 
-**A fence is data, not voice.** A sentence inside a fenced code block is shown,
+**A comment is not code, and a doc example is not a declaration.** The code
+mask blanks line comments, block comments (which nest in Rust), and strings
+before any declaration scan. A `fn` shown inside a `/** … */` example declares
+nothing: bitflags' `traits.rs` declares 33 functions and its doc block declares
+none, and reading the example once produced 18 phantom bodies in `base64`.
+
+ A sentence inside a fenced code block is shown,
 not asserted: the reader drops its span before any claim law sees it, so a
 worked example that quotes two contradictory sentences is not the document
 contradicting itself. One fence rule (`reader::fenced_ranges`) serves every

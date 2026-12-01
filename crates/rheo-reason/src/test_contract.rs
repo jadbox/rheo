@@ -246,6 +246,27 @@ pub fn code_only(source: &str) -> String {
             blank(&mut out, start, index);
             continue;
         }
+        // A block comment, `/** */` included, nests in Rust: a `fn` inside a
+        // doc example is shown, not declared.
+        if byte == b'/' && bytes.get(index + 1) == Some(&b'*') {
+            let start = index;
+            let mut depth = 0usize;
+            index += 2;
+            depth += 1;
+            while index < bytes.len() && depth > 0 {
+                if bytes[index] == b'/' && bytes.get(index + 1) == Some(&b'*') {
+                    depth += 1;
+                    index += 2;
+                } else if bytes[index] == b'*' && bytes.get(index + 1) == Some(&b'/') {
+                    depth -= 1;
+                    index += 2;
+                } else {
+                    index += 1;
+                }
+            }
+            blank(&mut out, start, index);
+            continue;
+        }
         // `r"..."`, `r#"..."#`, and the byte-string `br#"..."#` forms.
         let raw = if byte == b'r' {
             Some(index)
