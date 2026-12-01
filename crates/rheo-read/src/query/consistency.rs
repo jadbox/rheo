@@ -2984,6 +2984,10 @@ fn polarity_pairs(
                 || first.subject != second.subject
                 || first.state == second.state
                 || !functions::functional_subject(&first.subject, functional)
+                // Two positive values without a shared instant are a change in
+                // a status log and a contradiction in two sources; the law
+                // cannot tell them apart, so it pairs and the report names the
+                // limit (see the log, 2026-12-01).
                 || !overlap(first.year, second.year)
                 || (first.measurement.is_some() && second.measurement.is_some())
             {
