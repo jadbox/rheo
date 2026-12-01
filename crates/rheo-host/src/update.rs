@@ -22,10 +22,111 @@ fn states_the_sentence(
     let explained = explained.map_err(|reason| format!("the body does not read back: {reason}"))?;
     let reread = rheo_reason::spec::project_prose("write", &explained)
         .map_err(|reason| format!("the body's sentence does not project: {reason}"))?;
-    if same_effects(spec, &reread) {
+    if same_effects(spec, &reread) || fold_rewritten(spec, &reread) {
         Ok(())
     } else {
         Err(format!("the body states `{explained}`"))
+    }
+}
+
+/// A fold's canonical writer is the reduction call, and the reader states that
+/// call as a bind rather than the loop. The value is the same when the
+/// reduction covers the same iterator with the same operation, the tail
+/// matches, and every other binding matches — the declared loop→reduce
+/// rewrite. A different operation or tail is not this relation.
+fn fold_rewritten(original: &rheo_reason::spec::Spec, reread: &rheo_reason::spec::Spec) -> bool {
+    let Some(fold_at) = original
+        .effects
+        .iter()
+        .position(|effect| effect.kind == "fold")
+    else {
+        return false;
+    };
+    let fold = &original.effects[fold_at];
+    // The seed is the bind the loop accumulates into: the reread states it as
+    // the reduction. It is not necessarily adjacent to the fold — the prefix
+    // binds may sit between.
+    let Some((seed, reduce)) = original
+        .effects
+        .iter()
+        .filter(|effect| effect.kind == "bind")
+        .find_map(|seed| {
+            reread
+                .effects
+                .iter()
+                .find(|effect| {
+                    effect.kind == "bind"
+                        && effect.subject == seed.subject
+                        && is_reduction(&effect.relation, &fold.relation, &fold.object)
+                })
+                .map(|reduce| (seed, reduce))
+        })
+    else {
+        return false;
+    };
+    let _ = reduce;
+    // Every other effect agrees in order; the return compares its value, not
+    // the owner name the original sentence carries.
+    let rest = |left: bool| -> Vec<&rheo_reason::spec::Effect> {
+        let effects = if left {
+            &original.effects
+        } else {
+            &reread.effects
+        };
+        effects
+            .iter()
+            .filter(|effect| {
+                !(effect.kind == "fold"
+                    || (effect.kind == "bind" && effect.subject == seed.subject)
+                    || effect.kind == "return")
+            })
+            .collect()
+    };
+    let (left, right) = (rest(true), rest(false));
+    if left.len() != right.len() {
+        return false;
+    }
+    if !left.iter().zip(&right).all(|(left, right)| {
+        left.kind == right.kind
+            && left.subject == right.subject
+            && left.relation == right.relation
+            && left.object == right.object
+    }) {
+        return false;
+    }
+    // The two return laws orient the value differently (`relation` in the
+    // fold block, `object` in the clause law); the value is what matters.
+    let tail = |spec: &rheo_reason::spec::Spec| {
+        spec.effects
+            .iter()
+            .rev()
+            .find(|effect| effect.kind == "return")
+            .map(|effect| {
+                if effect.relation == "then" {
+                    effect.object.clone()
+                } else {
+                    effect.relation.clone()
+                }
+            })
+    };
+    tail(original) == tail(reread)
+}
+
+/// Whether `relation` is the reduction call over `iter` for `op`: the Rust
+/// `.iter().copied().sum()`/`.product()`, or TypeScript's
+/// `.reduce((a, b) => a + b, …)`.
+fn is_reduction(relation: &str, iter: &str, op: &str) -> bool {
+    let relation = relation.trim();
+    let iter = iter.trim();
+    let Some(rest) = relation.strip_prefix(iter) else {
+        return false;
+    };
+    match op {
+        "sum" => (rest.starts_with(".reduce(") && rest.contains("a + b")) || rest.contains(".sum"),
+        "product" => {
+            (rest.starts_with(".reduce(") && rest.contains("a * b")) || rest.contains(".product")
+        }
+        _ => false,
     }
 }
 
@@ -2291,5 +2392,41 @@ mod tests {
             .expect("a plain assignment is literal");
         assert_eq!(old, "sets `x` to `x + 1`");
         assert_eq!(new, "sets `x` to `x + 2`");
+    }
+}
+
+#[cfg(test)]
+mod fold_gate_tests {
+    use super::*;
+
+    fn project(sentence: &str) -> rheo_reason::spec::Spec {
+        rheo_reason::spec::project_prose("w", sentence).expect(sentence)
+    }
+
+    #[test]
+    fn a_reduce_rewrites_a_fold() {
+        for (fold, reduce) in [
+            (
+                "`doubled` binds `let t` to `0`; for each `v` in `vs`, adds `v` to `t`; returns `t * 2`.",
+                "`doubled` binds `t` to `vs.reduce((a, b) => a + b, 0)`; returns `t * 2`.",
+            ),
+            (
+                "`scaled` binds `let t: number` to `0`; binds `let k: number` to `2`; for each `v` in `vs`, adds `v` to `t`; returns `t * k`.",
+                "`scaled` binds `let k` to `2`; binds `t` to `vs.reduce((a, b) => a + b, 0)`; returns `t * k`.",
+            ),
+        ] {
+            assert!(fold_rewritten(&project(fold), &project(reduce)), "{fold}");
+        }
+        // A different tail is a different value.
+        let fold = project(
+            "`doubled` binds `let t` to `0`; for each `v` in `vs`, adds `v` to `t`; returns `t * 2`.",
+        );
+        let other =
+            project("`doubled` binds `t` to `vs.reduce((a, b) => a + b, 0)`; returns `t * 3`.");
+        assert!(!fold_rewritten(&fold, &other));
+        // A different reduction is a different value.
+        let product =
+            project("`doubled` binds `t` to `vs.reduce((a, b) => a * b, 0)`; returns `t * 2`.");
+        assert!(!fold_rewritten(&fold, &product));
     }
 }
