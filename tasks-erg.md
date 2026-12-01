@@ -401,7 +401,9 @@ clearable, and typed so volatile effects are re-rendered, not frozen.
       the source (text or logical edit), not a typed revision log. A file-based
       backup is the undo. Atomic write, 1 MiB cap. Volatile effects are source
       (`format_utc(now)`), never a stored runtime value.
-      Files: `crates/rheo-cli/src/ask.rs`, `crates/rheo-serve/src/lib.rs`.
+      Files: the session-store crate (one type, two callers);
+      `crates/rheo-cli/src/ask.rs` and `crates/rheo-serve/src/lib.rs` pass it
+      through.
       Gate: two-turn chain works; the backup restores; concurrent writes are
       atomic; a clock source is stable across requests; an edit is a source
       edit, not a fold.
