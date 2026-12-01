@@ -53,10 +53,11 @@ named in `log.md` and are not re-measured here.
 | Body contract **†** | `explain` states an uncaught loop failure; the body does not undo earlier iterations | Rust: the `?`/`try!` expression (`2ee9822`); TS: any call, an exception is untyped; Python absent |
 | Declared contract **†** | `explain` prints `takes N arguments; returns the declared type`; a TS constructor states its class | rust 35/35, TS 24/24 stated on the dogfood crates (`e61f9ca`); one parser (`declared`) |
 | Audit contract **†** | `audit` states arity + declared return + mechanism; `map` keeps the replayable sentence | `mechanism_summary` lives in `rheo-code`, so `explain` and `audit` cannot drift; `--dead-code` is a read-only name-reference report (0162) |
+| Capability tails **†** | Rust `Option` 2/2, `Result<Vec<_>>` 1/1, `impl Iterator` 1/1 exact; TS `this.items.push` appends | one local `RetKind` table (one consumer); the shared `place` predicate at every receiver |
 | Translator **†** | a natural phrase maps or refuses by name; only `NotAPhrase` reaches the clause projector | count classes map in Rust and TS; TS names the converted collection (`e8a69ac`) |
 | Authored / published TS | 63/63 and 233/233 exact, 0 refused | `scripts/scan-ts.py`, `scripts/scan-published-ts.sh` |
 | External Rust read-back | 493/495 exact · 2 refused | itoa lib.rs spot check 7/8; `format` is the `unsafe {…}` arm |
-| Optimizer | Rust 5 laws · TS 3 fire on a covered package · Python a loop becomes `sum` | a print is spliced only behind a closed round trip and a covering test; `audit --dead-code` reports, it never rewrites |
+| Optimizer | Rust 5 laws · TS 3 fire on a covered package · Python a loop becomes `sum`; `simplify` previews, `and save` copies, `and overwrite` writes | a print is spliced only behind a closed round trip and a covering test; `audit --dead-code` reports, it never rewrites |
 | Names **†** | a printed name resolves for `explain`/`write`/`check`, including a generic owner (`find<'a>` → `find`); a bare duplicate hints its qualified forms | repeated names print `Item.label`; `Item.label` resolves |
 | Dogfood crates | `storefront`, `session-store`, `rate-limit`, `rate-limit-ts`, `unit`, `unit-ts`, `opt-real`, `daily-rust`, `daily-ts`, `daily-rust2`, `daily-ts2`, `breadth` | each with its own tests; the 2026-12-01 findings are in the log |
 | Construct path | verified in the target's crate; a rejected body is reverted | `crates/rheo-cli/tests/revert.rs` |
@@ -81,8 +82,8 @@ named in `log.md` and are not re-measured here.
    Python says it reads. Python's exit guard + sequence (`b6053ea`), a
    try/except recovery (`acdcf16`), and a nested `def` as a declaration step
    (`9d40a60`) and a generator's yield as a quoted step (`ea40417`) landed:
-   **17/17** on the real package. Remaining: preview-first `simplify`
-   (0162); wiring the registry into the service's own verb list.
+   **17/17** on the real package. Remaining: wiring the registry into the
+   service's own verb list.
 3. **`refused_synth` is 0** (working tree and the clean gate). The last two —
    `collect_suggestions` and `field.rs:build` — read (`ecd7edd`): a guard or
    loop whose body is itself a clause form is bracketed, and a struct-literal
@@ -223,8 +224,8 @@ me about it*. The verbs follow those promises, not the implementation.
 | action | `simplify <file\|dir>` | file, directory | yes (backup + covering test) |
 | report | `audit <file\|dir>` | file, directory | no |
 
-**Still to do:** `simplify` writes immediately while the condensation verbs
-preview; make preview the default and the write explicit (0162).
+**Still to do:** `optimize` still writes immediately; align it with
+`simplify`'s preview/`and save`/`and overwrite` modes (0162).
 
 ## The edit law (edit, not reprint)
 
@@ -273,6 +274,9 @@ writers are already `&[Stmt]`-shaped, which is what makes this cheap.
   behaviour-gated.** 17/17 on the breadth package (7 byte-exact); a write or
   rewrite needs a covering test (unittest or a bare-function `test_*.py`) and
   reverts on a new failure. A generator with a tail is now a sequence.
+- **An `else if` return chain is flat in the writer.** The reader states one
+  value chain and behavior is exact; the IR has no `else` connective, so
+  `check` is `not exact` until the form is carried (a named gap, not wrong).
 - **The prose reader counts quantities, not sentences, and reads no language
   branch.** A sentence with no quantity is invisible; a French document produced
   a false contradiction (`150 EUR exceeds 100 EUR for `le``), exit 2. The
