@@ -5,122 +5,10 @@
 //! The law lives in `rheo-reason`; the file mutation in `rheo-host`; this
 //! module only routes a prompt and prints the report.
 
+use crate::route::{Target, bare_function_name, resolve_target, unquote};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-
-/// A resolved action target. The surface is one question: a file, a directory,
-/// or one function inside a file. Every verb projects the same three shapes.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Target {
-    File(PathBuf),
-    Dir(PathBuf),
-    Function { file: PathBuf, name: String },
-}
-
-fn unquote(text: &str) -> String {
-    text.trim()
-        .trim_matches('"')
-        .trim_matches('\'')
-        .trim()
-        .to_string()
-}
-
-/// A name as an adapter prints it: an identifier, optionally qualified by the
-/// type that owns it (`PriceCache.put`, `Counter::bump`). The audit prints
-/// these names, so the selector must accept them; one separator style, never
-/// mixed, so a stray `a.b::c` is not a name.
-/// A printed owner may carry the declaration's generics (`find<'a>`); the
-/// function's name is the part every verb resolves.
-fn bare_function_name(name: &str) -> String {
-    let Some(at) = name.find('<') else {
-        return name.to_string();
-    };
-    let base = name[..at].trim_end();
-    if name.ends_with('>') && is_function_name(base) {
-        base.to_string()
-    } else {
-        name.to_string()
-    }
-}
-
-fn is_function_name(text: &str) -> bool {
-    let parts: Vec<&str> = if text.contains("::") {
-        text.split("::").collect()
-    } else {
-        text.split('.').collect()
-    };
-    !text.is_empty()
-        && parts.iter().all(|part| {
-            !part.is_empty()
-                && part
-                    .chars()
-                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
-        })
-}
-
-/// Resolve the many human forms to one target:
-///
-/// - `code.rs`, `./src`, `"code.rs"`
-/// - `myfunc in code.rs`, `function myfunc in code.rs`
-/// - `code.rs function myfunc`, `code.rs:myfunc`
-///
-/// A path decides first: the forms that name a function are tried only when
-/// their path is a real file, so a directory named `function` is not stolen.
-pub(crate) fn resolve_target(text: &str) -> Result<Target, String> {
-    let text = unquote(text);
-    let rest = text.strip_prefix("the ").unwrap_or(&text);
-    // `function <fn> in <path>`
-    if let Some(after) = rest.strip_prefix("function ")
-        && let Some((name, path)) = after.split_once(" in ")
-    {
-        let (name, path) = (bare_function_name(&unquote(name)), unquote(path));
-        if is_function_name(&name) && Path::new(&path).is_file() {
-            return Ok(Target::Function {
-                file: PathBuf::from(path),
-                name,
-            });
-        }
-    }
-    // `<path> function <fn>`
-    if let Some((path, name)) = rest.split_once(" function ") {
-        let (path, name) = (unquote(path), bare_function_name(&unquote(name)));
-        if is_function_name(&name) && Path::new(&path).is_file() {
-            return Ok(Target::Function {
-                file: PathBuf::from(path),
-                name,
-            });
-        }
-    }
-    // `<path>:<fn>` (the older rebuild spelling)
-    if let Some((path, name)) = rest.rsplit_once(':') {
-        let (path, name) = (unquote(path), bare_function_name(&unquote(name)));
-        if is_function_name(&name) && Path::new(&path).is_file() {
-            return Ok(Target::Function {
-                file: PathBuf::from(path),
-                name,
-            });
-        }
-    }
-    // `<fn> in <path>`
-    if let Some((name, path)) = rest.split_once(" in ") {
-        let (name, path) = (bare_function_name(&unquote(name)), unquote(path));
-        if is_function_name(&name) && Path::new(&path).is_file() {
-            return Ok(Target::Function {
-                file: PathBuf::from(path),
-                name,
-            });
-        }
-    }
-    let path = PathBuf::from(&text);
-    if path.is_file() {
-        return Ok(Target::File(path));
-    }
-    if path.is_dir() {
-        return Ok(Target::Dir(path));
-    }
-    Err(format!("{} is not a file or a directory", text))
-}
 
 /// Every code file under a directory, skipping build and dependency trees.
 fn collect_code(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
@@ -1508,6 +1396,18 @@ pub(crate) fn maybe_program_plan(prompt: &str) -> Result<Option<ExitCode>, Strin
 pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, String> {
     for arg in args {
         let trimmed = arg.trim();
+        // A2: a code path with a prose question is ambiguous; the parser never
+        // guesses which surface owns it. One clarifying command, not a branch.
+        if let Ok(routed) = crate::route::targets(trimmed, &|path| {
+            std::fs::metadata(path).ok().map(|meta| meta.is_file())
+        }) && routed.ambiguous
+        {
+            return Err(format!(
+                "`{trimmed}` names a code target ({}) and a prose question (`{}`); \
+                 pass `--code` or `--prose`",
+                routed.form, routed.question
+            ));
+        }
         let lower = trimmed.to_lowercase();
         // `review <doc> against <code>`: the document's claims meet the code's
         // declarations. Both paths must exist, so the ordinary `review <path>`
@@ -2161,12 +2061,12 @@ mod tests {
     #[test]
     fn a_qualified_name_is_a_function_name() {
         // The audit prints `PriceCache.put`; the selector must accept it.
-        assert!(is_function_name("put"));
-        assert!(is_function_name("PriceCache.put"));
-        assert!(is_function_name("Counter::bump"));
-        assert!(!is_function_name("a.b::c"));
-        assert!(!is_function_name(".put"));
-        assert!(!is_function_name("a b"));
+        assert!(crate::route::is_function_name("put"));
+        assert!(crate::route::is_function_name("PriceCache.put"));
+        assert!(crate::route::is_function_name("Counter::bump"));
+        assert!(!crate::route::is_function_name("a.b::c"));
+        assert!(!crate::route::is_function_name(".put"));
+        assert!(!crate::route::is_function_name("a b"));
     }
 
     #[test]

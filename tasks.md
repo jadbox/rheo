@@ -121,7 +121,7 @@ earlier one; the numbers are stable identifiers.
 | --- | --- | --- |
 | 10 | The prose half (one grammar, judged) | numeric shapes only; no document is a `Spec` |
 | 3 | The seam (a law → a template row) | complete: 5 program rows; `predicate` is a claim, not a program |
-| 8 | Ergonomics (`tasks-erg.md`): A, E, F, B, C, R | proposed; no workstream landed |
+| 8 | Ergonomics (`tasks-erg.md`): A, E, F, B, C, R | **A1/A2 parser landed** (`route.rs`); surface wiring blocked by concurrent edits; A3–A4 open |
 | 9 | Tooling (`docs/plantools.md`) | not started; needs item 8 (A1–A4, F1–F3, C1–C3, R1–R3) |
 | 4 | Optimization (statement-sequence laws) | 5 Rust laws, 3 fire in TS |
 | 5 | The translator (held-out sentences) | 40/41 |
@@ -168,8 +168,9 @@ earlier one; the numbers are stable identifiers.
    Acceptance: each phase green under its own gate, with a fixture, a p95 and a
    falsifier; a phase without all three is not green. Falsifier: a verb that
    needs a second parser, or a target the one `Request` cannot name.
-   **Status: proposed; no workstream landed.** The page/effect seed is in (the
-   Rust roll server is 3/3 live); the provider interface, renderer table,
+   **Status: A1/A2 parser landed** (`route.rs`; p95 0µs/80k); surface wiring
+   blocked by concurrent edits; A3–A4 open. The page/effect seed is in; the
+   provider interface, renderer table,
    `clock`/`counter`, environment injection, source sessions, and the shared
    `Basis` are not.
 

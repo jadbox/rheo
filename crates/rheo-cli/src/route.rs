@@ -7,7 +7,7 @@
 
 use crate::plugin_host::code_intent;
 use plugin_api::SandboxPolicy;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Intent {
@@ -261,6 +261,268 @@ pub(crate) fn parse_common(args: &[String]) -> Result<Option<Common>, String> {
 /// Classify one prompt. The order is the contract:
 /// repair, attested construction, command/LSP action, unsupported code,
 /// ordinary question.
+/// A resolved action target. The surface is one question: a file, a directory,
+/// or one function inside a file. Every verb projects the same three shapes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Target {
+    File(PathBuf),
+    Dir(PathBuf),
+    Function { file: PathBuf, name: String },
+}
+
+pub(crate) fn unquote(text: &str) -> String {
+    text.trim()
+        .trim_matches('"')
+        .trim_matches('\'')
+        .trim()
+        .to_string()
+}
+
+/// A name as an adapter prints it: an identifier, optionally qualified by the
+/// type that owns it (`PriceCache.put`, `Counter::bump`). The audit prints
+/// these names, so the selector must accept them; one separator style, never
+/// mixed, so a stray `a.b::c` is not a name.
+/// A printed owner may carry the declaration's generics (`find<'a>`); the
+/// function's name is the part every verb resolves.
+pub(crate) fn bare_function_name(name: &str) -> String {
+    let Some(at) = name.find('<') else {
+        return name.to_string();
+    };
+    let base = name[..at].trim_end();
+    if name.ends_with('>') && is_function_name(base) {
+        base.to_string()
+    } else {
+        name.to_string()
+    }
+}
+
+pub(crate) fn is_function_name(text: &str) -> bool {
+    let parts: Vec<&str> = if text.contains("::") {
+        text.split("::").collect()
+    } else {
+        text.split('.').collect()
+    };
+    !text.is_empty()
+        && parts.iter().all(|part| {
+            !part.is_empty()
+                && part
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        })
+}
+
+/// Resolve the many human forms to one target:
+///
+/// - `code.rs`, `./src`, `"code.rs"`
+/// - `myfunc in code.rs`, `function myfunc in code.rs`
+/// - `code.rs function myfunc`, `code.rs:myfunc`
+///
+/// A path decides first: the forms that name a function are tried only when
+/// their path is a real file, so a directory named `function` is not stolen.
+pub(crate) fn resolve_target(text: &str) -> Result<Target, String> {
+    let text = unquote(text);
+    let rest = text.strip_prefix("the ").unwrap_or(&text);
+    // `function <fn> in <path>`
+    if let Some(after) = rest.strip_prefix("function ")
+        && let Some((name, path)) = after.split_once(" in ")
+    {
+        let (name, path) = (bare_function_name(&unquote(name)), unquote(path));
+        if is_function_name(&name) && Path::new(&path).is_file() {
+            return Ok(Target::Function {
+                file: PathBuf::from(path),
+                name,
+            });
+        }
+    }
+    // `<path> function <fn>`
+    if let Some((path, name)) = rest.split_once(" function ") {
+        let (path, name) = (unquote(path), bare_function_name(&unquote(name)));
+        if is_function_name(&name) && Path::new(&path).is_file() {
+            return Ok(Target::Function {
+                file: PathBuf::from(path),
+                name,
+            });
+        }
+    }
+    // `<path>:<fn>` (the older rebuild spelling)
+    if let Some((path, name)) = rest.rsplit_once(':') {
+        let (path, name) = (unquote(path), bare_function_name(&unquote(name)));
+        if is_function_name(&name) && Path::new(&path).is_file() {
+            return Ok(Target::Function {
+                file: PathBuf::from(path),
+                name,
+            });
+        }
+    }
+    // `<fn> in <path>`
+    if let Some((name, path)) = rest.split_once(" in ") {
+        let (name, path) = (bare_function_name(&unquote(name)), unquote(path));
+        if is_function_name(&name) && Path::new(&path).is_file() {
+            return Ok(Target::Function {
+                file: PathBuf::from(path),
+                name,
+            });
+        }
+    }
+    let path = PathBuf::from(&text);
+    if path.is_file() {
+        return Ok(Target::File(path));
+    }
+    if path.is_dir() {
+        return Ok(Target::Dir(path));
+    }
+    Err(format!("{} is not a file or a directory", text))
+}
+
+/// The target-first projection of a prompt (A2/A5/A6): an explicit `@path`,
+/// a `Read <path>.` prefix, or one bare existing path. The question keeps the
+/// text the target token did not consume; intent stays `classify`'s answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Targeted {
+    pub target: Option<Target>,
+    pub question: String,
+    /// A code target with a prose question: the caller must choose
+    /// `--code` or `--prose`; the parser never guesses.
+    pub ambiguous: bool,
+    /// How the target was named, for the caller's own message.
+    pub form: &'static str,
+}
+
+pub(crate) fn targets(
+    prompt: &str,
+    kind: &dyn Fn(&Path) -> Option<bool>,
+) -> Result<Targeted, String> {
+    let prompt = prompt.trim();
+    // `Read <path>. <question>`: the first sentence names the source.
+    if let Some(rest) = prompt
+        .strip_prefix("Read ")
+        .or_else(|| prompt.strip_prefix("read "))
+    {
+        let mut parts = rest.splitn(2, char::is_whitespace);
+        let head = parts.next().unwrap_or("").trim().trim_end_matches('.');
+        let tail = parts.next().unwrap_or("");
+        let path = unquote(head);
+        if path_like(&path) && (kind(Path::new(&path)).is_some() || document_extension(&path)) {
+            return Ok(finish(
+                Some(Target::File(PathBuf::from(path))),
+                tail,
+                "read",
+            ));
+        }
+    }
+    // `@path` anywhere; a token that is not a resolvable document is left in
+    // the question (an email or a mention is prose, not a target).
+    let mut at = Vec::new();
+    let mut rest = Vec::new();
+    for token in prompt.split_whitespace() {
+        let trimmed = token.trim_matches(|ch: char| ",.;:?!".contains(ch));
+        if let Some(raw) = trimmed.strip_prefix('@') {
+            let path = unquote(raw);
+            if !path.is_empty() && (kind(Path::new(&path)).is_some() || document_extension(&path)) {
+                at.push(path);
+                continue;
+            }
+        }
+        rest.push(token);
+    }
+    if at.len() > 1 {
+        return Err("multiple `@` targets are a comparison scope, not declared yet".to_string());
+    }
+    if let Some(path) = at.first() {
+        return Ok(finish(
+            Some(Target::File(PathBuf::from(path))),
+            &rest.join(" "),
+            "at",
+        ));
+    }
+    // One bare existing path. A separator or an extension marks a token as a
+    // path, so a prose word that happens to name a file is not stolen.
+    let mut target = None;
+    let mut rest = Vec::new();
+    for token in prompt.split_whitespace() {
+        let trimmed = token.trim_matches(|ch: char| ",.;:?!".contains(ch));
+        // A separator/extension marks a path anywhere; a bare existing name
+        // is a target only at the front (`src what is inside?`), so a prose
+        // word that happens to name a file is not stolen mid-question.
+        if target.is_none()
+            && (rest.is_empty() || path_like(trimmed))
+            && let Some(file) = kind(Path::new(trimmed))
+        {
+            target = Some(if file {
+                Target::File(PathBuf::from(trimmed))
+            } else {
+                Target::Dir(PathBuf::from(trimmed))
+            });
+            continue;
+        }
+        rest.push(token);
+    }
+    let form = if target.is_some() { "path" } else { "" };
+    Ok(finish(target, &rest.join(" "), form))
+}
+
+fn finish(target: Option<Target>, question: &str, form: &'static str) -> Targeted {
+    let question = question.trim();
+    let ambiguous = target.as_ref().is_some_and(|target| match target {
+        Target::File(path) => {
+            rheo_code::code_reader::is_code_path(path) && prose_question(question)
+        }
+        _ => false,
+    });
+    Targeted {
+        target,
+        question: question.to_string(),
+        ambiguous,
+        form,
+    }
+}
+
+/// A question opened by an interrogative reads as prose. A code verb
+/// (`audit`, `review`, `check`, …) is not a question, so a code target with
+/// one is not ambiguous.
+fn prose_question(question: &str) -> bool {
+    let first = question
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .trim_matches(|ch: char| !ch.is_ascii_alphabetic())
+        .to_lowercase();
+    matches!(
+        first.as_str(),
+        "what"
+            | "why"
+            | "how"
+            | "where"
+            | "who"
+            | "whom"
+            | "whose"
+            | "when"
+            | "which"
+            | "does"
+            | "do"
+            | "did"
+            | "is"
+            | "are"
+            | "was"
+            | "were"
+            | "can"
+            | "could"
+            | "should"
+            | "would"
+            | "will"
+    )
+}
+
+fn path_like(text: &str) -> bool {
+    !text.is_empty() && (text.contains('/') || text.contains('.') || text.starts_with('~'))
+}
+
+fn document_extension(path: &str) -> bool {
+    [".md", ".txt", ".rst", ".html", ".pdf", ".org"]
+        .iter()
+        .any(|extension| path.to_lowercase().ends_with(extension))
+}
+
 pub(crate) fn classify(prompt: &str) -> Request {
     let prompt = prompt.trim().to_string();
     if is_repair(&prompt) {
@@ -321,6 +583,7 @@ pub(crate) fn is_repair(prompt: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{Intent, classify};
+    use std::path::{Path, PathBuf};
 
     #[test]
     fn the_flag_table_parses_repair_and_defers_ask_flags() {
@@ -375,5 +638,81 @@ mod tests {
         for (prompt, expected) in cases {
             assert_eq!(classify(prompt).intent(), expected, "{prompt}");
         }
+    }
+    #[test]
+    fn targets_are_parsed_before_intent() {
+        let kind = |path: &Path| match path.to_str() {
+            Some("docs/a.md" | "doc.md" | "./doc.md" | "lib.rs") => Some(true),
+            Some("src") => Some(false),
+            _ => None,
+        };
+        let at = super::targets("@docs/a.md what is x?", &kind).expect("at");
+        assert_eq!(
+            at.target,
+            Some(super::Target::File(PathBuf::from("docs/a.md")))
+        );
+        assert_eq!(at.question, "what is x?");
+        assert_eq!(at.form, "at");
+        assert!(!at.ambiguous);
+
+        let read = super::targets("Read ./doc.md. Where did it say X?", &kind).expect("read");
+        assert_eq!(
+            read.target,
+            Some(super::Target::File(PathBuf::from("./doc.md")))
+        );
+        assert_eq!(read.question, "Where did it say X?");
+
+        let bare = super::targets("explain lib.rs", &kind).expect("bare");
+        assert_eq!(
+            bare.target,
+            Some(super::Target::File(PathBuf::from("lib.rs")))
+        );
+        assert_eq!(bare.question, "explain");
+
+        let prose = super::targets("what is a shell?", &kind).expect("prose");
+        assert_eq!(prose.target, None);
+        assert_eq!(prose.question, "what is a shell?");
+
+        let ambiguous = super::targets("lib.rs what is this?", &kind).expect("ambiguous");
+        assert!(ambiguous.ambiguous, "{ambiguous:?}");
+
+        let dir = super::targets("src what is inside?", &kind).expect("dir");
+        assert_eq!(dir.target, Some(super::Target::Dir(PathBuf::from("src"))));
+        assert!(!dir.ambiguous);
+
+        let missing = super::targets("@missing.md please", &kind).expect("doc ext");
+        assert_eq!(
+            missing.target,
+            Some(super::Target::File(PathBuf::from("missing.md")))
+        );
+
+        let scope = super::targets("@docs/a.md @doc.md compare", &kind).expect_err("scope");
+        assert!(scope.contains("comparison scope"), "{scope}");
+    }
+    #[test]
+    fn target_parse_p95_is_under_a_millisecond() {
+        let kind = |_: &Path| Some(true);
+        let prompts = [
+            "@docs/a.md what is x?",
+            "Read ./doc.md. Where did it say X?",
+            "explain lib.rs",
+            "what is a shell?",
+            "lib.rs what is this?",
+            "src what is inside?",
+            "audit lib.rs",
+            "map crates/rheo-ts/src",
+        ];
+        let mut micros = Vec::new();
+        for _ in 0..10_000 {
+            for prompt in prompts {
+                let start = std::time::Instant::now();
+                let _ = super::targets(prompt, &kind).expect("parse");
+                micros.push(start.elapsed().as_micros() as u64);
+            }
+        }
+        micros.sort_unstable();
+        let p95 = micros[micros.len() * 95 / 100];
+        eprintln!("target-parse p95: {p95}us over {} parses", micros.len());
+        assert!(p95 < 1_000, "p95 {p95}us");
     }
 }
