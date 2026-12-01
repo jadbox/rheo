@@ -34,11 +34,12 @@ and [`docs/archive/tasks-2026-11-30.md`](./docs/archive/tasks-2026-11-30.md)
 
 ## Next work
 
-1. **The remaining 20 `refused_synth`.** Six shapes, none dominant: dispatch
-   keys that are not string literals, a quoted comparison as a binding value,
-   an action match with a return, a dispatch with no declared parameter, and
-   two flat-clause shapes. Each needs one measured law, not a patch; the log
-   holds the attempts.
+1. **The remaining 19 `refused_synth`.** Six shapes, none dominant: dispatch
+   keys that are not string literals, an action match with a return, a
+   dispatch with no declared parameter, and two flat-clause shapes. Each needs
+   one measured law, not a patch; the log holds the attempts. (The
+   quoted-comparison value closed: a code value's closing quote pairs with its
+   opening one and is not a prose delimiter.)
 2. **Copy forms are stated, not guessed (done 2026-11-30).** `keeps each
    cloned note …` parses the cue out of the binder, carries it in `Transform`,
    emits `.cloned()`, and reads `.filter(…).cloned().collect()` back; `copied`

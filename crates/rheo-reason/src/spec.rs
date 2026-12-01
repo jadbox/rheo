@@ -3308,12 +3308,21 @@ fn bind_return(text: &str) -> Option<Bindings> {
         return None;
     }
     let clean = |text: &str| {
-        text.trim()
-            .trim_end_matches('.')
-            .trim()
-            .trim_matches(['`', '"', '\'', ',', ';'])
-            .trim()
-            .to_string()
+        let text = text.trim().trim_end_matches('.').trim();
+        // A quote is a delimiter only when it is unbalanced: `"&mut self"`
+        // ends a code value and its quote pairs with the opening one, while a
+        // prose quote wraps the value (`returns "yes"`).
+        let text = if text.matches('"').count() % 2 == 1 {
+            text.strip_suffix('"').unwrap_or(text)
+        } else {
+            text
+        };
+        let text = if text.matches('\'').count() % 2 == 1 {
+            text.strip_suffix('\'').unwrap_or(text)
+        } else {
+            text
+        };
+        text.trim_matches(['`', ',', ';']).trim().to_string()
     };
     let name = clean(&text[..at]);
     let rest = &text[at + " binds ".len()..];

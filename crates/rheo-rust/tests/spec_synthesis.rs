@@ -568,3 +568,16 @@ fn a_copied_filter_writes_its_pattern_binder_once() {
     assert!(!made.body.contains("&&"), "{}", made.body);
     assert!(made.body.contains(".copied()"), "{}", made.body);
 }
+
+#[test]
+fn a_value_ending_in_a_string_literal_keeps_its_quotes() {
+    // A prose quote wraps a value; a code value's own closing quote pairs with
+    // its opening one and is never trimmed (`param == "&mut self"`).
+    let spec = project_prose(
+        "body",
+        "`f` binds `param` to `param.trim()` and returns `param == \"self\" || param == \"&mut self\"`.",
+    )
+    .expect("quote-ending value");
+    let made = synth_with(&spec, Some("fn f(param: &str) -> bool")).expect("synth");
+    assert!(made.body.contains("param == \"&mut self\""), "{}", made.body);
+}
