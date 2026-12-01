@@ -65,13 +65,15 @@ named in `log.md` and are not re-measured here.
    from the corpus — a metric fix, not a law. Two attempts are measured losers
    (log): bracketing a control-block arm, and promoting the step law to nested
    bodies.
-4. **Zero warnings.** `cargo clippy --workspace --all-targets` reports **69**
-   (15 needless borrow, 8 unneeded `return`, 7 collapsible `if`, 3
-   `useless format!`, 3 `?`-able blocks, 2 complex types, 2 items after a test
-   module, …) plus rustc's dead code and unused deps (`ternary`, `reduction`,
-   `tree-sitter*` in `rheo-ts`, `project_request`, `keyword`). Acceptance: 0 on
-   that command and on `cargo build --workspace`, corpus digit and every
-   guardrail unchanged; a removal is proved dead by `--all-targets`, not by eye.
+4. **Zero warnings.** `cargo clippy --workspace --all-targets` was **69**, is
+   **42**: the auto-fixable kind is gone from `rheo-reason`, `rheo-rust` and
+   `rheo-read`, the dead `ternary`/`reduction` helpers are removed, and the
+   unused `tree-sitter*` dependencies left `rheo-reason`. What remains is
+   judgement-shaped (complex types, a loop that only indexes, an `if` with
+   identical blocks) and sits mostly in `code_ts`, `update`, `serve`, `assemble`
+   and `cli/docs`. Acceptance: 0 on that command and on
+   `cargo build --workspace`, corpus digit and every guardrail unchanged; a
+   removal is proved dead by `--all-targets`, not by eye.
 5. **External counterexamples** (`write_mantissa`, `vtable`, `macros`, bytes
    `drop`/`put`): the corpora are not local; re-run when they are.
 
