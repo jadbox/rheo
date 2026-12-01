@@ -1041,6 +1041,11 @@ fn where_used(name: &str, root: &Path) -> Result<ExitCode, String> {
     collect_code(root, &mut files)?;
     let mut total = 0usize;
     for file in &files {
+        // A reference is code: prose docs and logs quote the name too, and a
+        // line of English is not a use of the function.
+        if rheo_code::code_reader::adapter_for(file).is_none() {
+            continue;
+        }
         let Ok(source) = fs::read_to_string(file) else {
             continue;
         };
