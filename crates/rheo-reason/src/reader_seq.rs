@@ -1091,7 +1091,34 @@ fn mutation(statement: &str) -> Option<(String, String)> {
     {
         return None;
     }
+    // A one-value `push` is the collection append; a custom method with
+    // several arguments (`Paragraph::push(line, body)`) is an ordinary call.
+    if top_level_comma(&after[..close]) {
+        return None;
+    }
     Some((target.to_string(), flat(&after[..close])))
+}
+
+/// A comma outside brackets and strings: a multi-argument call.
+fn top_level_comma(text: &str) -> bool {
+    let mut depth = 0i32;
+    let mut quote = None;
+    for ch in text.chars() {
+        if let Some(open) = quote {
+            if ch == open {
+                quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '"' | '\'' => quote = Some(ch),
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            ',' if depth == 0 => return true,
+            _ => {}
+        }
+    }
+    false
 }
 
 fn append_clause(target: String, value: String) -> String {
@@ -1213,6 +1240,15 @@ mod tests {
         // An `else` or a tail is the branch law's, not this one.
         assert!(lone_guarded("f", "if c { a } else { b }").is_none());
         assert!(lone_guarded("f", "if c { a } b").is_none());
+    }
+
+    #[test]
+    fn a_multi_argument_push_is_a_call_not_an_append() {
+        // `Paragraph::push(line, body)` is a custom method; `Vec::push(v)` is
+        // the one-value append, and a tuple argument is still one value.
+        assert_eq!(mutation("paragraph.push(line, body);"), None);
+        assert!(mutation("out.push(value);").is_some());
+        assert!(mutation("out.push((a, b));").is_some());
     }
 
     #[test]

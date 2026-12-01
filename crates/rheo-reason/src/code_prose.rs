@@ -728,7 +728,15 @@ fn state_mutation(statement: &str) -> Option<(String, &'static str, String)> {
                 value.trim().to_string(),
             ))
         }
-        ("push" | "append", args) => Some((receiver.to_string(), "append", value(args)?)),
+        // A one-value `push` is the collection append; a custom method that
+        // takes several arguments (`Paragraph::push(line, body)`) is an
+        // ordinary call and is restated as a statement.
+        ("push" | "append", args) => {
+            if split_top(args, ',').len() > 1 {
+                return None;
+            }
+            Some((receiver.to_string(), "append", value(args)?))
+        }
         ("pop", "") => Some((receiver.to_string(), "drop_last", String::new())),
         ("pop" | "remove", "0") | ("shift", "") => {
             Some((receiver.to_string(), "drop_first", String::new()))
