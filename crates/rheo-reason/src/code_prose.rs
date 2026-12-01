@@ -1549,6 +1549,20 @@ fn slice_transform(name: &str, flat: &str) -> Option<String> {
             map = Some((map_param, value));
             after = flat[mclose + 1..].trim();
         }
+        // A copy form after the filter: `.filter(…).cloned().collect()` states
+        // the clone; `.filter(…).cloned()` before a reduction does not re-read.
+        let mut cloned = false;
+        if let Some(rest) = after.strip_prefix(".cloned()")
+            && collect_tail(rest.trim())
+        {
+            cloned = true;
+            after = rest.trim();
+        }
+        // Only the collected predicate filter states a copy form it can write
+        // back; a reduction or a threshold keeps its own law.
+        if cloned && (map.is_some() || comparison(&predicate).is_some()) {
+            return None;
+        }
         // A reduction is the whole mechanism: `.filter(...).sum()` is a
         // filter *and* a reduction, never the threshold clause alone. The
         // closure's `*x` is the reference artifact, not part of the predicate.
@@ -1579,13 +1593,20 @@ fn slice_transform(name: &str, flat: &str) -> Option<String> {
             return None;
         }
         // The chain's copy form is the source's: `.iter().copied().filter(…)`
-        // is stated, not derived from the element type.
-        let copied = flat[..at].contains(".copied()");
+        // is stated, not derived from the element type; `.cloned()` after the
+        // filter is the owned-element form.
+        let copy = if cloned {
+            "cloned"
+        } else if flat[..at].contains(".copied()") {
+            "copied"
+        } else {
+            ""
+        };
         return Some(match map {
             Some((param, value)) => {
                 crate::prose::composition_sentence(name, base, &predicate, &param, &value)
             }
-            None => crate::prose::filter_sentence_of(name, base, &param, &predicate, copied),
+            None => crate::prose::filter_sentence_of(name, base, &param, &predicate, copy),
         });
     }
     let at = flat.find(".map(")?;

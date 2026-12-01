@@ -141,6 +141,10 @@ pub struct Transform {
     /// The source chain wrote `.copied()`: an explicit form, not derived from
     /// the type (a reference element may be iterated without copying too).
     pub copied: bool,
+    /// The sentence states `cloned`: the element is cloned into an owned
+    /// collection. The chain writes `.cloned()`, where a copied element would
+    /// be copied before the filter instead.
+    pub cloned: bool,
 }
 
 impl Transform {
@@ -594,6 +598,7 @@ fn reduce_body(spec: &Spec) -> Result<Body, String> {
         return Err("an average needs a named collection".to_string());
     }
     let filter_copied = filter.is_some_and(|effect| effect.form == "copied");
+    let filter_cloned = filter.is_some_and(|effect| effect.form == "cloned");
     let filter = filter
         .map(|filter| {
             let threshold = filter.object.trim();
@@ -646,6 +651,7 @@ fn reduce_body(spec: &Spec) -> Result<Body, String> {
         map_ref,
         fallible,
         copied: filter_copied,
+        cloned: filter_cloned,
     };
     if std::env::var_os("RHEO_SPEC_DEBUG").is_some() {
         eprintln!("transform: {transform:?}");
@@ -1645,6 +1651,7 @@ mod tests {
                     map_ref: false,
                     fallible: false,
                     copied: false,
+                    cloned: false,
                 },
                 identity: "0".to_string(),
             }

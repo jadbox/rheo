@@ -544,15 +544,11 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         });
     }
     // A predicate filter: `keeps the xs when `x % 2 == 0``.
-    if let Some((iter, predicate, binder, copied)) = predicate_filter_clause(&lowered) {
+    if let Some((iter, predicate, binder, copy)) = predicate_filter_clause(&lowered) {
         return Ok(Spec {
             claim: lowered.trim().to_string(),
             effects: vec![Effect {
-                form: if copied {
-                    "copied".to_string()
-                } else {
-                    String::new()
-                },
+                form: copy.to_string(),
                 declaration: binder,
                 kind: "filter",
                 subject: ident(&iter),
@@ -563,16 +559,11 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         });
     }
     // A filter: `keeps each x in xs when x > 0`.
-    if let Some((iter, relation, threshold, binder)) = filter_clause(&lowered) {
-        let copied = lowered.contains("each copied ");
+    if let Some((iter, relation, threshold, binder, copy)) = filter_clause(&lowered) {
         return Ok(Spec {
             claim: lowered.trim().to_string(),
             effects: vec![Effect {
-                form: if copied {
-                    "copied".to_string()
-                } else {
-                    String::new()
-                },
+                form: copy.to_string(),
                 // The binder the sentence introduced; empty for the legacy
                 // `keeps the xs when …` request, whose emitter derives it.
                 declaration: binder,
@@ -2138,9 +2129,16 @@ fn filter_map(lowered: &str) -> Option<(String, String, String, String, String)>
     if map_text.contains(" and returns ") {
         return None;
     }
-    let (iter, relation, threshold, _binder) = filter_clause(filter_text).or_else(|| {
-        predicate_filter_clause(filter_text)
-            .map(|(iter, predicate, binder, _)| (iter, "predicate".to_string(), predicate, binder))
+    let (iter, relation, threshold, _binder, _copy) = filter_clause(filter_text).or_else(|| {
+        predicate_filter_clause(filter_text).map(|(iter, predicate, binder, _)| {
+            (
+                iter,
+                "predicate".to_string(),
+                predicate,
+                binder,
+                String::new(),
+            )
+        })
     })?;
     let (var, expr) = map_text.split_once(" to ")?;
     let var = var.trim().trim_matches('`').trim();
@@ -2327,9 +2325,16 @@ fn filter_map_reduce(text: &str) -> Option<(String, String, String, String, Stri
     let lowered = strip_owner(text);
     let (left, right) = lowered.split_once(" and returns ")?;
     let (filter_text, map_text) = left.split_once(" and maps each ")?;
-    let (iter, relation, threshold, _binder) = filter_clause(filter_text).or_else(|| {
-        predicate_filter_clause(filter_text)
-            .map(|(iter, predicate, binder, _)| (iter, "predicate".to_string(), predicate, binder))
+    let (iter, relation, threshold, _binder, _copy) = filter_clause(filter_text).or_else(|| {
+        predicate_filter_clause(filter_text).map(|(iter, predicate, binder, _)| {
+            (
+                iter,
+                "predicate".to_string(),
+                predicate,
+                binder,
+                String::new(),
+            )
+        })
     })?;
     // The set is the filtered `iter`, so the map names only its variable:
     // `maps each x to x * 2`.
@@ -2444,9 +2449,16 @@ fn average_clause(text: &str) -> Option<(String, String)> {
 fn filter_reduce(text: &str) -> Option<(String, String, String, String, String)> {
     let lowered = strip_owner(text);
     let (left, right) = lowered.split_once(" and returns ")?;
-    let (iter, relation, threshold, binder) = filter_clause(left).or_else(|| {
-        predicate_filter_clause(left)
-            .map(|(iter, predicate, binder, _)| (iter, "predicate".to_string(), predicate, binder))
+    let (iter, relation, threshold, binder, _copy) = filter_clause(left).or_else(|| {
+        predicate_filter_clause(left).map(|(iter, predicate, binder, _)| {
+            (
+                iter,
+                "predicate".to_string(),
+                predicate,
+                binder,
+                String::new(),
+            )
+        })
     })?;
     let right = right.trim().strip_prefix("the ").unwrap_or(right.trim());
     let op = ["sum", "product", "largest", "smallest", "count"]
@@ -2514,26 +2526,19 @@ fn strip_owner(text: &str) -> &str {
 /// `keeps the xs when `x % 2 == 0``: the predicate is one code span, not a
 /// prose comparison. The span is an expression; the emitter binds its first
 /// identifier as the element.
-fn predicate_filter_clause(lowered: &str) -> Option<(String, String, String, bool)> {
+fn predicate_filter_clause(lowered: &str) -> Option<(String, String, String, String)> {
     let lowered = strip_owner(lowered);
     let rest = lowered
         .strip_prefix("keeps ")
         .or_else(|| lowered.strip_prefix("keep "))?;
     // `keeps each x in xs when `pred`` binds the element.
-    let (binder, rest, copied) = match rest.strip_prefix("each ") {
+    let (binder, rest, copy) = match rest.strip_prefix("each ") {
         Some(bound) => {
-            let (copied, bound) = match bound.strip_prefix("copied ") {
-                Some(rest) => (true, rest),
-                None => (false, bound),
-            };
-            let (binder, rest) = bound.split_once(" in ")?;
-            (unfence(binder), rest, copied)
+            let (binder_text, rest) = bound.split_once(" in ")?;
+            let (binder, copy) = binder_copy(binder_text);
+            (unfence(binder), rest, copy)
         }
-        None => (
-            String::new(),
-            rest.strip_prefix("the ").unwrap_or(rest),
-            false,
-        ),
+        None => (String::new(), rest.strip_prefix("the ").unwrap_or(rest), ""),
     };
     let (iter, condition) = rest.split_once(" when ")?;
     let condition = condition.split(" to ").next().unwrap_or(condition).trim();
@@ -2549,24 +2554,30 @@ fn predicate_filter_clause(lowered: &str) -> Option<(String, String, String, boo
     if predicate.is_empty() || !crate::code_source::is_expression(predicate) {
         return None;
     }
-    Some((unfence(iter.trim()), predicate.to_string(), binder, copied))
+    Some((
+        unfence(iter.trim()),
+        predicate.to_string(),
+        binder,
+        copy.to_string(),
+    ))
 }
 
-fn filter_clause(lowered: &str) -> Option<(String, String, String, String)> {
+fn filter_clause(lowered: &str) -> Option<(String, String, String, String, String)> {
     let lowered = strip_owner(lowered);
     let rest = lowered
         .strip_prefix("keeps ")
         .or_else(|| lowered.strip_prefix("keep "))?;
     // `keeps each x in xs when c` binds the element; `keeps the xs when c`
     // is the legacy request form, whose binder the emitter derives.
-    let (binder, rest) = match rest.strip_prefix("each ") {
+    let (binder, rest, copy) = match rest.strip_prefix("each ") {
         Some(bound) => {
-            // `each copied x in xs` is the source's copy form.
-            let bound = bound.strip_prefix("copied ").unwrap_or(bound);
-            let (binder, rest) = bound.split_once(" in ")?;
-            (unfence(binder), rest)
+            // `each copied x in xs` and `each cloned x in xs` state the copy
+            // form; the cue is not part of the binder.
+            let (binder_text, rest) = bound.split_once(" in ")?;
+            let (binder, copy) = binder_copy(binder_text);
+            (unfence(binder), rest, copy)
         }
-        None => (String::new(), rest.strip_prefix("the ").unwrap_or(rest)),
+        None => (String::new(), rest.strip_prefix("the ").unwrap_or(rest), ""),
     };
     let (iter, condition_text) = rest.split_once(" when ")?;
     // A request ends with the target file.
@@ -2578,7 +2589,37 @@ fn filter_clause(lowered: &str) -> Option<(String, String, String, String)> {
     if subject.trim().is_empty() || !matches!(relation.as_str(), "lt" | "gt") {
         return None;
     }
-    Some((unfence(iter.trim()), relation, unfence(&object), binder))
+    Some((
+        unfence(iter.trim()),
+        relation,
+        unfence(&object),
+        binder,
+        copy.to_string(),
+    ))
+}
+
+/// A binder's leading copy cue. `each cloned x` and `each copied x` state the
+/// element's copy form; the cue is not part of the binder, whether the source
+/// fenced the cue with the name (`` `cloned x` ``) or not.
+fn binder_copy(text: &str) -> (&str, &'static str) {
+    const CUES: [(&str, &str); 2] = [("copied ", "copied"), ("cloned ", "cloned")];
+    let text = text.trim();
+    let plain = CUES
+        .iter()
+        .find_map(|(cue, form)| text.strip_prefix(cue).map(|rest| (rest, *form)));
+    if let Some(found) = plain {
+        return found;
+    }
+    let inner = text
+        .strip_prefix('`')
+        .and_then(|rest| rest.strip_suffix('`'))
+        .unwrap_or("");
+    for (cue, form) in CUES {
+        if let Some(rest) = inner.strip_prefix(cue) {
+            return (rest, form);
+        }
+    }
+    (text, "")
 }
 
 /// `returns the product of xs` / `sum` / `largest` / `smallest` / `count`.
@@ -3420,6 +3461,15 @@ fn filter_condition(filter: &Effect) -> Result<String, String> {
     })
 }
 
+/// The copy cue a filter's prose states: `copied `, `cloned `, or nothing.
+fn copy_cue(filter: &Effect) -> &'static str {
+    match filter.form.as_str() {
+        "copied" => "copied ",
+        "cloned" => "cloned ",
+        _ => "",
+    }
+}
+
 pub fn render_prose(spec: &Spec) -> Result<String, String> {
     let words = |text: &str| text.replace('_', " ");
     if let Some(transform) = spec
@@ -3488,8 +3538,9 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
         } else {
             filter.declaration.clone()
         };
+        let copy = copy_cue(filter);
         return Ok(format!(
-            "keeps each {} in {} when {} and maps each {} to {} and returns the {} of them.",
+            "keeps each {copy}{} in {} when {} and maps each {} to {} and returns the {} of them.",
             binder, filter.subject, condition, binder, map.object, name
         ));
     }
@@ -3540,8 +3591,9 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
                 filter.subject, condition, name
             ));
         }
+        let copy = copy_cue(filter);
         return Ok(format!(
-            "keeps each {} in {} when {} and returns the {} of them.",
+            "keeps each {copy}{} in {} when {} and returns the {} of them.",
             filter.declaration, filter.subject, condition, name
         ));
     }
@@ -3585,8 +3637,9 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
         if filter.declaration.is_empty() {
             return Ok(format!("keeps the {} when {}.", filter.subject, condition));
         }
+        let copy = copy_cue(filter);
         return Ok(format!(
-            "keeps each {} in {} when {}.",
+            "keeps each {copy}{} in {} when {}.",
             filter.declaration, filter.subject, condition
         ));
     }

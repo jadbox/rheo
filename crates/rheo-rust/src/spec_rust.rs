@@ -634,24 +634,48 @@ pub(crate) fn synth_rust_body(
                     )
                 }
             };
-            let copied = transform.copied
-                || matches!(
-                    element.as_str(),
-                    "i64"
-                        | "u64"
-                        | "u32"
-                        | "u16"
-                        | "u8"
-                        | "i32"
-                        | "i16"
-                        | "i8"
-                        | "usize"
-                        | "isize"
-                        | "f64"
-                        | "f32"
-                        | "bool"
-                        | "char"
-                );
+            let primitive = matches!(
+                element.as_str(),
+                "i64"
+                    | "u64"
+                    | "u32"
+                    | "u16"
+                    | "u8"
+                    | "i32"
+                    | "i16"
+                    | "i8"
+                    | "usize"
+                    | "isize"
+                    | "f64"
+                    | "f32"
+                    | "bool"
+                    | "char"
+            );
+            // A binder the sentence quoted as a *pattern* (`|&value|`) is the
+            // source's closure form. The element is not copied again, and the
+            // pattern is written verbatim; only a bare-name binder takes the
+            // type-derived `.copied()` and the `|&name|` spelling.
+            let pattern_binder = transform
+                .filter
+                .as_ref()
+                .and_then(|filter| filter.variable())
+                .is_some_and(|binder| !is_identifier(binder));
+            let copied = transform.copied || (primitive && !pattern_binder);
+            let cloned = transform.cloned;
+            // A borrowed slice filtered into an owned collection needs a copy
+            // form: `Vec<T>` has no `FromIterator<&T>`, so a plain `.collect()`
+            // cannot build it. The sentence, not a guess, states the element's
+            // ownership.
+            if transform.filter.is_some()
+                && !copied
+                && !cloned
+                && transform.map.is_none()
+                && rheo_reason::adapter::place(&transform.collection)
+                && !transform.collection.contains('(')
+                && !element.trim_start().starts_with('&')
+            {
+                return Err("the declared return needs owned elements; state `cloned`".to_string());
+            }
             // The function's declared return type fixes the collection type, so
             // the source writes a plain `.collect()`.
             let body = format!("{}.collect()", rust_chain(transform, copied, signature)?);
@@ -828,12 +852,26 @@ fn rust_chain(
             let element_ref = signature
                 .and_then(|signature| param_type(signature, &transform.collection))
                 .is_some_and(|ty| ty.starts_with("&[&"));
-            let by_value = !element_ref
+            let destructures = !element_ref
                 && (filter
                     .predicate()
                     .is_some_and(|text| text.trim_start().starts_with('*'))
                     || !filter.by_ref());
+            // A cloned element is still a reference at the filter; the
+            // closure reads it directly. A value predicate would compare a
+            // reference, so it needs `copied`.
+            if transform.cloned && destructures {
+                return Err(
+                    "a cloned filter needs a field or method predicate; use `copied` for a value"
+                        .to_string(),
+                );
+            }
+            let by_value = destructures && !transform.cloned;
             match filter.variable() {
+                // The sentence's binder may already be the pattern.
+                Some(var) if !is_identifier(var) => {
+                    out.push_str(&format!(".filter(|{var}| {predicate})"))
+                }
                 Some(var) if by_value => out.push_str(&format!(".filter(|&{var}| {predicate})")),
                 Some(var) => out.push_str(&format!(".filter(|{var}| {predicate})")),
                 None => out.push_str(&format!(".filter(|_| {predicate})")),
@@ -852,6 +890,11 @@ fn rust_chain(
     }
     if let Some((param, value)) = &transform.map {
         out.push_str(&format!(".map(|{param}| {value})"));
+    }
+    // A cloned element is owned after the transform; a copied one was owned
+    // before the filter.
+    if transform.cloned {
+        out.push_str(".cloned()");
     }
     Ok(out)
 }

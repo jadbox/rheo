@@ -455,6 +455,44 @@ fn a_predicate_filter_binds_its_element() {
 }
 
 #[test]
+fn a_cloned_filter_states_its_own_form() {
+    // The sentence states the clone; the writer does not derive it from the
+    // element type.
+    let spec = project_prose(
+        "body",
+        "keeps each cloned `note` in `notes` when `note.pinned`.",
+    )
+    .expect("cloned filter");
+    let made =
+        synth_with(&spec, Some("pub fn pinned(notes: &[Note]) -> Vec<Note>")).expect("synth");
+    assert_eq!(
+        made.body,
+        "notes.iter().filter(|note| note.pinned).cloned().collect()"
+    );
+    // An owned return with no copy form refuses by name instead of collecting
+    // `&Note` into `Vec<Note>`.
+    let bare = project_prose("body", "keeps each `note` in `notes` when `note.pinned`.")
+        .expect("bare filter");
+    let err = synth_with(&bare, Some("pub fn pinned(notes: &[Note]) -> Vec<Note>")).unwrap_err();
+    assert!(err.contains("state `cloned`"), "{err}");
+}
+
+#[test]
+fn a_cloned_request_states_the_copy_form() {
+    // The unfenced request names the cue in the binder; the translator must
+    // not turn it into a two-word binding.
+    let (made, _, explanation) = rheo_rust::request_loop(
+        "add a function named pinned(notes: &[Note]) -> Vec<Note> that keeps each cloned note in notes when note.pinned",
+    )
+    .expect("request");
+    assert_eq!(
+        made.body,
+        "notes.iter().filter(|note| note.pinned).cloned().collect()"
+    );
+    assert!(explanation.contains("cloned"), "{explanation}");
+}
+
+#[test]
 fn a_stated_average_is_a_total_reduction() {
     let spec = project_prose(
         "body",
@@ -493,12 +531,40 @@ fn a_referenced_map_pattern_survives_the_projection() {
         "maps each `&premise` in `premises` to `premise.key()`.",
     )
     .expect("map");
-    let made = synth_with(&spec, Some("pub fn keys(premises: &[Premise]) -> Vec<String>"))
-        .expect("synth");
+    let made = synth_with(
+        &spec,
+        Some("pub fn keys(premises: &[Premise]) -> Vec<String>"),
+    )
+    .expect("synth");
     assert!(made.body.contains("|&premise|"), "{}", made.body);
-    let plain = project_prose("body", "maps each `premise` in `premises` to `premise.key()`.")
-        .expect("map plain");
-    let made = synth_with(&plain, Some("pub fn keys(premises: &[Premise]) -> Vec<String>"))
-        .expect("synth plain");
+    let plain = project_prose(
+        "body",
+        "maps each `premise` in `premises` to `premise.key()`.",
+    )
+    .expect("map plain");
+    let made = synth_with(
+        &plain,
+        Some("pub fn keys(premises: &[Premise]) -> Vec<String>"),
+    )
+    .expect("synth plain");
     assert!(made.body.contains("|premise|"), "{}", made.body);
+}
+
+#[test]
+fn a_copied_filter_writes_its_pattern_binder_once() {
+    // The sentence quotes the source's closure pattern (`&value`) and the
+    // chain's copy form (`copied`). The writer must not add a second `&`.
+    let spec = project_prose(
+        "body",
+        "keeps each copied `&value` in `values` when `value % 2 == 0`.",
+    )
+    .expect("copied filter");
+    let made = synth_with(&spec, Some("pub fn evens(values: &[i64]) -> Vec<i64>")).expect("synth");
+    assert!(
+        made.body.contains(".filter(|&value| value % 2 == 0)"),
+        "{}",
+        made.body
+    );
+    assert!(!made.body.contains("&&"), "{}", made.body);
+    assert!(made.body.contains(".copied()"), "{}", made.body);
 }

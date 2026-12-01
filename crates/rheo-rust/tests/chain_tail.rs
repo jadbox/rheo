@@ -258,6 +258,25 @@ fn a_copied_filter_keeps_its_copied_form() {
 }
 
 #[test]
+fn a_cloned_filter_keeps_its_cloned_form() {
+    // `.filter(…).cloned().collect()` is the owned-element form: the sentence
+    // states `cloned` and the writer puts the adapter after the filter, not a
+    // `.copied()` before it.
+    let source = "fn pinned(notes: &[Note]) -> Vec<Note> { notes.iter().filter(|note| note.pinned).cloned().collect() }";
+    let sentence = explain_function(source).expect("explain");
+    assert!(
+        sentence.contains("keeps each cloned `note` in `notes` when `note.pinned`"),
+        "{sentence}"
+    );
+    let spec = project_prose("test", &sentence).expect("project");
+    let made = synth_with(&spec, Some("fn pinned(notes: &[Note]) -> Vec<Note>")).expect("synth");
+    assert_eq!(
+        made.body,
+        "notes.iter().filter(|note| note.pinned).cloned().collect()"
+    );
+}
+
+#[test]
 fn a_nested_loop_step_is_not_the_blocks_value() {
     // The else body's last clause is the loop; `final_value` must not split at
     // a `; ` inside the loop's bracket and turn its step into a return.
