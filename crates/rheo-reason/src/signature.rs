@@ -209,6 +209,9 @@ pub fn declared(
     // A body-less declaration ends at its `;` (`pub fn f() -> bool;`), and the
     // text after it is the next item, not the type. A `;` inside a type's own
     // braces (`{ a: number; }`) does not end it.
+    // A `where` clause bounds the parameters; it is not the return type. It
+    // may be on the same line or its own (`-> T\nwhere\n  T: Bound`).
+    let ret_text = before_where(ret_text);
     let ret_text = &ret_text[..type_end(ret_text)];
     let ret = if ret_text.is_empty() {
         if absent_unit {
@@ -287,6 +290,20 @@ fn generic_args(text: &str) -> Option<Vec<&str>> {
     }
     out.push(inner[start..].trim());
     Some(out)
+}
+
+/// The text before a top-level `where` token, or the whole text.
+fn before_where(text: &str) -> &str {
+    for (at, _) in text.match_indices("where") {
+        let before = text[..at].chars().last();
+        let after = text[at + "where".len()..].chars().next();
+        let starts = at == 0 || before.is_some_and(char::is_whitespace);
+        let ends = after.is_none_or(|ch| ch.is_whitespace() || ch == '<');
+        if starts && ends {
+            return text[..at].trim_end();
+        }
+    }
+    text
 }
 
 /// The byte offset where a return type ends: a top-level `;`, or the end. A
@@ -918,6 +935,14 @@ fn is_receiver(param: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_where_clause_is_not_the_return_type() {
+        let header = "pub fn largest<'a, T>(items: &'a [T]) -> Option<&'a T> where T: PartialOrd";
+        let found = declared("largest", header, true, true).expect("declared");
+        assert_eq!(found.ret_text, "Option<&'a T>");
+        assert_eq!(found.arity, 1);
+    }
 
     #[test]
     fn a_container_is_not_a_scalar_kind() {
