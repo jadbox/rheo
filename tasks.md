@@ -278,9 +278,9 @@ writers are already `&[Stmt]`-shaped, which is what makes this cheap.
   reverts on a new failure. A reduction after statements refuses by name; an `elif` chain is byte-exact (the else-if clause pair nests).
 - **The prose audit runs the consistency law's classes, not only
   quantities.** `audit <doc>` reports pairs, temporal conflicts, and contrasts
-  with both spans cited; a pair exits 2, a wrapped citation is flattened to one
-  line, and a fence's spans never reach a claim law. Limits: a status-log
-  revision reads as a pair; a French doc makes a false numeric finding.
+  with both spans cited; a pair exits 2, a citation is one line, a fence's
+  spans never reach a claim law, and a differing value without an instant is a
+  **revision** (exit 1). A French doc still makes a false numeric finding.
 - `stripLiteral`/`stripLiteralFromToken` refuse: bindings before an accumulator
   loop (the emitter reads the first bind as the seed), and a clause dump.
 - An expression-bodied arrow and a ternary chain keep the writer's form, not the
