@@ -49,10 +49,10 @@ fn a_rejected_body_leaves_the_file_byte_identical() {
     let dir = fixture("pinned");
     let target = dir.join("src/filter.rs");
     let before = fs::read(&target).unwrap();
-    // `keeps each note` into `Vec<Note>` from `&[Note]` needs `.cloned()`; the
-    // sentence states no copy, so the emitted `.collect()` is rejected.
+    // A boolean projection into a `Vec<String>`: the writer emits the map it
+    // was asked for, and no compiler fix exists for the element type.
     let prompt = format!(
-        "add a function named pinned(notes: &[Note]) -> Vec<Note> that keeps each note in notes when note.pinned to {}",
+        "add a function named flags(notes: &[Note]) -> Vec<String> that maps each note in notes to note.pinned to {}",
         target.display()
     );
     let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
@@ -86,5 +86,33 @@ fn a_rejected_body_leaves_the_file_byte_identical() {
         String::from_utf8_lossy(&checked.stdout),
         String::from_utf8_lossy(&checked.stderr)
     );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_ambiguous_owned_filter_is_refused_before_writing() {
+    // `keeps each note` into `Vec<Note>` from `&[Note]` needs a copy form the
+    // sentence does not state. The engine refuses by name; nothing is written.
+    let dir = fixture("cloned");
+    let target = dir.join("src/filter.rs");
+    let before = fs::read(&target).unwrap();
+    let prompt = format!(
+        "add a function named pinned(notes: &[Note]) -> Vec<Note> that keeps each note in notes when note.pinned to {}",
+        target.display()
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["-y", "--root"])
+        .arg(&dir)
+        .args(["-p", &prompt])
+        .output()
+        .expect("run");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stdout} {stderr}");
+    assert!(
+        stdout.contains("state `cloned`") || stderr.contains("state `cloned`"),
+        "the refusal names the missing form: {stdout} {stderr}"
+    );
+    assert_eq!(fs::read(&target).unwrap(), before, "nothing is written");
     let _ = fs::remove_dir_all(&dir);
 }
