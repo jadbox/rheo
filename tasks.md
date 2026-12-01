@@ -37,8 +37,8 @@ named in `log.md` and are not re-measured here.
 
 | surface | figure | note |
 | --- | --- | --- |
-| Rust corpus **†** | **4042 · refused_synth 9 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; a clean checkout of HEAD measures **3905** — the gap is the untracked probability crate |
-| Reading the workspace **†** | **3784/3784 explained, 0 refused** (24 crates, working tree) | `audit crates/*/src` |
+| Rust corpus **†** | **4055 · refused_synth 9 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; a clean checkout of HEAD measures **3905** — the gap is the untracked probability crate |
+| Reading the workspace **†** | **3926/3926 explained, 0 refused** (24 crates, working tree) | `audit crates/*/src`; 142 duplicate bodies were silently collapsed before 2026-11-30 |
 | Prose claims **†** | README **15** · philosophy 5 · **0 contradictions over 252 documents** | 19 skipped in the README; the cap is the bracketed annotation |
 | Prose golds | holdout 46/46 · judgment **11/11, false_answers 0** · register **12/12** | strict under `RHEO_REQUIRE_INPUTS` |
 | TS reading | **21/21 explained, 21/21 identical**; nanoid 20/20, tinyglobby 20/20 | class methods, async, generics, `+=`, terminated calls |
@@ -46,8 +46,8 @@ named in `log.md` and are not re-measured here.
 | Authored / published TS | 63/63 and 233/233 exact, 0 refused | `scripts/scan-ts.py`, `scripts/scan-published-ts.sh` |
 | External Rust read-back | 493/495 exact · 2 refused | itoa lib.rs spot check 7/8; `format` is the `unsafe {…}` arm |
 | Optimizer | Rust 5 laws · TS 3 fire on a covered package | each rewrite gated by the crate's own tests |
-| Names | a printed name resolves for `check`/`optimize`/`edit` | repeated names print `Left.get` |
-| Dogfood crates | `storefront`, `session-store`, `rate-limit`, `rate-limit-ts`, `unit`, `unit-ts`, `opt-real` | each with its own tests; the findings are in the log |
+| Names **†** | a printed name resolves for `check`/`explain`/`optimize`/`edit`/`write`; a bare duplicate hints its qualified forms | repeated names print `Item.label`; `Item.label` resolves |
+| Dogfood crates | `storefront`, `session-store`, `rate-limit`, `rate-limit-ts`, `unit`, `unit-ts`, `opt-real`, `daily-rust`, `daily-ts`, `breadth` | each with its own tests; the 2026-11-30 findings are in the log |
 | Construct path | verified in the target's crate; a rejected body is reverted | `crates/rheo-cli/tests/revert.rs` |
 | Gate **†** | workspace, **exit 0** (gate 152) | `scripts/test-parallel.sh --workspace` |
 | Warnings **†** | clippy **0** · build **0** (working tree) | `--workspace --all-targets`; 42 → 0 in `2be5765` |
@@ -57,10 +57,13 @@ named in `log.md` and are not re-measured here.
 1. **The prose half** (program item 10) — the weakest surface. Its numeric shapes
    read, but no document is a `Spec`, there is no gold document set, and the
    bracketed annotation is refused. (a)–(e) are open.
-2. **Breadth for daily use.** Python has no `check`/`optimize`; a *bare* member
-   name refuses without naming its qualified form; `check` and `optimize` phrase
-   one miss differently, and `optimize` still says "Rust only" while TypeScript
-   works; `compact` has two meanings.
+2. **Breadth for daily use.** On a real package Python reads **10/17**
+   (ordinary `if x: raise` and `try/except` refuse), Go has no adapter, a mixed
+   directory still skips a file it cannot read (a directory that reads *nothing*
+   now refuses), and `compact` has two meanings. The measured fix is one
+   adapter registry with per-verb capabilities and one refusal builder; the
+   bare-name hint, the shared miss message and the TypeScript write closure
+   landed on 2026-11-30.
 3. **The last 9 `refused_synth`.** All nine are real bodies; none is a harness
    artifact — corrected 2026-11-30, when the sample began printing the body's
    name. The shapes: a struct literal as a value (`loop_sentence` → `Loop {`,
@@ -75,7 +78,7 @@ named in `log.md` and are not re-measured here.
 
 ## Live contracts
 
-The standing review laws are [AGENTS.md](./AGENTS.md) rules 1–17; the design
+The standing review laws are [AGENTS.md](./AGENTS.md) rules 1–19; the design
 contracts this file tracks are:
 
 - **One condition grammar** — decision
@@ -123,7 +126,11 @@ earlier one; the numbers are stable identifiers.
    that projects back to a different sentence.
    **Status: numbers only.** README 1 → 15 claims, 0 contradictions over 252
    documents, but no document is a `Spec` yet and there is no gold document set;
-   (a)–(e) are open.
+   (a)–(e) are open. The smallest first commit is designed in
+   [`docs/brainstorming/2026-11-30-prose-half-plan.md`](./docs/brainstorming/2026-11-30-prose-half-plan.md):
+   `project_claim` + the `predicate` render arm + a line-aware `read_document`,
+   with `README.md:674` as the bracket-slot acceptance and the French probe as
+   the second-surface falsifier.
 
 3. **The seam.** Acceptance: each law moves to a template row, so a language is
    two tables and two verbs. Falsifier: a second emitter (Python) reproduces the
@@ -245,15 +252,16 @@ writers are already `&[Stmt]`-shaped, which is what makes this cheap.
   `(`, `)`, `=`, `[`, `^`, `~` is rejected as non-prose, so `20/20 (1.00)` and
   the `46/46` row are never read. Relaxing that filter means reading equations;
   item 10 (c) is where it lands.
-- **A bare member name is refused without a hint.** `check file.ts:put` while
-  `PriceCache.put` exists says "not a function"; the refusal should name the
-  qualified form it can see.
-- **Two miss messages for one miss.** `check` and `optimize` phrase the same
-  unknown name differently; `optimize` also says "Rust only" while TypeScript
-  works, and that a TS optimize needs a `package.json` is unstated.
+- **A mixed directory still skips a file it cannot read.** A directory that
+  reads nothing now exits failure and names the adapters (Rust, TypeScript,
+  Python); beside a readable file, a `.go` file is silently omitted.
 - **Python has no `check`/`optimize`.** `explain` reads it; the write path and
-  the name selector refuse by contract. Plain value returns and owner-qualified
-  methods read; the sharp shapes still refuse by name.
+  the name selector refuse by contract. On a real 17-function package, 10 read;
+  `if x: raise` and `try/except` refuse by name.
+- **The prose reader counts quantities, not sentences, and reads no language
+  branch.** A sentence with no quantity is invisible; a French document produced
+  a false contradiction (`150 EUR exceeds 100 EUR for `le``), exit 2. The
+  design is in `docs/brainstorming/2026-11-30-prose-half-plan.md`.
 - `stripLiteral` refuses: two bindings before an accumulator loop; the emitter
   reads the first bind as the seed.
 - `stripLiteralFromToken` refuses: a clause sequence dump.

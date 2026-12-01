@@ -168,8 +168,11 @@ review rules for every change.
 
 16. **Form is carried by the sentence, or the writer must not invent it.**
     `t += v` and `t = t + v` are different clauses; a terminated call
-    (`f(x);`) is a step, not a value; a branch that ends in an exit is
-    bracketed. A writer that cannot tell two spellings apart must refuse or the
+    (`f(x);`) is a step, not a value, and an unterminated call is the body's
+    value; a branch that ends in an exit is bracketed. A method's name is not
+    its return type (`HashMap::insert` returns the old value, `Vec::insert`
+    does not), so the source's terminator decides, never a list of mutating
+    names. A writer that cannot tell two spellings apart must refuse or the
     IR must gain the relation — never pick one silently. Corollary: a
     canonicalisation that loses a source spelling is a stated loser, recorded
     with its measurement.
@@ -178,6 +181,20 @@ review rules for every change.
     to another law is only sound if that law round-trips it. Two measured
     losers: promoting every statement clause to a step, and generalising the
     step law to nested bodies — each moved `refused_spec` or `differs` off zero.
+
+18. **A bucket is not a cause.** Before a refusal class is called a harness
+    artifact, a metric gap, or a parser limit, name the bodies in it and
+    reproduce one. The last nine `refused_synth` were all real functions; the
+    "four harness artifacts" note was a guess, and the sample printing the
+    body's name exposed it.
+
+19. **A verb belongs to a language only when a real package of that language
+    has been written and every verb run on it.** This workspace is Rust-shaped.
+    A real TypeScript package caught a write that emitted `*value` and a tuple
+    and reported success; a real Rust crate caught a duplicate-name collapse
+    and a tail call read as a step; a Go directory reported zero functions with
+    exit success. A directory that reads nothing refuses, and a write re-reads
+    its own emission before it keeps it.
 
 ## Working method
 
