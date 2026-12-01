@@ -391,7 +391,15 @@ pub(crate) fn synth_rust_body(
                         format!("{}.remove(0);", step.collection)
                     }
                     rheo_reason::adapter::StateRelation::Set => {
-                        format!("{} = {};", step.collection, step.value)
+                        // The sentence states one form; the writer spells a
+                        // place update the way a person does (`x += v`).
+                        let text = format!("{} = {}", step.collection, step.value);
+                        if step.collection.contains(['.', '[']) {
+                            let text = rheo_reason::adapter::compound_update(&text).unwrap_or(text);
+                            format!("{text};")
+                        } else {
+                            format!("{text};")
+                        }
                     }
                     rheo_reason::adapter::StateRelation::AppendText => {
                         format!("{}.push({});", step.collection, step.value)

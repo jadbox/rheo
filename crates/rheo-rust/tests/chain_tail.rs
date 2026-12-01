@@ -7,6 +7,28 @@ use rheo_reason::spec::project_prose;
 use rheo_rust::synth_with;
 
 #[test]
+fn a_terminated_call_is_a_step_and_keeps_its_terminator() {
+    let source = "fn put(store: &mut Store, at: u64) {\n    store.insert(at, Session { at });\n}";
+    let sentence = explain_function(source).expect("explain");
+    assert!(sentence.contains("then `store.insert"), "{sentence}");
+    let spec = project_prose("test", &sentence).expect("spec");
+    let made = synth_with(&spec, Some("fn put(store: &mut Store, at: u64)")).expect("synth");
+    assert!(made.body.trim_end().ends_with(");"), "{}", made.body);
+}
+
+#[test]
+fn a_compound_place_assignment_is_written_as_the_compound_form() {
+    let sentence = r#"`advance` sets `self.clock` to `self.clock + seconds`."#;
+    let spec = project_prose("test", sentence).expect("spec");
+    let made = synth_with(&spec, Some("fn advance(&mut self, seconds: u64)")).expect("synth");
+    assert!(
+        made.body.contains("self.clock += seconds;"),
+        "{}",
+        made.body
+    );
+}
+
+#[test]
 fn a_binding_then_a_match_chain_is_a_tail() {
     let sentence = r#"`f` binds `ordering` to `left.partial_cmp(right)`; returns `Some(left == right)` when `op` is `"=="`; returns `Some(left != right)` when `op` is `"!="`; otherwise `None`."#;
     let spec = project_prose("test", sentence).expect("spec");

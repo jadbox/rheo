@@ -400,10 +400,10 @@ fn explain_after_bindings(name: &str, body: &str) -> Result<String, String> {
             // says so, and the writer keeps the form the source had.
             let text = if guarded {
                 format!(
-                    "{} when {}, then `return {}`; returns {}.",
+                    "{} when {}, then {}; returns {}.",
                     crate::prose::fence(name),
                     crate::prose::fence(&condition),
-                    then,
+                    crate::prose::fence(&format!("return {then}")),
                     crate::prose::fence(&otherwise)
                 )
             } else {
@@ -742,11 +742,21 @@ fn statement_clause(name: &str, statement: &str) -> Result<String, String> {
             crate::prose::fence(&value)
         ));
     }
-    if !has_code_brace(statement)
-        && !["if ", "for ", "while ", "match ", "let "]
-            .iter()
-            .any(|cue| statement.starts_with(cue))
+    // At the function's own body, a terminated call is a step even when its
+    // argument carries braces (`xs.insert(x, S { .. });`): the body law would
+    // read the call as a returned value and the writer would drop the `;`.
+    // A nested body is composed by its parent, which states its own scope.
+    let control = ["if ", "for ", "while ", "match ", "let "]
+        .iter()
+        .any(|cue| statement.starts_with(cue));
+    if BODY_DEPTH.with(|depth| depth.get()) == 1
+        && !control
+        && statement.contains('(')
+        && crate::code_source::is_expression(statement)
     {
+        return Ok(format!("then {}", crate::prose::fence(statement)));
+    }
+    if !has_code_brace(statement) && !control {
         return Ok(format!("then {}", crate::prose::fence(statement)));
     }
     // A lone binding (`let x = value`, the `;` consumed by the split) is one
@@ -1124,13 +1134,16 @@ fn guard_chain(name: &str, body: &str) -> Option<Result<String, String>> {
         .iter()
         .map(|(condition, value)| {
             format!(
-                "when {}, then `return {}`",
+                "when {}, then {}",
                 crate::prose::fence(condition),
-                crate::prose::flatten(value)
+                crate::prose::fence(&format!("return {}", crate::prose::flatten(value)))
             )
         })
         .collect();
-    clauses.push(format!("returns `{}`", crate::prose::flatten(rest)));
+    clauses.push(format!(
+        "returns {}",
+        crate::prose::fence(&crate::prose::flatten(rest))
+    ));
     Some(Ok(format!("`{name}` {}.", clauses.join("; "))))
 }
 
@@ -1416,6 +1429,10 @@ fn render_call(call: &(String, String)) -> String {
 /// A body that is one expression: a two-slot arithmetic term or a slice
 /// reduction. The name is a label; the body's syntax is the claim.
 pub(crate) fn expression(name: &str, body: &str) -> Option<String> {
+    // A `;` terminates the statement: a call there is a step, not the body's
+    // value. The trimmed value feeds the value laws below; the terminator is
+    // remembered for the call law.
+    let terminated = body.trim_end().ends_with(';');
     let flat = crate::prose::flatten(body);
     let flat = flat.trim().trim_end_matches(';').trim();
     let identifier = |text: &str| {
@@ -1484,7 +1501,7 @@ pub(crate) fn expression(name: &str, body: &str) -> Option<String> {
     // A single call: `g(a)` / `self.g(a)` / `T::f(a)`. A call that mutates
     // its receiver is a statement, not the function's value.
     if let Some(call) = call_expression(flat) {
-        if is_effect_call(&call) {
+        if terminated || is_effect_call(&call) {
             return Some(format!(
                 "`{name}` then {}.",
                 crate::prose::fence(&render_call(&call))
@@ -1806,6 +1823,8 @@ fn top_level_proposition(flat: &str) -> bool {
 /// top-level `;`, a boolean operator, or a comparison refuses, so a
 /// proposition is not restated as a value.
 fn bare_expression(name: &str, body: &str) -> Option<String> {
+    // A `;` terminates the statement: the expression is a step, not a value.
+    let terminated = body.trim_end().ends_with(';');
     let flat = crate::prose::flatten(body);
     let flat = flat.trim().trim_end_matches(';').trim();
     if flat.is_empty()
@@ -1845,7 +1864,11 @@ fn bare_expression(name: &str, body: &str) -> Option<String> {
     {
         return None;
     }
-    Some(format!("`{name}` returns `{flat}`."))
+    Some(if terminated {
+        format!("`{name}` then `{flat}`.")
+    } else {
+        format!("`{name}` returns `{flat}`.")
+    })
 }
 
 /// A chain of conditionals: a plain `if/else` is a one-arm chain;
@@ -2164,15 +2187,25 @@ fn block_then_tail(name: &str, prefix: &str, body: &str) -> Result<Option<String
     explain_with_tail(name, prefix, head, &tail).map(Some)
 }
 
-/// A block body as a flat list of verbatim statements.
+/// A block body as a flat list of verbatim statements. A trailing segment
+/// without `;` is a value, not a step: a macro token tree's brace is data only
+/// in a real statement (`println!(json!({ … }));`), never in the tail value.
 fn steps(text: &str) -> Result<Vec<String>, String> {
+    let terminated = text.trim_end().ends_with(';');
+    let segments = split_top(text, ';');
+    let count = segments.len();
     let mut out = Vec::new();
-    for statement in split_top(text, ';') {
+    for (index, statement) in segments.iter().enumerate() {
         let statement = statement.trim();
         if statement.is_empty() {
             continue;
         }
-        if has_code_brace(statement)
+        let brace = if terminated || index + 1 < count {
+            crate::code_source::has_block_brace(statement)
+        } else {
+            has_code_brace(statement)
+        };
+        if brace
             || ["if ", "for ", "while ", "match ", "let "]
                 .iter()
                 .any(|cue| statement.starts_with(cue))
@@ -2515,6 +2548,30 @@ mod tests {
             explain_function("fn t() { let x = 1; assert_eq!(x, 1); }").expect("unit test body");
         assert!(!text.contains("returns"), "{text}");
         assert!(text.contains("then `assert_eq!(x, 1)`"), "{text}");
+    }
+
+    #[test]
+    fn a_terminated_call_with_a_literal_argument_is_a_step() {
+        // A call whose argument carries braces is still one terminated
+        // statement: the body law must not read it as the function's value.
+        let text = explain_function(
+            "fn put(&mut self, ttl: u64) {\n    let at = 1 + ttl;\n    self.sessions.insert(at, Session { at });\n}",
+        )
+        .expect("call statement");
+        assert!(text.contains("then `self.sessions.insert"), "{text}");
+        assert!(!text.contains("returns"), "{text}");
+        assert!(
+            crate::spec::project_prose("test", &text).is_ok(),
+            "the step sentence must project: {text}"
+        );
+    }
+
+    #[test]
+    fn a_lone_terminated_call_is_a_step() {
+        let text = explain_function("fn record(&mut self, user: &str) { self.record(user); }")
+            .expect("lone call");
+        assert!(text.contains("then `self.record(user)`"), "{text}");
+        assert!(!text.contains("returns"), "{text}");
     }
 
     #[test]

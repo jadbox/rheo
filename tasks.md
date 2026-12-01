@@ -31,7 +31,7 @@ dated record, attempt, loser and status narrative lives in
 
 | surface | figure | note |
 | --- | --- | --- |
-| Rust corpus | **4021 · refused_synth 13 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | the action-match shape closed |
+| Rust corpus | **4026 · refused_synth 9 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | the action-match shape closed |
 | Authored / published TS | **63/63** and **233/233 exact**, 0 refused | `scripts/scan-ts.py`, `scripts/scan-published-ts.sh` |
 | External Rust read-back | 493/495 exact · 2 refused | itoa lib.rs spot check: 7/8, `format` is the `unsafe {…}` arm |
 | Prose golds | holdout 46/46 · judgment **11/11, false_answers 0** · register **12/12** | strict under `RHEO_REQUIRE_INPUTS` |
@@ -245,14 +245,14 @@ stays the single index of what moves.
   derived sample took `-7` for a `u32` and the verifier ran a plain
   `cargo check`, which does not compile `#[cfg(test)]`. The verifier now runs
   `cargo check --tests`.
-- **A terminated call reads as a value (Rust only).** `self.sessions.insert(…);`
-  ends a unit body and is read "returns `…`", so the writer drops the `;`
-  (`tmpagent/session-store`: `put`). TypeScript already says "then
-  `store.set(key, 1)`" and round-trips (`tmpagent/unit-ts`), so the sentence
-  form exists; the Rust `sequence` split loses the terminator.
-- **A compound assignment on a place loses its form (Rust only).** `self.clock
-  += seconds;` is written back with `=`. TypeScript canonicalises it through the
-  shared `adapter::compound_update`; the Rust `Set` arm does not call it.
+- **A nested terminated call is stated as a value** (round trip green). Inside a
+  loop or guard body, `out.push(x);` still reads "returns `out.push(x)`" — the
+  enclosing law owns that scope, and promoting it cost 2 exact and 2 lossy
+  bodies. The sentence is semantically wrong even though the round trip is
+  measured exact; the function's own body is fixed.
+- **`x = x + v` is canonicalised to `x += v`** on a place, in both adapters
+  (`adapter::compound_update`). A source that wrote `=` loses that spelling; the
+  sentence does not carry the operator. Stated, not hidden.
 - **A bare member name is refused without a hint.** `check file.ts:put` while
   `PriceCache.put` exists says "not a function"; the refusal should name the
   qualified form it can see.
