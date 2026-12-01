@@ -1035,8 +1035,10 @@ fn py_source(
             };
             Ok((py_function(name, params, &expression), expression))
         }
-        Body::Sequence { .. } => {
-            Err("a statement sequence has no Python emitter; its spans are source code".to_string())
+        Body::Sequence { stmts, tail } => {
+            let mut out = format!("def {name}({params}):\n");
+            out.push_str(&py_sequence(stmts, 1, tail.as_deref())?);
+            Ok((out.clone(), out))
         }
         Body::Quote { value } => {
             // A quoted value is the source's own expression: the reader
@@ -1051,6 +1053,205 @@ fn py_source(
             "a loop continuation has a quoted tail; the Python emitter is not declared".to_string(),
         ),
     }
+}
+
+/// A statement sequence, one `Stmt` row per statement: Python's own syntax
+/// for the shared block IR. The forms are the source's; an unread row refuses.
+fn py_sequence(
+    stmts: &[crate::adapter::Stmt],
+    indent: usize,
+    tail: Option<&str>,
+) -> Result<String, String> {
+    let mut out = String::new();
+    for stmt in stmts {
+        out.push_str(&py_stmt(stmt, indent)?);
+    }
+    if let Some(tail) = tail {
+        out.push_str(&format!(
+            "{}return {tail}
+",
+            "    ".repeat(indent)
+        ));
+    }
+    if stmts.is_empty() && tail.is_none() {
+        out.push_str(&format!("{}pass\n", "    ".repeat(indent)));
+    }
+    Ok(out)
+}
+
+fn py_stmt(stmt: &crate::adapter::Stmt, indent: usize) -> Result<String, String> {
+    use crate::adapter::Stmt;
+    let pad = "    ".repeat(indent);
+    let inner = "    ".repeat(indent + 1);
+    match stmt {
+        Stmt::Let { decl, value } => {
+            let decl = decl.trim().trim_start_matches("mut ").trim();
+            let name = decl.split(':').next().unwrap_or(decl).trim();
+            Ok(format!("{pad}{name} = {}\n", py_expr(value)?))
+        }
+        Stmt::Store { value } => {
+            let value = py_reindent(value, &pad);
+            let head = value.trim_start();
+            if head.starts_with("def ")
+                || head.starts_with("class ")
+                || head.starts_with("async def ")
+            {
+                return Err("a nested definition's body is not in its span".to_string());
+            }
+            Ok(format!("{pad}{value}\n"))
+        }
+        Stmt::Return { value } => {
+            if value.trim().is_empty() {
+                Ok(format!("{pad}return\n"))
+            } else {
+                Ok(format!("{pad}return {}\n", py_reindent(value, &pad)))
+            }
+        }
+        Stmt::ReturnIf { cond, value } => Ok(format!("{pad}if {cond}:\n{inner}return {value}\n")),
+        Stmt::Mutate {
+            collection,
+            op,
+            value,
+            guard,
+        } => {
+            let call = py_state_call(op, collection, value.as_ref())?;
+            match guard {
+                Some(guard) => {
+                    let cond = if guard.negated {
+                        format!("not {}", guard.text)
+                    } else {
+                        guard.text.clone()
+                    };
+                    if guard.braced {
+                        Ok(format!("{pad}if {cond}:\n{inner}{call}\n"))
+                    } else {
+                        Ok(format!("{pad}if {cond}: {call}\n"))
+                    }
+                }
+                None => Ok(format!("{pad}{call}\n")),
+            }
+        }
+        Stmt::When {
+            cond,
+            then,
+            otherwise,
+            ..
+        } => {
+            if cond.trim_start().starts_with("let ") {
+                return Err("Python has no `if let`".to_string());
+            }
+            let mut out = format!("{pad}if {cond}:\n");
+            out.push_str(&py_sequence(then, indent + 1, None)?);
+            if !otherwise.is_empty() {
+                // A chained arm is Python's `elif`; a nested block is `else`.
+                if let [
+                    Stmt::When {
+                        cond,
+                        then,
+                        otherwise,
+                        ..
+                    },
+                ] = otherwise.as_slice()
+                {
+                    out.push_str(&format!("{pad}elif {cond}:\n"));
+                    out.push_str(&py_sequence(then, indent + 1, None)?);
+                    if !otherwise.is_empty() {
+                        out.push_str(&format!("{pad}else:\n"));
+                        out.push_str(&py_sequence(otherwise, indent + 1, None)?);
+                    }
+                } else {
+                    out.push_str(&format!("{pad}else:\n"));
+                    out.push_str(&py_sequence(otherwise, indent + 1, None)?);
+                }
+            }
+            Ok(out)
+        }
+        Stmt::While { cond, body } => {
+            let mut out = format!("{pad}while {cond}:\n");
+            out.push_str(&py_sequence(body, indent + 1, None)?);
+            Ok(out)
+        }
+        Stmt::Loop {
+            pattern,
+            iter,
+            body,
+        } => {
+            let mut out = format!("{pad}for {pattern} in {iter}:\n");
+            out.push_str(&py_sequence(body, indent + 1, None)?);
+            Ok(out)
+        }
+        Stmt::Fold {
+            seed,
+            init,
+            pattern,
+            iter,
+            sum,
+            value,
+        } => {
+            let op = if *sum { "+=" } else { "*=" };
+            Ok(format!(
+                "{pad}{seed} = {init}\n{pad}for {pattern} in {iter}:\n{inner}{seed} {op} {value}\n"
+            ))
+        }
+        Stmt::Match { .. } => Err("a Python match arm is not declared".to_string()),
+    }
+}
+
+/// A mutation's Python spelling.
+fn py_state_call(
+    op: &crate::adapter::StateRelation,
+    collection: &str,
+    value: Option<&crate::adapter::Expr>,
+) -> Result<String, String> {
+    use crate::adapter::StateRelation;
+    let value = value.map(py_expr).transpose()?.unwrap_or_default();
+    Ok(match op {
+        StateRelation::InsertFront => format!("{collection}.insert(0, {value})"),
+        StateRelation::Append => format!("{collection}.append({value})"),
+        StateRelation::DropLast => format!("{collection}.pop()"),
+        StateRelation::DropFirst => format!("{collection}.pop(0)"),
+        StateRelation::Set => format!("{collection} = {value}"),
+        StateRelation::Add => format!("{collection} += {value}"),
+        StateRelation::Subtract => format!("{collection} -= {value}"),
+        StateRelation::Multiply => format!("{collection} *= {value}"),
+        StateRelation::Divide => format!("{collection} /= {value}"),
+        StateRelation::AppendText => format!("{collection} += {value}"),
+    })
+}
+
+fn py_expr(expr: &crate::adapter::Expr) -> Result<String, String> {
+    use crate::adapter::Expr;
+    match expr {
+        Expr::Text(text) => Ok(text.clone()),
+        Expr::Binary { left, op, right } => Ok(format!("{left} {op} {right}")),
+        Expr::Pipeline { .. } => {
+            Err("a pipeline value in a statement is not declared for Python".to_string())
+        }
+    }
+}
+
+/// A quoted span at a new indentation: its continuation lines shift with the
+/// block, without carrying the source's indentation.
+fn py_reindent(value: &str, pad: &str) -> String {
+    let mut lines = value.lines();
+    let Some(first) = lines.next() else {
+        return String::new();
+    };
+    let base = first.chars().take_while(|ch| *ch == ' ').count();
+    let mut out = format!("{}{}", pad, first.trim_start());
+    for line in lines {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let indent = line.chars().take_while(|ch| *ch == ' ').count();
+        let shift = indent.saturating_sub(base);
+        out.push_str(&format!(
+            "\n{pad}{}{}",
+            " ".repeat(shift),
+            line.trim_start()
+        ));
+    }
+    out
 }
 
 fn py_function(name: &str, params: &str, expression: &str) -> String {
@@ -1615,6 +1816,16 @@ def sign(x):
         return -1
     return 1
 "#;
+
+    #[test]
+    fn a_sequence_body_re_emits_with_its_guard_and_tail() {
+        let source = "def withdraw(self, amount):\n    if amount > self.balance:\n        return False\n    self.balance -= amount\n    return True\n";
+        let prose = explain_function(source, "withdraw").expect("explain");
+        let spec = crate::spec::project_prose("x", &prose).expect("project");
+        let params = function_params(source, "withdraw").expect("params");
+        let made = synthesize_spec("withdraw", &params, &spec).expect("emit");
+        assert_eq!(normalize_source(&made.source), normalize_source(source));
+    }
 
     #[test]
     fn a_check_seam_re_emits_a_comprehension_with_its_binder() {
