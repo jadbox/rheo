@@ -40,7 +40,7 @@ named in `log.md` and are not re-measured here.
 
 | surface | figure | note |
 | --- | --- | --- |
-| Rust corpus **†** | **4129 · refused_synth 10 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; a clean checkout of `acdcf16` measures **3987**, same guardrails — the gap is the untracked probability crate |
+| Rust corpus **†** | **4131 · refused_synth 8 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; a clean checkout of `2c58f0c` measures **3992**, same guardrails — the gap is the untracked probability crate |
 | Reading the workspace **†** | **3926/3926 explained, 0 refused** (24 crates, working tree) | `audit crates/*/src`; 142 duplicate bodies were silently collapsed before 2026-11-30 |
 | Prose claims **†** | README **15** · philosophy 5 · **0 contradictions over 252 documents** | 19 skipped in the README; the cap is the bracketed annotation |
 | Prose golds | holdout 46/46 · judgment **11/11, false_answers 0** · register **12/12** | strict under `RHEO_REQUIRE_INPUTS` |
@@ -56,7 +56,7 @@ named in `log.md` and are not re-measured here.
 | Names **†** | a printed name resolves for `check`/`explain`/`optimize`/`edit`/`write`; a bare duplicate hints its qualified forms | repeated names print `Item.label`; `Item.label` resolves |
 | Dogfood crates | `storefront`, `session-store`, `rate-limit`, `rate-limit-ts`, `unit`, `unit-ts`, `opt-real`, `daily-rust`, `daily-ts`, `breadth` | each with its own tests; the 2026-11-30 findings are in the log |
 | Construct path | verified in the target's crate; a rejected body is reverted | `crates/rheo-cli/tests/revert.rs` |
-| Gate **†** | workspace, **exit 0** (gate 164, `acdcf16` clean checkout) | 235 binaries, 0 failures |
+| Gate **†** | workspace, **exit 0** (gate 165, `2c58f0c` clean checkout) | 235 binaries, 0 failures |
 | Warnings **†** | clippy **0** · build **0** (working tree) | `--workspace --all-targets`; 42 → 0 in `2be5765` |
 
 ## Next work (value order)
@@ -79,14 +79,12 @@ named in `log.md` and are not re-measured here.
    Remaining: two decorators and a generator `yield`; `compact`'s two meanings;
    wiring the registry into the service's own verb list (it is a library
    caller).
-3. **The last 10 `refused_synth`.** All are real bodies; none is a harness
-   artifact — corrected 2026-11-30, when the sample began printing the body's
-   name. The shapes: a struct literal as a value (`loop_sentence` → `Loop {`,
-   `finish` → `Build {`); a closure value in a binding (`reply_witnesses`,
+3. **The last 8 `refused_synth`.** All are real bodies; none is a harness
+   artifact. The shapes: a closure value in a binding (`reply_witnesses`,
    `fold_spec`); a sentence leaking into code, a backtick outside a string
    (`collect_suggestions`, `win_length`, `build`, `validate_sorts`); a guard
-   that swallows its tail (`interval`); and the new prose reader's own
-   `read_document` (a tuple binding inside its loop). Two attempts to move them are measured
+   that swallows its tail (`interval`); and `read_document`'s tuple binding.
+   Struct destructuring patterns now read (`e6e99ac`). Two attempts to move them are measured
    losers (log): bracketing a control-block arm, and promoting the step law to
    nested bodies. The metric is honest; these are the shapes to earn.
 4. **External counterexamples** (`write_mantissa`, `vtable`, `macros`, bytes
