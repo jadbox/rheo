@@ -4032,7 +4032,7 @@ fn check_support_row(
 }
 
 /// `RHEO_LEXICONS`, the working directory, or the checkout above the binary.
-fn find_lexicons() -> Option<(std::path::PathBuf, Option<std::path::PathBuf>)> {
+pub(crate) fn find_lexicons() -> Option<(std::path::PathBuf, Option<std::path::PathBuf>)> {
     let mut starts: Vec<std::path::PathBuf> = Vec::new();
     if let Some(dir) = std::env::var_os("RHEO_LEXICONS") {
         starts.push(std::path::PathBuf::from(dir));

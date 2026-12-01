@@ -305,8 +305,111 @@ fn is_prose_doc(path: &Path) -> bool {
     )
 }
 
+/// The finite verbs of the declared lexicon, loaded once. `None` means no
+/// lexicon is installed; the numeric audit still runs, but a surface it cannot
+/// bind is not silently called consistent.
+fn claim_verbs() -> Option<&'static std::collections::BTreeSet<String>> {
+    static FINITE: std::sync::OnceLock<Option<std::collections::BTreeSet<String>>> =
+        std::sync::OnceLock::new();
+    FINITE
+        .get_or_init(|| {
+            let (wordnet_dir, _) = crate::ask::find_lexicons()?;
+            let wordnet = rheo_read::wordnet::WordNet::load_cached(
+                &wordnet_dir,
+                Some(&rheo_read::wordnet::shared_cache_dir()),
+            )
+            .ok()?;
+            let mut finite = std::collections::BTreeSet::new();
+            // The lemma list is the verbs; the suffix forms are their finite
+            // spellings. A base lemma can be a noun (`budget`), so the lemma
+            // itself is not inserted.
+            for lemma in wordnet.verb_lemmas() {
+                for form in rheo_read::cues::forms(lemma) {
+                    let lower = form.to_lowercase();
+                    if finite_form(&lower) {
+                        finite.insert(lower);
+                    }
+                }
+            }
+            for form in wordnet.verb_forms() {
+                let lower = form.to_lowercase();
+                // An irregular past (`gave`, `sold`) is an inflection; a
+                // gerund (`running`) is not the clause's finite verb.
+                let irregular = wordnet.inflected_lemma(&lower) != lower && !lower.ends_with("ing");
+                if irregular {
+                    finite.insert(lower);
+                }
+            }
+            for word in [
+                "is", "are", "was", "were", "has", "have", "had", "do", "does", "did", "can",
+                "could", "will", "would", "shall", "should", "may", "might", "must",
+            ] {
+                finite.insert(word.to_string());
+            }
+            Some(finite)
+        })
+        .as_ref()
+}
+
+/// A regular finite morphology: third-person `-s` or past `-ed`.
+fn finite_form(word: &str) -> bool {
+    (word.ends_with('s') && !word.ends_with("ss")) || word.ends_with("ed")
+}
+
+/// A document whose sentences yield no claim in the declared lexicon is a
+/// surface the reader cannot bind. Refuse it by name, with the first sentence
+/// that refused, instead of letting the numeric audit invent a subject from an
+/// English table (the French probe bound `le` to two different quantities).
+fn claim_gate(file: &Path, text: &str) -> Result<(), String> {
+    let Some(verbs) = claim_verbs() else {
+        return Ok(());
+    };
+    let label = file.display().to_string();
+    // The relation must be a finite verb: a WordNet lemma also names nouns
+    // (`budget`, `reserve`), which is how the French probe read as English.
+    // The finite set is this adapter's, not the engine's.
+    let document = rheo_read::query::prose::read_document(&label, text, &|word| {
+        verbs.contains(word)
+    });
+    if std::env::var_os("RHEO_CLAIM_DEBUG").is_some() {
+        eprintln!(
+            "claim-gate: verbs={} specs={} skips={:?}",
+            verbs.len(),
+            document.specs.len(),
+            document
+                .skipped
+                .iter()
+                .map(|skip| &skip.reason)
+                .collect::<Vec<_>>()
+        );
+    }
+    if !document.specs.is_empty() {
+        return Ok(());
+    }
+    let structural = |reason: &str| {
+        matches!(
+            reason,
+            "heading" | "table row" | "code fence" | "horizontal rule"
+        )
+    };
+    let first = document
+        .skipped
+        .iter()
+        .find(|skip| !structural(&skip.reason))
+        .or_else(|| document.skipped.first());
+    let at = match first {
+        Some(skip) => format!("first at line {}: {}", skip.span.line, skip.reason),
+        None => "the document has no prose".to_string(),
+    };
+    Err(format!(
+        "{label}: refused: no claim in the declared verb lexicon ({at}); \
+         a non-English document is not read as English"
+    ))
+}
+
 fn prose_report(file: &Path) -> Result<ExitCode, String> {
     let text = fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
+    claim_gate(file, &text)?;
     let audit = plugin_lp::prose::audit(&text);
     println!(
         "{}: prose · {} sections · {} claims · {} findings",
