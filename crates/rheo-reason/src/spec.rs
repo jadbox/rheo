@@ -332,7 +332,11 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     // clause grammar declined it, a value law must not reinterpret it: that is
     // how a 100-clause body once synthesized to `true`.
     if opens_statement(text) {
-        let clause = crate::sequence::first_unknown_clause(text).unwrap_or_default();
+        // A refusal names what it refused: a clause when one clause is
+        // unreadable, the sentence itself when every clause parses and the
+        // sequence as a whole does not.
+        let clause = crate::sequence::first_unknown_clause(text)
+            .unwrap_or_else(|| text.trim().chars().take(80).collect());
         return Err(format!(
             "the clause sequence is outside the declared grammar: `{clause}`"
         ));
