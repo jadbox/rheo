@@ -367,31 +367,15 @@ fn mutation(statement: &str) -> Option<(&'static str, String, String)> {
     }
 }
 
-/// Element mutations, optionally guarded, in sequence.
+/// Element mutations, optionally guarded, in sequence. The clauses are the
+/// syntax table's; a guarded mutation is the postfix clause in a body.
 fn state_body(name: &str, body: &str) -> Option<String> {
-    let mut clauses = Vec::new();
-    for (header, block) in statements(body) {
-        if let Some(condition) = header.strip_prefix("if ") {
-            let condition = condition.trim_end_matches(':').trim();
-            let [statement] = block.as_slice() else {
-                return None;
-            };
-            let (relation, target, value) = mutation(statement)?;
-            let condition = match condition.strip_prefix("not ") {
-                Some(inner) => format!("{} is false", crate::prose::fence(inner.trim())),
-                None => crate::prose::fence(condition),
-            };
-            clauses.push(format!(
-                "{} when {}",
-                crate::prose::state_clause(relation, &target, &value),
-                condition
-            ));
-        } else {
-            let (relation, target, value) = mutation(&header)?;
-            clauses.push(crate::prose::state_clause(relation, &target, &value));
-        }
+    let lines: Vec<&str> = body.lines().collect();
+    let clauses = block_clauses(&lines, false).ok()?;
+    if clauses.is_empty() || !clauses.iter().all(|clause| state_clause_text(clause)) {
+        return None;
     }
-    (!clauses.is_empty()).then(|| format!("`{name}` {}.", clauses.join("; ")))
+    Some(format!("`{name}` {}.", clauses.join("; ")))
 }
 
 /// Sequential guarded returns and a final return: the chain law.
@@ -459,7 +443,7 @@ fn loop_tail(name: &str, prefix: &str, body: &str) -> Result<String, String> {
     // The body is a syntax map: each statement is a clause from the table,
     // and a control block is a bracketed clause of its own. The shared grammar
     // judges the mechanism; the adapter does not.
-    let clauses = block_clauses(&block)?;
+    let clauses = block_clauses(&block, true)?;
     if clauses.is_empty() {
         return Err("an empty loop body".to_string());
     }
@@ -483,14 +467,8 @@ fn loop_tail(name: &str, prefix: &str, body: &str) -> Result<String, String> {
 /// name is a quoted step, so every leaf is attributed.
 fn python_clause(line: &str) -> String {
     let line = line.trim();
-    if let Some((target, rest)) = line.split_once(".append(")
-        && let Some(value) = rest.strip_suffix(')')
-    {
-        return format!(
-            "appends {} to {}",
-            crate::prose::fence(value.trim()),
-            crate::prose::fence(target.trim())
-        );
+    if let Some((relation, target, value)) = mutation(line) {
+        return crate::prose::state_clause(relation, &target, &value);
     }
     for (op, verb) in [
         (" += ", "adds"),
@@ -515,7 +493,7 @@ fn python_clause(line: &str) -> String {
 /// A body block as clauses, one per top-level statement. A control header
 /// (`if`, `elif`, `else`, `for`) brackets its indented body; the delimiter is
 /// the syntax's, the mechanism is the grammar's.
-fn block_clauses(block: &[&str]) -> Result<Vec<String>, String> {
+fn block_clauses(block: &[&str], in_loop: bool) -> Result<Vec<String>, String> {
     let mut out = Vec::new();
     let mut at = 0;
     while at < block.len() {
@@ -537,22 +515,37 @@ fn block_clauses(block: &[&str]) -> Result<Vec<String>, String> {
             at = end;
             continue;
         };
-        let inner = block_clauses(&block[at + 1..end])?.join("; ");
-        let clause = if let Some(condition) = header.strip_prefix("if ") {
-            format!("when {} [{inner}]", crate::prose::fence(condition.trim()))
-        } else if let Some(condition) = header.strip_prefix("elif ") {
+        let inner = block_clauses(&block[at + 1..end], in_loop)?;
+        let inner_text = inner.join("; ");
+        let guarded = |condition: &str| match condition.strip_prefix("not ") {
+            Some(negated) => format!("{} is false", crate::prose::fence(negated.trim())),
+            None => crate::prose::fence(condition),
+        };
+        let clause = if !in_loop
+            && inner.len() == 1
+            && header.starts_with("if ")
+            && state_clause_text(&inner[0])
+        {
+            // In a body a guarded element mutation reads as one postfix
+            // clause; inside a loop the guard brackets its body.
             format!(
-                "otherwise [when {} [{inner}]]",
-                crate::prose::fence(condition.trim())
+                "{} when {}",
+                inner[0],
+                guarded(header.strip_prefix("if ").unwrap_or(""))
             )
+        } else if let Some(condition) = header.strip_prefix("if ") {
+            format!("when {} [{inner_text}]", guarded(condition))
+        } else if let Some(condition) = header.strip_prefix("elif ") {
+            format!("otherwise [when {} [{}]]", guarded(condition), inner_text)
         } else if header == "else" {
-            format!("otherwise [{inner}]")
+            format!("otherwise [{}]", inner_text)
         } else if let Some(header) = header.strip_prefix("for ") {
             let (pattern, iter) = header.split_once(" in ").ok_or("a for loop needs ` in `")?;
             format!(
-                "for each {} in {} [{inner}]",
+                "for each {} in {} [{}]",
                 crate::prose::fence(pattern.trim()),
-                crate::prose::fence(iter.trim())
+                crate::prose::fence(iter.trim()),
+                inner_text
             )
         } else {
             return Err(format!(
@@ -573,6 +566,13 @@ fn compound(line: &str) -> Option<(&str, &str, &str)> {
         }
     }
     None
+}
+
+/// Whether a clause is an element mutation the state law owns.
+fn state_clause_text(clause: &str) -> bool {
+    ["inserts ", "appends ", "drops ", "changes "]
+        .iter()
+        .any(|cue| clause.starts_with(cue))
 }
 
 /// Whether a clause is an accumulator update: the flat loop sentence's row.
