@@ -135,6 +135,16 @@ fn is_reduction(relation: &str, iter: &str, op: &str) -> bool {
 /// wording, the claim text and the span are not the body: `returns 0` and
 /// `returns `0`` are one effect, and a translator's canonical sentence may
 /// spell a name with fences the user did not type.
+/// Whether two operands are the same term. A fenced span's identity is its
+/// token stream, not its layout: the writer re-indents a quoted block, so the
+/// body it emits states the same sentence with different whitespace.
+/// `flatten` collapses whitespace outside quotes, so a string literal's spaces
+/// are still data.
+fn same_code(left: &str, right: &str) -> bool {
+    left == right
+        || rheo_reason::prose::flatten(left.trim()) == rheo_reason::prose::flatten(right.trim())
+}
+
 fn same_effects(left: &rheo_reason::spec::Spec, right: &rheo_reason::spec::Spec) -> bool {
     left.effects.len() == right.effects.len()
         && left
@@ -145,11 +155,11 @@ fn same_effects(left: &rheo_reason::spec::Spec, right: &rheo_reason::spec::Spec)
                 // The declaration word (`let`/`const`) is the writer's
                 // translation choice, and a user sentence does not carry the
                 // emitted form; the essential function is kind/subject/
-                // relation/object.
+                // relation/object, compared by term rather than by layout.
                 left.kind == right.kind
-                    && left.subject == right.subject
-                    && left.relation == right.relation
-                    && left.object == right.object
+                    && same_code(&left.subject, &right.subject)
+                    && same_code(&left.relation, &right.relation)
+                    && same_code(&left.object, &right.object)
             })
 }
 
@@ -3065,6 +3075,23 @@ mod tests {
         let report = crate::update::check_py(source, None).expect("check");
         assert!(report.refused.is_empty(), "{report:?}");
         assert_eq!(report.exact, vec!["compare".to_string()], "{report:?}");
+    }
+
+    #[test]
+    fn a_restated_body_compares_terms_not_layout() {
+        // The writer re-indents a quoted block; the sentence is the same.
+        let a =
+            rheo_reason::spec::project_prose("p", "`f` then `if x {\n    y();\n}`; returns `1`.")
+                .expect("a");
+        let b = rheo_reason::spec::project_prose("p", "`f` then `if x { y(); }`; returns `1`.")
+            .expect("b");
+        assert!(crate::update::same_effects(&a, &b));
+        // A string literal's spaces are data, not layout.
+        let c = rheo_reason::spec::project_prose("p", "`f` then `g(\"a  b\")`; returns `1`.")
+            .expect("c");
+        let d = rheo_reason::spec::project_prose("p", "`f` then `g(\"a b\")`; returns `1`.")
+            .expect("d");
+        assert!(!crate::update::same_effects(&c, &d));
     }
 
     #[test]
