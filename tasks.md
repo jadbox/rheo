@@ -46,7 +46,7 @@ each x in xs.iter()`), so the append was a guess: removed. `tmpagent/ledger`'s
 `a_loop_keeps_the_iterator_the_source_wrote` (both spellings) and the projector
 expectation `a_computed_fold_is_the_loop_it_states`.
 
-**2. The two nested-loop refusals — blocked; four measured losers.** Both
+**2. The two nested-loop refusals — blocked; seven measured attempts.** Both
 `ask_scope_branch` and `state_body` fail on the same shape: a loop body whose
 first clause is a `let-else` or an `if` with several statements. The inner body
 composes as a value (`returns members.push(…)`), so the loop's clause sequence
