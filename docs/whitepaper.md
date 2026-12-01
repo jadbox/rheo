@@ -943,6 +943,16 @@ kinds and agrees on that subset; the signature comparison yields matches,
 refusals, and mismatches, one of them a true doc/code contradiction. Current
 counts are in `tasks.md`.
 
+**The declared contract is stated before the body.** `explain` prints the
+declaration's own contract beside the mechanism sentence: the caller's
+argument count (a receiver is not an argument) and the kind of value the
+declaration returns, in the shared table. The language supplies its return
+form (Rust `->`, TypeScript `:`); an annotation the source omits is named as
+such (TypeScript infers it), never filled from the body. A type the table does
+not name (an object, a list, a map) is a named refusal that prints the type,
+never a scalar label it is not. The same parser (`declared`) serves the review
+and the contract line, so their arities cannot differ.
+
 **The law is one; the surfaces are adapters.** The Rust adapter checks
 `# Safety`/`# Panics`/`# Errors`; the Python adapter checks a docstring
 `Raises:` entry against a raise site, refusing when the raise may be implicit

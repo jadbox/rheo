@@ -50,6 +50,7 @@ named in `log.md` and are not re-measured here.
 | Python docstrings **†** | **claims with absolute lines; a claim-free docstring refuses by name** | `audit <file.py> --docstring`; `"""`/`'''`, one-line, prefixed `r`; bytes/f-strings and exotic headers are named limits |
 | Documented contract **†** | `explain` prints holds / violated / refused for `# Safety`/`# Panics`/`# Errors` | Rust first (`62d8b08`); the body's own requirements are the next gap |
 | Body contract **†** | `explain` states an uncaught loop failure; the body does not undo earlier iterations | Rust: the `?`/`try!` expression (`2ee9822`); TS: any call, an exception is untyped; Python absent |
+| Declared contract **†** | `explain` prints `takes N arguments; returns a kind`, or names the type outside the table | `declared` (`8c2bc9f`): Rust and TS; Python refuses by name |
 | Authored / published TS | 63/63 and 233/233 exact, 0 refused | `scripts/scan-ts.py`, `scripts/scan-published-ts.sh` |
 | External Rust read-back | 493/495 exact · 2 refused | itoa lib.rs spot check 7/8; `format` is the `unsafe {…}` arm |
 | Optimizer | Rust 5 laws · TS 3 fire on a covered package | a print is spliced only behind a closed round trip (Rust and TS); the crate's tests are the second gate |
@@ -269,11 +270,9 @@ writers are already `&[Stmt]`-shaped, which is what makes this cheap.
   `(`, `)`, `=`, `[`, `^`, `~` is rejected as non-prose, so `20/20 (1.00)` and
   the `46/46` row are never read. Relaxing that filter means reading equations;
   item 10 (c) is where it lands.
-- **The audit sentence is the clause echo, not the contract.** Both contract
-  halves now print: the declared `# Safety`/`# Panics`/`# Errors` verdict
-  (`62d8b08`) and the body's uncaught loop-call failure (`2c58f0c`). The
-  sentence itself still echoes clauses; a real TypeScript `replay` omits its
-  count/return contract.
+- **The audit sentence is the clause echo, not the contract.** The declared
+  `# Safety` verdict (`62d8b08`), the body's failure point (`2c58f0c`) and the
+  signature (`8c2bc9f`) now print; the sentence itself still echoes clauses.
 - **Python has no `check`/`optimize`.** `explain` reads it; the write path and
   the name selector refuse by contract. On the breadth package, 16/17 read; a
   generator `yield` refuses by name.
