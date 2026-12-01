@@ -137,6 +137,20 @@ needs the writer's **chain grammar to carry bracketed arms**: a run of
 (a `chained` flag), and the emitter collapses a sole chained arm to
 `} else if`. That is the next foundation task, not a reader bracket.
 
+**An imperative value chain (2026-11-30).** A request with no owner —
+`returns `V` when `C`; otherwise `D`` — now projects (`expression_chain`
+accepts an ownerless prefix) and renders (`render_prose` renders
+`if_value`/`if_default`), so the request generates `if c { v } else { w }`.
+Verified on a fresh crate (`pick`: `cargo check` 0, read back identical);
+regression `crates/rheo-rust/tests/request_chain.rs`.
+
+**Loser: declining a bind value that spans a clause boundary (2026-11-30).**
+`bind_return` accepting `binds x to match … { … }; then return …` looked like
+the `action_verb` defect, but a top-level `; ` check did not close that body
+(synth still refused) and its only measured gain was its own helper entering
+the self-corpus (4012 → 4013). Reverted. `action_verb` needs the clause split
+itself traced, not another guard.
+
 ## The program
 
 Items 1–2 (reading authored code; refusals on published code) are done; their
