@@ -40,7 +40,7 @@ named in `log.md` and are not re-measured here.
 
 | surface | figure | note |
 | --- | --- | --- |
-| Rust corpus **†** | **4160 · refused_synth 0 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; gate 182 at `0807027` measures **4022 / 0** clean |
+| Rust corpus **†** | **4161 · refused_synth 0 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; gate 183 at `8f17122` measures **4022 / 0** clean |
 | Reading the workspace **†** | **3926/3926 explained, 0 refused** (24 crates, working tree) | `audit crates/*/src`; 142 duplicate bodies were silently collapsed before 2026-11-30 |
 | Prose claims **†** | README **15** · philosophy 5 · **0 contradictions over 252 documents** | 19 skipped in the README; the cap is the bracketed annotation |
 | Prose golds | holdout 46/46 · judgment **11/11, false_answers 0** · register **12/12** | strict under `RHEO_REQUIRE_INPUTS` |
@@ -58,7 +58,7 @@ named in `log.md` and are not re-measured here.
 | Names **†** | a printed name resolves for `check`/`explain`/`optimize`/`edit`/`write`; a bare duplicate hints its qualified forms | repeated names print `Item.label`; `Item.label` resolves |
 | Dogfood crates | `storefront`, `session-store`, `rate-limit`, `rate-limit-ts`, `unit`, `unit-ts`, `opt-real`, `daily-rust`, `daily-ts`, `daily-rust2`, `daily-ts2`, `breadth` | each with its own tests; the 2026-12-01 findings are in the log |
 | Construct path | verified in the target's crate; a rejected body is reverted | `crates/rheo-cli/tests/revert.rs` |
-| Gate **†** | workspace, **exit 0** (gate 182, `0807027` clean checkout) | 235 binaries, 0 failures |
+| Gate **†** | workspace, **exit 0** (gate 183, `8f17122` clean checkout) | 235 binaries, 0 failures |
 | Warnings **†** | clippy **0** · build **0** (working tree) | `--workspace --all-targets`; 42 → 0 in `2be5765` |
 
 ## Next work (value order)
@@ -271,9 +271,9 @@ writers are already `&[Stmt]`-shaped, which is what makes this cheap.
   `(`, `)`, `=`, `[`, `^`, `~` is rejected as non-prose, so `20/20 (1.00)` and
   the `46/46` row are never read. Relaxing that filter means reading equations;
   item 10 (c) is where it lands.
-- **The audit sentence is the clause echo, not the contract.** The declared
-  `# Safety` verdict (`62d8b08`), the body's failure point (`2c58f0c`) and the
-  signature (`8c2bc9f`) now print; the sentence itself still echoes clauses.
+- **The audit sentence is the clause echo, not the contract.** The `# Safety`
+  verdict (`62d8b08`), the failure point (`2c58f0c`), the signature
+  (`8c2bc9f`) and the mechanism line (`ab63c11`) print; it still echoes.
 - **Python has no `check`/`optimize`.** `explain` reads it; the write path and
   the name selector refuse by contract. On the breadth package, 16/17 read; a
   generator `yield` refuses by name.
