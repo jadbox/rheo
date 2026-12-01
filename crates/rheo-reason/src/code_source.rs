@@ -786,7 +786,11 @@ pub fn is_expression(text: &str) -> bool {
             // A Rust lifetime (`&'static str`, `'a`) is not a character
             // literal: it has no closing quote. Reading one as a quote
             // swallows the rest of the value and refuses a closure.
-            '\'' if lifetime_at(&chars, at) => {
+            '\'' if !opens_single_quote(
+                text,
+                chars[..at - 1].iter().map(|ch| ch.len_utf8()).sum(),
+            ) =>
+            {
                 evidence = true;
                 previous = '\'';
                 continue;
@@ -834,23 +838,37 @@ pub fn is_expression(text: &str) -> bool {
         && (single || evidence || cast || keyword_operator || conditional_expression(text))
 }
 
-/// Whether the `'` before `at` opens a lifetime, not a char literal. A char
-/// literal closes after one char (`'a'`); a lifetime runs to a non-identifier.
-fn lifetime_at(chars: &[char], at: usize) -> bool {
-    let Some(first) = chars.get(at) else {
-        return false;
-    };
-    if !(first.is_ascii_alphabetic() || *first == '_') {
+/// Whether the `'` at `at` opens a quoted run rather than a Rust lifetime.
+///
+/// A char literal closes at once (`'a'`). A lifetime is `'ident` followed by
+/// a type continuation (space, `>`, `,`, `)`, `]`, `}`, `:`, `+`) or the end;
+/// it never scans across code to a later quote (`&'a str` is followed by a
+/// space). A closed run whose identifier is followed by anything else (`-`,
+/// `.`, `(`, `[`, `{`, `!/?`, `=`, `;`) is a string (`'font-style: italic;'`),
+/// provided it closes on the line.
+pub fn opens_single_quote(text: &str, at: usize) -> bool {
+    if closes_char(text, at) {
+        return true;
+    }
+    let rest = &text[at + 1..];
+    let mut end = 0usize;
+    for (index, ch) in rest.char_indices() {
+        if ch.is_ascii_alphanumeric() || ch == '_' {
+            end = index + ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    let after = rest[end..].chars().next();
+    let lifetime = matches!(
+        after,
+        None | Some(' ' | '\t' | '\n' | '\r' | '>' | ',' | ')' | ']' | '}' | ':' | '+')
+    );
+    if lifetime {
         return false;
     }
-    let mut end = at + 1;
-    while chars
-        .get(end)
-        .is_some_and(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
-    {
-        end += 1;
-    }
-    chars.get(end) != Some(&'\'')
+    rest.find('\'')
+        .is_some_and(|close| !rest[..close].contains(['\n', '\r']))
 }
 
 #[cfg(test)]
@@ -1189,7 +1207,7 @@ pub fn code_mask(text: &str) -> Vec<bool> {
                 }
                 at += 1;
             }
-        } else if bytes[at] == b'\'' && closes_char(text, at) {
+        } else if bytes[at] == b'\'' && opens_single_quote(text, at) {
             mask[at] = false;
             at += 1;
             while at < bytes.len() {
