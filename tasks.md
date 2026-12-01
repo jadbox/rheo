@@ -45,7 +45,7 @@ named in `log.md` and are not re-measured here.
 | Prose claims **†** | README **15** · philosophy 5 · **0 contradictions over 252 documents** | claim gold **40 docs / 1795 render-exact**, subject-on-line 1795 |
 | Prose golds | holdout 46/46 · judgment **11/11, false_answers 0** · register **12/12** | strict under `RHEO_REQUIRE_INPUTS` |
 | Prose contrast **†** | **15/15 recall · wrong 0** · 446 claims · 298 skipped | 15 seeded + 15 consistent docs; each finding cites both lines |
-| TS reading | **21/21 explained, 21/21 identical**; nanoid 20/20, tinyglobby 20/20; daily-ts2 **24/24** | class methods, async, generics, destructuring loop patterns; a loop→fold is `canonical` |
+| TS reading | **21/21 explained, 21/21 identical**; nanoid 20/20, tinyglobby 20/20; daily-ts2 **24/24** | class methods, async, generics, destructuring loops; a reduction tail after statements is byte-exact |
 | Cross-language breadth **†** | **Rust 3/3, TypeScript 5/5, Python 17/17 exact, 0 refused**; comparison surfaces `===`/`!==`/`>=`/`<=` exact | `tmpagent/breadth`; `eaten * 10` is one canonical term; a Python loop is one fold |
 | Python reading **†** | **17/17 explained**; **check 17/17 exact (7 byte-exact, 1 canonical), 0 refused**; **write** and **optimize** are behaviour-gated; **explain states a signature** | `async def` is enumerated; an annotation survives check/write; a pre-existing failure is only pre-existing if its kind is unchanged |
 | Python docstrings **†** | **claims with absolute lines; a claim-free docstring refuses by name** | `audit <file.py> --docstring`; `"""`/`'''`, one-line, prefixed `r`; bytes/f-strings and exotic headers are named limits |
@@ -276,7 +276,7 @@ writers are already `&[Stmt]`-shaped, which is what makes this cheap.
 - **Python's `check` is the emitter's declared subset; `write`/`optimize` are
   behaviour-gated.** 17/17 on the breadth package (7 byte-exact); a write or
   rewrite needs a covering test (unittest or a bare-function `test_*.py`) and
-  reverts on a new failure. A generator with a tail is now a sequence.
+  reverts on a new failure. A reduction after statements refuses by name (Python, Rust); TypeScript emits it.
 - **The prose reader counts quantities, not sentences, and reads no language
   branch.** A sentence with no quantity is invisible; a French document produced
   a false contradiction (`150 EUR exceeds 100 EUR for `le``), exit 2. The
