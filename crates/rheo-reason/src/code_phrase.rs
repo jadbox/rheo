@@ -597,6 +597,24 @@ pub fn translate_ts(text: &str) -> Result<String, String> {
             "maps each `{singular}` in `{collection}` to `{singular} * 2`."
         ));
     }
+    // A count class names a collection, and TypeScript spells that collection
+    // as a converted value: the reader reads `<collection>.length` as the
+    // count of `<collection>`, so the clause reads back verbatim.
+    if let Some((class, owner)) = count_phrase(text) {
+        let owner = name_only(owner)
+            .ok_or_else(|| format!("the subject is not a name: {}", owner.trim()))?;
+        let collection = match class.trim() {
+            "words" => format!("{owner}.trim().split(/\\s+/).filter(Boolean)"),
+            "lines" => format!(
+                "{owner}.split(/\\r?\\n/).filter((line, at, all) => at < all.length - 1 || line.length > 0)"
+            ),
+            "spaces" => format!("{owner}.split(\"\").filter((ch) => /\\s/.test(ch))"),
+            "digits" => format!("{owner}.split(\"\").filter((ch) => /\\d/.test(ch))"),
+            "letters" => format!("{owner}.split(\"\").filter((ch) => /\\p{{L}}/u.test(ch))"),
+            other => return Err(format!("an unmapped count class: {other}")),
+        };
+        return Ok(format!("returns the count of `{collection}`."));
+    }
     if let Some(rest) = text.strip_prefix("returns whether ") {
         for (cue, shape, takes_arg) in PREDICATES_TS {
             if takes_arg {

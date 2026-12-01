@@ -147,6 +147,27 @@ fn typescript_predicates_use_their_own_spellings() {
 }
 
 #[test]
+fn a_ts_count_class_names_a_converted_collection() {
+    // The reader reads `<collection>.length` as the count of `<collection>`,
+    // so the TypeScript spelling must be the converted collection, not a
+    // method chain the reader quotes raw.
+    let words = translate(
+        Language::TypeScript,
+        "returns the number of words in `text`",
+    )
+    .unwrap();
+    assert_eq!(
+        words,
+        "returns the count of `text.trim().split(/\\s+/).filter(Boolean)`."
+    );
+    let spaces = translate(Language::TypeScript, "counts the spaces in `text`").unwrap();
+    assert_eq!(
+        spaces,
+        "returns the count of `text.split(\"\").filter((ch) => /\\s/.test(ch))`."
+    );
+}
+
+#[test]
 fn how_many_uses_the_count_classes() {
     assert_eq!(
         translate(Language::Rust, "returns how many words `text` has").unwrap(),

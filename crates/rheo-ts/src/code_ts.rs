@@ -2163,7 +2163,14 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
             &value,
         ));
     }
-    if let Some(base) = expr.strip_suffix(".length").filter(|base| simple(base)) {
+    // `.length` is a count of whatever it measures: a name (`xs.length`), a
+    // field path (`this.items.length`), or a converted collection
+    // (`text.split(/\s+/).length`). The base must be the whole expression, so
+    // `a.reduce(..) / xs.length` is not a count of `a.reduce(..) / xs`.
+    if let Some(base) = expr
+        .strip_suffix(".length")
+        .filter(|base| counted_base(base))
+    {
         return Ok(rheo_reason::adapter::reduce_sentence(name, "count", base));
     }
     let literal = |text: &str| !text.is_empty() && text.chars().all(|ch| ch.is_ascii_digit());
@@ -2370,6 +2377,39 @@ fn find_call(expr: &str) -> Option<(String, String, String)> {
     let condition = rest.strip_suffix(')')?;
     (simple(base) && simple(item) && !condition.contains('{'))
         .then(|| (base.to_string(), item.to_string(), condition.to_string()))
+}
+
+/// The base of a `.length` measure: a name, a dotted field path, or a balanced
+/// call chain. A quotient or a sum is not a counted expression.
+fn counted_base(text: &str) -> bool {
+    let text = text.trim();
+    if text.is_empty() {
+        return false;
+    }
+    if simple(text) {
+        return true;
+    }
+    if text
+        .chars()
+        .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '.')
+        && !text.chars().next().is_some_and(|ch| ch.is_ascii_digit())
+    {
+        return true;
+    }
+    let mut depth = 0i32;
+    for ch in text.chars() {
+        match ch {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth < 0 {
+                    return false;
+                }
+            }
+            _ => {}
+        }
+    }
+    depth == 0 && text.ends_with(')')
 }
 
 fn simple(text: &str) -> bool {
@@ -4652,6 +4692,32 @@ mod closure_tests {
 #[cfg(test)]
 mod locator_tests {
     use super::*;
+
+    #[test]
+    fn a_count_class_sentence_round_trips() {
+        // The translator names a converted collection; the emitter appends
+        // `.length`, and the reader must read that back as the same count.
+        for sentence in [
+            "returns the count of `text.trim().split(/\\s+/).filter(Boolean)`.",
+            "returns the count of `text.split(/\\r?\\n/).filter((line, at, all) => at < all.length - 1 || line.length > 0)`.",
+            "returns the count of `text.split(\"\").filter((ch) => /\\s/.test(ch))`.",
+        ] {
+            let spec = rheo_reason::adapter::project_prose("t", sentence).expect("project");
+            let made = synthesize_spec(&spec, "export function countWords(text: string): number")
+                .expect("emit");
+            assert!(made.source.contains(".length"), "{}", made.source);
+            let back = explain_slice(&made.source, "countWords").expect("read");
+            let reread = rheo_reason::adapter::project_prose("t", &back).expect("project back");
+            assert_eq!(spec.effects.len(), reread.effects.len(), "{back}");
+            for (left, right) in spec.effects.iter().zip(&reread.effects) {
+                assert_eq!(
+                    (left.kind, &left.subject, &left.relation, &left.object),
+                    (right.kind, &right.subject, &right.relation, &right.object),
+                    "{back}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn a_multiline_return_type_is_not_the_body() {
