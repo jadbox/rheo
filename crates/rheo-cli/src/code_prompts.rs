@@ -1372,14 +1372,16 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                     adapter.capabilities()
                 ));
             }
+            // `explain` prints `find<'a>`; the writer resolves the same name.
+            let name = bare_function_name(name.trim());
             let report = match adapter.language {
                 Some(rheo_code::code_reader::Language::TypeScript) => {
-                    rheo_host::update::write_ts(path, name.trim(), sentence)?
+                    rheo_host::update::write_ts(path, &name, sentence)?
                 }
                 Some(rheo_code::code_reader::Language::Python) => {
-                    rheo_host::update::write_py(path, name.trim(), sentence)?
+                    rheo_host::update::write_py(path, &name, sentence)?
                 }
-                _ => rheo_host::update::write_rust(path, name.trim(), sentence)?,
+                _ => rheo_host::update::write_rust(path, &name, sentence)?,
             };
             println!("wrote {}; backup {}", report.name, report.backup.display());
             if !report.preexisting.is_empty() {
@@ -1397,7 +1399,10 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
             let (path, name) = spec
                 .rsplit_once(':')
                 .ok_or("a rebuild needs `rebuild <path>:<fn>`")?;
-            return Ok(Some(rebuild(Path::new(path.trim()), name.trim())?));
+            return Ok(Some(rebuild(
+                Path::new(path.trim()),
+                &bare_function_name(name.trim()),
+            )?));
         }
         if lower.starts_with("fill ") {
             let rest = &trimmed["fill ".len()..];
