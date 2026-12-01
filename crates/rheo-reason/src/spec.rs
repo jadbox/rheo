@@ -3342,6 +3342,13 @@ fn bind_return(text: &str) -> Option<Bindings> {
         None if !text.contains("; ") && !text.contains(" returns ") => (rest, None),
         None => return None,
     };
+    // A binding sentence is a run of bindings, not a clause sequence. A `;` at
+    // the top level (`…; then …`) is the sequence law's: keeping it here would
+    // fold the next clause into the last value. The test is before `clean`, so
+    // a trailing fence cannot hide the separator.
+    if crate::sequence::has_clause_separator(defs) {
+        return None;
+    }
     let mut steps = Vec::new();
     for part in defs.split(" binds ") {
         let (var, expr) = part.split_once(" to ")?;
@@ -4893,5 +4900,23 @@ mod returned_control_tests {
             returned_control_value("`f` returns `match x { 0 => a, _ => b }`.").as_deref(),
             Some("match x { 0 => a, _ => b }")
         );
+    }
+}
+
+#[cfg(test)]
+mod clause_boundary_tests {
+    use super::bind_return;
+
+    #[test]
+    fn a_binding_sentence_is_not_a_clause_sequence() {
+        // `action_verb`'s shape: a flat guard whose run carries a top-level
+        // `; `. The binding law must decline it, or the next clause is folded
+        // into the last value and the body no longer restates the sentence.
+        let flat_guard = "`f` when `let Some((verb, object)) = relation.split_once(' ')`, binds `cue` to `match verb { \"evict\" => \"evicts\", other => return Err(other) }`; then `return Ok(format!(\"{cue} the {object}\"))`; binds `cue` to `match (relation, positive) { (\"skip\", true) => \"skip\", other => return Err(other) }` and returns `Ok(cue.to_string())`.";
+        assert!(bind_return(flat_guard).is_none());
+        // A `;` inside the value's fence or its own bracket is data: the arm
+        // is still one binding.
+        assert!(bind_return("`f` binds `x` to `\"a; b\"` and returns `x`.").is_some());
+        assert!(bind_return("`f` binds `x` to `if c { a(); b() }` and returns `x`.").is_some());
     }
 }

@@ -24,7 +24,7 @@ dated record, attempt, loser and status narrative lives in
 
 | surface | figure | note |
 | --- | --- | --- |
-| Rust corpus | **4014 · refused_synth 16 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | the last isolated line; the live tree runs ahead with in-flight work |
+| Rust corpus | **4019 · refused_synth 13 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | the action-match shape closed |
 | Authored / published TS | **63/63** and **233/233 exact**, 0 refused | `scripts/scan-ts.py`, `scripts/scan-published-ts.sh` |
 | External Rust read-back | 493/495 exact · 2 refused | memchr 326/326, either 118/119, itoa 6/6, ryu 43/44 |
 | Prose golds | holdout 46/46 · judgment **11/11, false_answers 0** · register **12/12** | strict under `RHEO_REQUIRE_INPUTS` |
@@ -37,9 +37,10 @@ dated record, attempt, loser and status narrative lives in
 
 ## Next work
 
-1. **The remaining 16 `refused_synth`.** The dispatch class closed (a key is an
-   identity, and the match uses its own scrutinee). What remains is the
-   `action_verb` bind-run shape, an action match with a return, and flat-clause
+1. **The remaining 13 `refused_synth`.** Two classes closed: a dispatch key is
+   an identity and matches its own scrutinee, and a branch's scope is *stated*
+   (a composed run ending in an exit is bracketed, so `action_verb` restates
+   exactly). What remains is an action match with a return and flat-clause
    pairs; each needs one measured law, and the log holds the attempts and the
    reverted losers.
 2. **Names and the missing Python verbs.** The owner law is in both adapters;
@@ -66,6 +67,11 @@ dated record, attempt, loser and status narrative lives in
 - **Copy forms are stated, not guessed.** `keeps each cloned x` carries the
   form; an owned collect with no stated form refuses by name (`Vec<T>` has no
   `FromIterator<&T>`).
+- **A branch's scope is stated, not inferred.** A composed run that ends in an
+  exit (a returned value or a `return` statement) is bracketed, because spliced
+  flat it would be read as the outer sequence's tail; the bracket is both the
+  reader's form and the writer's, and one scan (`split_clauses`) decides where a
+  clause ends.
 - **A decline is not a fix when the next reading is wrong.** A shape the reader
   hands to another law must round-trip there, or stay refused.
 

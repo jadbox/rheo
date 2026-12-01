@@ -1223,13 +1223,22 @@ fn mentions_ident(value: &str, name: &str) -> bool {
 }
 
 /// A guard body is bracketed when it carries more than a statement run: a
-/// composed binding with a tail (`binds x to v; returns …`) or a control block
-/// after another clause. Spliced flat, either would escape the guard's scope.
+/// composed binding whose run ends in an exit, or a control block after another
+/// clause. An exit is a returned value (`binds x to v; returns …`) or a
+/// `return` statement (`…; then `return …``); spliced flat, either would be read
+/// as the outer sequence's tail.
 fn bracket_guard_body(then: String, then_composed: bool, inner: &str) -> String {
     if then.starts_with('[') {
         return then;
     }
-    let tail_binding = then_composed && then.starts_with("binds ") && then.contains("; returns ");
+    let exit = crate::prose::rsplit_outside_fences(&then, "; ").is_some_and(|(_, last)| {
+        let last = last.trim_start();
+        last.starts_with("returns ")
+            || last
+                .strip_prefix("then `")
+                .is_some_and(|rest| rest == "return`" || rest.starts_with("return "))
+    });
+    let tail_binding = then_composed && then.starts_with("binds ") && exit;
     let nested = split_top(inner, ';').iter().skip(1).any(|statement| {
         ["if ", "for ", "while ", "match ", "loop "]
             .iter()

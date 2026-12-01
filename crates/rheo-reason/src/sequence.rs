@@ -778,7 +778,16 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
         if returned.trim() == "nothing" {
             effects.push(effect("return", "", "", "", span));
         } else {
-            effects.push(effect("return", "", "then", &fenced(returned)?, span));
+            let value = fenced(returned)?;
+            // The clause already says the value is returned: a `return` the
+            // reader kept inside the span is the writer's keyword, not part of
+            // the value (`returns `return Ok(x)`` is `return Ok(x)`).
+            let value = value
+                .strip_prefix("return ")
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .unwrap_or(&value);
+            effects.push(effect("return", "", "then", value, span));
         }
         return Some(());
     }
@@ -972,6 +981,15 @@ fn declaration_clause(clause: &str) -> bool {
     ]
     .iter()
     .any(|cue| bare.trim_start().starts_with(cue))
+}
+
+/// Whether the text carries a clause separator (`;`) at the top level: outside
+/// a fence and outside a bracketed body (the `[…]` form; a brace or paren value
+/// is fenced). One scan with `split_clauses`, so a law that asks "is this one
+/// clause" and the sequence law that splits it cannot disagree about where a
+/// clause ends.
+pub(crate) fn has_clause_separator(text: &str) -> bool {
+    split_clauses(text).len() > 1
 }
 
 fn split_clauses(text: &str) -> Vec<String> {
@@ -1210,6 +1228,53 @@ mod tests {
         // No keyword was declared, so the effect carries none; the object
         // slot stays the bind key it has always been.
         assert_eq!(effects[0].object, "let");
+    }
+
+    #[test]
+    fn a_bracketed_guard_run_is_a_branch_and_a_tail() {
+        // An early return closes the branch, so the bind run is bracketed and
+        // the clauses after the bracket are the outer sequence's tail.
+        let effects = sequence_spec(
+            "`f` when `let Some((verb, object)) = relation.split_once(' ')`, [binds `cue` to `match verb { \"evict\" => \"evicts\", other => return Err(other) }`; then `return Ok(format!(\"{cue} the {object}\"))`]; binds `cue` to `match (relation, positive) { (\"skip\", true) => \"skip\", other => return Err(other) }` and returns `Ok(cue.to_string())`.",
+            &span(),
+        )
+        .expect("guard run");
+        let kinds: Vec<&str> = effects.iter().map(|effect| effect.kind).collect();
+        assert_eq!(
+            kinds,
+            vec!["when", "bind", "stmt", "endwhen", "bind", "return"]
+        );
+        // The branch's statement keeps the return the source wrote.
+        assert_eq!(
+            effects[2].object,
+            "return Ok(format!(\"{cue} the {object}\"))"
+        );
+        // The tail is the function's value, not a second branch step.
+        assert_eq!(effects[5].object, "Ok(cue.to_string())");
+    }
+
+    #[test]
+    fn a_returned_value_does_not_carry_the_return_keyword() {
+        // The clause already says the value is returned; a `return` the reader
+        // kept inside the span would write `return return …`.
+        let effects = sequence_spec(
+            "`f` when `c`, [returns `return Ok(1)`]; returns nothing.",
+            &span(),
+        )
+        .expect("redundant return");
+        let kinds: Vec<&str> = effects.iter().map(|effect| effect.kind).collect();
+        assert_eq!(kinds, vec!["when", "return", "endwhen", "return"]);
+        assert_eq!(effects[1].object, "Ok(1)");
+    }
+
+    #[test]
+    fn only_a_top_level_semicolon_is_a_clause_boundary() {
+        assert!(has_clause_separator("a; b"));
+        assert!(has_clause_separator("a `x`; `y`"));
+        // A fence is one value; a bracket is one clause.
+        assert!(!has_clause_separator("a `x; y` b"));
+        assert!(!has_clause_separator("a `x ``y; z`` w` b"));
+        assert!(!has_clause_separator("a [x; y] b"));
     }
 }
 
