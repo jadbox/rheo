@@ -40,13 +40,13 @@ named in `log.md` and are not re-measured here.
 
 | surface | figure | note |
 | --- | --- | --- |
-| Rust corpus **†** | **4162 · refused_synth 0 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; gate 187 at `354d1f8` measures **4024 / 0** clean |
+| Rust corpus **†** | **4163 · refused_synth 0 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; gate 188 at `b3db1a0` measures **4024 / 0** clean |
 | Reading the workspace **†** | **3926/3926 explained, 0 refused** (24 crates, working tree) | `audit crates/*/src`; 142 duplicate bodies were silently collapsed before 2026-11-30 |
 | Prose claims **†** | README **15** · philosophy 5 · **0 contradictions over 252 documents** | 19 skipped in the README; the cap is the bracketed annotation |
 | Prose golds | holdout 46/46 · judgment **11/11, false_answers 0** · register **12/12** | strict under `RHEO_REQUIRE_INPUTS` |
 | Prose contrast **†** | **15/15 recall · wrong 0** · 446 claims · 298 skipped | 15 seeded + 15 consistent docs; each finding cites both lines |
 | TS reading | **21/21 explained, 21/21 identical**; nanoid 20/20, tinyglobby 20/20; daily-ts2 **24/24** | class methods, async, generics, `+=`, place accumulators |
-| Python reading **†** | **17/17 explained** on the breadth package (values, owner names, guards, a recovery, nested `def`, a generator) | no `check`/`optimize` pass; a yield loop with a tail refuses |
+| Python reading **†** | **17/17 explained** on the breadth package (values, owners, guards, a recovery, nested `def`, generators) | no `check`/`optimize` pass; a yield loop with a tail refuses |
 | Python docstrings **†** | **claims with absolute lines; a claim-free docstring refuses by name** | `audit <file.py> --docstring`; `"""`/`'''`, one-line, prefixed `r`; bytes/f-strings and exotic headers are named limits |
 | Documented contract **†** | `explain` prints holds / violated / refused for `# Safety`/`# Panics`/`# Errors` | Rust first (`62d8b08`); the body's own requirements are the next gap |
 | Body contract **†** | `explain` states an uncaught loop failure; the body does not undo earlier iterations | Rust: the `?`/`try!` expression (`2ee9822`); TS: any call, an exception is untyped; Python absent |
@@ -58,7 +58,7 @@ named in `log.md` and are not re-measured here.
 | Names **†** | a printed name resolves for `check`/`explain`/`optimize`/`edit`/`write`; a bare duplicate hints its qualified forms | repeated names print `Item.label`; `Item.label` resolves |
 | Dogfood crates | `storefront`, `session-store`, `rate-limit`, `rate-limit-ts`, `unit`, `unit-ts`, `opt-real`, `daily-rust`, `daily-ts`, `daily-rust2`, `daily-ts2`, `breadth` | each with its own tests; the 2026-12-01 findings are in the log |
 | Construct path | verified in the target's crate; a rejected body is reverted | `crates/rheo-cli/tests/revert.rs` |
-| Gate **†** | workspace, **exit 0** (gate 187, `354d1f8` clean checkout) | 235 binaries, 0 failures |
+| Gate **†** | workspace, **exit 0** (gate 188, `b3db1a0` clean checkout) | 235 binaries, 0 failures |
 | Warnings **†** | clippy **0** · build **0** (working tree) | `--workspace --all-targets`; 42 → 0 in `2be5765` |
 
 ## Next work (value order)
