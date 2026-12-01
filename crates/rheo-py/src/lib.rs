@@ -788,6 +788,18 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
             at = end;
             continue;
         }
+        if let Some(condition) = header.strip_prefix("while ") {
+            // A conditional loop is the shared grammar's `while c [ … ]`; the
+            // adapter supplies its spelling and the body's clauses.
+            let inner = body_clauses(&block[at + 1..end])?;
+            out.push(format!(
+                "while {} [{}]",
+                rheo_reason::adapter::fence(condition.trim()),
+                inner.join("; ")
+            ));
+            at = end;
+            continue;
+        }
         if header.starts_with("def ")
             || header.starts_with("async def ")
             || header.starts_with("class ")

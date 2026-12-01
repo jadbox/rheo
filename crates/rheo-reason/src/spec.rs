@@ -282,6 +282,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     effect.kind,
                     "stmt"
                         | "loop"
+                        | "while"
                         | "loop_sum"
                         | "loop_product"
                         | "retif"

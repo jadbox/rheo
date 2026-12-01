@@ -1907,6 +1907,11 @@ refuses the whole sentence rather than being dropped.
 terminated segments as steps; a macro invocation (`println!("{}")`) keeps its own
 law and its own phrasing.
 
+**A conditional loop is a statement.** `while c [ … ]` is the shared grammar's
+form; every adapter spells its own `while`/`for` header and the body's clauses.
+A loop with no iterable (`while queue:`) is not an unknown control shape, and a
+sequence that is one loop is a body.
+
 **A signature may span lines.** In Python the body starts after the colon that
 closes the header at bracket depth zero, not after the `def` line: a multi-line
 signature (`def f(\n    x: T,\n) -> R:`) is one header. A reader that ends the
