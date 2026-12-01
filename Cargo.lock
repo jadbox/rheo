@@ -601,6 +601,7 @@ dependencies = [
  "rheo-code",
  "rheo-host",
  "rheo-library",
+ "rheo-py",
  "rheo-read",
  "rheo-reason",
  "rheo-repair",
@@ -616,6 +617,7 @@ dependencies = [
 name = "rheo-code"
 version = "0.1.0"
 dependencies = [
+ "rheo-py",
  "rheo-reason",
  "rheo-rust",
  "rheo-ts",
@@ -629,6 +631,7 @@ dependencies = [
  "plugin-lsp",
  "rheo-code",
  "rheo-library",
+ "rheo-py",
  "rheo-reason",
  "rheo-rust",
  "rheo-ts",
@@ -654,6 +657,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rheo-py"
+version = "0.1.0"
+dependencies = [
+ "rheo-reason",
+]
+
+[[package]]
 name = "rheo-read"
 version = "0.1.0"
 dependencies = [
@@ -673,9 +683,6 @@ name = "rheo-reason"
 version = "0.1.0"
 dependencies = [
  "rheo-algebra",
- "tree-sitter",
- "tree-sitter-javascript",
- "tree-sitter-typescript",
  "unicode-segmentation",
 ]
 
@@ -713,9 +720,12 @@ dependencies = [
 name = "rheo-serve"
 version = "0.1.0"
 dependencies = [
+ "personality-plugin",
  "plugin-bash",
+ "plugin-calc",
  "plugin-lp",
  "rheo-build",
+ "rheo-code",
  "rheo-host",
  "rheo-library",
  "rheo-reason",
