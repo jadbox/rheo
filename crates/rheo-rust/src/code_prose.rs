@@ -2421,6 +2421,8 @@ fn block_then_tail(name: &str, prefix: &str, body: &str) -> Result<Option<String
             } else {
                 then
             };
+            // The comma stays: the writer parses `for each … , [clause]`
+            // (measured: dropping it costs 2 differs, 2 lossy, 4 inconclusive).
             format!("for each `{pattern}` in `{iter}`, {then}")
         };
         (head, tail, then_composed)
@@ -2428,14 +2430,21 @@ fn block_then_tail(name: &str, prefix: &str, body: &str) -> Result<Option<String
         return Ok(None);
     };
     if tail.is_empty() {
-        // The block is the whole body. Only a branch that needed composition
-        // (bindings/statements) is a complete description; a bare `if { … }`
-        // with no else is not, and keeps refusing.
-        return if composed {
-            Ok(Some(format!("`{name}` {head}.")))
+        // The block is the whole body. The statements before it are not
+        // dropped: `let a = 1; for … { … }` is a binding and a loop, and the
+        // loop's own sentence would otherwise swallow the binding. Only a
+        // branch that needed composition (bindings/statements) is a complete
+        // description; a bare `if { … }` with no else is not, and keeps
+        // refusing.
+        if !composed {
+            return Ok(None);
+        }
+        let binding = prefix.trim().trim_end_matches(';').trim();
+        return Ok(Some(if binding.is_empty() {
+            format!("`{name}` {head}.")
         } else {
-            Ok(None)
-        };
+            format!("`{name}` {binding}; {head}.")
+        }));
     }
     explain_with_tail(name, prefix, head, &tail).map(Some)
 }

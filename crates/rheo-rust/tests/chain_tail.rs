@@ -519,3 +519,16 @@ fn a_body_that_is_one_expression_is_still_the_value_tail() {
     let made = synth_with(&spec, Some("pub fn a(x: usize) -> usize")).expect("synth");
     assert_eq!(made.body, "x");
 }
+
+#[test]
+fn a_binding_before_a_whole_body_loop_is_not_swallowed() {
+    // The loop is the last statement, so its clause is the body's head. The
+    // binding before it is still a clause of the same body: dropping it read
+    // `let a = 1; for i in 0..10 {}` as "for each i …, does nothing".
+    let source = "fn count(n: u32) {\n    let a = 1;\n    for i in 0..n {\n    }\n}";
+    let sentence = explain_function(source).expect("explain");
+    assert!(sentence.contains("binds a to `1`; for each"), "{sentence}");
+    let source = "fn total(n: u32) -> u32 {\n    let a = 1;\n    for i in 0..n {\n        let x = f(i);\n        let _ = x;\n    }\n    a\n}";
+    let sentence = explain_function(source).expect("explain");
+    assert!(sentence.contains("binds a to `1`; for each"), "{sentence}");
+}

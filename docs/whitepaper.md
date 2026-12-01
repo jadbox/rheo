@@ -1185,6 +1185,14 @@ clause pair**: `otherwise [when c [..]]` followed by `otherwise [..]` nests, so
 one `when` chain is one `if`/`elif`/`else`; a writer that has `elif`/`else if`
 spells it, and a bare fallthrough after the chain stays a sibling tail.
 
+**A body's statements before its whole-body block are clauses of the same
+body.** When the last statement is a control block (`for`, `while`, the guard
+chain), the block's own clause is the body's head, and the statements before it
+are still clauses of that body: `let a = 1; for i in 0..n { }` is "binds a to
+1; for each i …". Reading the block as the whole body and dropping the prefix
+loses a statement the source wrote; one Rust sweep measured 21 published
+functions this way.
+
 **A scope is a clause with a block.** `with <resource> as <binder> [ … ]`
 binds a resource whose lifetime is the block: the header's operands are code
 spans, the body is the clause grammar's own block, and the adapter spells the
