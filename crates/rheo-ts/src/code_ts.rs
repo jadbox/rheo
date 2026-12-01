@@ -191,6 +191,19 @@ fn function_body(source: &str, name: &str) -> Result<String, String> {
         });
     }
     let slice = &source[start..end];
+    slice_body(slice)
+}
+
+/// The body of a slice that already bounds one function. A caller that holds
+/// the range — a `check`, a refactor, an optimize — needs no second lookup, and
+/// a class member's slice carries no class, so its qualified name
+/// (`PriceCache.put`) cannot be rebuilt from it. The slice is the function.
+pub fn explain_slice(slice: &str, name: &str) -> Result<String, String> {
+    explain_body(name, &strip_comments(&slice_body(slice)?))
+}
+
+/// The body between the slice's outer braces, or an arrow's expression.
+fn slice_body(slice: &str) -> Result<String, String> {
     if let Some(open) = body_open(slice) {
         let close = matching(slice, open, '{', '}').ok_or("unbalanced body")?;
         return Ok(slice[open + 1..close].trim().to_string());
@@ -3630,6 +3643,23 @@ pub fn function_header(slice: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_class_member_slice_explains_under_its_qualified_name() {
+        // `check` holds the member's range, so the slice carries no class; the
+        // qualified name the audit prints must still resolve.
+        let source = "export class PriceCache {\n  size(): number {\n    return this.entries.size;\n  }\n}\n";
+        let (start, end) = function_range(source, "PriceCache.size").expect("range");
+        let slice = &source[start..end];
+        assert!(
+            function_range(slice, "PriceCache.size").is_none(),
+            "a member slice has no class to name"
+        );
+        assert_eq!(
+            explain_slice(slice, "PriceCache.size").expect("slice"),
+            "`PriceCache.size` returns `this.entries.size`."
+        );
+    }
 
     #[test]
     fn a_loop_tail_keeps_the_accumulator() {

@@ -22,12 +22,13 @@ and [`docs/archive/tasks-2026-11-30.md`](./docs/archive/tasks-2026-11-30.md)
 
 | surface | figure | note |
 | --- | --- | --- |
-| Rust corpus | **4006 fast · wrong 0 · refused_spec 0 · refused_explain 0 · lossy 0** | the gate runs the full set |
+| Rust corpus | **4012 fast · wrong 0 · refused_spec 0 · refused_explain 0 · lossy 0** | the gate runs the full set |
 | Authored TS / published TS | **63/63** and **233/233 exact**, 0 refused | `scripts/scan-ts.py`, `scripts/scan-published-ts.sh` |
 | External Rust read-back | 493/495 exact · 2 refused (last measured) | memchr 326/326, either 118/119, itoa 6/6, ryu 43/44 |
 | Prose golds | holdout 46/46 · judgment **11/11, false_answers 0** · register **12/12** | separate files, strict under `RHEO_REQUIRE_INPUTS` |
 | Optimizer | 5 laws; two fresh dogfood rewrites (guarded fold, search) | each gated by the crate's own tests |
 | TS request door | constructs verify with `tsc`; signature types import as types | `tmpagent/inbox` 7/7 identical |
+| TS reading | **21/21 explained, 21/21 identical** | `tmpagent/storefront`: class methods, async, generics |
 | Dogfood | 23/23 byte-exact `check` across 14 packages | the dated record is in `log.md` |
 | Construct path | verified in the target's crate; a rejected body is **reverted** | regression `crates/rheo-cli/tests/revert.rs` |
 | Gate | ~40 s, 201 binaries | `scripts/test-parallel.sh` |
@@ -55,6 +56,18 @@ and [`docs/archive/tasks-2026-11-30.md`](./docs/archive/tasks-2026-11-30.md)
 Every body the reader accepts now round-trips; the only write-direction gap is
 the 19 synthesise refusals above. Past statuses, decisions, and dated records
 are in [`log.md`](./log.md).
+
+## A name the tool prints is a name it accepts (2026-11-30)
+
+The audit prints a TypeScript class method as `PriceCache.put`. Two defects
+refused it: the selector's `is_function_name` rejected the dot, and the
+rebuilder re-derived the range from the member's *slice*, which carries no
+class, so the qualified name could not be rebuilt from it. The law: a
+qualified name is one identifier with **one** separator style (`.`, or `::`),
+and a slice a caller has already bounded **is** the function —
+`rheo_ts::explain_slice` — so `check`, `refactor_ts`, and `optimize_ts_with`
+resolve the printed name. A bare member name stays refused (the owner is what
+makes it unambiguous).
 
 ## One condition grammar: decision 0160 — the contract
 

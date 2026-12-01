@@ -26,11 +26,23 @@ fn unquote(text: &str) -> String {
         .to_string()
 }
 
+/// A name as an adapter prints it: an identifier, optionally qualified by the
+/// type that owns it (`PriceCache.put`, `Counter::bump`). The audit prints
+/// these names, so the selector must accept them; one separator style, never
+/// mixed, so a stray `a.b::c` is not a name.
 fn is_function_name(text: &str) -> bool {
+    let parts: Vec<&str> = if text.contains("::") {
+        text.split("::").collect()
+    } else {
+        text.split('.').collect()
+    };
     !text.is_empty()
-        && text
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        && parts.iter().all(|part| {
+            !part.is_empty()
+                && part
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        })
 }
 
 /// Resolve the many human forms to one target:
@@ -94,6 +106,22 @@ pub(crate) fn resolve_target(text: &str) -> Result<Target, String> {
         return Ok(Target::Dir(path));
     }
     Err(format!("{} is not a file or a directory", text))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_qualified_name_is_a_function_name() {
+        // The audit prints `PriceCache.put`; the selector must accept it.
+        assert!(is_function_name("put"));
+        assert!(is_function_name("PriceCache.put"));
+        assert!(is_function_name("Counter::bump"));
+        assert!(!is_function_name("a.b::c"));
+        assert!(!is_function_name(".put"));
+        assert!(!is_function_name("a b"));
+    }
 }
 
 /// Every code file under a directory, skipping build and dependency trees.
@@ -1140,7 +1168,7 @@ fn rebuild_ts(source: &str, name: &str) -> Result<ExitCode, String> {
     let Some(header) = rheo_ts::function_header(slice) else {
         return refused("the function has no header");
     };
-    let prose = match rheo_ts::explain_function(slice, name) {
+    let prose = match rheo_ts::explain_slice(slice, name) {
         Ok(prose) => prose,
         Err(reason) => return refused(&reason),
     };

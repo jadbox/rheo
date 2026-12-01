@@ -491,7 +491,9 @@ pub fn refactor_ts(root: &Path, file: &str, name: &str) -> Result<Applied, Strin
         .ok_or_else(|| format!("no function `{name}` in the file"))?;
     let slice = &source[start..end];
     let header = rheo_ts::function_header(slice).ok_or("the function has no body")?;
-    let prose = rheo_ts::explain_function(slice, name)?;
+    // The slice is already bounded, so explain it directly: a class member's
+    // slice carries no class, and its qualified name is only resolvable here.
+    let prose = rheo_ts::explain_slice(slice, name)?;
     let spec = rheo_reason::spec::project_prose("update", &prose)?;
     let generated = ts_synth(&spec, &header, &source, slice)?;
     let package = package_root(&path)?;
@@ -1693,7 +1695,7 @@ fn optimize_ts_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport, S
         let Some(header) = rheo_ts::function_header(slice) else {
             continue;
         };
-        let prose = match rheo_ts::explain_function(slice, &name) {
+        let prose = match rheo_ts::explain_slice(slice, &name) {
             Ok(prose) => prose,
             Err(reason) => {
                 report.refused.push((name, reason));
