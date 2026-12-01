@@ -2187,9 +2187,19 @@ fn py_function_harness(root: &Path) -> Result<(Vec<String>, usize), String> {
     let mut ran = 0usize;
     for line in text.lines() {
         if let Some(rest) = line.strip_prefix("FAIL ") {
-            let name = rest.split(": ").next().unwrap_or(rest).trim().to_string();
-            if !failures.contains(&name) {
-                failures.push(name);
+            // `FAIL <path>::<test>: <Type>: <message>`: the failure's kind is
+            // part of its signature, so a test that failed one way before and
+            // another way after is a new failure, not a pre-existing one.
+            let mut parts = rest.splitn(3, ": ");
+            let name = parts.next().unwrap_or(rest).trim();
+            let detail = parts.next().map(str::trim).unwrap_or("");
+            let signature = if detail.is_empty() {
+                name.to_string()
+            } else {
+                format!("{name}: {detail}")
+            };
+            if !failures.contains(&signature) {
+                failures.push(signature);
             }
         }
         if let Some(rest) = line.strip_prefix("RAN ")
@@ -2214,15 +2224,30 @@ fn py_unittest_report(root: &Path) -> Result<(Vec<String>, usize), String> {
     );
     let mut failures: Vec<String> = Vec::new();
     let mut ran = 0usize;
+    // The exception line of a traceback starts at column zero: `AssertionError:
+    // …` or `NameError: …`. It names the failure's kind, and a kind that
+    // changes between the two runs is a new failure.
+    let mut pending: Option<String> = None;
     for line in text.lines() {
         if let Some(rest) = line
             .strip_prefix("FAIL: ")
             .or_else(|| line.strip_prefix("ERROR: "))
         {
-            let name = rest.split(" (").next().unwrap_or(rest).trim().to_string();
-            if !failures.contains(&name) {
-                failures.push(name);
+            pending = Some(rest.split(" (").next().unwrap_or(rest).trim().to_string());
+            continue;
+        }
+        if let Some(name) = pending.clone()
+            && let Some((kind, message)) = line.split_once(": ")
+            && kind.chars().next().is_some_and(char::is_uppercase)
+            && kind
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '.')
+        {
+            let signature = format!("{name}: {kind}: {message}");
+            if !failures.contains(&signature) {
+                failures.push(signature);
             }
+            pending = None;
         }
         if let Some(rest) = line.trim().strip_prefix("Ran ")
             && let Some(count) = rest.split(' ').next()
@@ -2935,6 +2960,42 @@ mod tests {
         assert!(report.unchanged);
         let _ = std::fs::remove_dir_all(&dir);
     }
+    #[test]
+    fn a_pre_existing_failure_keeps_its_kind() {
+        // A test that failed with `AssertionError` before a write and fails
+        // with `NameError` after it is a *new* failure: the signature carries
+        // the exception kind, not only the test's name.
+        let dir = std::env::temp_dir().join(format!("rheo-host-pykind-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let test_file = dir.join("test_sample.py");
+        std::fs::write(
+            &test_file,
+            "import unittest\n\nclass T(unittest.TestCase):\n    def test_thing(self):\n        self.assertEqual(1, 2)\n",
+        )
+        .unwrap();
+        let (before, ran) = crate::update::py_unittest_report(&dir).unwrap();
+        assert_eq!(ran, 1, "{before:?}");
+        assert!(
+            before
+                .iter()
+                .any(|failure| failure.contains("AssertionError")),
+            "{before:?}"
+        );
+        std::fs::write(
+            &test_file,
+            "import unittest\n\nclass T(unittest.TestCase):\n    def test_thing(self):\n        raise NameError(\"boom\")\n",
+        )
+        .unwrap();
+        let (after, _) = crate::update::py_unittest_report(&dir).unwrap();
+        assert!(
+            after.iter().any(|failure| failure.contains("NameError")),
+            "{after:?}"
+        );
+        assert_ne!(before, after);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_python_optimize_rewrites_a_loop_the_tests_cover() {
         let dir = std::env::temp_dir().join(format!("rheo-host-pyopt-{}", std::process::id()));
