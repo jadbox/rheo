@@ -40,7 +40,7 @@ named in `log.md` and are not re-measured here.
 
 | surface | figure | note |
 | --- | --- | --- |
-| Rust corpus **†** | **4124 · refused_synth 10 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; a clean checkout of `acdcf16` measures **3987**, same guardrails — the gap is the untracked probability crate |
+| Rust corpus **†** | **4129 · refused_synth 10 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; a clean checkout of `acdcf16` measures **3987**, same guardrails — the gap is the untracked probability crate |
 | Reading the workspace **†** | **3926/3926 explained, 0 refused** (24 crates, working tree) | `audit crates/*/src`; 142 duplicate bodies were silently collapsed before 2026-11-30 |
 | Prose claims **†** | README **15** · philosophy 5 · **0 contradictions over 252 documents** | 19 skipped in the README; the cap is the bracketed annotation |
 | Prose golds | holdout 46/46 · judgment **11/11, false_answers 0** · register **12/12** | strict under `RHEO_REQUIRE_INPUTS` |
@@ -49,6 +49,7 @@ named in `log.md` and are not re-measured here.
 | Python reading **†** | **14/17 explained** on the breadth package (values, owner names, exit guards, a recovery) | no `check`/`optimize` pass; two decorators and a generator `yield` still refuse |
 | Python docstrings **†** | **claims with absolute lines; a claim-free docstring refuses by name** | `audit <file.py> --docstring`; `"""`/`'''`, one-line, prefixed `r`; bytes/f-strings and exotic headers are named limits |
 | Documented contract **†** | `explain` prints holds / violated / refused for `# Safety`/`# Panics`/`# Errors` | Rust first (`62d8b08`); the body's own requirements are the next gap |
+| Body contract **†** | `explain` states an uncaught loop-call failure; the body does not undo earlier iterations | Rust/TS (`2c58f0c`); a Python call loop is not yet in the line |
 | Authored / published TS | 63/63 and 233/233 exact, 0 refused | `scripts/scan-ts.py`, `scripts/scan-published-ts.sh` |
 | External Rust read-back | 493/495 exact · 2 refused | itoa lib.rs spot check 7/8; `format` is the `unsafe {…}` arm |
 | Optimizer | Rust 5 laws · TS 3 fire on a covered package | each rewrite gated by the crate's own tests |
@@ -267,11 +268,11 @@ writers are already `&[Stmt]`-shaped, which is what makes this cheap.
   `(`, `)`, `=`, `[`, `^`, `~` is rejected as non-prose, so `20/20 (1.00)` and
   the `46/46` row are never read. Relaxing that filter means reading equations;
   item 10 (c) is where it lands.
-- **The audit sentence is the clause echo, not the contract.** The declared
-  half landed (`62d8b08`): `explain` prints the `# Safety`/`# Panics`/
-  `# Errors` verdict. The body's own requirements (preconditions, partial
-  failure) are still unstated; a real TypeScript `replay` omitted its count
-  and partial failure.
+- **The audit sentence is the clause echo, not the contract.** Both contract
+  halves now print: the declared `# Safety`/`# Panics`/`# Errors` verdict
+  (`62d8b08`) and the body's uncaught loop-call failure (`2c58f0c`). The
+  sentence itself still echoes clauses; a real TypeScript `replay` omits its
+  count/return contract.
 - **Python has no `check`/`optimize`.** `explain` reads it; the write path and
   the name selector refuse by contract. On a real 17-function package, 10 read;
   `if x: raise` and `try/except` refuse by name.
