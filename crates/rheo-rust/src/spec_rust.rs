@@ -240,6 +240,11 @@ pub(crate) fn synth_rust_body(
                 .ok_or("the signature has no function name")?;
             let mut body = String::new();
             for (binding, value) in steps {
+                // A bare comma list is Python's pattern; Rust spells a tuple
+                // `(a, b)`, which the sentence carries in its brackets.
+                if rheo_reason::adapter::is_binder_pattern(binding) && binding.contains(',') {
+                    return Err("a destructuring binding is not declared for Rust".to_string());
+                }
                 body.push_str(&format!("let {binding} = {value};\n"));
             }
             body.push_str(tail);
@@ -2803,6 +2808,27 @@ pub fn lsp_request(text: &str) -> Result<Option<String>, String> {
     // function carries its string literal through `\"`.
     let escaped = function.replace('\\', "\\\\").replace('"', "\\\"");
     Ok(Some(format!("add a function \"{escaped}\" to {file}")))
+}
+
+#[cfg(test)]
+mod restate_tests {
+    use super::synth_with;
+
+    #[test]
+    fn a_destructuring_binding_is_not_declared_for_rust() {
+        // A comma pattern is Python's surface; Rust would emit
+        // `let items, errors = …`, which is not a program.
+        let spec = rheo_reason::adapter::project_prose(
+            "p",
+            "`f` binds `items, errors` to `parse_lines(text)`; returns `items`.",
+        )
+        .expect("spec");
+        assert_eq!(
+            synth_with(&spec, Some("fn f(text: String) -> Vec<String>"))
+                .expect_err("a comma pattern has no Rust spelling"),
+            "a destructuring binding is not declared for Rust"
+        );
+    }
 }
 
 #[cfg(test)]

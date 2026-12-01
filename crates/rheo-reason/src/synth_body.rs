@@ -823,6 +823,38 @@ fn binding_pattern(text: &str) -> bool {
             .next()
             .is_some_and(|ch| ch.is_ascii_uppercase())
             && (text.contains('(') || text.contains('{')))
+        // A comma list of names is one pattern (`items, errors`): Python's
+        // destructuring binding. It is a surface, not an identifier; the
+        // adapter spells it and the other writers refuse it by name.
+        || crate::spec::is_binder_pattern(text)
+}
+
+/// A bare tuple value: a comma outside every bracket or quote. `a, b` is a
+/// tuple at the value slot; `f(a, b)` and `(a, b)` are one value.
+fn bare_tuple(text: &str) -> bool {
+    let mut depth = 0i32;
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    for ch in text.chars() {
+        if let Some(open) = quote {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == open {
+                quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '"' | '\'' | '`' => quote = Some(ch),
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            ',' if depth == 0 => return true,
+            _ => {}
+        }
+    }
+    false
 }
 
 fn declared(effect: &crate::spec::Effect) -> String {
@@ -843,6 +875,11 @@ fn restate_body(spec: &Spec) -> Result<Body, String> {
                 let value = effect.relation.trim();
                 if !binding_pattern(name) {
                     return Err(format!("`{name}` is not a binding name"));
+                }
+                if name.contains(',') && bare_tuple(value) {
+                    return Err(format!(
+                        "a binding value is one expression, not a tuple: `{value}`"
+                    ));
                 }
                 if !crate::code_source::is_expression(value) {
                     return Err(format!("`{value}` is not an expression"));
@@ -1945,6 +1982,36 @@ mod tests {
     }
 
     use super::binding_pattern;
+
+    #[test]
+    fn a_comma_binding_is_a_pattern_not_a_place() {
+        assert!(binding_pattern("items, errors"));
+        assert!(binding_pattern("old, new"));
+        // An index or a field is a place, not a pattern.
+        assert!(!binding_pattern("items[0], errors"));
+        assert!(!binding_pattern("self.items, errors"));
+        // A bare tuple value has no single-expression spelling this pass; the
+        // writer must not invent parentheses.
+        let spec = crate::spec::project_prose(
+            "p",
+            "`f` binds `items, errors` to `text.split(\":\"), []`; returns `items`.",
+        )
+        .expect("spec");
+        assert_eq!(
+            body_from_spec(&spec).expect_err("a tuple value"),
+            "a binding value is one expression, not a tuple: `text.split(\":\"), []`"
+        );
+        // One call value is one destructuring sentence.
+        let spec = crate::spec::project_prose(
+            "p",
+            "`f` binds `items, errors` to `parse_lines(text)`; returns `items`.",
+        )
+        .expect("spec");
+        assert!(matches!(
+            body_from_spec(&spec).expect("body"),
+            Body::Restate { .. }
+        ));
+    }
 
     #[test]
     fn a_struct_pattern_is_a_binding_pattern() {

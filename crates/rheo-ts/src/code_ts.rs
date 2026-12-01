@@ -2837,6 +2837,13 @@ fn ts_statements(body: &rheo_reason::adapter::Body) -> Result<Option<String>, St
             let mut out = String::new();
             for (name, value) in steps {
                 let (word, name) = declaration_word(name, false);
+                // A bare comma list is Python's pattern; TypeScript spells a
+                // destructuring declaration `[a, b]` or `{ a, b }`.
+                if rheo_reason::adapter::is_binder_pattern(name) && name.contains(',') {
+                    return Err(
+                        "a destructuring binding is not declared for TypeScript".to_string()
+                    );
+                }
                 out.push_str(&format!("  {word} {name} = {value};\n"));
             }
             out.push_str(&format!("  return {tail};\n"));
@@ -4027,6 +4034,22 @@ mod tests {
             made.body.contains("const { x, y } = point;"),
             "{}",
             made.body
+        );
+    }
+
+    #[test]
+    fn a_destructuring_binding_refuses_by_name() {
+        // A Python-shaped comma pattern has no TypeScript destructuring
+        // declaration in this pass: `let items, errors = …` is not a program.
+        let spec = rheo_reason::adapter::project_prose(
+            "t",
+            "`f` binds `items, errors` to `parse_lines(text)`; returns `items`.",
+        )
+        .expect("spec");
+        assert_eq!(
+            synthesize_spec(&spec, "export function f(text: string): string[]")
+                .expect_err("a comma pattern has no TypeScript spelling"),
+            "a destructuring binding is not declared for TypeScript"
         );
     }
 

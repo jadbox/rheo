@@ -761,6 +761,19 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
 /// name is a quoted step, so every leaf is attributed.
 fn python_clause(line: &str) -> String {
     let line = line.trim();
+    // `items, errors = …` binds a pattern: a comma list of names is not a
+    // place, so it is a binding before the mutation law can read it. A single
+    // name, an index, or a field stays a place.
+    if let Some((target, value)) = line.split_once(" = ")
+        && target.contains(',')
+        && rheo_reason::adapter::is_binder_pattern(target)
+    {
+        return format!(
+            "binds {} to {}",
+            rheo_reason::adapter::fence(target.trim()),
+            rheo_reason::adapter::fence(value.trim())
+        );
+    }
     // `out: dict[str, int] = {}` declares a typed local: the colon is a type,
     // not a place, so it is a binding before the mutation law can read it.
     if let Some((target, value)) = line.split_once(" = ")
@@ -2609,6 +2622,25 @@ def sign(x):
             made.source.contains("out: dict[str, int] = {}"),
             "{}",
             made.source
+        );
+    }
+
+    #[test]
+    fn a_tuple_assignment_binds_a_pattern_not_a_place() {
+        // `items, errors = parse_lines(text)` is a destructuring binding: the
+        // comma list is a pattern, so the mutation law never reads a place.
+        let source = "def split_pair(text: str) -> tuple[list[str], list[str]]:\n    items, errors = parse_lines(text)\n    return items\n";
+        let text = explain_function(source, "split_pair").expect("explain");
+        assert!(
+            text.contains("binds `items, errors` to `parse_lines(text)`"),
+            "{text}"
+        );
+        // One name, an index, and a field stay places.
+        assert_eq!(python_clause("errors = []"), "sets `errors` to `[]`");
+        assert_eq!(python_clause("items[0] = x"), "sets `items[0]` to `x`");
+        assert_eq!(
+            python_clause("self.label = value"),
+            "sets `self.label` to `value`"
         );
     }
 
