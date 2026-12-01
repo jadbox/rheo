@@ -30,6 +30,20 @@ fn unquote(text: &str) -> String {
 /// type that owns it (`PriceCache.put`, `Counter::bump`). The audit prints
 /// these names, so the selector must accept them; one separator style, never
 /// mixed, so a stray `a.b::c` is not a name.
+/// A printed owner may carry the declaration's generics (`find<'a>`); the
+/// function's name is the part every verb resolves.
+fn bare_function_name(name: &str) -> String {
+    let Some(at) = name.find('<') else {
+        return name.to_string();
+    };
+    let base = name[..at].trim_end();
+    if name.ends_with('>') && is_function_name(base) {
+        base.to_string()
+    } else {
+        name.to_string()
+    }
+}
+
 fn is_function_name(text: &str) -> bool {
     let parts: Vec<&str> = if text.contains("::") {
         text.split("::").collect()
@@ -60,7 +74,7 @@ pub(crate) fn resolve_target(text: &str) -> Result<Target, String> {
     if let Some(after) = rest.strip_prefix("function ")
         && let Some((name, path)) = after.split_once(" in ")
     {
-        let (name, path) = (unquote(name), unquote(path));
+        let (name, path) = (bare_function_name(&unquote(name)), unquote(path));
         if is_function_name(&name) && Path::new(&path).is_file() {
             return Ok(Target::Function {
                 file: PathBuf::from(path),
@@ -70,7 +84,7 @@ pub(crate) fn resolve_target(text: &str) -> Result<Target, String> {
     }
     // `<path> function <fn>`
     if let Some((path, name)) = rest.split_once(" function ") {
-        let (path, name) = (unquote(path), unquote(name));
+        let (path, name) = (unquote(path), bare_function_name(&unquote(name)));
         if is_function_name(&name) && Path::new(&path).is_file() {
             return Ok(Target::Function {
                 file: PathBuf::from(path),
@@ -80,7 +94,7 @@ pub(crate) fn resolve_target(text: &str) -> Result<Target, String> {
     }
     // `<path>:<fn>` (the older rebuild spelling)
     if let Some((path, name)) = rest.rsplit_once(':') {
-        let (path, name) = (unquote(path), unquote(name));
+        let (path, name) = (unquote(path), bare_function_name(&unquote(name)));
         if is_function_name(&name) && Path::new(&path).is_file() {
             return Ok(Target::Function {
                 file: PathBuf::from(path),
@@ -90,7 +104,7 @@ pub(crate) fn resolve_target(text: &str) -> Result<Target, String> {
     }
     // `<fn> in <path>`
     if let Some((name, path)) = rest.split_once(" in ") {
-        let (name, path) = (unquote(name), unquote(path));
+        let (name, path) = (bare_function_name(&unquote(name)), unquote(path));
         if is_function_name(&name) && Path::new(&path).is_file() {
             return Ok(Target::Function {
                 file: PathBuf::from(path),
@@ -1836,6 +1850,26 @@ mod tests {
         assert!(!is_function_name("a.b::c"));
         assert!(!is_function_name(".put"));
         assert!(!is_function_name("a b"));
+    }
+
+    #[test]
+    fn a_printed_generic_name_resolves_to_the_function() {
+        assert_eq!(bare_function_name("find<'a>"), "find");
+        assert_eq!(bare_function_name("Item.label"), "Item.label");
+        assert_eq!(bare_function_name("find"), "find");
+        let dir = std::env::temp_dir().join(format!("rheo-name-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let file = dir.join("lib.rs");
+        std::fs::write(&file, "pub fn find<'a>(x: &'a str) -> &'a str { x }\n").unwrap();
+        let target = format!("{}:find<'a>", file.display());
+        assert_eq!(
+            resolve_target(&target).map(|found| match found {
+                Target::Function { name, .. } => name,
+                other => format!("{other:?}"),
+            }),
+            Ok("find".to_string())
+        );
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
