@@ -1222,6 +1222,10 @@ fn disagreements(claims: &[Claim]) -> Vec<Finding> {
     groups
         .into_iter()
         .filter(|group| group.low.0 != group.high.0)
+        // Two numbers in one sentence are two clauses, and the subject bind is
+        // weakest exactly there; a contradiction needs two assertions. This is
+        // the same-sentence false shape the contrast gold excluded.
+        .filter(|group| claims[group.low.1].sentence != claims[group.high.1].sentence)
         .map(|group| {
             let low = &claims[group.low.1];
             let high = &claims[group.high.1];
@@ -1680,5 +1684,23 @@ The project ships in 12 weeks.
         assert!(rendered.contains("disagreement: `bundle` states 3 binary and 201 binary"));
         assert!(rendered.contains("line 2:"));
         assert!(rendered.contains("line 3:"));
+    }
+
+    #[test]
+    fn two_numbers_in_one_sentence_are_not_a_contradiction() {
+        // A single sentence with two clauses is where the subject bind is
+        // weakest; a contradiction needs two assertions. The French probe
+        // (`Le budget est 150 EUR et la réserve est 100 EUR`) bound both to
+        // the article `le` and reported a pair citing the same line twice.
+        let found = audit("# Budget\n\nLe budget est 150 EUR et la reserve est 100 EUR.\n");
+        assert!(
+            !found
+                .findings
+                .iter()
+                .any(|finding| matches!(finding, Finding::Overrun(o) if o.disagreement.is_some())),
+            "{:?}",
+            found.findings
+        );
+        assert!(!found.render().contains("disagreement:"), "{}", found.render());
     }
 }
