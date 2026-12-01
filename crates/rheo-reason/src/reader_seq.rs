@@ -173,7 +173,16 @@ pub fn explain_sequence(name: &str, body: &str) -> Option<String> {
         let control = ["if ", "for ", "while "]
             .iter()
             .any(|cue| statement.starts_with(cue));
-        if at + 1 == statements.len() && !terminated && !control && !local_item(statement) {
+        // A final unterminated `let` is a binding, not the function's value:
+        // the parent's `;` split may hand a sub-body that ends at the binding.
+        // The single-statement rule above already excludes `let `; this one
+        // did not, so `let output = …?` was quoted as `returns`.
+        if at + 1 == statements.len()
+            && !terminated
+            && !control
+            && !local_item(statement)
+            && !statement.starts_with("let ")
+        {
             clauses.push(format!("returns {}", fence(&flat(statement))));
             returned = true;
             continue;
@@ -663,19 +672,19 @@ fn lossless_block(block: &str) -> bool {
         let statement = statement.trim();
         if let Some(rest) = statement.strip_prefix("if ")
             && let Some(open) = block_open(rest)
-                && let Some((then_block, after)) = block_after(&rest[open..])
-            {
-                if !lossless_block(then_block) {
-                    return false;
-                }
-                if let Some(else_rest) = after.trim_start().strip_prefix("else ")
-                    && let Some((else_block, _)) = block_after(else_rest)
-                    && !lossless_block(else_block)
-                {
-                    return false;
-                }
-                continue;
+            && let Some((then_block, after)) = block_after(&rest[open..])
+        {
+            if !lossless_block(then_block) {
+                return false;
             }
+            if let Some(else_rest) = after.trim_start().strip_prefix("else ")
+                && let Some((else_block, _)) = block_after(else_rest)
+                && !lossless_block(else_block)
+            {
+                return false;
+            }
+            continue;
+        }
         for cue in ["while ", "for ", "loop "] {
             if let Some(rest) = statement.strip_prefix(cue)
                 && let Some(open) = block_open(rest)
@@ -1219,6 +1228,14 @@ fn fence(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unterminated_binding_is_not_the_value() {
+        let body = "if let Some(x) = xs { use_it(x) } let output = cmd.output().map_err(|e| e.to_string())?";
+        let text = explain_sequence("f", body).expect("sequence");
+        assert!(text.contains("binds `output`"), "{text}");
+        assert!(!text.contains("returns `let output"), "{text}");
+    }
 
     #[test]
     fn bindings_and_statements_compose() {
