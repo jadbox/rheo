@@ -696,7 +696,8 @@ pub fn is_expression(text: &str) -> bool {
     // `typeof x` and `await f()` are values too. The operand decides.
     // A unary keyword whose operand decides the form: `yield` is an
     // expression like `await`, so a bare `yield x` is a statement expression.
-    for prefix in ["void ", "typeof ", "await ", "yield ", "delete "] {
+    // `not x` is Python's unary negation; the other spellings are `!x`.
+    for prefix in ["void ", "typeof ", "await ", "yield ", "delete ", "not "] {
         if let Some(operand) = text.strip_prefix(prefix) {
             return is_expression(operand);
         }
