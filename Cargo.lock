@@ -624,6 +624,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rheo-effect"
+version = "0.1.0"
+dependencies = [
+ "plugin-api",
+]
+
+[[package]]
 name = "rheo-host"
 version = "0.1.0"
 dependencies = [
@@ -743,6 +750,7 @@ dependencies = [
  "rheo-code",
  "rheo-read",
  "rheo-reason",
+ "rheo-rust",
  "serde_json",
 ]
 
