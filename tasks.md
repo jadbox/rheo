@@ -30,7 +30,7 @@ dated record, attempt, loser and status narrative lives in
 | Prose golds | holdout 46/46 · judgment **11/11, false_answers 0** · register **12/12** | strict under `RHEO_REQUIRE_INPUTS` |
 | Optimizer | Rust 5 laws · TS 3 fire on a covered package | each rewrite gated by the crate's own tests |
 | TS reading | **21/21 explained, 21/21 identical** | `tmpagent/storefront`: class methods, async, generics |
-| Python reading | value sentences and owner-qualified names | no `check`/`optimize` adapter yet |
+| Python reading | **3/3 + 3/3 explained** (values, owner names) | no `check`/`optimize` adapter yet |
 | Names | a printed name resolves for `check`/`optimize`/`edit` | repeated names print `Left.get` |
 | Construct path | verified in the target's crate; a rejected body is reverted | `crates/rheo-cli/tests/revert.rs` |
 | Gate | ~40 s, 201 binaries | `scripts/test-parallel.sh` |
@@ -227,7 +227,10 @@ stays the single index of what moves.
   unknown name differently; `optimize` also says "Rust only" while TypeScript
   works, and that a TS optimize needs a `package.json` is unstated.
 - **Python has no `check`/`optimize`.** `explain` reads it; the write path and
-  the name selector refuse by contract.
+  the name selector refuse by contract. Its reader now handles a plain value
+  return (`return value`, `return 1`) and owner-qualified methods; the sharp
+  shapes still refuse by name (`a conditional needs a returned tail`, `a
+  multi-statement loop body is not the shape`).
 - `stripLiteral` refuses: two bindings before an accumulator loop; the emitter
   reads the first bind as the seed.
 - `stripLiteralFromToken` refuses: a clause sequence dump.

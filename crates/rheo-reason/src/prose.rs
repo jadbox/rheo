@@ -562,6 +562,12 @@ pub fn state_clause(relation: &str, collection: &str, value: &str) -> String {
     }
 }
 
+/// `name` returns `expr`: the value sentence, for an expression no mechanism
+/// names. It is the shared form every adapter reads.
+pub fn arithmetic_sentence_right(name: &str, expr: &str) -> String {
+    format!("{} returns {}.", fence(name), fence(expr))
+}
+
 pub fn arithmetic_sentence(name: &str, left: &str, op: &str, right: &str) -> String {
     format!(
         "{} returns {}.",

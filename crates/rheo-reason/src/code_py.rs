@@ -12,11 +12,47 @@ pub fn explain_function(source: &str, name: &str) -> Result<String, String> {
 }
 
 /// Every `def <name>(` item, once, in source order (methods included).
+///
+/// A name that occurs once is printed bare. A name that occurs more than once
+/// (two classes each with `put`) is printed with its class, `Left.put`: Python
+/// indentation is the owner, and a bare duplicate would let one body vanish.
 pub fn function_names(source: &str) -> Vec<String> {
+    let found = defs(source);
+    let mut out: Vec<String> = Vec::new();
+    for (name, class) in &found {
+        let repeated = found.iter().filter(|(other, _)| other == name).count() > 1;
+        let printed = match (repeated, class) {
+            (true, Some(class)) => format!("{class}.{name}"),
+            _ => name.clone(),
+        };
+        if !out.contains(&printed) {
+            out.push(printed);
+        }
+    }
+    out
+}
+
+/// `(name, enclosing class)` for every `def`, in source order. The class is
+/// the nearest `class X:` line above the `def` at a smaller indent.
+fn defs(source: &str) -> Vec<(String, Option<String>)> {
+    let lines: Vec<&str> = source.lines().collect();
     let mut out = Vec::new();
-    for line in source.lines() {
-        let line = line.trim_start();
-        let Some(rest) = line.strip_prefix("def ") else {
+    let mut classes: Vec<(usize, String)> = Vec::new();
+    for line in lines {
+        let indent = line.chars().take_while(|ch| *ch == ' ').count();
+        let text = line.trim_start();
+        if let Some(rest) = text.strip_prefix("class ") {
+            let name: String = rest
+                .chars()
+                .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
+                .collect();
+            if !name.is_empty() {
+                classes.retain(|(outer, _)| *outer < indent);
+                classes.push((indent, name));
+            }
+            continue;
+        }
+        let Some(rest) = text.strip_prefix("def ") else {
             continue;
         };
         let name: String = rest
@@ -24,15 +60,56 @@ pub fn function_names(source: &str) -> Vec<String> {
             .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
             .collect();
         let opens = rest[name.len()..].trim_start().starts_with('(');
-        if !name.is_empty() && opens && !out.contains(&name) {
-            out.push(name);
+        if name.is_empty() || !opens {
+            continue;
         }
+        classes.retain(|(outer, _)| *outer < indent);
+        let class = classes.last().map(|(_, name)| name.clone());
+        out.push((name, class));
     }
     out
 }
 
+/// The span of `class <name>:` from its line to the last line indented deeper.
+fn class_block(source: &str, class: &str) -> Option<(usize, usize)> {
+    let needle = format!("class {class}");
+    let at = source.find(&needle)?;
+    let line_start = source[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
+    let indent = source[line_start..at]
+        .chars()
+        .take_while(|ch| *ch == ' ')
+        .count();
+    let mut end = line_start;
+    let mut body = false;
+    for (offset, line) in source[line_start..].split_inclusive('\n').enumerate() {
+        let _ = offset;
+        let start = end;
+        end += line.len();
+        if !body {
+            body = true;
+            continue;
+        }
+        let deep = line.chars().take_while(|ch| *ch == ' ').count();
+        if !line.trim().is_empty() && deep <= indent {
+            return Some((line_start, start));
+        }
+    }
+    Some((line_start, source.len()))
+}
+
 /// The dedented body of `def name(…):` and its indented block.
 fn function_body(source: &str, name: &str) -> Result<String, String> {
+    // `Class.method` is the member inside that class's block; indentation is
+    // the owner, so the block ends at the next line indented no deeper.
+    let (name, source) = match name.rsplit_once('.') {
+        Some((class, member)) => {
+            let (start, end) = class_block(source, class)
+                .ok_or_else(|| format!("no class `{class}` in the file"))?;
+            (member.to_string(), &source[start..end])
+        }
+        None => (name.to_string(), source),
+    };
+    let name = name.as_str();
     let needle = format!("def {name}(");
     let at = source
         .find(&needle)
@@ -524,6 +601,12 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
         && left != right
     {
         return Ok(crate::prose::arithmetic_sentence(name, left, op, right));
+    }
+    // A value sentence is the shared law, not a Python mechanism: any
+    // expression the grammar reads is returned as itself. The named branches
+    // above are what the expression *means*; this is what it *is*.
+    if crate::code_source::is_expression(expr) {
+        return Ok(crate::prose::arithmetic_sentence_right(name, expr));
     }
     Err("a Python expression is outside the declared mechanisms".to_string())
 }
