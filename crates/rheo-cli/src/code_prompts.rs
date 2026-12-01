@@ -442,7 +442,16 @@ fn mechanism_summary(spec: &rheo_reason::spec::Spec) -> Result<String, String> {
     if let Some(loop_) = find(&["loop"]) {
         return Ok(format!("a loop over `{}`", loop_.relation));
     }
-    if find(&["stmt"]).is_some() {
+    if let Some(stmt) = find(&["stmt"]) {
+        // A quoted control statement is a loop the reader declined to
+        // decompose; naming it is more useful than "a statement".
+        let quoted = stmt.object.trim().trim_matches('`').trim();
+        if ["for ", "while ", "loop ", "do "]
+            .iter()
+            .any(|cue| quoted.starts_with(cue))
+        {
+            return Ok("a quoted loop".to_string());
+        }
         return Ok("a statement".to_string());
     }
     if find(&["compute"]).is_some() {
@@ -454,13 +463,47 @@ fn mechanism_summary(spec: &rheo_reason::spec::Spec) -> Result<String, String> {
     if find(&["case", "dispatch", "match_value", "match_default"]).is_some() {
         return Ok("a dispatch".to_string());
     }
-    if find(&["quote", "return"]).is_some() {
-        return Ok("a value".to_string());
+    if let Some(quote) = find(&["quote"]) {
+        return Ok(value_summary(&quote.object).to_string());
+    }
+    if let Some(ret) = find(&["return"]) {
+        // The two return laws orient the value differently.
+        let value = if ret.relation == "then" {
+            &ret.object
+        } else {
+            &ret.relation
+        };
+        return Ok(value_summary(value).to_string());
     }
     if find(&["bind"]).is_some() {
         return Ok("a binding".to_string());
     }
     Err("the mechanism is not in the declared table".to_string())
+}
+
+/// A quoted value's form: a literal, a comparison, or a call. A lexical
+/// classification of the sentence's own span, not a parse of the expression.
+fn value_summary(text: &str) -> &'static str {
+    let text = text.trim().trim_matches('`').trim();
+    if text.is_empty() {
+        return "a value";
+    }
+    let first = text.chars().next().unwrap_or(' ');
+    if first.is_ascii_digit() || first == '"' || first == '\'' || matches!(text, "true" | "false") {
+        return "a literal";
+    }
+    if [
+        " == ", " != ", " === ", " !== ", " < ", " > ", " <= ", " >= ", " && ", " || ",
+    ]
+    .iter()
+    .any(|op| text.contains(op))
+    {
+        return "a comparison";
+    }
+    if text.contains('(') {
+        return "a call";
+    }
+    "a value"
 }
 
 /// `review <doc> against <code>`: every document claim that names a function is
@@ -1765,11 +1808,19 @@ mod tests {
             ),
             Ok("accumulates `counts[v]` over `vs`".to_string())
         );
-        // A literal expression is a quoted value; names are the arithmetic row.
-        assert_eq!(summary("`f` returns `1 + 2`."), Ok("a value".to_string()));
+        // A literal expression is a literal value; names are the arithmetic row.
+        assert_eq!(summary("`f` returns `1 + 2`."), Ok("a literal".to_string()));
         assert_eq!(
             summary("`f` returns `a + b`."),
             Ok("an arithmetic value".to_string())
+        );
+        assert_eq!(
+            summary("`f` returns `value === \"low\"`."),
+            Ok("a comparison".to_string())
+        );
+        assert_eq!(
+            summary("`f` returns `self.lines.is_empty()`."),
+            Ok("a call".to_string())
         );
     }
 }
