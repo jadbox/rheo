@@ -1040,11 +1040,25 @@ fn try_split<'a>(block: &'a [&'a str], at: usize, indent: usize) -> Result<TrySp
     if error.is_empty() {
         return Err("a Python bare `except:` is not declared; name its error type".to_string());
     }
-    if error.starts_with('(') || error.contains(',') {
-        return Err(
-            "a Python `except (A, B)` tuple handler is not declared; name one error type"
-                .to_string(),
-        );
+    // A caught type is a code span, so a tuple (`except (A, B):`) is the same
+    // relation as one name: the adapter emits the span verbatim. It must be
+    // balanced and one expression, never a second statement.
+    let mut depth = 0i32;
+    for ch in error.chars() {
+        match ch {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth -= 1,
+            ':' | ';' => {
+                return Err(format!("a Python `except` type is not one span: `{error}`"));
+            }
+            _ => {}
+        }
+        if depth < 0 {
+            return Err(format!("a Python `except` type is not one span: `{error}`"));
+        }
+    }
+    if depth != 0 {
+        return Err(format!("a Python `except` type is not one span: `{error}`"));
     }
     let fallback_end = indented_end(block, attempt_end, indent);
     let mut next = fallback_end;
@@ -3032,14 +3046,13 @@ def sign(x):
 
     #[test]
     fn a_try_the_statement_reader_cannot_read_refuses_by_name() {
+        // A caught type is a code span: a tuple reads exactly.
+        let tuple = "def f(x):\n    try:\n        y = int(x)\n    except (ValueError, TypeError):\n        y = 0\n    return y\n";
+        assert!(explain_function(tuple, "f").is_ok());
         for (source, reason) in [
             (
                 "def f(x):\n    try:\n        y = int(x)\n    except:\n        y = 0\n    return y\n",
                 "bare `except:`",
-            ),
-            (
-                "def f(x):\n    try:\n        y = int(x)\n    except (ValueError, TypeError):\n        y = 0\n    return y\n",
-                "except (A, B)",
             ),
             (
                 "def f(x):\n    try:\n        y = int(x)\n    except ValueError:\n        y = 0\n    else:\n        y = 1\n",

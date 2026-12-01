@@ -1924,6 +1924,11 @@ scope is a step of that block, with the same relation (`appends`, `drop_last`,
 `sets`). Declining it there means a loop whose only body is a `pop` cannot be
 read at all.
 
+**A caught type is a span, not a name.** `except (A, B):` is one relation: the
+handler's type is a code span the adapter emits verbatim, so a tuple is the same
+clause as one name. A bare `except:` is still refused, because the type it
+catches is not stated.
+
 **A conditional loop is a statement.** `while c [ … ]` is the shared grammar's
 form; every adapter spells its own `while`/`for` header and the body's clauses.
 A loop with no iterable (`while queue:`) is not an unknown control shape, and a
