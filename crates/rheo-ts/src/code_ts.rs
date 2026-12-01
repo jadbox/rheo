@@ -2211,62 +2211,6 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
     Err("a TypeScript expression is outside the declared mechanisms".to_string())
 }
 
-/// The first top-level `? :`, ignoring optional chaining (`?.`) and types
-/// (`?:`), and any `?` inside brackets or strings.
-fn ternary(expr: &str) -> Option<(&str, &str, &str)> {
-    let bytes = expr.as_bytes();
-    let mut depth = 0i32;
-    let mut string = false;
-    let mut question = None;
-    let mut index = 0usize;
-    while index < bytes.len() {
-        let byte = bytes[index];
-        if string {
-            if byte == b'\\' {
-                index += 2;
-                continue;
-            }
-            if matches!(byte, b'"' | b'\'' | b'`') {
-                string = false;
-            }
-            index += 1;
-            continue;
-        }
-        match byte {
-            b'"' | b'\'' | b'`' => string = true,
-            b'(' | b'[' | b'{' => depth += 1,
-            b')' | b']' | b'}' => depth -= 1,
-            b'?' if depth == 0 => {
-                if matches!(bytes.get(index + 1), Some(b'.') | Some(b':')) {
-                    index += 1;
-                    continue;
-                }
-                question = question.or(Some(index));
-            }
-            b':' if depth == 0 && question.is_some() => {
-                let at = question?;
-                return Some((
-                    expr[..at].trim(),
-                    expr[at + 1..index].trim(),
-                    expr[index + 1..].trim(),
-                ));
-            }
-            _ => {}
-        }
-        index += 1;
-    }
-    None
-}
-
-/// `base.reduce((a, b) => a + b, 0)`
-fn reduction(expr: &str) -> Option<(String, String, String)> {
-    let (base, op, init) = reduction_parts(expr)?;
-    if !simple(&base) {
-        return None;
-    }
-    Some((base, op.to_string(), init.to_string()))
-}
-
 /// The `.reduce((a, b) => a + b, 0)` tail and whatever precedes it.
 fn reduction_parts(expr: &str) -> Option<(String, &'static str, String)> {
     let at = expr.find(".reduce(")?;
