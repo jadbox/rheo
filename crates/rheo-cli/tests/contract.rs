@@ -80,3 +80,52 @@ fn a_safety_heading_on_a_safe_function_is_a_violation() {
     assert!(stdout.contains("is safe"), "{stdout}");
     let _ = fs::remove_dir_all(path.parent().unwrap());
 }
+const TS: &str = r#"interface Store {
+  append(value: number): void;
+}
+
+export function replay(store: Store, inputs: number[]): number {
+  let count = 0;
+  for (const input of inputs) {
+    store.append(input);
+    count += 1;
+  }
+  return count;
+}
+
+export function safeReplay(store: Store, inputs: number[]): number {
+  let count = 0;
+  try {
+    for (const input of inputs) {
+      store.append(input);
+      count += 1;
+    }
+  } catch (error) {
+    return count;
+  }
+  return count;
+}
+"#;
+
+#[test]
+fn a_loop_call_without_a_handler_states_the_partial_failure() {
+    let dir = std::env::temp_dir().join(format!("rheo-contract-ts-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("fixture dir");
+    let path = dir.join("replay.ts");
+    fs::write(&path, TS).expect("source");
+    let (stdout, stderr, code) = explain(&path, "replay");
+    assert_eq!(code, Some(0), "{stdout:?} {stderr:?}");
+    assert!(
+        stdout.contains("a failure at `store.append(input)` is not caught here"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("the earlier iterations are not undone by this body"),
+        "{stdout}"
+    );
+    let (stdout, _, _) = explain(&path, "safeReplay");
+    assert!(!stdout.contains("not caught here"), "{stdout}");
+    let _ = fs::remove_dir_all(dir);
+}
+

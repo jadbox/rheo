@@ -1394,6 +1394,11 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                             _ => {}
                         }
                     }
+                    if let Some(line) =
+                        rheo_code::code_reader::body_contract(language, &source, &name)
+                    {
+                        println!("  contract: {line}");
+                    }
                     return Ok(Some(ExitCode::SUCCESS));
                 }
                 Ok(Target::Dir(dir))

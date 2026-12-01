@@ -340,6 +340,117 @@ pub fn explain(language: Language, source: &str, name: &str) -> Result<String, S
     }
 }
 
+/// The body's own refusal fact: a loop that calls an effect and has no handler
+/// around it. Earlier iterations are not undone by this body, so a failure is
+/// a partial effect. The statement is read from the source, not guessed from a
+/// method name; a handler inside the loop or enclosing it is silent.
+pub fn body_contract(language: Language, source: &str, name: &str) -> Option<String> {
+    let body = body_of(language, source, name)?;
+    let (start, block) = loop_block(&body)?;
+    if enclosing_try(&body, start) {
+        return None;
+    }
+    let call = uncaught_call(&block)?;
+    Some(format!(
+        "a failure at `{call}` is not caught here; the earlier iterations are not undone by this body"
+    ))
+}
+
+/// The body between a function's braces. A declaration without a block has no
+/// body contract.
+fn body_of(language: Language, source: &str, name: &str) -> Option<String> {
+    let slice = match language {
+        Language::Rust => rheo_reason::adapter::function_slice(source, name)?.to_string(),
+        Language::TypeScript => {
+            let (start, end) = rheo_ts::function_range(source, name)?;
+            source.get(start..end)?.to_string()
+        }
+        Language::Python => return None,
+    };
+    let open = slice.find('{')?;
+    let close = slice.rfind('}')?;
+    (open < close).then(|| slice[open + 1..close].to_string())
+}
+
+/// The first `for`/`while` block and its byte offset in the body.
+fn loop_block(body: &str) -> Option<(usize, String)> {
+    let mut offset = 0usize;
+    for line in body.split_inclusive('\n') {
+        let text = line.trim_start();
+        if text.starts_with("for ") || text.starts_with("while ") {
+            let open = offset + body[offset..].find('{')?;
+            let close = matching_brace(body, open)?;
+            return Some((offset, body[open + 1..close].to_string()));
+        }
+        offset += line.len();
+    }
+    None
+}
+
+/// Whether a `try` block encloses the loop (its handler already owns the
+/// failure). A `try` before or after the loop is a different statement.
+fn enclosing_try(body: &str, loop_start: usize) -> bool {
+    let mut from = 0usize;
+    while let Some(at) = body[from..].find("try") {
+        let at = from + at;
+        let after = at + 3;
+        if body[..at]
+            .chars()
+            .last()
+            .is_none_or(|ch| !ch.is_alphanumeric() && ch != '_')
+            && let Some(open) = body[after..].find('{').map(|offset| after + offset)
+            && let Some(close) = matching_brace(body, open)
+            && at < loop_start
+            && loop_start < close
+        {
+            return true;
+        }
+        from = after;
+    }
+    false
+}
+
+fn matching_brace(text: &str, open: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (offset, ch) in text[open..].char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return Some(open + offset);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The first call in the loop with no handler in the block.
+fn uncaught_call(block: &str) -> Option<String> {
+    if ["try", "catch", "except"]
+        .iter()
+        .any(|cue| block.contains(cue))
+    {
+        return None;
+    }
+    for line in block.lines() {
+        let text = line.trim();
+        if text.is_empty()
+            || ["if ", "for ", "while ", "return ", "let ", "const ", "}", "{"]
+                .iter()
+                .any(|cue| text.starts_with(cue))
+        {
+            continue;
+        }
+        if text.contains('(') {
+            return Some(text.trim_end_matches(';').trim().to_string());
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
