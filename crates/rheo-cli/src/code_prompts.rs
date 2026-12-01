@@ -777,48 +777,6 @@ fn optimize_code_file(
     }
 }
 
-/// `rheo ask "optimize <path>"`: one pass over the file's canonical bodies.
-pub(crate) fn optimize_path(path: &str) -> Result<ExitCode, String> {
-    let file = Path::new(path);
-    if file.is_dir() {
-        return optimize_dir(file);
-    }
-    if is_prose_doc(file) {
-        return prose_report(file);
-    }
-    let Some(adapter) = rheo_code::code_reader::adapter_for(file) else {
-        return Err(format!("{} has no code adapter", file.display()));
-    };
-    if !adapter.has(rheo_code::code_reader::Verb::Optimize) {
-        return Err(format!(
-            "optimize has no {} write pass yet; {}",
-            adapter.name,
-            adapter.capabilities()
-        ));
-    }
-    let report = optimize_code_file(file, false)?;
-    print_optimize_report(file, &report);
-    Ok(ExitCode::SUCCESS)
-}
-
-/// The target decides the scope: one file, one function inside it, or every
-/// code file under a directory. The verb is the same.
-pub(crate) fn optimize_target(text: &str) -> Result<ExitCode, String> {
-    match resolve_target(text)? {
-        Target::File(file) => optimize_path(&file.to_string_lossy()),
-        Target::Dir(dir) => optimize_dir(&dir),
-        Target::Function { file, name } => {
-            let report = rheo_host::update::optimize_function(&file, &name)?;
-            print_optimize_report(&file, &report);
-            Ok(ExitCode::SUCCESS)
-        }
-    }
-}
-
-fn optimize_dir(dir: &Path) -> Result<ExitCode, String> {
-    code_dir(dir, None)
-}
-
 /// One directory, one effect. `simplify` previews by default and writes only
 /// with an explicit mode; `optimize` keeps the gated in-place write.
 fn code_dir(dir: &Path, simplify: Option<SimplifyMode>) -> Result<ExitCode, String> {
@@ -1554,11 +1512,15 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                 return Ok(Some(undo_path(path)?));
             }
         }
+        // `optimize` is the same transformation intent as `simplify`; the
+        // effect is the suffix, not the synonym (decision 0162). `optimize`
+        // previews by default and takes the same `and save`/`and overwrite`.
         for verb in ["optimize ", "optimise ", "improve "] {
             if lower.starts_with(verb) {
-                let target = trimmed[verb.len()..].trim();
+                let raw = trimmed[verb.len()..].trim().trim_matches('"').trim();
+                let (target, mode) = split_simplify_mode(raw);
                 if !target.is_empty() {
-                    return Ok(Some(optimize_target(target)?));
+                    return Ok(Some(simplify_target(&target, mode)?));
                 }
             }
         }

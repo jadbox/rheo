@@ -74,7 +74,11 @@ fn python_check_and_optimize_name_the_reader_not_a_missing_adapter() {
     // `optimize` is a Python pass now: a value body is already canonical.
     let (stdout, stderr, code) = ask(&format!("optimize {}", file.display()), None);
     assert_eq!(code, Some(0), "{stdout:?} {stderr:?}");
-    assert!(stdout.contains("0 rewritten"), "{stdout}");
+    // `optimize` is the same intent as `simplify`: a preview by default.
+    assert!(
+        stdout.contains("already canonical") || stdout.contains("0 rewrites proposed"),
+        "{stdout}"
+    );
     assert!(!stderr.contains("no adapter"), "{stderr}");
     let _ = fs::remove_dir_all(dir);
 }

@@ -57,7 +57,7 @@ named in `log.md` and are not re-measured here.
 | Translator **†** | a natural phrase maps or refuses by name; only `NotAPhrase` reaches the clause projector | count classes map in Rust and TS; TS names the converted collection (`e8a69ac`) |
 | Authored / published TS | 63/63 and 233/233 exact, 0 refused | `scripts/scan-ts.py`, `scripts/scan-published-ts.sh` |
 | External Rust read-back | 493/495 exact · 2 refused | itoa lib.rs spot check 7/8; `format` is the `unsafe {…}` arm |
-| Optimizer | Rust 5 laws · TS 3 fire on a covered package · Python a loop becomes `sum`; `simplify` previews, `and save` copies, `and overwrite` writes | a print is spliced only behind a closed round trip and a covering test; `audit --dead-code` reports, it never rewrites |
+| Optimizer | Rust 5 laws · TS 3 fire on a covered package · Python a loop becomes `sum`; `simplify`/`optimize` preview, `and save` copies, `and overwrite` writes | a print is spliced only behind a closed round trip and a covering test; `audit --dead-code` reports, it never rewrites |
 | Names **†** | a printed name resolves for `explain`/`write`/`check`, including a generic owner (`find<'a>` → `find`); a bare duplicate hints its qualified forms | repeated names print `Item.label`; `Item.label` resolves |
 | Dogfood crates | `storefront`, `session-store`, `rate-limit`, `rate-limit-ts`, `unit`, `unit-ts`, `opt-real`, `daily-rust`, `daily-ts`, `daily-rust2`, `daily-ts2`, `breadth` | each with its own tests; the 2026-12-01 findings are in the log |
 | Construct path | verified in the target's crate; a rejected body is reverted | `crates/rheo-cli/tests/revert.rs` |
@@ -224,8 +224,8 @@ me about it*. The verbs follow those promises, not the implementation.
 | action | `simplify <file\|dir>` | file, directory | yes (backup + covering test) |
 | report | `audit <file\|dir>` | file, directory | no |
 
-**Still to do:** `optimize` still writes immediately; align it with
-`simplify`'s preview/`and save`/`and overwrite` modes (0162).
+**Still to do:** none for the mode table; `simplify` and `optimize` share
+preview/`and save`/`and overwrite` (0162).
 
 ## The edit law (edit, not reprint)
 

@@ -143,7 +143,7 @@ fn assert_rewritten(tag: &str, source: &str, needle: &str) {
     let file = dir.join("src/lib.rs");
     let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .arg("ask")
-        .arg(format!("optimize {}", file.display()))
+        .arg(format!("optimize {} and overwrite", file.display()))
         .output()
         .expect("run");
     let report = format!(

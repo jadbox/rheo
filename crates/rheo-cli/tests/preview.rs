@@ -212,11 +212,17 @@ fn a_python_save_writes_a_condensed_copy() {
 }
 
 #[test]
-fn optimize_keeps_the_write_default() {
-    // Only `simplify` gained modes; `optimize` still writes and reports.
-    let (root, file) = rust_case("optimize-writes", &format!("{RUST_LIB}{RUST_TEST}"));
+fn optimize_has_the_same_modes_as_simplify() {
+    // One intent, one mode table: preview by default, `and overwrite` writes.
+    let (root, file) = rust_case("optimize-modes", &format!("{RUST_LIB}{RUST_TEST}"));
+    let before = fs::read_to_string(&file).unwrap();
 
     let (ok, stdout, stderr) = run(&format!("optimize {}", file.display()));
+    assert!(ok, "{stdout}{stderr}");
+    assert!(stdout.contains("proposed"), "{stdout}");
+    assert_eq!(fs::read_to_string(&file).unwrap(), before);
+
+    let (ok, stdout, stderr) = run(&format!("optimize {} and overwrite", file.display()));
     assert!(ok, "{stdout}{stderr}");
     assert!(stdout.contains("rewritten"), "{stdout}");
     assert!(

@@ -54,7 +54,7 @@ fn optimize_folds_a_covered_loop_in_one_prompt() {
     .unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .arg("ask")
-        .arg(format!("optimize {}", lib.display()))
+        .arg(format!("optimize {} and overwrite", lib.display()))
         .output()
         .expect("run");
     assert!(output.status.success(), "{output:?}");
@@ -110,7 +110,7 @@ fn optimize_rewrites_a_typescript_source_binding() {
     .unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .arg("ask")
-        .arg(format!("optimize {}", file.display()))
+        .arg(format!("optimize {} and overwrite", file.display()))
         .output()
         .expect("run");
     assert!(output.status.success(), "{output:?}");
@@ -272,10 +272,10 @@ fn optimize_accepts_function_file_and_directory_targets() {
     let dir = target_fixture("forms");
     let source = fs::read_to_string(dir.join("src/lib.rs")).unwrap();
     for form in [
-        "optimize draw in src/lib.rs",
-        "optimize src/lib.rs function draw",
-        "optimize src/lib.rs",
-        "improve src/lib.rs",
+        "optimize draw in src/lib.rs and overwrite",
+        "optimize src/lib.rs function draw and overwrite",
+        "optimize src/lib.rs and overwrite",
+        "improve src/lib.rs and overwrite",
     ] {
         fs::write(dir.join("src/lib.rs"), &source).unwrap();
         let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
@@ -292,7 +292,7 @@ fn optimize_accepts_function_file_and_directory_targets() {
     fs::write(dir.join("src/lib.rs"), &source).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .arg("ask")
-        .arg("optimize .")
+        .arg("optimize . and overwrite")
         .current_dir(&dir)
         .output()
         .expect("run");
@@ -375,7 +375,7 @@ fn a_directory_optimize_keeps_prose_out_of_the_code_totals() {
     fs::write(dir.join("notes.md"), "the value is 1.\nthe value is 2.\n").unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .arg("ask")
-        .arg(format!("optimize {}", dir.display()))
+        .arg(format!("optimize {} and overwrite", dir.display()))
         .output()
         .expect("run");
     let stdout = String::from_utf8_lossy(&output.stdout);
