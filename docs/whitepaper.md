@@ -1907,6 +1907,13 @@ refuses the whole sentence rather than being dropped.
 terminated segments as steps; a macro invocation (`println!("{}")`) keeps its own
 law and its own phrasing.
 
+**A signature may span lines.** In Python the body starts after the colon that
+closes the header at bracket depth zero, not after the `def` line: a multi-line
+signature (`def f(\n    x: T,\n) -> R:`) is one header. A reader that ends the
+header at the first newline cuts the parameter list and refuses a body it could
+read. A leading docstring is the source's first statement; it is refused by name
+rather than dropped or flattened, because neither spelling re-emits it.
+
 **An entry point is not a candidate.** `audit --dead-code` reports a body no
 name calls; a function the test harness or a consumer calls from outside the file
 is not one. The spellings are the adapter's: `pub`/`pub(crate)` and any

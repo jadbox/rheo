@@ -153,7 +153,10 @@ fn block_end(source: &str, at: usize) -> usize {
         .chars()
         .take_while(|ch| *ch == ' ')
         .count();
-    let Some(offset) = source[at..].find('\n').map(|offset| at + offset) else {
+    // A signature may span physical lines: the body starts after the colon that
+    // closes the header at depth zero, not after the `def` line.
+    let header = header_end(source, at);
+    let Some(offset) = source[header..].find('\n').map(|offset| header + offset) else {
         return source.len();
     };
     let mut last = offset;
@@ -173,6 +176,34 @@ fn block_end(source: &str, at: usize) -> usize {
         next += line.len() + 1;
     }
     last
+}
+
+/// Where a `def`/`class` header ends: its colon at bracket depth zero, outside
+/// strings. A multi-line signature collapses to one header.
+fn header_end(source: &str, at: usize) -> usize {
+    let mut depth = 0usize;
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    for (index, ch) in source[at..].char_indices() {
+        if let Some(open) = quote {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == open {
+                quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '"' | '\'' => quote = Some(ch),
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth = depth.saturating_sub(1),
+            ':' if depth == 0 => return at + index,
+            _ => {}
+        }
+    }
+    at
 }
 
 /// The printed name, start, and end of every body. A shared spelling at one
@@ -2475,6 +2506,16 @@ fn doc_literal_for<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_multiline_signature_has_a_body() {
+        // A signature may span physical lines; the body starts after the colon
+        // that closes the header, not after the `def` line.
+        let source = "def f(\n    tokenizer: Any,\n) -> tuple[str, str]:\n    specifier = \"\"\n    return specifier, \"\"\n";
+        let body = function_body(source, "f").expect("body");
+        assert!(body.contains("return specifier"), "{body}");
+        assert!(function_range(source, "f").is_some());
+    }
 
     #[test]
     fn a_guard_chain_and_a_state_body_explain() {
