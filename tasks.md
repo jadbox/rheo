@@ -84,8 +84,10 @@ named in `log.md` and are not re-measured here.
    string (`collect_suggestions`, `build`, `validate_sorts`); a guard that
    swallows its tail (`interval`); and `read_document`'s tuple binding. Struct
    patterns (`e6e99ac`), lifetimes/closures (`b8764c4`) and a two-control
-   guard (`4c4f60d`) now read. A wider multi-clause bracket was a loser
-   (differs/lossy/inconclusive off zero); the precise rule is kept. Two attempts to move them are measured
+   guard (`4c4f60d`) now read. Blanket brackets (any multi-clause, any clause
+   body) were losers (differs/lossy/inconclusive); the precise two-control rule
+   is kept. The remaining leak is `when c, for each …`, where the `when`
+   grammar reads a step/value, not a loop. Two attempts to move them are measured
    losers (log): bracketing a control-block arm, and promoting the step law to
    nested bodies. The metric is honest; these are the shapes to earn.
 4. **External counterexamples** (`write_mantissa`, `vtable`, `macros`, bytes
