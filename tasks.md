@@ -36,7 +36,7 @@ dated record, attempt, loser and status narrative lives in
 | External Rust read-back | 493/495 exact · 2 refused | memchr 326/326, either 118/119, itoa 6/6, ryu 43/44 |
 | Prose golds | holdout 46/46 · judgment **11/11, false_answers 0** · register **12/12** | strict under `RHEO_REQUIRE_INPUTS` |
 | Optimizer | Rust 5 laws · TS 3 fire on a covered package | each rewrite gated by the crate's own tests |
-| TS reading | **21/21 explained, 21/21 identical** | `tmpagent/storefront`: class methods, async, generics |
+| TS reading | **21/21 explained, 21/21 identical**; nanoid **20/20**, tinyglobby **20/20** | class methods, async, generics, `+=`, terminated calls |
 | Python reading | **3/3 + 3/3 explained** (values, owner names) | no `check`/`optimize` adapter yet |
 | Names | a printed name resolves for `check`/`optimize`/`edit` | repeated names print `Left.get` |
 | Construct path | verified in the target's crate; a rejected body is reverted | `crates/rheo-cli/tests/revert.rs` |
@@ -233,15 +233,14 @@ stays the single index of what moves.
 - **The LSP index budget is wall-clock.** `RHEO_LSP_READY_MS` (20 s default)
   bounds the wait for `cachePriming`; a cold graph on a loaded machine exceeds
   it. The refusal names the knob.
-- **A terminated call reads as a value.** `self.sessions.insert(…);` ends a
-  unit body and is read "returns `…`", so the writer drops the `;`
-  (`tmpagent/session-store`: `put`). The producer is `sequence`, which splits on
-  `;` and loses the terminator; three promotions were tried and each moved a
-  guardrail (log).
-- **A compound assignment on a place loses its form.** `self.clock += seconds;`
-  reads "sets `self.clock` to `self.clock + seconds`" and is written back with
-  `=`, because `StateRelation` has no arithmetic compound (`advance`, `bump`).
-  A local `total += 1` is fine.
+- **A terminated call reads as a value (Rust only).** `self.sessions.insert(…);`
+  ends a unit body and is read "returns `…`", so the writer drops the `;`
+  (`tmpagent/session-store`: `put`). TypeScript already says "then
+  `store.set(key, 1)`" and round-trips (`tmpagent/unit-ts`), so the sentence
+  form exists; the Rust `sequence` split loses the terminator.
+- **A compound assignment on a place loses its form (Rust only).** `self.clock
+  += seconds;` is written back with `=`. TypeScript canonicalises it through the
+  shared `adapter::compound_update`; the Rust `Set` arm does not call it.
 - **A bare member name is refused without a hint.** `check file.ts:put` while
   `PriceCache.put` exists says "not a function"; the refusal should name the
   qualified form it can see.
