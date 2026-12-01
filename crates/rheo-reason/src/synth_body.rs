@@ -715,7 +715,9 @@ fn reduce_body(spec: &Spec) -> Result<Body, String> {
         .map(|map| {
             let param = map.relation.trim();
             let value = map.object.trim();
-            if !identifier(param) {
+            // A binder may be a pattern (`old, new`): the source's tuple
+            // destructuring. The emitter spells it; the engine keeps it whole.
+            if !crate::spec::is_binder_pattern(param) {
                 return Err("a map needs a parameter".to_string());
             }
             // A map value is an expression, not arithmetic: a call, a match,

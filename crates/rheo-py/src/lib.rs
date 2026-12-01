@@ -269,8 +269,109 @@ fn close_paren(text: &str) -> Option<usize> {
     None
 }
 
+/// A Python body as logical lines: a physical line continues while a
+/// `(`/`[`/`{` is open outside a string or a `#` comment. The first line keeps
+/// its indentation; a continuation joins it with one space, so one statement is
+/// one line for the clause grammar. An opener never closed refuses by name.
+fn logical_lines(body: &str) -> Result<Vec<String>, String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut quoting = Quoting::None;
+    let mut open: Vec<char> = Vec::new();
+    let mut current: Option<String> = None;
+    for line in body.lines() {
+        let text = line.trim();
+        match current.as_mut() {
+            None if text.is_empty() => out.push(String::new()),
+            None => current = Some(line.trim_end().to_string()),
+            Some(current) => {
+                if !text.is_empty() {
+                    current.push(' ');
+                    current.push_str(text);
+                }
+            }
+        }
+        track_brackets(line, &mut quoting, &mut open);
+        if open.is_empty()
+            && let Some(done) = current.take()
+        {
+            out.push(done);
+        }
+    }
+    if let Some(done) = current.take() {
+        out.push(done);
+    }
+    if let Some(last) = open.last() {
+        return Err(format!("the body has an unterminated `{last}`"));
+    }
+    Ok(out)
+}
+
+/// The quote a physical line ends in. A triple quote spans lines; a comment
+/// runs to the end of its line.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Quoting {
+    None,
+    Single(char),
+    Triple(char),
+}
+
+/// Advance the quote and bracket state over one physical line.
+fn track_brackets(line: &str, quoting: &mut Quoting, open: &mut Vec<char>) {
+    let chars: Vec<char> = line.chars().collect();
+    let mut at = 0usize;
+    while at < chars.len() {
+        let ch = chars[at];
+        match *quoting {
+            Quoting::Single(close) => {
+                if ch == '\\' {
+                    at += 2;
+                    continue;
+                }
+                if ch == close {
+                    *quoting = Quoting::None;
+                }
+                at += 1;
+                continue;
+            }
+            Quoting::Triple(close) => {
+                let triple = chars.get(at + 1) == Some(&close) && chars.get(at + 2) == Some(&close);
+                if ch == close && triple {
+                    *quoting = Quoting::None;
+                    at += 3;
+                } else {
+                    at += 1;
+                }
+                continue;
+            }
+            Quoting::None => {}
+        }
+        if ch == '#' {
+            return;
+        }
+        if ch == '"' || ch == '\'' {
+            let triple = chars.get(at + 1) == Some(&ch) && chars.get(at + 2) == Some(&ch);
+            *quoting = if triple {
+                Quoting::Triple(ch)
+            } else {
+                Quoting::Single(ch)
+            };
+            at += if triple { 3 } else { 1 };
+            continue;
+        }
+        match ch {
+            '(' | '[' | '{' => open.push(ch),
+            ')' | ']' | '}' => {
+                open.pop();
+            }
+            _ => {}
+        }
+        at += 1;
+    }
+}
+
 fn explain_body(name: &str, body: &str) -> Result<String, String> {
-    let mut lines: Vec<&str> = body.lines().collect();
+    let logical = logical_lines(body)?;
+    let mut lines: Vec<&str> = logical.iter().map(String::as_str).collect();
     while lines.first().is_some_and(|line| line.trim().is_empty()) {
         lines.remove(0);
     }
@@ -1037,9 +1138,48 @@ pub fn synthesize_spec_with(
     })
 }
 
-/// A layout-free comparison form: the tokens with single spaces.
+/// The token stream: whitespace is layout, and so is its placement beside a
+/// bracket, a comma, or a colon. A quoted span is one token, kept verbatim.
 pub fn normalize_source(source: &str) -> String {
-    source.split_whitespace().collect::<Vec<_>>().join(" ")
+    fn flush(out: &mut Vec<String>, word: &mut String) {
+        if !word.is_empty() {
+            out.push(std::mem::take(word));
+        }
+    }
+    let mut out: Vec<String> = Vec::new();
+    let mut word = String::new();
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    for ch in source.chars() {
+        if let Some(close) = quote {
+            word.push(ch);
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == close {
+                quote = None;
+            }
+            continue;
+        }
+        if matches!(ch, '"' | '\'') {
+            quote = Some(ch);
+            word.push(ch);
+            continue;
+        }
+        if ch.is_whitespace() {
+            flush(&mut out, &mut word);
+            continue;
+        }
+        if matches!(ch, '(' | ')' | '[' | ']' | '{' | '}' | ',' | ':') {
+            flush(&mut out, &mut word);
+            out.push(ch.to_string());
+            continue;
+        }
+        word.push(ch);
+    }
+    flush(&mut out, &mut word);
+    out.join(" ")
 }
 
 /// Synthesize a Python function from a prose request.
@@ -1553,6 +1693,12 @@ fn py_guard(transform: &rheo_reason::adapter::Transform, binder: &str) -> String
         .as_ref()
         .map(|filter| match filter.value_predicate() {
             Some(predicate) => {
+                // A pattern binder (`old, new`) names its own variables: the
+                // predicate is written in those names, so renaming it would
+                // rewrite `old` to the whole pattern.
+                if rheo_reason::adapter::is_binder_pattern(binder) {
+                    return format!(" if {predicate}");
+                }
                 let var = filter.variable().unwrap_or(binder);
                 format!(" if {}", rename(&predicate, var, binder))
             }
@@ -2271,6 +2417,34 @@ def sign(x):
         assert!(setter.contains("self._x = int(value)"), "{setter}");
         assert_eq!(bare_name("A.x.setter"), "x");
         assert_eq!(bare_name("A.x"), "x");
+    }
+
+    #[test]
+    fn a_multiline_call_is_one_binding_and_re_emits() {
+        // A logical line continues while a bracket is open: the call's three
+        // physical lines are one expression, not a binding and two steps.
+        let source = "def check(x: int) -> int:\n    return x + 1\n\n\ndef run(x: int) -> int:\n    y = check(\n        x,\n    )\n    return y\n";
+        assert_eq!(
+            explain_function(source, "run").expect("one binding"),
+            "`run` binds `y` to `check( x, )`; returns `y`."
+        );
+        let prose = explain_function(source, "run").expect("explain");
+        let spec = rheo_reason::adapter::project_prose("x", &prose).expect("project");
+        let (start, end) = function_range(source, "run").expect("range");
+        let params = function_params(source, "run").expect("params");
+        let ret = function_return(source, "run");
+        let made = synthesize_spec_with("run", &params, ret.as_deref(), &spec).expect("emit");
+        assert_eq!(
+            normalize_source(&made.source),
+            normalize_source(&source[start..end])
+        );
+    }
+
+    #[test]
+    fn an_unterminated_bracket_refuses_by_name() {
+        let source = "def broken(x):\n    y = check(\n        x,\n    return y\n";
+        let reason = explain_function(source, "broken").expect_err("unterminated call");
+        assert!(reason.contains("unterminated `(`"), "{reason}");
     }
 
     #[test]

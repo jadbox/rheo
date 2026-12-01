@@ -3732,7 +3732,7 @@ fn ts_expression(body: &rheo_reason::adapter::Body) -> Result<String, String> {
         }
         Body::Compute { left, op, right } => Ok(format!("{left} {op} {right}")),
         Body::Quote { value } => Ok(value.clone()),
-        Body::Transform(transform) => Ok(ts_chain(transform)),
+        Body::Transform(transform) => ts_chain(transform),
         Body::State(_)
         | Body::Guards { .. }
         | Body::Restate { .. }
@@ -3752,7 +3752,7 @@ fn ts_expression(body: &rheo_reason::adapter::Body) -> Result<String, String> {
             if transform.fallible {
                 return Err("a fallible reduction is not declared for TypeScript".to_string());
             }
-            let chain = ts_chain(transform);
+            let chain = ts_chain(transform)?;
             match reduction {
                 Reduction::Sum => Ok(format!("{chain}.reduce((a, b) => a + b, {identity})")),
                 Reduction::Product => Ok(format!("{chain}.reduce((a, b) => a * b, {identity})")),
@@ -3768,7 +3768,20 @@ fn ts_expression(body: &rheo_reason::adapter::Body) -> Result<String, String> {
     }
 }
 
-fn ts_chain(transform: &rheo_reason::adapter::Transform) -> String {
+fn ts_chain(transform: &rheo_reason::adapter::Transform) -> Result<String, String> {
+    // A destructuring binder is the source's pattern; this emitter spells a
+    // TypeScript pattern, not a bare Python tuple list.
+    if let Some((param, _)) = &transform.map {
+        let param = param.trim();
+        // TypeScript spells a destructured parameter `[a, b]` or `{a, b}`;
+        // the emitter's own parentheses wrap it. A bare comma list is
+        // Python's spelling and refuses.
+        let pattern = (param.starts_with('[') && param.ends_with(']'))
+            || (param.starts_with('{') && param.ends_with('}'));
+        if !rheo_reason::adapter::plain_ident(param) && !pattern {
+            return Err("a destructuring map binder is not declared for TypeScript".to_string());
+        }
+    }
     let mut out = transform.collection.clone();
     if let Some(filter) = &transform.filter {
         if let Some(predicate) = filter.value_predicate() {
@@ -3788,7 +3801,7 @@ fn ts_chain(transform: &rheo_reason::adapter::Transform) -> String {
     if let Some((param, value)) = &transform.map {
         out.push_str(&format!(".map(({param}) => {value})"));
     }
-    out
+    Ok(out)
 }
 
 pub fn function_range(source: &str, name: &str) -> Option<(usize, usize)> {
@@ -5254,6 +5267,25 @@ mod flat_form_tests {
         let made = synthesize_spec(&spec, "export function f(c: boolean): void").expect("emit");
         assert!(made.source.contains("if (c) a();"), "{}", made.source);
         assert!(made.source.contains("else b();"), "{}", made.source);
+    }
+}
+
+#[cfg(test)]
+mod binder_tests {
+    use super::*;
+
+    #[test]
+    fn a_destructuring_map_binder_is_refused_by_name() {
+        let spec =
+            rheo_reason::adapter::project_prose("t", "maps each `a, b` in `pairs` to `a + b`.")
+                .expect("spec");
+        let error = synthesize_spec_in(
+            &spec,
+            "export function total(pairs: [number, number][]): number",
+            false,
+        )
+        .expect_err("a Python tuple binder is not a TypeScript closure pattern");
+        assert!(error.contains("destructuring map binder"), "{error}");
     }
 }
 

@@ -1119,6 +1119,12 @@ fn rust_chain(
         }
     }
     if let Some((param, value)) = &transform.map {
+        // A destructuring binder is the source's pattern; this emitter spells
+        // the Rust patterns it has (a name, `&name`, a tuple). A bare comma
+        // list is Python's spelling and refuses.
+        if !closure_pattern(param) {
+            return Err("a destructuring map binder is not declared for Rust".to_string());
+        }
         out.push_str(&format!(".map(|{param}| {value})"));
     }
     // A cloned element is owned after the transform; a copied one was owned
@@ -1613,6 +1619,14 @@ fn declared_params(signature: &str) -> Vec<String> {
     }
     push(&params[start..], &mut names);
     names
+}
+
+/// A Rust closure pattern the emitter can spell: a name, a reference to a
+/// name or a tuple (`&x`, `(a, b)`, `&(a, b)`).
+fn closure_pattern(text: &str) -> bool {
+    let text = text.trim();
+    let rest = text.strip_prefix('&').map(str::trim_start).unwrap_or(text);
+    is_identifier(rest) || (rest.starts_with('(') && rest.ends_with(')'))
 }
 
 fn is_identifier(text: &str) -> bool {

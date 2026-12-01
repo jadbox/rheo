@@ -425,7 +425,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     declaration: String::new(),
                     kind: "map",
                     subject: collection_slot(&iter),
-                    relation: ident(&var),
+                    relation: binder_slot(&var),
                     object: expr,
                     span: span.clone(),
                 },
@@ -479,7 +479,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                 declaration: String::new(),
                 kind: "map",
                 subject: collection_slot(&iter),
-                relation: ident(&var),
+                relation: binder_slot(&var),
                 object: expr,
                 span,
             }],
@@ -509,7 +509,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     declaration: String::new(),
                     kind: "map",
                     subject: collection_slot(&iter),
-                    relation: ident(&var),
+                    relation: binder_slot(&var),
                     object: expr,
                     span: span.clone(),
                 },
@@ -548,7 +548,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                     declaration: String::new(),
                     kind: "map",
                     subject: collection_slot(&iter),
-                    relation: ident(&var),
+                    relation: binder_slot(&var),
                     object: expr,
                     span,
                 },
@@ -745,7 +745,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                 declaration: String::new(),
                 kind: "map_ref",
                 subject: iter.clone(),
-                relation: ident(&var),
+                relation: binder_slot(&var),
                 object: value,
                 span: span.clone(),
             });
@@ -5188,6 +5188,25 @@ fn collection_slot(text: &str) -> String {
     }
 }
 
+/// Whether a text is a binder: one name or a comma-separated pattern of
+/// names (`x`, `old, new`). A pattern is a surface, not an identifier; the
+/// emitter spells it (Python `old, new`, a tuple elsewhere).
+pub fn is_binder_pattern(text: &str) -> bool {
+    let text = text.trim();
+    !text.is_empty() && text.split(',').all(|part| plain_ident(part.trim()))
+}
+
+/// A map's binder slot: the source's own pattern when it is a binder, else the
+/// canonical name.
+fn binder_slot(text: &str) -> String {
+    let text = text.trim();
+    if is_binder_pattern(text) {
+        text.to_string()
+    } else {
+        ident(text)
+    }
+}
+
 pub fn ident(text: &str) -> String {
     let mut out: String = text
         .chars()
@@ -5373,6 +5392,14 @@ mod comparison_surface_tests {
             .find(|effect| effect.kind == "guard")
             .unwrap_or_else(|| panic!("no guard in {sentence}: {spec:?}"));
         (guard.relation.clone(), guard.form.clone())
+    }
+
+    #[test]
+    fn a_binder_pattern_is_a_comma_list_of_names() {
+        assert!(super::is_binder_pattern("x"));
+        assert!(super::is_binder_pattern("old, new"));
+        assert!(!super::is_binder_pattern("old.new"));
+        assert!(!super::is_binder_pattern(""));
     }
 
     #[test]

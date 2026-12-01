@@ -3060,6 +3060,14 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
     #[test]
+    fn a_destructured_comprehension_binder_is_exact() {
+        let source = "def compare(before: list[Item], after: list[Item]) -> list[str]:\n    return [f\"{old.sku}: {old.qty}->{new.qty}\" for old, new in zip(before, after) if old.qty != new.qty]\n";
+        let report = crate::update::check_py(source, None).expect("check");
+        assert!(report.refused.is_empty(), "{report:?}");
+        assert_eq!(report.exact, vec!["compare".to_string()], "{report:?}");
+    }
+
+    #[test]
     fn a_where_clause_is_not_the_return_type() {
         let source = "pub fn summarise<T>(rows: &[T]) -> String\nwhere\n    T: Restock + fmt::Debug,\n{\n    rows.iter().map(|r| r.label()).collect::<Vec<_>>().join(\"; \")\n}\n";
         let report = crate::update::check_rust(source, None).expect("check");
@@ -3174,6 +3182,22 @@ mod tests {
         let report = optimize_function(&file, "deposit").expect("python optimize");
         assert_eq!(report.unchanged, vec!["deposit".to_string()], "{report:?}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_python_multiline_call_is_one_statement() {
+        let source = "def check(x: int) -> int:\n    return x + 1\n\n\ndef run(x: int) -> int:\n    y = check(\n        x,\n    )\n    return y\n";
+        let report = crate::update::check_py(source, None).expect("check");
+        assert!(report.not_exact.is_empty(), "{report:?}");
+        assert!(report.refused.is_empty(), "{report:?}");
+        assert_eq!(report.exact, vec!["check", "run"], "{report:?}");
+        let broken = "def broken(x):\n    y = check(\n        x,\n    return y\n";
+        let report = crate::update::check_py(broken, None).expect("check");
+        assert_eq!(report.refused.len(), 1, "{report:?}");
+        assert!(
+            report.refused[0].1.contains("unterminated `(`"),
+            "{report:?}"
+        );
     }
 
     #[test]
