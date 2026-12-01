@@ -661,8 +661,8 @@ fn lossless_block(block: &str) -> bool {
     }
     for (statement, _) in statements(block) {
         let statement = statement.trim();
-        if let Some(rest) = statement.strip_prefix("if ") {
-            if let Some(open) = block_open(rest)
+        if let Some(rest) = statement.strip_prefix("if ")
+            && let Some(open) = block_open(rest)
                 && let Some((then_block, after)) = block_after(&rest[open..])
             {
                 if !lossless_block(then_block) {
@@ -676,7 +676,6 @@ fn lossless_block(block: &str) -> bool {
                 }
                 continue;
             }
-        }
         for cue in ["while ", "for ", "loop "] {
             if let Some(rest) = statement.strip_prefix(cue)
                 && let Some(open) = block_open(rest)
@@ -1138,7 +1137,7 @@ fn statements(body: &str) -> Vec<(String, bool)> {
                         .iter()
                         .any(|cue| segment.starts_with(cue))
                         || segment.starts_with('{')
-                        || labelled_control(&segment);
+                        || labelled_control(segment);
                     // A pattern may carry a brace of its own (`if x && let
                     // Support::Rule { .. } = &support { .. }`); the statement
                     // ends at the block's brace, which opens after the

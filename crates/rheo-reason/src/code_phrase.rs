@@ -250,10 +250,9 @@ fn fence_declared(text: &str) -> Option<String> {
     let text = text.trim().trim_end_matches('.').trim();
     let (binder, rest) = if let Some(rest) = text.strip_prefix("keeps each ") {
         rest.split_once(" in ")?
-    } else if let Some(rest) = text.strip_prefix("maps each ") {
-        rest.split_once(" in ")?
     } else {
-        return None;
+        let rest = text.strip_prefix("maps each ")?;
+        rest.split_once(" in ")?
     };
     let binder = binder.trim();
     // The rest begins at the collection: `<collection> when <condition>...` or

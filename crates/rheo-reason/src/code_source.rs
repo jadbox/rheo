@@ -365,11 +365,10 @@ pub fn strip_block_comments(body: &str) -> String {
 /// belongs to the declaration, the name to the binding.
 pub(crate) fn declaration(text: &str) -> (&'static str, String) {
     for keyword in ["let", "const", "var", "mut"] {
-        if let Some(rest) = text.trim().strip_prefix(keyword) {
-            if let Some(rest) = rest.strip_prefix(' ') {
+        if let Some(rest) = text.trim().strip_prefix(keyword)
+            && let Some(rest) = rest.strip_prefix(' ') {
                 return (keyword, rest.trim().to_string());
             }
-        }
     }
     ("", text.trim().to_string())
 }

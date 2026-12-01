@@ -6,7 +6,7 @@
 use rheo_reason::adapter::Value;
 use rheo_reason::adapter::{
     Effect, Generated, Spec, bridge_relation, declared_signature, ident, literal_kind,
-    normalize_mechanism, plain_ident, project_prose, project_request, render_prose, slot_name,
+    normalize_mechanism, plain_ident, project_prose, render_prose, slot_name,
     state_guard, state_name, type_kind,
 };
 use std::collections::BTreeMap;
@@ -351,14 +351,14 @@ pub(crate) fn synth_rust_body(
             let body = format!(
                 "{collection}.iter().map(|{param}| {value}).collect::<Vec<_>>().join({separator})"
             );
-            return Ok(Generated {
+            Ok(Generated {
                 source: function_source(signature, &body),
                 name,
                 body,
                 params: Vec::new(),
                 sample: Vec::new(),
                 expected: false,
-            });
+            })
         }
         Body::State(steps) => {
             let signature =

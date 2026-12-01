@@ -760,6 +760,67 @@ fn identifier(text: &str) -> bool {
             .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
 }
 
+/// The Rust spelling of the shared block statements, one level per `indent`.
+/// A statement whose body is a block: no trailing `;` is required.
+/// `a = a + b` → `a += b`. This is the older spelling normaliser; it is no
+/// longer the writer's law, because a compound update has its own relation and
+/// the sentence carries the operator. It stays for callers that ask what a
+/// source's equivalent compound spelling would be.
+pub fn compound_update(value: &str) -> Option<String> {
+    let value = value.trim_end_matches(';').trim();
+    let (left, right) = value.split_once(" = ")?;
+    let left = left.trim();
+    if left.is_empty() || !crate::block::place(left) {
+        return None;
+    }
+    let rest = right.trim().strip_prefix(left)?.trim_start();
+    let (op, tail) = rest.split_once(' ')?;
+    let op = match op {
+        "+" => "+=",
+        "-" => "-=",
+        "*" => "*=",
+        "/" => "/=",
+        "%" => "%=",
+        "^" => "^=",
+        "&" => "&=",
+        "|" => "|=",
+        "<<" => "<<=",
+        ">>" => ">>=",
+        _ => return None,
+    };
+    let tail = tail.trim();
+    if tail.is_empty() {
+        return None;
+    }
+    Some(format!("{left} {op} {tail}"))
+}
+
+/// Whether a statement opens with a control keyword: if, for, while, switch
+/// and try name statements, never values.
+pub(crate) fn control_head(text: &str) -> bool {
+    let text = text.trim_start();
+    if text.starts_with('\'')
+        && let Some((_, after)) = text.split_once(": ")
+        && ["for ", "while ", "loop"]
+            .iter()
+            .any(|cue| after.starts_with(cue))
+    {
+        return true;
+    }
+    [
+        "if ", "if(", "match ", "match(", "while ", "while(", "loop", "for ", "for(", "unsafe",
+        "switch ", "switch(", "try ", "try{", "else ", "do ",
+    ]
+    .iter()
+    .any(|cue| text.starts_with(cue))
+}
+
+/// A statement whose body is a block: it needs no semicolon of its own.
+pub fn block_statement(text: &str) -> bool {
+    let text = text.trim();
+    (control_head(text) || text.starts_with('{')) && text.ends_with('}')
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -887,65 +948,4 @@ mod tests {
         }
         assert!(block.tail.is_none());
     }
-}
-
-/// The Rust spelling of the shared block statements, one level per `indent`.
-/// A statement whose body is a block: no trailing `;` is required.
-/// `a = a + b` → `a += b`. This is the older spelling normaliser; it is no
-/// longer the writer's law, because a compound update has its own relation and
-/// the sentence carries the operator. It stays for callers that ask what a
-/// source's equivalent compound spelling would be.
-pub fn compound_update(value: &str) -> Option<String> {
-    let value = value.trim_end_matches(';').trim();
-    let (left, right) = value.split_once(" = ")?;
-    let left = left.trim();
-    if left.is_empty() || !crate::block::place(left) {
-        return None;
-    }
-    let rest = right.trim().strip_prefix(left)?.trim_start();
-    let (op, tail) = rest.split_once(' ')?;
-    let op = match op {
-        "+" => "+=",
-        "-" => "-=",
-        "*" => "*=",
-        "/" => "/=",
-        "%" => "%=",
-        "^" => "^=",
-        "&" => "&=",
-        "|" => "|=",
-        "<<" => "<<=",
-        ">>" => ">>=",
-        _ => return None,
-    };
-    let tail = tail.trim();
-    if tail.is_empty() {
-        return None;
-    }
-    Some(format!("{left} {op} {tail}"))
-}
-
-/// Whether a statement opens with a control keyword: if, for, while, switch
-/// and try name statements, never values.
-pub(crate) fn control_head(text: &str) -> bool {
-    let text = text.trim_start();
-    if text.starts_with('\'')
-        && let Some((_, after)) = text.split_once(": ")
-        && ["for ", "while ", "loop"]
-            .iter()
-            .any(|cue| after.starts_with(cue))
-    {
-        return true;
-    }
-    [
-        "if ", "if(", "match ", "match(", "while ", "while(", "loop", "for ", "for(", "unsafe",
-        "switch ", "switch(", "try ", "try{", "else ", "do ",
-    ]
-    .iter()
-    .any(|cue| text.starts_with(cue))
-}
-
-/// A statement whose body is a block: it needs no semicolon of its own.
-pub fn block_statement(text: &str) -> bool {
-    let text = text.trim();
-    (control_head(text) || text.starts_with('{')) && text.ends_with('}')
 }

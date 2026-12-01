@@ -6,7 +6,6 @@
 
 use rheo_reason::code_eval::Value;
 use rheo_reason::spec::*;
-use rheo_rust::*;
 use std::collections::BTreeMap;
 // A test of the projector may compose through the emitter: the split is
 // about the projection path, not about what a test is allowed to ask.

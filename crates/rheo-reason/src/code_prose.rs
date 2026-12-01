@@ -2317,13 +2317,12 @@ fn statement_position(clause: String) -> String {
             Some(format!("{head}; then {value}"))
         }
     };
-    if let Some((head, tail)) = clause.rsplit_once("; ") {
-        if let Some(tail) = tail.strip_prefix(cue)
+    if let Some((head, tail)) = clause.rsplit_once("; ")
+        && let Some(tail) = tail.strip_prefix(cue)
             && let Some(made) = convert(head, tail)
         {
             return made;
         }
-    }
     if let Some(value) = clause.strip_prefix(cue)
         && let Some(made) = convert("", value)
     {

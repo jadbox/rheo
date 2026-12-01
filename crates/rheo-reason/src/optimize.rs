@@ -909,8 +909,7 @@ fn uses_elsewhere(lines: &[&str], name: &str, skip: usize) -> bool {
     // also keeps a function header's return type (`{ n: number }`) out of the
     // count.
     lines.iter().enumerate().any(|(at, line)| {
-        at >= skip
-            && at != skip
+        at > skip
             && at != skip + 1
             && line
                 .split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
@@ -999,10 +998,9 @@ fn fold_loop(window: &[&str]) -> Option<(usize, String)> {
     let step = window.get(step_at)?.trim().strip_suffix(';')?.trim();
     let (op, value) = if let Some(rest) = step.strip_prefix(&format!("{acc} += ")) {
         ("sum", rest.trim())
-    } else if let Some(rest) = step.strip_prefix(&format!("{acc} *= ")) {
-        ("product", rest.trim())
     } else {
-        return None;
+        let rest = step.strip_prefix(&format!("{acc} *= "))?;
+        ("product", rest.trim())
     };
     let identity = if op == "sum" { "0" } else { "1" };
     let (pattern, acc, value) = (pattern.trim(), acc.trim(), value);

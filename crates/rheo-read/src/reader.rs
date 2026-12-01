@@ -477,12 +477,11 @@ pub(crate) fn sentence_spans(text: &str) -> Vec<(usize, usize)> {
     // chapter label to the body (`88 Buddha Mind Are the …`), which then reads
     // as a claim. The line stays a passage candidate of its own.
     let lines = line_spans(text);
-    if let Some((line_start, line)) = lines.iter().find(|(_, line)| !line.trim().is_empty()) {
-        if running_head(line) && !heading_line(line) {
+    if let Some((line_start, line)) = lines.iter().find(|(_, line)| !line.trim().is_empty())
+        && running_head(line) && !heading_line(line) {
             push_trimmed_span(&mut out, text, *line_start, *line_start + line.len());
             start = *line_start + line.len();
         }
-    }
     for (line_start, line) in lines {
         if line_start < start {
             continue;

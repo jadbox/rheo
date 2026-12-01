@@ -502,7 +502,7 @@ fn workspace_bodies_round_trip_without_a_wrong() {
         if time_phases && seen_files <= 5 {
             eprintln!("start {seen_files} {:?}", file);
         }
-        if time_phases && seen_files % 10 == 0 {
+        if time_phases && seen_files.is_multiple_of(10) {
             eprintln!("file {seen_files} {:?} at {:?}", file, started.elapsed());
         }
         let Ok(text) = std::fs::read_to_string(&file) else {
@@ -576,7 +576,7 @@ fn workspace_bodies_round_trip_without_a_wrong() {
                     if std::env::var_os("RHEO_SAMPLE_EXPLAIN").is_some() {
                         eprintln!(
                             "explain-sample: {reason} :: {}",
-                            &slice.chars().take(110).collect::<String>()
+                            slice.chars().take(110).collect::<String>()
                         );
                     }
                     refused_explain += 1;

@@ -1559,7 +1559,7 @@ pub fn request_clause(text: &str) -> Result<(String, Option<String>, String), St
     // function goes, not what it does.
     let clause = match clause.rsplit_once(" to ") {
         Some((head, target))
-            if target.trim().split_whitespace().count() == 1
+            if target.split_whitespace().count() == 1
                 && (target.contains('.') || target.contains('/') || target.contains('\\')) =>
         {
             head

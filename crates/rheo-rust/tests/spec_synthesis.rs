@@ -579,7 +579,11 @@ fn a_value_ending_in_a_string_literal_keeps_its_quotes() {
     )
     .expect("quote-ending value");
     let made = synth_with(&spec, Some("fn f(param: &str) -> bool")).expect("synth");
-    assert!(made.body.contains("param == \"&mut self\""), "{}", made.body);
+    assert!(
+        made.body.contains("param == \"&mut self\""),
+        "{}",
+        made.body
+    );
 }
 
 #[test]
@@ -593,7 +597,10 @@ fn a_code_comparison_is_not_a_dispatch_key() {
     assert!(
         spec.effects.iter().any(|effect| effect.kind == "if_value"),
         "{:?}",
-        spec.effects.iter().map(|effect| &effect.kind).collect::<Vec<_>>()
+        spec.effects
+            .iter()
+            .map(|effect| &effect.kind)
+            .collect::<Vec<_>>()
     );
     assert!(!spec.effects.iter().any(|effect| effect.kind == "case"));
     let made = synth_with(&spec, Some("pub fn pick(value: usize) -> &'static str")).expect("synth");
@@ -610,16 +617,17 @@ fn a_method_dispatch_matches_its_own_scrutinee() {
     .expect("dispatch");
     let made = synth_with(&spec, Some("fn reason_code(&self) -> &'static str")).expect("synth");
     assert!(made.body.contains("match self.outcome()"), "{}", made.body);
-    assert!(made.body.contains("\"unknown\" => \"no_attested_answer\""), "{}", made.body);
+    assert!(
+        made.body.contains("\"unknown\" => \"no_attested_answer\""),
+        "{}",
+        made.body
+    );
 }
 
 #[test]
 fn an_ownerless_dispatch_renders_without_empty_backticks() {
-    let spec = project_prose(
-        "body",
-        "returns `0` when `kind` is `\"a\"`; otherwise `5`.",
-    )
-    .expect("dispatch");
+    let spec = project_prose("body", "returns `0` when `kind` is `\"a\"`; otherwise `5`.")
+        .expect("dispatch");
     let text = rheo_reason::adapter::render_prose(&spec).expect("render");
     assert!(text.starts_with("returns "), "{text}");
     assert!(!text.contains("``"), "{text}");
@@ -639,5 +647,9 @@ fn a_declared_parameter_keeps_its_operand_order() {
     // The derived test uses a literal an unsigned type accepts, and no sample
     // underflows (a debug build would panic).
     assert!(!made.source.contains("-7"), "{}", made.source);
-    assert!(made.source.contains("remaining(3, 6), 3"), "{}", made.source);
+    assert!(
+        made.source.contains("remaining(3, 6), 3"),
+        "{}",
+        made.source
+    );
 }
