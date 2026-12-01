@@ -47,9 +47,9 @@ and [`docs/archive/tasks-2026-11-30.md`](./docs/archive/tasks-2026-11-30.md)
    likewise. A borrowed element into an owned `Vec<T>` with no stated form
    refuses by name (`Vec<T>` has no `FromIterator<&T>`). A `copied` filter with
    a pattern binder (`|&value|`) no longer doubles the `&`.
-3. **Program items 3–8** below: the seam's last two rows, the translator's one
-   refusal, the crate split, and the tooling (`docs/plantools.md`, gated on
-   `tasks-erg.md`).
+3. **Program items 3–9** below: the seam's last two rows, the translator's one
+   refusal, the crate split, ergonomics (`tasks-erg.md`), and the tooling
+   (`docs/plantools.md`, which follows ergonomics).
 4. **External counterexamples** (`write_mantissa`, `vtable`, `macros`, bytes
    `drop`/`put`): the corpora are not local; re-run when they are.
 
@@ -68,6 +68,16 @@ and a slice a caller has already bounded **is** the function —
 `rheo_ts::explain_slice` — so `check`, `refactor_ts`, and `optimize_ts_with`
 resolve the printed name. A bare member name stays refused (the owner is what
 makes it unambiguous).
+
+**A repeated name is qualified by its owner (2026-11-30).** `function_names`
+deduped by name, so a file with `impl Left { fn get }` and `impl Right { fn
+get }` reported one function and **silently dropped a body** — the worst class
+of loss. A name that occurs once stays bare (no caller moves); a name that
+occurs more than once prints `Left.get`, and `function_slice` resolves the
+member inside that owner's block. Rust now agrees with TypeScript, which
+already qualifies class methods. Still open: Python's `code_py` dedups the
+same way, and a *bare* member name still refuses without saying which
+qualified name to use.
 
 ## One condition grammar: decision 0160 — the contract
 
@@ -184,7 +194,8 @@ one.
 | 5 | The translator (held-out sentences) | 40/41 |
 | 6 | A prose plan is effects | phases 1–4 done |
 | 7 | The crate split | phase 1 done |
-| 8 | Tooling (`docs/plantools.md`) | not started; gated on `tasks-erg.md` |
+| 8 | Ergonomics (`tasks-erg.md`): A, E, F, B, C, R | proposed; no workstream landed |
+| 9 | Tooling (`docs/plantools.md`) | not started; needs item 8 (A1–A4, F1–F3, C1–C3, R1–R3) |
 
 3. **The seam.** Acceptance: each law moves to a template row, so a language
    is two tables and two verbs. Falsifier: a second emitter (Python)
@@ -556,18 +567,32 @@ one.
    Rust *reader* and the largest remaining adapter body; its dependencies on
    `prose`, `reader_seq` and `block` must go through the API like the others.
 
-8. **Tooling.** Implement the tooling proposal in `docs/plantools.md`.
-   **Prerequisite:** [`tasks-erg.md`](./tasks-erg.md) — at minimum A1–A4
-   (request/envelope), F1–F3 (document slots), C1–C3 (source session, backup,
-   diff), and R1–R3 (source edits). Plantools reuses the shared
-   `Request`/`Intent` and envelope, the `rheo-code::transform` IR, the
-   fragment/document resolver, and the source apply path; it does not use the
-   effect catalog. Its Phase 0 is that shared seam.
-   **Status:** **not started; gated on [`tasks-erg.md`](./tasks-erg.md).** The
-   document is a follow-on design: re-read it when this item is worked, then
-   (a) review it against the measured state and `tasks-erg.md`, (b) add a
-   `tasks.md` category that tracks it, (c) implement the plan with the usual
-   gate. Do not let it displace items 1–2.
+8. **Ergonomics.** Land [`tasks-erg.md`](./tasks-erg.md) in its stated order:
+   **A1–A4** (one request model and envelope), **E1–E4 + F1** (typed effect IR,
+   providers, renderer table, value/state split), **F2–F5**, **E5–E7** (clock,
+   counter, capability policy — the first real effects and the falsifier for
+   the seam), **B1–B6 + A5–A10** (daily verbs, source targeting), **C1 + R1**
+   (source session, backup, text edits), **R2–R4**, **C2–C4**, **E8**.
+   Acceptance: each phase green under its own gate, with a fixture, a p95 and a
+   falsifier; a phase without all three is not green. Falsifier: a verb that
+   needs a second parser, or a target the one `Request` cannot name.
+   **Status:** **proposed; no workstream landed.** The landed context
+   (`17e9a64`, `8e4dca1`, `942d751`) improves B5/B6 exactness and completes no
+   workstream. The page/effect seed is in (Rust roll server 3/3 live); the
+   provider interface, renderer table, `clock`/`counter`, environment
+   injection, source sessions, and the shared `Basis` are not.
+9. **Tooling.** Implement the tooling proposal in `docs/plantools.md`.
+   **Prerequisite:** item 8 — at minimum A1–A4 (request/envelope), F1–F3
+   (document slots), C1–C3 (source session, backup, diff), and R1–R3 (source
+   edits). Plantools reuses the shared `Request`/`Intent` and envelope, the
+   `rheo-code::transform` IR, the fragment/document resolver, and the source
+   apply path; it does not use the effect catalog. Its Phase 0 is that shared
+   seam.
+   **Status:** **not started; needs item 8.** The document is a follow-on
+   design: re-read it when this item is worked, then (a) review it against the
+   measured state and ergonomics, (b) add a `tasks.md` category that tracks it,
+   (c) implement the plan with the usual gate. Do not let it displace items
+   1–2.
 
 ## The surface (verbs) — opened 2026-11-29
 
