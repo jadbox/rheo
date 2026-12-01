@@ -479,6 +479,46 @@ fn explain_bound(name: &str, bindings: &[(String, String)], rest: &str) -> Resul
             },
         };
     }
+    // A `while` loop after the bindings is one step, and the line after it is
+    // the value: `let mut out; while … { … } out`. The loop body is quoted,
+    // not decomposed; the shape is a statement in a sequence, like a macro.
+    if rest.starts_with("while ") {
+        let open = rest.find('{').ok_or("a while loop needs a body")?;
+        let close = matching(rest, open)?;
+        // A simple loop is the composed law's (it states the loop's clauses,
+        // and `edit` can reach them); only a loop with a nested loop or a
+        // label is quoted as one step.
+        let inner = &rest[open + 1..close];
+        let nested = ["while ", "for ", "loop "]
+            .iter()
+            .any(|cue| inner.contains(cue))
+            || inner.contains('\'');
+        if !nested {
+            return Err("a simple while is the composed law's".to_string());
+        }
+        let loop_text = rest[..=close].trim();
+        let tail = rest[close + 1..].trim();
+        let lead = if prefix.is_empty() {
+            String::new()
+        } else {
+            format!(" {prefix};")
+        };
+        if tail.is_empty() {
+            return Ok(format!(
+                "`{name}`{lead} then {}.",
+                crate::prose::fence(loop_text)
+            ));
+        }
+        if tail.contains(';') || tail.contains(['{', '}']) {
+            return Err("trailing steps after the while".to_string());
+        }
+        let tail = tail.strip_prefix("return ").unwrap_or(tail).trim();
+        return Ok(format!(
+            "`{name}`{lead} then {}; returns `{}`.",
+            crate::prose::fence(loop_text),
+            crate::prose::flatten(tail)
+        ));
+    }
     if rest.starts_with("match ") || rest.starts_with("if ") {
         let text = explain_after_bindings(name, rest)?;
         let head = format!("`{name}` ");
@@ -3079,6 +3119,24 @@ mod tests {
             text,
             "`note` when `!self.order.contains(&name)` [then `self.order.push(name)`]."
         );
+    }
+
+    #[test]
+    fn a_while_after_bindings_is_one_step_and_a_tail() {
+        // A nested loop (the docstring scanner) is one quoted step; a simple
+        // loop stays the composed law's.
+        let nested = explain_function(
+            "fn f(lines: &[&str]) -> usize { let mut i = 0; while i < lines.len() { while i < 2 { i += 1; } i += 1; } i }",
+        )
+        .expect("nested while");
+        assert!(nested.contains("then `while"), "{nested}");
+        assert!(crate::spec::project_prose("p", &nested).is_ok(), "{nested}");
+        let simple = explain_function(
+            "fn f(lines: &[&str]) -> usize { let mut i = 0; while i < lines.len() { i += 1; } i }",
+        )
+        .expect("simple while");
+        assert!(simple.contains("while "), "{simple}");
+        assert!(simple.contains("returns"), "{simple}");
     }
 
     #[test]

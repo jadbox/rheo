@@ -528,6 +528,78 @@ fn prose_report(file: &Path) -> Result<ExitCode, String> {
     })
 }
 
+/// `audit <file.py> --docstring`: the Python document surface. Each module,
+/// class and function docstring is read as claims with a source line; a
+/// docstring that yields no claim is a named refusal at its line, and a file
+/// with no docstring refuses by name.
+fn docstring_report(file: &Path) -> Result<ExitCode, String> {
+    if !file.is_file() {
+        return Err(format!("{} is not a file", file.display()));
+    }
+    if file.extension().and_then(|ext| ext.to_str()) != Some("py") {
+        return Err(format!(
+            "{} has no docstring surface; `--docstring` is declared for Python",
+            file.display()
+        ));
+    }
+    let source =
+        fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
+    let found = rheo_reason::code_py::docstrings(&source);
+    if found.is_empty() {
+        return Err(format!(
+            "{}: refused: no module, class or function docstring",
+            file.display()
+        ));
+    }
+    let Some(verbs) = claim_verbs() else {
+        return Err(format!(
+            "{}: a docstring review needs the declared lexicon; set RHEO_LEXICONS",
+            file.display()
+        ));
+    };
+    let label = file.display().to_string();
+    let (mut claims, mut skips, mut refusals) = (0usize, 0usize, 0usize);
+    println!("{label}: docstring · {} found", found.len());
+    for doc in &found {
+        let owner = if doc.owner.is_empty() {
+            "<module>".to_string()
+        } else {
+            doc.owner.clone()
+        };
+        let document =
+            rheo_read::query::prose::read_document(&label, &doc.text, &|word| verbs.contains(word));
+        println!(
+            "  {owner} · line {} · {} claims · {} skips",
+            doc.line,
+            document.specs.len(),
+            document.skipped.len()
+        );
+        for spec in &document.specs {
+            let line = doc.line + spec.effects[0].span.line.saturating_sub(1);
+            println!("    claim {label}:{line}: {}", spec.claim);
+            claims += 1;
+        }
+        for skip in &document.skipped {
+            let line = doc.line + skip.span.line.saturating_sub(1);
+            println!("    skip {label}:{line}: {}", skip.reason);
+            skips += 1;
+        }
+        if document.specs.is_empty() {
+            refusals += 1;
+            println!(
+                "    refused: `{owner}` docstring at line {} carries no claim",
+                doc.line
+            );
+        }
+    }
+    println!("docstring: {claims} claims, {skips} skips, {refusals} claim-free");
+    Ok(if refusals > 0 {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    })
+}
+
 fn prose_summary(file: &Path) -> (usize, usize, usize) {
     let Ok(text) = fs::read_to_string(file) else {
         return (0, 0, 0);
@@ -1316,7 +1388,14 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
             ("review ", false),
         ] {
             if lower.starts_with(prefix) {
-                let text = trimmed[prefix.len()..].trim();
+                let mut text = trimmed[prefix.len()..].trim();
+                // `--docstring` is the document surface of a Python file, not
+                // part of the path. It may be in the prompt or its own arg.
+                let mut docstring = args.iter().any(|arg| arg == "--docstring");
+                if let Some(rest) = text.strip_suffix("--docstring") {
+                    text = rest.trim();
+                    docstring = true;
+                }
                 if text.is_empty() {
                     continue;
                 }
@@ -1329,6 +1408,9 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                         Ok(Target::Dir(dir)) => dir.to_string_lossy().into_owned(),
                         Err(reason) => return Err(reason),
                     };
+                    if docstring {
+                        return Ok(Some(docstring_report(Path::new(&path))?));
+                    }
                     return Ok(Some(audit_path(
                         &path,
                         args.iter().any(|arg| arg == "--explain"),

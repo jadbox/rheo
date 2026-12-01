@@ -1039,6 +1039,398 @@ fn rename(expression: &str, from: &str, to: &str) -> String {
     out
 }
 
+/// A Python docstring: the owner it documents, its text, and the 1-based
+/// source line where its first content line sits.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DocString {
+    /// `""` for the module, the class name, or `Class.method` / `function`.
+    pub owner: String,
+    pub text: String,
+    /// The first non-empty content line, in source coordinates.
+    pub line: usize,
+}
+
+/// Every module, class and function docstring, in source order.
+///
+/// Only the triple-quoted forms (`"""…"""`, `'''…'''`) are read; a bytes or
+/// f-string literal is not a document, and an empty docstring is not a
+/// document either. The text keeps its interior indentation beyond the
+/// docstring's own margin; the layout is the reader's question.
+pub fn docstrings(source: &str) -> Vec<DocString> {
+    let lines: Vec<&str> = source.lines().collect();
+    let literals = triple_literals(source);
+    let mut found: Vec<(usize, DocString)> = Vec::new();
+    if let Some(literal) = module_literal(&lines, &literals)
+        && let Some((text, line)) = doc_text(source, literal)
+    {
+        found.push((
+            literal.start_line,
+            DocString {
+                owner: String::new(),
+                text,
+                line,
+            },
+        ));
+    }
+    let mut stack: Vec<(usize, bool, String)> = Vec::new();
+    for header in headers(&lines, &literals) {
+        while stack
+            .last()
+            .is_some_and(|(indent, _, _)| *indent >= header.indent)
+        {
+            stack.pop();
+        }
+        let owner = if header.is_class {
+            header.name.clone()
+        } else {
+            stack
+                .iter()
+                .rev()
+                .find(|(_, is_class, _)| *is_class)
+                .map(|(_, _, class)| format!("{}.{}", class, header.name))
+                .unwrap_or_else(|| header.name.clone())
+        };
+        stack.push((header.indent, header.is_class, header.name.clone()));
+        let Some(literal) = doc_literal_for(&header, &lines, &literals) else {
+            continue;
+        };
+        if let Some((text, line)) = doc_text(source, literal) {
+            found.push((literal.start_line, DocString { owner, text, line }));
+        }
+    }
+    found.sort_by_key(|(start, _)| *start);
+    found.into_iter().map(|(_, doc)| doc).collect()
+}
+
+/// A triple-quoted literal found by the scanner.
+struct Literal {
+    start_line: usize,
+    end_line: usize,
+    /// Byte column where the literal's prefix (possibly empty) begins.
+    prefix_col: usize,
+    content_start: usize,
+    close_start: usize,
+    /// False for a bytes or f-string, which is not a docstring.
+    doc: bool,
+}
+
+fn masked(literals: &[Literal], line: usize) -> bool {
+    literals
+        .iter()
+        .any(|literal| line > literal.start_line && line <= literal.end_line)
+}
+
+fn literal_at(literals: &[Literal], line: usize, col: usize) -> Option<&Literal> {
+    literals
+        .iter()
+        .find(|literal| literal.doc && literal.start_line == line && literal.prefix_col == col)
+}
+
+fn indent_of(line: &str) -> usize {
+    line.chars()
+        .take_while(|ch| *ch == ' ' || *ch == '\t')
+        .count()
+}
+
+fn strip_indent(line: &str, count: usize) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut removed = 0usize;
+    for ch in line.chars() {
+        if removed < count && (ch == ' ' || ch == '\t') {
+            removed += 1;
+            continue;
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// The triple-quoted literals, with the byte and line coordinates needed to
+/// tell a docstring from an ordinary string.
+fn triple_literals(source: &str) -> Vec<Literal> {
+    let bytes = source.as_bytes();
+    let mut out = Vec::new();
+    let mut at = 0usize;
+    let mut line = 1usize;
+    let mut line_start = 0usize;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'\n' => {
+                line += 1;
+                at += 1;
+                line_start = at;
+            }
+            b'#' => {
+                while at < bytes.len() && bytes[at] != b'\n' {
+                    at += 1;
+                }
+            }
+            quote @ (b'\'' | b'"') => {
+                let mut prefix_start = at;
+                while prefix_start > line_start && bytes[prefix_start - 1].is_ascii_alphabetic() {
+                    prefix_start -= 1;
+                }
+                let prefix = &source[prefix_start..at];
+                let raw = prefix.chars().any(|ch| ch == 'r' || ch == 'R');
+                let doc = !prefix.chars().any(|ch| matches!(ch, 'f' | 'F' | 'b' | 'B'));
+                let triple =
+                    at + 2 < bytes.len() && bytes[at + 1] == quote && bytes[at + 2] == quote;
+                if !triple {
+                    // A single-line string: skip its body so a quote inside a
+                    // comment or another string cannot open a literal.
+                    at += 1;
+                    while at < bytes.len() {
+                        match bytes[at] {
+                            b'\n' => break,
+                            b'\\' if !raw => at += 2,
+                            ch if ch == quote => {
+                                at += 1;
+                                break;
+                            }
+                            _ => at += 1,
+                        }
+                    }
+                    continue;
+                }
+                let open_line = line;
+                let content_start = at + 3;
+                let close = close_triple(bytes, content_start, quote, raw);
+                let end = close.map_or(bytes.len(), |close| close + 3);
+                if let Some(close) = close {
+                    let end_line =
+                        open_line + bytes[at..end].iter().filter(|b| **b == b'\n').count();
+                    out.push(Literal {
+                        start_line: open_line,
+                        end_line,
+                        prefix_col: prefix_start - line_start,
+                        content_start,
+                        close_start: close,
+                        doc,
+                    });
+                }
+                let mut scan = at;
+                while scan < end {
+                    if bytes[scan] == b'\n' {
+                        line += 1;
+                        line_start = scan + 1;
+                    }
+                    scan += 1;
+                }
+                at = end;
+            }
+            _ => at += 1,
+        }
+    }
+    out
+}
+
+fn close_triple(bytes: &[u8], from: usize, quote: u8, raw: bool) -> Option<usize> {
+    let mut at = from;
+    while at + 2 < bytes.len() {
+        if bytes[at] == quote
+            && bytes[at + 1] == quote
+            && bytes[at + 2] == quote
+            && (raw || !escaped(bytes, at))
+        {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
+}
+
+fn escaped(bytes: &[u8], at: usize) -> bool {
+    let mut backslashes = 0usize;
+    while at > backslashes && bytes[at - 1 - backslashes] == b'\\' {
+        backslashes += 1;
+    }
+    backslashes % 2 == 1
+}
+
+/// The docstring text and its first content line. The margin is the common
+/// indentation of the lines after the first; the first line is its own.
+/// Leading and trailing blank lines are not content and are dropped, so text
+/// line 1 is the reported line and a relative claim line maps by addition.
+fn doc_text(source: &str, literal: &Literal) -> Option<(String, usize)> {
+    let raw = source.get(literal.content_start..literal.close_start)?;
+    let mut lines: Vec<String> = raw.split('\n').map(str::to_string).collect();
+    let margin = lines
+        .iter()
+        .skip(1)
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| indent_of(line))
+        .min()
+        .unwrap_or(0);
+    for (index, line) in lines.iter_mut().enumerate() {
+        *line = if index == 0 {
+            line.trim_start().to_string()
+        } else {
+            strip_indent(line, margin)
+        };
+        *line = line.trim_end().to_string();
+    }
+    let first = lines.iter().position(|line| !line.trim().is_empty())?;
+    lines.drain(..first);
+    while lines.last().is_some_and(|line| line.trim().is_empty()) {
+        lines.pop();
+    }
+    Some((lines.join("\n"), literal.start_line + first))
+}
+
+/// The first statement of the module, if it is a string literal.
+fn module_literal<'a>(lines: &[&str], literals: &'a [Literal]) -> Option<&'a Literal> {
+    for (index, line) in lines.iter().enumerate() {
+        let number = index + 1;
+        if masked(literals, number) {
+            continue;
+        }
+        if line.trim().is_empty() || line.trim_start().starts_with('#') {
+            continue;
+        }
+        let col = line.len() - line.trim_start().len();
+        return literal_at(literals, number, col);
+    }
+    None
+}
+
+struct Header {
+    indent: usize,
+    is_class: bool,
+    name: String,
+    colon_line: usize,
+    colon_col: usize,
+}
+
+/// The `class`, `def` and `async def` headers, in source order. A header may
+/// span lines while its parameter list is open or its line continues with a
+/// backslash; the colon at bracket depth zero ends it.
+fn headers(lines: &[&str], literals: &[Literal]) -> Vec<Header> {
+    let mut out = Vec::new();
+    let mut index = 0usize;
+    while index < lines.len() {
+        let number = index + 1;
+        if masked(literals, number) {
+            index += 1;
+            continue;
+        }
+        let raw = lines[index];
+        let indent = indent_of(raw);
+        let text = raw.trim_start();
+        let (is_class, rest) = if let Some(rest) = text.strip_prefix("class ") {
+            (true, rest)
+        } else if let Some(rest) = text.strip_prefix("async def ") {
+            (false, rest)
+        } else if let Some(rest) = text.strip_prefix("def ") {
+            (false, rest)
+        } else {
+            index += 1;
+            continue;
+        };
+        let name: String = rest
+            .chars()
+            .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
+            .collect();
+        if name.is_empty() {
+            index += 1;
+            continue;
+        }
+        let mut depth = 0isize;
+        let mut found = None;
+        let mut scan_line = index;
+        let mut from = raw.len() - rest.len() + name.len();
+        'header: while scan_line < lines.len() {
+            let body = if scan_line == index {
+                raw
+            } else {
+                lines[scan_line]
+            };
+            if scan_line != index && masked(literals, scan_line + 1) {
+                // A continuation line inside a string literal is not the
+                // header's own syntax; the shape is refused, not guessed.
+                break;
+            }
+            let bytes = body.as_bytes();
+            let mut col = from;
+            let mut quote: Option<u8> = None;
+            while col < bytes.len() {
+                if let Some(open) = quote {
+                    if bytes[col] == open {
+                        quote = None;
+                    }
+                    col += 1;
+                    continue;
+                }
+                match bytes[col] {
+                    b'\'' | b'"' => quote = Some(bytes[col]),
+                    b'(' | b'[' | b'{' => depth += 1,
+                    b')' | b']' | b'}' => depth -= 1,
+                    b'#' => break 'header,
+                    b':' if depth == 0 => {
+                        found = Some((scan_line, col));
+                        break 'header;
+                    }
+                    _ => {}
+                }
+                col += 1;
+            }
+            if depth > 0 || body.trim_end().ends_with('\\') {
+                scan_line += 1;
+                from = 0;
+                continue;
+            }
+            break;
+        }
+        let Some((colon_line, colon_col)) = found else {
+            index += 1;
+            continue;
+        };
+        out.push(Header {
+            indent,
+            is_class,
+            name,
+            colon_line,
+            colon_col,
+        });
+        index = colon_line + 1;
+    }
+    out
+}
+
+/// The docstring literal that opens a header's block, if the first statement
+/// of the block is a string literal.
+fn doc_literal_for<'a>(
+    header: &Header,
+    lines: &[&str],
+    literals: &'a [Literal],
+) -> Option<&'a Literal> {
+    let colon = lines.get(header.colon_line)?;
+    let rest = &colon[header.colon_col + 1..];
+    let trimmed = rest.trim_start();
+    if !trimmed.is_empty() && !trimmed.starts_with('#') {
+        let col = colon.len() - trimmed.len();
+        return literal_at(literals, header.colon_line + 1, col);
+    }
+    let mut index = header.colon_line + 1;
+    while index < lines.len() {
+        let number = index + 1;
+        if masked(literals, number) {
+            index += 1;
+            continue;
+        }
+        let raw = lines[index];
+        if raw.trim().is_empty() || raw.trim_start().starts_with('#') {
+            index += 1;
+            continue;
+        }
+        if indent_of(raw) <= header.indent {
+            return None;
+        }
+        let col = raw.len() - raw.trim_start().len();
+        return literal_at(literals, number, col);
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1206,6 +1598,59 @@ def sign(x):
         assert_eq!(
             explain_function(transfer, "transfer_to").expect("guard then call"),
             "`transfer_to` when `not self.withdraw(amount)`, then `return False`; then `other.deposit(amount)`; returns `True`."
+        );
+    }
+
+    #[test]
+    fn a_docstring_carries_its_owner_and_its_first_content_line() {
+        let source = r#"'''Module reads.'''
+
+class Store:
+    '''A Store.'''
+
+    def read(self):
+        """
+        Reads a record.
+
+        Returns it.
+        """
+        return None
+
+def one(): """One."""
+
+def empty():
+    """"""
+    pass
+
+BODY = """
+class NotAHeader:
+"""
+"#;
+        let found = docstrings(source);
+        assert_eq!(
+            found,
+            vec![
+                DocString {
+                    owner: String::new(),
+                    text: "Module reads.".to_string(),
+                    line: 1,
+                },
+                DocString {
+                    owner: "Store".to_string(),
+                    text: "A Store.".to_string(),
+                    line: 4,
+                },
+                DocString {
+                    owner: "Store.read".to_string(),
+                    text: "Reads a record.\n\nReturns it.".to_string(),
+                    line: 8,
+                },
+                DocString {
+                    owner: "one".to_string(),
+                    text: "One.".to_string(),
+                    line: 14,
+                },
+            ]
         );
     }
 
