@@ -1303,7 +1303,10 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
             .and_then(|name| name.to_str())
             .unwrap_or_default();
         if path.is_dir() {
-            if matches!(name, "target" | "node_modules" | ".git" | "dist" | "build") {
+            // One skip list: `audit` must read the files `check` reads. A
+            // generated `dist` is still code the tool can read; `target` and
+            // `node_modules` are artifacts and dependencies.
+            if matches!(name, "target" | "node_modules" | ".git") || name.starts_with('.') {
                 continue;
             }
             collect(&path, out);

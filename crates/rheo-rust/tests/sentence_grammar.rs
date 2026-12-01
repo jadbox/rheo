@@ -124,7 +124,10 @@ fn the_sentence_grammar_conforms_except_the_named_rows() {
         },
         Row {
             label: "render_rust",
-            sentence: r#"`join_names` maps each `name` in `names` to `` `name.clone()` ``, then joins the results with `", "`."#,
+            // The reader fences the value once; a second layer would make the
+            // template-literal case (a value whose own text starts with a
+            // backtick) indistinguishable from a code span.
+            sentence: r#"`join_names` maps each `name` in `names` to `name.clone()`, then joins the results with `", "`."#,
             signature: "pub fn join_names(names: &[String]) -> String",
             fragment: ".join(\", \")",
             ts: false,

@@ -5271,6 +5271,33 @@ mod flat_form_tests {
 }
 
 #[cfg(test)]
+mod fence_tests {
+    use super::*;
+
+    #[test]
+    fn a_template_literal_in_a_render_keeps_its_delimiters() {
+        // The sentence fences the value with two backticks because the value
+        // itself is a template literal. The inverse must strip one matching
+        // run, not every tick.
+        let source = "function colorRules(colorMap: readonly string[]): string {\n\treturn colorMap.map((color, index) => `a${index}-${color}`).join('\\n');\n}\n";
+        let prose = explain_function(source, "colorRules").expect("explain");
+        assert!(prose.contains("`` `a${index}-${color}` ``"), "{prose}");
+        let spec = rheo_reason::adapter::project_prose("body", &prose).expect("project");
+        let made = synthesize_spec_in(
+            &spec,
+            "function colorRules(colorMap: readonly string[]): string",
+            false,
+        )
+        .expect("emit");
+        assert!(
+            made.source.contains("=> `a${index}-${color}`"),
+            "{}",
+            made.source
+        );
+    }
+}
+
+#[cfg(test)]
 mod binder_tests {
     use super::*;
 

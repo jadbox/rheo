@@ -1397,13 +1397,13 @@ fn clause_split(body: &str) -> Vec<String> {
         .collect()
 }
 
-/// A fenced span, trimmed of the fence and sentence punctuation.
+/// A fenced span, trimmed of its fence and sentence punctuation. The fence is
+/// a run of backticks (Markdown's own spelling for a span that contains one),
+/// so the inverse strips one matching run — never every tick, which would eat
+/// a template literal's delimiters.
 fn fenced(text: &str) -> Option<String> {
-    // The sentence's `.` sits outside the closing fence.
-    let text = text.trim().trim_end_matches(['.', ',', ';']).trim();
-    let inner = text.trim_matches('`');
-    let inner = inner.trim();
-    (!inner.is_empty()).then(|| inner.to_string())
+    let inner = unfence_span(text);
+    (!inner.is_empty()).then_some(inner)
 }
 
 /// A guard chain, projected arm by arm.
@@ -2491,7 +2491,7 @@ pub(crate) fn arm_condition(text: &str) -> Option<String> {
 }
 
 /// Strip the outer backtick run, keeping any backticks inside the span.
-fn unfence_span(text: &str) -> String {
+pub(crate) fn unfence_span(text: &str) -> String {
     let text = text.trim().trim_end_matches(['.', ',', ';']).trim();
     let ticks = text.chars().take_while(|ch| *ch == '`').count();
     if ticks == 0 {
@@ -2586,9 +2586,9 @@ fn map_clause(lowered: &str) -> Option<(String, String, String)> {
         .rsplit_once(" to ")
         .map(|(expr, _)| expr)
         .unwrap_or(after);
-    let var = var.trim().trim_matches('`').trim();
-    let iter = iter.trim().trim_matches('`').trim();
-    let expr = expr.trim().trim_matches('`').trim();
+    let var = unfence_span(var);
+    let iter = unfence_span(iter);
+    let expr = unfence_span(expr);
     // A `when` tail is a filter, not part of the mapped expression: the
     // binder-first filter+map law owns it.
     if expr
@@ -2601,7 +2601,7 @@ fn map_clause(lowered: &str) -> Option<(String, String, String)> {
     if var.is_empty() || iter.is_empty() || expr.is_empty() {
         return None;
     }
-    Some((unfence(iter), unfence(var), unfence(expr)))
+    Some((iter, var, expr))
 }
 
 /// `returns the average of `values`, or `0` when there are none`: a total

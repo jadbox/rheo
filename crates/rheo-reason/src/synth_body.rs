@@ -98,9 +98,14 @@ impl Filter {
     /// not a macro (`matches!`) or a call (`is_keyword(`). The macro or
     /// function name is syntax, not the element.
     pub fn variable(&self) -> Option<&str> {
-        // The sentence's binding wins over the predicate's first identifier.
+        // The sentence's binding wins over the predicate's first identifier —
+        // a threshold filter states it too (`keeps each value in values when
+        // value > 0`), not only an expression predicate.
+        if let Filter::Lt(_, Some(binder)) | Filter::Gt(_, Some(binder)) = self {
+            return Some(binder);
+        }
         if let Filter::Expr(_, Some(binder)) = self {
-            return Some(binder.as_str());
+            return Some(binder);
         }
         let predicate = self.predicate()?;
         let mut at = 0usize;
@@ -500,10 +505,13 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
         spec.effects.iter().find(|effect| effect.kind == "map"),
         spec.effects.iter().find(|effect| effect.kind == "join"),
     ) {
+        // The render parser has already removed the sentence's fence; the
+        // fields are the source's own text. Unfencing again would eat a
+        // template literal's delimiters.
         return Ok(Body::Render {
-            collection: crate::spec::unfence(&map.subject),
-            param: crate::spec::unfence(&map.relation),
-            value: crate::spec::unfence(&map.object),
+            collection: map.subject.clone(),
+            param: map.relation.clone(),
+            value: map.object.clone(),
             separator: join.object.clone(),
         });
     }
