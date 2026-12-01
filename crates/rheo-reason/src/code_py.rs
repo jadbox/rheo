@@ -448,6 +448,20 @@ fn guard_chain(name: &str, body: &str) -> Option<String> {
 }
 
 /// `for value in values:` / `    total += value` / `return total`.
+/// The sentence lead: the name alone, or the name with its bindings. The
+/// separator is a space when there is no binding, a `; ` when the loop is a
+/// later clause.
+fn lead_and_glue(name: &str, prefix: &str) -> (String, &'static str) {
+    if prefix.trim().is_empty() {
+        (format!("`{name}`"), " ")
+    } else {
+        (
+            format!("`{name}` {}", prefix.trim().trim_end_matches(';')),
+            "; ",
+        )
+    }
+}
+
 fn loop_tail(name: &str, prefix: &str, body: &str) -> Result<String, String> {
     let (header, block, tail) = first_block(body)?;
     let header = header.strip_prefix("for ").ok_or("not a for loop")?;
@@ -474,19 +488,36 @@ fn loop_tail(name: &str, prefix: &str, body: &str) -> Result<String, String> {
         && let Some(value) = rest.strip_suffix(')')
         && let Some(ret) = tail.strip_prefix("return ")
     {
-        let lead = if prefix.trim().is_empty() {
-            format!("`{name}`")
-        } else {
-            format!("`{name}` {}", prefix.trim().trim_end_matches(';'))
-        };
+        let (lead, glue) = lead_and_glue(name, prefix);
         return Ok(format!(
-            "{lead}; for each `{}` in `{}` [when `{}` [appends `{}` to `{}`]]; returns `{}`.",
+            "{lead}{glue}for each `{}` in `{}` [when `{}` [appends `{}` to `{}`]]; returns `{}`.",
             pattern.trim(),
             iter.trim(),
             condition.trim_end_matches(':').trim(),
             value.trim(),
             target.trim(),
             ret.trim()
+        ));
+    }
+    // A guarded yield is a filtering generator: `for x in xs:` / `    if c:`
+    // / `        yield v`.
+    let mut lines = block
+        .iter()
+        .map(|line| line.trim_end())
+        .filter(|line| !line.trim().is_empty());
+    if let (Some(first), Some(second), None) = (lines.next(), lines.next(), lines.next())
+        && second.starts_with(' ')
+        && let Some(condition) = first.trim().strip_prefix("if ")
+        && let Some(value) = second.trim().strip_prefix("yield ")
+        && tail.trim().is_empty()
+    {
+        let (lead, glue) = lead_and_glue(name, prefix);
+        return Ok(format!(
+            "{lead}{glue}for each `{}` in `{}` [when `{}` [then `yield {}`]].",
+            pattern.trim(),
+            iter.trim(),
+            condition.trim_end_matches(':').trim(),
+            value.trim()
         ));
     }
     if block.iter().filter(|line| !line.trim().is_empty()).count() > 1 {
@@ -499,13 +530,9 @@ fn loop_tail(name: &str, prefix: &str, body: &str) -> Result<String, String> {
         if !tail.trim().is_empty() {
             return Err("a yield loop with a tail is not the shape".to_string());
         }
-        let lead = if prefix.trim().is_empty() {
-            format!("`{name}`")
-        } else {
-            format!("`{name}` {}", prefix.trim().trim_end_matches(';'))
-        };
+        let (lead, glue) = lead_and_glue(name, prefix);
         return Ok(format!(
-            "{lead} for each `{}` in `{}` [then `yield {}`].",
+            "{lead}{glue}for each `{}` in `{}` [then `yield {}`].",
             pattern.trim(),
             iter.trim(),
             value.trim()
@@ -1611,6 +1638,20 @@ def sign(x):
 "#;
 
     #[test]
+    fn a_guarded_generator_yields_a_filtered_step() {
+        // `for x in xs:` / `if c:` / `yield x` is a filtered generator: the
+        // guard is the branch, the yield is the quoted step.
+        let source =
+            "def evens(xs):\n    for x in xs:\n        if x % 2 == 0:\n            yield x\n";
+        let text = explain_function(source, "evens").expect("guarded generator");
+        assert_eq!(
+            text,
+            "`evens` for each `x` in `xs` [when `x % 2 == 0` [then `yield x`]]."
+        );
+        assert!(crate::spec::project_prose("x", &text).is_ok(), "{text}");
+    }
+
+    #[test]
     fn a_generator_loop_is_a_quoted_yield_step() {
         // A generator has no returned accumulator: the yielded expression is a
         // quoted step, and the loop is the whole body.
@@ -1619,6 +1660,16 @@ def sign(x):
         assert_eq!(
             text,
             "`chunked` for each `start` in `range(0, len(items), size)` [then `yield items[start:start + size]`]."
+        );
+        assert!(crate::spec::project_prose("x", &text).is_ok(), "{text}");
+        // A binding before the loop keeps its clause, and the loop follows
+        // with `; `, not an empty clause.
+        let source =
+            "def tagged(xs, tag):\n    out = []\n    for x in xs:\n        yield (x, tag)\n";
+        let text = explain_function(source, "tagged").expect("prefixed generator");
+        assert_eq!(
+            text,
+            "`tagged` binds `out` to `[]`; for each `x` in `xs` [then `yield (x, tag)`]."
         );
         assert!(crate::spec::project_prose("x", &text).is_ok(), "{text}");
     }
