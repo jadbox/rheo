@@ -1149,6 +1149,13 @@ quoted block remains the faithful form. Measured on the workspace: 32 of 173
 `while` bodies state the loop structurally; the rest keep the quote because
 their bodies carry multi-line statements.
 
+**A branch's form is its clause.** `returns a when c; otherwise b` is the
+expression form; a whole-body guard is read as the branch and re-emitted
+exactly. `when c [returns a]; returns b` is the statement form: a reader whose
+source returns states the bracket, and the sequence builder's `ReturnIf` spells
+it. Stating a statement as the value chain puts an expression in a statement
+position, which is how a Rust-shaped tail once reached Python.
+
 **A scope is a clause with a block.** `with <resource> as <binder> [ … ]`
 binds a resource whose lifetime is the block: the header's operands are code
 spans, the body is the clause grammar's own block, and the adapter spells the

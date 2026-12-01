@@ -608,17 +608,38 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
             if let (false, [only]) = (arms.is_empty(), tail.as_slice())
                 && let Some(value) = only.strip_prefix("return ")
             {
-                for (condition, value) in &arms {
+                // The chain spelling (`returns v when c; otherwise t`) is the
+                // *expression* form; it is sound only when the guard is the
+                // whole body, where the whole-sentence law reads the branch and
+                // emits it. After a preceding statement the sentence is a
+                // sequence tail, and the shared chain there is an expression in
+                // Rust's syntax; a statement must state the bracket form, or the
+                // writer emits `if c { … }` into Python.
+                if out.is_empty() {
+                    for (condition, value) in &arms {
+                        out.push(format!(
+                            "returns {} when {}",
+                            rheo_reason::adapter::fence(value),
+                            rheo_reason::adapter::fence(condition)
+                        ));
+                    }
                     out.push(format!(
-                        "returns {} when {}",
-                        rheo_reason::adapter::fence(value),
-                        rheo_reason::adapter::fence(condition)
+                        "otherwise {}",
+                        rheo_reason::adapter::fence(value.trim())
+                    ));
+                } else {
+                    for (condition, value) in &arms {
+                        out.push(format!(
+                            "when {} [returns {}]",
+                            rheo_reason::adapter::fence(condition),
+                            rheo_reason::adapter::fence(value)
+                        ));
+                    }
+                    out.push(format!(
+                        "returns {}",
+                        rheo_reason::adapter::fence(value.trim())
                     ));
                 }
-                out.push(format!(
-                    "otherwise {}",
-                    rheo_reason::adapter::fence(value.trim())
-                ));
                 return Ok(out);
             }
             let raw: Vec<&str> = block[at + 1..end]
@@ -2634,14 +2655,15 @@ def sign(x):
             );
         }
         // A control block after a step is the same sequence: the quoted step,
-        // then the arm chain.
+        // then the branch in its statement form (a bracket), not the value
+        // chain — the chain is an expression, and writing it after a step
+        // would put an expression in a statement position.
         let source = "def f(c):\n    g()\n    if c:\n        return 1\n    return 2\n";
         let text = explain_function(source, "f").expect("step then arm");
-        assert_eq!(text, "`f` then `g()`; returns `1` when `c`; otherwise `2`.");
-        assert!(
-            rheo_reason::adapter::project_prose("p", &text).is_ok(),
-            "{text}"
-        );
+        assert_eq!(text, "`f` then `g()`; when `c` [returns `1`]; returns `2`.");
+        let spec = rheo_reason::adapter::project_prose("p", &text).expect("project");
+        let made = synthesize_spec("f", "c", &spec).expect("emit");
+        assert_eq!(made.source, source);
     }
 
     #[test]
