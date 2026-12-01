@@ -40,13 +40,13 @@ named in `log.md` and are not re-measured here.
 
 | surface | figure | note |
 | --- | --- | --- |
-| Rust corpus **†** | **4092 · refused_synth 10 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; a clean checkout of `e403bc7` measures **3955**, same guardrails — the gap is the untracked probability crate |
+| Rust corpus **†** | **4094 · refused_synth 10 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; a clean checkout of `e403bc7` measures **3955**, same guardrails — the gap is the untracked probability crate |
 | Reading the workspace **†** | **3926/3926 explained, 0 refused** (24 crates, working tree) | `audit crates/*/src`; 142 duplicate bodies were silently collapsed before 2026-11-30 |
 | Prose claims **†** | README **15** · philosophy 5 · **0 contradictions over 252 documents** | 19 skipped in the README; the cap is the bracketed annotation |
 | Prose golds | holdout 46/46 · judgment **11/11, false_answers 0** · register **12/12** | strict under `RHEO_REQUIRE_INPUTS` |
 | Prose contrast **†** | **15/15 recall · wrong 0** · 446 claims · 298 skipped | 15 seeded + 15 consistent docs; each finding cites both lines |
 | TS reading | **21/21 explained, 21/21 identical**; nanoid 20/20, tinyglobby 20/20 | class methods, async, generics, `+=`, terminated calls |
-| Python reading | **3/3 + 3/3 explained** (values, owner names) | no `check`/`optimize` adapter yet |
+| Python reading **†** | **13/17 explained** on the breadth package (values, owner names, exit guards) | no `check`/`optimize` pass; try/except, decorators and a generator `yield` still refuse |
 | Authored / published TS | 63/63 and 233/233 exact, 0 refused | `scripts/scan-ts.py`, `scripts/scan-published-ts.sh` |
 | External Rust read-back | 493/495 exact · 2 refused | itoa lib.rs spot check 7/8; `format` is the `unsafe {…}` arm |
 | Optimizer | Rust 5 laws · TS 3 fire on a covered package | each rewrite gated by the crate's own tests |
@@ -71,10 +71,10 @@ named in `log.md` and are not re-measured here.
 2. **Breadth for daily use.** The adapter registry landed (`2794276`): one
    `Verb`/`Adapter` table answers `read`/`check`/`optimize`/`rebuild`/
    `synthesize`, a Go file beside Rust is named and the directory fails, and
-   Python says it reads. Remaining: Python's ordinary shapes (`if x: raise`,
-   `try/except` — **10/17** on a real package), `compact`'s two meanings, and
-   wiring the registry into the service's own verb list (it is a library
-   caller).
+   Python says it reads. Python's exit guard + sequence landed (`b6053ea`):
+   **13/17** on the real package. Remaining: `try/except`, two decorators and a
+   generator `yield`; `compact`'s two meanings; wiring the registry into the
+   service's own verb list (it is a library caller).
 3. **The last 10 `refused_synth`.** All are real bodies; none is a harness
    artifact — corrected 2026-11-30, when the sample began printing the body's
    name. The shapes: a struct literal as a value (`loop_sentence` → `Loop {`,
