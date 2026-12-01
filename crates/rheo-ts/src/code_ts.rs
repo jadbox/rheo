@@ -3547,6 +3547,9 @@ fn ts_sequence_with_tail(
                 out.push_str(&ts_sequence(body, indent + 1)?);
                 out.push_str(&format!("{pad}}}\n"));
             }
+            Stmt::With { .. } => {
+                return Err("a with scope is not declared for TypeScript".to_string());
+            }
             Stmt::Loop {
                 pattern,
                 iter,

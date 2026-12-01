@@ -1319,6 +1319,9 @@ fn rust_sequence(
                 out.push_str(&rust_sequence(body, indent + 1, unit)?);
                 out.push_str(&format!("{pad}}}\n"));
             }
+            Stmt::With { .. } => {
+                return Err("a with scope is not declared for Rust".to_string());
+            }
             Stmt::Loop {
                 pattern,
                 iter,
@@ -1897,6 +1900,7 @@ pub(crate) const BODY_KINDS: &[&str] = &[
     "loop",
     "while",
     "endwhile",
+    "endwith",
     "loop_sum",
     "loop_product",
     "quote",

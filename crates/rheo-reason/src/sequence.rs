@@ -57,6 +57,7 @@ pub fn sequence_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
         if !(only.starts_with("loop [")
             // A loop is a body with no tail: a void function ends in one.
             || only.starts_with("for each ")
+            || only.starts_with("with ")
             || only.starts_with("while ")
             || (only.starts_with("when ") && only.contains('['))
             || (only.starts_with("when ") && flat_mutation)
@@ -530,6 +531,24 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
             effects.push(effect("loop", "", "", "body", span));
             block_effects(&split_clauses(inner), span, effects)?;
             effects.push(effect("endloop", "", "", "", span));
+            at += 1;
+            continue;
+        }
+        // A scope: `with `<resource>` as `<binder>` [clauses]`. The binder's
+        // lifetime is the block; the body is the clause grammar's own block
+        // form, so nesting is the same scan. The header's operands are code
+        // spans, emitted verbatim by the adapter that spells the scope. The
+        // open effect is a statement whose form names the scope, exactly as a
+        // terminated `return` is a statement whose form names the return.
+        if let Some(rest) = clause.strip_prefix("with ")
+            && let Some((header, inner)) = bracket(rest)
+            && let Some((resource, binder)) = crate::prose::rsplit_outside_fences(header, " as ")
+        {
+            let mut scope = effect("stmt", &fenced(resource)?, &fenced(binder)?, "body", span);
+            scope.form = "with".to_string();
+            effects.push(scope);
+            block_effects(&split_clauses(inner), span, effects)?;
+            effects.push(effect("endwith", "", "", "", span));
             at += 1;
             continue;
         }
@@ -1260,6 +1279,22 @@ mod tests {
             effects.iter().map(|effect| effect.kind).collect::<Vec<_>>(),
             vec!["loop", "stmt", "return", "endloop"]
         );
+    }
+
+    #[test]
+    fn a_with_scope_is_a_block_statement() {
+        let effects = sequence_spec(
+            "`load` with `open(path)` as `handle` [returns `json.load(handle)`].",
+            &span(),
+        )
+        .expect("with scope");
+        let kinds: Vec<&str> = effects.iter().map(|effect| effect.kind).collect();
+        // The scope opens as a statement whose form names it, brackets its
+        // body, and closes — the same frame shape as a loop.
+        assert_eq!(kinds, vec!["stmt", "return", "endwith"]);
+        assert_eq!(effects[0].form, "with");
+        assert_eq!(effects[0].subject, "open(path)");
+        assert_eq!(effects[0].relation, "handle");
     }
 
     #[test]

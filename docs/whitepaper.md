@@ -1149,6 +1149,13 @@ quoted block remains the faithful form. Measured on the workspace: 32 of 173
 `while` bodies state the loop structurally; the rest keep the quote because
 their bodies carry multi-line statements.
 
+**A scope is a clause with a block.** `with <resource> as <binder> [ … ]`
+binds a resource whose lifetime is the block: the header's operands are code
+spans, the body is the clause grammar's own block, and the adapter spells the
+scope. A scope is a statement with a form (`with`) and a close, not a quoted
+string; an adapter with no spelling refuses by name. The binder is a single
+name and one manager per clause is the declared limit this pass.
+
 **A TypeScript adapter is the same law.** `code_ts::explain_function` reads a
 `.ts`/`.js` file and recognizes the same shapes in TypeScript syntax: a
 `for (const x of xs)` accumulator, `xs.reduce((a, b) => a + b, 0)`,

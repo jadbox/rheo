@@ -42,6 +42,14 @@ pub enum Stmt {
     /// A conditional loop: `while cond { … }`. The condition is a span; the
     /// body is a block of statements.
     While { cond: String, body: Vec<Stmt> },
+    /// A scope: `with <resource> as <binder> { … }`. The binder's lifetime is
+    /// the block; the resource and binder are the source's own spans, so the
+    /// adapter emits the header verbatim and re-indents the body.
+    With {
+        resource: String,
+        binder: String,
+        body: Vec<Stmt>,
+    },
     /// An effectful conditional: a guarded statement block, with an optional
     /// else block.
     When {
@@ -559,6 +567,28 @@ impl Block {
                         return Err("a while loop needs a condition and a body".to_string());
                     }
                 }
+                Stmt::With {
+                    resource,
+                    binder,
+                    body,
+                } => {
+                    // A scope's operands are code spans: the resource opens a
+                    // lifetime and the binder names it. The body is a
+                    // statement list, possibly empty.
+                    if !crate::code_source::is_expression(resource) {
+                        return Err(format!("`{resource}` is not a scoped resource"));
+                    }
+                    if !identifier(binder) {
+                        return Err(format!("`{binder}` is not a scoped binding"));
+                    }
+                    for stmt in body {
+                        Block {
+                            stmts: vec![stmt.clone()],
+                            tail: None,
+                        }
+                        .validate()?;
+                    }
+                }
                 Stmt::When {
                     cond,
                     then,
@@ -734,6 +764,7 @@ fn step_of_stmt(stmt: &Stmt) -> Result<StateStep, String> {
         Stmt::Let { .. } => Err("a state body carries mutations only".to_string()),
         Stmt::Loop { .. }
         | Stmt::While { .. }
+        | Stmt::With { .. }
         | Stmt::When { .. }
         | Stmt::Fold { .. }
         | Stmt::Store { .. }

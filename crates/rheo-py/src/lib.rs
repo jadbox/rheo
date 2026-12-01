@@ -710,6 +710,12 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
             at = end;
             continue;
         }
+        if header.starts_with("with ") {
+            let inner = body_clauses(&block[at + 1..end])?;
+            out.push(with_clause(header, &inner)?);
+            at = end;
+            continue;
+        }
         return Err(format!(
             "a Python control statement is not the shape: {header}"
         ));
@@ -754,6 +760,28 @@ fn python_clause(line: &str) -> String {
         );
     }
     format!("then {}", rheo_reason::adapter::fence(line))
+}
+
+/// A `with` header and its body clauses: `with `<resource>` as `<binder>` [ … ]`.
+/// The binder's lifetime is the block, so the header is a clause operand and
+/// the body is the grammar's block form. A header with no binder or more than
+/// one manager refuses by name: this pass spells one scope per clause.
+fn with_clause(header: &str, inner: &[String]) -> Result<String, String> {
+    let rest = header
+        .strip_prefix("with ")
+        .ok_or_else(|| format!("a Python control statement is not the shape: {header}"))?;
+    let (resource, binder) = rest
+        .split_once(" as ")
+        .ok_or("a Python `with` statement needs ` as ` to name its binding")?;
+    if binder.contains(',') {
+        return Err("a Python `with` statement declares more than one manager".to_string());
+    }
+    Ok(format!(
+        "with {} as {} [{}]",
+        rheo_reason::adapter::fence(resource.trim()),
+        rheo_reason::adapter::fence(binder.trim()),
+        inner.join("; ")
+    ))
 }
 
 /// A body block as clauses, one per top-level statement. A control header
@@ -805,6 +833,8 @@ fn block_clauses(block: &[&str], in_loop: bool) -> Result<Vec<String>, String> {
             format!("otherwise [when {} [{}]]", guarded(condition), inner_text)
         } else if header == "else" {
             format!("otherwise [{}]", inner_text)
+        } else if header.starts_with("with ") {
+            with_clause(header, &inner)?
         } else if let Some(header) = header.strip_prefix("for ") {
             let (pattern, iter) = header.split_once(" in ").ok_or("a for loop needs ` in `")?;
             format!(
@@ -1570,6 +1600,16 @@ fn py_stmt(stmt: &rheo_reason::adapter::Stmt, indent: usize) -> Result<String, S
             out.push_str(&py_sequence(body, indent + 1, None)?);
             Ok(out)
         }
+        Stmt::With {
+            resource,
+            binder,
+            body,
+        } => {
+            // The header is the source's own scope; the body is re-indented.
+            let mut out = format!("{pad}with {resource} as {binder}:\n");
+            out.push_str(&py_sequence(body, indent + 1, None)?);
+            Ok(out)
+        }
         Stmt::Loop {
             pattern,
             iter,
@@ -2225,6 +2265,47 @@ def sign(x):
         return -1
     return 1
 "#;
+
+    #[test]
+    fn a_with_scope_reads_writes_and_round_trips() {
+        // A scope is a clause with a block: the header is the source's own
+        // resource and binding, the body is re-indented, and a binding before
+        // it and a statement after it keep their places.
+        let source =
+            "def read(path):\n    with open(path) as handle:\n        return json.load(handle)\n";
+        let prose = explain_function(source, "read").expect("explain");
+        assert_eq!(
+            prose,
+            "`read` with `open(path)` as `handle` [returns `json.load(handle)`]."
+        );
+        let spec = rheo_reason::adapter::project_prose("x", &prose).expect("project");
+        let params = function_params(source, "read").expect("params");
+        let made = synthesize_spec("read", &params, &spec).expect("emit");
+        assert_eq!(made.source, source);
+
+        let source = "def save(path, data):\n    with Path(path).open(\"w\") as handle:\n        json.dump(data, handle)\n";
+        let prose = explain_function(source, "save").expect("explain");
+        let spec = rheo_reason::adapter::project_prose("x", &prose).expect("project");
+        let params = function_params(source, "save").expect("params");
+        let made = synthesize_spec("save", &params, &spec).expect("emit");
+        assert_eq!(made.source, source);
+
+        let source = "def tagged(path):\n    seen = path\n    with open(seen) as handle:\n        data = json.load(handle)\n    print(data)\n    return data\n";
+        let prose = explain_function(source, "tagged").expect("explain");
+        let spec = rheo_reason::adapter::project_prose("x", &prose).expect("project");
+        let params = function_params(source, "tagged").expect("params");
+        let made = synthesize_spec("tagged", &params, &spec).expect("emit");
+        assert_eq!(made.source, source);
+
+        // More than one manager is outside this pass: a named refusal, not a
+        // skip and not a body carrying only the last manager.
+        let two = "def pair(path):\n    with open(path) as a, open(path) as b:\n        return a.read()\n";
+        let reason = explain_function(two, "pair").expect_err("one manager");
+        assert!(reason.contains("more than one manager"), "{reason}");
+        let bare = "def loose(path):\n    with open(path):\n        return path\n";
+        let reason = explain_function(bare, "loose").expect_err("no binder");
+        assert!(reason.contains("` as `"), "{reason}");
+    }
 
     #[test]
     fn a_sequence_body_re_emits_with_its_guard_and_tail() {

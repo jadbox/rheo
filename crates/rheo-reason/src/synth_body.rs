@@ -1273,6 +1273,11 @@ enum Frame {
         cond: String,
         body: Vec<crate::block::Stmt>,
     },
+    With {
+        resource: String,
+        binder: String,
+        body: Vec<crate::block::Stmt>,
+    },
     Arm {
         pattern: String,
         body: Vec<crate::block::Stmt>,
@@ -1299,6 +1304,7 @@ impl Frame {
             Frame::Loop { body, .. } | Frame::While { body, .. } | Frame::Arm { body, .. } => {
                 Ok(body)
             }
+            Frame::With { body, .. } => Ok(body),
             // A dispatch holds arms; a bare statement is not one.
             Frame::Dispatch { .. } => Err("a dispatch carries arms, not statements".to_string()),
         }
@@ -1448,6 +1454,23 @@ fn build_sequence(
                 iter: effect.relation.clone(),
                 body: Vec::new(),
             }),
+            "stmt" if effect.form == "with" => frames.push(Frame::With {
+                resource: effect.subject.clone(),
+                binder: effect.relation.clone(),
+                body: Vec::new(),
+            }),
+            "endwith" => match frames.pop() {
+                Some(Frame::With {
+                    resource,
+                    binder,
+                    body,
+                }) => open(&mut frames, &mut stmts)?.push(Stmt::With {
+                    resource,
+                    binder,
+                    body,
+                }),
+                _ => return Err("an `endwith` needs a `with`".to_string()),
+            },
             "endloop" => match frames.pop() {
                 Some(Frame::Loop {
                     pattern,
@@ -1529,6 +1552,7 @@ fn build_sequence(
             Frame::When { .. } => "when",
             Frame::Loop { .. } => "loop",
             Frame::While { .. } => "while",
+            Frame::With { .. } => "with",
             Frame::Arm { .. } => "arm",
             Frame::Dispatch { .. } => "dispatch",
         };
