@@ -58,6 +58,16 @@ does not project. Each attempt below was measured and reverted:
 | decline a pattern binding in `bind_clause` | 3989 → **3833** (`refused_explain` 139): the binding law is on every path |
 | a let-else guard in `leading_bindings` | 3976, `refused_explain` 15: an `if/else` value also has a top-level `else` |
 | struct-literal appends (`xs.push(Item { … })`) | 3989, `refused_spec 1`: it exposes the let-else bind |
+| a clause form for a let-else (`then` restate, `clause_of` skips the bind) | **3985**, `refused_explain` 6: `with_prefix`, `without_name`, `opens_statement`, `strip_owner` lose their guard chain |
+| bracket a loop body that starts with a let-else | 3988, neutral: the body already reads identical |
+| a control tail is not a value (`block_clause`) | **3987**, `lossy 1` |
+
+**The buckets now reconcile.** The corpus counts `differs`: a body that
+synthesizes to a different text but re-reads to the same sentence — the form
+the writer chose, not a mechanism lost. It was the invisible bucket the
+`.iter()` defect hid in. Current: **differs 0**, so
+`exact 3988 + differs 0 + lossy 0 + refused_explain 2 + refused_synth 25 +
+inconclusive 0 = 4015` rows, every one accounted for.
 
 The next attempt needs a statement form for a let-else in the clause grammar
 (bind + else block, or a restated statement) and one measurement per step; the

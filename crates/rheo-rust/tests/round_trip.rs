@@ -453,6 +453,10 @@ fn workspace_bodies_round_trip_without_a_wrong() {
     // sentence from the synthesized body is the closure test; a different
     // sentence is a loss (or a non-canonical reader), never a pass.
     let mut lossy = 0usize;
+    // Synthesized to a different body that still states the same sentence: a
+    // form the writer chose, not a mechanism it lost. Counted so the buckets
+    // reconcile (exact + differs + lossy + refused + inconclusive = rows).
+    let mut differs = 0usize;
     // How the reader saw each body: a law, a single span, or a quoted block.
     let mut class_total = [0usize; 3];
     let mut class_exact = [0usize; 3];
@@ -770,7 +774,9 @@ fn workspace_bodies_round_trip_without_a_wrong() {
                 );
             }
             let reexplained = explain_function(&made.source);
-            if !matches!(&reexplained, Ok(text) if text == &explanation) {
+            if matches!(&reexplained, Ok(text) if text == &explanation) {
+                differs += 1;
+            } else {
                 lossy += 1;
                 if std::env::var_os("RHEO_SAMPLE_LOSSY").is_some() && lossy <= 30 {
                     println!(
@@ -953,7 +959,7 @@ fn workspace_bodies_round_trip_without_a_wrong() {
         println!("comment-bearing bodies: {commented}");
     }
     println!(
-        "round-trip: exact={exact} idempotent={idempotent} compiled={compiled} refused_explain={refused_explain} refused_spec={refused_spec} refused_synth={refused_synth} lossy={lossy} inconclusive={inconclusive} wrong={wrong}"
+        "round-trip: exact={exact} idempotent={idempotent} differs={differs} compiled={compiled} refused_explain={refused_explain} refused_spec={refused_spec} refused_synth={refused_synth} lossy={lossy} inconclusive={inconclusive} wrong={wrong}"
     );
     // The composer/projector closure ratchet: every sentence the reader emits
     // must project. The current boundary is six; a fix lowers this number, a
