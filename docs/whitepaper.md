@@ -859,6 +859,12 @@ title, and no proper name to the document topic: `# Gate` over `The suite is not
 the scan` reads the subject `suite`, never `gate`. A heading names a section;
 only the prose names an entity.
 
+**A fence is data, not voice.** A sentence inside a fenced code block is shown,
+not asserted: the reader drops its span before any claim law sees it, so a
+worked example that quotes two contradictory sentences is not the document
+contradicting itself. One fence rule (`reader::fenced_ranges`) serves every
+prose reader; no reader keeps its own copy.
+
 **A description's string is the span that decided it.** The span that judges
 "this is a definite description" is the span that supplies the string. Deriving
 the string from a second span can yield a clause (`suite is not the 54` for `the

@@ -585,10 +585,16 @@ fn claim_classes(text: &str, label: &str) -> (plugin_lp::prose::Audit, ClaimClas
     else {
         return (audit, classes);
     };
+    // One finding is one line: a wrapped citation is flattened for display,
+    // never rewritten in the proof.
+    let flat = |quote: &str| quote.split_whitespace().collect::<Vec<_>>().join(" ");
     for pair in &pairs {
         classes.lines.push(format!(
             "  contradiction p{}: `{}` vs p{}: `{}`",
-            pair.positive.page, pair.positive.quote, pair.negative.page, pair.negative.quote
+            pair.positive.page,
+            flat(&pair.positive.quote),
+            pair.negative.page,
+            flat(&pair.negative.quote)
         ));
     }
     for conflict in &temporal {

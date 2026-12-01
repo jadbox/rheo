@@ -464,6 +464,31 @@ pub(crate) fn sentences(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// Byte ranges covered by a fenced code block, fence lines included.
+///
+/// A fence is quoted input, not the author's voice: a claim inside it is shown,
+/// not asserted, so it is not prose. The ranges are byte-accurate so a caller
+/// can drop a span without shifting any other.
+pub(crate) fn fenced_ranges(text: &str) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut open: Option<usize> = None;
+    let mut start = 0usize;
+    for line in text.split_inclusive('\n') {
+        let end = start + line.len();
+        if line.trim_start().starts_with("```") {
+            match open.take() {
+                Some(from) => out.push((from, end)),
+                None => open = Some(start),
+            }
+        }
+        start = end;
+    }
+    if let Some(from) = open {
+        out.push((from, text.len()));
+    }
+    out
+}
+
 /// Byte spans of the same sentences `sentences` returns. Redaction needs the
 /// exact range, not a copy, so the original bytes survive outside a cut.
 pub(crate) fn sentence_spans(text: &str) -> Vec<(usize, usize)> {
@@ -478,10 +503,12 @@ pub(crate) fn sentence_spans(text: &str) -> Vec<(usize, usize)> {
     // as a claim. The line stays a passage candidate of its own.
     let lines = line_spans(text);
     if let Some((line_start, line)) = lines.iter().find(|(_, line)| !line.trim().is_empty())
-        && running_head(line) && !heading_line(line) {
-            push_trimmed_span(&mut out, text, *line_start, *line_start + line.len());
-            start = *line_start + line.len();
-        }
+        && running_head(line)
+        && !heading_line(line)
+    {
+        push_trimmed_span(&mut out, text, *line_start, *line_start + line.len());
+        start = *line_start + line.len();
+    }
     for (line_start, line) in lines {
         if line_start < start {
             continue;
@@ -493,6 +520,10 @@ pub(crate) fn sentence_spans(text: &str) -> Vec<(usize, usize)> {
         }
     }
     scan_terminators(text, start, text.len(), &mut out);
+    // A fenced block is data, not prose: its sentence spans are dropped, so a
+    // claim in a worked example is never read as the author asserting it.
+    let fences = fenced_ranges(text);
+    out.retain(|(start, _)| !fences.iter().any(|(from, to)| (*from..*to).contains(start)));
     out
 }
 

@@ -67,3 +67,36 @@ fn a_negation_of_another_subject_is_not_a_pair() {
     assert!(!stdout.contains("contradiction p"), "{stdout}");
     assert_ne!(output.status.code(), Some(2), "{stdout}");
 }
+
+#[test]
+fn a_fenced_example_is_not_asserted() {
+    // A worked example shows a contradiction; the author asserts neither
+    // sentence, so the fence is data and the document is not inconsistent.
+    let file = doc(
+        "fenced.md",
+        "# The heading gap\n\n```text\nEvery response is compressed.\nNo response is compressed.\n```\n\nThe law pairs them only inside one heading.\n",
+    );
+    let output = audit(&file);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(!stdout.contains("contradiction p"), "{stdout}");
+    assert_eq!(output.status.code(), Some(0), "{stdout}");
+}
+
+#[test]
+fn a_wrapped_pair_is_cited_on_one_line() {
+    let file = doc(
+        "wrapped.md",
+        "# Gate\n\nThe gate is the 54-file\nscan.\n\nThe gate is not the 54-file\nscan.\n",
+    );
+    let output = audit(&file);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let cited: Vec<&str> = stdout
+        .lines()
+        .filter(|line| line.starts_with("  contradiction p"))
+        .collect();
+    assert_eq!(cited.len(), 1, "{stdout}");
+    assert!(
+        cited[0].contains("The gate is the 54-file scan."),
+        "{stdout}"
+    );
+}

@@ -278,9 +278,10 @@ writers are already `&[Stmt]`-shaped, which is what makes this cheap.
   reverts on a new failure. A reduction after statements refuses by name; an `elif` chain is byte-exact (the else-if clause pair nests).
 - **The prose audit runs the consistency law's classes, not only
   quantities.** `audit <doc>` reports explicit pairs, temporal conflicts, and
-  contrasts with both spans cited; a pair exits 2. A French document still
-  produces a false contradiction (`150 EUR` for `le`), exit 2; the design is
-  `docs/brainstorming/2026-11-30-prose-half-plan.md`.
+  contrasts with both spans cited; a pair exits 2, and a wrapped citation is
+  flattened to one line. A fence is data: its spans never reach a claim law.
+  Limits: a status-log revision still reads as a pair; a French document makes
+  a false numeric finding (`150 EUR`). Both are in the log with their cost.
 - `stripLiteral` refuses: two bindings before an accumulator loop; the emitter
   reads the first bind as the seed.
 - `stripLiteralFromToken` refuses: a clause sequence dump.
@@ -295,5 +296,4 @@ writers are already `&[Stmt]`-shaped, which is what makes this cheap.
 
 ## Log
 
-Moved to [`log.md`](./log.md). Entries are appended there; `tasks.md` stays the
-index of what moves.
+Entries are appended to [`log.md`](./log.md); this file stays the index.
