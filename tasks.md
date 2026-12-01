@@ -815,6 +815,13 @@ and its own status line, so this list stays the single index of what moves.
 
 ## Open defects (named, not fixed)
 
+- **The LSP index budget is wall-clock.** `RHEO_LSP_READY_MS` (default 20 s)
+  bounds the wait for `cachePriming` to settle; a cold graph on a loaded machine
+  can exceed it, and three `rheo-cli` tests then fail although each passes
+  alone. The refusal now names the knob. Run the gate with a raised budget when
+  other work is building on the same machine.
+
+
 - `stripLiteral` (strip-literal) refuses: two bindings before an accumulator
   loop; the emitter reads the first bind as the seed, so the prelude needs a
   typed binding before the row can land.

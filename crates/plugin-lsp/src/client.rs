@@ -447,8 +447,10 @@ impl Session {
                 } else {
                     format!("\nserver stderr:\n{tail}")
                 };
+                // A refusal names its remedy: a cold graph on a loaded machine
+                // needs more than the default budget, and the caller can say so.
                 return Err(format!(
-                    "{} did not finish indexing within {}s{detail}",
+                    "{} did not finish indexing within {}s; raise RHEO_LSP_READY_MS to wait longer{detail}",
                     self.profile.index_label,
                     self.ready_timeout.as_secs()
                 ));
