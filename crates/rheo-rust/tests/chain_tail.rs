@@ -564,3 +564,18 @@ fn the_two_else_spellings_keep_their_form() {
     );
     assert!(!made.body.contains("} else if "), "{}", made.body);
 }
+
+#[test]
+fn a_value_with_an_array_length_is_one_binding() {
+    // `SmallVec::<[i32; 987]>::default()` carries a `; ` inside its brackets.
+    // It is data, not a clause separator: a lone binding with such a value is
+    // still one binding, and projected as such.
+    for sentence in [
+        "`f` binds `_v` to `SmallVec::<[i32; 987]>::default()`.",
+        "`f` binds `_v: SmallVec<[u8; 1]>` to `smallvec![]`.",
+    ] {
+        let spec = project_prose("test", sentence).expect("spec");
+        assert_eq!(spec.effects.len(), 1, "{sentence}");
+        assert_eq!(spec.effects[0].kind, "bind", "{sentence}");
+    }
+}

@@ -1211,6 +1211,12 @@ clause pair**: `otherwise [when c [..]]` followed by `otherwise [..]` nests, so
 one `when` chain is one `if`/`elif`/`else`; a writer that has `elif`/`else if`
 spells it, and a bare fallthrough after the chain stays a sibling tail.
 
+**A `; ` inside a value is data.** A clause separator is a `; ` outside every
+fence, not the first one in the text: an array length (`SmallVec::<[i32; 987]>`)
+and a string (`'.EXE;.CMD'`) keep theirs, so a body that is one binding stays
+one binding. A law that tests `text.contains("; ")` is testing a byte, not a
+clause boundary; the splitter that knows fences is the one to ask.
+
 **A bracket is a statement block.** `for each x in R [ … ]` states that the
 body is a statement run: a loop discards its value, so the last clause inside
 the bracket is `then`, never `returns`. A clause phrased `returns` for a place

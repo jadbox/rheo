@@ -3629,7 +3629,13 @@ fn bind_return(text: &str) -> Option<Bindings> {
     let (defs, tail) = match rest.rsplit_once(" and returns ") {
         Some((defs, tail)) => (defs, Some(tail)),
         // A unit body is one clause; a longer sentence belongs to its own law.
-        None if !text.contains("; ") && !text.contains(" returns ") => (rest, None),
+        // The separator is the clause `; `, not one a value quotes: an array
+        // type (`SmallVec::<[i32; 987]>`) and a string keep theirs.
+        None if crate::prose::split_outside_fences(text, "; ").is_none()
+            && !text.contains(" returns ") =>
+        {
+            (rest, None)
+        }
         None => return None,
     };
     // A binding sentence is a run of bindings, not a clause sequence. A `;` at
