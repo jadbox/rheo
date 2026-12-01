@@ -174,8 +174,8 @@ pub(crate) fn check_path(path: &str, diff: bool) -> Result<ExitCode, String> {
     );
     if std::env::var_os("RHEO_FIDELITY").is_some() {
         println!(
-            "  fidelity: {} reflowed by the writer, {} layout-only, {} structural",
-            report.reflowed, report.layout_only, report.structural
+            "  fidelity: {} reflowed by the writer, {} layout-only, {} canonical, {} structural",
+            report.reflowed, report.layout_only, report.canonical, report.structural
         );
     }
     for name in &report.not_exact {

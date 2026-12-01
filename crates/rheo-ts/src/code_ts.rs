@@ -3050,6 +3050,36 @@ fn synthesize_braced(
             body: body.trim_end().to_string(),
         });
     }
+    // A guarded value the projector states as one guard and two returns
+    // (`returns -1 when x < 0; otherwise 1`) is an early-return chain in
+    // TypeScript. The guard is a comparison; the two returns are the then and
+    // otherwise values.
+    if let Some(guard) = spec.effects.iter().find(|effect| effect.kind == "guard")
+        && let Some(operator) = match guard.relation.as_str() {
+            "lt" => Some("<"),
+            "gt" => Some(">"),
+            "eq" => Some("=="),
+            _ => None,
+        }
+    {
+        let returns: Vec<&rheo_reason::adapter::Effect> = spec
+            .effects
+            .iter()
+            .filter(|effect| effect.kind == "return")
+            .collect();
+        if let [then, otherwise] = returns.as_slice() {
+            let condition = format!("{} {operator} {}", guard.subject, guard.object);
+            let body = format!(
+                "  if ({condition}) {{\n    return {};\n  }}\n  return {};\n",
+                then.relation, otherwise.relation
+            );
+            return Ok(GeneratedTs {
+                source: format!("{header} {{\n{body}{}\n", close_for(header)),
+                name,
+                body: body.trim_end().to_string(),
+            });
+        }
+    }
     let body = rheo_reason::adapter::from_spec(spec)?;
     if let rheo_reason::adapter::Body::Quote { value } = &body {
         return Ok(GeneratedTs {
@@ -5109,6 +5139,19 @@ mod reduce_chain_tests {
         assert!(
             prose.contains("keeps each `expense` in `expenses` when `expense.amount > 0` and maps each `expense` to `expense.amount` and returns the sum of them"),
             "{prose}"
+        );
+    }
+    #[test]
+    fn a_guarded_value_emits_the_braced_early_return_chain() {
+        let source = "export function sign(x: number): number {\n  if (x < 0) {\n    return -1;\n  }\n  return 1;\n}\n";
+        let prose = explain_function(source, "sign").expect("explain");
+        let spec = rheo_reason::adapter::project_prose("t", &prose).expect("spec");
+        let made = synthesize_spec(&spec, "export function sign(x: number): number").expect("emit");
+        assert_eq!(
+            normalize_body(&made.source),
+            normalize_body(source),
+            "{}",
+            made.source
         );
     }
 }

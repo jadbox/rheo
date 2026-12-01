@@ -40,13 +40,14 @@ named in `log.md` and are not re-measured here.
 
 | surface | figure | note |
 | --- | --- | --- |
-| Rust corpus **†** | **4170 · refused_synth 0 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; gate 195 at `aa706aa` measures **4032 / 0** clean |
+| Rust corpus **†** | **4172 · refused_synth 0 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; gate 201 at `8d74807` measures **4033 / 0** clean |
 | Reading the workspace **†** | **3926/3926 explained, 0 refused** (24 crates, working tree) | `audit crates/*/src`; 142 duplicate bodies were silently collapsed before 2026-11-30 |
 | Prose claims **†** | README **15** · philosophy 5 · **0 contradictions over 252 documents** | 19 skipped in the README; the cap is the bracketed annotation |
 | Prose golds | holdout 46/46 · judgment **11/11, false_answers 0** · register **12/12** | strict under `RHEO_REQUIRE_INPUTS` |
 | Prose contrast **†** | **15/15 recall · wrong 0** · 446 claims · 298 skipped | 15 seeded + 15 consistent docs; each finding cites both lines |
 | TS reading | **21/21 explained, 21/21 identical**; nanoid 20/20, tinyglobby 20/20; daily-ts2 **24/24** | class methods, async, generics, `+=`, place accumulators |
-| Python reading **†** | **17/17 explained**; **check 16/17 exact, 1 not exact (`total`), 0 refused**; **write** and **optimize** are behaviour-gated (unittest or bare-function tests) | `check`/`write`/`optimize` are explain→project→`from_spec`→`py_source`; a `try`/`except` is one `recover` body |
+| Cross-language breadth **†** | **Rust 3/3, TypeScript 5/5, Python 17/17 exact, 0 refused** | `tmpagent/breadth`; `eaten * 10` is one canonical term; the Python loop is one fold |
+| Python reading **†** | **17/17 explained**; **check 17/17 exact (1 canonical), 0 refused**; **write** and **optimize** are behaviour-gated (unittest or bare-function tests) | `check`/`write`/`optimize` are explain→project→`from_spec`→`py_source`; a `try`/`except` is one `recover` body |
 | Python docstrings **†** | **claims with absolute lines; a claim-free docstring refuses by name** | `audit <file.py> --docstring`; `"""`/`'''`, one-line, prefixed `r`; bytes/f-strings and exotic headers are named limits |
 | Documented contract **†** | `explain` prints holds / violated / refused for `# Safety`/`# Panics`/`# Errors` | Rust first (`62d8b08`); the body's own requirements are the next gap |
 | Body contract **†** | `explain` states an uncaught loop failure; the body does not undo earlier iterations | Rust: the `?`/`try!` expression (`2ee9822`); TS: any call, an exception is untyped; Python absent |

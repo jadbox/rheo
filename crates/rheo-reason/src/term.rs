@@ -194,6 +194,20 @@ impl SpannedTerm {
         }
     }
 
+    /// Whether two surface expressions are the same term. The canonical form
+    /// decides, so a commutative reordering (`x * 2` / `2 * x`) is one body,
+    /// not a different one.
+    pub fn same_term(left: &str, right: &str) -> bool {
+        let clean = |text: &str| text.trim().trim_end_matches(';').trim().to_string();
+        match (
+            SpannedTerm::parse(&clean(left)),
+            SpannedTerm::parse(&clean(right)),
+        ) {
+            (Some(a), Some(b)) => a.emit_rust() == b.emit_rust(),
+            _ => false,
+        }
+    }
+
     /// The Go projection of the same term.
     pub fn emit_go(&self) -> String {
         let canonical = self.canonical();
@@ -589,6 +603,14 @@ mod tests {
         // parenthesised sum keeps its parentheses under the product.
         assert_eq!(term.emit_rust(), "2 * (a + b)");
         assert_eq!(term.emit_go(), "2 * (a + b)");
+    }
+
+    #[test]
+    fn a_commutative_reordering_is_the_same_term() {
+        assert!(SpannedTerm::same_term("eaten * 10", "10 * eaten"));
+        assert!(SpannedTerm::same_term("a + b", "b + a"));
+        assert!(!SpannedTerm::same_term("a - b", "b - a"));
+        assert!(!SpannedTerm::same_term("a * b", "a + b"));
     }
 
     #[test]

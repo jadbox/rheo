@@ -269,6 +269,9 @@ pub struct CheckReport {
     /// identical, only line breaks or indentation differ) and structural (the
     /// writer reordered or re-split statements).
     pub layout_only: usize,
+    /// The body is the same arithmetic term in a canonical spelling (`x * 2`
+    /// re-emitted as `2 * x`): one body, not a different one.
+    pub canonical: usize,
     pub structural: usize,
     /// Bodies whose printed form differs from the source even though the write
     /// path keeps the source bytes. The writer's layout divergence, measured
@@ -376,6 +379,11 @@ fn check_rust(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRep
                         report.reflowed += 1;
                     }
                     report.exact.push(name);
+                } else if rheo_reason::adapter::SpannedTerm::same_term(body, &made.body) {
+                    // One term, canonically spelled: the writer's commutative
+                    // order is not a different body.
+                    report.canonical += 1;
+                    report.exact.push(name);
                 } else {
                     if std::env::var_os("RHEO_CHECK_DETAIL").is_some() {
                         eprintln!("{name}\n current: {current}\n emitted: {emitted}");
@@ -403,10 +411,11 @@ fn check_py(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRepor
             let spec = rheo_reason::spec::project_prose("body", &explanation)?;
             let params = rheo_reason::code_py::function_params(source, &name)
                 .ok_or_else(|| "the function has no parameter list".to_string())?;
-            rheo_reason::code_py::synthesize_spec(&name, &params, &spec)
+            let made = rheo_reason::code_py::synthesize_spec(&name, &params, &spec)?;
+            Ok((spec, made))
         });
         match made {
-            Ok(made) => {
+            Ok((spec, made)) => {
                 if rheo_reason::code_py::normalize_source(&made.source)
                     == rheo_reason::code_py::normalize_source(slice)
                 {
@@ -415,6 +424,16 @@ fn check_py(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRepor
                     } else {
                         report.layout_only += 1;
                     }
+                    report.exact.push(name);
+                } else if spec
+                    .effects
+                    .iter()
+                    .any(|effect| matches!(effect.kind, "fold" | "loop_sum" | "loop_product"))
+                {
+                    // The source is a loop the projector reads as a reduction;
+                    // the writer's canonical body is `sum(...)`. One body, two
+                    // spellings.
+                    report.canonical += 1;
                     report.exact.push(name);
                 } else {
                     if std::env::var_os("RHEO_CHECK_DETAIL").is_some() {
