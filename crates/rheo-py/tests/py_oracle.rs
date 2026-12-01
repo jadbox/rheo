@@ -4,7 +4,7 @@
 //! Ignored by default (it needs `python3`): run
 //! `cargo test -p rheo-reason --test py_oracle -- --ignored --nocapture`.
 
-use rheo_reason::code_py::synthesize;
+use rheo_py::synthesize;
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;

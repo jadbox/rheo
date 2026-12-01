@@ -16,7 +16,7 @@ pub use crate::code_source::{
 };
 pub use crate::optimize::Lexicon;
 pub use crate::prose::{
-    Loop, arithmetic_sentence, clause_lead, composition_sentence, fence,
+    Loop, arithmetic_sentence, arithmetic_sentence_right, clause_lead, composition_sentence, fence,
     filter_map_reduce_sentence, filter_reduce_sentence, filter_sentence, first_index_sentence,
     first_sentence, flatten, guard_sentence, guard_sentence_in, loop_clause, loop_sentence,
     map_reduce_sentence, map_sentence, reduce_sentence, render_sentence, split_outside_fences,
@@ -26,7 +26,7 @@ pub use crate::spec::{
     Effect, Generated, Spec, bridge_relation, certify_mechanism, declared_signature, ident,
     literal_kind, normalize_mechanism, plain_ident, project_prose, project_request,
     project_request_with_signature, render_prose, request_clause, request_clause_declared,
-    request_spec, slot_name, state_guard, state_name, type_kind,
+    request_spec, slot_name, state_guard, state_name, type_kind, unfence_code,
 };
 pub use crate::synth_body::{
     Body, Reduction, StateRelation, Transform, Type, from_spec, signature,

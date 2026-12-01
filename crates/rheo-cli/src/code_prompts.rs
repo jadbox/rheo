@@ -445,7 +445,7 @@ fn docstring_report(file: &Path) -> Result<ExitCode, String> {
     }
     let source =
         fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
-    let found = rheo_reason::code_py::docstrings(&source);
+    let found = rheo_py::docstrings(&source);
     if found.is_empty() {
         return Err(format!(
             "{}: refused: no module, class or function docstring",

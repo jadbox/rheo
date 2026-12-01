@@ -2430,7 +2430,7 @@ fn recover_effects(text: &str, span: &Span) -> Option<Vec<Effect>> {
 
 /// Strip every syntax backtick from a code value. A double-fenced span keeps
 /// its inner backticks; a backtick inside a string or comment is data.
-pub(crate) fn unfence_code(text: &str) -> String {
+pub fn unfence_code(text: &str) -> String {
     let text = text.trim();
     let ticks = text.chars().take_while(|ch| *ch == '`').count();
     if ticks >= 2 && text.ends_with(&"`".repeat(ticks)) {

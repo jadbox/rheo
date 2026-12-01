@@ -408,25 +408,25 @@ fn check_rust(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRep
 
 fn check_py(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckReport, String> {
     let mut report = CheckReport::default();
-    for name in rheo_reason::code_py::function_names(source) {
-        let Some((start, end)) = rheo_reason::code_py::function_range(source, &name) else {
+    for name in rheo_py::function_names(source) {
+        let Some((start, end)) = rheo_py::function_range(source, &name) else {
             continue;
         };
         if !in_scope(source, start, end, lines) {
             continue;
         }
         let slice = &source[start..end];
-        let made = rheo_reason::code_py::explain_function(source, &name).and_then(|explanation| {
+        let made = rheo_py::explain_function(source, &name).and_then(|explanation| {
             let spec = rheo_reason::spec::project_prose("body", &explanation)?;
-            let params = rheo_reason::code_py::function_params(source, &name)
+            let params = rheo_py::function_params(source, &name)
                 .ok_or_else(|| "the function has no parameter list".to_string())?;
-            let made = rheo_reason::code_py::synthesize_spec(&name, &params, &spec)?;
+            let made = rheo_py::synthesize_spec(&name, &params, &spec)?;
             Ok((spec, made))
         });
         match made {
             Ok((spec, made)) => {
-                if rheo_reason::code_py::normalize_source(&made.source)
-                    == rheo_reason::code_py::normalize_source(slice)
+                if rheo_py::normalize_source(&made.source)
+                    == rheo_py::normalize_source(slice)
                 {
                     if made.source.trim() == slice.trim() {
                         report.byte_exact += 1;
@@ -448,8 +448,8 @@ fn check_py(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRepor
                     if std::env::var_os("RHEO_CHECK_DETAIL").is_some() {
                         eprintln!(
                             "{name}\n current: {}\n emitted: {}",
-                            rheo_reason::code_py::normalize_source(slice),
-                            rheo_reason::code_py::normalize_source(&made.source)
+                            rheo_py::normalize_source(slice),
+                            rheo_py::normalize_source(&made.source)
                         );
                     }
                     report.not_exact.push(name);
@@ -1306,8 +1306,8 @@ pub fn apply_update_py(root: &Path, file: &str, prompt: &str) -> Result<Applied,
     }
     let source =
         std::fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
-    let generated = rheo_reason::code_py::synthesize(prompt)?;
-    let (start, end) = rheo_reason::code_py::function_range(&source, &generated.name)
+    let generated = rheo_py::synthesize(prompt)?;
+    let (start, end) = rheo_py::function_range(&source, &generated.name)
         .ok_or_else(|| format!("no function `{}` in the file", generated.name))?;
     let dir = path
         .parent()
@@ -1519,25 +1519,25 @@ fn optimize_py_with(
     let mut report = empty_report();
     let mut candidates: Vec<(usize, usize, String, String, bool)> = Vec::new();
     let mut seen = false;
-    for name in rheo_reason::code_py::function_names(&source) {
+    for name in rheo_py::function_names(&source) {
         if only.is_some_and(|wanted| wanted != name) {
             continue;
         }
         seen = true;
-        let Some((start, end)) = rheo_reason::code_py::function_range(&source, &name) else {
+        let Some((start, end)) = rheo_py::function_range(&source, &name) else {
             continue;
         };
         let slice = &source[start..end];
-        let made = rheo_reason::code_py::explain_function(&source, &name).and_then(|prose| {
+        let made = rheo_py::explain_function(&source, &name).and_then(|prose| {
             let spec = rheo_reason::spec::project_prose("optimize", &prose)?;
-            let params = rheo_reason::code_py::function_params(&source, &name)
+            let params = rheo_py::function_params(&source, &name)
                 .ok_or_else(|| "the function has no parameter list".to_string())?;
-            rheo_reason::code_py::synthesize_spec(&name, &params, &spec)
+            rheo_py::synthesize_spec(&name, &params, &spec)
         });
         match made {
             Ok(made) => {
-                if rheo_reason::code_py::normalize_source(&made.source)
-                    == rheo_reason::code_py::normalize_source(slice)
+                if rheo_py::normalize_source(&made.source)
+                    == rheo_py::normalize_source(slice)
                 {
                     report.unchanged.push(name);
                     continue;
@@ -2058,26 +2058,26 @@ fn write_rust_checked(
 pub fn write_py(file: &Path, name: &str, sentence: Option<&str>) -> Result<WriteReport, String> {
     let source =
         std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
-    let Some((start, end)) = rheo_reason::code_py::function_range(&source, name) else {
+    let Some((start, end)) = rheo_py::function_range(&source, name) else {
         return Err(format!("`{name}` is not a function in {}", file.display()));
     };
     let slice = &source[start..end];
-    let params = rheo_reason::code_py::function_params(&source, name)
+    let params = rheo_py::function_params(&source, name)
         .ok_or_else(|| format!("`{name}` has no parameter list"))?;
     let owned;
     let sentence = match sentence {
         Some(sentence) => sentence,
         None => {
-            owned = rheo_reason::code_py::explain_function(&source, name)?;
+            owned = rheo_py::explain_function(&source, name)?;
             &owned
         }
     };
     let spec = rheo_reason::spec::project_prose("write", sentence)
         .map_err(|reason| format!("{name}: {reason}"))?;
-    let made = rheo_reason::code_py::synthesize_spec(name, &params, &spec)
+    let made = rheo_py::synthesize_spec(name, &params, &spec)
         .map_err(|reason| format!("{name}: {reason}"))?;
     if let Err(mismatch) = states_the_sentence(
-        rheo_reason::code_py::explain_function(&made.source, name),
+        rheo_py::explain_function(&made.source, name),
         &spec,
     ) {
         return Err(format!(

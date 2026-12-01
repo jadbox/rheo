@@ -126,7 +126,7 @@ earlier one; the numbers are stable identifiers.
 | 4 | Optimization (statement-sequence laws) | 5 Rust laws, 3 fire in TS |
 | 5 | The translator (held-out sentences) | 40/41 |
 | 6 | A prose plan is effects | phases 1–4 done; falsifier open |
-| 7 | The crate split | phase 1 done |
+| 7 | The crate split | phase 2: `code_py` → `rheo-py`; `code_prose` next |
 
 10. **The prose half: one grammar, judged.** A body is read into clauses with
    spans; a document must be too. A claim is `(subject, relation, object, span)`
@@ -213,8 +213,8 @@ earlier one; the numbers are stable identifiers.
    `rheo_reason::adapter`, and `tests/adapter_ratchet.rs` holds the count at
    zero. Acceptance per phase: every corpus digit identical, one commit, no
    logic change.
-   **Status: phase 1 done** (`spec_rust` and `assemble` out; the corpus gate is
-   `crates/rheo-rust/tests/round_trip.rs`). Next: `code_prose` and `code_py`.
+   **Status: phase 2 started:** `code_py` → `crates/rheo-py` (20 lib tests,
+   corpus identical, API two re-exports). Next: `code_prose`.
 
 ## The surface (verbs)
 

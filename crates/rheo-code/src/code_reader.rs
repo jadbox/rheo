@@ -279,7 +279,7 @@ pub fn function_names(language: Language, source: &str) -> Vec<String> {
         // modules or macro templates, so the two verbs count one file alike.
         Language::Rust => rheo_reason::adapter::library_function_names(source),
         Language::TypeScript => rheo_ts::function_names(source),
-        Language::Python => rheo_reason::code_py::function_names(source),
+        Language::Python => rheo_py::function_names(source),
     }
 }
 
@@ -350,7 +350,7 @@ pub fn explain(language: Language, source: &str, name: &str) -> Result<String, S
             .ok_or_else(|| not_a_function(language, source, name, "the file"))
             .and_then(rheo_reason::code_prose::explain_function),
         Language::TypeScript => rheo_ts::explain_function(source, name),
-        Language::Python => rheo_reason::code_py::explain_function(source, name),
+        Language::Python => rheo_py::explain_function(source, name),
     }
 }
 
@@ -398,7 +398,7 @@ pub fn declaration_contract(
             declared(name, &header, false, false).map_err(|reason| reason.label())?
         }
         Language::Python => {
-            let (start, _end) = rheo_reason::code_py::function_range(source, name)
+            let (start, _end) = rheo_py::function_range(source, name)
                 .ok_or_else(|| format!("no source declaration for `{name}`"))?;
             let rest = &source[start..];
             // The `def` line is the declaration; the trailing `:` opens the

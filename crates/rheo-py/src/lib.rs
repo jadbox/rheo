@@ -1,0 +1,2251 @@
+//! Python code → prose and prose → Python for the declared shapes.
+//!
+//! The sentences are the shared ones in `prose`; only the syntax is Python.
+//! A body outside the shapes refuses with a name. This is an adapter, not a
+//! third law.
+
+/// Explain the function `name` in `source` (a `.py` file).
+pub fn explain_function(source: &str, name: &str) -> Result<String, String> {
+    let body = function_body(source, name)?;
+    let body = strip_hash_comments(&body);
+    explain_body(name, &body)
+}
+
+/// Every `def <name>(` item, once, in source order (methods included).
+///
+/// A name that occurs once is printed bare. A name that occurs more than once
+/// (two classes each with `put`) is printed with its class, `Left.put`: Python
+/// indentation is the owner, and a bare duplicate would let one body vanish.
+pub fn function_names(source: &str) -> Vec<String> {
+    let found = defs(source);
+    let mut out: Vec<String> = Vec::new();
+    for (name, class) in &found {
+        let repeated = found.iter().filter(|(other, _)| other == name).count() > 1;
+        let printed = match (repeated, class) {
+            (true, Some(class)) => format!("{class}.{name}"),
+            _ => name.clone(),
+        };
+        if !out.contains(&printed) {
+            out.push(printed);
+        }
+    }
+    out
+}
+
+/// `(name, enclosing class)` for every `def`, in source order. The class is
+/// the nearest `class X:` line above the `def` at a smaller indent.
+fn defs(source: &str) -> Vec<(String, Option<String>)> {
+    let lines: Vec<&str> = source.lines().collect();
+    let mut out = Vec::new();
+    let mut classes: Vec<(usize, String)> = Vec::new();
+    for line in lines {
+        let indent = line.chars().take_while(|ch| *ch == ' ').count();
+        let text = line.trim_start();
+        if let Some(rest) = text.strip_prefix("class ") {
+            let name: String = rest
+                .chars()
+                .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
+                .collect();
+            if !name.is_empty() {
+                classes.retain(|(outer, _)| *outer < indent);
+                classes.push((indent, name));
+            }
+            continue;
+        }
+        let Some(rest) = text.strip_prefix("def ") else {
+            continue;
+        };
+        let name: String = rest
+            .chars()
+            .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
+            .collect();
+        let opens = rest[name.len()..].trim_start().starts_with('(');
+        if name.is_empty() || !opens {
+            continue;
+        }
+        classes.retain(|(outer, _)| *outer < indent);
+        let class = classes.last().map(|(_, name)| name.clone());
+        out.push((name, class));
+    }
+    out
+}
+
+/// The span of `class <name>:` from its line to the last line indented deeper.
+fn class_block(source: &str, class: &str) -> Option<(usize, usize)> {
+    let needle = format!("class {class}");
+    let at = source.find(&needle)?;
+    let line_start = source[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
+    let indent = source[line_start..at]
+        .chars()
+        .take_while(|ch| *ch == ' ')
+        .count();
+    let mut end = line_start;
+    let mut body = false;
+    for (offset, line) in source[line_start..].split_inclusive('\n').enumerate() {
+        let _ = offset;
+        let start = end;
+        end += line.len();
+        if !body {
+            body = true;
+            continue;
+        }
+        let deep = line.chars().take_while(|ch| *ch == ' ').count();
+        if !line.trim().is_empty() && deep <= indent {
+            return Some((line_start, start));
+        }
+    }
+    Some((line_start, source.len()))
+}
+
+/// The dedented body of `def name(…):` and its indented block.
+fn function_body(source: &str, name: &str) -> Result<String, String> {
+    // `Class.method` is the member inside that class's block; indentation is
+    // the owner, so the block ends at the next line indented no deeper.
+    let (name, source) = match name.rsplit_once('.') {
+        Some((class, member)) => {
+            let (start, end) = class_block(source, class)
+                .ok_or_else(|| format!("no class `{class}` in the file"))?;
+            (member.to_string(), &source[start..end])
+        }
+        None => (name.to_string(), source),
+    };
+    let name = name.as_str();
+    let needle = format!("def {name}(");
+    let at = source
+        .find(&needle)
+        .ok_or_else(|| format!("no function `{name}` in the file"))?;
+    let line_start = source[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
+    let indent = source[line_start..at]
+        .chars()
+        .take_while(|ch| *ch == ' ')
+        .count();
+    let from_paren = &source[at + needle.len() - 1..];
+    let close = close_paren(from_paren).ok_or("unbalanced parameters")?;
+    let after = &from_paren[close + 1..];
+    let colon = after.find(':').ok_or("no body")?;
+    let body_from = at + needle.len() - 1 + close + 1 + colon + 1;
+    let body_start = source[body_from..]
+        .find('\n')
+        .map(|index| body_from + index + 1)
+        .ok_or("no body")?;
+    let mut lines = Vec::new();
+    let mut body_indent = None;
+    for line in source[body_start..].lines() {
+        if line.trim().is_empty() {
+            lines.push(String::new());
+            continue;
+        }
+        let line_indent = line.chars().take_while(|ch| *ch == ' ').count();
+        if line_indent <= indent {
+            break;
+        }
+        let base = *body_indent.get_or_insert(line_indent);
+        let strip = base.min(line_indent);
+        lines.push(line[strip..].to_string());
+    }
+    while lines.last().is_some_and(|line| line.trim().is_empty()) {
+        lines.pop();
+    }
+    Ok(lines.join("\n"))
+}
+
+fn close_paren(text: &str) -> Option<usize> {
+    let mut depth = 0usize;
+    let mut quote = None;
+    for (index, ch) in text.char_indices() {
+        if let Some(open) = quote {
+            if ch == open {
+                quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '"' | '\'' => quote = Some(ch),
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return Some(index);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn explain_body(name: &str, body: &str) -> Result<String, String> {
+    let mut lines: Vec<&str> = body.lines().collect();
+    while lines.first().is_some_and(|line| line.trim().is_empty()) {
+        lines.remove(0);
+    }
+    let mut bindings = Vec::new();
+    while let Some(line) = lines.first() {
+        let line = line.trim();
+        let Some((left, right)) = line.split_once(" = ") else {
+            break;
+        };
+        let left = left.trim();
+        if left.is_empty()
+            || line.contains("==")
+            || !left
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        {
+            break;
+        }
+        bindings.push((left.to_string(), right.trim().to_string()));
+        lines.remove(0);
+    }
+    let rest = lines.join("\n");
+    let rest = rest.trim_start();
+    let prefix = bindings
+        .iter()
+        .map(|(binding, value)| format!("binds `{binding}` to `{value}`"))
+        .collect::<Vec<_>>()
+        .join("; ");
+    if rest.starts_with("for ") {
+        // The flat loop sentence is one loop and the value it returns; a
+        // statement after the loop that is not a returned value is a step, so
+        // the body is a statement sequence and each step keeps its span.
+        if one_loop_with_a_return(rest) {
+            return loop_tail(name, &prefix, rest);
+        }
+        return statement_sequence(name, &prefix, rest);
+    }
+    if let Some(expr) = rest.strip_prefix("return ") {
+        return expression(name, expr.trim()).map(|text| with_prefix(text, &prefix));
+    }
+    // A recovery: a `try` that returns a value and an `except` that returns a
+    // fallback. The sentence names the attempt and the fallback, not a quote.
+    if rest.starts_with("try:")
+        && let Some(text) = try_except(name, rest)
+    {
+        return Ok(with_prefix(text, &prefix));
+    }
+    // A body's statements map through the syntax table and the block
+    // splitter; the shared grammar judges the mechanism.
+    statement_sequence(name, &prefix, rest)
+}
+
+/// A body as a run of clauses, one per top-level statement. The loop's block
+/// brackets its steps; everything after it is a step of the same sequence.
+fn statement_sequence(name: &str, prefix: &str, rest: &str) -> Result<String, String> {
+    let block: Vec<&str> = rest.lines().collect();
+    let clauses = body_clauses(&block)?;
+    if clauses.is_empty() {
+        return Err("a Python body is outside the declared shapes".to_string());
+    }
+    let (lead, glue) = rheo_reason::adapter::clause_lead(name, prefix);
+    Ok(format!("{lead}{glue}{}.", clauses.join("; ")))
+}
+
+/// Whether the body is one loop and nothing after it but a `return`: the flat
+/// fold sentence's shape. Any other top-level statement after the loop is a
+/// step of a sequence, not a returned accumulator.
+fn one_loop_with_a_return(body: &str) -> bool {
+    let mut lines = body.lines();
+    let Some(header) = lines.next() else {
+        return false;
+    };
+    if !header.trim_start().starts_with("for ") {
+        return false;
+    }
+    let mut after = lines.filter(|line| {
+        !line.trim().is_empty() && !line.starts_with(' ') && !line.starts_with('\t')
+    });
+    match (after.next(), after.next()) {
+        (None, _) => true,
+        (Some(tail), None) => tail.trim_start().starts_with("return "),
+        (Some(_), Some(_)) => false,
+    }
+}
+
+/// Attach the leading bindings to a sentence: `\`f\` returns x` becomes
+/// `\`f\` binds y to 0; returns x`.
+fn with_prefix(text: String, prefix: &str) -> String {
+    if prefix.is_empty() {
+        return text;
+    }
+    // The sentence starts with the fenced name.
+    let Some(close) = text[1..].find('`') else {
+        return text;
+    };
+    let close = close + 1;
+    format!("{} {};{}", &text[..=close], prefix, &text[close + 1..])
+}
+
+/// One element mutation in Python spelling.
+fn mutation(statement: &str) -> Option<(&'static str, String, String)> {
+    let (target, call) = statement.trim().split_once('.')?;
+    let (method, args) = call.split_once('(')?;
+    let args = args.trim().strip_suffix(')')?.trim();
+    let target = target.trim();
+    if !target
+        .chars()
+        .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    {
+        return None;
+    }
+    match (method.trim(), args) {
+        ("insert", args) => {
+            let (at, value) = args.split_once(',')?;
+            (at.trim() == "0").then_some(())?;
+            Some(("insert_front", target.to_string(), value.trim().to_string()))
+        }
+        ("append", value) => Some(("append", target.to_string(), value.to_string())),
+        ("pop", "") => Some(("drop_last", target.to_string(), String::new())),
+        ("pop", "0") => Some(("drop_first", target.to_string(), String::new())),
+        _ => None,
+    }
+}
+
+/// `for value in values:` / `    total += value` / `return total`.
+fn loop_tail(name: &str, prefix: &str, body: &str) -> Result<String, String> {
+    let (header, block, tail) = first_block(body)?;
+    let header = header.strip_prefix("for ").ok_or("not a for loop")?;
+    let (pattern, iter) = header
+        .strip_suffix(':')
+        .ok_or("a for loop needs `:`")?
+        .split_once(" in ")
+        .ok_or("a for loop needs ` in `")?;
+    // The body is a syntax map: each statement is a clause from the table,
+    // and a control block is a bracketed clause of its own. The shared grammar
+    // judges the mechanism; the adapter does not.
+    let clauses = block_clauses(&block, true)?;
+    if clauses.is_empty() {
+        return Err("an empty loop body".to_string());
+    }
+    let tail = tail_clause(tail)?;
+    let (lead, glue) = rheo_reason::adapter::clause_lead(name, prefix);
+    let pattern = rheo_reason::adapter::fence(pattern.trim());
+    let iter = rheo_reason::adapter::fence(iter.trim());
+    // One accumulator with a returned value is the canonical flat sentence
+    // the fold law reads; anything else states its scope with brackets.
+    let body_form = if clauses.len() == 1 && accumulator_clause(&clauses[0]) && tail.is_some() {
+        format!("for each {pattern} in {iter}, {}", clauses[0])
+    } else {
+        format!("for each {pattern} in {iter} [{}]", clauses.join("; "))
+    };
+    let tail = tail.map(|clause| format!("; {clause}")).unwrap_or_default();
+    Ok(format!("{lead}{glue}{body_form}{tail}."))
+}
+
+/// A body as clauses, one per top-level statement: the syntax table for a
+/// leaf, and the splitter's form rules for a guard and a nested loop. The
+/// mechanism names are the shared grammar's; this function decides only the
+/// sentence form the source's block structure carries.
+fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    while at < block.len() {
+        let line = block[at];
+        if line.trim().is_empty() {
+            at += 1;
+            continue;
+        }
+        let indent = indent_of(line);
+        let text = line.trim();
+        let mut end = at + 1;
+        while end < block.len() && (block[end].trim().is_empty() || indent_of(block[end]) > indent)
+        {
+            end += 1;
+        }
+        let Some(header) = text.strip_suffix(':') else {
+            if let Some(value) = text.strip_prefix("return ") {
+                out.push(format!("returns {}", rheo_reason::adapter::fence(value.trim())));
+            } else {
+                out.push(python_clause(text));
+            }
+            at = end;
+            continue;
+        };
+        if let Some(condition) = header
+            .strip_prefix("if ")
+            .or_else(|| header.strip_prefix("elif "))
+        {
+            // The arm chain: consecutive if/elif, each one return, closed by a
+            // bare return that ends the body.
+            let mut arms: Vec<(String, String)> = Vec::new();
+            let mut cursor = at;
+            while cursor < block.len() {
+                let candidate = block[cursor];
+                if candidate.trim().is_empty() || indent_of(candidate) != indent {
+                    break;
+                }
+                let Some(candidate_header) = candidate.trim().strip_suffix(':') else {
+                    break;
+                };
+                let Some(arm_condition) = candidate_header
+                    .strip_prefix("if ")
+                    .or_else(|| candidate_header.strip_prefix("elif "))
+                else {
+                    break;
+                };
+                let mut candidate_end = cursor + 1;
+                while candidate_end < block.len()
+                    && (block[candidate_end].trim().is_empty()
+                        || indent_of(block[candidate_end]) > indent)
+                {
+                    candidate_end += 1;
+                }
+                let inner: Vec<&str> = block[cursor + 1..candidate_end]
+                    .iter()
+                    .map(|line| line.trim())
+                    .filter(|line| !line.is_empty())
+                    .collect();
+                let [only] = inner.as_slice() else { break };
+                let Some(value) = only.strip_prefix("return ") else {
+                    break;
+                };
+                arms.push((arm_condition.trim().to_string(), value.trim().to_string()));
+                cursor = candidate_end;
+            }
+            let tail: Vec<&str> = block[cursor..]
+                .iter()
+                .map(|line| line.trim())
+                .filter(|line| !line.is_empty())
+                .collect();
+            if let (false, [only]) = (arms.is_empty(), tail.as_slice())
+                && let Some(value) = only.strip_prefix("return ")
+            {
+                for (condition, value) in &arms {
+                    out.push(format!(
+                        "returns {} when {}",
+                        rheo_reason::adapter::fence(value),
+                        rheo_reason::adapter::fence(condition)
+                    ));
+                }
+                out.push(format!("otherwise {}", rheo_reason::adapter::fence(value.trim())));
+                return Ok(out);
+            }
+            let raw: Vec<&str> = block[at + 1..end]
+                .iter()
+                .map(|line| line.trim())
+                .filter(|line| !line.is_empty())
+                .collect();
+            let inner_clauses = body_clauses(&block[at + 1..end])?;
+            // One exit guard followed by statements is the flat form.
+            if let [only] = raw.as_slice()
+                && (only.starts_with("return ") || only.starts_with("raise "))
+            {
+                out.push(format!(
+                    "when {}, then {}",
+                    rheo_reason::adapter::fence(condition.trim()),
+                    rheo_reason::adapter::fence(only)
+                ));
+                at = end;
+                continue;
+            }
+            // One element mutation is the postfix guard.
+            if let [only] = inner_clauses.as_slice()
+                && state_clause_text(only)
+            {
+                let condition = match condition.trim().strip_prefix("not ") {
+                    Some(negated) => {
+                        format!("{} is false", rheo_reason::adapter::fence(negated.trim()))
+                    }
+                    None => rheo_reason::adapter::fence(condition.trim()),
+                };
+                out.push(format!("{only} when {condition}"));
+                at = end;
+                continue;
+            }
+            // Otherwise the guard brackets its body.
+            let inner_text = inner_clauses.join("; ");
+            out.push(if header.starts_with("elif ") {
+                format!(
+                    "otherwise [when {} [{}]]",
+                    rheo_reason::adapter::fence(condition.trim()),
+                    inner_text
+                )
+            } else {
+                format!(
+                    "when {} [{}]",
+                    rheo_reason::adapter::fence(condition.trim()),
+                    inner_text
+                )
+            });
+            at = end;
+            continue;
+        }
+        if let Some(loop_header) = header.strip_prefix("for ") {
+            let (pattern, iter) = loop_header
+                .split_once(" in ")
+                .ok_or("a for loop needs ` in `")?;
+            let inner = body_clauses(&block[at + 1..end])?;
+            out.push(format!(
+                "for each {} in {} [{}]",
+                rheo_reason::adapter::fence(pattern.trim()),
+                rheo_reason::adapter::fence(iter.trim()),
+                inner.join("; ")
+            ));
+            at = end;
+            continue;
+        }
+        if header.starts_with("def ")
+            || header.starts_with("async def ")
+            || header.starts_with("class ")
+        {
+            // A nested definition is one declaration step, quoted whole: the
+            // head alone is not a body the writer could re-emit. Its own
+            // function is still read under its name.
+            let span: Vec<&str> = block[at..end]
+                .iter()
+                .map(|line| line.trim_end())
+                .filter(|line| !line.trim().is_empty())
+                .collect();
+            out.push(format!("then {}", rheo_reason::adapter::fence(&span.join("\n"))));
+            at = end;
+            continue;
+        }
+        if header == "else" {
+            let inner = body_clauses(&block[at + 1..end])?;
+            out.push(format!("otherwise [{}]", inner.join("; ")));
+            at = end;
+            continue;
+        }
+        return Err(format!(
+            "a Python control statement is not the shape: {header}"
+        ));
+    }
+    Ok(out)
+}
+
+/// A leaf statement's clause: the syntax table. The verbs are the clause
+/// grammar's; the operands are the source's. A statement the table does not
+/// name is a quoted step, so every leaf is attributed.
+fn python_clause(line: &str) -> String {
+    let line = line.trim();
+    if let Some((relation, target, value)) = mutation(line) {
+        return rheo_reason::adapter::state_clause(relation, &target, &value);
+    }
+    for (op, verb) in [
+        (" += ", "adds"),
+        (" -= ", "subtracts"),
+        (" *= ", "multiplies"),
+        (" /= ", "divides"),
+    ] {
+        if let Some((target, value)) = line.split_once(op) {
+            return rheo_reason::adapter::loop_clause(verb, target.trim(), value.trim());
+        }
+    }
+    if let Some((target, value)) = line.split_once(" = ") {
+        return format!(
+            "sets {} to {}",
+            rheo_reason::adapter::fence(target.trim()),
+            rheo_reason::adapter::fence(value.trim())
+        );
+    }
+    format!("then {}", rheo_reason::adapter::fence(line))
+}
+
+/// A body block as clauses, one per top-level statement. A control header
+/// (`if`, `elif`, `else`, `for`) brackets its indented body; the delimiter is
+/// the syntax's, the mechanism is the grammar's.
+fn block_clauses(block: &[&str], in_loop: bool) -> Result<Vec<String>, String> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    while at < block.len() {
+        let line = block[at];
+        if line.trim().is_empty() {
+            at += 1;
+            continue;
+        }
+        let indent = indent_of(line);
+        let text = line.trim();
+        // A control body is every following line that is more indented.
+        let mut end = at + 1;
+        while end < block.len() && (block[end].trim().is_empty() || indent_of(block[end]) > indent)
+        {
+            end += 1;
+        }
+        let Some(header) = text.strip_suffix(':') else {
+            out.push(python_clause(text));
+            at = end;
+            continue;
+        };
+        let inner = block_clauses(&block[at + 1..end], in_loop)?;
+        let inner_text = inner.join("; ");
+        let guarded = |condition: &str| match condition.strip_prefix("not ") {
+            Some(negated) => format!("{} is false", rheo_reason::adapter::fence(negated.trim())),
+            None => rheo_reason::adapter::fence(condition),
+        };
+        let clause = if !in_loop
+            && inner.len() == 1
+            && header.starts_with("if ")
+            && state_clause_text(&inner[0])
+        {
+            // In a body a guarded element mutation reads as one postfix
+            // clause; inside a loop the guard brackets its body.
+            format!(
+                "{} when {}",
+                inner[0],
+                guarded(header.strip_prefix("if ").unwrap_or(""))
+            )
+        } else if let Some(condition) = header.strip_prefix("if ") {
+            format!("when {} [{inner_text}]", guarded(condition))
+        } else if let Some(condition) = header.strip_prefix("elif ") {
+            format!("otherwise [when {} [{}]]", guarded(condition), inner_text)
+        } else if header == "else" {
+            format!("otherwise [{}]", inner_text)
+        } else if let Some(header) = header.strip_prefix("for ") {
+            let (pattern, iter) = header.split_once(" in ").ok_or("a for loop needs ` in `")?;
+            format!(
+                "for each {} in {} [{}]",
+                rheo_reason::adapter::fence(pattern.trim()),
+                rheo_reason::adapter::fence(iter.trim()),
+                inner_text
+            )
+        } else {
+            return Err(format!(
+                "a Python control statement is not the shape: {header}"
+            ));
+        };
+        out.push(clause);
+        at = end;
+    }
+    Ok(out)
+}
+
+/// Whether a clause is an element mutation the state law owns.
+fn state_clause_text(clause: &str) -> bool {
+    ["inserts ", "appends ", "drops ", "changes "]
+        .iter()
+        .any(|cue| clause.starts_with(cue))
+}
+
+/// Whether a clause is an accumulator update: the flat loop sentence's row.
+fn accumulator_clause(clause: &str) -> bool {
+    ["adds ", "subtracts ", "multiplies ", "divides ", "appends "]
+        .iter()
+        .any(|cue| clause.starts_with(cue))
+}
+
+/// A loop's returned value, as a clause. An empty tail has none; a tail that
+/// is not a `return` is not this shape.
+fn tail_clause(tail: &str) -> Result<Option<String>, String> {
+    let tail = tail.trim();
+    if tail.is_empty() {
+        return Ok(None);
+    }
+    let value = tail
+        .strip_prefix("return ")
+        .ok_or("a loop needs a returned accumulator")?
+        .trim()
+        .trim_end_matches(';')
+        .trim();
+    Ok(Some(format!("returns {}", rheo_reason::adapter::fence(value))))
+}
+
+/// `try: return A` / `except E: return B` -> `returns `A`, or `B` when the
+/// attempt raises `E``. A `try` the adapter cannot read as one value refuses.
+fn try_except(name: &str, body: &str) -> Option<String> {
+    let mut lines = body.lines();
+    if lines.next()?.trim() != "try:" {
+        return None;
+    }
+    let mut attempt: Vec<&str> = Vec::new();
+    let mut handler: Vec<&str> = Vec::new();
+    let mut exception = None;
+    let mut in_handler = false;
+    for line in lines {
+        if line.trim().is_empty() {
+            continue;
+        }
+        if !line.starts_with(' ') && !line.starts_with('\t') {
+            let rest = line.trim().strip_prefix("except ")?;
+            if in_handler {
+                return None;
+            }
+            in_handler = true;
+            exception = Some(rest.trim_end_matches(':').trim().to_string());
+            continue;
+        }
+        if in_handler {
+            handler.push(line.trim());
+        } else {
+            attempt.push(line.trim());
+        }
+    }
+    let [attempt] = attempt.as_slice() else {
+        return None;
+    };
+    let [handler] = handler.as_slice() else {
+        return None;
+    };
+    let value = attempt.strip_prefix("return ")?;
+    let fallback = handler.strip_prefix("return ")?;
+    Some(format!(
+        "`{name}` returns {}, or {} when the attempt raises {}.",
+        rheo_reason::adapter::fence(value),
+        rheo_reason::adapter::fence(fallback),
+        rheo_reason::adapter::fence(&exception?)
+    ))
+}
+
+/// The header line, its indented block, and the first line after it.
+fn first_block(body: &str) -> Result<(&str, Vec<&str>, &str), String> {
+    let mut lines = body.lines();
+    let header = lines.next().ok_or("an empty body")?;
+    let mut block = Vec::new();
+    let mut tail = "";
+    for line in lines {
+        if line.trim().is_empty() {
+            block.push(line);
+            continue;
+        }
+        if line.starts_with(' ') || line.starts_with('\t') {
+            block.push(line);
+        } else {
+            tail = line;
+            break;
+        }
+    }
+    Ok((header, block, tail))
+}
+
+/// A returned expression: reduction, comprehension, or arithmetic.
+fn expression(name: &str, expr: &str) -> Result<String, String> {
+    let expr = expr.trim();
+    if let Some(inner) = expr
+        .strip_prefix("sum(")
+        .and_then(|rest| rest.strip_suffix(')'))
+    {
+        let inner = inner.trim();
+        if let Some((value, var, iter, pred)) = comprehension_parts(inner) {
+            return Ok(match pred {
+                Some(pred) if value == var => rheo_reason::adapter::filter_sentence(name, iter, var, pred),
+                Some(pred) => rheo_reason::adapter::composition_sentence(name, iter, pred, var, value),
+                None => rheo_reason::adapter::map_sentence(name, iter, var, value),
+            });
+        }
+        if simple(inner) {
+            return Ok(rheo_reason::adapter::reduce_sentence(name, "sum", inner));
+        }
+    }
+    if let Some((value, var, iter, pred)) = comprehension(expr) {
+        return Ok(match pred {
+            Some(pred) if value == var => rheo_reason::adapter::filter_sentence(name, iter, var, pred),
+            Some(pred) => rheo_reason::adapter::composition_sentence(name, iter, pred, var, value),
+            None => rheo_reason::adapter::map_sentence(name, iter, var, value),
+        });
+    }
+    if let Some(inner) = expr
+        .strip_prefix("math.prod(")
+        .and_then(|rest| rest.strip_suffix(')'))
+        .filter(|inner| simple(inner))
+    {
+        return Ok(rheo_reason::adapter::reduce_sentence(name, "product", inner));
+    }
+    // `len(text.splitlines())` counts the collection the expression names; the
+    // collection may itself be a call, not only a parameter.
+    if let Some(inner) = expr
+        .strip_prefix("len(")
+        .and_then(|rest| rest.strip_suffix(')'))
+    {
+        let inner = inner.trim();
+        if !inner.is_empty() && rheo_reason::adapter::is_expression(inner) {
+            return Ok(rheo_reason::adapter::reduce_sentence(name, "count", inner));
+        }
+    }
+    let literal = |text: &str| !text.is_empty() && text.chars().all(|ch| ch.is_ascii_digit());
+    if let [left, op, right] = expr.split(' ').collect::<Vec<_>>().as_slice()
+        && matches!(*op, "+" | "-" | "*" | "/")
+        && (simple(left) || literal(left))
+        && (simple(right) || literal(right))
+        && (simple(left) || simple(right))
+        && left != right
+    {
+        return Ok(rheo_reason::adapter::arithmetic_sentence(name, left, op, right));
+    }
+    // A value sentence is the shared law, not a Python mechanism: any
+    // expression the grammar reads is returned as itself. The named branches
+    // above are what the expression *means*; this is what it *is*.
+    if rheo_reason::adapter::is_expression(expr) {
+        return Ok(rheo_reason::adapter::arithmetic_sentence_right(name, expr));
+    }
+    Err("a Python expression is outside the declared mechanisms".to_string())
+}
+
+/// `[value * 2 for value in values if value > 0]`
+fn comprehension(expr: &str) -> Option<(&str, &str, &str, Option<&str>)> {
+    let inner = expr.strip_prefix('[')?.strip_suffix(']')?.trim();
+    comprehension_parts(inner)
+}
+
+fn comprehension_parts(inner: &str) -> Option<(&str, &str, &str, Option<&str>)> {
+    let (value, rest) = inner.split_once(" for ")?;
+    let (var, rest) = rest.split_once(" in ")?;
+    let (iter, pred) = match rest.split_once(" if ") {
+        Some((iter, pred)) => (iter, Some(pred)),
+        None => (rest, None),
+    };
+    Some((value.trim(), var.trim(), iter.trim(), pred.map(str::trim)))
+}
+
+fn simple(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        && !text.chars().next().is_some_and(|ch| ch.is_ascii_digit())
+}
+
+/// Remove `# …` outside strings.
+fn strip_hash_comments(body: &str) -> String {
+    let mut out = String::with_capacity(body.len());
+    let mut chars = body.chars().peekable();
+    let mut quote = None;
+    while let Some(ch) = chars.next() {
+        if let Some(open) = quote {
+            out.push(ch);
+            if ch == open {
+                quote = None;
+            }
+            continue;
+        }
+        if matches!(ch, '"' | '\'') {
+            quote = Some(ch);
+            out.push(ch);
+            continue;
+        }
+        if ch == '#' {
+            while let Some(&next) = chars.peek() {
+                if next == '\n' {
+                    break;
+                }
+                chars.next();
+            }
+            continue;
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// The byte range of `def <name>(…)` and its indented block.
+pub fn function_range(source: &str, name: &str) -> Option<(usize, usize)> {
+    let needle = format!("def {name}(");
+    let at = source.find(&needle)?;
+    let line_start = source[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
+    let indent = source[line_start..at]
+        .chars()
+        .take_while(|ch| *ch == ' ')
+        .count();
+    let mut end = source[at..]
+        .find('\n')
+        .map(|offset| at + offset + 1)
+        .unwrap_or(source.len());
+    let mut last_content = at;
+    for line in source[end..].lines() {
+        if line.trim().is_empty() {
+            end += line.len() + 1;
+            continue;
+        }
+        let line_indent = line.chars().take_while(|ch| *ch == ' ').count();
+        if line_indent <= indent {
+            break;
+        }
+        last_content = end + line.len();
+        end += line.len() + 1;
+    }
+    Some((at, last_content))
+}
+
+/// A Python function synthesized from the same `Spec` as Rust and TypeScript.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GeneratedPy {
+    pub source: String,
+    pub name: String,
+    pub body: String,
+}
+
+/// The declared parameter list of `def <name>(…)`: the source's own spelling,
+/// between the balanced parentheses.
+pub fn function_params(source: &str, name: &str) -> Option<String> {
+    let needle = format!("def {name}(");
+    let at = source.find(&needle)? + needle.len() - 1;
+    let close = close_paren(&source[at..])?;
+    Some(source[at + 1..at + close].trim().to_string())
+}
+
+/// The body's syntax for a shared `Spec`: the same `synth_body::from_spec`
+/// the Rust and TypeScript emitters consume, spelled in Python. A body the
+/// emitter does not declare refuses by name.
+pub fn synthesize_spec(
+    name: &str,
+    params: &str,
+    spec: &rheo_reason::adapter::Spec,
+) -> Result<GeneratedPy, String> {
+    let body = rheo_reason::adapter::from_spec(spec)?;
+    let (source, body) = py_source(name, params, &body)?;
+    Ok(GeneratedPy {
+        source,
+        name: name.to_string(),
+        body,
+    })
+}
+
+/// A layout-free comparison form: the tokens with single spaces.
+pub fn normalize_source(source: &str) -> String {
+    source.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Synthesize a Python function from a prose request.
+/// Synthesize a Python function from a prose request. The mechanism is
+/// selected once by `synth_body::from_spec`; only the syntax is Python.
+pub fn synthesize(request: &str) -> Result<GeneratedPy, String> {
+    let (name, spec) = rheo_reason::adapter::request_spec(request)?;
+    let body = rheo_reason::adapter::from_spec(&spec)?;
+    let signature = rheo_reason::adapter::signature(&name, &body);
+    if matches!(body, rheo_reason::adapter::Body::Restate { .. }) && signature.params.is_empty() {
+        return Err("a binding body needs the declared signature of the function".to_string());
+    }
+    let params = signature
+        .params
+        .iter()
+        .map(|(param, _)| param.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let (source, expression) = py_source(&name, &params, &body)?;
+    Ok(GeneratedPy {
+        source,
+        name,
+        body: expression,
+    })
+}
+
+fn py_source(
+    name: &str,
+    params: &str,
+    body: &rheo_reason::adapter::Body,
+) -> Result<(String, String), String> {
+    use rheo_reason::adapter::{Body, Reduction};
+    match body {
+        rheo_reason::adapter::Body::ValueDispatch { .. } => {
+            Err("a value dispatch is not declared for Python".to_string())
+        }
+        rheo_reason::adapter::Body::ValueReturn { .. } => {
+            Err("a value return is not declared for Python".to_string())
+        }
+        rheo_reason::adapter::Body::Recover {
+            attempt,
+            error,
+            fallback,
+        } => {
+            // A fallible value: the attempt's value, or the fallback when the
+            // attempt raises the named exception.
+            let attempt = rheo_reason::adapter::unfence_code(attempt);
+            let fallback = rheo_reason::adapter::unfence_code(fallback);
+            let error = rheo_reason::adapter::unfence_code(error);
+            let source = format!(
+                "def {name}({params}):\n    try:\n        return {attempt}\n    except {error}:\n        return {fallback}\n"
+            );
+            Ok((source.clone(), source))
+        }
+        rheo_reason::adapter::Body::Fold {
+            iter,
+            method,
+            init,
+            acc,
+            tail,
+            prefix,
+        } => {
+            // The reduction's identity and tail: a sum is Python's `sum`, a
+            // product refuses by name (there is no import-free spelling).
+            let expression = match method.as_str() {
+                "sum" => format!("sum({iter})"),
+                other => {
+                    return Err(format!("a Python `{other}` fold is not declared"));
+                }
+            };
+            let mut lead = String::new();
+            for (keyword, name, value) in prefix {
+                let _ = keyword;
+                lead.push_str(&format!("    {name} = {value}\n"));
+            }
+            match (acc, tail) {
+                (Some(acc), Some(tail)) => {
+                    let source = format!(
+                        "def {name}({params}):\n{lead}    {acc} = {expression}\n    return {tail}\n"
+                    );
+                    Ok((source.clone(), source))
+                }
+                _ => {
+                    let _ = init;
+                    Ok((py_function(name, params, &expression), expression))
+                }
+            }
+        }
+        rheo_reason::adapter::Body::First { .. } => {
+            Err("a first-match is not declared for Python".to_string())
+        }
+        rheo_reason::adapter::Body::FirstIndex { .. } => {
+            Err("a first-index is not declared for Python".to_string())
+        }
+        Body::Render { .. } => Err("a render is not declared for Python".to_string()),
+        Body::Compute { left, op, right } => {
+            let expression = format!("{left} {op} {right}");
+            Ok((py_function(name, params, &expression), expression))
+        }
+        Body::Transform(transform) => {
+            let expression = py_comprehension(transform);
+            Ok((py_function(name, params, &expression), expression))
+        }
+        Body::Restate { steps, tail } => {
+            let mut out = format!("def {name}({params}):\n");
+            for (binding, value) in steps {
+                out.push_str(&format!("    {binding} = {value}\n"));
+            }
+            out.push_str(&format!("    return {tail}\n"));
+            Ok((out.clone(), out))
+        }
+        Body::Guards { arms, otherwise } => {
+            let mut out = format!("def {name}({params}):\n");
+            for (condition, outcome) in arms {
+                out.push_str(&format!("    if {condition}:\n        return {outcome}\n"));
+            }
+            out.push_str(&format!("    return {otherwise}\n"));
+            Ok((out.clone(), out))
+        }
+        Body::State(steps) => {
+            let mut out = format!("def {name}({params}):\n");
+            for step in steps {
+                let call = match step.relation {
+                    rheo_reason::adapter::StateRelation::InsertFront => {
+                        format!("{}.insert(0, {})", step.collection, step.value)
+                    }
+                    rheo_reason::adapter::StateRelation::Append => {
+                        format!("{}.append({})", step.collection, step.value)
+                    }
+                    rheo_reason::adapter::StateRelation::DropLast => {
+                        format!("{}.pop()", step.collection)
+                    }
+                    rheo_reason::adapter::StateRelation::DropFirst => {
+                        format!("{}.pop(0)", step.collection)
+                    }
+                    rheo_reason::adapter::StateRelation::Set => {
+                        format!("{} = {}", step.collection, step.value)
+                    }
+                    rheo_reason::adapter::StateRelation::Add => {
+                        format!("{} += {}", step.collection, step.value)
+                    }
+                    rheo_reason::adapter::StateRelation::Subtract => {
+                        format!("{} -= {}", step.collection, step.value)
+                    }
+                    rheo_reason::adapter::StateRelation::Multiply => {
+                        format!("{} *= {}", step.collection, step.value)
+                    }
+                    rheo_reason::adapter::StateRelation::Divide => {
+                        format!("{} /= {}", step.collection, step.value)
+                    }
+                    rheo_reason::adapter::StateRelation::AppendText => {
+                        format!("{} += {}", step.collection, step.value)
+                    }
+                };
+                match &step.guard {
+                    Some(guard) => {
+                        let condition = if guard.negated {
+                            format!("not {}", guard.subject)
+                        } else {
+                            guard.subject.clone()
+                        };
+                        out.push_str(&format!("    if {condition}:\n        {call}\n"));
+                    }
+                    None => out.push_str(&format!("    {call}\n")),
+                }
+            }
+            Ok((out.clone(), out))
+        }
+        Body::Reduce {
+            reduction,
+            transform,
+            identity,
+            ..
+        } => {
+            let collection = &transform.collection;
+            let simple = transform.filter.is_none() && transform.map.is_none();
+            let expression = match (reduction, simple) {
+                (Reduction::Sum, true) => format!("sum({collection})"),
+                (Reduction::Sum, false) => {
+                    let binder = py_binder(transform);
+                    format!(
+                        "sum({} for {} in {collection}{})",
+                        py_item(transform, binder),
+                        binder,
+                        py_guard(transform, binder)
+                    )
+                }
+                (Reduction::Product, true) => {
+                    let source = format!(
+                        "def {name}({params}):\n    total = 1\n    for value in {collection}:\n        total *= value\n    return total\n"
+                    );
+                    return Ok((source, format!("loop over {collection}")));
+                }
+                (Reduction::Product, false) => {
+                    return Err(
+                        "a Python product with a filter or a map is not declared".to_string()
+                    );
+                }
+                (Reduction::Count, true) => format!("len({collection})"),
+                (Reduction::Count, false) => format!("len({})", py_comprehension(transform)),
+                (Reduction::Max, true) => format!("max({collection}, default=0)"),
+                (Reduction::Max, false) => {
+                    let binder = py_binder(transform);
+                    format!(
+                        "max(({} for {} in {collection}{}), default=0)",
+                        py_item(transform, binder),
+                        binder,
+                        py_guard(transform, binder)
+                    )
+                }
+                (Reduction::Min, true) => format!("min({collection}, default=0)"),
+                (Reduction::Min, false) => {
+                    let binder = py_binder(transform);
+                    format!(
+                        "min(({} for {} in {collection}{}), default=0)",
+                        py_item(transform, binder),
+                        binder,
+                        py_guard(transform, binder)
+                    )
+                }
+                (Reduction::Average, true) => format!(
+                    "({identity} if not {collection} else sum({collection}) / len({collection}))"
+                ),
+                (Reduction::Average, false) => format!(
+                    "({identity} if not {comp} else sum({comp}) / len({comp}))",
+                    comp = py_comprehension(transform)
+                ),
+            };
+            Ok((py_function(name, params, &expression), expression))
+        }
+        Body::Sequence { stmts, tail } => {
+            let mut out = format!("def {name}({params}):\n");
+            out.push_str(&py_sequence(stmts, 1, tail.as_deref())?);
+            Ok((out.clone(), out))
+        }
+        Body::Quote { value } => {
+            // A quoted value is the source's own expression: the reader
+            // attributed it, so the emitter returns it as written.
+            let source = format!("def {name}({params}):\n    return {value}\n");
+            Ok((source, value.clone()))
+        }
+        Body::Quantify { .. } => {
+            Err("a quantified body has no Python emitter yet; the node is declared".to_string())
+        }
+        Body::LoopThen { .. } => Err(
+            "a loop continuation has a quoted tail; the Python emitter is not declared".to_string(),
+        ),
+    }
+}
+
+/// A statement sequence, one `Stmt` row per statement: Python's own syntax
+/// for the shared block IR. The forms are the source's; an unread row refuses.
+fn py_sequence(
+    stmts: &[rheo_reason::adapter::Stmt],
+    indent: usize,
+    tail: Option<&str>,
+) -> Result<String, String> {
+    let mut out = String::new();
+    for stmt in stmts {
+        out.push_str(&py_stmt(stmt, indent)?);
+    }
+    if let Some(tail) = tail {
+        out.push_str(&format!(
+            "{}return {tail}
+",
+            "    ".repeat(indent)
+        ));
+    }
+    if stmts.is_empty() && tail.is_none() {
+        out.push_str(&format!("{}pass\n", "    ".repeat(indent)));
+    }
+    Ok(out)
+}
+
+fn py_stmt(stmt: &rheo_reason::adapter::Stmt, indent: usize) -> Result<String, String> {
+    use rheo_reason::adapter::Stmt;
+    let pad = "    ".repeat(indent);
+    let inner = "    ".repeat(indent + 1);
+    match stmt {
+        Stmt::Let { decl, value } => {
+            let decl = decl.trim().trim_start_matches("mut ").trim();
+            let name = decl.split(':').next().unwrap_or(decl).trim();
+            Ok(format!("{pad}{name} = {}\n", py_expr(value)?))
+        }
+        Stmt::Store { value } => {
+            // `py_reindent` places the first line at the pad and each
+            // continuation at the pad plus its own shift.
+            let value = py_reindent(value, &pad);
+            let head = value.trim_start();
+            if (head.starts_with("def ")
+                || head.starts_with("class ")
+                || head.starts_with("async def "))
+                && !value.contains('\n')
+            {
+                // A head without its body is not a program; the reader quotes
+                // the whole declaration.
+                return Err("a nested definition's body is not in its span".to_string());
+            }
+            Ok(format!("{value}\n"))
+        }
+        Stmt::Return { value } => {
+            if value.trim().is_empty() {
+                Ok(format!("{pad}return\n"))
+            } else {
+                // The keyword places the first line; the continuation lines
+                // keep the block's indentation.
+                let value = py_reindent(value, &pad);
+                Ok(format!("{pad}return {}\n", value.trim_start()))
+            }
+        }
+        Stmt::ReturnIf { cond, value } => Ok(format!("{pad}if {cond}:\n{inner}return {value}\n")),
+        Stmt::Mutate {
+            collection,
+            op,
+            value,
+            guard,
+        } => {
+            let call = py_state_call(op, collection, value.as_ref())?;
+            match guard {
+                Some(guard) => {
+                    let cond = if guard.negated {
+                        format!("not {}", guard.text)
+                    } else {
+                        guard.text.clone()
+                    };
+                    if guard.braced {
+                        Ok(format!("{pad}if {cond}:\n{inner}{call}\n"))
+                    } else {
+                        Ok(format!("{pad}if {cond}: {call}\n"))
+                    }
+                }
+                None => Ok(format!("{pad}{call}\n")),
+            }
+        }
+        Stmt::When {
+            cond,
+            then,
+            otherwise,
+            ..
+        } => {
+            if cond.trim_start().starts_with("let ") {
+                return Err("Python has no `if let`".to_string());
+            }
+            let mut out = format!("{pad}if {cond}:\n");
+            out.push_str(&py_sequence(then, indent + 1, None)?);
+            if !otherwise.is_empty() {
+                // A chained arm is Python's `elif`; a nested block is `else`.
+                if let [
+                    Stmt::When {
+                        cond,
+                        then,
+                        otherwise,
+                        ..
+                    },
+                ] = otherwise.as_slice()
+                {
+                    out.push_str(&format!("{pad}elif {cond}:\n"));
+                    out.push_str(&py_sequence(then, indent + 1, None)?);
+                    if !otherwise.is_empty() {
+                        out.push_str(&format!("{pad}else:\n"));
+                        out.push_str(&py_sequence(otherwise, indent + 1, None)?);
+                    }
+                } else {
+                    out.push_str(&format!("{pad}else:\n"));
+                    out.push_str(&py_sequence(otherwise, indent + 1, None)?);
+                }
+            }
+            Ok(out)
+        }
+        Stmt::While { cond, body } => {
+            let mut out = format!("{pad}while {cond}:\n");
+            out.push_str(&py_sequence(body, indent + 1, None)?);
+            Ok(out)
+        }
+        Stmt::Loop {
+            pattern,
+            iter,
+            body,
+        } => {
+            let mut out = format!("{pad}for {pattern} in {iter}:\n");
+            out.push_str(&py_sequence(body, indent + 1, None)?);
+            Ok(out)
+        }
+        Stmt::Fold {
+            seed,
+            init,
+            pattern,
+            iter,
+            sum,
+            value,
+        } => {
+            let op = if *sum { "+=" } else { "*=" };
+            Ok(format!(
+                "{pad}{seed} = {init}\n{pad}for {pattern} in {iter}:\n{inner}{seed} {op} {value}\n"
+            ))
+        }
+        Stmt::Match { .. } => Err("a Python match arm is not declared".to_string()),
+    }
+}
+
+/// A mutation's Python spelling.
+fn py_state_call(
+    op: &rheo_reason::adapter::StateRelation,
+    collection: &str,
+    value: Option<&rheo_reason::adapter::Expr>,
+) -> Result<String, String> {
+    use rheo_reason::adapter::StateRelation;
+    let value = value.map(py_expr).transpose()?.unwrap_or_default();
+    Ok(match op {
+        StateRelation::InsertFront => format!("{collection}.insert(0, {value})"),
+        StateRelation::Append => format!("{collection}.append({value})"),
+        StateRelation::DropLast => format!("{collection}.pop()"),
+        StateRelation::DropFirst => format!("{collection}.pop(0)"),
+        StateRelation::Set => format!("{collection} = {value}"),
+        StateRelation::Add => format!("{collection} += {value}"),
+        StateRelation::Subtract => format!("{collection} -= {value}"),
+        StateRelation::Multiply => format!("{collection} *= {value}"),
+        StateRelation::Divide => format!("{collection} /= {value}"),
+        StateRelation::AppendText => format!("{collection} += {value}"),
+    })
+}
+
+fn py_expr(expr: &rheo_reason::adapter::Expr) -> Result<String, String> {
+    use rheo_reason::adapter::Expr;
+    match expr {
+        Expr::Text(text) => Ok(text.clone()),
+        Expr::Binary { left, op, right } => Ok(format!("{left} {op} {right}")),
+        Expr::Pipeline { .. } => {
+            Err("a pipeline value in a statement is not declared for Python".to_string())
+        }
+    }
+}
+
+/// A quoted span at a new indentation: its continuation lines shift with the
+/// block, without carrying the source's indentation.
+fn py_reindent(value: &str, pad: &str) -> String {
+    let mut lines = value.lines();
+    let Some(first) = lines.next() else {
+        return String::new();
+    };
+    let base = first.chars().take_while(|ch| *ch == ' ').count();
+    let mut out = format!("{}{}", pad, first.trim_start());
+    for line in lines {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let indent = line.chars().take_while(|ch| *ch == ' ').count();
+        let shift = indent.saturating_sub(base);
+        out.push_str(&format!(
+            "\n{pad}{}{}",
+            " ".repeat(shift),
+            line.trim_start()
+        ));
+    }
+    out
+}
+
+fn py_function(name: &str, params: &str, expression: &str) -> String {
+    format!("def {name}({params}):\n    return {expression}\n")
+}
+
+fn py_comprehension(transform: &rheo_reason::adapter::Transform) -> String {
+    // The binder is the sentence's, not a canonical `x`: a comprehension that
+    // renames its variable re-emits a different body.
+    let binder = py_binder(transform);
+    format!(
+        "[{} for {} in {}{}]",
+        py_item(transform, binder),
+        binder,
+        transform.collection,
+        py_guard(transform, binder)
+    )
+}
+
+/// The comprehension's variable: the map's parameter, else the filter's.
+fn py_binder(transform: &rheo_reason::adapter::Transform) -> &str {
+    if let Some((param, _)) = &transform.map {
+        return param;
+    }
+    transform
+        .filter
+        .as_ref()
+        .and_then(|filter| filter.variable())
+        .unwrap_or("x")
+}
+
+/// The item of the comprehension: the map's expression under the binder, or
+/// the binder itself for a filter alone.
+fn py_item<'a>(transform: &'a rheo_reason::adapter::Transform, binder: &'a str) -> String {
+    match &transform.map {
+        Some((param, value)) => rename(value, param, binder),
+        None => binder.to_string(),
+    }
+}
+
+fn py_guard(transform: &rheo_reason::adapter::Transform, binder: &str) -> String {
+    transform
+        .filter
+        .as_ref()
+        .map(|filter| match filter.value_predicate() {
+            Some(predicate) => {
+                let var = filter.variable().unwrap_or(binder);
+                format!(" if {}", rename(&predicate, var, binder))
+            }
+            None => format!(
+                " if {} {} {}",
+                binder,
+                filter.operator(),
+                filter.threshold()
+            ),
+        })
+        .unwrap_or_default()
+}
+
+fn rename(expression: &str, from: &str, to: &str) -> String {
+    if from == to {
+        return expression.to_string();
+    }
+    let mut out = String::new();
+    let mut word = String::new();
+    for ch in expression.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' {
+            word.push(ch);
+        } else {
+            if !word.is_empty() {
+                out.push_str(if word == from { to } else { &word });
+                word.clear();
+            }
+            out.push(ch);
+        }
+    }
+    if !word.is_empty() {
+        out.push_str(if word == from { to } else { &word });
+    }
+    out
+}
+
+/// A Python docstring: the owner it documents, its text, and the 1-based
+/// source line where its first content line sits.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DocString {
+    /// `""` for the module, the class name, or `Class.method` / `function`.
+    pub owner: String,
+    pub text: String,
+    /// The first non-empty content line, in source coordinates.
+    pub line: usize,
+}
+
+/// Every module, class and function docstring, in source order.
+///
+/// Only the triple-quoted forms (`"""…"""`, `'''…'''`) are read; a bytes or
+/// f-string literal is not a document, and an empty docstring is not a
+/// document either. The text keeps its interior indentation beyond the
+/// docstring's own margin; the layout is the reader's question.
+pub fn docstrings(source: &str) -> Vec<DocString> {
+    let lines: Vec<&str> = source.lines().collect();
+    let literals = triple_literals(source);
+    let mut found: Vec<(usize, DocString)> = Vec::new();
+    if let Some(literal) = module_literal(&lines, &literals)
+        && let Some((text, line)) = doc_text(source, literal)
+    {
+        found.push((
+            literal.start_line,
+            DocString {
+                owner: String::new(),
+                text,
+                line,
+            },
+        ));
+    }
+    let mut stack: Vec<(usize, bool, String)> = Vec::new();
+    for header in headers(&lines, &literals) {
+        while stack
+            .last()
+            .is_some_and(|(indent, _, _)| *indent >= header.indent)
+        {
+            stack.pop();
+        }
+        let owner = if header.is_class {
+            header.name.clone()
+        } else {
+            stack
+                .iter()
+                .rev()
+                .find(|(_, is_class, _)| *is_class)
+                .map(|(_, _, class)| format!("{}.{}", class, header.name))
+                .unwrap_or_else(|| header.name.clone())
+        };
+        stack.push((header.indent, header.is_class, header.name.clone()));
+        let Some(literal) = doc_literal_for(&header, &lines, &literals) else {
+            continue;
+        };
+        if let Some((text, line)) = doc_text(source, literal) {
+            found.push((literal.start_line, DocString { owner, text, line }));
+        }
+    }
+    found.sort_by_key(|(start, _)| *start);
+    found.into_iter().map(|(_, doc)| doc).collect()
+}
+
+/// A triple-quoted literal found by the scanner.
+struct Literal {
+    start_line: usize,
+    end_line: usize,
+    /// Byte column where the literal's prefix (possibly empty) begins.
+    prefix_col: usize,
+    content_start: usize,
+    close_start: usize,
+    /// False for a bytes or f-string, which is not a docstring.
+    doc: bool,
+}
+
+fn masked(literals: &[Literal], line: usize) -> bool {
+    literals
+        .iter()
+        .any(|literal| line > literal.start_line && line <= literal.end_line)
+}
+
+fn literal_at(literals: &[Literal], line: usize, col: usize) -> Option<&Literal> {
+    literals
+        .iter()
+        .find(|literal| literal.doc && literal.start_line == line && literal.prefix_col == col)
+}
+
+fn indent_of(line: &str) -> usize {
+    line.chars()
+        .take_while(|ch| *ch == ' ' || *ch == '\t')
+        .count()
+}
+
+fn strip_indent(line: &str, count: usize) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut removed = 0usize;
+    for ch in line.chars() {
+        if removed < count && (ch == ' ' || ch == '\t') {
+            removed += 1;
+            continue;
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// The triple-quoted literals, with the byte and line coordinates needed to
+/// tell a docstring from an ordinary string.
+fn triple_literals(source: &str) -> Vec<Literal> {
+    let bytes = source.as_bytes();
+    let mut out = Vec::new();
+    let mut at = 0usize;
+    let mut line = 1usize;
+    let mut line_start = 0usize;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'\n' => {
+                line += 1;
+                at += 1;
+                line_start = at;
+            }
+            b'#' => {
+                while at < bytes.len() && bytes[at] != b'\n' {
+                    at += 1;
+                }
+            }
+            quote @ (b'\'' | b'"') => {
+                let mut prefix_start = at;
+                while prefix_start > line_start && bytes[prefix_start - 1].is_ascii_alphabetic() {
+                    prefix_start -= 1;
+                }
+                let prefix = &source[prefix_start..at];
+                let raw = prefix.chars().any(|ch| ch == 'r' || ch == 'R');
+                let doc = !prefix.chars().any(|ch| matches!(ch, 'f' | 'F' | 'b' | 'B'));
+                let triple =
+                    at + 2 < bytes.len() && bytes[at + 1] == quote && bytes[at + 2] == quote;
+                if !triple {
+                    // A single-line string: skip its body so a quote inside a
+                    // comment or another string cannot open a literal.
+                    at += 1;
+                    while at < bytes.len() {
+                        match bytes[at] {
+                            b'\n' => break,
+                            b'\\' if !raw => at += 2,
+                            ch if ch == quote => {
+                                at += 1;
+                                break;
+                            }
+                            _ => at += 1,
+                        }
+                    }
+                    continue;
+                }
+                let open_line = line;
+                let content_start = at + 3;
+                let close = close_triple(bytes, content_start, quote, raw);
+                let end = close.map_or(bytes.len(), |close| close + 3);
+                if let Some(close) = close {
+                    let end_line =
+                        open_line + bytes[at..end].iter().filter(|b| **b == b'\n').count();
+                    out.push(Literal {
+                        start_line: open_line,
+                        end_line,
+                        prefix_col: prefix_start - line_start,
+                        content_start,
+                        close_start: close,
+                        doc,
+                    });
+                }
+                let mut scan = at;
+                while scan < end {
+                    if bytes[scan] == b'\n' {
+                        line += 1;
+                        line_start = scan + 1;
+                    }
+                    scan += 1;
+                }
+                at = end;
+            }
+            _ => at += 1,
+        }
+    }
+    out
+}
+
+fn close_triple(bytes: &[u8], from: usize, quote: u8, raw: bool) -> Option<usize> {
+    let mut at = from;
+    while at + 2 < bytes.len() {
+        if bytes[at] == quote
+            && bytes[at + 1] == quote
+            && bytes[at + 2] == quote
+            && (raw || !escaped(bytes, at))
+        {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
+}
+
+fn escaped(bytes: &[u8], at: usize) -> bool {
+    let mut backslashes = 0usize;
+    while at > backslashes && bytes[at - 1 - backslashes] == b'\\' {
+        backslashes += 1;
+    }
+    backslashes % 2 == 1
+}
+
+/// The docstring text and its first content line. The margin is the common
+/// indentation of the lines after the first; the first line is its own.
+/// Leading and trailing blank lines are not content and are dropped, so text
+/// line 1 is the reported line and a relative claim line maps by addition.
+fn doc_text(source: &str, literal: &Literal) -> Option<(String, usize)> {
+    let raw = source.get(literal.content_start..literal.close_start)?;
+    let mut lines: Vec<String> = raw.split('\n').map(str::to_string).collect();
+    let margin = lines
+        .iter()
+        .skip(1)
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| indent_of(line))
+        .min()
+        .unwrap_or(0);
+    for (index, line) in lines.iter_mut().enumerate() {
+        *line = if index == 0 {
+            line.trim_start().to_string()
+        } else {
+            strip_indent(line, margin)
+        };
+        *line = line.trim_end().to_string();
+    }
+    let first = lines.iter().position(|line| !line.trim().is_empty())?;
+    lines.drain(..first);
+    while lines.last().is_some_and(|line| line.trim().is_empty()) {
+        lines.pop();
+    }
+    Some((lines.join("\n"), literal.start_line + first))
+}
+
+/// The first statement of the module, if it is a string literal.
+fn module_literal<'a>(lines: &[&str], literals: &'a [Literal]) -> Option<&'a Literal> {
+    for (index, line) in lines.iter().enumerate() {
+        let number = index + 1;
+        if masked(literals, number) {
+            continue;
+        }
+        if line.trim().is_empty() || line.trim_start().starts_with('#') {
+            continue;
+        }
+        let col = line.len() - line.trim_start().len();
+        return literal_at(literals, number, col);
+    }
+    None
+}
+
+struct Header {
+    indent: usize,
+    is_class: bool,
+    name: String,
+    colon_line: usize,
+    colon_col: usize,
+}
+
+/// The `class`, `def` and `async def` headers, in source order. A header may
+/// span lines while its parameter list is open or its line continues with a
+/// backslash; the colon at bracket depth zero ends it.
+fn headers(lines: &[&str], literals: &[Literal]) -> Vec<Header> {
+    let mut out = Vec::new();
+    let mut index = 0usize;
+    while index < lines.len() {
+        let number = index + 1;
+        if masked(literals, number) {
+            index += 1;
+            continue;
+        }
+        let raw = lines[index];
+        let indent = indent_of(raw);
+        let text = raw.trim_start();
+        let (is_class, rest) = if let Some(rest) = text.strip_prefix("class ") {
+            (true, rest)
+        } else if let Some(rest) = text.strip_prefix("async def ") {
+            (false, rest)
+        } else if let Some(rest) = text.strip_prefix("def ") {
+            (false, rest)
+        } else {
+            index += 1;
+            continue;
+        };
+        let name: String = rest
+            .chars()
+            .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
+            .collect();
+        if name.is_empty() {
+            index += 1;
+            continue;
+        }
+        let mut depth = 0isize;
+        let mut found = None;
+        let mut scan_line = index;
+        let mut from = raw.len() - rest.len() + name.len();
+        'header: while scan_line < lines.len() {
+            let body = if scan_line == index {
+                raw
+            } else {
+                lines[scan_line]
+            };
+            if scan_line != index && masked(literals, scan_line + 1) {
+                // A continuation line inside a string literal is not the
+                // header's own syntax; the shape is refused, not guessed.
+                break;
+            }
+            let bytes = body.as_bytes();
+            let mut col = from;
+            let mut quote: Option<u8> = None;
+            while col < bytes.len() {
+                if let Some(open) = quote {
+                    if bytes[col] == open {
+                        quote = None;
+                    }
+                    col += 1;
+                    continue;
+                }
+                match bytes[col] {
+                    b'\'' | b'"' => quote = Some(bytes[col]),
+                    b'(' | b'[' | b'{' => depth += 1,
+                    b')' | b']' | b'}' => depth -= 1,
+                    b'#' => break 'header,
+                    b':' if depth == 0 => {
+                        found = Some((scan_line, col));
+                        break 'header;
+                    }
+                    _ => {}
+                }
+                col += 1;
+            }
+            if depth > 0 || body.trim_end().ends_with('\\') {
+                scan_line += 1;
+                from = 0;
+                continue;
+            }
+            break;
+        }
+        let Some((colon_line, colon_col)) = found else {
+            index += 1;
+            continue;
+        };
+        out.push(Header {
+            indent,
+            is_class,
+            name,
+            colon_line,
+            colon_col,
+        });
+        index = colon_line + 1;
+    }
+    out
+}
+
+/// The docstring literal that opens a header's block, if the first statement
+/// of the block is a string literal.
+fn doc_literal_for<'a>(
+    header: &Header,
+    lines: &[&str],
+    literals: &'a [Literal],
+) -> Option<&'a Literal> {
+    let colon = lines.get(header.colon_line)?;
+    let rest = &colon[header.colon_col + 1..];
+    let trimmed = rest.trim_start();
+    if !trimmed.is_empty() && !trimmed.starts_with('#') {
+        let col = colon.len() - trimmed.len();
+        return literal_at(literals, header.colon_line + 1, col);
+    }
+    let mut index = header.colon_line + 1;
+    while index < lines.len() {
+        let number = index + 1;
+        if masked(literals, number) {
+            index += 1;
+            continue;
+        }
+        let raw = lines[index];
+        if raw.trim().is_empty() || raw.trim_start().starts_with('#') {
+            index += 1;
+            continue;
+        }
+        if indent_of(raw) <= header.indent {
+            return None;
+        }
+        let col = raw.len() - raw.trim_start().len();
+        return literal_at(literals, number, col);
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_guard_chain_and_a_state_body_explain() {
+        let source = "def wrap(value, limit):\n    if value < 0:\n        return limit - 1\n    if value >= limit:\n        return 0\n    return value\n";
+        assert_eq!(
+            explain_function(source, "wrap").expect("chain"),
+            "`wrap` returns `limit - 1` when `value < 0`; returns `0` when `value >= limit`; otherwise `value`."
+        );
+        let source = "def advance(body, head, grow):\n    body.insert(0, head)\n    if not grow:\n        body.pop()\n";
+        assert_eq!(
+            explain_function(source, "advance").expect("state"),
+            "`advance` inserts `head` at the front of `body`; drops the last `body` element when `grow` is false."
+        );
+    }
+
+    #[test]
+    fn an_elif_chain_and_a_guarded_append_explain() {
+        // `elif` is another arm, not a broken tail: the same value chain.
+        let source = "def label(kind):\n    if kind == \"a\":\n        return \"alpha\"\n    elif kind == \"b\":\n        return \"beta\"\n    return \"other\"\n";
+        assert_eq!(
+            explain_function(source, "label").expect("elif chain"),
+            "`label` returns `\"alpha\"` when `kind == \"a\"`; returns `\"beta\"` when `kind == \"b\"`; otherwise `\"other\"`."
+        );
+        // A guarded append is the same loop shape the Rust and TypeScript
+        // readers state.
+        let source = "def positive(values):\n    kept = []\n    for value in values:\n        if value > 0:\n            kept.append(value)\n    return kept\n";
+        assert_eq!(
+            explain_function(source, "positive").expect("guarded append"),
+            "`positive` binds `kept` to `[]`; for each `value` in `values` [when `value > 0` [appends `value` to `kept`]]; returns `kept`."
+        );
+    }
+
+    #[test]
+    fn a_call_run_is_restated_and_a_len_is_a_count() {
+        let source = "def count_lines(text):\n    return len(text.splitlines())\n";
+        assert_eq!(
+            explain_function(source, "count_lines").expect("count"),
+            "`count_lines` returns the count of `text.splitlines()`."
+        );
+        let source = "def test_wrap(self):\n    self.assertEqual(wrap(-1, 10), 9)\n    self.assertEqual(wrap(3, 10), 3)\n";
+        assert_eq!(
+            explain_function(source, "test_wrap").expect("run"),
+            "`test_wrap` then `self.assertEqual(wrap(-1, 10), 9)`; then `self.assertEqual(wrap(3, 10), 3)`."
+        );
+        // Both sentences project onto the shared effects: the reader's
+        // explanation is recomposable, not only printable.
+        for sentence in [
+            "`count_lines` returns the count of `text.splitlines()`.",
+            "`test_wrap` then `self.assertEqual(wrap(-1, 10), 9)`; then `self.assertEqual(wrap(3, 10), 3)`.",
+        ] {
+            assert!(
+                rheo_reason::adapter::project_prose("p", sentence).is_ok(),
+                "{sentence}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_binding_body_needs_the_declared_signature() {
+        let reason = synthesize(
+            "add a function named stem that binds name to file_name(file) and returns name.upper()",
+        )
+        .expect_err("no declared signature");
+        assert!(reason.contains("declared signature"), "{reason}");
+    }
+
+    const SAMPLE: &str = r#"
+def sum_of(values):
+    total = 0
+    for value in values:
+        total += value
+    return total
+
+def positives(values):
+    return [value for value in values if value > 0]
+
+def doubled(values):
+    return [value * 2 for value in values]
+
+def kept(values):
+    return [value * 2 for value in values if value > 0]
+
+def sign(x):
+    if x < 0:
+        return -1
+    return 1
+"#;
+
+    #[test]
+    fn a_sequence_body_re_emits_with_its_guard_and_tail() {
+        let source = "def withdraw(self, amount):\n    if amount > self.balance:\n        return False\n    self.balance -= amount\n    return True\n";
+        let prose = explain_function(source, "withdraw").expect("explain");
+        let spec = rheo_reason::adapter::project_prose("x", &prose).expect("project");
+        let params = function_params(source, "withdraw").expect("params");
+        let made = synthesize_spec("withdraw", &params, &spec).expect("emit");
+        assert_eq!(made.source, source);
+    }
+
+    #[test]
+    fn a_check_seam_re_emits_a_comprehension_with_its_binder() {
+        // explain -> project -> the shared body IR -> the Python emitter, the
+        // same seam `check` uses.
+        let source = "def squares(values):\n    return [value * value for value in values]\n";
+        let prose = explain_function(source, "squares").expect("explain");
+        let spec = rheo_reason::adapter::project_prose("x", &prose).expect("project");
+        let params = function_params(source, "squares").expect("params");
+        let made = synthesize_spec("squares", &params, &spec).expect("emit");
+        assert_eq!(normalize_source(&made.source), normalize_source(source));
+    }
+
+    #[test]
+    fn a_guarded_generator_yields_a_filtered_step() {
+        // `for x in xs:` / `if c:` / `yield x` is a filtered generator: the
+        // guard is the branch, the yield is the quoted step.
+        let source =
+            "def evens(xs):\n    for x in xs:\n        if x % 2 == 0:\n            yield x\n";
+        let text = explain_function(source, "evens").expect("guarded generator");
+        assert_eq!(
+            text,
+            "`evens` for each `x` in `xs` [when `x % 2 == 0` [then `yield x`]]."
+        );
+        assert!(rheo_reason::adapter::project_prose("x", &text).is_ok(), "{text}");
+    }
+
+    #[test]
+    fn a_generator_loop_is_a_quoted_yield_step() {
+        // A generator has no returned accumulator: the yielded expression is a
+        // quoted step, and the loop is the whole body.
+        let source = "def chunked(items, size):\n    for start in range(0, len(items), size):\n        yield items[start:start + size]\n";
+        let text = explain_function(source, "chunked").expect("generator");
+        assert_eq!(
+            text,
+            "`chunked` for each `start` in `range(0, len(items), size)` [then `yield items[start:start + size]`]."
+        );
+        let spec = rheo_reason::adapter::project_prose("x", &text).expect("project");
+        let params = function_params(source, "chunked").expect("params");
+        let made = synthesize_spec("chunked", &params, &spec).expect("emit");
+        assert_eq!(made.source, source);
+        // A binding before the loop keeps its clause, and the loop follows
+        // with `; `, not an empty clause.
+        let source =
+            "def tagged(xs, tag):\n    out = []\n    for x in xs:\n        yield (x, tag)\n";
+        let text = explain_function(source, "tagged").expect("prefixed generator");
+        assert_eq!(
+            text,
+            "`tagged` binds `out` to `[]`; for each `x` in `xs` [then `yield (x, tag)`]."
+        );
+        let spec = rheo_reason::adapter::project_prose("x", &text).expect("project");
+        let params = function_params(source, "tagged").expect("params");
+        let made = synthesize_spec("tagged", &params, &spec).expect("emit");
+        assert_eq!(made.source, source);
+    }
+
+    #[test]
+    fn a_python_loop_and_guard_explain() {
+        assert_eq!(
+            explain_function(SAMPLE, "sum_of").expect("loop"),
+            "`sum_of` binds `total` to `0`; for each `value` in `values`, adds `value` to `total`; returns `total`."
+        );
+        assert_eq!(
+            explain_function(SAMPLE, "sign").expect("guard"),
+            "`sign` returns `-1` when `x < 0`; otherwise `1`."
+        );
+    }
+
+    #[test]
+    fn a_python_synthesis_emits_the_same_spec() {
+        let total =
+            synthesize("add a function named total that returns the sum of values").expect("sum");
+        assert!(
+            total.source.contains("return sum(values)"),
+            "{}",
+            total.source
+        );
+        let positives =
+            synthesize("add a function named positives that keeps the values when x > 0")
+                .expect("filter");
+        assert!(
+            positives.source.contains("[x for x in values if x > 0]"),
+            "{}",
+            positives.source
+        );
+        let doubled =
+            synthesize("add a function named doubled that maps each x in values to x * 2")
+                .expect("map");
+        assert!(
+            doubled.source.contains("[x * 2 for x in values]"),
+            "{}",
+            doubled.source
+        );
+        let kept = synthesize(
+            "add a function named kept that keeps the values when x > 0 and maps each x to x * 2",
+        )
+        .expect("filter+map");
+        assert!(
+            kept.source.contains("[x * 2 for x in values if x > 0]"),
+            "{}",
+            kept.source
+        );
+        let twice = synthesize("add a function named twice that returns a + b").expect("compute");
+        assert!(twice.source.contains("return a + b"), "{}", twice.source);
+        let product = synthesize("add a function named product that returns the product of values")
+            .expect("product");
+        assert!(
+            product.source.contains("total *= value"),
+            "{}",
+            product.source
+        );
+        let sum_of =
+            synthesize("add a function named sumOf that returns the sum of values").expect("case");
+        assert!(sum_of.source.contains("def sumOf("), "{}", sum_of.source);
+    }
+
+    #[test]
+    fn a_try_with_a_fallback_is_one_recovery_sentence() {
+        let source = "def summary(self):\n    try:\n        return f\"{self.owner}: {self.balance}\"\n    except AttributeError:\n        return \"unknown\"\n";
+        let sentence = explain_function(source, "summary").expect("recovery");
+        assert_eq!(
+            sentence,
+            "`summary` returns `f\"{self.owner}: {self.balance}\"`, or `\"unknown\"` when the attempt raises `AttributeError`."
+        );
+        // The sentence projects to the recovery body and the writer re-emits
+        // the same try/except: the judgment runs both ways.
+        let spec = rheo_reason::adapter::project_prose("p", &sentence).expect("project recovery");
+        let made = synthesize_spec("summary", "self", &spec).expect("synthesize recovery");
+        assert_eq!(
+            normalize_source(&made.source),
+            normalize_source(source),
+            "{}",
+            made.source
+        );
+    }
+
+    #[test]
+    fn an_exit_guard_then_a_sequence_is_one_clause_list() {
+        let withdraw = "def withdraw(self, amount):\n    if amount > self.balance:\n        return False\n    self.balance -= amount\n    return True\n";
+        assert_eq!(
+            explain_function(withdraw, "withdraw").expect("guard then tail"),
+            "`withdraw` when `amount > self.balance`, then `return False`; subtracts `amount` from `self.balance`; returns `True`."
+        );
+        let deposit = "def deposit(self, amount):\n    if amount <= 0:\n        raise ValueError(\"bad\")\n    self.balance += amount\n";
+        assert_eq!(
+            explain_function(deposit, "deposit").expect("guard raise then mutation"),
+            "`deposit` when `amount <= 0`, then `raise ValueError(\"bad\")`; adds `amount` to `self.balance`."
+        );
+        let transfer = "def transfer_to(self, other, amount):\n    if not self.withdraw(amount):\n        return False\n    other.deposit(amount)\n    return True\n";
+        assert_eq!(
+            explain_function(transfer, "transfer_to").expect("guard then call"),
+            "`transfer_to` when `not self.withdraw(amount)`, then `return False`; then `other.deposit(amount)`; returns `True`."
+        );
+    }
+
+    #[test]
+    fn a_nested_definition_is_one_step_and_the_tail_is_the_value() {
+        // A decorator returning a closure: the nested function is a
+        // declaration step, the tail names the value. Its body is a function
+        // of its own, read under its name.
+        let source = "def logged(fn):\n    def wrapper(*args, **kwargs):\n        print(\"call\", fn.__name__)\n        return fn(*args, **kwargs)\n\n    return wrapper\n";
+        assert_eq!(
+            explain_function(source, "logged").expect("nested declaration"),
+            "`logged` then `def wrapper(*args, **kwargs):\n    print(\"call\", fn.__name__)\n    return fn(*args, **kwargs)`; returns `wrapper`."
+        );
+        // The nested body is a step run of its own: one statement and a value.
+        assert_eq!(
+            explain_function(source, "wrapper").expect("nested body"),
+            "`wrapper` then `print(\"call\", fn.__name__)`; returns `fn(*args, **kwargs)`."
+        );
+        for sentence in [
+            "`logged` then `def wrapper(*args, **kwargs):\n    print(\"call\", fn.__name__)\n    return fn(*args, **kwargs)`; returns `wrapper`.",
+            "`wrapper` then `print(\"call\", fn.__name__)`; returns `fn(*args, **kwargs)`.",
+        ] {
+            assert!(
+                rheo_reason::adapter::project_prose("p", sentence).is_ok(),
+                "{sentence}"
+            );
+        }
+        // A control block after a step is the same sequence: the quoted step,
+        // then the arm chain.
+        let source = "def f(c):\n    g()\n    if c:\n        return 1\n    return 2\n";
+        let text = explain_function(source, "f").expect("step then arm");
+        assert_eq!(text, "`f` then `g()`; returns `1` when `c`; otherwise `2`.");
+        assert!(rheo_reason::adapter::project_prose("p", &text).is_ok(), "{text}");
+    }
+
+    #[test]
+    fn a_generator_loop_then_a_second_loop_is_a_sequence() {
+        // A statement after the loop is a step of the same sequence: each loop
+        // brackets its yields, and the tail is stated, not dropped.
+        let source = "def pairs(xs, ys):\n    for x in xs:\n        yield (x, x)\n    for y in ys:\n        yield (y, y)\n";
+        let text = explain_function(source, "pairs").expect("two loops");
+        assert_eq!(
+            text,
+            "`pairs` for each `x` in `xs` [then `yield (x, x)`]; for each `y` in `ys` [then `yield (y, y)`]."
+        );
+        let spec = rheo_reason::adapter::project_prose("p", &text).expect("project");
+        let made = synthesize_spec("pairs", "xs, ys", &spec).expect("emit");
+        assert_eq!(made.source, source);
+    }
+
+    #[test]
+    fn a_generator_loop_then_a_step_is_a_sequence() {
+        // The tail is a quoted step, and the writer re-emits it as written.
+        let source =
+            "def pairs(xs):\n    for x in xs:\n        yield (x, x)\n    mark(\"done\")\n";
+        let text = explain_function(source, "pairs").expect("tail step");
+        assert_eq!(
+            text,
+            "`pairs` for each `x` in `xs` [then `yield (x, x)`]; then `mark(\"done\")`."
+        );
+        let spec = rheo_reason::adapter::project_prose("p", &text).expect("project");
+        let made = synthesize_spec("pairs", "xs", &spec).expect("emit");
+        assert_eq!(made.source, source);
+    }
+
+    #[test]
+    fn a_generator_loop_then_a_yield_states_both_yields() {
+        // The tail yield is a step, not a returned accumulator. The sentence is
+        // the shared clause grammar's; the yielded value keeps its span.
+        let source = "def pairs(xs):\n    for x in xs:\n        yield (x, x)\n    yield None\n";
+        let text = explain_function(source, "pairs").expect("tail yield");
+        assert_eq!(
+            text,
+            "`pairs` for each `x` in `xs` [then `yield (x, x)`]; then `yield None`."
+        );
+        assert!(rheo_reason::adapter::project_prose("p", &text).is_ok(), "{text}");
+    }
+
+    #[test]
+    fn a_return_inside_a_loop_block_re_emits_at_its_indent() {
+        // A shared sentence may end an arm in a value (`returns `x``); inside a
+        // loop that is a return statement of the loop's body, and the writer
+        // places it at the block's indent, not at the keyword's.
+        let text =
+            "`find` for each `x` in `xs` [when `x < 0` [then `mark(x)`; returns `x`]]; returns `0`.";
+        let spec = rheo_reason::adapter::project_prose("p", text).expect("project");
+        let made = synthesize_spec("find", "xs", &spec).expect("emit");
+        assert_eq!(
+            made.source,
+            "def find(xs):\n    for x in xs:\n        if x < 0:\n            mark(x)\n            return x\n    return 0\n"
+        );
+    }
+
+    #[test]
+    fn a_loop_then_a_binding_is_a_sequence() {
+        // The rule is the loop's tail, not the yield: any statement after the
+        // loop is a step of the same sequence, and the loop keeps its bracketed
+        // steps so the fold's flat sentence stays the returned-value form.
+        let source = "def summary(xs):\n    total = 0\n    for x in xs:\n        total += x\n    label = total\n    return label\n";
+        let text = explain_function(source, "summary").expect("loop then bind");
+        assert_eq!(
+            text,
+            "`summary` binds `total` to `0`; for each `x` in `xs` [adds `x` to `total`]; sets `label` to `total`; returns `label`."
+        );
+        let spec = rheo_reason::adapter::project_prose("p", &text).expect("project");
+        let made = synthesize_spec("summary", "xs", &spec).expect("emit");
+        assert_eq!(made.source, source);
+    }
+
+    #[test]
+    fn a_docstring_carries_its_owner_and_its_first_content_line() {
+        let source = r#"'''Module reads.'''
+
+class Store:
+    '''A Store.'''
+
+    def read(self):
+        """
+        Reads a record.
+
+        Returns it.
+        """
+        return None
+
+def one(): """One."""
+
+def empty():
+    """"""
+    pass
+
+BODY = """
+class NotAHeader:
+"""
+"#;
+        let found = docstrings(source);
+        assert_eq!(
+            found,
+            vec![
+                DocString {
+                    owner: String::new(),
+                    text: "Module reads.".to_string(),
+                    line: 1,
+                },
+                DocString {
+                    owner: "Store".to_string(),
+                    text: "A Store.".to_string(),
+                    line: 4,
+                },
+                DocString {
+                    owner: "Store.read".to_string(),
+                    text: "Reads a record.\n\nReturns it.".to_string(),
+                    line: 8,
+                },
+                DocString {
+                    owner: "one".to_string(),
+                    text: "One.".to_string(),
+                    line: 14,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_python_comprehension_explains() {
+        assert_eq!(
+            explain_function(SAMPLE, "positives").expect("filter"),
+            "`positives` keeps each `value` in `values` when `value > 0`."
+        );
+        assert_eq!(
+            explain_function(SAMPLE, "doubled").expect("map"),
+            "`doubled` maps each `value` in `values` to `value * 2`."
+        );
+        assert_eq!(
+            explain_function(SAMPLE, "kept").expect("composition"),
+            "`kept` maps each `value` in `values` to `value * 2` when `value > 0`."
+        );
+    }
+}
