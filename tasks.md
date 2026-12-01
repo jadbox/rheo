@@ -1171,7 +1171,7 @@ notes` into `Vec<Note>` (from `&[Note]`) is ambiguous: the iterator yields
 `&Note`, so the body needs `.cloned()`, but the sentence states no copy.
 Emitting `.cloned()` fabricated a form the reader cannot re-read (the
 construct's re-projection refused), so it was reverted. The design is the
-third copy form: `keeps each cloned \`x\` in \`xs\` when \`c\`` (beside
+third copy form: `keeps each cloned `x` in `xs` when `c`` (beside
 `copied`), read back by `slice_transform`; then the emitter may choose it only
 when the sentence states it.
 

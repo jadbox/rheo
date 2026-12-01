@@ -1958,23 +1958,27 @@ pub(crate) fn if_chain_clause(body: &str) -> Option<Result<String, String>> {
         let mut clause = String::new();
         for arm in &arms {
             let arm = if arm.leading.is_empty() {
-                format!("returns `{}` when `{}`", arm.value, arm.condition)
+                format!(
+                    "returns {} when {}",
+                    crate::prose::fence(&arm.value),
+                    crate::prose::fence(&arm.condition)
+                )
             } else {
                 format!(
-                    "returns `{}` when `{}` after `{}`",
-                    arm.value,
-                    arm.condition,
+                    "returns {} when {} after {}",
+                    crate::prose::fence(&arm.value),
+                    crate::prose::fence(&arm.condition),
                     crate::prose::fence(&arm.leading.join("; "))
                 )
             };
             clause.push_str(&format!("{arm}; "));
         }
         let otherwise = if otherwise.leading.is_empty() {
-            format!("otherwise `{}`", otherwise.value)
+            format!("otherwise {}", crate::prose::fence(&otherwise.value))
         } else {
             format!(
-                "otherwise `{}` after `{}`",
-                otherwise.value,
+                "otherwise {} after {}",
+                crate::prose::fence(&otherwise.value),
                 crate::prose::fence(&otherwise.leading.join("; "))
             )
         };
@@ -2661,6 +2665,23 @@ mod tests {
             "{text}"
         );
         assert!(crate::spec::project_prose("p", &text).is_ok(), "{text}");
+    }
+
+    #[test]
+    fn a_backtick_in_a_value_chain_keeps_its_otherwise() {
+        // The condition owns a char literal `'`'`; a single fence would close
+        // on it and swallow the `otherwise` arm.
+        let text = explain_function(
+            "fn fenced(text: &str) -> String { if text.contains('`') { format!(\"`` {text} ``\") } else { format!(\"`{text}`\") } }",
+        )
+        .expect("backtick chain");
+        let spec = crate::spec::project_prose("p", &text).expect("project");
+        assert!(
+            spec.effects
+                .iter()
+                .any(|effect| effect.kind == "if_default"),
+            "{text}"
+        );
     }
 
     #[test]

@@ -27,8 +27,7 @@ pub fn sequence_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
             || trimmed.starts_with("appends ");
         // A lone flat guard is a unit body when its arm is a mutation: the
         // shape only the TypeScript reader emits, so Rust is untouched.
-        let flat_mutation = trimmed
-            .split_once(", then ")
+        let flat_mutation = crate::prose::split_outside_fences(trimmed, ", then ")
             .map(|(_, arm)| arm.trim())
             .is_some_and(|arm| {
                 // A mutation is a cue clause or an increment: `counts.files++`
@@ -180,7 +179,9 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
         // A bare `otherwise` is a tail unless it closes a flat branch pair.
         let prev_pair = at > 0 && {
             let prev = clauses[at - 1].trim();
-            prev.starts_with("when ") && prev.contains(", then ") && !prev.contains('[')
+            prev.starts_with("when ")
+                && crate::prose::split_outside_fences(prev, ", then ").is_some()
+                && !prev.contains('[')
         };
         if clause.starts_with("otherwise ")
             && bracketed(clause.trim_start_matches("otherwise ")).is_none()
@@ -318,8 +319,8 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
         // The comma chain is the reader's spelling for a block of plain
         // statements; each `then` segment is one step.
         if let Some(guarded) = clause.strip_prefix("when ")
-            && let Some((condition, then)) = guarded.split_once(", then ")
-            && then.contains(", then ")
+            && let Some((condition, then)) = crate::prose::split_outside_fences(guarded, ", then ")
+            && crate::prose::split_outside_fences(then, ", then ").is_some()
         {
             let mut when = effect(
                 "when",
@@ -330,9 +331,12 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
             );
             when.form = "flat".to_string();
             effects.push(when);
-            for step in then.split(", then ") {
+            let mut cursor = then;
+            while let Some((step, rest)) = crate::prose::split_outside_fences(cursor, ", then ") {
                 branch_effects(step, span, effects)?;
+                cursor = rest;
             }
+            branch_effects(cursor, span, effects)?;
             let next_is_otherwise = clauses
                 .get(at + 1)
                 .is_some_and(|next| next.trim_start().starts_with("otherwise "));
@@ -375,9 +379,14 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
                     branch_effects(then, span, effects)?;
                     effects.push(effect("otherwise", "", "", "", span));
                 }
-                for step in tail.split(", otherwise ") {
+                let mut cursor = tail;
+                while let Some((step, rest)) =
+                    crate::prose::split_outside_fences(cursor, ", otherwise ")
+                {
                     branch_effects(step, span, effects)?;
+                    cursor = rest;
                 }
+                branch_effects(cursor, span, effects)?;
                 for _ in at..end {
                     effects.push(effect("endwhen", "", "", "", span));
                 }
@@ -387,7 +396,7 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
         }
         // A flat guarded clause followed by \`otherwise\` is one branch pair.
         if let Some(guarded) = clause.strip_prefix("when ")
-            && let Some((condition, then)) = guarded.split_once(", then ")
+            && let Some((condition, then)) = crate::prose::split_outside_fences(guarded, ", then ")
             && clauses
                 .get(at + 1)
                 .is_some_and(|next| next.trim_start().starts_with("otherwise "))
@@ -409,8 +418,8 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
         // guarded statement whether or not an `otherwise` follows; only the
         // pair path above leaves the frame open for its else.
         if let Some(guarded) = clause.strip_prefix("when ")
-            && let Some((condition, then)) = guarded.split_once(", then ")
-            && !then.contains(", then ")
+            && let Some((condition, then)) = crate::prose::split_outside_fences(guarded, ", then ")
+            && crate::prose::split_outside_fences(then, ", then ").is_none()
             // A guarded return is an early return (`retif`), not a guarded
             // block; the clause law owns it.
             && let Some(arm) = fenced(then)
@@ -466,7 +475,8 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
             // the block form has no `, then ` split. A bracketed `when` also
             // owns the following `otherwise`.
             let prev = clauses[at - 1].trim();
-            (prev.starts_with("when ") && prev.contains(", then "))
+            (prev.starts_with("when ")
+                && crate::prose::split_outside_fences(prev, ", then ").is_some())
                 || (prev.starts_with("when ") && prev.contains('['))
         };
         if flat_pair
@@ -476,9 +486,14 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
         {
             effects.push(effect("otherwise", "", "", "", span));
             // The else of a flat multi-step branch: `otherwise A, otherwise B`.
-            for step in tail.split(", otherwise ") {
+            let mut cursor = tail;
+            while let Some((step, rest)) =
+                crate::prose::split_outside_fences(cursor, ", otherwise ")
+            {
                 branch_effects(step, span, effects)?;
+                cursor = rest;
             }
+            branch_effects(cursor, span, effects)?;
             effects.push(effect("endwhen", "", "", "", span));
             at += 1;
             continue;
@@ -616,8 +631,8 @@ fn bracketed_when(clause: &str) -> Option<(&str, &str)> {
 
 fn flat_when_arm(clause: &str) -> Option<(&str, &str)> {
     let guarded = clause.strip_prefix("when ")?;
-    let (condition, then) = guarded.split_once(", then ")?;
-    if then.contains(", then ") {
+    let (condition, then) = crate::prose::split_outside_fences(guarded, ", then ")?;
+    if crate::prose::split_outside_fences(then, ", then ").is_some() {
         return None;
     }
     Some((condition, then))
@@ -700,7 +715,7 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
         return Some(());
     }
     if let Some(guarded) = clause.strip_prefix("when ") {
-        let (condition, then) = guarded.split_once(", then ")?;
+        let (condition, then) = crate::prose::split_outside_fences(guarded, ", then ")?;
         let condition = crate::prose::flatten(&fenced(condition)?);
         let then = fenced(then)?;
         // A guarded return is an early return; a guarded append is a scoped
@@ -1172,6 +1187,18 @@ mod tests {
                 "bind", "loop", "guard", "state", "state", "endloop", "return"
             ]
         );
+    }
+
+    #[test]
+    fn a_flat_arm_keeps_a_separator_inside_its_span() {
+        // `, then ` is data inside the condition's fence, not the arm split.
+        let effects = sequence_spec(
+            "`f` when `then.contains(\", then \")`, then `return None`; returns `x`.",
+            &span(),
+        )
+        .expect("flat arm");
+        assert_eq!(effects[0].kind, "retif");
+        assert_eq!(effects[0].subject, "then.contains(\", then \")");
     }
 
     #[test]

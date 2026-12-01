@@ -125,12 +125,20 @@ pub(crate) fn harmonize(sentence: &str) -> String {
 }
 
 pub fn fence(text: &str) -> String {
-    // A span that itself contains a backtick is double-fenced with a space on
-    // each side, so the closing run is unambiguous to a reader.
-    if text.contains('`') {
-        format!("`` {text} ``")
+    // The delimiter run must be longer than any run inside the span, or the
+    // span closes early: a literal `a``b` needs three, not two. A run longer
+    // than one is padded so the content cannot touch the delimiter.
+    let longest = text
+        .split(|ch| ch != '`')
+        .map(|run| run.len())
+        .max()
+        .unwrap_or(0);
+    let run = (longest + 1).max(1);
+    let ticks = "`".repeat(run);
+    if run > 1 {
+        format!("{ticks} {text} {ticks}")
     } else {
-        format!("`{text}`")
+        format!("{ticks}{text}{ticks}")
     }
 }
 
