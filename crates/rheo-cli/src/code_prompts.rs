@@ -567,7 +567,9 @@ fn docstring_report(file: &Path) -> Result<ExitCode, String> {
             doc.owner.clone()
         };
         let document =
-            rheo_read::query::prose::read_document(&label, &doc.text, &|word| verbs.contains(word));
+            rheo_read::query::prose::read_document_of(&label, &doc.text, &doc.owner, &|word| {
+                verbs.contains(word)
+            });
         println!(
             "  {owner} · line {} · {} claims · {} skips",
             doc.line,

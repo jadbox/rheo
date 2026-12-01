@@ -24,6 +24,18 @@ pub struct Document {
 /// Read `text` as claim effects. `is_verb` is the caller's declared verb
 /// lexicon; the engine supplies none.
 pub fn read_document(label: &str, text: &str, is_verb: &dyn Fn(&str) -> bool) -> Document {
+    read_document_of(label, text, "", is_verb)
+}
+
+/// Read a document whose sentences may omit their subject because an enclosing
+/// declaration supplies it: a docstring's `Returns a tuple.` is about the
+/// function that carries it. A sentence with its own subject is unchanged.
+pub fn read_document_of(
+    label: &str,
+    text: &str,
+    owner: &str,
+    is_verb: &dyn Fn(&str) -> bool,
+) -> Document {
     let mut document = Document::default();
     let mut paragraph = Paragraph::default();
     let mut fenced = false;
@@ -32,7 +44,7 @@ pub fn read_document(label: &str, text: &str, is_verb: &dyn Fn(&str) -> bool) ->
         let trimmed = raw.trim();
         let fence = trimmed.starts_with("```") || trimmed.starts_with("~~~");
         if fenced || fence {
-            flush(&mut document, label, &mut paragraph, is_verb);
+            flush(&mut document, label, &mut paragraph, owner, is_verb);
             document.skipped.push(Skip {
                 span: span(label, line),
                 reason: "code fence".to_string(),
@@ -43,11 +55,11 @@ pub fn read_document(label: &str, text: &str, is_verb: &dyn Fn(&str) -> bool) ->
             continue;
         }
         if trimmed.is_empty() {
-            flush(&mut document, label, &mut paragraph, is_verb);
+            flush(&mut document, label, &mut paragraph, owner, is_verb);
             continue;
         }
         if trimmed.starts_with('#') {
-            flush(&mut document, label, &mut paragraph, is_verb);
+            flush(&mut document, label, &mut paragraph, owner, is_verb);
             document.skipped.push(Skip {
                 span: span(label, line),
                 reason: "heading".to_string(),
@@ -55,7 +67,7 @@ pub fn read_document(label: &str, text: &str, is_verb: &dyn Fn(&str) -> bool) ->
             continue;
         }
         if trimmed.starts_with('|') {
-            flush(&mut document, label, &mut paragraph, is_verb);
+            flush(&mut document, label, &mut paragraph, owner, is_verb);
             document.skipped.push(Skip {
                 span: span(label, line),
                 reason: "table row".to_string(),
@@ -63,7 +75,7 @@ pub fn read_document(label: &str, text: &str, is_verb: &dyn Fn(&str) -> bool) ->
             continue;
         }
         if horizontal_rule(trimmed) {
-            flush(&mut document, label, &mut paragraph, is_verb);
+            flush(&mut document, label, &mut paragraph, owner, is_verb);
             document.skipped.push(Skip {
                 span: span(label, line),
                 reason: "horizontal rule".to_string(),
@@ -72,13 +84,13 @@ pub fn read_document(label: &str, text: &str, is_verb: &dyn Fn(&str) -> bool) ->
         }
         // A list item or quote is its own paragraph; the marker is syntax.
         if let Some(body) = marker(trimmed) {
-            flush(&mut document, label, &mut paragraph, is_verb);
+            flush(&mut document, label, &mut paragraph, owner, is_verb);
             paragraph.push(line, body);
             continue;
         }
         paragraph.push(line, trimmed);
     }
-    flush(&mut document, label, &mut paragraph, is_verb);
+    flush(&mut document, label, &mut paragraph, owner, is_verb);
     document
 }
 
@@ -149,6 +161,7 @@ fn flush(
     document: &mut Document,
     label: &str,
     paragraph: &mut Paragraph,
+    owner: &str,
     is_verb: &dyn Fn(&str) -> bool,
 ) {
     let text = std::mem::take(&mut *paragraph);
@@ -176,7 +189,9 @@ fn flush(
             });
             continue;
         }
-        match project_claim(label, sentence, line, is_verb) {
+        let claim = project_claim(label, sentence, line, is_verb)
+            .or_else(|| project_claim_subject_less(label, sentence, line, owner, is_verb));
+        match claim {
             Some(spec) => {
                 // A claim must be citable on the line it names: a subject that
                 // crosses a line break has no single span, so it is refused.
@@ -198,14 +213,33 @@ fn flush(
     }
 }
 
+/// A subject-less sentence inherits the enclosing declaration's name: a
+/// docstring's `Returns a tuple.` is `\`parse\` returns a tuple.`. Only the
+/// first word can be the verb, so a sentence with a subject is untouched.
+fn project_claim_subject_less(
+    label: &str,
+    sentence: &str,
+    line: usize,
+    owner: &str,
+    is_verb: &dyn Fn(&str) -> bool,
+) -> Option<Spec> {
+    if owner.is_empty() {
+        return None;
+    }
+    let body = sentence.strip_suffix('.')?;
+    let (first, rest) = body.split_once(' ')?;
+    let verb = first.to_lowercase();
+    if !is_verb(&verb) {
+        return None;
+    }
+    project_claim(label, &format!("`{owner}` {verb} {rest}."), line, is_verb)
+}
+
 /// Compare a document claim with a function declaration. The claim names the
 /// function in a backticked token (in its subject or object); its own render is
 /// the prose side, so the verdict is between what the document said and what
 /// the code declares. `None` when the claim names no function at all.
-pub fn compare_claim(
-    spec: &Spec,
-    source: &str,
-) -> Option<rheo_reason::signature::Verdict> {
+pub fn compare_claim(spec: &Spec, source: &str) -> Option<rheo_reason::signature::Verdict> {
     let effect = spec.effects.first()?;
     let name = claim_name(effect)?;
     let sentence = rheo_reason::spec::render_prose(spec).ok()?;
@@ -228,11 +262,10 @@ pub fn compare_claim(
 /// constructs. The declaration names the wrapper; the prose names the payload,
 /// so `Some(1)` is a number, not only an option. A body the scan cannot
 /// classify is a refusal, not a guess.
-pub fn compare_claim_body(
-    spec: &Spec,
-    body: &str,
-) -> Option<rheo_reason::signature::Verdict> {
-    use rheo_reason::signature::{ReturnKind, Verdict, from_doc, kind_from_body, payload_from_body};
+pub fn compare_claim_body(spec: &Spec, body: &str) -> Option<rheo_reason::signature::Verdict> {
+    use rheo_reason::signature::{
+        ReturnKind, Verdict, from_doc, kind_from_body, payload_from_body,
+    };
     let effect = spec.effects.first()?;
     let _name = claim_name(effect)?;
     let sentence = rheo_reason::spec::render_prose(spec).ok()?;

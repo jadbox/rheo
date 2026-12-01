@@ -4083,8 +4083,21 @@ fn claim_frame_with(
     is_verb: &dyn Fn(&str) -> bool,
 ) -> Option<(String, String, String)> {
     let words: Vec<&str> = text.split_whitespace().collect();
+    let mut from = 0usize;
     for (index, word) in words.iter().enumerate() {
+        let at = text[from..]
+            .find(word)
+            .map(|offset| from + offset)
+            .unwrap_or(from);
+        from = at + word.len();
         if index == 0 {
+            continue;
+        }
+        // A fenced token is a name, not a part of speech: in
+        // `The \`lines\` function returns a string` the verb is `returns`,
+        // and `lines` stays in the subject. Reading it as the verb drops the
+        // function the claim names.
+        if word.starts_with('`') || inside_fence(text, at) {
             continue;
         }
         let bare = word.trim_matches(|ch: char| !ch.is_alphanumeric());
