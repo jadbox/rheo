@@ -2844,10 +2844,32 @@ fn normalize_body(body: &str) -> String {
     // the same statement, so a body that differs only there needs no rewrite.
     // A `;` inside `';'` is data, so only code positions lose it.
     let mask = rheo_reason::code_source::code_mask(&body);
-    body.char_indices()
-        .filter(|(at, ch)| !(*ch == ';' && mask.get(*at).copied().unwrap_or(true)))
-        .map(|(_, ch)| ch)
-        .collect()
+    let chars: Vec<char> = body.chars().collect();
+    let mut out = String::with_capacity(body.len());
+    let mut at = 0usize;
+    while at < chars.len() {
+        let ch = chars[at];
+        let code = mask.get(at).copied().unwrap_or(true);
+        if ch == ';' && code {
+            at += 1;
+            continue;
+        }
+        // A trailing comma before `}` is optional punctuation: `None => g()`
+        // and `None => g(),` are the same arm. Inside a string it is data.
+        if ch == ',' && code {
+            let mut next = at + 1;
+            while chars.get(next).is_some_and(|c| c.is_whitespace()) {
+                next += 1;
+            }
+            if chars.get(next) == Some(&'}') {
+                at += 1;
+                continue;
+            }
+        }
+        out.push(ch);
+        at += 1;
+    }
+    out
 }
 
 fn package_root(file: &Path) -> Result<PathBuf, String> {

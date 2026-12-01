@@ -1901,6 +1901,11 @@ law claims a sentence only when nothing precedes the chain, or when the composer
 has already read what precedes it; a leading clause the sequence law cannot read
 refuses the whole sentence rather than being dropped.
 
+**A trailing comma before `}` is punctuation.** In Rust, `None => g()` and
+`None => g(),` are the same arm, so the comparison form drops a comma that sits
+immediately before a closing brace (a `;` inside `';'` stays data). `check`
+counts such a body exact; the writer keeps its own spelling.
+
 **Layout is not a body.** A minified source writes `function f(a){` where the
 writer writes `function f(a) {`; the tokens are the same, so the body is the
 same body and `check` counts it `layout_only`, not `not exact`. The token

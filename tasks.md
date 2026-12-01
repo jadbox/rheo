@@ -59,7 +59,7 @@ named in `log.md` and are not re-measured here.
 | External Rust read-back | 493/495 exact · 2 refused | **itoa 11/11 byte-exact** (`let`+`return` block); `format` is the `unsafe {…}` arm |
 | Optimizer | Rust 5 laws · TS 3 fire on a covered package · Python a loop becomes `sum`; the inline law fires on real `daily-ts2`; `simplify`/`optimize` preview, `and save` copies, `and overwrite` writes | a print is spliced only behind a closed round trip and a covering test; `audit --dead-code` reports, it never rewrites |
 | Names **†** | a printed name resolves for `explain`/`write`/`check`, including a generic owner (`find<'a>` → `find`); a bare duplicate hints its qualified forms | repeated names print `Item.label`; `Item.label` resolves |
-| Dogfood crates | `storefront`, `session-store`, `rate-limit(-ts)`, `unit(-ts)`, `opt-real`, `daily-*`, `breadth`, `adler2` 16/16, `itoa` 11/11, `stockroom` 26/26, `real-ts` 17/17, `pathe` 48/48; 20 registry crates **3109/3113**, 5 JS packages **78/78**. | each with its own tests; findings and losers in the log |
+| Dogfood crates | `storefront`, `session-store`, `rate-limit(-ts)`, `unit(-ts)`, `opt-real`, `daily-*`, `breadth`, `adler2` 16/16, `itoa` 11/11, `stockroom` 26/26, `real-ts` 17/17, `pathe` 48/48; 20 registry crates **3112/3113**, 5 JS packages **78/78**. | each with its own tests; findings and losers in the log |
 | Construct path | one sentence → Rust/TS/Python, each verified in the target's crate; a rejected body is reverted | `crates/rheo-cli/tests/revert.rs` |
 | Gate **†** | workspace, **exit 0** (gate 280, `74de0809` clean checkout) | 250 binaries, 0 failures |
 | Warnings **†** | clippy **0** · build **0** (working tree) | `--workspace --all-targets`; 42 → 0 in `2be5765` |
