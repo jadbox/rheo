@@ -31,7 +31,7 @@ dated record, attempt, loser and status narrative lives in
 
 | surface | figure | note |
 | --- | --- | --- |
-| Rust corpus | **4026 · refused_synth 9 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | the action-match shape closed |
+| Rust corpus | **4026 · refused_synth 9 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; a clean checkout of HEAD measures 3986 (untracked sources) |
 | Authored / published TS | **63/63** and **233/233 exact**, 0 refused | `scripts/scan-ts.py`, `scripts/scan-published-ts.sh` |
 | External Rust read-back | 493/495 exact · 2 refused | itoa lib.rs spot check: 7/8, `format` is the `unsafe {…}` arm |
 | Prose golds | holdout 46/46 · judgment **11/11, false_answers 0** · register **12/12** | strict under `RHEO_REQUIRE_INPUTS` |
