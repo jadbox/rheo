@@ -651,8 +651,9 @@ pub(crate) fn place_assignment(statement: &str) -> Option<String> {
 
 /// The sentence a compound place update spells: the operator is the verb, so
 /// `t += v` and `t = t + v` are different sentences. One table for both
-/// readers.
-pub(crate) fn compound_place_clause(target: &str, op: &str, value: &str) -> Option<String> {
+/// readers, and for an edit prompt written in the older `sets t to t + v`
+/// wording.
+pub fn compound_place_clause(target: &str, op: &str, value: &str) -> Option<String> {
     if !crate::block::place(target) {
         return None;
     }
