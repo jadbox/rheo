@@ -2970,6 +2970,15 @@ fn synthesize_braced(
         // The row, not a second law: the shared IR builds the fold and this
         // adapter spells it, so the TypeScript arm is the one under test.
         let body = rheo_reason::adapter::from_spec(spec)?;
+        // A fold with a tail is two statements: the reduction binds the
+        // accumulator, the tail is the value.
+        if let Some(statements) = ts_fold_statements(&body)? {
+            return Ok(GeneratedTs {
+                source: format!("{header} {{\n{statements}{}\n", close_for(header)),
+                name,
+                body: statements.trim_end().to_string(),
+            });
+        }
         let expression = ts_expression(&body)?;
         return Ok(GeneratedTs {
             source: format!(
@@ -3518,6 +3527,30 @@ fn ts_type(ty: rheo_reason::adapter::Type) -> &'static str {
         rheo_reason::adapter::Type::String => "string",
         rheo_reason::adapter::Type::Unit => "void",
     }
+}
+
+/// A fold with a tail: `let acc = xs.reduce(…); tail`. `ts_expression` states
+/// a value; a tailed fold states two statements, and dropping the tail is a
+/// wrong body (`sum * 2` became `sum`).
+fn ts_fold_statements(body: &rheo_reason::adapter::Body) -> Result<Option<String>, String> {
+    let rheo_reason::adapter::Body::Fold {
+        iter,
+        method,
+        init,
+        acc: Some(acc),
+        tail: Some(tail),
+    } = body
+    else {
+        return Ok(None);
+    };
+    let op = match method.as_str() {
+        "sum" => "+",
+        "product" => "*",
+        other => return Err(format!("no TypeScript fold for `{other}`")),
+    };
+    Ok(Some(format!(
+        "  const {acc} = {iter}.reduce((a, b) => a {op} b, {init});\n  return {tail};\n"
+    )))
 }
 
 fn ts_expression(body: &rheo_reason::adapter::Body) -> Result<String, String> {
@@ -4722,6 +4755,23 @@ mod closure_tests {
 #[cfg(test)]
 mod locator_tests {
     use super::*;
+
+    #[test]
+    fn a_fold_with_a_tail_keeps_its_tail() {
+        // The reduction binds the accumulator and the tail is the value;
+        // dropping the tail turned `sum * 2` into `sum`.
+        let source = "export function doubled(vs: number[]): number {\n  let t = 0;\n  for (const v of vs) {\n    t += v;\n  }\n  return t * 2;\n}\n";
+        let prose = explain_function(source, "doubled").expect("explain");
+        let spec = rheo_reason::adapter::project_prose("t", &prose).expect("project");
+        let made =
+            synthesize_spec(&spec, "export function doubled(vs: number[]): number").expect("emit");
+        assert!(
+            made.source.contains("const t = vs.reduce"),
+            "{}",
+            made.source
+        );
+        assert!(made.source.contains("return t *"), "{}", made.source);
+    }
 
     #[test]
     fn a_place_accumulator_is_bracketed_and_reads_back() {
