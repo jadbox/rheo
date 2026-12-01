@@ -250,6 +250,10 @@ stays the single index of what moves.
   enclosing law owns that scope, and promoting it cost 2 exact and 2 lossy
   bodies. The sentence is semantically wrong even though the round trip is
   measured exact; the function's own body is fixed.
+- **The prose audit reads few claims.** `audit README.md` now routes a document
+  to the prose law (it refused "no code adapter" before), and the result is
+  thin: 37 sections, **1 claim, 9 quantities skipped**. The numeric-claim shapes
+  are the lever for the prose half.
 - **`x = x + v` is canonicalised to `x += v`** on a place, in both adapters
   (`adapter::compound_update`). A source that wrote `=` loses that spelling; the
   sentence does not carry the operator. Stated, not hidden.

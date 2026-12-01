@@ -498,6 +498,11 @@ fn optimize_dir(dir: &Path) -> Result<ExitCode, String> {
 }
 
 fn audit_file(path: &Path) -> Result<ExitCode, String> {
+    // A document's claims are judged by the prose law, a body's by the code
+    // reader. `audit` is one verb; the file decides the reader.
+    if is_prose_doc(path) {
+        return prose_report(path);
+    }
     // One report, shared with the service, so `audit`, `explain`, and
     // `summarize` on a code file cannot drift.
     print!("{}", rheo_code::code_reader::audit_report(path)?);
