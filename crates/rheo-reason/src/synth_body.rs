@@ -781,6 +781,17 @@ fn reduce_body(spec: &Spec) -> Result<Body, String> {
 }
 
 /// The declared parameter and return types of a body.
+/// A return effect's value. Two producers share this shape: one writes the
+/// value in `relation` and a marker (`then`, `otherwise`) in `object`; the
+/// other writes the value in `object` and `then` in `relation`. The marker is
+/// never the value.
+fn return_value(effect: &crate::spec::Effect) -> &str {
+    match effect.object.trim() {
+        "then" | "otherwise" => effect.relation.trim(),
+        _ => effect.object.trim(),
+    }
+}
+
 /// A binding body: `bind` effects in order, then one `return`. Every value
 /// must be code-shaped; the law composes the spans, it does not invent them.
 /// A binding subject: a name, `_`, a tuple pattern, or a variant with a
@@ -829,13 +840,7 @@ fn restate_body(spec: &Spec) -> Result<Body, String> {
                 steps.push((declared(effect), value.to_string()));
             }
             "return" => {
-                // Two producers, one shape: some write the value in `object`
-                // and `then` in `relation`, others the reverse.
-                let value = if effect.object == "then" {
-                    effect.relation.trim()
-                } else {
-                    effect.object.trim()
-                };
+                let value = return_value(effect);
                 if !crate::code_source::is_expression(value) {
                     return Err(format!("`{value}` is not an expression"));
                 }
@@ -955,14 +960,7 @@ fn loop_then_body(spec: &Spec) -> Result<Body, String> {
                 ));
             }
             "return" => {
-                // Two producers, one shape: some write the value in `object`
-                // and `then` in `relation`, others the reverse.
-                let value = if effect.object == "then" {
-                    &effect.relation
-                } else {
-                    &effect.object
-                };
-                tail = Some(clean(value));
+                tail = Some(clean(return_value(effect)));
             }
             other => return Err(format!("a loop continuation carries no `{other}`")),
         }
@@ -1488,11 +1486,7 @@ fn build_sequence(
                 open(&mut frames, &mut stmts)?.push(scoped(made, &mut guard));
             }
             "return" => {
-                let value = if effect.object == "then" {
-                    effect.relation.clone()
-                } else {
-                    effect.object.clone()
-                };
+                let value = return_value(effect).to_string();
                 match guard.take() {
                     // A guard before a return is an early return.
                     Some(cond) => open(&mut frames, &mut stmts)?.push(Stmt::ReturnIf {
@@ -1796,6 +1790,25 @@ fn identifier(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{Body, Reduction, body_from_spec};
+
+    #[test]
+    fn a_guard_chain_default_marker_is_not_the_value() {
+        let spec =
+            crate::spec::project_prose("body", "`t` returns `2.5` when `n > 0`; otherwise `1.5`.")
+                .expect("spec");
+        let body = body_from_spec(&spec).expect("body");
+        let Body::Sequence { stmts, tail } = &body else {
+            panic!("a guard chain is a sequence, not {body:?}");
+        };
+        assert_eq!(
+            stmts,
+            &[crate::block::Stmt::ReturnIf {
+                cond: "n > 0".to_string(),
+                value: "2.5".to_string(),
+            }]
+        );
+        assert_eq!(tail.as_deref(), Some("1.5"));
+    }
 
     #[test]
     fn a_reduction_tail_carries_its_statements() {
