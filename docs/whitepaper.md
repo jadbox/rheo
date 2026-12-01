@@ -1130,6 +1130,15 @@ branch** (an inner `if`/`match` inside a branch) refuses because two
 containing a **backtick** refuses because the sentence delimits code with
 backticks; a guard, a nested block inside an arm, or trailing steps refuses.
 
+**A fence is a run, and its inverse strips one matching run.** A value that is
+itself a template literal is fenced with a longer run, and the projector
+removes exactly the sentence's run — never every tick, which would turn
+`` `a${x}` `` into `a${x}` and write invalid TypeScript. A reader fences a
+value once: a double fence makes a code span indistinguishable from a
+literal's own delimiters, so the reader never adds the second layer. The
+inverse is one function (`unfence_span`); `fenced`, the map clause, and the
+render body call it, and none re-unfences a field the parser already unfenced.
+
 **A conditional loop is a clause, not a quote.** `while <cond> { <body> }` is
 read as ``while `cond` [clauses]``, projects to a `while`/`endwhile` effect
 pair, and emits as the loop in both adapters. The law states the loop only
