@@ -145,6 +145,40 @@ This section is the standing review rule for every reasoner change.
    refuse. No new Rust-only rule without a second surface or an explicit
    bounded claim.
 
+## Laws the gate has measured
+
+Each of these was learned by a measured failure, not by preference. They are
+review rules for every change.
+
+14. **A commit is validated from a clean checkout.** The shared working tree
+    compiles with other agents' uncommitted work, so a commit can be missing its
+    own dependency: a committed `rheo-serve` once called an `audit_report` that
+    existed only in the tree, and `HEAD` did not build. Build and gate `HEAD` in
+    a separate checkout, and record a corpus figure beside the tree that
+    produced it (working tree and clean checkout differ by untracked sources).
+
+15. **A name the tool prints is a name it accepts.** `audit`/`explain` print a
+    function's name; `check`, `optimize` and `edit` must resolve exactly that
+    string. One identifier with one separator style (`.`, or `::`); a slice the
+    caller has already bounded *is* the function (`explain_slice`); and a name
+    that occurs more than once is qualified by its owner (`Left.get`), because a
+    bare duplicate silently drops a body. An old wording a user may type
+    (`sets `x` to `x + 1``) is normalised through the reader's own builder, not
+    broken.
+
+16. **Form is carried by the sentence, or the writer must not invent it.**
+    `t += v` and `t = t + v` are different clauses; a terminated call
+    (`f(x);`) is a step, not a value; a branch that ends in an exit is
+    bracketed. A writer that cannot tell two spellings apart must refuse or the
+    IR must gain the relation — never pick one silently. Corollary: a
+    canonicalisation that loses a source spelling is a stated loser, recorded
+    with its measurement.
+
+17. **A decline is not a fix when the next reading is wrong.** Handing a shape
+    to another law is only sound if that law round-trips it. Two measured
+    losers: promoting every statement clause to a step, and generalising the
+    step law to nested bodies — each moved `refused_spec` or `differs` off zero.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
@@ -187,7 +221,7 @@ This section is the standing review rule for every reasoner change.
 > **Do not run `cargo fmt --all` here.** It follows the `rheo-algebra` path
 > dependency into `../dzog3d` and tries to parse that workspace's in-progress
 > files. Format this workspace by name:
-> `cargo fmt -p rheo-reason -p rheo-host -p rheo-serve -p rheo-build -p rheo-cli -p rheo-read -p plugin-api -p plugin-formalities -p plugin-bash -p plugin-calc -p plugin-lp -p plugin-lsp -p personality-plugin -p world-plugin -p rheo-math -p rheo-library -p rheo-riddle -p rheo-repair`.
+> `cargo fmt -p rheo-reason -p rheo-host -p rheo-serve -p rheo-build -p rheo-cli -p rheo-read -p plugin-api -p plugin-formalities -p plugin-bash -p plugin-calc -p plugin-lp -p plugin-lsp -p personality-plugin -p world-plugin -p rheo-math -p rheo-library -p rheo-riddle -p rheo-repair -p rheo-probability`.
 
 ## Documentation: the whitepaper is the source of truth
 
