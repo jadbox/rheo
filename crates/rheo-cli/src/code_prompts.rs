@@ -407,6 +407,84 @@ fn claim_gate(file: &Path, text: &str) -> Result<(), String> {
     ))
 }
 
+/// `review <doc> against <code>`: every document claim that names a function is
+/// checked against its declaration. A mismatch names the field and both spans;
+/// a claim that names no function is not compared. Rust declarations are the
+/// first contract adapter; another language refuses by name.
+fn review_against(doc: &str, code: &str) -> Result<ExitCode, String> {
+    let code_path = Path::new(code);
+    let Some(adapter) = rheo_code::code_reader::adapter_for(code_path) else {
+        return Err(format!("{} has no code adapter", code_path.display()));
+    };
+    if adapter.language != Some(rheo_code::code_reader::Language::Rust) {
+        return Err(format!(
+            "`review <doc> against <code>` is declared for Rust declarations; \
+             {} has no contract adapter yet",
+            adapter.name
+        ));
+    }
+    let Some(verbs) = claim_verbs() else {
+        return Err(
+            "a document review needs the declared lexicon; set RHEO_LEXICONS".to_string(),
+        );
+    };
+    let text =
+        fs::read_to_string(doc).map_err(|error| format!("{doc}: {error}"))?;
+    let source =
+        fs::read_to_string(code).map_err(|error| format!("{code}: {error}"))?;
+    let document = rheo_read::query::prose::read_document(doc, &text, &|word| {
+        verbs.contains(word)
+    });
+    let (mut compared, mut matches, mut mismatches, mut refused) = (0usize, 0usize, 0usize, 0usize);
+    for spec in &document.specs {
+        let Some(verdict) = rheo_read::query::prose::compare_claim(spec, &source) else {
+            continue;
+        };
+        compared += 1;
+        let span = &spec.effects[0].span;
+        match verdict {
+            rheo_reason::signature::Verdict::Match => {
+                matches += 1;
+                println!("  match {}:{}: {}", span.source, span.line, spec.claim);
+            }
+            rheo_reason::signature::Verdict::Mismatch {
+                field,
+                doc,
+                source,
+                doc_span,
+                source_span,
+            } => {
+                mismatches += 1;
+                println!(
+                    "  mismatch {doc_span}: {field} says `{doc}`, code says `{source}` \
+                     ({source_span})"
+                );
+            }
+            rheo_reason::signature::Verdict::Refusal(reason) => {
+                refused += 1;
+                println!("  refused {}:{}: {reason}", span.source, span.line);
+            }
+        }
+    }
+    println!(
+        "review: {} claims, {compared} compared, {matches} match, {mismatches} mismatch, \
+         {refused} refused",
+        document.specs.len()
+    );
+    if compared == 0 {
+        return Err(format!(
+            "no claim in {doc} names a function in {code}; nothing to compare"
+        ));
+    }
+    Ok(if mismatches > 0 {
+        ExitCode::from(2)
+    } else if refused > 0 {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
+    })
+}
+
 fn prose_report(file: &Path) -> Result<ExitCode, String> {
     let text = fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
     claim_gate(file, &text)?;
@@ -975,6 +1053,18 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
     for arg in args {
         let trimmed = arg.trim();
         let lower = trimmed.to_lowercase();
+        // `review <doc> against <code>`: the document's claims meet the code's
+        // declarations. Both paths must exist, so the ordinary `review <path>`
+        // audit is not stolen.
+        if let Some(rest) = trimmed.strip_prefix("review ")
+            && let Some((doc, code)) = rest.split_once(" against ")
+        {
+            let doc = unquote(doc);
+            let code = unquote(code);
+            if Path::new(&doc).is_file() && Path::new(&code).is_file() {
+                return Ok(Some(review_against(&doc, &code)?));
+            }
+        }
         if lower.starts_with("write ") {
             let rest = &trimmed["write ".len()..];
             // `write <path>:<fn>` re-emits from the function's own sentence;
