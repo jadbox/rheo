@@ -1920,6 +1920,16 @@ fn optimize_ts_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport, S
         let candidate = if source_laws > 0 {
             source_lawed
         } else {
+            // The print is spliced only behind a closed round trip: the same
+            // sentence must re-explain from it. Without this a writer error (a
+            // signature-only candidate) was written and only `node --test`
+            // caught it.
+            let closed =
+                rheo_ts::explain_slice(&generated_source, &name).is_ok_and(|text| text == prose);
+            if !closed {
+                report.unchanged.push(name);
+                continue;
+            }
             generated_source
         };
         if source_laws == 0 && normalize_body(slice) == normalize_body(&candidate) {

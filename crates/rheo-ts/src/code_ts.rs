@@ -202,6 +202,20 @@ fn function_body(source: &str, name: &str) -> Result<String, String> {
 /// a class member's slice carries no class, so its qualified name
 /// (`PriceCache.put`) cannot be rebuilt from it. The slice is the function.
 pub fn explain_slice(slice: &str, name: &str) -> Result<String, String> {
+    // A slice that is a whole declaration is parsed: the AST names its body, so
+    // a return type with braces (`): { a: number } {`) is not mistaken for it.
+    if let Some(tree) = ts_tree(slice)
+        && let Some(node) = binding_node(&tree, slice, name)
+        && let Some(body) = node.child_by_field_name("body")
+    {
+        let body = match body.kind() {
+            "statement_block" => slice[body.start_byte() + 1..body.end_byte() - 1]
+                .trim()
+                .to_string(),
+            _ => format!("return {};", slice[body.byte_range()].trim()),
+        };
+        return explain_body(name, &strip_comments(&body));
+    }
     explain_body(name, &strip_comments(&slice_body(slice)?))
 }
 
@@ -245,6 +259,15 @@ fn body_open(text: &str) -> Option<usize> {
             b'(' | b'[' => depth += 1,
             b')' | b']' => depth -= 1,
             b'{' if depth == 0 => {
+                // A brace followed by its `}` and then another `{` opens a
+                // return type, not the body: `): { a: number } {`. The body is
+                // the brace after the type.
+                if let Some(type_close) = matching(text, index, '{', '}')
+                    && text[type_close + 1..].trim_start().starts_with('{')
+                {
+                    index = type_close;
+                    continue;
+                }
                 first.get_or_insert(index);
                 let line_end = text[index..]
                     .find('\n')
@@ -4629,6 +4652,18 @@ mod closure_tests {
 #[cfg(test)]
 mod locator_tests {
     use super::*;
+
+    #[test]
+    fn a_multiline_return_type_is_not_the_body() {
+        // The first brace after the parameters opens the return type; the body
+        // is the brace after it.
+        let source = "export function digest(tasks: readonly Task[]): {\n  readonly counts: number;\n  readonly tags: string[];\n} {\n  const counts = group(tasks);\n  return { counts, tags: [] };\n}\n";
+        let (start, end) = function_range(source, "digest").expect("range");
+        let prose = explain_slice(&source[start..end], "digest").expect("explain");
+        assert!(prose.contains("binds `counts`"), "{prose}");
+        assert!(prose.contains("return"), "{prose}");
+        assert!(!prose.contains("readonly tags"), "{prose}");
+    }
 
     #[test]
     fn a_block_comment_with_a_backtick_does_not_close_the_body() {
