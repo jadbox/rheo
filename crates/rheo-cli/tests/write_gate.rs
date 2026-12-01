@@ -31,7 +31,7 @@ fn fixture(tag: &str) -> PathBuf {
     fs::create_dir_all(dir.join("src")).unwrap();
     fs::write(
         dir.join("Cargo.toml"),
-        "[package]\nname = \"probe\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+        "[package]\nname = \"probe-gate\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
     )
     .unwrap();
     fs::write(dir.join("src/lib.rs"), SOURCE).unwrap();

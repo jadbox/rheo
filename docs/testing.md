@@ -1666,3 +1666,13 @@ missing.
 Full natural-language understanding; defaults and "usually"; aggregates;
 function symbols; equality axioms; negative heads; GPU; mmap; the REPL. These
 are later features with their own gates.
+
+## Gate isolation
+
+- Run the gate **without `CARGO_TARGET_DIR`** (the script scrubs it for each
+  test binary). The fixture tests create throwaway crates; when they inherit a
+  shared target dir, the verifier can run a stale binary of another crate that
+  happens to share the package name, and a write is kept because someone else's
+  tests passed. Each fixture also carries its own package name.
+- A cold LSP graph needs a larger `RHEO_LSP_READY_MS` than the 20 s default on
+  a loaded machine; the refusal names the knob.

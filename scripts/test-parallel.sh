@@ -79,6 +79,11 @@ def run(exe: str, package: str, limit: list[str], timeout: float) -> tuple:
     log = Path(tempfile.mkdtemp(prefix="rheo-test-")) / "log"
     began = time.monotonic()
     code = 1
+    # The fixture tests spawn `cargo test` in throwaway crates of the same
+    # package name. An inherited CARGO_TARGET_DIR makes those crates share one
+    # target dir, and the verifier can then run another crate's stale test
+    # binary (a write was kept because someone else's tests "passed").
+    env = {key: value for key, value in os.environ.items() if key != "CARGO_TARGET_DIR"}
     with log.open("w") as handle:
         try:
             code = subprocess.run(
@@ -86,7 +91,7 @@ def run(exe: str, package: str, limit: list[str], timeout: float) -> tuple:
                 cwd=package,
                 stdout=handle,
                 stderr=subprocess.STDOUT,
-                env=os.environ,
+                env=env,
                 timeout=timeout,
             ).returncode
         except subprocess.TimeoutExpired:
