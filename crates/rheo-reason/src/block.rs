@@ -521,8 +521,10 @@ impl Block {
                     sum: _,
                     value,
                 } => {
+                    // A loop pattern is a surface: a destructuring binder
+                    // (`[, value]`) is legal; only the seed is a name.
                     if !identifier(seed)
-                        || !identifier(pattern)
+                        || pattern.trim().is_empty()
                         || iter.trim().is_empty()
                         || !crate::code_source::is_expression(init)
                         || !crate::code_source::is_expression(value)

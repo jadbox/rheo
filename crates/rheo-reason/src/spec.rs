@@ -696,7 +696,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                 form: String::new(),
                 declaration: String::new(),
                 kind: "fold",
-                subject: ident(&var),
+                subject: var.clone(),
                 relation: ident(&iter),
                 object: op,
                 span: span.clone(),
@@ -714,7 +714,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                 } else {
                     "loop_product"
                 },
-                subject: ident(&var),
+                subject: var.clone(),
                 relation: iter.clone(),
                 object: value,
                 span: span.clone(),
@@ -3438,9 +3438,16 @@ fn fold_spec(text: &str, allowed: &[String]) -> Option<Fold> {
         return None;
     }
     if !identity {
+        // A destructuring pattern binds its names: `for (const [, value] of
+        // pairs)` is about `value`, so the element must name one of the
+        // pattern's binders, not the whole pattern text.
+        let binders: Vec<&str> = var
+            .split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
+            .filter(|word| !word.is_empty())
+            .collect();
         let names_var = element
-            .split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
-            .any(|word| word == var);
+            .split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
+            .any(|word| binders.contains(&word));
         // An element that indexes the loop variable is an index loop; only a
         // whole range (`0..`) is the collection, and that path is above.
         let indexes_var = element.contains(&format!("[{var}]"));

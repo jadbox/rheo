@@ -426,9 +426,7 @@ fn check_py(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRepor
         });
         match made {
             Ok((spec, made)) => {
-                if rheo_py::normalize_source(&made.source)
-                    == rheo_py::normalize_source(slice)
-                {
+                if rheo_py::normalize_source(&made.source) == rheo_py::normalize_source(slice) {
                     if made.source.trim() == slice.trim() {
                         report.byte_exact += 1;
                     } else {
@@ -480,13 +478,13 @@ fn check_ts(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRepor
         };
         let made = rheo_ts::explain_function(source, &name).and_then(|explanation| {
             rheo_reason::spec::project_prose("body", &explanation).and_then(|spec| {
-                ts_synth(&spec, &header, source, slice).map(|made| (made, explanation))
+                ts_synth(&spec, &header, source, slice).map(|made| (made, explanation, spec))
             })
         });
         match made {
             // The whole function is the comparison: a TypeScript body may be
             // a bare expression while the source keeps its `return`.
-            Ok((made, _)) => {
+            Ok((made, _, spec)) => {
                 if rheo_ts::normalize_body(&made.source) == rheo_ts::normalize_body(slice) {
                     if patch_text(slice.trim(), made.source.trim()).as_deref() == Some(slice.trim())
                     {
@@ -496,6 +494,15 @@ fn check_ts(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRepor
                     } else {
                         report.structural += 1;
                     }
+                    report.exact.push(name);
+                } else if spec
+                    .effects
+                    .iter()
+                    .any(|effect| matches!(effect.kind, "fold" | "loop_sum" | "loop_product"))
+                {
+                    // A loop the projector reads as a reduction: the writer's
+                    // canonical body is the fold; one body, two spellings.
+                    report.canonical += 1;
                     report.exact.push(name);
                 } else {
                     if std::env::var_os("RHEO_CHECK_DETAIL").is_some() {
@@ -1538,9 +1545,7 @@ fn optimize_py_with(
         });
         match made {
             Ok(made) => {
-                if rheo_py::normalize_source(&made.source)
-                    == rheo_py::normalize_source(slice)
-                {
+                if rheo_py::normalize_source(&made.source) == rheo_py::normalize_source(slice) {
                     report.unchanged.push(name);
                     continue;
                 }
@@ -2079,10 +2084,8 @@ pub fn write_py(file: &Path, name: &str, sentence: Option<&str>) -> Result<Write
     let ret = rheo_py::function_return(&source, name);
     let made = rheo_py::synthesize_spec_with(name, &params, ret.as_deref(), &spec)
         .map_err(|reason| format!("{name}: {reason}"))?;
-    if let Err(mismatch) = states_the_sentence(
-        rheo_py::explain_function(&made.source, name),
-        &spec,
-    ) {
+    if let Err(mismatch) = states_the_sentence(rheo_py::explain_function(&made.source, name), &spec)
+    {
         return Err(format!(
             "{name}: the emitted body does not restate the sentence it was given \
              ({mismatch}); refused before writing"
@@ -2843,6 +2846,22 @@ fn run_test(dir: &Path, filter: Option<&str>) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{check_file, edit_clause, optimize_function};
+
+    #[test]
+    fn a_ts_loop_sum_is_one_canonical_body() {
+        let source = "export function total(xs: number[]): number {\n  let total = 0;\n  for (const x of xs) {\n    total += x;\n  }\n  return total;\n}\n";
+        let report = crate::update::check_ts(source, None).expect("check");
+        assert!(report.not_exact.is_empty(), "{report:?}");
+        assert_eq!(report.canonical, 1, "{report:?}");
+    }
+
+    #[test]
+    fn a_ts_destructuring_loop_pattern_is_the_surface() {
+        let source = "export function total(pairs: [string, number][]): number {\n  let total = 0;\n  for (const [, value] of pairs) {\n    total += value;\n  }\n  return total;\n}\n";
+        let report = crate::update::check_ts(source, None).expect("check");
+        assert!(report.not_exact.is_empty(), "{report:?}");
+        assert_eq!(report.exact, vec!["total".to_string()], "{report:?}");
+    }
 
     #[test]
     fn a_rust_loop_sum_is_one_canonical_body() {

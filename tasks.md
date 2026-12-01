@@ -45,7 +45,7 @@ named in `log.md` and are not re-measured here.
 | Prose claims **†** | README **15** · philosophy 5 · **0 contradictions over 252 documents** | claim gold **40 docs / 1795 render-exact**, subject-on-line 1795 |
 | Prose golds | holdout 46/46 · judgment **11/11, false_answers 0** · register **12/12** | strict under `RHEO_REQUIRE_INPUTS` |
 | Prose contrast **†** | **15/15 recall · wrong 0** · 446 claims · 298 skipped | 15 seeded + 15 consistent docs; each finding cites both lines |
-| TS reading | **21/21 explained, 21/21 identical**; nanoid 20/20, tinyglobby 20/20; daily-ts2 **24/24** | class methods, async, generics, `+=`, place accumulators |
+| TS reading | **21/21 explained, 21/21 identical**; nanoid 20/20, tinyglobby 20/20; daily-ts2 **24/24** | class methods, async, generics, destructuring loop patterns; a loop→fold is `canonical` |
 | Cross-language breadth **†** | **Rust 3/3, TypeScript 5/5, Python 17/17 exact, 0 refused**; comparison surfaces `===`/`!==`/`>=`/`<=` exact | `tmpagent/breadth`; `eaten * 10` is one canonical term; a Python loop is one fold |
 | Python reading **†** | **17/17 explained**; **check 17/17 exact (7 byte-exact, 1 canonical), 0 refused**; **write** and **optimize** are behaviour-gated; **explain states a signature** | `async def` is enumerated; a declared annotation survives check/write/optimize; a `try`/`except` is one `recover` body |
 | Python docstrings **†** | **claims with absolute lines; a claim-free docstring refuses by name** | `audit <file.py> --docstring`; `"""`/`'''`, one-line, prefixed `r`; bytes/f-strings and exotic headers are named limits |
