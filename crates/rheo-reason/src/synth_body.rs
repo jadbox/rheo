@@ -1311,8 +1311,7 @@ enum Frame {
         body: Vec<crate::block::Stmt>,
     },
     With {
-        resource: String,
-        binder: String,
+        bindings: Vec<(String, String)>,
         body: Vec<crate::block::Stmt>,
     },
     Try {
@@ -1517,20 +1516,21 @@ fn build_sequence(
                 body: Vec::new(),
             }),
             "stmt" if effect.form == "with" => frames.push(Frame::With {
-                resource: effect.subject.clone(),
-                binder: effect.relation.clone(),
+                bindings: vec![(effect.subject.clone(), effect.relation.clone())],
                 body: Vec::new(),
             }),
+            // A further binding of the scope just opened: one lifetime, a list
+            // of managers. The body begins only after the whole header.
+            "with" => match frames.last_mut() {
+                Some(Frame::With { bindings, .. }) => {
+                    bindings.push((effect.subject.clone(), effect.relation.clone()));
+                }
+                _ => return Err("a `with` binding needs a scope".to_string()),
+            },
             "endwith" => match frames.pop() {
-                Some(Frame::With {
-                    resource,
-                    binder,
-                    body,
-                }) => open(&mut frames, &mut stmts)?.push(Stmt::With {
-                    resource,
-                    binder,
-                    body,
-                }),
+                Some(Frame::With { bindings, body }) => {
+                    open(&mut frames, &mut stmts)?.push(Stmt::With { bindings, body })
+                }
                 _ => return Err("an `endwith` needs a `with`".to_string()),
             },
             "try" => frames.push(Frame::Try {

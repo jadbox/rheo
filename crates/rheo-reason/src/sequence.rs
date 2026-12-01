@@ -574,19 +574,27 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
             at += 1;
             continue;
         }
-        // A scope: `with `<resource>` as `<binder>` [clauses]`. The binder's
-        // lifetime is the block; the body is the clause grammar's own block
-        // form, so nesting is the same scan. The header's operands are code
-        // spans, emitted verbatim by the adapter that spells the scope. The
-        // open effect is a statement whose form names the scope, exactly as a
-        // terminated `return` is a statement whose form names the return.
+        // A scope: `with `<r1>` as `b1`, `<r2>` as `b2` [clauses]`. One scope
+        // opens a comma-separated binding list; the body is the clause
+        // grammar's own block form, so nesting is the same scan. The header's
+        // operands are code spans, emitted verbatim by the adapter that spells
+        // the scope. The first binding opens the frame; each later binding
+        // extends it. A top-level comma separates managers; a comma inside a
+        // fence or a call is data.
         if let Some(rest) = clause.strip_prefix("with ")
             && let Some((header, inner)) = bracket(rest)
-            && let Some((resource, binder)) = crate::prose::rsplit_outside_fences(header, " as ")
         {
-            let mut scope = effect("stmt", &fenced(resource)?, &fenced(binder)?, "body", span);
-            scope.form = "with".to_string();
-            effects.push(scope);
+            for (index, (resource, binder)) in with_bindings(header)?.iter().enumerate() {
+                if index == 0 {
+                    let mut scope = effect("stmt", resource, binder, "body", span);
+                    scope.form = "with".to_string();
+                    effects.push(scope);
+                } else {
+                    let mut more = effect("with", resource, binder, "", span);
+                    more.form = "with".to_string();
+                    effects.push(more);
+                }
+            }
             block_effects(&split_clauses(inner), span, effects)?;
             effects.push(effect("endwith", "", "", "", span));
             at += 1;
@@ -1207,6 +1215,89 @@ fn bracket(text: &str) -> Option<(&str, &str)> {
     (!inner.is_empty()).then_some((head, inner))
 }
 
+/// A scope header as its `(resource, binder)` pairs: `with `<r1>` as `b1`,
+/// `<r2>` as `b2` …`. A top-level comma separates managers; a comma inside a
+/// fence, a call, a string, or a bracket is data. A manager with no ` as `, an
+/// empty manager, or a trailing comma is outside the grammar.
+fn with_bindings(header: &str) -> Option<Vec<(String, String)>> {
+    let parts = split_managers(header);
+    if parts.iter().any(|part| part.trim().is_empty()) {
+        return None;
+    }
+    parts
+        .into_iter()
+        .map(|part| {
+            let part = part.trim();
+            let (resource, binder) = crate::prose::rsplit_outside_fences(part, " as ")?;
+            Some((fenced(resource)?, fenced(binder)?))
+        })
+        .collect()
+}
+
+/// Split a scope header at top-level commas. A comma inside a fence, a quoted
+/// string, or a bracketed call is data; a backslash escapes the next character.
+fn split_managers(text: &str) -> Vec<&str> {
+    let bytes = text.as_bytes();
+    let mut parts = Vec::new();
+    let mut start = 0usize;
+    let mut index = 0usize;
+    let mut depth = 0i32;
+    let mut quote: Option<u8> = None;
+    let mut escaped = false;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if let Some(close) = quote {
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == close {
+                quote = None;
+            }
+            index += 1;
+            continue;
+        }
+        match byte {
+            b'`' => {
+                let run = bytes[index..].iter().take_while(|b| **b == b'`').count();
+                let mut end = index + run;
+                while end < bytes.len() {
+                    if bytes[end] == b'`' {
+                        let close = bytes[end..].iter().take_while(|b| **b == b'`').count();
+                        end += close;
+                        if close == run {
+                            break;
+                        }
+                        continue;
+                    }
+                    end += 1;
+                }
+                index = end;
+            }
+            b'"' | b'\'' => {
+                quote = Some(byte);
+                index += 1;
+            }
+            b'(' | b'[' | b'{' => {
+                depth += 1;
+                index += 1;
+            }
+            b')' | b']' | b'}' => {
+                depth -= 1;
+                index += 1;
+            }
+            b',' if depth == 0 => {
+                parts.push(&text[start..index]);
+                index += 1;
+                start = index;
+            }
+            _ => index += 1,
+        }
+    }
+    parts.push(&text[start..]);
+    parts
+}
+
 /// Split on `;` at the top level, outside fences and brackets. A value may
 /// contain `;` inside its backticks; a loop body is one bracketed clause.
 /// A restated local declaration: `then `struct …``, `then `impl …``, and the
@@ -1449,6 +1540,30 @@ mod tests {
         assert_eq!(effects[0].form, "with");
         assert_eq!(effects[0].subject, "open(path)");
         assert_eq!(effects[0].relation, "handle");
+    }
+
+    #[test]
+    fn a_scope_header_is_a_binding_list() {
+        let effects = sequence_spec(
+            "`pair` with `open(a)` as `left`, `open(b, mode)` as `right` [returns `left.read()`].",
+            &span(),
+        )
+        .expect("two bindings");
+        let kinds: Vec<&str> = effects.iter().map(|effect| effect.kind).collect();
+        // One frame opens with the first binding; each later binding extends it.
+        assert_eq!(kinds, vec!["stmt", "with", "return", "endwith"]);
+        assert_eq!(effects[0].subject, "open(a)");
+        assert_eq!(effects[0].relation, "left");
+        // The comma inside the call is data, not a manager separator.
+        assert_eq!(effects[1].subject, "open(b, mode)");
+        assert_eq!(effects[1].relation, "right");
+        // A manager without ` as ` or a trailing comma is outside the grammar.
+        assert!(with_bindings("`open(a)`, `open(b)`").is_none());
+        assert!(with_bindings("`open(a)` as `x`,").is_none());
+        assert_eq!(
+            split_managers("`open(a, b)` as `x`, `open(c)` as `y`").len(),
+            2
+        );
     }
 
     #[test]

@@ -1168,7 +1168,7 @@ except `<E>` [fallback] finally [closing]`; the handler and the closing are each
 optional (at least one is stated), the caught type is a code span, and the
 adapter spells `try:`/`except E:`/`finally:`; an adapter with no spelling
 refuses by name. Both are statements with a form and a close, not quoted strings. The
-binder is a single name, and one manager or one typed handler per clause is the
+binder is a single name; a scope may list several managers, and one typed handler per clause is the
 declared limit this pass.
 
 **A TypeScript adapter is the same law.** `code_ts::explain_function` reads a

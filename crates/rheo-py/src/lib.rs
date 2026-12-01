@@ -847,26 +847,81 @@ fn python_clause(line: &str) -> String {
     format!("then {}", rheo_reason::adapter::fence(line))
 }
 
-/// A `with` header and its body clauses: `with `<resource>` as `<binder>` [ … ]`.
-/// The binder's lifetime is the block, so the header is a clause operand and
-/// the body is the grammar's block form. A header with no binder or more than
-/// one manager refuses by name: this pass spells one scope per clause.
+/// A `with` header and its body clauses: `with `<r1>` as `b1`, `<r2>` as `b2`
+/// [ … ]`. One scope opens a binding list, so every manager's lifetime is the
+/// block; the body is the grammar's block form. A manager with no ` as ` or a
+/// trailing comma refuses by name rather than guess a binding.
 fn with_clause(header: &str, inner: &[String]) -> Result<String, String> {
     let rest = header
         .strip_prefix("with ")
         .ok_or_else(|| format!("a Python control statement is not the shape: {header}"))?;
-    let (resource, binder) = rest
-        .split_once(" as ")
-        .ok_or("a Python `with` statement needs ` as ` to name its binding")?;
-    if binder.contains(',') {
-        return Err("a Python `with` statement declares more than one manager".to_string());
+    let mut managers = Vec::new();
+    for manager in split_with_managers(rest) {
+        let manager = manager.trim();
+        if manager.is_empty() {
+            return Err("a Python `with` header ends with a comma".to_string());
+        }
+        let (resource, binder) = manager.rsplit_once(" as ").ok_or_else(|| {
+            format!("a Python `with` manager `{manager}` needs ` as ` to name its binding")
+        })?;
+        if binder.trim().is_empty() {
+            return Err(format!(
+                "a Python `with` manager `{manager}` needs ` as ` to name its binding"
+            ));
+        }
+        managers.push(format!(
+            "{} as {}",
+            rheo_reason::adapter::fence(resource.trim()),
+            rheo_reason::adapter::fence(binder.trim())
+        ));
     }
     Ok(format!(
-        "with {} as {} [{}]",
-        rheo_reason::adapter::fence(resource.trim()),
-        rheo_reason::adapter::fence(binder.trim()),
+        "with {} [{}]",
+        managers.join(", "),
         inner.join("; ")
     ))
+}
+
+/// Split a Python `with` header at top-level commas: a comma inside a call, a
+/// bracket, or a quoted string is data, and a backslash escapes the next
+/// character.
+fn split_with_managers(text: &str) -> Vec<&str> {
+    let bytes = text.as_bytes();
+    let mut parts = Vec::new();
+    let mut start = 0usize;
+    let mut index = 0usize;
+    let mut depth = 0i32;
+    let mut quote: Option<u8> = None;
+    let mut escaped = false;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if let Some(close) = quote {
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == close {
+                quote = None;
+            }
+            index += 1;
+            continue;
+        }
+        match byte {
+            b'"' | b'\'' => quote = Some(byte),
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth -= 1,
+            b',' if depth == 0 => {
+                parts.push(&text[start..index]);
+                index += 1;
+                start = index;
+                continue;
+            }
+            _ => {}
+        }
+        index += 1;
+    }
+    parts.push(&text[start..]);
+    parts
 }
 
 /// A `try` block: its attempt body, its caught error, its fallback body, and
@@ -1820,13 +1875,15 @@ fn py_stmt(stmt: &rheo_reason::adapter::Stmt, indent: usize) -> Result<String, S
             out.push_str(&py_sequence(body, indent + 1, None)?);
             Ok(out)
         }
-        Stmt::With {
-            resource,
-            binder,
-            body,
-        } => {
-            // The header is the source's own scope; the body is re-indented.
-            let mut out = format!("{pad}with {resource} as {binder}:\n");
+        Stmt::With { bindings, body } => {
+            // The header is the source's own scope: every manager on one line,
+            // then the body re-indented one level.
+            let header = bindings
+                .iter()
+                .map(|(resource, binder)| format!("{resource} as {binder}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let mut out = format!("{pad}with {header}:\n");
             out.push_str(&py_sequence(body, indent + 1, None)?);
             Ok(out)
         }
@@ -2542,14 +2599,32 @@ def sign(x):
         let made = synthesize_spec("tagged", &params, &spec).expect("emit");
         assert_eq!(made.source, source);
 
-        // More than one manager is outside this pass: a named refusal, not a
-        // skip and not a body carrying only the last manager.
-        let two = "def pair(path):\n    with open(path) as a, open(path) as b:\n        return a.read()\n";
-        let reason = explain_function(two, "pair").expect_err("one manager");
-        assert!(reason.contains("more than one manager"), "{reason}");
+        // One scope, many managers: the header is a binding list, so two and
+        // three managers are the same law with a longer header.
+        let two = "def pair(a, b):\n    with open(a) as left, open(b) as right:\n        return left.read() + right.read()\n";
+        let prose = explain_function(two, "pair").expect("two managers");
+        assert_eq!(
+            prose,
+            "`pair` with `open(a)` as `left`, `open(b)` as `right` [returns `left.read() + right.read()`]."
+        );
+        let spec = rheo_reason::adapter::project_prose("x", &prose).expect("project");
+        let params = function_params(two, "pair").expect("params");
+        let made = synthesize_spec("pair", &params, &spec).expect("emit");
+        assert_eq!(made.source, two);
+
+        let three = "def trio(a, b, c):\n    with open(a) as x, open(b) as y, open(c) as z:\n        pass\n";
+        let prose = explain_function(three, "trio").expect("three managers");
+        let spec = rheo_reason::adapter::project_prose("x", &prose).expect("project");
+        let params = function_params(three, "trio").expect("params");
+        let made = synthesize_spec("trio", &params, &spec).expect("emit");
+        assert_eq!(made.source, three);
+
         let bare = "def loose(path):\n    with open(path):\n        return path\n";
         let reason = explain_function(bare, "loose").expect_err("no binder");
         assert!(reason.contains("` as `"), "{reason}");
+        let trailing = "def torn(path):\n    with open(path) as handle,:\n        return path\n";
+        let reason = explain_function(trailing, "torn").expect_err("trailing comma");
+        assert!(reason.contains("ends with a comma"), "{reason}");
     }
 
     #[test]

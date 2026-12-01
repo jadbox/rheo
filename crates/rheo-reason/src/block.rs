@@ -42,12 +42,12 @@ pub enum Stmt {
     /// A conditional loop: `while cond { … }`. The condition is a span; the
     /// body is a block of statements.
     While { cond: String, body: Vec<Stmt> },
-    /// A scope: `with <resource> as <binder> { … }`. The binder's lifetime is
-    /// the block; the resource and binder are the source's own spans, so the
-    /// adapter emits the header verbatim and re-indents the body.
+    /// A scope: `with <resource> as <binder>, … { … }`. One block opens every
+    /// binding, so the lifetime is shared; the resources and binders are the
+    /// source's own spans, so the adapter emits the header verbatim and
+    /// re-indents the body.
     With {
-        resource: String,
-        binder: String,
+        bindings: Vec<(String, String)>,
         body: Vec<Stmt>,
     },
     /// A recovery region whose bodies are statements: `try … except E …
@@ -577,19 +577,20 @@ impl Block {
                         return Err("a while loop needs a condition and a body".to_string());
                     }
                 }
-                Stmt::With {
-                    resource,
-                    binder,
-                    body,
-                } => {
-                    // A scope's operands are code spans: the resource opens a
-                    // lifetime and the binder names it. The body is a
-                    // statement list, possibly empty.
-                    if !crate::code_source::is_expression(resource) {
-                        return Err(format!("`{resource}` is not a scoped resource"));
+                Stmt::With { bindings, body } => {
+                    // A scope's operands are code spans: each resource opens a
+                    // lifetime and each binder names it. One scope opens a
+                    // list; the body is a statement list, possibly empty.
+                    if bindings.is_empty() {
+                        return Err("a scope needs a resource and a binding".to_string());
                     }
-                    if !identifier(binder) {
-                        return Err(format!("`{binder}` is not a scoped binding"));
+                    for (resource, binder) in bindings {
+                        if !crate::code_source::is_expression(resource) {
+                            return Err(format!("`{resource}` is not a scoped resource"));
+                        }
+                        if !identifier(binder) {
+                            return Err(format!("`{binder}` is not a scoped binding"));
+                        }
                     }
                     for stmt in body {
                         Block {
@@ -1065,6 +1066,33 @@ mod tests {
             tail: None,
         };
         assert!(broken.validate().unwrap_err().contains("caught error type"));
+    }
+
+    #[test]
+    fn a_scope_carries_one_binding_list() {
+        // One scope opens several managers; each resource is code and each
+        // binder a name. The body may be empty.
+        let block = Block {
+            stmts: vec![Stmt::With {
+                bindings: vec![
+                    ("open(a)".to_string(), "left".to_string()),
+                    ("open(b)".to_string(), "right".to_string()),
+                ],
+                body: Vec::new(),
+            }],
+            tail: None,
+        };
+        block.validate().expect("a scope with two bindings");
+        let body = block.to_body().expect("sequence");
+        assert!(matches!(body, Body::Sequence { .. }), "{body:?}");
+        let broken = Block {
+            stmts: vec![Stmt::With {
+                bindings: vec![("open(a)".to_string(), "left, right".to_string())],
+                body: Vec::new(),
+            }],
+            tail: None,
+        };
+        assert!(broken.validate().unwrap_err().contains("scoped binding"));
     }
 
     #[test]
