@@ -40,6 +40,7 @@ dated record, attempt, loser and status narrative lives in
 | Python reading | **3/3 + 3/3 explained** (values, owner names) | no `check`/`optimize` adapter yet |
 | Reading the workspace | **3763/3763 explained, 0 refused** (23 crates) | `audit crates/*/src` |
 | Names | a printed name resolves for `check`/`optimize`/`edit` | repeated names print `Left.get` |
+| Dogfood crates | `storefront` (TS), `session-store`, `rate-limit`, `rate-limit-ts`, `unit`, `unit-ts`, `opt-real` | each with its own tests; the log holds the findings |
 | Construct path | verified in the target's crate; a rejected body is reverted | `crates/rheo-cli/tests/revert.rs` |
 | Gate | ~40 s, 201 binaries | `scripts/test-parallel.sh` |
 
