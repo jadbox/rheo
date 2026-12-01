@@ -45,7 +45,7 @@ named in `log.md` and are not re-measured here.
 | Prose claims **†** | README **15** · philosophy 5 · **0 contradictions over 252 documents** | 19 skipped in the README; the cap is the bracketed annotation |
 | Prose golds | holdout 46/46 · judgment **11/11, false_answers 0** · register **12/12** | strict under `RHEO_REQUIRE_INPUTS` |
 | Prose contrast **†** | **15/15 recall · wrong 0** · 446 claims · 298 skipped | 15 seeded + 15 consistent docs; each finding cites both lines |
-| TS reading | **21/21 explained, 21/21 identical**; nanoid 20/20, tinyglobby 20/20 | class methods, async, generics, `+=`, terminated calls |
+| TS reading | **21/21 explained, 21/21 identical**; nanoid 20/20, tinyglobby 20/20; daily-ts2 **24/24** | class methods, async, generics, `+=`, place accumulators |
 | Python reading **†** | **16/17 explained** on the breadth package (values, owner names, guards, a recovery, nested `def` as a declaration step) | no `check`/`optimize` pass; a generator `yield` still refuses |
 | Python docstrings **†** | **claims with absolute lines; a claim-free docstring refuses by name** | `audit <file.py> --docstring`; `"""`/`'''`, one-line, prefixed `r`; bytes/f-strings and exotic headers are named limits |
 | Documented contract **†** | `explain` prints holds / violated / refused for `# Safety`/`# Panics`/`# Errors` | Rust first (`62d8b08`); the body's own requirements are the next gap |
@@ -259,10 +259,10 @@ writers are already `&[Stmt]`-shaped, which is what makes this cheap.
 - **The LSP index budget is wall-clock.** `RHEO_LSP_READY_MS` (20 s default)
   bounds the wait for `cachePriming`; a cold graph on a loaded machine exceeds
   it. The refusal names the knob.
-- **A histogram loop refuses to project.** `counts[key] += 1` in a flat loop:
-  the sentence is true (`TaskStore.summary`), the flat branch reads only an
-  append, and four widenings moved bodies (log). The typed fold is fixed
-  (`835efa8`); a place accumulator and a no-local-bind method remain.
+- **A fold after an unrelated binding refuses to project.** The fold law wants
+  exactly three clauses and starts at the accumulator, so `let factor = 2;
+  let total = 0; for …` slips past it. The place accumulator and the no-bind
+  receiver method are fixed (`fdb37db`); this is the remaining synthetic shape.
 - **The claim review counts a noun-phrase summary as a claim.** `A quiet plan`
   is a `predicate` with a span, so a docstring report counts it while a
   sentence with no verb is a skip. It never produces a verdict; the count is
