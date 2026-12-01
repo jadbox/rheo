@@ -50,7 +50,7 @@ named in `log.md` and are not re-measured here.
 | Python docstrings **†** | **claims with absolute lines; a claim-free docstring refuses by name** | `audit <file.py> --docstring`; `"""`/`'''`, one-line, prefixed `r`; bytes/f-strings and exotic headers are named limits |
 | Documented contract **†** | `explain` prints holds / violated / refused for `# Safety`/`# Panics`/`# Errors` | Rust first (`62d8b08`); the body's own requirements are the next gap |
 | Body contract **†** | `explain` states an uncaught loop failure; the body does not undo earlier iterations | Rust: the `?`/`try!` expression (`2ee9822`); TS: any call, an exception is untyped; Python absent |
-| Declared contract **†** | `explain` prints `takes N arguments; returns a kind`, or names the type outside the table | `declared` (`8c2bc9f`): Rust and TS; Python refuses by name |
+| Declared contract **†** | `explain` prints `takes N arguments; returns the declared type`; an absent TS annotation refuses by name | rust 35/35, TS 22/24 stated on the dogfood crates (`52fe8b8`); one parser (`declared`) |
 | Authored / published TS | 63/63 and 233/233 exact, 0 refused | `scripts/scan-ts.py`, `scripts/scan-published-ts.sh` |
 | External Rust read-back | 493/495 exact · 2 refused | itoa lib.rs spot check 7/8; `format` is the `unsafe {…}` arm |
 | Optimizer | Rust 5 laws · TS 3 fire on a covered package | a print is spliced only behind a closed round trip (Rust and TS); the crate's tests are the second gate |
@@ -263,9 +263,6 @@ writers are already `&[Stmt]`-shaped, which is what makes this cheap.
   is a `predicate` with a span, so a docstring report counts it while a
   sentence with no verb is a skip. It never produces a verdict; the count is
   inflated, not the judgment.
-- **TypeScript has no `review <doc> against <code>`.** The contract adapter is
-  Rust declarations; a TS document refuses by name. The same declaration/body
-  comparison is the next adapter.
 - **The prose audit refuses the parenthesised golds.** A sentence carrying
   `(`, `)`, `=`, `[`, `^`, `~` is rejected as non-prose, so `20/20 (1.00)` and
   the `46/46` row are never read. Relaxing that filter means reading equations;

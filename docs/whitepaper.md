@@ -945,13 +945,18 @@ counts are in `tasks.md`.
 
 **The declared contract is stated before the body.** `explain` prints the
 declaration's own contract beside the mechanism sentence: the caller's
-argument count (a receiver is not an argument) and the kind of value the
-declaration returns, in the shared table. The language supplies its return
-form (Rust `->`, TypeScript `:`); an annotation the source omits is named as
-such (TypeScript infers it), never filled from the body. A type the table does
-not name (an object, a list, a map) is a named refusal that prints the type,
-never a scalar label it is not. The same parser (`declared`) serves the review
-and the contract line, so their arities cannot differ.
+argument count (a receiver is not an argument) and the return type as the
+source writes it. The language supplies its return form (Rust `->`, TypeScript
+`:`); an annotation the source omits is named (TypeScript infers it), never
+filled from the body. The kind table is the review's comparison, not a label
+that hides a type behind a refusal: a container or a record is quoted, and a
+comparison it cannot read refuses by name. The same parser (`declared`) serves
+the review and the contract line, so their arities cannot differ.
+
+A document claim that names a scalar return against a wrapper states the
+payload, so the comparison checks the payload's kind: `Option<String>` agrees
+with "a string", `Option<i32>` contradicts it, and `Option<Task>` — a payload
+the kind table does not name — refuses rather than matching every scalar.
 
 **The law is one; the surfaces are adapters.** The Rust adapter checks
 `# Safety`/`# Panics`/`# Errors`; the Python adapter checks a docstring
