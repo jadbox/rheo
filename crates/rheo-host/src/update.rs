@@ -2535,9 +2535,19 @@ fn optimize_ts_with(
 ) -> Result<OptimizeReport, String> {
     let source =
         std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
-    let package = package_root(file)?;
+    // A preview needs no test harness: a bare directory (no `package.json`)
+    // still previews, because nothing is written and nothing is run. Only the
+    // write pass roots the package it will test.
+    let package = match package_root(file) {
+        Ok(package) => Some(package),
+        Err(reason) if !preview => return Err(reason),
+        Err(_) => None,
+    };
     let mut report = empty_report();
-    let package_classes = declared_package_classes_ts(&package);
+    let package_classes = package
+        .as_deref()
+        .map(declared_package_classes_ts)
+        .unwrap_or_default();
     let classes = file_classes_ts(&source, &package_classes);
     let mut candidates: Vec<(usize, usize, String, String, bool)> = Vec::new();
     let mut seen = false;
@@ -2630,7 +2640,11 @@ fn optimize_ts_with(
             report.unchanged.push(name);
             continue;
         }
-        let covered = ts_covering_test(&package, &name);
+        // No package, no covering test: the preview reports `no test`, which is
+        // what a bare directory can prove.
+        let covered = package
+            .as_deref()
+            .is_some_and(|package| ts_covering_test(package, &name));
         if !covered {
             report.no_test.push(name.clone());
             if !preview {
@@ -2686,7 +2700,10 @@ fn optimize_ts_with(
     let backup = backup_path(file);
     std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
     std::fs::write(file, &spliced).map_err(|error| format!("{}: {error}", file.display()))?;
-    match run_node_test(&package) {
+    let package = package
+        .as_deref()
+        .ok_or_else(|| "the write pass needs the package that runs its test".to_string())?;
+    match run_node_test(package) {
         Ok(()) => {
             report.rewritten = candidates
                 .iter()

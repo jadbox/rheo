@@ -78,15 +78,26 @@ fn optimize_routes_a_typescript_file_to_its_own_pass() {
         "export function sumOf(xs: number[]): number {\n  return 0;\n}\n",
     )
     .unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+    // A preview routes to the TypeScript pass and needs no package: nothing is
+    // written and nothing runs.
+    let preview = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .arg("ask")
         .arg(format!("optimize {}", file.display()))
         .output()
         .expect("run");
-    // The TypeScript pass is its own; without a package there is no test
-    // oracle, and the refusal names that.
-    assert!(!output.status.success());
-    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(preview.status.success(), "{preview:?}");
+    let stdout = String::from_utf8_lossy(&preview.stdout);
+    assert!(stdout.contains("lib.ts"), "{stdout}");
+
+    // The write pass needs the package that runs its covering test, and the
+    // refusal names that.
+    let write = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .arg("ask")
+        .arg(format!("optimize {} and overwrite", file.display()))
+        .output()
+        .expect("run");
+    assert!(!write.status.success());
+    let stderr = String::from_utf8_lossy(&write.stderr);
     assert!(stderr.contains("package.json"), "{stderr}");
     let _ = fs::remove_dir_all(dir);
 }

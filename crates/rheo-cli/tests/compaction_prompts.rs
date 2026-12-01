@@ -211,8 +211,8 @@ rule @src("r6") t(?x) :- p(?x).
 fn simplify_a_directory_dispatches_by_adapter() {
     // A directory verb must not hard-code one language: a TypeScript-only
     // directory is attempted by the TypeScript adapter, not refused as
-    // "no `.rs` file". Without a package it still fails, but for its own
-    // reason.
+    // "no `.rs` file". A preview needs no package, so it succeeds and names
+    // the file; the write pass is the one that needs the test harness.
     let dir = temp_dir("ts-dir");
     fs::write(
         dir.join("mod.ts"),
@@ -225,13 +225,14 @@ fn simplify_a_directory_dispatches_by_adapter() {
         .output()
         .expect("run ask simplify <ts dir>");
     let stderr = String::from_utf8_lossy(&output.stderr);
+    let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
         !stderr.contains("`.rs`"),
         "simplify still walks Rust only: {stderr}"
     );
     assert!(
-        stderr.contains("could be optimized"),
-        "the TypeScript file was never attempted: {stderr}"
+        stdout.contains("mod.ts"),
+        "the TypeScript file was never attempted: {stderr}{stdout}"
     );
     let _ = fs::remove_dir_all(&dir);
 }
