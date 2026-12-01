@@ -350,7 +350,7 @@ pub fn body_contract(language: Language, source: &str, name: &str) -> Option<Str
     if enclosing_try(&body, start) {
         return None;
     }
-    let call = uncaught_call(&block)?;
+    let call = uncaught_call(language, &block)?;
     Some(format!(
         "a failure at `{call}` is not caught here; the earlier iterations are not undone by this body"
     ))
@@ -427,20 +427,29 @@ fn matching_brace(text: &str, open: usize) -> Option<usize> {
     None
 }
 
-/// The first call in the loop with no handler in the block.
-fn uncaught_call(block: &str) -> Option<String> {
+/// The first fallible call in the loop with no handler in the block. A Rust
+/// failure is attested by propagation (`?` or `try!`), never guessed from a
+/// name: `HashMap::insert` returns `()` and cannot fail, and naming it would
+/// invent a contract the source does not carry. A TypeScript exception is
+/// untyped, so any call is a possible failure point.
+fn uncaught_call(language: Language, block: &str) -> Option<String> {
     if ["try", "catch", "except"]
         .iter()
         .any(|cue| block.contains(cue))
     {
         return None;
     }
+    if language == Language::Rust {
+        return propagated_call(block);
+    }
     for line in block.lines() {
         let text = line.trim();
         if text.is_empty()
-            || ["if ", "for ", "while ", "return ", "let ", "const ", "}", "{"]
-                .iter()
-                .any(|cue| text.starts_with(cue))
+            || [
+                "if ", "for ", "while ", "return ", "let ", "const ", "}", "{",
+            ]
+            .iter()
+            .any(|cue| text.starts_with(cue))
         {
             continue;
         }
@@ -451,9 +460,48 @@ fn uncaught_call(block: &str) -> Option<String> {
     None
 }
 
+/// The expression whose failure the source propagates: `?` outside a string,
+/// or a `try!(…)`. The call is named as the source writes it, without the
+/// binding that receives it.
+fn propagated_call(block: &str) -> Option<String> {
+    if let Some(at) = block.find("try!(") {
+        let start = at + "try!(".len();
+        let close = block[start..].find(')')?;
+        return Some(block[start..start + close].trim().to_string());
+    }
+    let mask = rheo_reason::adapter::code_mask(block);
+    let at = block
+        .char_indices()
+        .find(|(at, ch)| *ch == '?' && mask.get(*at).copied().unwrap_or(false))
+        .map(|(at, _)| at)?;
+    let before = block[..at].trim_end();
+    let start = ["= ", ", ", "; ", "{ ", "return "]
+        .iter()
+        .filter_map(|separator| before.rfind(separator).map(|at| at + separator.len()))
+        .max()
+        .unwrap_or(0);
+    let call = before[start..].trim();
+    (!call.is_empty()).then(|| call.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rust_failure_point_is_a_propagated_call_only() {
+        // An ordinary call in a loop cannot fail; naming it invents a contract.
+        let source = "fn f(xs: &[i64]) { for x in xs { map.insert(*x, 0); } }";
+        assert_eq!(body_contract(Language::Rust, source, "f"), None);
+        // A `let` whose `?` propagates names the call, not the binding.
+        let source = "fn f(raw: &str) -> Result<()> { for part in raw.split(',') { let sku = parse(part)?; map.insert(sku, 0); } Ok(()) }";
+        assert_eq!(
+            body_contract(Language::Rust, source, "f").as_deref(),
+            Some(
+                "a failure at `parse(part)` is not caught here; the earlier iterations are not undone by this body"
+            )
+        );
+    }
 
     #[test]
     fn a_body_less_declaration_is_not_a_refusal() {
