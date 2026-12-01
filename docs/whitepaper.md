@@ -1227,6 +1227,16 @@ an `if`/`while` condition keeps the binding. The law is line-local and its
 oracle is the crate's own test suite; a candidate without a covering test is
 refused, not rewritten.
 
+**A pre-existing failure keeps its identity.** A write or a rewrite runs the
+project's tests before and after, and a failure that was already there is not
+the candidate's defect. But a test is pre-existing only when it fails the same
+way: the signature is the test's name and its failure kind — Python's exception
+class with its message, TypeScript's TAP `code:` — so a body that turns an
+assertion into a missing name reverts. A test that fails differently after the
+edit is a new failure. Rust's own gate names the test only (`cargo test`'s
+`failures:` block); a changed panic message under the same name is a named
+limit, partly covered because a body that does not compile is refused outright.
+
 **A value is parenthesized by its position, not its last byte.** A ternary or
 binary value in a member position is grouped: `a ? b : f()` ends in `)`, yet
 `a ? b : f().replace(…)` rebinds the access to the false branch. Inside a call
