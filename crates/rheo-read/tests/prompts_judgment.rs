@@ -296,7 +296,11 @@ fn the_judgment_gold_has_no_false_answers() {
     };
     let wordnet = wordnet_with_states(&dir);
     let change = "=== page 1 ===\nThe gate is open.\nThe gate is closed.\n";
-    let rows: [(&str, &str, &str, &str, bool); 9] = [
+    // An identity predication (`X is brass`) is the same positive/negative
+    // pair the state law reads; a different predicate is not.
+    let identity = "=== page 1 ===\nThe widget is brass.\nThe widget is not brass.\n";
+    let distinct = "=== page 1 ===\nThe widget is brass.\nThe widget is steel.\n";
+    let rows: [(&str, &str, &str, &str, bool); 11] = [
         (
             "logical: contradiction",
             CONTRADICTION,
@@ -358,6 +362,20 @@ fn the_judgment_gold_has_no_false_answers() {
             CONSISTENT,
             "who wrote this document?",
             "unknown",
+            false,
+        ),
+        (
+            "logical: identity pair",
+            identity,
+            "is this document logical?",
+            "no",
+            true,
+        ),
+        (
+            "logical: distinct predicates",
+            distinct,
+            "is this document logical?",
+            "yes",
             false,
         ),
     ];

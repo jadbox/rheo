@@ -330,11 +330,16 @@ Next prose tasks, in order:
    (`according to` + a determiner + a document noun + a comma), the text the
    reader already holds, not a claim. Now **12/12**, with the falsifier pinned
    (`According to plan, we ship today.` is not a source frame).
-3. **Philosophical judgment.** Identity and necessity are not state
-   contradictions. `X is A` and `X is not A` for a non-state noun is the next
-   projection of 0129, with a named refusal when the predication is not
-   formalizable. Falsifier: a contradiction claimed from two different senses
-   of the same word.
+3. **Philosophical judgment — the identity half is measured (2026-11-30).**
+   `X is A` / `X is not A` for a non-state noun is already the positive/negative
+   pair law: the gold now pins `The widget is brass.` / `The widget is not
+   brass.` → `no` (citing both sides) and `brass` / `steel` → `yes`;
+   **11/11 verdicts, false_answers 0**. The falsifier stands and is recorded as
+   a named limitation: a pair whose two uses of one word differ in sense
+   (`the crane is tall` / `the crane is not tall`) would be claimed as a
+   contradiction, because the law is over the surface predicate. Detecting it
+   needs word-sense disambiguation, which the fragment does not have; the
+   sentence cites both spans, so the assumption is visible, not hidden.
 
 **Scheduled.** The prose judgment axis runs **after** the write-direction
 foundation (the frame law, the fence law, and the lossy counter) and **before**
