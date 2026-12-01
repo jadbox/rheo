@@ -226,7 +226,9 @@ fn check_reads_typescript_and_refuses_other_languages() {
     );
     let python = root.join("x.py");
     fs::write(&python, "def one():\n    return 1\n").unwrap();
-    assert!(check_file(&python).is_err());
+    // Python `check` is a pass too: a quoted value re-emits as written.
+    let report = check_file(&python).expect("py check");
+    assert_eq!(report.exact, vec!["one".to_string()], "{report:?}");
     let _ = fs::remove_dir_all(&root);
 }
 

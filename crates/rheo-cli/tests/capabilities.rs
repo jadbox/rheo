@@ -64,13 +64,12 @@ fn python_check_and_optimize_name_the_reader_not_a_missing_adapter() {
     let file = dir.join("account.py");
     fs::write(&file, PYTHON).unwrap();
 
-    let (_, stderr, code) = ask(&format!("check {}", file.display()), None);
-    assert_ne!(code, Some(0), "{stderr}");
-    assert!(
-        stderr.contains("`check` has no Python pass yet; Python reads"),
-        "{stderr}"
-    );
+    // `check` is a Python pass now: the report names each body it cannot
+    // re-emit, not a missing adapter.
+    let (stdout, stderr, _) = ask(&format!("check {}", file.display()), None);
+    assert!(!stderr.contains("has no Python pass"), "{stderr}");
     assert!(!stderr.contains("no adapter"), "{stderr}");
+    assert!(stdout.contains("functions,"), "{stdout}");
 
     let (_, stderr, code) = ask(&format!("optimize {}", file.display()), None);
     assert_ne!(code, Some(0), "{stderr}");

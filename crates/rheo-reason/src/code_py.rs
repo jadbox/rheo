@@ -822,6 +822,37 @@ pub struct GeneratedPy {
     pub body: String,
 }
 
+/// The declared parameter list of `def <name>(…)`: the source's own spelling,
+/// between the balanced parentheses.
+pub fn function_params(source: &str, name: &str) -> Option<String> {
+    let needle = format!("def {name}(");
+    let at = source.find(&needle)? + needle.len() - 1;
+    let close = close_paren(&source[at..])?;
+    Some(source[at + 1..at + close].trim().to_string())
+}
+
+/// The body's syntax for a shared `Spec`: the same `synth_body::from_spec`
+/// the Rust and TypeScript emitters consume, spelled in Python. A body the
+/// emitter does not declare refuses by name.
+pub fn synthesize_spec(
+    name: &str,
+    params: &str,
+    spec: &crate::spec::Spec,
+) -> Result<GeneratedPy, String> {
+    let body = crate::synth_body::from_spec(spec)?;
+    let (source, body) = py_source(name, params, &body)?;
+    Ok(GeneratedPy {
+        source,
+        name: name.to_string(),
+        body,
+    })
+}
+
+/// A layout-free comparison form: the tokens with single spaces.
+pub fn normalize_source(source: &str) -> String {
+    source.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// Synthesize a Python function from a prose request.
 /// Synthesize a Python function from a prose request. The mechanism is
 /// selected once by `synth_body::from_spec`; only the syntax is Python.
@@ -952,11 +983,15 @@ fn py_source(
             let simple = transform.filter.is_none() && transform.map.is_none();
             let expression = match (reduction, simple) {
                 (Reduction::Sum, true) => format!("sum({collection})"),
-                (Reduction::Sum, false) => format!(
-                    "sum({} for x in {collection}{})",
-                    py_item(transform),
-                    py_guard(transform)
-                ),
+                (Reduction::Sum, false) => {
+                    let binder = py_binder(transform);
+                    format!(
+                        "sum({} for {} in {collection}{})",
+                        py_item(transform, binder),
+                        binder,
+                        py_guard(transform, binder)
+                    )
+                }
                 (Reduction::Product, true) => {
                     let source = format!(
                         "def {name}({params}):\n    total = 1\n    for value in {collection}:\n        total *= value\n    return total\n"
@@ -971,17 +1006,25 @@ fn py_source(
                 (Reduction::Count, true) => format!("len({collection})"),
                 (Reduction::Count, false) => format!("len({})", py_comprehension(transform)),
                 (Reduction::Max, true) => format!("max({collection}, default=0)"),
-                (Reduction::Max, false) => format!(
-                    "max(({} for x in {collection}{}), default=0)",
-                    py_item(transform),
-                    py_guard(transform)
-                ),
+                (Reduction::Max, false) => {
+                    let binder = py_binder(transform);
+                    format!(
+                        "max(({} for {} in {collection}{}), default=0)",
+                        py_item(transform, binder),
+                        binder,
+                        py_guard(transform, binder)
+                    )
+                }
                 (Reduction::Min, true) => format!("min({collection}, default=0)"),
-                (Reduction::Min, false) => format!(
-                    "min(({} for x in {collection}{}), default=0)",
-                    py_item(transform),
-                    py_guard(transform)
-                ),
+                (Reduction::Min, false) => {
+                    let binder = py_binder(transform);
+                    format!(
+                        "min(({} for {} in {collection}{}), default=0)",
+                        py_item(transform, binder),
+                        binder,
+                        py_guard(transform, binder)
+                    )
+                }
                 (Reduction::Average, true) => format!(
                     "({identity} if not {collection} else sum({collection}) / len({collection}))"
                 ),
@@ -995,8 +1038,11 @@ fn py_source(
         Body::Sequence { .. } => {
             Err("a statement sequence has no Python emitter; its spans are source code".to_string())
         }
-        Body::Quote { .. } => {
-            Err("a quoted value has no Python emitter; its span is source code".to_string())
+        Body::Quote { value } => {
+            // A quoted value is the source's own expression: the reader
+            // attributed it, so the emitter returns it as written.
+            let source = format!("def {name}({params}):\n    return {value}\n");
+            Ok((source, value.clone()))
         }
         Body::Quantify { .. } => {
             Err("a quantified body has no Python emitter yet; the node is declared".to_string())
@@ -1012,33 +1058,54 @@ fn py_function(name: &str, params: &str, expression: &str) -> String {
 }
 
 fn py_comprehension(transform: &crate::synth_body::Transform) -> String {
+    // The binder is the sentence's, not a canonical `x`: a comprehension that
+    // renames its variable re-emits a different body.
+    let binder = py_binder(transform);
     format!(
-        "[{} for x in {}{}]",
-        py_item(transform),
+        "[{} for {} in {}{}]",
+        py_item(transform, binder),
+        binder,
         transform.collection,
-        py_guard(transform)
+        py_guard(transform, binder)
     )
 }
 
-/// The item of the comprehension: the map's expression under the filter's
-/// variable, or the variable itself for a filter alone.
-fn py_item(transform: &crate::synth_body::Transform) -> String {
+/// The comprehension's variable: the map's parameter, else the filter's.
+fn py_binder(transform: &crate::synth_body::Transform) -> &str {
+    if let Some((param, _)) = &transform.map {
+        return param;
+    }
+    transform
+        .filter
+        .as_ref()
+        .and_then(|filter| filter.variable())
+        .unwrap_or("x")
+}
+
+/// The item of the comprehension: the map's expression under the binder, or
+/// the binder itself for a filter alone.
+fn py_item<'a>(transform: &'a crate::synth_body::Transform, binder: &'a str) -> String {
     match &transform.map {
-        Some((param, value)) => rename(value, param, "x"),
-        None => "x".to_string(),
+        Some((param, value)) => rename(value, param, binder),
+        None => binder.to_string(),
     }
 }
 
-fn py_guard(transform: &crate::synth_body::Transform) -> String {
+fn py_guard(transform: &crate::synth_body::Transform, binder: &str) -> String {
     transform
         .filter
         .as_ref()
         .map(|filter| match filter.value_predicate() {
             Some(predicate) => {
-                let var = filter.variable().unwrap_or("x");
-                format!(" if {}", rename(&predicate, var, "x"))
+                let var = filter.variable().unwrap_or(binder);
+                format!(" if {}", rename(&predicate, var, binder))
             }
-            None => format!(" if x {} {}", filter.operator(), filter.threshold()),
+            None => format!(
+                " if {} {} {}",
+                binder,
+                filter.operator(),
+                filter.threshold()
+            ),
         })
         .unwrap_or_default()
 }
@@ -1548,6 +1615,18 @@ def sign(x):
         return -1
     return 1
 "#;
+
+    #[test]
+    fn a_check_seam_re_emits_a_comprehension_with_its_binder() {
+        // explain -> project -> the shared body IR -> the Python emitter, the
+        // same seam `check` uses.
+        let source = "def squares(values):\n    return [value * value for value in values]\n";
+        let prose = explain_function(source, "squares").expect("explain");
+        let spec = crate::spec::project_prose("x", &prose).expect("project");
+        let params = function_params(source, "squares").expect("params");
+        let made = synthesize_spec("squares", &params, &spec).expect("emit");
+        assert_eq!(normalize_source(&made.source), normalize_source(source));
+    }
 
     #[test]
     fn a_guarded_generator_yields_a_filtered_step() {

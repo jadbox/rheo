@@ -308,6 +308,7 @@ pub fn check_file_lines(
     match adapter.language {
         Some(rheo_code::code_reader::Language::TypeScript) => check_ts(&source, lines),
         Some(rheo_code::code_reader::Language::Rust) => check_rust(&source, lines),
+        Some(rheo_code::code_reader::Language::Python) => check_py(&source, lines),
         // A `Check` verb with no dispatch is a registry error, not a crash:
         // refuse it with the same true clause.
         _ => Err(no_pass()),
@@ -378,6 +379,50 @@ fn check_rust(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRep
                 } else {
                     if std::env::var_os("RHEO_CHECK_DETAIL").is_some() {
                         eprintln!("{name}\n current: {current}\n emitted: {emitted}");
+                    }
+                    report.not_exact.push(name);
+                }
+            }
+            Err(reason) => report.refused.push((name, reason)),
+        }
+    }
+    Ok(report)
+}
+
+fn check_py(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckReport, String> {
+    let mut report = CheckReport::default();
+    for name in rheo_reason::code_py::function_names(source) {
+        let Some((start, end)) = rheo_reason::code_py::function_range(source, &name) else {
+            continue;
+        };
+        if !in_scope(source, start, end, lines) {
+            continue;
+        }
+        let slice = &source[start..end];
+        let made = rheo_reason::code_py::explain_function(source, &name).and_then(|explanation| {
+            let spec = rheo_reason::spec::project_prose("body", &explanation)?;
+            let params = rheo_reason::code_py::function_params(source, &name)
+                .ok_or_else(|| "the function has no parameter list".to_string())?;
+            rheo_reason::code_py::synthesize_spec(&name, &params, &spec)
+        });
+        match made {
+            Ok(made) => {
+                if rheo_reason::code_py::normalize_source(&made.source)
+                    == rheo_reason::code_py::normalize_source(slice)
+                {
+                    if made.source.trim() == slice.trim() {
+                        report.byte_exact += 1;
+                    } else {
+                        report.layout_only += 1;
+                    }
+                    report.exact.push(name);
+                } else {
+                    if std::env::var_os("RHEO_CHECK_DETAIL").is_some() {
+                        eprintln!(
+                            "{name}\n current: {}\n emitted: {}",
+                            rheo_reason::code_py::normalize_source(slice),
+                            rheo_reason::code_py::normalize_source(&made.source)
+                        );
                     }
                     report.not_exact.push(name);
                 }
@@ -2343,13 +2388,15 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("account.py");
         std::fs::write(&file, "def deposit(amount):\n    return amount\n").unwrap();
-        assert_eq!(
-            check_file(&file).unwrap_err(),
-            "`check` has no Python pass yet; Python reads"
-        );
+        // `check` is a Python pass now: the body re-emits from its own
+        // sentence.
+        let report = check_file(&file).unwrap();
+        assert_eq!(report.exact, vec!["deposit"], "{report:?}");
+        assert!(report.not_exact.is_empty(), "{report:?}");
+        assert!(report.refused.is_empty(), "{report:?}");
         assert_eq!(
             optimize_function(&file, "deposit").unwrap_err(),
-            "optimize has no Python write pass yet; Python reads"
+            "optimize has no Python write pass yet; Python reads, checks"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

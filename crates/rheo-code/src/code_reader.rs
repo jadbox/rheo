@@ -100,7 +100,6 @@ impl Adapter {
     }
 }
 
-const READ: &[Verb] = &[Verb::Read];
 const NONE: &[Verb] = &[];
 const ALL: &[Verb] = &[
     Verb::Read,
@@ -135,7 +134,9 @@ const ADAPTERS: &[(&[&str], Adapter)] = &[
         Adapter {
             name: "Python",
             language: Some(Language::Python),
-            verbs: READ,
+            // The Python emitter consumes the shared body IR; `check` is the
+            // first pass it joins.
+            verbs: &[Verb::Read, Verb::Check],
         },
     ),
     unread(&["go"], "Go"),
@@ -721,8 +722,8 @@ mod tests {
         }
         let python = adapter_for(Path::new("a.py")).expect("Python reads");
         assert_eq!(python.language, Some(Language::Python));
-        assert_eq!(python.verbs, &[Verb::Read][..]);
-        assert_eq!(python.capabilities(), "Python reads");
+        assert_eq!(python.verbs, &[Verb::Read, Verb::Check][..]);
+        assert_eq!(python.capabilities(), "Python reads, checks");
 
         for path in ["a.go", "a.c", "a.cc", "a.cpp", "a.h", "a.hpp", "a.java"] {
             let adapter = adapter_for(Path::new(path)).unwrap_or_else(|| panic!("{path}"));
