@@ -1924,6 +1924,12 @@ scope is a step of that block, with the same relation (`appends`, `drop_last`,
 `sets`). Declining it there means a loop whose only body is a `pop` cannot be
 read at all.
 
+**A multi-line span keeps its lines.** A triple-quoted docstring is one value,
+not one statement per physical line: the reader carries it as a single quoted
+step whose text holds its newlines, and a writer re-indents every line by the
+statement's own pad. A reader that joins the span with spaces rewrites a string
+the source wrote.
+
 **A recovery has a success arm.** `try [attempt] except `E` [fallback] else
 [success] finally [closing]` states all four positions, because "the attempt
 raised nothing" is a branch every language has: Python spells it `else:`, a

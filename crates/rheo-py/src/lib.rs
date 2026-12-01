@@ -322,8 +322,15 @@ fn logical_lines(body: &str) -> Result<Vec<String>, String> {
             None => current = Some(line.trim_end().to_string()),
             Some(current) => {
                 if !text.is_empty() {
-                    current.push(' ');
-                    current.push_str(text);
+                    // Inside a triple quote the physical lines are the value:
+                    // joining them with a space would rewrite the string.
+                    if quoting == Quoting::None {
+                        current.push(' ');
+                        current.push_str(text);
+                    } else {
+                        current.push('\n');
+                        current.push_str(line.trim_end());
+                    }
                 }
             }
         }
@@ -587,8 +594,31 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
         // states the body it read; `check` marks the body unverifiable, because
         // the sentence carries the span on one line.
         if out.is_empty() && (text.starts_with("\"\"\"") || text.starts_with("'''")) {
-            out.push(format!("then {}", rheo_reason::adapter::fence(text)));
-            at += 1;
+            let quote = if text.starts_with("\"\"\"") {
+                "\"\"\""
+            } else {
+                "'''"
+            };
+            let mut cursor = at;
+            let mut closed = text[quote.len()..].contains(quote);
+            while !closed && cursor + 1 < block.len() {
+                cursor += 1;
+                closed = block[cursor].contains(quote);
+            }
+            // The span is one value: its physical lines stay its lines.
+            let mut span: Vec<&str> = Vec::new();
+            for (index, line) in block[at..=cursor].iter().enumerate() {
+                span.push(if index == 0 {
+                    line.trim()
+                } else {
+                    line.trim_end()
+                });
+            }
+            out.push(format!(
+                "then {}",
+                rheo_reason::adapter::fence(&span.join("\n"))
+            ));
+            at = cursor + 1;
             continue;
         }
         let mut end = at + 1;
