@@ -1265,7 +1265,16 @@ fn ts_with_imports(source: &str, target: Option<&Path>, root: &Path) -> String {
         .filter(|directory| directory.is_dir())
         .map(|directory| directory.to_path_buf())
         .unwrap_or_else(|| root.join("src"));
-    let mut imports: Vec<(String, Vec<String>)> = Vec::new();
+    // A name used only in the signature is a type: `import type` is the
+    // spelling `verbatimModuleSyntax` requires, and it never emits a runtime
+    // import for a type. A name the body uses is a value.
+    let open = source.find('{').unwrap_or(source.len());
+    let (signature, body) = source.split_at(open);
+    let type_only = ts_type_names(signature)
+        .into_iter()
+        .filter(|name| !body.contains(name.as_str()))
+        .collect::<Vec<_>>();
+    let mut imports: Vec<(String, Vec<(String, bool)>)> = Vec::new();
     for name in ts_type_names(source) {
         if ts_declares(source, &name) || TS_BUILTINS.contains(&name.as_str()) {
             continue;
@@ -1293,20 +1302,41 @@ fn ts_with_imports(source: &str, target: Option<&Path>, root: &Path) -> String {
             }
         }
         if let Some(module) = found {
+            let is_type = type_only.contains(&name);
             match imports.iter_mut().find(|(path, _)| *path == module) {
-                Some((_, names)) => names.push(name),
-                None => imports.push((module, vec![name])),
+                Some((_, names)) => names.push((name, is_type)),
+                None => imports.push((module, vec![(name, is_type)])),
             }
         }
     }
     let mut text = source.to_string();
     for (module, names) in imports {
-        text = format!(
-            "import {{ {} }} from \"{}\";\n{}",
-            names.join(", "),
-            module,
-            text
-        );
+        let values: Vec<&str> = names
+            .iter()
+            .filter(|(_, is_type)| !is_type)
+            .map(|(name, _)| name.as_str())
+            .collect();
+        let types: Vec<&str> = names
+            .iter()
+            .filter(|(_, is_type)| *is_type)
+            .map(|(name, _)| name.as_str())
+            .collect();
+        if !types.is_empty() {
+            text = format!(
+                "import type {{ {} }} from \"{}\";\n{}",
+                types.join(", "),
+                module,
+                text
+            );
+        }
+        if !values.is_empty() {
+            text = format!(
+                "import {{ {} }} from \"{}\";\n{}",
+                values.join(", "),
+                module,
+                text
+            );
+        }
     }
     text
 }
@@ -1579,8 +1609,10 @@ mod tests {
         let source =
             "export function cheap(expenses: Expense[]): Expense[] {\n  return expenses;\n}\n";
         let with = ts_with_imports(source, None, &dir);
+        // The name is used only in the signature: a type import, which is
+        // also what `verbatimModuleSyntax` requires.
         assert!(
-            with.contains("import { Expense } from \"./expenses\";"),
+            with.contains("import type { Expense } from \"./expenses\";"),
             "{with}"
         );
         // A primitive-typed function needs no import.

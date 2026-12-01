@@ -53,6 +53,11 @@ TypeScript `tmpagent/inbox` (4 hand-written shapes + 3 generated from prose):
   failed as a duplicate identifier; `without_duplicate_imports` now dedupes by
   (module, name), with or without `type`, and keeps a mixed import's missing
   names only.
+- **a type is imported as a type.** A name used only in the signature now
+  emits `import type { X } from "…"`, so a project with
+  `verbatimModuleSyntax` compiles (it previously failed with TS1484). A name
+  the body uses stays a value import. Verified with
+  `tsc --verbatimModuleSyntax` on a generated `cheap(expenses: Expense[])`.
 - **a comparison phrase is its operator.** `x is at least n` now normalizes to
   `x >= n` in a request clause (`code_phrase::comparatives`, a declared phrase
   table: at least/at most/more than/fewer than/greater than or equal/less than
