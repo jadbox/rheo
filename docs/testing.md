@@ -1676,3 +1676,7 @@ are later features with their own gates.
   tests passed. Each fixture also carries its own package name.
 - A cold LSP graph needs a larger `RHEO_LSP_READY_MS` than the 20 s default on
   a loaded machine; the refusal names the knob.
+- A commit is checked from a **clean checkout**, not only in the shared tree:
+  a file can compile locally and be missing its committed dependency (`HEAD`
+  once failed to build `rheo-serve` because `audit_report` lived only in the
+  working tree).

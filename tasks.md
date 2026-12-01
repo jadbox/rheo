@@ -45,12 +45,11 @@ dated record, attempt, loser and status narrative lives in
 
 ## Next work
 
-1. **The remaining 13 `refused_synth`.** Two classes closed: a dispatch key is
-   an identity and matches its own scrutinee, and a branch's scope is *stated*
-   (a composed run ending in an exit is bracketed, so `action_verb` restates
-   exactly). What remains is an action match with a return and flat-clause
-   pairs; each needs one measured law, and the log holds the attempts and the
-   reverted losers.
+1. **The remaining 9 `refused_synth`.** Six say "the body is a sentence, not
+   code": a value containing a backtick — inside a string, or fenced by the
+   reader — is read as a leaked sentence (`leaked_at`). The rest are long mixed
+   bodies and two harness artifacts (a closure body, a struct literal picked up
+   as a function). One law at a time; the log holds the attempts and losers.
 2. **Names and the missing Python verbs.** The owner law is in both adapters;
    open: a *bare* member name refuses without naming its qualified form, one
    refusal still says "optimize is declared for Rust only" while TypeScript
