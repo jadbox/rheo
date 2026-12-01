@@ -151,7 +151,11 @@ This section is the standing review rule for every reasoner change.
    the shared clause grammar, or the rule is syntax and must be a table row,
    not a law. A new language is a lexer, a block splitter, and a statement
    table — not a second reader. When an adapter grows a law, ask what the
-   shared grammar is missing.
+   shared grammar is missing. The test is mechanism or spelling: a branch that
+   names a mechanism is a misplaced law; a branch that names a spelling is a
+   table row. A shape moves into the core only when its predicate is
+   measurably the same across adapters; distinct readers stay distinct
+   (decision 0163).
 
 ## Laws the gate has measured
 
