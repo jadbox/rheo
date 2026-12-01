@@ -137,22 +137,12 @@ earlier one; the numbers are stable identifiers.
    docstrings, a translated document) reads or refuses by name — no silent
    English-only branch. Falsifier: a finding a reader cannot check, or a claim
    that projects back to a different sentence.
-   **Status: (a), (b) and (c) landed** (`db9f570`, `4ea5032`). `project_claim`
-   is a `predicate` effect with a line `Span`; `read_document` is line-aware
-   and names every heading, table, fence, question, claim-free sentence and
-   cross-line subject as a `Skip`. Measured: 40 tracked docs, **2075 claims,
-   2075 render-exact, 2075 subjects on their cited line**, 1941 named skips;
-   README's `**20/20 (1.00)**` is a claim whose object keeps the slot
-   (673–674). The contrast gold: **30 docs, 446 claims, 15 pairs, recall 15/15,
-   wrong 0**, all 15 consistent docs silent, every finding replayed from both
-   cited lines. (d) landed through a CLI verb (`35c368e`):
-   `review <doc> against <code>` compares a claim that names a function with
-   its Rust declaration, names the field and both spans on a mismatch, and
-   refuses another language by name. Open: (d)'s body-kind comparison, and the
-   rest of (e): the CLI prose audit refuses a surface with no finite-verb claim
-   (`e403bc7`), but Python docstrings and a translated document are not a
-   declared surface, and the claim reader's own caller uses the raw WordNet set
-   (the bracket sentence reads `blind`, not `is`). Design:
+   **Status: (a)–(d) landed.** 40 docs / 2075 claims render-exact; the
+   30-doc gold is **15/15 recall, wrong 0**; `review <doc> against <code>`
+   checks a function claim against its Rust declaration (`35c368e`). Open:
+   (d)'s body-kind comparison; (e) Python docstrings and a translated
+   document; a finite selector for the claim reader's own caller (the bracket
+   sentence reads `blind`, not `is`). Design:
    [`docs/brainstorming/2026-11-30-prose-half-plan.md`](./docs/brainstorming/2026-11-30-prose-half-plan.md).
 
 3. **The seam.** Acceptance: each law moves to a template row, so a language is
