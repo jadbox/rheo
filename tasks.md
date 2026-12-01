@@ -277,22 +277,22 @@ writers are already `&[Stmt]`-shaped, which is what makes this cheap.
   rewrite needs a covering test (unittest or a bare-function `test_*.py`) and
   reverts on a new failure. A reduction after statements refuses by name; an `elif` chain is byte-exact (the else-if clause pair nests).
 - **The prose audit runs the consistency law's classes, not only
-  quantities.** `audit <doc>` reports explicit pairs, temporal conflicts, and
-  contrasts with both spans cited; a pair exits 2, and a wrapped citation is
-  flattened to one line. A fence is data: its spans never reach a claim law.
-  Limits: a status-log revision still reads as a pair; a French document makes
-  a false numeric finding (`150 EUR`). Both are in the log with their cost.
-- `stripLiteral` refuses: two bindings before an accumulator loop; the emitter
-  reads the first bind as the seed.
-- `stripLiteralFromToken` refuses: a clause sequence dump.
+  quantities.** `audit <doc>` reports pairs, temporal conflicts, and contrasts
+  with both spans cited; a pair exits 2, a wrapped citation is flattened to one
+  line, and a fence's spans never reach a claim law. Limits: a status-log
+  revision reads as a pair; a French doc makes a false numeric finding.
+- `stripLiteral`/`stripLiteralFromToken` refuse: bindings before an accumulator
+  loop (the emitter reads the first bind as the seed), and a clause dump.
 - An expression-bodied arrow and a ternary chain keep the writer's form, not the
-  source's; the clause grammar has no spelling for either.
-- `let`/`const` and loop-versus-fold are translation choices, not misses: a TS
-  accumulator loop is now `canonical`, as Rust and Python are.
-- `format64` (ryu) — a destructuring binding the clause grammar does not name.
-- `format32` (ryu) — declines at `else-if is not the shape` after a partial
-  `block_then_tail` sentence.
-- `d2d`/`s2d`/`s2f` (ryu) — the clause grammar inside a braced arm.
+  source's; the clause grammar has no spelling for either. `let`/`const` and
+  loop-versus-fold are translation choices, not misses.
+- ryu: `format64` (a destructuring binding), `format32` (`else-if is not the
+  shape` after a partial `block_then_tail`), `d2d`/`s2d`/`s2f` (a braced arm).
+- **One missing relation: a statement's terminator.** A one-binding loop body
+  (`for i in 0..n { let x = f(i); }`) re-emits as the bare binding; a nested
+  control statement is phrased `returns` (would emit `return total += …`);
+  semicolon-free JS is rewritten with `;`. All three need the IR to say whether
+  a statement was terminated — never a guess (`log.md`).
 
 ## Log
 
