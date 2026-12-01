@@ -356,6 +356,62 @@ pub fn body_contract(language: Language, source: &str, name: &str) -> Option<Str
     ))
 }
 
+/// The declaration's own contract: how many arguments a caller supplies and the
+/// kind of value the function returns. The sentence states the mechanism; this
+/// states what a caller may rely on without reading it. A return type outside
+/// the shared kind table is a named refusal, never a guess.
+pub fn declaration_contract(
+    language: Language,
+    source: &str,
+    name: &str,
+) -> Result<String, String> {
+    use rheo_reason::signature::{ReturnKind, declared};
+    let found = match language {
+        Language::Rust => {
+            let slice = rheo_reason::adapter::function_slice(source, name)
+                .ok_or_else(|| format!("no source declaration for `{name}`"))?;
+            let open = slice
+                .find('{')
+                .ok_or_else(|| format!("`{name}` has no body"))?;
+            declared(name, &slice[..open], true, true).map_err(|reason| reason.label())?
+        }
+        Language::TypeScript => {
+            let (start, end) = rheo_ts::function_range(source, name)
+                .ok_or_else(|| format!("no source declaration for `{name}`"))?;
+            let header = rheo_ts::function_header(&source[start..end])
+                .ok_or_else(|| format!("`{name}` has no declaration"))?;
+            // TypeScript infers an unannotated return: that is not `()`.
+            declared(name, &header, false, false).map_err(|reason| reason.label())?
+        }
+        Language::Python => return Err("Python has no declaration contract yet".to_string()),
+    };
+    if found.ret == ReturnKind::Unknown {
+        return Err(if found.ret_text.is_empty() {
+            format!("`{name}` declares no return type")
+        } else {
+            format!(
+                "the return type `{}` is not in the kind table",
+                found.ret_text
+            )
+        });
+    }
+    let arguments = match found.arity {
+        0 => "no arguments".to_string(),
+        1 => "1 argument".to_string(),
+        count => format!("{count} arguments"),
+    };
+    let value = match found.ret {
+        ReturnKind::String => "a string",
+        ReturnKind::Number => "a number",
+        ReturnKind::Bool => "a bool",
+        ReturnKind::Option => "an option",
+        ReturnKind::Result => "a result",
+        ReturnKind::Tuple => "a tuple",
+        ReturnKind::Unit | ReturnKind::Unknown => "unit",
+    };
+    Ok(format!("takes {arguments}; returns {value}"))
+}
+
 /// The body between a function's braces. A declaration without a block has no
 /// body contract.
 fn body_of(language: Language, source: &str, name: &str) -> Option<String> {
@@ -487,6 +543,30 @@ fn propagated_call(block: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_declaration_states_its_own_contract() {
+        let source = "pub fn with(pairs: &[(&str, u32)]) -> Result<MemoryStock, OrderError> { Ok(MemoryStock::new()) }";
+        assert_eq!(
+            declaration_contract(Language::Rust, source, "with").as_deref(),
+            Ok("takes 1 argument; returns a result")
+        );
+        let source = "impl S {\n    fn is_empty(&self) -> bool {\n        self.lines.is_empty()\n    }\n}";
+        assert_eq!(
+            declaration_contract(Language::Rust, source, "is_empty").as_deref(),
+            Ok("takes no arguments; returns a bool")
+        );
+        // A record is outside the kind table: a named refusal, not a guess.
+        let source = "impl S {\n    fn lines(&self) -> &[Line] {\n        &self.lines\n    }\n}";
+        assert_eq!(
+            declaration_contract(Language::Rust, source, "lines"),
+            Err("the return type `&[Line]` is not in the kind table".to_string())
+        );
+        assert_eq!(
+            declaration_contract(Language::Python, "def f(x):\n    return x\n", "f"),
+            Err("Python has no declaration contract yet".to_string())
+        );
+    }
 
     #[test]
     fn a_rust_failure_point_is_a_propagated_call_only() {

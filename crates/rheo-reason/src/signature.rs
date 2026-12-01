@@ -118,6 +118,117 @@ pub fn from_doc(sentence: &str) -> Result<Signature, SignatureRefusal> {
     Ok(Signature { name, arity, ret })
 }
 
+/// The declared contract of one function header: how many arguments a caller
+/// supplies and the kind of value the function returns. The header is the
+/// declaration without its body; `arrow` is the language's return form (`->`
+/// in Rust, `:` in TypeScript), and `absent_unit` is true where a missing
+/// annotation means `()` (Rust) and false where the type is inferred
+/// (TypeScript).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Declared {
+    pub arity: usize,
+    pub ret: ReturnKind,
+    /// The return type as the source writes it; empty when it has none.
+    pub ret_text: String,
+}
+
+/// Parse one declaration header. One parser serves the review's signature and
+/// the audit's contract line, so the two cannot state different arities.
+pub fn declared(
+    name: &str,
+    header: &str,
+    arrow: bool,
+    absent_unit: bool,
+) -> Result<Declared, SignatureRefusal> {
+    // The parameter list is the first `(` at angle-bracket depth zero: a
+    // generic bound (`fn f<T: FnMut(i64)>`) may contain one first.
+    let mut depth = 0i32;
+    let mut open = None;
+    let bytes = header.as_bytes();
+    for (at, ch) in header.char_indices() {
+        // `-> bool` inside a generic bound is not a closing `>`; only a `>`
+        // that does not follow `-` closes the angle brackets.
+        let arrow = at > 0 && bytes[at - 1] == b'-';
+        match ch {
+            '<' => depth += 1,
+            '>' if !arrow => depth -= 1,
+            '(' if depth == 0 => {
+                open = Some(at);
+                break;
+            }
+            _ => {}
+        }
+    }
+    let open = open.ok_or_else(|| SignatureRefusal::NoSource(name.to_string()))?;
+    let mut depth = 0i32;
+    let mut close = None;
+    for (offset, ch) in header[open..].char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    close = Some(open + offset);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let close = close.ok_or_else(|| SignatureRefusal::NoSource(name.to_string()))?;
+    let params = split_params(&header[open + 1..close]);
+    let arity = params.iter().filter(|param| !is_receiver(param)).count();
+    let after = &header[close + 1..];
+    let ret_text = if arrow {
+        after
+            .find("->")
+            .map(|at| {
+                let rest = &after[at + 2..];
+                rest.split(" where ").next().unwrap_or(rest).trim()
+            })
+            .unwrap_or("")
+    } else {
+        after
+            .trim_start()
+            .strip_prefix(':')
+            .map(str::trim)
+            .unwrap_or("")
+    };
+    // A body-less declaration ends at its `;` (`pub fn f() -> bool;`), and the
+    // text after it is the next item, not the type. A `;` inside a type's own
+    // braces (`{ a: number; }`) does not end it.
+    let ret_text = &ret_text[..type_end(ret_text)];
+    let ret = if ret_text.is_empty() {
+        if absent_unit {
+            ReturnKind::Unit
+        } else {
+            ReturnKind::Unknown
+        }
+    } else {
+        kind_of_type(ret_text)
+    };
+    Ok(Declared {
+        arity,
+        ret,
+        ret_text: ret_text.to_string(),
+    })
+}
+
+/// The byte offset where a return type ends: a top-level `;`, or the end. A
+/// `>` with no matching `<` (an inner `->`) does not open a level.
+fn type_end(text: &str) -> usize {
+    let mut depth = 0i32;
+    for (at, ch) in text.char_indices() {
+        match ch {
+            '<' | '(' | '[' | '{' => depth += 1,
+            '>' | ')' | ']' | '}' => depth = (depth - 1).max(0),
+            ';' if depth == 0 => return at,
+            _ => {}
+        }
+    }
+    text.len()
+}
+
 /// Derive a signature from a Rust source declaration. The line is 1-based.
 pub fn from_source(source: &str, name: &str) -> Result<(Signature, usize), SignatureRefusal> {
     let needle = format!("fn {name}");
@@ -125,72 +236,16 @@ pub fn from_source(source: &str, name: &str) -> Result<(Signature, usize), Signa
         .find(&needle)
         .ok_or_else(|| SignatureRefusal::NoSource(name.to_string()))?;
     let line = source[..at].matches('\n').count() + 1;
-    let mut after = at + needle.len();
-    let rest = source[after..].trim_start();
-    after = source.len() - rest.len();
-    if rest.starts_with('<') {
-        // `fn f<T: FnMut(..)>` — the first `(` may be inside a bound.
-        let mut depth = 0i32;
-        let mut cursor = after;
-        while cursor < source.len() {
-            match source.as_bytes()[cursor] {
-                b'<' => depth += 1,
-                b'>' => {
-                    depth -= 1;
-                    if depth == 0 {
-                        cursor += 1;
-                        break;
-                    }
-                }
-                _ => {}
-            }
-            cursor += 1;
-        }
-        after = cursor;
-    }
-    let open = source[after..]
-        .find('(')
-        .map(|offset| after + offset)
-        .ok_or_else(|| SignatureRefusal::NoSource(name.to_string()))?;
-    let mut depth = 0i32;
-    let mut close = open;
-    for (offset, ch) in source[open..].char_indices() {
-        match ch {
-            '(' => depth += 1,
-            ')' => {
-                depth -= 1;
-                if depth == 0 {
-                    close = open + offset;
-                    break;
-                }
-            }
-            _ => {}
-        }
-    }
-    if close <= open {
-        return Err(SignatureRefusal::NoSource(name.to_string()));
-    }
-    let params = split_params(&source[open + 1..close]);
-    let arity = params.iter().filter(|param| !is_receiver(param)).count();
-    let header = &source[close + 1..];
-    let ret_text = header
-        .split('{')
-        .next()
-        .unwrap_or("")
-        .split("->")
-        .nth(1)
-        .unwrap_or("")
-        .trim();
-    let ret = if ret_text.is_empty() || ret_text == "()" {
-        ReturnKind::Unit
-    } else {
-        kind_of_type(ret_text)
-    };
+    let end = source[at..]
+        .find('{')
+        .map(|offset| at + offset)
+        .unwrap_or(source.len());
+    let found = declared(name, &source[at..end], true, true)?;
     Ok((
         Signature {
             name: name.to_string(),
-            arity,
-            ret,
+            arity: found.arity,
+            ret: found.ret,
         },
         line,
     ))
@@ -653,8 +708,28 @@ fn paren_tuple(text: &str) -> bool {
     false
 }
 
-fn kind_of_type(type_text: &str) -> ReturnKind {
-    let lower = type_text.to_lowercase();
+/// The shared kind table: a declared type or a value phrase names one of the
+/// kinds the fragment can state. A type outside the table is `Unknown`, which
+/// every caller must treat as a named refusal, never a guess.
+pub fn kind_of_type(type_text: &str) -> ReturnKind {
+    let lower = type_text.trim().to_lowercase();
+    if lower.is_empty() || lower == "()" || matches!(lower.as_str(), "void" | "never" | "undefined")
+    {
+        return ReturnKind::Unit;
+    }
+    // A union with `null`/`undefined` is a maybe value (`Task | null`).
+    if lower
+        .split('|')
+        .any(|part| matches!(part.trim(), "null" | "undefined"))
+    {
+        return ReturnKind::Option;
+    }
+    // An object/struct literal is a record, not a scalar: a TS return type
+    // `{ counts: number }` is outside the kind table even when a field is a
+    // string.
+    if lower.starts_with('{') {
+        return ReturnKind::Unknown;
+    }
     if lower.starts_with("vec")
         || lower.starts_with("&[")
         || lower.starts_with('[')
@@ -671,13 +746,16 @@ fn kind_of_type(type_text: &str) -> ReturnKind {
     if lower.starts_with('(') && lower.contains(',') {
         return ReturnKind::Tuple;
     }
-    if lower.contains("result") || lower.contains("option") {
+    // Any other parameterised type is a container or a struct
+    // (`HashMap<String, u32>` is not a string), so the scalar table does not
+    // claim it.
+    if lower.contains('<') {
         return ReturnKind::Unknown;
     }
     if lower.contains("str") || lower.contains("string") {
         ReturnKind::String
     } else if [
-        "usize", "u32", "u64", "i32", "i64", "i128", "u128", "f32", "f64", "isize",
+        "usize", "u32", "u64", "i32", "i64", "i128", "u128", "f32", "f64", "isize", "number",
     ]
     .iter()
     .any(|ty| lower.contains(ty))
@@ -727,6 +805,52 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_container_is_not_a_scalar_kind() {
+        // A map/set contains `str` in its key type; it is still not a string.
+        assert_eq!(kind_of_type("HashMap<String, u32>"), ReturnKind::Unknown);
+        assert_eq!(kind_of_type("{ counts: number }"), ReturnKind::Unknown);
+        assert_eq!(kind_of_type("Task | null"), ReturnKind::Option);
+        assert_eq!(kind_of_type("void"), ReturnKind::Unit);
+        assert_eq!(kind_of_type("number"), ReturnKind::Number);
+        assert_eq!(kind_of_type("&str"), ReturnKind::String);
+        assert_eq!(kind_of_type("Result<i64, E>"), ReturnKind::Result);
+    }
+
+    #[test]
+    fn a_declared_header_states_arity_and_return() {
+        let found = declared(
+            "with",
+            "fn with(pairs: &[(&str, u32)]) -> Result<MemoryStock, OrderError>",
+            true,
+            true,
+        )
+        .expect("header");
+        assert_eq!(found.arity, 1, "the slice is one argument");
+        assert_eq!(found.ret, ReturnKind::Result);
+        // A receiver is not an argument.
+        let found =
+            declared("stock", "fn stock(&self, sku: &Sku) -> u32", true, true).expect("header");
+        assert_eq!(found.arity, 1);
+        assert_eq!(found.ret, ReturnKind::Number);
+        // A generic bound may carry the first `(`.
+        let found = declared("f", "fn f<T: FnMut(i64)>(x: T) -> bool", true, true).expect("header");
+        assert_eq!(found.arity, 1);
+        assert_eq!(found.ret, ReturnKind::Bool);
+        // TypeScript spells the return with a colon; absent is inferred, not unit.
+        let found = declared(
+            "replay",
+            "export function replay(store: Store, inputs: number[]): number",
+            false,
+            false,
+        )
+        .expect("header");
+        assert_eq!(found.arity, 2);
+        assert_eq!(found.ret, ReturnKind::Number);
+        let found = declared("f", "export function f(x: number)", false, false).expect("header");
+        assert_eq!(found.ret, ReturnKind::Unknown);
+    }
+
+    #[test]
     fn a_body_constructs_one_kind_or_refuses() {
         assert_eq!(kind_from_body("true"), ReturnKind::Bool);
         assert_eq!(kind_from_body("Some(self.x)"), ReturnKind::Option);
@@ -749,7 +873,10 @@ mod tests {
         assert_eq!(payload_from_body("Some(1)"), ReturnKind::Number);
         assert_eq!(payload_from_body("Ok(3)"), ReturnKind::Number);
         assert_eq!(payload_from_body("Err(true)"), ReturnKind::Bool);
-        assert_eq!(payload_from_body("return Some(\"done\");"), ReturnKind::String);
+        assert_eq!(
+            payload_from_body("return Some(\"done\");"),
+            ReturnKind::String
+        );
         assert_eq!(payload_from_body("(a, b)"), ReturnKind::Tuple);
         // A body that is not one value expression has no payload to compare.
         assert_eq!(payload_from_body("self.len()"), ReturnKind::Unknown);

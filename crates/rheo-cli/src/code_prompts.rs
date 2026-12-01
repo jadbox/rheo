@@ -1368,6 +1368,12 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                     let language = rheo_code::code_reader::language_of(&file);
                     let prose = rheo_code::code_reader::explain(language, &source, &name)?;
                     println!("{name}: {prose}");
+                    // The declaration's own contract: what a caller may rely on
+                    // without reading the mechanism.
+                    match rheo_code::code_reader::declaration_contract(language, &source, &name) {
+                        Ok(line) => println!("  signature: {line}"),
+                        Err(reason) => println!("  signature: refused: {reason}"),
+                    }
                     // The documented contract is the other half of the audit:
                     // what the function requires and refuses, checked against
                     // the body. Rust is the first contract adapter.
