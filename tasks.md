@@ -23,7 +23,10 @@ commit — **from a clean checkout**, never only in the shared tree
 ([AGENTS.md](./AGENTS.md) rule 14). Format by explicit `-p` crate list, never
 `cargo fmt --all`. Run the gate without `CARGO_TARGET_DIR` (the script scrubs
 it) and with a raised `RHEO_LSP_READY_MS` when the machine is busy — see
-[`docs/testing.md`](./docs/testing.md).
+[`docs/testing.md`](./docs/testing.md). A clean checkout has no git-ignored
+lexicons: symlink `training/lexicons`, `training/books` and `corpora/text`, and
+export `RHEO_LEXICONS`, or every WordNet/prose test fails under
+`RHEO_REQUIRE_INPUTS`.
 
 Archives: [`docs/archive/tasks-2026-11-29.md`](./docs/archive/tasks-2026-11-29.md),
 [`docs/archive/tasks-2026-11-30.md`](./docs/archive/tasks-2026-11-30.md); every
@@ -37,7 +40,7 @@ named in `log.md` and are not re-measured here.
 
 | surface | figure | note |
 | --- | --- | --- |
-| Rust corpus **†** | **4055 · refused_synth 9 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; a clean checkout of HEAD measures **3905** — the gap is the untracked probability crate |
+| Rust corpus **†** | **4055 · refused_synth 9 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; a clean checkout of `dd0b95e` measures **3918**, same guardrails — the gap is the untracked probability crate |
 | Reading the workspace **†** | **3926/3926 explained, 0 refused** (24 crates, working tree) | `audit crates/*/src`; 142 duplicate bodies were silently collapsed before 2026-11-30 |
 | Prose claims **†** | README **15** · philosophy 5 · **0 contradictions over 252 documents** | 19 skipped in the README; the cap is the bracketed annotation |
 | Prose golds | holdout 46/46 · judgment **11/11, false_answers 0** · register **12/12** | strict under `RHEO_REQUIRE_INPUTS` |
@@ -49,7 +52,7 @@ named in `log.md` and are not re-measured here.
 | Names **†** | a printed name resolves for `check`/`explain`/`optimize`/`edit`/`write`; a bare duplicate hints its qualified forms | repeated names print `Item.label`; `Item.label` resolves |
 | Dogfood crates | `storefront`, `session-store`, `rate-limit`, `rate-limit-ts`, `unit`, `unit-ts`, `opt-real`, `daily-rust`, `daily-ts`, `breadth` | each with its own tests; the 2026-11-30 findings are in the log |
 | Construct path | verified in the target's crate; a rejected body is reverted | `crates/rheo-cli/tests/revert.rs` |
-| Gate **†** | workspace, **exit 0** (gate 152) | `scripts/test-parallel.sh --workspace` |
+| Gate **†** | workspace, **exit 0** (gate 153, `dd0b95e` clean checkout) | 227 binaries, 0 failures |
 | Warnings **†** | clippy **0** · build **0** (working tree) | `--workspace --all-targets`; 42 → 0 in `2be5765` |
 
 ## Next work (value order)
