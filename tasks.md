@@ -263,7 +263,13 @@ writers are already `&[Stmt]`-shaped, which is what makes this cheap.
   item 10 (c) is where it lands.
 - **A mixed directory still skips a file it cannot read.** A directory that
   reads nothing now exits failure and names the adapters (Rust, TypeScript,
-  Python); beside a readable file, a `.go` file is silently omitted.
+  Python); beside a readable file, a `.go` file is silently omitted. The
+  adapter-capability registry is the fix in flight.
+- **The audit sentence is the clause echo, not the contract.** On a real
+  TypeScript package, six explanations were faithful but shallow; `replay`'s
+  sentence omitted its count and its partial-failure behaviour. The reader
+  states what the body does, not what it requires or refuses. The essential
+  function (item 6, and the north star's code→prose half) is the lever.
 - **Python has no `check`/`optimize`.** `explain` reads it; the write path and
   the name selector refuse by contract. On a real 17-function package, 10 read;
   `if x: raise` and `try/except` refuse by name.
