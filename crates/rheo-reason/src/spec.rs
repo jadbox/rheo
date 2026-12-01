@@ -197,11 +197,14 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         source: label.to_string(),
         line: 1,
     };
-    // An empty body is one clause: `does nothing`.
-    if lowered
-        .trim_end_matches('.')
-        .trim_end()
-        .ends_with("does nothing")
+    // An empty body is one clause: `does nothing`. A *loop body* that does
+    // nothing is not an empty body: `for each x in xs, does nothing` is a
+    // loop, and the loop law owns it.
+    let unit_body = lowered.trim_end_matches('.').trim_end();
+    if unit_body.ends_with("does nothing")
+        && ![" for each ", " while ", " when ", " then "]
+            .iter()
+            .any(|cue| unit_body.contains(cue))
     {
         return Ok(Spec {
             claim: lowered.trim().to_string(),

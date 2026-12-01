@@ -471,8 +471,10 @@ impl Block {
                     // loop may destructure (`&byte`) or discard (`_`).
                     let eternal = pattern.trim().is_empty() && iter.trim().is_empty();
                     let patterned = !pattern.trim().is_empty() && !pattern.contains(';');
-                    if (!eternal && (!patterned || iter.trim().is_empty())) || body.is_empty() {
-                        return Err("a loop needs a pattern, a range, and a body".to_string());
+                    // An empty body is a loop that states nothing: it still
+                    // iterates, and the writer spells `for x in xs {}`.
+                    if !eternal && (!patterned || iter.trim().is_empty()) {
+                        return Err("a loop needs a pattern and a range".to_string());
                     }
                     for stmt in body {
                         Block {

@@ -1217,6 +1217,13 @@ clause pair**: `otherwise [when c [..]]` followed by `otherwise [..]` nests, so
 one `when` chain is one `if`/`elif`/`else`; a writer that has `elif`/`else if`
 spells it, and a bare fallthrough after the chain stays a sibling tail.
 
+**An empty loop body is a loop.** `for x in xs {}` iterates and does nothing:
+the sentence states the loop (`for each x in xs, does nothing`), the projection
+keeps the loop frame, and the writer spells the empty block. `does nothing` is
+the whole body's clause only when it is the whole body; a loop body that states
+nothing is not an empty function, and dropping the frame would turn a loop into
+nothing at all.
+
 **A `; ` inside a value is data.** A clause separator is a `; ` outside every
 fence, not the first one in the text: an array length (`SmallVec::<[i32; 987]>`)
 and a string (`'.EXE;.CMD'`) keep theirs, so a body that is one binding stays

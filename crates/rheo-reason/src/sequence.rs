@@ -805,6 +805,9 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
         return Some(());
     }
     if let Some(binding) = clause.strip_prefix("binds ") {
+        if std::env::var("RHEO_BIND_DEBUG").is_ok() {
+            eprintln!("BIND clause={clause:?}");
+        }
         let (decl, rest) = binding.split_once(" to ")?;
         let (keyword, name) = crate::code_source::declaration(&fenced(decl)?);
         if let Some((value, tail)) = crate::prose::split_outside_fences(rest, " and returns ") {
@@ -967,6 +970,10 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
         ));
         if blocked {
             block_effects(&split_clauses(body), span, effects)?;
+            effects.push(effect("endloop", "", "", "", span));
+        } else if body == "does nothing" {
+            // An empty loop body is a loop, not nothing: the frame closes and
+            // the writer spells the empty block.
             effects.push(effect("endloop", "", "", "", span));
         } else {
             // The flat form is one append; an accumulator (`adds x to sum`)

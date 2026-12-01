@@ -3480,7 +3480,16 @@ mod tests {
         let text =
             explain_function("fn f(c: bool) -> i64 { if c { for x in a { } for y in b { } } 0 }")
                 .expect("two loops");
-        assert!(text.contains("when c ["), "{text}");
+        // Both controls are inside the guard's bracket (the comma before it is
+        // the reader's flat form, and the bracket is what scopes them).
+        let bracket = text.find('[').expect("a guard bracket");
+        let first = text.find("for each x in a").expect("first loop");
+        let second = text.find("for each y in b").expect("second loop");
+        assert!(bracket < first && first < second, "{text}");
+        assert!(
+            rheo_reason::adapter::project_prose("p", &text).is_ok(),
+            "{text}"
+        );
     }
 
     #[test]

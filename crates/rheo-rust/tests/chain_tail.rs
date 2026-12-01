@@ -591,3 +591,20 @@ fn a_chain_arm_that_is_a_run_is_a_block() {
     let made = synth_with(&spec, Some("fn add(bucket: usize, byte: u8)")).expect("synth");
     assert!(made.body.contains("} else {"), "{}", made.body);
 }
+
+#[test]
+fn an_empty_loop_body_is_a_loop_not_nothing() {
+    // `for x in xs {}` iterates and does nothing. The sentence states the
+    // loop, not an empty body, and the writer keeps the loop.
+    let source = "fn drop_all(xs: &[u8]) {\n    for x in xs {\n    }\n}";
+    let sentence = explain_function(source).expect("explain");
+    assert!(sentence.contains("for each"), "{sentence}");
+    let spec = project_prose("test", &sentence).expect("spec");
+    let made = synth_with(&spec, Some("fn drop_all(xs: &[u8])")).expect("synth");
+    // The writer states the empty block; the comparison form ignores layout.
+    assert!(
+        made.body.contains("for x in xs") && made.body.contains('{'),
+        "{}",
+        made.body
+    );
+}
