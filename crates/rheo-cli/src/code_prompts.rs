@@ -667,22 +667,114 @@ fn print_optimize_report(file: &Path, report: &rheo_host::update::OptimizeReport
     }
 }
 
-fn optimize_code_file(file: &Path) -> Result<rheo_host::update::OptimizeReport, String> {
+/// One proposed body: the unchanged head and tail are context, the old middle
+/// is `-`, the new middle is `+`. A reader's diff, not a byte diff.
+fn print_body_diff(before: &str, after: &str) {
+    let old: Vec<&str> = before.trim_matches('\n').lines().collect();
+    let new: Vec<&str> = after.trim_matches('\n').lines().collect();
+    let head = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+    let room = old.len().min(new.len()) - head;
+    let mut tail = 0;
+    while tail < room && old[old.len() - 1 - tail] == new[new.len() - 1 - tail] {
+        tail += 1;
+    }
+    const CONTEXT: usize = 2;
+    let shown = head.min(CONTEXT);
+    for line in &old[head - shown..head] {
+        println!("    {line}");
+    }
+    if shown < head {
+        println!("    ...");
+    }
+    for line in &old[head..old.len() - tail] {
+        println!("  - {line}");
+    }
+    for line in &new[head..new.len() - tail] {
+        println!("  + {line}");
+    }
+    if tail > CONTEXT {
+        println!("    ...");
+    }
+    for line in &old[old.len() - tail.min(CONTEXT)..] {
+        println!("    {line}");
+    }
+}
+
+/// The proposal, the refusal, and no write: `simplify <path>` is a preview.
+fn print_preview(file: &Path, report: &rheo_host::update::OptimizeReport) {
+    if report.edits.is_empty() {
+        println!("{}: already canonical", file.display());
+    } else {
+        println!(
+            "{}: {} rewrite{} proposed, {} refused",
+            file.display(),
+            report.edits.len(),
+            if report.edits.len() == 1 { "" } else { "s" },
+            report.refused.len()
+        );
+        for edit in &report.edits {
+            let note = if edit.applies {
+                ""
+            } else {
+                " (no covering test: `and overwrite` would skip it)"
+            };
+            println!("  {}{note}", edit.name);
+            print_body_diff(&edit.before, &edit.after);
+        }
+    }
+    for (name, reason) in &report.refused {
+        println!("  {name:<24} refused: {reason}");
+    }
+    if !report.edits.is_empty() {
+        let copy = rheo_simplify::save::condensed_output_path(file);
+        println!("  save:  `and save` writes {}", copy.display());
+        println!("  apply: `and overwrite` writes in place (backup + covering tests)");
+    }
+}
+
+/// Write the optimizer's own splice as `<stem>.condensed.<ext>`. The source is
+/// untouched: a copy is a proposal, so no test gate runs.
+fn save_copy(file: &Path, report: &rheo_host::update::OptimizeReport) -> Result<(), String> {
+    let Some(proposal) = &report.proposal else {
+        return Ok(());
+    };
+    let copy = rheo_simplify::save::condensed_output_path(file);
+    fs::write(&copy, proposal).map_err(|error| format!("{}: {error}", copy.display()))?;
+    println!("saved copy {}", copy.display());
+    Ok(())
+}
+
+fn optimize_code_file(
+    file: &Path,
+    preview: bool,
+) -> Result<rheo_host::update::OptimizeReport, String> {
     let typescript = rheo_code::code_reader::adapter_for(file).is_some_and(|adapter| {
         adapter.has(rheo_code::code_reader::Verb::Optimize)
             && adapter.language == Some(rheo_code::code_reader::Language::TypeScript)
     });
     if typescript {
-        return rheo_host::update::optimize_ts(file);
+        return if preview {
+            rheo_host::update::preview_ts(file)
+        } else {
+            rheo_host::update::optimize_ts(file)
+        };
     }
     let python = rheo_code::code_reader::adapter_for(file).is_some_and(|adapter| {
         adapter.has(rheo_code::code_reader::Verb::Optimize)
             && adapter.language == Some(rheo_code::code_reader::Language::Python)
     });
     if python {
-        return rheo_host::update::optimize_py(file);
+        return if preview {
+            rheo_host::update::preview_py(file)
+        } else {
+            rheo_host::update::optimize_py(file)
+        };
     }
-    rheo_host::update::optimize_file(file)
+    if preview {
+        rheo_host::update::preview_file(file)
+    } else {
+        rheo_host::update::optimize_file(file)
+    }
 }
 
 /// `rheo ask "optimize <path>"`: one pass over the file's canonical bodies.
@@ -704,7 +796,7 @@ pub(crate) fn optimize_path(path: &str) -> Result<ExitCode, String> {
             adapter.capabilities()
         ));
     }
-    let report = optimize_code_file(file)?;
+    let report = optimize_code_file(file, false)?;
     print_optimize_report(file, &report);
     Ok(ExitCode::SUCCESS)
 }
@@ -724,6 +816,12 @@ pub(crate) fn optimize_target(text: &str) -> Result<ExitCode, String> {
 }
 
 fn optimize_dir(dir: &Path) -> Result<ExitCode, String> {
+    code_dir(dir, None)
+}
+
+/// One directory, one effect. `simplify` previews by default and writes only
+/// with an explicit mode; `optimize` keeps the gated in-place write.
+fn code_dir(dir: &Path, simplify: Option<SimplifyMode>) -> Result<ExitCode, String> {
     let mut files = Vec::new();
     collect_code(dir, &mut files)?;
     if files.is_empty() {
@@ -732,7 +830,12 @@ fn optimize_dir(dir: &Path) -> Result<ExitCode, String> {
             dir.display()
         ));
     }
-    println!("optimize {} ({} files)", dir.display(), files.len());
+    let verb = if simplify.is_some() {
+        "simplify"
+    } else {
+        "optimize"
+    };
+    println!("{verb} {} ({} files)", dir.display(), files.len());
     let mut totals = (0usize, 0usize, 0usize, 0usize);
     let mut prose = (0usize, 0usize, 0usize, 0usize);
     let mut code_files = 0usize;
@@ -747,8 +850,9 @@ fn optimize_dir(dir: &Path) -> Result<ExitCode, String> {
             continue;
         }
         code_files += 1;
-        match optimize_code_file(file) {
-            Ok(report) => {
+        let mode = simplify.unwrap_or(SimplifyMode::Overwrite);
+        match optimize_code_file(file, mode != SimplifyMode::Overwrite) {
+            Ok(report) if mode == SimplifyMode::Overwrite => {
                 totals.0 += report.rewritten.len();
                 totals.1 += report.unchanged.len();
                 totals.2 += report.no_test.len();
@@ -762,6 +866,16 @@ fn optimize_dir(dir: &Path) -> Result<ExitCode, String> {
                     report.refused.len()
                 );
             }
+            Ok(report) => {
+                totals.0 += report.edits.len();
+                totals.1 += report.unchanged.len();
+                totals.2 += report.no_test.len();
+                totals.3 += report.refused.len();
+                print_preview(file, &report);
+                if mode == SimplifyMode::Save {
+                    save_copy(file, &report)?;
+                }
+            }
             Err(reason) => {
                 failed += 1;
                 println!("  {}: {reason}", file.display());
@@ -769,8 +883,17 @@ fn optimize_dir(dir: &Path) -> Result<ExitCode, String> {
         }
     }
     println!(
-        "total: {} rewritten, {} unchanged, {} no test, {} refused, {} failed",
-        totals.0, totals.1, totals.2, totals.3, failed
+        "total: {} {}, {} unchanged, {} no test, {} refused, {} failed",
+        totals.0,
+        if matches!(simplify, Some(SimplifyMode::Preview | SimplifyMode::Save)) {
+            "proposed"
+        } else {
+            "rewritten"
+        },
+        totals.1,
+        totals.2,
+        totals.3,
+        failed
     );
     if prose.0 > 0 {
         println!(
@@ -1439,31 +1562,31 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                 }
             }
         }
-        // `simplify <path>` is the action; `simplify "<plan>"` is the prose
-        // rewrite. The target decides, not the verb: a path that exists on disk
-        // can never be a travel step.
-        // `compact` is the condensation preview/copy (decision 0162); the
-        // in-place rewrite is `simplify`.
+        // `simplify <path>` previews by default; `and overwrite` / `and save`
+        // name the effect, never the synonym (decision 0162). `simplify
+        // "<plan>"` stays the prose rewrite: the target decides, not the verb.
         for verb in ["simplify ", "clean up ", "reduce ", "tidy "] {
             if let Some(rest) = lower.strip_prefix(verb) {
-                let target = trimmed[verb.len()..].trim().trim_matches('"').trim();
-                if !target.is_empty() && resolve_target(target).is_ok() {
-                    return Ok(Some(simplify_target(target)?));
+                let raw = trimmed[verb.len()..].trim().trim_matches('"').trim();
+                let (target, mode) = split_simplify_mode(raw);
+                if !target.is_empty() && resolve_target(&target).is_ok() {
+                    return Ok(Some(simplify_target(&target, mode)?));
                 }
                 if verb == "simplify " && !rest.trim().is_empty() && !target.is_empty() {
-                    return Ok(Some(simplify_plan(target)?));
+                    return Ok(Some(simplify_plan(&target)?));
                 }
             }
         }
         // `compact <code path>` used to be a silent simplify alias. It is a
-        // refusal: the preview is the condenser, the rewrite is `simplify`,
-        // and detection is `audit --dead-code`.
+        // refusal: the preview is `simplify`, the rewrite takes a mode, and
+        // detection is `audit --dead-code`.
         if lower.starts_with("compact ") {
             let target = trimmed["compact ".len()..].trim().trim_matches('"').trim();
             if !target.is_empty() && resolve_target(target).is_ok() {
                 return Err(
-                    "`compact` condenses with a preview; the in-place rewrite is \
-                     `simplify <path>`, and dead code is `audit --dead-code <path>`"
+                    "`compact` is not a rewrite verb: `simplify <path>` previews, \
+                     `simplify <path> and save|and overwrite` writes; dead code is \
+                     `audit --dead-code <path>`"
                         .to_string(),
                 );
             }
@@ -1649,13 +1772,88 @@ fn simplify_plan(text: &str) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// The effect is a suffix, never a synonym (decision 0162): preview writes
+/// nothing, `and save` writes a copy, `and overwrite` (or `--apply`) writes in
+/// place behind the backup and the covering tests.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SimplifyMode {
+    Preview,
+    Save,
+    Overwrite,
+}
+
+/// Split the effect off the target. The suffix is the same words the condenser
+/// uses, so one surface has one mode table.
+fn split_simplify_mode(text: &str) -> (String, SimplifyMode) {
+    for (suffix, mode) in [
+        (" and overwrite", SimplifyMode::Overwrite),
+        (" --apply", SimplifyMode::Overwrite),
+        (" and save", SimplifyMode::Save),
+    ] {
+        if text.len() >= suffix.len()
+            && text[text.len() - suffix.len()..].eq_ignore_ascii_case(suffix)
+        {
+            let target = text[..text.len() - suffix.len()].trim();
+            if !target.is_empty() {
+                return (target.to_string(), mode);
+            }
+        }
+    }
+    (text.to_string(), SimplifyMode::Preview)
+}
+
 /// `simplify <path>`: the action. One executor behind every human verb
-/// (`simplify`, `clean up`, `reduce`, `tidy`, `compact`); a directory runs the
-/// same pass per file and reports the totals.
-fn simplify_target(target: &str) -> Result<ExitCode, String> {
-    // One executor, one collector: the adapter decides the language, so a
-    // TypeScript project simplifies exactly like a Rust one.
-    optimize_target(target)
+/// (`simplify`, `clean up`, `reduce`, `tidy`); a directory runs the same pass
+/// per file and reports the totals. The default is a preview.
+fn simplify_target(target: &str, mode: SimplifyMode) -> Result<ExitCode, String> {
+    match resolve_target(target)? {
+        Target::File(file) => simplify_path(&file, mode),
+        Target::Dir(dir) => code_dir(&dir, Some(mode)),
+        Target::Function { file, name } => match mode {
+            SimplifyMode::Overwrite => {
+                let report = rheo_host::update::optimize_function(&file, &name)?;
+                print_optimize_report(&file, &report);
+                Ok(ExitCode::SUCCESS)
+            }
+            _ => {
+                let report = rheo_host::update::preview_function(&file, &name)?;
+                print_preview(&file, &report);
+                if mode == SimplifyMode::Save {
+                    save_copy(&file, &report)?;
+                }
+                Ok(ExitCode::SUCCESS)
+            }
+        },
+    }
+}
+
+/// One file: prose is a report, code is the optimizer. A preview prints the
+/// proposal; an overwrite reuses the gated write law unchanged.
+fn simplify_path(file: &Path, mode: SimplifyMode) -> Result<ExitCode, String> {
+    if is_prose_doc(file) {
+        return prose_report(file);
+    }
+    let Some(adapter) = rheo_code::code_reader::adapter_for(file) else {
+        return Err(format!("{} has no code adapter", file.display()));
+    };
+    if !adapter.has(rheo_code::code_reader::Verb::Optimize) {
+        return Err(format!(
+            "simplify has no {} write pass yet; {}",
+            adapter.name,
+            adapter.capabilities()
+        ));
+    }
+    if mode == SimplifyMode::Overwrite {
+        let report = optimize_code_file(file, false)?;
+        print_optimize_report(file, &report);
+    } else {
+        let report = optimize_code_file(file, true)?;
+        print_preview(file, &report);
+        if mode == SimplifyMode::Save {
+            save_copy(file, &report)?;
+        }
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 /// `rebuild <path>:<fn>`: explain the function, project the sentence, and

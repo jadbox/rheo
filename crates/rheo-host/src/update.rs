@@ -1386,6 +1386,19 @@ fn run_python_test(dir: &Path) -> Result<(), String> {
     ))
 }
 
+/// One body the optimizer would rewrite: the source text it replaces and the
+/// text it proposes. Preview prints this; the write law never reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OptimizeEdit {
+    pub name: String,
+    pub before: String,
+    pub after: String,
+    /// Whether `and overwrite` would apply it: a covering test names the body.
+    /// A preview shows the proposal either way; the test gate lives in the
+    /// write law, not in the proposal.
+    pub applies: bool,
+}
+
 /// The result of a file-scope optimization pass.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OptimizeReport {
@@ -1394,42 +1407,87 @@ pub struct OptimizeReport {
     pub no_test: Vec<String>,
     pub refused: Vec<(String, String)>,
     pub backup: Option<PathBuf>,
+    /// The proposed rewrites, filled by a preview pass and empty on a write.
+    pub edits: Vec<OptimizeEdit>,
+    /// The whole file after every splice. A preview writes nothing; the save
+    /// command copies exactly this, so a copy is the optimizer's own output.
+    pub proposal: Option<String>,
+}
+
+/// A shared empty report, so each pass starts from one shape.
+fn empty_report() -> OptimizeReport {
+    OptimizeReport {
+        rewritten: Vec::new(),
+        unchanged: Vec::new(),
+        no_test: Vec::new(),
+        refused: Vec::new(),
+        backup: None,
+        edits: Vec::new(),
+        proposal: None,
+    }
 }
 
 /// One prompt, one pass: explain every library function, synthesize its
 /// canonical body, and apply the rewrites whose test covers them. The whole
 /// file is backed up once and `cargo test` runs once; a failure restores it.
 pub fn optimize_file(file: &Path) -> Result<OptimizeReport, String> {
-    optimize_file_with(file, None)
+    optimize_file_with(file, None, false)
+}
+
+/// `simplify <file>`: the same rewrites, returned as a diff, written nowhere.
+pub fn preview_file(file: &Path) -> Result<OptimizeReport, String> {
+    optimize_file_with(file, None, true)
 }
 
 /// One named function in a Rust file. The report carries that function only.
 pub fn optimize_function(file: &Path, name: &str) -> Result<OptimizeReport, String> {
+    optimize_function_with(file, name, false)
+}
+
+/// `simplify <file>:<fn>`: one named function, previewed.
+pub fn preview_function(file: &Path, name: &str) -> Result<OptimizeReport, String> {
+    optimize_function_with(file, name, true)
+}
+
+fn optimize_function_with(
+    file: &Path,
+    name: &str,
+    preview: bool,
+) -> Result<OptimizeReport, String> {
     let typescript = rheo_code::code_reader::adapter_for(file).is_some_and(|adapter| {
         adapter.has(rheo_code::code_reader::Verb::Optimize)
             && adapter.language == Some(rheo_code::code_reader::Language::TypeScript)
     });
     if typescript {
-        return optimize_ts_with(file, Some(name));
+        return optimize_ts_with(file, Some(name), preview);
     }
     let python = rheo_code::code_reader::adapter_for(file).is_some_and(|adapter| {
         adapter.has(rheo_code::code_reader::Verb::Optimize)
             && adapter.language == Some(rheo_code::code_reader::Language::Python)
     });
     if python {
-        return optimize_py_with(file, Some(name));
+        return optimize_py_with(file, Some(name), preview);
     }
-    optimize_file_with(file, Some(name))
+    optimize_file_with(file, Some(name), preview)
 }
 
 /// `optimize <file>` for Python: explain, project, re-emit each function from
 /// the shared body IR, and apply the rewrites a covering test runs. The batch
 /// is backed up once; a new failure restores it.
 pub fn optimize_py(file: &Path) -> Result<OptimizeReport, String> {
-    optimize_py_with(file, None)
+    optimize_py_with(file, None, false)
 }
 
-fn optimize_py_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport, String> {
+/// `simplify <file>` for Python, previewed.
+pub fn preview_py(file: &Path) -> Result<OptimizeReport, String> {
+    optimize_py_with(file, None, true)
+}
+
+fn optimize_py_with(
+    file: &Path,
+    only: Option<&str>,
+    preview: bool,
+) -> Result<OptimizeReport, String> {
     let Some(adapter) = rheo_code::code_reader::adapter_for(file) else {
         return Err(format!("{} has no code adapter", file.display()));
     };
@@ -1451,15 +1509,15 @@ fn optimize_py_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport, S
     let root = file
         .parent()
         .ok_or_else(|| format!("{} has no parent directory", file.display()))?;
-    let (preexisting, ran) = py_test_report(root)?;
-    let mut report = OptimizeReport {
-        rewritten: Vec::new(),
-        unchanged: Vec::new(),
-        no_test: Vec::new(),
-        refused: Vec::new(),
-        backup: None,
+    // A preview is cheap: it checks the static covering gate and does not run
+    // the suite. The write pass also requires the suite to be collectable.
+    let (preexisting, ran) = if preview {
+        (Vec::new(), 0)
+    } else {
+        py_test_report(root)?
     };
-    let mut candidates: Vec<(usize, usize, String, String)> = Vec::new();
+    let mut report = empty_report();
+    let mut candidates: Vec<(usize, usize, String, String, bool)> = Vec::new();
     let mut seen = false;
     for name in rheo_reason::code_py::function_names(&source) {
         if only.is_some_and(|wanted| wanted != name) {
@@ -1485,12 +1543,16 @@ fn optimize_py_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport, S
                     continue;
                 }
                 // A rewrite is applied only when the project's own tests run
-                // and name the function; otherwise it is a no-test skip.
-                if ran == 0 || !py_covering_test(root, &name) {
-                    report.no_test.push(name);
-                    continue;
+                // and name the function; otherwise it is a no-test skip. A
+                // preview still shows it, marked as one overwrite would skip.
+                let covered = py_covering_test(root, &name) && (preview || ran > 0);
+                if !covered {
+                    report.no_test.push(name.clone());
+                    if !preview {
+                        continue;
+                    }
                 }
-                candidates.push((start, end, name, made.source));
+                candidates.push((start, end, name, made.source, covered));
             }
             Err(reason) => report.refused.push((name, reason)),
         }
@@ -1507,10 +1569,23 @@ fn optimize_py_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport, S
         return Ok(report);
     }
     let mut spliced = source.clone();
-    for (start, end, _, text) in candidates.iter().rev() {
+    for (start, end, _, text, _) in candidates.iter().rev() {
         spliced.replace_range(*start..*end, text.trim_end_matches('\n'));
     }
     py_compile(&spliced)?;
+    if preview {
+        report.edits = candidates
+            .iter()
+            .map(|(start, end, name, text, applies)| OptimizeEdit {
+                name: name.clone(),
+                before: source[*start..*end].to_string(),
+                after: text.trim_end_matches('\n').to_string(),
+                applies: *applies,
+            })
+            .collect();
+        report.proposal = Some(spliced);
+        return Ok(report);
+    }
     let backup = backup_path(file);
     std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
     std::fs::write(file, &spliced).map_err(|error| format!("{}: {error}", file.display()))?;
@@ -1526,12 +1601,19 @@ fn optimize_py_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport, S
             new.join(", ")
         ));
     }
-    report.rewritten = candidates.into_iter().map(|(_, _, name, _)| name).collect();
+    report.rewritten = candidates
+        .into_iter()
+        .map(|(_, _, name, _, _)| name)
+        .collect();
     report.backup = Some(backup);
     Ok(report)
 }
 
-fn optimize_file_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport, String> {
+fn optimize_file_with(
+    file: &Path,
+    only: Option<&str>,
+    preview: bool,
+) -> Result<OptimizeReport, String> {
     // The write pass is declared by the adapter, not by an extension list: a
     // reading-only adapter still explains the file, and the refusal names the
     // verb it does have.
@@ -1554,16 +1636,10 @@ fn optimize_file_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport,
     let source =
         std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let crate_dir = crate_root(file)?;
-    let mut report = OptimizeReport {
-        rewritten: Vec::new(),
-        unchanged: Vec::new(),
-        no_test: Vec::new(),
-        refused: Vec::new(),
-        backup: None,
-    };
+    let mut report = empty_report();
     let crate_classes = declared_crate_classes_rust(&crate_dir);
     let classes = file_classes_rust(&source, &crate_classes);
-    let mut candidates: Vec<(usize, usize, String, String, String)> = Vec::new();
+    let mut candidates: Vec<(usize, usize, String, String, bool)> = Vec::new();
     let mut seen = false;
     for name in rheo_reason::code_source::library_function_names(&source) {
         if only.is_some_and(|wanted| wanted != name) {
@@ -1669,9 +1745,12 @@ fn optimize_file_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport,
             }
             candidate
         };
-        if !covering_test(&crate_dir, &name) {
-            report.no_test.push(name);
-            continue;
+        let covered = covering_test(&crate_dir, &name);
+        if !covered {
+            report.no_test.push(name.clone());
+            if !preview {
+                continue;
+            }
         }
         // A comment is documentation the sentence cannot carry. A rewrite that
         // would drop one is refused, not applied.
@@ -1681,8 +1760,8 @@ fn optimize_file_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport,
                 .push((name, "the rewrite would drop a comment".to_string()));
             continue;
         }
-        let indent = body_indent(current);
-        candidates.push((open + 1, close, name, rewritten_body, indent));
+        let indented = at_indent(&rewritten_body, &body_indent(current));
+        candidates.push((open + 1, close, name, indented, covered));
     }
     if let Some(wanted) = only
         && !seen
@@ -1703,25 +1782,24 @@ fn optimize_file_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport,
         }
     }
     let mut spliced = source.clone();
-    for (start, end, _, body, indent) in candidates.iter().rev() {
-        // The body carries its own relative indentation; the body's own first
-        // indent puts it back at the depth the source had. A method in an
-        // `impl` is two levels deep, not one.
-        let indented = body
-            .lines()
-            .map(|line| {
-                if line.is_empty() {
-                    String::new()
-                } else {
-                    format!("{indent}{line}")
-                }
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
+    for (start, end, _, indented, _) in candidates.iter().rev() {
         // The whitespace before the closing brace was inside the replaced
         // range; put it back, or a method's `}` falls to column zero.
         let close_indent = spliced[..*end].rsplit('\n').next().unwrap_or("");
         spliced.replace_range(*start..*end, &format!("\n{indented}\n{close_indent}"));
+    }
+    if preview {
+        report.edits = candidates
+            .iter()
+            .map(|(start, end, name, indented, applies)| OptimizeEdit {
+                name: name.clone(),
+                before: source[*start..*end].trim_matches('\n').to_string(),
+                after: indented.clone(),
+                applies: *applies,
+            })
+            .collect();
+        report.proposal = Some(spliced);
+        return Ok(report);
     }
     let backup = backup_path(file);
     std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
@@ -2323,23 +2401,26 @@ fn cargo_test_failures(file: &Path) -> Result<std::collections::BTreeSet<String>
 /// sentence with its own header, splice every rewrite, and run the package's
 /// tests once. A failure restores the whole file.
 pub fn optimize_ts(file: &Path) -> Result<OptimizeReport, String> {
-    optimize_ts_with(file, None)
+    optimize_ts_with(file, None, false)
 }
 
-fn optimize_ts_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport, String> {
+/// `simplify <file>` for TypeScript, previewed.
+pub fn preview_ts(file: &Path) -> Result<OptimizeReport, String> {
+    optimize_ts_with(file, None, true)
+}
+
+fn optimize_ts_with(
+    file: &Path,
+    only: Option<&str>,
+    preview: bool,
+) -> Result<OptimizeReport, String> {
     let source =
         std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let package = package_root(file)?;
-    let mut report = OptimizeReport {
-        rewritten: Vec::new(),
-        unchanged: Vec::new(),
-        no_test: Vec::new(),
-        refused: Vec::new(),
-        backup: None,
-    };
+    let mut report = empty_report();
     let package_classes = declared_package_classes_ts(&package);
     let classes = file_classes_ts(&source, &package_classes);
-    let mut candidates: Vec<(usize, usize, String, String)> = Vec::new();
+    let mut candidates: Vec<(usize, usize, String, String, bool)> = Vec::new();
     let mut seen = false;
     for name in rheo_ts::function_names(&source) {
         if only.is_some_and(|wanted| wanted != name) {
@@ -2430,9 +2511,12 @@ fn optimize_ts_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport, S
             report.unchanged.push(name);
             continue;
         }
-        if !ts_covering_test(&package, &name) {
-            report.no_test.push(name);
-            continue;
+        let covered = ts_covering_test(&package, &name);
+        if !covered {
+            report.no_test.push(name.clone());
+            if !preview {
+                continue;
+            }
         }
         // A comment is documentation the sentence cannot carry. A rewrite that
         // would drop one is refused, not applied.
@@ -2452,7 +2536,7 @@ fn optimize_ts_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport, S
                 .push((name, "the canonical form is taller".to_string()));
             continue;
         }
-        candidates.push((start, end, name, candidate));
+        candidates.push((start, end, name, candidate, covered));
     }
     if let Some(wanted) = only
         && !seen
@@ -2463,12 +2547,22 @@ fn optimize_ts_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport, S
         return Ok(report);
     }
     let mut spliced = source.clone();
-    for (start, end, _, text) in candidates.iter().rev() {
-        let mut insert = text.clone();
-        if insert.ends_with('\n') && source[*end..].starts_with('\n') {
-            insert.pop();
-        }
+    for (start, end, _, text, _) in candidates.iter().rev() {
+        let insert = ts_insert(&source, *end, text);
         spliced.replace_range(*start..*end, &insert);
+    }
+    if preview {
+        report.edits = candidates
+            .iter()
+            .map(|(start, end, name, text, applies)| OptimizeEdit {
+                name: name.clone(),
+                before: source[*start..*end].to_string(),
+                after: ts_insert(&source, *end, text),
+                applies: *applies,
+            })
+            .collect();
+        report.proposal = Some(spliced);
+        return Ok(report);
     }
     let backup = backup_path(file);
     std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
@@ -2477,7 +2571,7 @@ fn optimize_ts_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport, S
         Ok(()) => {
             report.rewritten = candidates
                 .iter()
-                .map(|(_, _, name, _)| name.clone())
+                .map(|(_, _, name, _, _)| name.clone())
                 .collect();
             report.backup = Some(backup);
             Ok(report)
@@ -2487,6 +2581,16 @@ fn optimize_ts_with(file: &Path, only: Option<&str>) -> Result<OptimizeReport, S
             Err(format!("batch reverted: {reason}"))
         }
     }
+}
+
+/// The TypeScript splice for one candidate: the printed body already ends in a
+/// newline, and the source's own newline follows the slice; keep one.
+fn ts_insert(source: &str, end: usize, text: &str) -> String {
+    let mut insert = text.to_string();
+    if insert.ends_with('\n') && source[end..].starts_with('\n') {
+        insert.pop();
+    }
+    insert
 }
 
 /// Emit a TypeScript body in the file's own indentation unit. The emitter's
@@ -2565,6 +2669,21 @@ fn body_indent(body: &str) -> String {
         .find(|line| !line.trim().is_empty())
         .map(|line| line[..line.len() - line.trim_start().len()].to_string())
         .unwrap_or_default()
+}
+
+/// Put a body's relative lines back at the depth the source had. A method in an
+/// `impl` is two levels deep, not one.
+fn at_indent(body: &str, indent: &str) -> String {
+    body.lines()
+        .map(|line| {
+            if line.is_empty() {
+                String::new()
+            } else {
+                format!("{indent}{line}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Strip the common indent, so a body can be placed at the source's indent.
