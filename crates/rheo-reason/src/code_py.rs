@@ -205,7 +205,13 @@ fn explain_body(name: &str, body: &str) -> Result<String, String> {
         .collect::<Vec<_>>()
         .join("; ");
     if rest.starts_with("for ") {
-        return loop_tail(name, &prefix, rest);
+        // The flat loop sentence is one loop and the value it returns; a
+        // statement after the loop that is not a returned value is a step, so
+        // the body is a statement sequence and each step keeps its span.
+        if one_loop_with_a_return(rest) {
+            return loop_tail(name, &prefix, rest);
+        }
+        return statement_sequence(name, &prefix, rest);
     }
     if let Some(expr) = rest.strip_prefix("return ") {
         return expression(name, expr.trim()).map(|text| with_prefix(text, &prefix));
@@ -219,13 +225,40 @@ fn explain_body(name: &str, body: &str) -> Result<String, String> {
     }
     // A body's statements map through the syntax table and the block
     // splitter; the shared grammar judges the mechanism.
+    statement_sequence(name, &prefix, rest)
+}
+
+/// A body as a run of clauses, one per top-level statement. The loop's block
+/// brackets its steps; everything after it is a step of the same sequence.
+fn statement_sequence(name: &str, prefix: &str, rest: &str) -> Result<String, String> {
     let block: Vec<&str> = rest.lines().collect();
     let clauses = body_clauses(&block)?;
     if clauses.is_empty() {
         return Err("a Python body is outside the declared shapes".to_string());
     }
-    let (lead, glue) = crate::prose::clause_lead(name, &prefix);
+    let (lead, glue) = crate::prose::clause_lead(name, prefix);
     Ok(format!("{lead}{glue}{}.", clauses.join("; ")))
+}
+
+/// Whether the body is one loop and nothing after it but a `return`: the flat
+/// fold sentence's shape. Any other top-level statement after the loop is a
+/// step of a sequence, not a returned accumulator.
+fn one_loop_with_a_return(body: &str) -> bool {
+    let mut lines = body.lines();
+    let Some(header) = lines.next() else {
+        return false;
+    };
+    if !header.trim_start().starts_with("for ") {
+        return false;
+    }
+    let mut after = lines.filter(|line| {
+        !line.trim().is_empty() && !line.starts_with(' ') && !line.starts_with('\t')
+    });
+    match (after.next(), after.next()) {
+        (None, _) => true,
+        (Some(tail), None) => tail.trim_start().starts_with("return "),
+        (Some(_), Some(_)) => false,
+    }
 }
 
 /// Attach the leading bindings to a sentence: `\`f\` returns x` becomes
@@ -1142,6 +1175,8 @@ fn py_stmt(stmt: &crate::adapter::Stmt, indent: usize) -> Result<String, String>
             Ok(format!("{pad}{name} = {}\n", py_expr(value)?))
         }
         Stmt::Store { value } => {
+            // `py_reindent` places the first line at the pad and each
+            // continuation at the pad plus its own shift.
             let value = py_reindent(value, &pad);
             let head = value.trim_start();
             if (head.starts_with("def ")
@@ -1153,13 +1188,16 @@ fn py_stmt(stmt: &crate::adapter::Stmt, indent: usize) -> Result<String, String>
                 // the whole declaration.
                 return Err("a nested definition's body is not in its span".to_string());
             }
-            Ok(format!("{pad}{value}\n"))
+            Ok(format!("{value}\n"))
         }
         Stmt::Return { value } => {
             if value.trim().is_empty() {
                 Ok(format!("{pad}return\n"))
             } else {
-                Ok(format!("{pad}return {}\n", py_reindent(value, &pad)))
+                // The keyword places the first line; the continuation lines
+                // keep the block's indentation.
+                let value = py_reindent(value, &pad);
+                Ok(format!("{pad}return {}\n", value.trim_start()))
             }
         }
         Stmt::ReturnIf { cond, value } => Ok(format!("{pad}if {cond}:\n{inner}return {value}\n")),
@@ -1879,7 +1917,7 @@ def sign(x):
         let spec = crate::spec::project_prose("x", &prose).expect("project");
         let params = function_params(source, "withdraw").expect("params");
         let made = synthesize_spec("withdraw", &params, &spec).expect("emit");
-        assert_eq!(normalize_source(&made.source), normalize_source(source));
+        assert_eq!(made.source, source);
     }
 
     #[test]
@@ -1918,7 +1956,10 @@ def sign(x):
             text,
             "`chunked` for each `start` in `range(0, len(items), size)` [then `yield items[start:start + size]`]."
         );
-        assert!(crate::spec::project_prose("x", &text).is_ok(), "{text}");
+        let spec = crate::spec::project_prose("x", &text).expect("project");
+        let params = function_params(source, "chunked").expect("params");
+        let made = synthesize_spec("chunked", &params, &spec).expect("emit");
+        assert_eq!(made.source, source);
         // A binding before the loop keeps its clause, and the loop follows
         // with `; `, not an empty clause.
         let source =
@@ -1928,7 +1969,10 @@ def sign(x):
             text,
             "`tagged` binds `out` to `[]`; for each `x` in `xs` [then `yield (x, tag)`]."
         );
-        assert!(crate::spec::project_prose("x", &text).is_ok(), "{text}");
+        let spec = crate::spec::project_prose("x", &text).expect("project");
+        let params = function_params(source, "tagged").expect("params");
+        let made = synthesize_spec("tagged", &params, &spec).expect("emit");
+        assert_eq!(made.source, source);
     }
 
     #[test]
@@ -2060,6 +2104,80 @@ def sign(x):
         let text = explain_function(source, "f").expect("step then arm");
         assert_eq!(text, "`f` then `g()`; returns `1` when `c`; otherwise `2`.");
         assert!(crate::spec::project_prose("p", &text).is_ok(), "{text}");
+    }
+
+    #[test]
+    fn a_generator_loop_then_a_second_loop_is_a_sequence() {
+        // A statement after the loop is a step of the same sequence: each loop
+        // brackets its yields, and the tail is stated, not dropped.
+        let source = "def pairs(xs, ys):\n    for x in xs:\n        yield (x, x)\n    for y in ys:\n        yield (y, y)\n";
+        let text = explain_function(source, "pairs").expect("two loops");
+        assert_eq!(
+            text,
+            "`pairs` for each `x` in `xs` [then `yield (x, x)`]; for each `y` in `ys` [then `yield (y, y)`]."
+        );
+        let spec = crate::spec::project_prose("p", &text).expect("project");
+        let made = synthesize_spec("pairs", "xs, ys", &spec).expect("emit");
+        assert_eq!(made.source, source);
+    }
+
+    #[test]
+    fn a_generator_loop_then_a_step_is_a_sequence() {
+        // The tail is a quoted step, and the writer re-emits it as written.
+        let source =
+            "def pairs(xs):\n    for x in xs:\n        yield (x, x)\n    mark(\"done\")\n";
+        let text = explain_function(source, "pairs").expect("tail step");
+        assert_eq!(
+            text,
+            "`pairs` for each `x` in `xs` [then `yield (x, x)`]; then `mark(\"done\")`."
+        );
+        let spec = crate::spec::project_prose("p", &text).expect("project");
+        let made = synthesize_spec("pairs", "xs", &spec).expect("emit");
+        assert_eq!(made.source, source);
+    }
+
+    #[test]
+    fn a_generator_loop_then_a_yield_states_both_yields() {
+        // The tail yield is a step, not a returned accumulator. The sentence is
+        // the shared clause grammar's; the yielded value keeps its span.
+        let source = "def pairs(xs):\n    for x in xs:\n        yield (x, x)\n    yield None\n";
+        let text = explain_function(source, "pairs").expect("tail yield");
+        assert_eq!(
+            text,
+            "`pairs` for each `x` in `xs` [then `yield (x, x)`]; then `yield None`."
+        );
+        assert!(crate::spec::project_prose("p", &text).is_ok(), "{text}");
+    }
+
+    #[test]
+    fn a_return_inside_a_loop_block_re_emits_at_its_indent() {
+        // A shared sentence may end an arm in a value (`returns `x``); inside a
+        // loop that is a return statement of the loop's body, and the writer
+        // places it at the block's indent, not at the keyword's.
+        let text =
+            "`find` for each `x` in `xs` [when `x < 0` [then `mark(x)`; returns `x`]]; returns `0`.";
+        let spec = crate::spec::project_prose("p", text).expect("project");
+        let made = synthesize_spec("find", "xs", &spec).expect("emit");
+        assert_eq!(
+            made.source,
+            "def find(xs):\n    for x in xs:\n        if x < 0:\n            mark(x)\n            return x\n    return 0\n"
+        );
+    }
+
+    #[test]
+    fn a_loop_then_a_binding_is_a_sequence() {
+        // The rule is the loop's tail, not the yield: any statement after the
+        // loop is a step of the same sequence, and the loop keeps its bracketed
+        // steps so the fold's flat sentence stays the returned-value form.
+        let source = "def summary(xs):\n    total = 0\n    for x in xs:\n        total += x\n    label = total\n    return label\n";
+        let text = explain_function(source, "summary").expect("loop then bind");
+        assert_eq!(
+            text,
+            "`summary` binds `total` to `0`; for each `x` in `xs` [adds `x` to `total`]; sets `label` to `total`; returns `label`."
+        );
+        let spec = crate::spec::project_prose("p", &text).expect("project");
+        let made = synthesize_spec("summary", "xs", &spec).expect("emit");
+        assert_eq!(made.source, source);
     }
 
     #[test]

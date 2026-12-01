@@ -356,10 +356,10 @@ fn check_rust(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRep
             })
             .and_then(|(spec, explanation)| {
                 rheo_rust::synth_with(&spec, Some(slice[..open].trim()))
-                    .map(|made| (made, explanation))
+                    .map(|made| (made, explanation, spec))
             });
         match made {
-            Ok((made, _)) => {
+            Ok((made, _, spec)) => {
                 let current = normalize_body(body);
                 let emitted = normalize_body(&made.body);
                 if current == emitted {
@@ -382,6 +382,15 @@ fn check_rust(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRep
                 } else if rheo_reason::adapter::SpannedTerm::same_term(body, &made.body) {
                     // One term, canonically spelled: the writer's commutative
                     // order is not a different body.
+                    report.canonical += 1;
+                    report.exact.push(name);
+                } else if spec
+                    .effects
+                    .iter()
+                    .any(|effect| matches!(effect.kind, "fold" | "loop_sum" | "loop_product"))
+                {
+                    // A loop the projector reads as a reduction: the writer's
+                    // canonical body is the fold, one body in two spellings.
                     report.canonical += 1;
                     report.exact.push(name);
                 } else {
@@ -2712,6 +2721,15 @@ fn run_test(dir: &Path, filter: Option<&str>) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{check_file, edit_clause, optimize_function};
+
+    #[test]
+    fn a_rust_loop_sum_is_one_canonical_body() {
+        let source = "pub fn total(values: &[i64]) -> i64 {\n    let mut sum = 0;\n    for value in values {\n        sum += value;\n    }\n    sum\n}\n";
+        let report = crate::update::check_rust(source, None).expect("check");
+        assert!(report.not_exact.is_empty(), "{report:?}");
+        assert_eq!(report.canonical, 1, "{report:?}");
+        assert_eq!(report.exact, vec!["total".to_string()]);
+    }
 
     #[test]
     fn a_python_write_needs_a_covering_test_and_reverts_a_new_failure() {

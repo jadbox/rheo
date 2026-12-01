@@ -654,7 +654,9 @@ pub fn is_expression(text: &str) -> bool {
     }
     // A unary keyword binds one value: `void 0` is JavaScript's `undefined`,
     // `typeof x` and `await f()` are values too. The operand decides.
-    for prefix in ["void ", "typeof ", "await ", "delete "] {
+    // A unary keyword whose operand decides the form: `yield` is an
+    // expression like `await`, so a bare `yield x` is a statement expression.
+    for prefix in ["void ", "typeof ", "await ", "yield ", "delete "] {
         if let Some(operand) = text.strip_prefix(prefix) {
             return is_expression(operand);
         }
