@@ -52,7 +52,10 @@ fn defs(source: &str) -> Vec<(String, Option<String>)> {
             }
             continue;
         }
-        let Some(rest) = text.strip_prefix("def ") else {
+        let Some(rest) = text
+            .strip_prefix("async def ")
+            .or_else(|| text.strip_prefix("def "))
+        else {
             continue;
         };
         let name: String = rest
@@ -353,7 +356,10 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
         }
         let Some(header) = text.strip_suffix(':') else {
             if let Some(value) = text.strip_prefix("return ") {
-                out.push(format!("returns {}", rheo_reason::adapter::fence(value.trim())));
+                out.push(format!(
+                    "returns {}",
+                    rheo_reason::adapter::fence(value.trim())
+                ));
             } else {
                 out.push(python_clause(text));
             }
@@ -416,7 +422,10 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
                         rheo_reason::adapter::fence(condition)
                     ));
                 }
-                out.push(format!("otherwise {}", rheo_reason::adapter::fence(value.trim())));
+                out.push(format!(
+                    "otherwise {}",
+                    rheo_reason::adapter::fence(value.trim())
+                ));
                 return Ok(out);
             }
             let raw: Vec<&str> = block[at + 1..end]
@@ -495,7 +504,10 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
                 .map(|line| line.trim_end())
                 .filter(|line| !line.trim().is_empty())
                 .collect();
-            out.push(format!("then {}", rheo_reason::adapter::fence(&span.join("\n"))));
+            out.push(format!(
+                "then {}",
+                rheo_reason::adapter::fence(&span.join("\n"))
+            ));
             at = end;
             continue;
         }
@@ -635,7 +647,10 @@ fn tail_clause(tail: &str) -> Result<Option<String>, String> {
         .trim()
         .trim_end_matches(';')
         .trim();
-    Ok(Some(format!("returns {}", rheo_reason::adapter::fence(value))))
+    Ok(Some(format!(
+        "returns {}",
+        rheo_reason::adapter::fence(value)
+    )))
 }
 
 /// `try: return A` / `except E: return B` -> `returns `A`, or `B` when the
@@ -715,8 +730,12 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
         let inner = inner.trim();
         if let Some((value, var, iter, pred)) = comprehension_parts(inner) {
             return Ok(match pred {
-                Some(pred) if value == var => rheo_reason::adapter::filter_sentence(name, iter, var, pred),
-                Some(pred) => rheo_reason::adapter::composition_sentence(name, iter, pred, var, value),
+                Some(pred) if value == var => {
+                    rheo_reason::adapter::filter_sentence(name, iter, var, pred)
+                }
+                Some(pred) => {
+                    rheo_reason::adapter::composition_sentence(name, iter, pred, var, value)
+                }
                 None => rheo_reason::adapter::map_sentence(name, iter, var, value),
             });
         }
@@ -726,7 +745,9 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
     }
     if let Some((value, var, iter, pred)) = comprehension(expr) {
         return Ok(match pred {
-            Some(pred) if value == var => rheo_reason::adapter::filter_sentence(name, iter, var, pred),
+            Some(pred) if value == var => {
+                rheo_reason::adapter::filter_sentence(name, iter, var, pred)
+            }
             Some(pred) => rheo_reason::adapter::composition_sentence(name, iter, pred, var, value),
             None => rheo_reason::adapter::map_sentence(name, iter, var, value),
         });
@@ -736,7 +757,9 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
         .and_then(|rest| rest.strip_suffix(')'))
         .filter(|inner| simple(inner))
     {
-        return Ok(rheo_reason::adapter::reduce_sentence(name, "product", inner));
+        return Ok(rheo_reason::adapter::reduce_sentence(
+            name, "product", inner,
+        ));
     }
     // `len(text.splitlines())` counts the collection the expression names; the
     // collection may itself be a call, not only a parameter.
@@ -757,7 +780,9 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
         && (simple(left) || simple(right))
         && left != right
     {
-        return Ok(rheo_reason::adapter::arithmetic_sentence(name, left, op, right));
+        return Ok(rheo_reason::adapter::arithmetic_sentence(
+            name, left, op, right,
+        ));
     }
     // A value sentence is the shared law, not a Python mechanism: any
     // expression the grammar reads is returned as itself. The named branches
@@ -870,6 +895,18 @@ pub fn function_params(source: &str, name: &str) -> Option<String> {
     Some(source[at + 1..at + close].trim().to_string())
 }
 
+/// The declared return annotation of `name`, without the `->` or the colon.
+pub fn function_return(source: &str, name: &str) -> Option<String> {
+    let needle = format!("def {name}(");
+    let at = source.find(&needle)? + needle.len() - 1;
+    let close = close_paren(&source[at..])?;
+    let after = source[at + close + 1..].trim_start();
+    let ret = after.strip_prefix("->")?.trim_start();
+    let end = ret.find(':')?;
+    let ret = ret[..end].trim();
+    (!ret.is_empty()).then(|| ret.to_string())
+}
+
 /// The body's syntax for a shared `Spec`: the same `synth_body::from_spec`
 /// the Rust and TypeScript emitters consume, spelled in Python. A body the
 /// emitter does not declare refuses by name.
@@ -878,8 +915,19 @@ pub fn synthesize_spec(
     params: &str,
     spec: &rheo_reason::adapter::Spec,
 ) -> Result<GeneratedPy, String> {
+    synthesize_spec_with(name, params, None, spec)
+}
+
+/// The writer with the function's declared annotation. A source body keeps
+/// the type it declared: `def f(x) -> list[int]:`, not a stripped `def f(x):`.
+pub fn synthesize_spec_with(
+    name: &str,
+    params: &str,
+    ret: Option<&str>,
+    spec: &rheo_reason::adapter::Spec,
+) -> Result<GeneratedPy, String> {
     let body = rheo_reason::adapter::from_spec(spec)?;
-    let (source, body) = py_source(name, params, &body)?;
+    let (source, body) = py_source(name, params, ret, &body)?;
     Ok(GeneratedPy {
         source,
         name: name.to_string(),
@@ -908,7 +956,7 @@ pub fn synthesize(request: &str) -> Result<GeneratedPy, String> {
         .map(|(param, _)| param.as_str())
         .collect::<Vec<_>>()
         .join(", ");
-    let (source, expression) = py_source(&name, &params, &body)?;
+    let (source, expression) = py_source(&name, &params, None, &body)?;
     Ok(GeneratedPy {
         source,
         name,
@@ -919,9 +967,14 @@ pub fn synthesize(request: &str) -> Result<GeneratedPy, String> {
 fn py_source(
     name: &str,
     params: &str,
+    ret: Option<&str>,
     body: &rheo_reason::adapter::Body,
 ) -> Result<(String, String), String> {
     use rheo_reason::adapter::{Body, Reduction};
+    let head = match ret {
+        Some(ret) => format!("def {name}({params}) -> {ret}:"),
+        None => format!("def {name}({params}):"),
+    };
     match body {
         rheo_reason::adapter::Body::ValueDispatch { .. } => {
             Err("a value dispatch is not declared for Python".to_string())
@@ -940,7 +993,7 @@ fn py_source(
             let fallback = rheo_reason::adapter::unfence_code(fallback);
             let error = rheo_reason::adapter::unfence_code(error);
             let source = format!(
-                "def {name}({params}):\n    try:\n        return {attempt}\n    except {error}:\n        return {fallback}\n"
+                "{head}\n    try:\n        return {attempt}\n    except {error}:\n        return {fallback}\n"
             );
             Ok((source.clone(), source))
         }
@@ -967,14 +1020,13 @@ fn py_source(
             }
             match (acc, tail) {
                 (Some(acc), Some(tail)) => {
-                    let source = format!(
-                        "def {name}({params}):\n{lead}    {acc} = {expression}\n    return {tail}\n"
-                    );
+                    let source =
+                        format!("{head}\n{lead}    {acc} = {expression}\n    return {tail}\n");
                     Ok((source.clone(), source))
                 }
                 _ => {
                     let _ = init;
-                    Ok((py_function(name, params, &expression), expression))
+                    Ok((py_function(name, params, ret, &expression), expression))
                 }
             }
         }
@@ -987,14 +1039,14 @@ fn py_source(
         Body::Render { .. } => Err("a render is not declared for Python".to_string()),
         Body::Compute { left, op, right } => {
             let expression = format!("{left} {op} {right}");
-            Ok((py_function(name, params, &expression), expression))
+            Ok((py_function(name, params, ret, &expression), expression))
         }
         Body::Transform(transform) => {
             let expression = py_comprehension(transform);
-            Ok((py_function(name, params, &expression), expression))
+            Ok((py_function(name, params, ret, &expression), expression))
         }
         Body::Restate { steps, tail } => {
-            let mut out = format!("def {name}({params}):\n");
+            let mut out = format!("{head}\n");
             for (binding, value) in steps {
                 out.push_str(&format!("    {binding} = {value}\n"));
             }
@@ -1002,7 +1054,7 @@ fn py_source(
             Ok((out.clone(), out))
         }
         Body::Guards { arms, otherwise } => {
-            let mut out = format!("def {name}({params}):\n");
+            let mut out = format!("{head}\n");
             for (condition, outcome) in arms {
                 out.push_str(&format!("    if {condition}:\n        return {outcome}\n"));
             }
@@ -1010,7 +1062,7 @@ fn py_source(
             Ok((out.clone(), out))
         }
         Body::State(steps) => {
-            let mut out = format!("def {name}({params}):\n");
+            let mut out = format!("{head}\n");
             for step in steps {
                 let call = match step.relation {
                     rheo_reason::adapter::StateRelation::InsertFront => {
@@ -1079,7 +1131,7 @@ fn py_source(
                 }
                 (Reduction::Product, true) => {
                     let source = format!(
-                        "def {name}({params}):\n    total = 1\n    for value in {collection}:\n        total *= value\n    return total\n"
+                        "{head}\n    total = 1\n    for value in {collection}:\n        total *= value\n    return total\n"
                     );
                     return Ok((source, format!("loop over {collection}")));
                 }
@@ -1118,17 +1170,17 @@ fn py_source(
                     comp = py_comprehension(transform)
                 ),
             };
-            Ok((py_function(name, params, &expression), expression))
+            Ok((py_function(name, params, ret, &expression), expression))
         }
         Body::Sequence { stmts, tail } => {
-            let mut out = format!("def {name}({params}):\n");
+            let mut out = format!("{head}\n");
             out.push_str(&py_sequence(stmts, 1, tail.as_deref())?);
             Ok((out.clone(), out))
         }
         Body::Quote { value } => {
             // A quoted value is the source's own expression: the reader
             // attributed it, so the emitter returns it as written.
-            let source = format!("def {name}({params}):\n    return {value}\n");
+            let source = format!("{head}\n    return {value}\n");
             Ok((source, value.clone()))
         }
         Body::Quantify { .. } => {
@@ -1347,8 +1399,12 @@ fn py_reindent(value: &str, pad: &str) -> String {
     out
 }
 
-fn py_function(name: &str, params: &str, expression: &str) -> String {
-    format!("def {name}({params}):\n    return {expression}\n")
+fn py_function(name: &str, params: &str, ret: Option<&str>, expression: &str) -> String {
+    let head = match ret {
+        Some(ret) => format!("def {name}({params}) -> {ret}:"),
+        None => format!("def {name}({params}):"),
+    };
+    format!("{head}\n    return {expression}\n")
 }
 
 fn py_comprehension(transform: &rheo_reason::adapter::Transform) -> String {
@@ -1943,7 +1999,10 @@ def sign(x):
             text,
             "`evens` for each `x` in `xs` [when `x % 2 == 0` [then `yield x`]]."
         );
-        assert!(rheo_reason::adapter::project_prose("x", &text).is_ok(), "{text}");
+        assert!(
+            rheo_reason::adapter::project_prose("x", &text).is_ok(),
+            "{text}"
+        );
     }
 
     #[test]
@@ -2036,6 +2095,28 @@ def sign(x):
     }
 
     #[test]
+    fn an_async_def_is_enumerated() {
+        let source = "async def fetch_all(xs):\n    return xs\n";
+        assert_eq!(function_names(source), vec!["fetch_all".to_string()]);
+    }
+
+    #[test]
+    fn a_declaration_keeps_its_annotation() {
+        let source = "def evens(values: list[int]) -> list[int]:\n    return [v for v in values if v % 2 == 0]\n";
+        assert_eq!(
+            function_return(source, "evens").as_deref(),
+            Some("list[int]")
+        );
+        let params = function_params(source, "evens").expect("params");
+        let prose = explain_function(source, "evens").expect("explain");
+        let spec = rheo_reason::adapter::project_prose("p", &prose).expect("spec");
+        let made =
+            synthesize_spec_with("evens", &params, Some("list[int]"), &spec).expect("synthesize");
+        assert!(made.source.contains("-> list[int]:"), "{}", made.source);
+        assert_eq!(normalize_source(&made.source), normalize_source(source));
+    }
+
+    #[test]
     fn a_try_with_a_fallback_is_one_recovery_sentence() {
         let source = "def summary(self):\n    try:\n        return f\"{self.owner}: {self.balance}\"\n    except AttributeError:\n        return \"unknown\"\n";
         let sentence = explain_function(source, "summary").expect("recovery");
@@ -2103,7 +2184,10 @@ def sign(x):
         let source = "def f(c):\n    g()\n    if c:\n        return 1\n    return 2\n";
         let text = explain_function(source, "f").expect("step then arm");
         assert_eq!(text, "`f` then `g()`; returns `1` when `c`; otherwise `2`.");
-        assert!(rheo_reason::adapter::project_prose("p", &text).is_ok(), "{text}");
+        assert!(
+            rheo_reason::adapter::project_prose("p", &text).is_ok(),
+            "{text}"
+        );
     }
 
     #[test]
@@ -2124,8 +2208,7 @@ def sign(x):
     #[test]
     fn a_generator_loop_then_a_step_is_a_sequence() {
         // The tail is a quoted step, and the writer re-emits it as written.
-        let source =
-            "def pairs(xs):\n    for x in xs:\n        yield (x, x)\n    mark(\"done\")\n";
+        let source = "def pairs(xs):\n    for x in xs:\n        yield (x, x)\n    mark(\"done\")\n";
         let text = explain_function(source, "pairs").expect("tail step");
         assert_eq!(
             text,
@@ -2146,7 +2229,10 @@ def sign(x):
             text,
             "`pairs` for each `x` in `xs` [then `yield (x, x)`]; then `yield None`."
         );
-        assert!(rheo_reason::adapter::project_prose("p", &text).is_ok(), "{text}");
+        assert!(
+            rheo_reason::adapter::project_prose("p", &text).is_ok(),
+            "{text}"
+        );
     }
 
     #[test]
@@ -2154,8 +2240,7 @@ def sign(x):
         // A shared sentence may end an arm in a value (`returns `x``); inside a
         // loop that is a return statement of the loop's body, and the writer
         // places it at the block's indent, not at the keyword's.
-        let text =
-            "`find` for each `x` in `xs` [when `x < 0` [then `mark(x)`; returns `x`]]; returns `0`.";
+        let text = "`find` for each `x` in `xs` [when `x < 0` [then `mark(x)`; returns `x`]]; returns `0`.";
         let spec = rheo_reason::adapter::project_prose("p", text).expect("project");
         let made = synthesize_spec("find", "xs", &spec).expect("emit");
         assert_eq!(

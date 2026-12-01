@@ -420,7 +420,8 @@ fn check_py(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRepor
             let spec = rheo_reason::spec::project_prose("body", &explanation)?;
             let params = rheo_py::function_params(source, &name)
                 .ok_or_else(|| "the function has no parameter list".to_string())?;
-            let made = rheo_py::synthesize_spec(&name, &params, &spec)?;
+            let ret = rheo_py::function_return(source, &name);
+            let made = rheo_py::synthesize_spec_with(&name, &params, ret.as_deref(), &spec)?;
             Ok((spec, made))
         });
         match made {
@@ -1532,7 +1533,8 @@ fn optimize_py_with(
             let spec = rheo_reason::spec::project_prose("optimize", &prose)?;
             let params = rheo_py::function_params(&source, &name)
                 .ok_or_else(|| "the function has no parameter list".to_string())?;
-            rheo_py::synthesize_spec(&name, &params, &spec)
+            let ret = rheo_py::function_return(&source, &name);
+            rheo_py::synthesize_spec_with(&name, &params, ret.as_deref(), &spec)
         });
         match made {
             Ok(made) => {
@@ -2074,7 +2076,8 @@ pub fn write_py(file: &Path, name: &str, sentence: Option<&str>) -> Result<Write
     };
     let spec = rheo_reason::spec::project_prose("write", sentence)
         .map_err(|reason| format!("{name}: {reason}"))?;
-    let made = rheo_py::synthesize_spec(name, &params, &spec)
+    let ret = rheo_py::function_return(&source, name);
+    let made = rheo_py::synthesize_spec_with(name, &params, ret.as_deref(), &spec)
         .map_err(|reason| format!("{name}: {reason}"))?;
     if let Err(mismatch) = states_the_sentence(
         rheo_py::explain_function(&made.source, name),
