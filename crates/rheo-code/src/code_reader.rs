@@ -48,6 +48,35 @@ pub struct FunctionAudit {
     pub outcome: Result<String, String>,
 }
 
+/// The audit report for one code file: a count line and one line per
+/// function. The CLI and the service print this same text, so a file cannot
+/// read differently on the two surfaces.
+pub fn audit_report(path: &Path) -> Result<String, String> {
+    if !is_code_path(path) {
+        return Err(format!("{} has no code adapter", path.display()));
+    }
+    let source =
+        std::fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let report = audit(language_of(path), &source);
+    let explained = report
+        .iter()
+        .filter(|function| function.outcome.is_ok())
+        .count();
+    let mut out = format!(
+        "{}: {} functions, {explained} explained, {} refused\n",
+        path.display(),
+        report.len(),
+        report.len() - explained
+    );
+    for function in &report {
+        match &function.outcome {
+            Ok(prose) => out.push_str(&format!("  {:<24} explained: {prose}\n", function.name)),
+            Err(reason) => out.push_str(&format!("  {:<24} refused: {reason}\n", function.name)),
+        }
+    }
+    Ok(out)
+}
+
 /// Every function in `source`, with the explainer's verdict and its reason.
 pub fn audit(language: Language, source: &str) -> Vec<FunctionAudit> {
     let names = match language {
