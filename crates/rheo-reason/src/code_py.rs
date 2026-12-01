@@ -234,6 +234,13 @@ fn explain_body(name: &str, body: &str) -> Result<String, String> {
     if let Some(expr) = rest.strip_prefix("return ") {
         return expression(name, expr.trim()).map(|text| with_prefix(text, &prefix));
     }
+    // A recovery: a `try` that returns a value and an `except` that returns a
+    // fallback. The sentence names the attempt and the fallback, not a quote.
+    if rest.starts_with("try:")
+        && let Some(text) = try_except(name, rest)
+    {
+        return Ok(with_prefix(text, &prefix));
+    }
     // A run of call statements (a test's assertions) is a statement run: each
     // is quoted with its span, never named as a mechanism.
     if let Some(text) = statement_run(name, rest, &prefix) {
@@ -484,6 +491,52 @@ fn loop_tail(name: &str, prefix: &str, body: &str) -> Result<String, String> {
         value: &value,
         tail: ret,
     }))
+}
+
+/// `try: return A` / `except E: return B` -> `returns `A`, or `B` when the
+/// attempt raises `E``. A `try` the adapter cannot read as one value refuses.
+fn try_except(name: &str, body: &str) -> Option<String> {
+    let mut lines = body.lines();
+    if lines.next()?.trim() != "try:" {
+        return None;
+    }
+    let mut attempt: Vec<&str> = Vec::new();
+    let mut handler: Vec<&str> = Vec::new();
+    let mut exception = None;
+    let mut in_handler = false;
+    for line in lines {
+        if line.trim().is_empty() {
+            continue;
+        }
+        if !line.starts_with(' ') && !line.starts_with('\t') {
+            let rest = line.trim().strip_prefix("except ")?;
+            if in_handler {
+                return None;
+            }
+            in_handler = true;
+            exception = Some(rest.trim_end_matches(':').trim().to_string());
+            continue;
+        }
+        if in_handler {
+            handler.push(line.trim());
+        } else {
+            attempt.push(line.trim());
+        }
+    }
+    let [attempt] = attempt.as_slice() else {
+        return None;
+    };
+    let [handler] = handler.as_slice() else {
+        return None;
+    };
+    let value = attempt.strip_prefix("return ")?;
+    let fallback = handler.strip_prefix("return ")?;
+    Some(format!(
+        "`{name}` returns {}, or {} when the attempt raises {}.",
+        crate::prose::fence(value),
+        crate::prose::fence(fallback),
+        crate::prose::fence(&exception?)
+    ))
 }
 
 /// An exit guard followed by a sequence: `if c: return/raise` then statements
@@ -1580,6 +1633,15 @@ def sign(x):
         let sum_of =
             synthesize("add a function named sumOf that returns the sum of values").expect("case");
         assert!(sum_of.source.contains("def sumOf("), "{}", sum_of.source);
+    }
+
+    #[test]
+    fn a_try_with_a_fallback_is_one_recovery_sentence() {
+        let source = "def summary(self):\n    try:\n        return f\"{self.owner}: {self.balance}\"\n    except AttributeError:\n        return \"unknown\"\n";
+        assert_eq!(
+            explain_function(source, "summary").expect("recovery"),
+            "`summary` returns `f\"{self.owner}: {self.balance}\"`, or `\"unknown\"` when the attempt raises `AttributeError`."
+        );
     }
 
     #[test]
