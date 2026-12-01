@@ -34,14 +34,17 @@ and [`docs/archive/tasks-2026-11-30.md`](./docs/archive/tasks-2026-11-30.md)
 
 ## Next work
 
-1. **The remaining 19 `refused_synth`.** Six shapes, none dominant: dispatch
+1. **The remaining 20 `refused_synth`.** Six shapes, none dominant: dispatch
    keys that are not string literals, a quoted comparison as a binding value,
    an action match with a return, a dispatch with no declared parameter, and
    two flat-clause shapes. Each needs one measured law, not a patch; the log
    holds the attempts.
-2. **The third copy form.** `keeps each note in notes` into `Vec<Note>` from
-   `&[Note]` needs `.cloned()`; the sentence states no copy, so the emitter
-   refuses by name until the form can be said (`keeps each cloned x`).
+2. **Copy forms are stated, not guessed (done 2026-11-30).** `keeps each
+   cloned note …` parses the cue out of the binder, carries it in `Transform`,
+   emits `.cloned()`, and reads `.filter(…).cloned().collect()` back; `copied`
+   likewise. A borrowed element into an owned `Vec<T>` with no stated form
+   refuses by name (`Vec<T>` has no `FromIterator<&T>`). A `copied` filter with
+   a pattern binder (`|&value|`) no longer doubles the `&`.
 3. **Program items 3–8** below: the seam's last two rows, the translator's one
    refusal, the crate split, and the tooling (`docs/plantools.md`, gated on
    `tasks-erg.md`).
