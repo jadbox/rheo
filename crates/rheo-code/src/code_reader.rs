@@ -198,7 +198,12 @@ pub fn is_prose_path(path: &Path) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FunctionAudit {
     pub name: String,
-    /// The explanation on success, the named refusal otherwise.
+    /// The body's clause sentence on success, the named refusal otherwise.
+    /// This is the logical form `map` replays; it is not the audit's line.
+    pub sentence: Result<String, String>,
+    /// The audit's line on success: the declaration's contract and the
+    /// sentence's mechanism, not the clause echo. The same named refusal
+    /// otherwise, so the count line and the verdict cannot disagree.
     pub outcome: Result<String, String>,
 }
 
@@ -235,7 +240,7 @@ pub fn audit_report(path: &Path) -> Result<String, String> {
     );
     for function in &report {
         match &function.outcome {
-            Ok(prose) => out.push_str(&format!("  {:<24} explained: {prose}\n", function.name)),
+            Ok(line) => out.push_str(&format!("  {:<24} explained: {line}\n", function.name)),
             Err(reason) => out.push_str(&format!("  {:<24} refused: {reason}\n", function.name)),
         }
     }
@@ -250,9 +255,17 @@ pub fn audit(language: Language, source: &str) -> Vec<FunctionAudit> {
         // not a function to explain. It is skipped, not reported as a refusal:
         // the same file must not count differently from `check`.
         .filter(|name| defined(language, source, name))
-        .map(|name| FunctionAudit {
-            outcome: explain(language, source, &name),
-            name,
+        .map(|name| {
+            let sentence = explain(language, source, &name);
+            let outcome = match &sentence {
+                Ok(text) => Ok(contract_line(language, source, &name, text)),
+                Err(reason) => Err(reason.clone()),
+            };
+            FunctionAudit {
+                name,
+                sentence,
+                outcome,
+            }
         })
         .collect()
 }
@@ -437,6 +450,165 @@ pub fn declaration_contract(
         )
     };
     Ok(format!("takes {arguments}; {value}"))
+}
+
+/// The audit's one line for an explained function: what a caller may rely on.
+/// The declaration states the arity and the return; the sentence's projection
+/// states the mechanism. A declaration or sentence outside the declared tables
+/// is named; the line never falls back to the clause echo or to a guess.
+pub fn contract_line(language: Language, source: &str, name: &str, sentence: &str) -> String {
+    let declaration = declaration_contract(language, source, name)
+        .unwrap_or_else(|reason| format!("signature refused: {reason}"));
+    let mechanism = rheo_reason::spec::project_prose("contract", sentence)
+        .and_then(|spec| mechanism_summary(&spec))
+        .unwrap_or_else(|reason| format!("none ({reason})"));
+    format!("{declaration}; mechanism: {mechanism}")
+}
+
+/// The sentence's own contract in one line: the principal declared mechanism
+/// and nothing else. The vocabulary is the engine's effect table, not a second
+/// language; a sentence with no principal mechanism refuses by name.
+///
+/// One law for both surfaces: the CLI's `explain` line prints this summary, so
+/// `rheo-cli` must call this function rather than keep a copy of the table.
+pub fn mechanism_summary(spec: &rheo_reason::spec::Spec) -> Result<String, String> {
+    let find = |kinds: &[&str]| {
+        spec.effects
+            .iter()
+            .find(|effect| kinds.contains(&effect.kind))
+    };
+    if let Some(effect) = find(&["fold", "reduce", "loop_sum", "loop_product"]) {
+        let op = match effect.kind {
+            "fold" | "reduce" => effect.object.as_str(),
+            "loop_sum" => "sum",
+            _ => "product",
+        };
+        return Ok(format!("{op} of `{}`", effect.relation));
+    }
+    if let Some(first) = find(&["first", "first_index"]) {
+        let verb = if first.kind == "first" {
+            "the first"
+        } else {
+            "the index of the first"
+        };
+        return Ok(format!(
+            "{verb} `{}` in `{}` when `{}`",
+            first.form, first.subject, first.relation
+        ));
+    }
+    if let Some(map) = find(&["map", "map_ref"]) {
+        return Ok(format!(
+            "maps each `{}` in `{}` to `{}`",
+            map.relation, map.subject, map.object
+        ));
+    }
+    if let Some(filter) = find(&["filter"]) {
+        let condition = match filter.relation.as_str() {
+            "lt" => format!("is below `{}`", filter.object),
+            "gt" => format!("is above `{}`", filter.object),
+            "eq" => format!("equals `{}`", filter.object),
+            _ => filter.object.clone(),
+        };
+        return Ok(format!("keeps `{}` when `{condition}`", filter.subject));
+    }
+    if let Some(state) = find(&["state"]) {
+        let verb = match state.relation.as_str() {
+            "append" => "appends to",
+            "append_text" => "writes to",
+            "set" => "sets",
+            "add" => "accumulates",
+            "subtract" => "subtracts from",
+            "multiply" => "multiplies",
+            "divide" => "divides",
+            _ => "updates",
+        };
+        return Ok(match find(&["loop"]) {
+            Some(loop_) => format!("{verb} `{}` over `{}`", state.subject, loop_.relation),
+            None => format!("{verb} `{}`", state.subject),
+        });
+    }
+    if let Some(loop_) = find(&["loop"]) {
+        return Ok(format!("a loop over `{}`", loop_.relation));
+    }
+    if let Some(stmt) = find(&["stmt"]) {
+        // A quoted control statement is a loop the reader declined to
+        // decompose; naming it is more useful than "a statement".
+        let quoted = stmt.object.trim().trim_matches('`').trim();
+        if ["for ", "while ", "loop ", "do "]
+            .iter()
+            .any(|cue| quoted.starts_with(cue))
+        {
+            return Ok("a quoted loop".to_string());
+        }
+        return Ok("a statement".to_string());
+    }
+    if find(&["compute"]).is_some() {
+        return Ok("an arithmetic value".to_string());
+    }
+    // The projector declares an empty body as `unit`; the audit may not call a
+    // declared mechanism undeclared.
+    if find(&["unit"]).is_some() {
+        return Ok("does nothing".to_string());
+    }
+    if find(&["when", "guard", "retif"]).is_some() {
+        return Ok("a guard".to_string());
+    }
+    if find(&["arm"]).is_some() {
+        return Ok("a guard chain".to_string());
+    }
+    if find(&["case", "dispatch", "match_value", "match_default"]).is_some() {
+        return Ok("a dispatch".to_string());
+    }
+    if let Some(recover) = find(&["recover"]) {
+        return Ok(format!(
+            "the attempt falls back to `{}` on `{}`",
+            recover.object, recover.relation
+        ));
+    }
+    if let Some(quote) = find(&["quote"]) {
+        return Ok(value_summary(&quote.object).to_string());
+    }
+    if let Some(ret) = find(&["return"]) {
+        // The two return laws orient the value differently.
+        let value = if ret.relation == "then" {
+            &ret.object
+        } else {
+            &ret.relation
+        };
+        return Ok(value_summary(value).to_string());
+    }
+    if find(&["bind"]).is_some() {
+        return Ok("a binding".to_string());
+    }
+    Err("the mechanism is not in the declared table".to_string())
+}
+
+/// A quoted value's form: a literal, a comparison, or a call. A lexical
+/// classification of the sentence's own span, not a parse of the expression.
+fn value_summary(text: &str) -> &'static str {
+    let text = text.trim().trim_matches('`').trim();
+    if text.is_empty() {
+        return "a value";
+    }
+    let first = text.chars().next().unwrap_or(' ');
+    if first.is_ascii_digit() || first == '"' || first == '\'' || matches!(text, "true" | "false") {
+        return "a literal";
+    }
+    // A closure argument (`find(|i| i.sku == sku)`) carries a comparison
+    // inside a call; the call is the value's form.
+    if !text.contains('|')
+        && [
+            " == ", " != ", " === ", " !== ", " < ", " > ", " <= ", " >= ", " && ", " || ",
+        ]
+        .iter()
+        .any(|op| text.contains(op))
+    {
+        return "a comparison";
+    }
+    if text.contains('(') {
+        return "a call";
+    }
+    "a value"
 }
 
 /// The declaration's signature and source line for `name`, through the one
@@ -670,6 +842,35 @@ mod tests {
         assert_eq!(
             declaration_contract(Language::Python, "def f(x):\n    return x\n", "f").as_deref(),
             Ok("takes 1 argument; no declared return")
+        );
+    }
+
+    #[test]
+    fn the_audit_line_states_the_contract_not_the_clause_echo() {
+        let source = "pub fn add(a: i64, b: i64) -> i64 {\n    a + b\n}\n";
+        let report = audit(Language::Rust, source);
+        assert_eq!(
+            report[0].outcome.as_deref(),
+            Ok("takes 2 arguments; returns `i64`; mechanism: an arithmetic value")
+        );
+        // The sentence is the logical form `map` replays; it is not the line.
+        assert_eq!(report[0].sentence.as_deref(), Ok("`add` returns `a + b`."));
+    }
+
+    #[test]
+    fn an_undeclared_return_and_an_empty_body_are_named() {
+        // TypeScript infers an unannotated return: the line refuses the
+        // signature by name instead of guessing a kind.
+        let source = "export function f(x) {\n  return x;\n}\n";
+        assert_eq!(
+            audit(Language::TypeScript, source)[0].outcome.as_deref(),
+            Ok("signature refused: `f` declares no return type; mechanism: a value")
+        );
+        // A projector-declared mechanism is not called undeclared.
+        let source = "pub fn empty() {}\n";
+        assert_eq!(
+            audit(Language::Rust, source)[0].outcome.as_deref(),
+            Ok("takes no arguments; returns nothing; mechanism: does nothing")
         );
     }
 

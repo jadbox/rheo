@@ -194,9 +194,19 @@ export function opaque(text: string): number {
         "{stdout}"
     );
     assert!(stdout.contains("sumOf"), "{stdout}");
-    assert!(stdout.contains("explained"), "{stdout}");
+    // The audit states the contract, not the clause echo: the arity and the
+    // declared return, then the sentence's own mechanism.
+    assert!(
+        stdout
+            .contains("explained: takes 1 argument; returns `number`; mechanism: sum of `values`"),
+        "{stdout}"
+    );
     assert!(stdout.contains("opaque"), "{stdout}");
-    assert!(stdout.contains("returns"), "{stdout}");
+    assert!(
+        stdout.contains("explained: takes 1 argument; returns `number`; mechanism: a call"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("explained: `sumOf`"), "{stdout}");
     let _ = fs::remove_dir_all(dir);
 }
 
@@ -331,10 +341,15 @@ fn a_directory_audit_explains_when_asked_and_a_check_skips_prose() {
         )
     };
     let (stdout, stderr, code) = run("audit", true);
+    // The explained line is the declaration's contract and the sentence's
+    // mechanism, never the clause echo.
     assert!(
-        stdout.contains("explained: `add` returns"),
+        stdout.contains(
+            "explained: takes 2 arguments; returns `i64`; mechanism: an arithmetic value"
+        ),
         "{stdout:?} {stderr:?}"
     );
+    assert!(!stdout.contains("explained: `add` returns"), "{stdout:?}");
     assert_eq!(code, Some(0), "{stdout:?} {stderr:?}");
     let (stdout, stderr, code) = run("check", false);
     assert!(!stdout.contains("notes.md"), "{stdout:?} {stderr:?}");

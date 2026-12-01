@@ -420,144 +420,6 @@ fn claim_gate(file: &Path, text: &str) -> Result<(), String> {
     ))
 }
 
-/// The sentence's own contract in one line: the principal declared mechanism
-/// and nothing else. The vocabulary is the engine's effect table, not a second
-/// language; a sentence with no principal mechanism refuses by name.
-fn mechanism_summary(spec: &rheo_reason::spec::Spec) -> Result<String, String> {
-    let find = |kinds: &[&str]| {
-        spec.effects
-            .iter()
-            .find(|effect| kinds.contains(&effect.kind))
-    };
-    if let Some(effect) = find(&["fold", "reduce", "loop_sum", "loop_product"]) {
-        let op = match effect.kind {
-            "fold" | "reduce" => effect.object.as_str(),
-            "loop_sum" => "sum",
-            _ => "product",
-        };
-        return Ok(format!("{op} of `{}`", effect.relation));
-    }
-    if let Some(first) = find(&["first", "first_index"]) {
-        let verb = if first.kind == "first" {
-            "the first"
-        } else {
-            "the index of the first"
-        };
-        return Ok(format!(
-            "{verb} `{}` in `{}` when `{}`",
-            first.form, first.subject, first.relation
-        ));
-    }
-    if let Some(map) = find(&["map", "map_ref"]) {
-        return Ok(format!(
-            "maps each `{}` in `{}` to `{}`",
-            map.relation, map.subject, map.object
-        ));
-    }
-    if let Some(filter) = find(&["filter"]) {
-        let condition = match filter.relation.as_str() {
-            "lt" => format!("is below `{}`", filter.object),
-            "gt" => format!("is above `{}`", filter.object),
-            "eq" => format!("equals `{}`", filter.object),
-            _ => filter.object.clone(),
-        };
-        return Ok(format!("keeps `{}` when `{condition}`", filter.subject));
-    }
-    if let Some(state) = find(&["state"]) {
-        let verb = match state.relation.as_str() {
-            "append" => "appends to",
-            "append_text" => "writes to",
-            "set" => "sets",
-            "add" => "accumulates",
-            "subtract" => "subtracts from",
-            "multiply" => "multiplies",
-            "divide" => "divides",
-            _ => "updates",
-        };
-        return Ok(match find(&["loop"]) {
-            Some(loop_) => format!("{verb} `{}` over `{}`", state.subject, loop_.relation),
-            None => format!("{verb} `{}`", state.subject),
-        });
-    }
-    if let Some(loop_) = find(&["loop"]) {
-        return Ok(format!("a loop over `{}`", loop_.relation));
-    }
-    if let Some(stmt) = find(&["stmt"]) {
-        // A quoted control statement is a loop the reader declined to
-        // decompose; naming it is more useful than "a statement".
-        let quoted = stmt.object.trim().trim_matches('`').trim();
-        if ["for ", "while ", "loop ", "do "]
-            .iter()
-            .any(|cue| quoted.starts_with(cue))
-        {
-            return Ok("a quoted loop".to_string());
-        }
-        return Ok("a statement".to_string());
-    }
-    if find(&["compute"]).is_some() {
-        return Ok("an arithmetic value".to_string());
-    }
-    if find(&["when", "guard", "retif"]).is_some() {
-        return Ok("a guard".to_string());
-    }
-    if find(&["arm"]).is_some() {
-        return Ok("a guard chain".to_string());
-    }
-    if find(&["case", "dispatch", "match_value", "match_default"]).is_some() {
-        return Ok("a dispatch".to_string());
-    }
-    if let Some(recover) = find(&["recover"]) {
-        return Ok(format!(
-            "the attempt falls back to `{}` on `{}`",
-            recover.object, recover.relation
-        ));
-    }
-    if let Some(quote) = find(&["quote"]) {
-        return Ok(value_summary(&quote.object).to_string());
-    }
-    if let Some(ret) = find(&["return"]) {
-        // The two return laws orient the value differently.
-        let value = if ret.relation == "then" {
-            &ret.object
-        } else {
-            &ret.relation
-        };
-        return Ok(value_summary(value).to_string());
-    }
-    if find(&["bind"]).is_some() {
-        return Ok("a binding".to_string());
-    }
-    Err("the mechanism is not in the declared table".to_string())
-}
-
-/// A quoted value's form: a literal, a comparison, or a call. A lexical
-/// classification of the sentence's own span, not a parse of the expression.
-fn value_summary(text: &str) -> &'static str {
-    let text = text.trim().trim_matches('`').trim();
-    if text.is_empty() {
-        return "a value";
-    }
-    let first = text.chars().next().unwrap_or(' ');
-    if first.is_ascii_digit() || first == '"' || first == '\'' || matches!(text, "true" | "false") {
-        return "a literal";
-    }
-    // A closure argument (`find(|i| i.sku == sku)`) carries a comparison
-    // inside a call; the call is the value's form.
-    if !text.contains('|')
-        && [
-            " == ", " != ", " === ", " !== ", " < ", " > ", " <= ", " >= ", " && ", " || ",
-        ]
-        .iter()
-        .any(|op| text.contains(op))
-    {
-        return "a comparison";
-    }
-    if text.contains('(') {
-        return "a call";
-    }
-    "a value"
-}
-
 /// `review <doc> against <code>`: every document claim that names a function is
 /// checked against its declaration. A mismatch names the field and both spans;
 /// a claim that names no function is not compared. Rust and TypeScript share
@@ -948,6 +810,73 @@ fn note_emit(file: &Path) {
     );
 }
 
+/// `audit --dead-code <path>`: candidates for unreferenced functions. A
+/// name-reference scan, not a call graph (decision 0162): a bare name that
+/// occurs no more than once in the searched code files is a candidate, and
+/// the report says so rather than claiming proof.
+fn dead_code_path(path: &Path) -> Result<ExitCode, String> {
+    let root = if path.is_dir() {
+        path.to_path_buf()
+    } else {
+        path.parent().unwrap_or(path).to_path_buf()
+    };
+    let mut files = Vec::new();
+    collect_code(&root, &mut files)?;
+    let mut sources: Vec<(PathBuf, rheo_code::code_reader::Language, String)> = Vec::new();
+    for file in &files {
+        let Some(adapter) = rheo_code::code_reader::adapter_for(file) else {
+            continue;
+        };
+        let Some(language) = adapter.language else {
+            continue;
+        };
+        if let Ok(source) = fs::read_to_string(file) {
+            sources.push((file.clone(), language, source));
+        }
+    }
+    if sources.is_empty() {
+        return Err(format!(
+            "{} holds no code file with an adapter",
+            root.display()
+        ));
+    }
+    let mut total = 0usize;
+    let mut candidates = 0usize;
+    for (file, language, source) in &sources {
+        for name in rheo_code::code_reader::function_names(*language, source) {
+            total += 1;
+            let bare = name
+                .rsplit(['.', ':'])
+                .next()
+                .unwrap_or(name.as_str())
+                .trim();
+            let references: usize = sources
+                .iter()
+                .map(|(_, _, text)| word_count(text, bare))
+                .sum();
+            if references <= 1 {
+                candidates += 1;
+                println!(
+                    "{}:{name}  candidate ({references} reference(s) in {})",
+                    file.display(),
+                    root.display()
+                );
+            }
+        }
+    }
+    println!(
+        "{total} functions, {candidates} unreferenced candidate(s) in {}",
+        root.display()
+    );
+    Ok(ExitCode::SUCCESS)
+}
+
+fn word_count(text: &str, needle: &str) -> usize {
+    text.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
+        .filter(|word| *word == needle)
+        .count()
+}
+
 fn audit_file(path: &Path) -> Result<ExitCode, String> {
     // A document's claims are judged by the prose law, a body's by the code
     // reader. `audit` is one verb; the file decides the reader.
@@ -1008,9 +937,11 @@ pub(crate) fn map_path(path: &str) -> Result<ExitCode, String> {
         };
         for function in rheo_code::code_reader::audit(language, &source) {
             total += 1;
-            match &function.outcome {
+            match &function.sentence {
                 Ok(sentence) => {
                     explained += 1;
+                    // `map` prints the replayable sentence; `audit` prints the
+                    // contract line (`outcome`).
                     println!("{}:{}\t{sentence}", file.display(), function.name);
                 }
                 Err(reason) => {
@@ -1511,7 +1442,9 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
         // `simplify <path>` is the action; `simplify "<plan>"` is the prose
         // rewrite. The target decides, not the verb: a path that exists on disk
         // can never be a travel step.
-        for verb in ["simplify ", "clean up ", "reduce ", "tidy ", "compact "] {
+        // `compact` is the condensation preview/copy (decision 0162); the
+        // in-place rewrite is `simplify`.
+        for verb in ["simplify ", "clean up ", "reduce ", "tidy "] {
             if let Some(rest) = lower.strip_prefix(verb) {
                 let target = trimmed[verb.len()..].trim().trim_matches('"').trim();
                 if !target.is_empty() && resolve_target(target).is_ok() {
@@ -1520,6 +1453,19 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                 if verb == "simplify " && !rest.trim().is_empty() && !target.is_empty() {
                     return Ok(Some(simplify_plan(target)?));
                 }
+            }
+        }
+        // `compact <code path>` used to be a silent simplify alias. It is a
+        // refusal: the preview is the condenser, the rewrite is `simplify`,
+        // and detection is `audit --dead-code`.
+        if lower.starts_with("compact ") {
+            let target = trimmed["compact ".len()..].trim().trim_matches('"').trim();
+            if !target.is_empty() && resolve_target(target).is_ok() {
+                return Err(
+                    "`compact` condenses with a preview; the in-place rewrite is \
+                     `simplify <path>`, and dead code is `audit --dead-code <path>`"
+                        .to_string(),
+                );
             }
         }
         if lower.starts_with("map ") {
@@ -1576,7 +1522,7 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                     // line: which declared mechanism, and the return kind. A
                     // sentence outside the table refuses by name.
                     match rheo_reason::spec::project_prose("explain", &prose) {
-                        Ok(spec) => match mechanism_summary(&spec) {
+                        Ok(spec) => match rheo_code::code_reader::mechanism_summary(&spec) {
                             Ok(mechanism) => println!(
                                 "  mechanism: {mechanism}; {}",
                                 returns
@@ -1640,6 +1586,17 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
         ] {
             if lower.starts_with(prefix) {
                 let mut text = trimmed[prefix.len()..].trim();
+                // `--dead-code` is a read-only name-reference report, not a
+                // document surface (decision 0162).
+                let mut dead_code = args.iter().any(|arg| arg == "--dead-code");
+                if let Some(rest) = text.strip_suffix("--dead-code") {
+                    text = rest.trim();
+                    dead_code = true;
+                }
+                if let Some(rest) = text.strip_prefix("--dead-code") {
+                    text = rest.trim();
+                    dead_code = true;
+                }
                 // `--docstring` is the document surface of a Python file, not
                 // part of the path. It may be in the prompt or its own arg.
                 let mut docstring = args.iter().any(|arg| arg == "--docstring");
@@ -1659,6 +1616,9 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                         Ok(Target::Dir(dir)) => dir.to_string_lossy().into_owned(),
                         Err(reason) => return Err(reason),
                     };
+                    if dead_code {
+                        return Ok(Some(dead_code_path(Path::new(&path))?));
+                    }
                     if docstring {
                         return Ok(Some(docstring_report(Path::new(&path))?));
                     }
@@ -1905,7 +1865,9 @@ mod tests {
     #[test]
     fn a_mechanism_line_names_the_declared_mechanism() {
         let summary = |sentence: &str| {
-            mechanism_summary(&rheo_reason::spec::project_prose("x", sentence).expect("spec"))
+            rheo_code::code_reader::mechanism_summary(
+                &rheo_reason::spec::project_prose("x", sentence).expect("spec"),
+            )
         };
         assert_eq!(
             summary(
