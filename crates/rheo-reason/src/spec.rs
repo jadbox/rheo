@@ -2771,9 +2771,10 @@ fn dispatch(text: &str) -> Option<Dispatch> {
         let clause = clause.trim();
         let clause = clause.strip_prefix("returns ").unwrap_or(clause).trim();
         let (value, rest) = clause.split_once(" when ")?;
-        let (subject, key) = rest
-            .split_once(" is ")
-            .or_else(|| rest.split_once(" == "))?;
+        // A dispatch key is an identity: `S is K`. A `==` is a code
+        // comparison (`expr % 2 == 0`) and belongs to the value-if law; reading
+        // it as a key fabricated a match over `expr % 2`.
+        let (subject, key) = rest.split_once(" is ")?;
         let value = value.trim().trim_matches('`').trim().to_string();
         let subject = subject.trim().trim_matches('`').trim().to_string();
         let key = key.trim().trim_matches('`').trim().to_string();

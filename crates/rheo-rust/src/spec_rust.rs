@@ -1884,10 +1884,25 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
     if spec.effects.iter().any(|effect| effect.kind == "case") {
         let signature =
             signature.ok_or("a dispatch needs the declared signature of the function")?;
-        let (name, param, ty, ret) = crate::signature_one_param(signature)
-            .ok_or("a dispatch needs one declared parameter and a return")?;
-        let param_kind = type_kind(&ty).ok_or("a dispatch needs a primitive parameter")?;
+        // The dispatch is over the sentence's own scrutinee (`kind`, or a
+        // method call like `self.outcome()`); it need not be the first
+        // parameter. The key kind is the ground literal's own kind.
+        let (name, param, ret) = signature_parts(signature)
+            .ok_or("a dispatch needs a declared signature with a return")?;
         let ret_kind = type_kind(&ret).ok_or("a dispatch needs a primitive return")?;
+        let param_kind = spec
+            .effects
+            .iter()
+            .find(|effect| effect.kind == "case")
+            .and_then(|effect| literal_kind(&effect.subject))
+            .ok_or("a dispatch needs literal keys")?;
+        let scrutinee = spec
+            .effects
+            .iter()
+            .find(|effect| effect.kind == "case")
+            .map(|effect| effect.relation.clone())
+            .filter(|scrutinee| !scrutinee.is_empty())
+            .unwrap_or_else(|| param.clone());
         let mut parts = Vec::new();
         for case in spec.effects.iter().filter(|effect| effect.kind == "case") {
             if literal_kind(&case.subject) != Some(param_kind) {
@@ -1918,13 +1933,14 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
         // The declared mechanism is a total literal dispatch: its canonical
         // form is a `match`, not a chain of `if` guards.
         parts.push(format!("_ => {},", default.object));
-        let body = format!("match {param} {{\n    {}\n}}", parts.join("\n    "));
+        let body = format!("match {scrutinee} {{\n    {}\n}}", parts.join("\n    "));
         let source = format!("{signature} {{\n    {body}\n}}\n");
+        let params = if param.is_empty() { Vec::new() } else { vec![param] };
         return Ok(Generated {
             source,
             name,
             body,
-            params: vec![param],
+            params,
             sample: Vec::new(),
             expected: false,
         });

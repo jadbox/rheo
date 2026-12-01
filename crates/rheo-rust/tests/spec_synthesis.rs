@@ -581,3 +581,34 @@ fn a_value_ending_in_a_string_literal_keeps_its_quotes() {
     let made = synth_with(&spec, Some("fn f(param: &str) -> bool")).expect("synth");
     assert!(made.body.contains("param == \"&mut self\""), "{}", made.body);
 }
+
+#[test]
+fn a_code_comparison_is_not_a_dispatch_key() {
+    // `x % 2 == 0` is a condition, not `x is 0`: the sentence is an if chain.
+    let spec = project_prose(
+        "body",
+        "`pick` returns `\"dev\"` when `value % 2 == 0`; otherwise `\"heldout\"`.",
+    )
+    .expect("if chain");
+    assert!(
+        spec.effects.iter().any(|effect| effect.kind == "if_value"),
+        "{:?}",
+        spec.effects.iter().map(|effect| &effect.kind).collect::<Vec<_>>()
+    );
+    assert!(!spec.effects.iter().any(|effect| effect.kind == "case"));
+    let made = synth_with(&spec, Some("pub fn pick(value: usize) -> &'static str")).expect("synth");
+    assert!(made.body.contains("if value % 2 == 0"), "{}", made.body);
+}
+
+#[test]
+fn a_method_dispatch_matches_its_own_scrutinee() {
+    // The scrutinee is `self.outcome()`, not the (absent) first parameter.
+    let spec = project_prose(
+        "body",
+        "`reason_code` returns `\"answered\"` when `self.outcome()` is `\"answered\"`; returns `\"no_attested_answer\"` when `self.outcome()` is `\"unknown\"`; otherwise `\"unsupported_request\"`.",
+    )
+    .expect("dispatch");
+    let made = synth_with(&spec, Some("fn reason_code(&self) -> &'static str")).expect("synth");
+    assert!(made.body.contains("match self.outcome()"), "{}", made.body);
+    assert!(made.body.contains("\"unknown\" => \"no_attested_answer\""), "{}", made.body);
+}
