@@ -338,6 +338,26 @@ with this turn's prose law as a new body), `refused_synth 31 → 28`,
 `refused_spec 0`, `wrong 0`; `check_structural` and the two TS append sites
 (`explain_bound`, `loop_tail`) now parse their target.
 
+**Dogfood: a guarded projected fold on real code (2026-11-30).**
+`tmpagent/ledger` gains
+
+```rust
+pub fn positive_total(entries: &[Entry]) -> i64 {
+    let mut sum = 0;
+    for entry in entries {
+        if entry.amount > 0 {
+            sum += entry.amount;
+        }
+    }
+    sum
+}
+```
+
+with a covering test. `rheo ask optimize` rewrote it to
+`entries.iter().filter(|entry| entry.amount > 0).map(|entry| entry.amount).sum()`,
+the crate's tests are green, and the body reads back identical. The guarded and
+projected fold law is the live one; 1 rewritten, 0 refused.
+
 ## Optimizer reach (measured 2026-11-30)
 
 The bottleneck is not a missing law but the **declaration spelling** and test
