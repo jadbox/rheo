@@ -1,5 +1,12 @@
 # Tasks — rheo-llm
 
+> **Keep this file under 300 lines.** It is an index, not a ledger: the state
+> table, the next work, the live laws, one acceptance and one status line per
+> program item, and the open defects. Any dated record, measurement narrative,
+> attempt or loser goes to [`log.md`](./log.md); anything finished and settled
+> goes to the current `docs/archive/tasks-YYYY-MM-DD.md`. When a section grows,
+> move its history out rather than adding a subsection.
+
 **North star.** Generalized intelligence over Rust, code in general, and prose:
 a feature request becomes a checked program; a body becomes its contract in
 prose; a document's claims are judged as clauses with spans. Commander Data
@@ -226,6 +233,15 @@ stays the single index of what moves.
 - **The LSP index budget is wall-clock.** `RHEO_LSP_READY_MS` (20 s default)
   bounds the wait for `cachePriming`; a cold graph on a loaded machine exceeds
   it. The refusal names the knob.
+- **A terminated call reads as a value.** `self.sessions.insert(…);` ends a
+  unit body and is read "returns `…`", so the writer drops the `;`
+  (`tmpagent/session-store`: `put`). The producer is `sequence`, which splits on
+  `;` and loses the terminator; three promotions were tried and each moved a
+  guardrail (log).
+- **A compound assignment on a place loses its form.** `self.clock += seconds;`
+  reads "sets `self.clock` to `self.clock + seconds`" and is written back with
+  `=`, because `StateRelation` has no arithmetic compound (`advance`, `bump`).
+  A local `total += 1` is fine.
 - **A bare member name is refused without a hint.** `check file.ts:put` while
   `PriceCache.put` exists says "not a function"; the refusal should name the
   qualified form it can see.
