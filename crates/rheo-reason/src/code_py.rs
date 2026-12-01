@@ -207,30 +207,6 @@ fn explain_body(name: &str, body: &str) -> Result<String, String> {
     if rest.starts_with("for ") {
         return loop_tail(name, &prefix, rest);
     }
-    // The shared statement laws first: a state body or a guard chain would
-    // otherwise be read as a single conditional. The leading bindings are part
-    // of the body, not decoration: dropping them makes the sentence false.
-    if let Some(text) = state_body(name, rest) {
-        return Ok(with_prefix(text, &prefix));
-    }
-    if rest.starts_with("if ") {
-        if let Some(text) = guard_chain(name, rest) {
-            return Ok(with_prefix(text, &prefix));
-        }
-        match guard(name, rest) {
-            Ok(text) => return Ok(with_prefix(text, &prefix)),
-            Err(reason) => {
-                // An exit guard followed by more statements is a sequence, not
-                // a value conditional: `if amount > balance: return False` then
-                // a mutation and a return. The guard laws decline; the guarded
-                // sequence reads it.
-                if let Some(text) = guarded_sequence(name, rest) {
-                    return Ok(with_prefix(text, &prefix));
-                }
-                return Err(reason);
-            }
-        }
-    }
     if let Some(expr) = rest.strip_prefix("return ") {
         return expression(name, expr.trim()).map(|text| with_prefix(text, &prefix));
     }
@@ -241,57 +217,15 @@ fn explain_body(name: &str, body: &str) -> Result<String, String> {
     {
         return Ok(with_prefix(text, &prefix));
     }
-    // A run of steps (a test's assertions, a declaration, a call) and an
-    // optional returned value: each step is quoted with its span, and the
-    // value is what the last `return` names.
-    if let Some(text) = step_run(name, rest, &prefix) {
-        return Ok(text);
+    // A body's statements map through the syntax table and the block
+    // splitter; the shared grammar judges the mechanism.
+    let block: Vec<&str> = rest.lines().collect();
+    let clauses = body_clauses(&block)?;
+    if clauses.is_empty() {
+        return Err("a Python body is outside the declared shapes".to_string());
     }
-    Err("a Python body is outside the declared shapes".to_string())
-}
-
-/// A body that is a run of quoted steps and an optional returned value. A
-/// plain statement is restated verbatim; a nested function definition is one
-/// declaration step, quoted by its head, because its body is a function of its
-/// own and is read under its name; a final `return X` is the body's value.
-///
-/// A control block is another law's shape, so it refuses here rather than being
-/// quoted as a step (a decline must not become a wrong reading).
-fn step_run(name: &str, rest: &str, prefix: &str) -> Option<String> {
-    let mut clauses = Vec::new();
-    if !prefix.is_empty() {
-        clauses.push(prefix.to_string());
-    }
-    let statements = statements(rest);
-    let last = statements.len().saturating_sub(1);
-    for (index, (header, block)) in statements.iter().enumerate() {
-        if let Some(value) = header.strip_prefix("return ") {
-            // Only the last statement is the body's value. An earlier return
-            // is a guard's exit, which the guard laws own.
-            if index != last || !block.is_empty() {
-                return None;
-            }
-            clauses.push(format!("returns {}", crate::prose::fence(value.trim())));
-            continue;
-        }
-        let step = if block.is_empty() {
-            let statement = header.trim_end_matches(';').trim();
-            if statement.is_empty()
-                || !(crate::code_source::is_expression(statement) || statement.contains(" = "))
-            {
-                return None;
-            }
-            statement
-        } else if header.starts_with("def ") || header.starts_with("async def ") {
-            // The colon opens the nested body; the head is the declaration's
-            // form, and the body keeps its own sentence.
-            header.trim_end_matches(':').trim()
-        } else {
-            return None;
-        };
-        clauses.push(format!("then {}", crate::prose::fence(step)));
-    }
-    (!clauses.is_empty()).then(|| format!("`{name}` {}.", clauses.join("; ")))
+    let (lead, glue) = crate::prose::clause_lead(name, &prefix);
+    Ok(format!("{lead}{glue}{}.", clauses.join("; ")))
 }
 
 /// Attach the leading bindings to a sentence: `\`f\` returns x` becomes
@@ -306,40 +240,6 @@ fn with_prefix(text: String, prefix: &str) -> String {
     };
     let close = close + 1;
     format!("{} {};{}", &text[..=close], prefix, &text[close + 1..])
-}
-
-/// Top-level statements: a line, with the indented block a `:` header owns.
-fn statements(body: &str) -> Vec<(String, Vec<String>)> {
-    let lines: Vec<&str> = body.lines().collect();
-    let mut out = Vec::new();
-    let mut at = 0usize;
-    while at < lines.len() {
-        let line = lines[at];
-        if line.trim().is_empty() {
-            at += 1;
-            continue;
-        }
-        if line.trim_end().ends_with(':') {
-            let mut block = Vec::new();
-            let mut next = at + 1;
-            while next < lines.len()
-                && (lines[next].trim().is_empty()
-                    || lines[next].starts_with(' ')
-                    || lines[next].starts_with('\t'))
-            {
-                if !lines[next].trim().is_empty() {
-                    block.push(lines[next].trim().to_string());
-                }
-                next += 1;
-            }
-            out.push((line.trim().to_string(), block));
-            at = next;
-        } else {
-            out.push((line.trim().to_string(), Vec::new()));
-            at += 1;
-        }
-    }
-    out
 }
 
 /// One element mutation in Python spelling.
@@ -365,70 +265,6 @@ fn mutation(statement: &str) -> Option<(&'static str, String, String)> {
         ("pop", "0") => Some(("drop_first", target.to_string(), String::new())),
         _ => None,
     }
-}
-
-/// Element mutations, optionally guarded, in sequence. The clauses are the
-/// syntax table's; a guarded mutation is the postfix clause in a body.
-fn state_body(name: &str, body: &str) -> Option<String> {
-    let lines: Vec<&str> = body.lines().collect();
-    let clauses = block_clauses(&lines, false).ok()?;
-    if clauses.is_empty() || !clauses.iter().all(|clause| state_clause_text(clause)) {
-        return None;
-    }
-    Some(format!("`{name}` {}.", clauses.join("; ")))
-}
-
-/// Sequential guarded returns and a final return: the chain law.
-fn guard_chain(name: &str, body: &str) -> Option<String> {
-    let statements = statements(body);
-    let mut arms = Vec::new();
-    for (header, block) in &statements {
-        // `elif` is another arm of the same chain: the source writes `if` for
-        // the first and `elif` for the rest, and the sentence names the same
-        // run.
-        let Some(condition) = header
-            .strip_prefix("if ")
-            .or_else(|| header.strip_prefix("elif "))
-        else {
-            break;
-        };
-        let [returned] = block.as_slice() else {
-            return None;
-        };
-        let returned = returned.strip_prefix("return ")?.trim();
-        arms.push((
-            condition.trim_end_matches(':').trim().to_string(),
-            returned.to_string(),
-        ));
-    }
-    let (last, block) = statements.last()?;
-    if !block.is_empty() {
-        return None;
-    }
-    let otherwise = last.strip_prefix("return ")?.trim();
-    if arms.len() != statements.len() - 1 || arms.is_empty() {
-        return None;
-    }
-    if arms.len() == 1 {
-        return Some(crate::prose::guard_sentence(
-            name, &arms[0].0, &arms[0].1, otherwise,
-        ));
-    }
-    let clauses = arms
-        .iter()
-        .map(|(condition, outcome)| {
-            format!(
-                "returns {} when {}",
-                crate::prose::fence(outcome),
-                crate::prose::fence(condition)
-            )
-        })
-        .collect::<Vec<_>>()
-        .join("; ");
-    Some(format!(
-        "`{name}` {clauses}; otherwise {}.",
-        crate::prose::fence(otherwise)
-    ))
 }
 
 /// `for value in values:` / `    total += value` / `return total`.
@@ -460,6 +296,181 @@ fn loop_tail(name: &str, prefix: &str, body: &str) -> Result<String, String> {
     };
     let tail = tail.map(|clause| format!("; {clause}")).unwrap_or_default();
     Ok(format!("{lead}{glue}{body_form}{tail}."))
+}
+
+/// A body as clauses, one per top-level statement: the syntax table for a
+/// leaf, and the splitter's form rules for a guard and a nested loop. The
+/// mechanism names are the shared grammar's; this function decides only the
+/// sentence form the source's block structure carries.
+fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    while at < block.len() {
+        let line = block[at];
+        if line.trim().is_empty() {
+            at += 1;
+            continue;
+        }
+        let indent = indent_of(line);
+        let text = line.trim();
+        let mut end = at + 1;
+        while end < block.len() && (block[end].trim().is_empty() || indent_of(block[end]) > indent)
+        {
+            end += 1;
+        }
+        let Some(header) = text.strip_suffix(':') else {
+            if let Some(value) = text.strip_prefix("return ") {
+                out.push(format!("returns {}", crate::prose::fence(value.trim())));
+            } else {
+                out.push(python_clause(text));
+            }
+            at = end;
+            continue;
+        };
+        if let Some(condition) = header
+            .strip_prefix("if ")
+            .or_else(|| header.strip_prefix("elif "))
+        {
+            // The arm chain: consecutive if/elif, each one return, closed by a
+            // bare return that ends the body.
+            let mut arms: Vec<(String, String)> = Vec::new();
+            let mut cursor = at;
+            while cursor < block.len() {
+                let candidate = block[cursor];
+                if candidate.trim().is_empty() || indent_of(candidate) != indent {
+                    break;
+                }
+                let Some(candidate_header) = candidate.trim().strip_suffix(':') else {
+                    break;
+                };
+                let Some(arm_condition) = candidate_header
+                    .strip_prefix("if ")
+                    .or_else(|| candidate_header.strip_prefix("elif "))
+                else {
+                    break;
+                };
+                let mut candidate_end = cursor + 1;
+                while candidate_end < block.len()
+                    && (block[candidate_end].trim().is_empty()
+                        || indent_of(block[candidate_end]) > indent)
+                {
+                    candidate_end += 1;
+                }
+                let inner: Vec<&str> = block[cursor + 1..candidate_end]
+                    .iter()
+                    .map(|line| line.trim())
+                    .filter(|line| !line.is_empty())
+                    .collect();
+                let [only] = inner.as_slice() else { break };
+                let Some(value) = only.strip_prefix("return ") else {
+                    break;
+                };
+                arms.push((arm_condition.trim().to_string(), value.trim().to_string()));
+                cursor = candidate_end;
+            }
+            let tail: Vec<&str> = block[cursor..]
+                .iter()
+                .map(|line| line.trim())
+                .filter(|line| !line.is_empty())
+                .collect();
+            if let (false, [only]) = (arms.is_empty(), tail.as_slice())
+                && let Some(value) = only.strip_prefix("return ")
+            {
+                for (condition, value) in &arms {
+                    out.push(format!(
+                        "returns {} when {}",
+                        crate::prose::fence(value),
+                        crate::prose::fence(condition)
+                    ));
+                }
+                out.push(format!("otherwise {}", crate::prose::fence(value.trim())));
+                return Ok(out);
+            }
+            let raw: Vec<&str> = block[at + 1..end]
+                .iter()
+                .map(|line| line.trim())
+                .filter(|line| !line.is_empty())
+                .collect();
+            let inner_clauses = body_clauses(&block[at + 1..end])?;
+            // One exit guard followed by statements is the flat form.
+            if let [only] = raw.as_slice()
+                && (only.starts_with("return ") || only.starts_with("raise "))
+            {
+                out.push(format!(
+                    "when {}, then {}",
+                    crate::prose::fence(condition.trim()),
+                    crate::prose::fence(only)
+                ));
+                at = end;
+                continue;
+            }
+            // One element mutation is the postfix guard.
+            if let [only] = inner_clauses.as_slice()
+                && state_clause_text(only)
+            {
+                let condition = match condition.trim().strip_prefix("not ") {
+                    Some(negated) => {
+                        format!("{} is false", crate::prose::fence(negated.trim()))
+                    }
+                    None => crate::prose::fence(condition.trim()),
+                };
+                out.push(format!("{only} when {condition}"));
+                at = end;
+                continue;
+            }
+            // Otherwise the guard brackets its body.
+            let inner_text = inner_clauses.join("; ");
+            out.push(if header.starts_with("elif ") {
+                format!(
+                    "otherwise [when {} [{}]]",
+                    crate::prose::fence(condition.trim()),
+                    inner_text
+                )
+            } else {
+                format!(
+                    "when {} [{}]",
+                    crate::prose::fence(condition.trim()),
+                    inner_text
+                )
+            });
+            at = end;
+            continue;
+        }
+        if let Some(loop_header) = header.strip_prefix("for ") {
+            let (pattern, iter) = loop_header
+                .split_once(" in ")
+                .ok_or("a for loop needs ` in `")?;
+            let inner = body_clauses(&block[at + 1..end])?;
+            out.push(format!(
+                "for each {} in {} [{}]",
+                crate::prose::fence(pattern.trim()),
+                crate::prose::fence(iter.trim()),
+                inner.join("; ")
+            ));
+            at = end;
+            continue;
+        }
+        if header.starts_with("def ")
+            || header.starts_with("async def ")
+            || header.starts_with("class ")
+        {
+            // A nested definition is one declaration step, quoted by its head;
+            // its body is read under its own name.
+            out.push(format!("then {}", crate::prose::fence(header.trim())));
+            at = end;
+            continue;
+        }
+        if header == "else" {
+            let inner = body_clauses(&block[at + 1..end])?;
+            out.push(format!("otherwise [{}]", inner.join("; ")));
+            at = end;
+            continue;
+        }
+        return Err(format!(
+            "a Python control statement is not the shape: {header}"
+        ));
+    }
+    Ok(out)
 }
 
 /// A leaf statement's clause: the syntax table. The verbs are the clause
@@ -558,16 +569,6 @@ fn block_clauses(block: &[&str], in_loop: bool) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
-/// `self.balance += amount` -> `(target, op, value)`.
-fn compound(line: &str) -> Option<(&str, &str, &str)> {
-    for op in ["+=", "-=", "*=", "/="] {
-        if let Some((target, value)) = line.split_once(&format!(" {op} ")) {
-            return Some((target.trim(), op, value.trim()));
-        }
-    }
-    None
-}
-
 /// Whether a clause is an element mutation the state law owns.
 fn state_clause_text(clause: &str) -> bool {
     ["inserts ", "appends ", "drops ", "changes "]
@@ -641,99 +642,6 @@ fn try_except(name: &str, body: &str) -> Option<String> {
         crate::prose::fence(value),
         crate::prose::fence(fallback),
         crate::prose::fence(&exception?)
-    ))
-}
-
-/// An exit guard followed by a sequence: `if c: return/raise` then statements
-/// and an optional value tail. The sentence is the shared sequence's
-/// (`when c, then ...; ...; returns ...`); Python's indentation parser reads
-/// it, and the clause that names a compound update is the one relation both
-/// readers use.
-fn guarded_sequence(name: &str, body: &str) -> Option<String> {
-    let mut lines = body.lines();
-    let header = lines.next()?.trim();
-    let condition = header.strip_prefix("if ")?.strip_suffix(':')?.trim();
-    let mut block: Vec<&str> = Vec::new();
-    let mut tail: Vec<&str> = Vec::new();
-    let mut after = false;
-    for line in lines {
-        if !after && (line.starts_with(' ') || line.starts_with('\t') || line.trim().is_empty()) {
-            if !line.trim().is_empty() {
-                block.push(line.trim());
-            }
-        } else {
-            after = true;
-            tail.push(line);
-        }
-    }
-    let [exit] = block.as_slice() else {
-        return None;
-    };
-    if !(exit.starts_with("return ") || exit.starts_with("raise ")) {
-        return None;
-    }
-    if tail.iter().all(|line| line.trim().is_empty()) {
-        return None;
-    }
-    let mut clauses = vec![format!(
-        "when {}, then {}",
-        crate::prose::fence(condition),
-        crate::prose::fence(exit)
-    )];
-    let mut lines: Vec<&str> = tail
-        .iter()
-        .map(|line| line.trim())
-        .filter(|line| !line.is_empty())
-        .collect();
-    let last = lines.pop()?;
-    let returned = match last.strip_prefix("return ") {
-        Some(value) => Some(value.trim()),
-        None => {
-            lines.push(last);
-            None
-        }
-    };
-    for line in lines {
-        if let Some((target, op, value)) = compound(line) {
-            clauses.push(crate::code_prose::compound_place_clause(target, op, value)?);
-        } else if line.contains('(') && line.ends_with(')') {
-            // A terminated call is a step (AGENTS 16), not a value.
-            clauses.push(format!("then {}", crate::prose::fence(line)));
-        } else {
-            return None;
-        }
-    }
-    if let Some(value) = returned {
-        clauses.push(format!("returns {}", crate::prose::fence(value)));
-    }
-    Some(format!("`{name}` {}.", clauses.join("; ")))
-}
-
-/// `if x < 0:` / `    return -1` / `return 1`.
-fn guard(name: &str, body: &str) -> Result<String, String> {
-    let (header, block, tail) = first_block(body)?;
-    let condition = header
-        .strip_prefix("if ")
-        .ok_or("not a conditional")?
-        .strip_suffix(':')
-        .ok_or("a conditional needs `:`")?;
-    let returned = block
-        .iter()
-        .map(|line| line.trim())
-        .find(|line| !line.is_empty())
-        .ok_or("an empty branch")?
-        .strip_prefix("return ")
-        .ok_or("a branch does not return")?
-        .trim();
-    let otherwise = tail
-        .strip_prefix("return ")
-        .ok_or("a conditional needs a returned tail")?
-        .trim();
-    Ok(crate::prose::guard_sentence(
-        name,
-        condition.trim(),
-        returned,
-        otherwise,
     ))
 }
 
@@ -1790,10 +1698,12 @@ def sign(x):
                 "{sentence}"
             );
         }
-        // A control block is another law's shape: quoting it as a step would
-        // turn a decline into a wrong reading.
+        // A control block after a step is the same sequence: the quoted step,
+        // then the arm chain.
         let source = "def f(c):\n    g()\n    if c:\n        return 1\n    return 2\n";
-        assert!(explain_function(source, "f").is_err());
+        let text = explain_function(source, "f").expect("step then arm");
+        assert_eq!(text, "`f` then `g()`; returns `1` when `c`; otherwise `2`.");
+        assert!(crate::spec::project_prose("p", &text).is_ok(), "{text}");
     }
 
     #[test]
