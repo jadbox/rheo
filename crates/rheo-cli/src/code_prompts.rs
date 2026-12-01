@@ -475,6 +475,9 @@ fn mechanism_summary(spec: &rheo_reason::spec::Spec) -> Result<String, String> {
     if find(&["when", "guard", "retif"]).is_some() {
         return Ok("a guard".to_string());
     }
+    if find(&["arm"]).is_some() {
+        return Ok("a guard chain".to_string());
+    }
     if find(&["case", "dispatch", "match_value", "match_default"]).is_some() {
         return Ok("a dispatch".to_string());
     }
@@ -1851,6 +1854,12 @@ mod tests {
                 "`summary` returns `f\"{self.owner}: {self.balance}\"`, or `\"unknown\"` when the attempt raises `AttributeError`."
             ),
             Ok("the attempt falls back to `\"unknown\"` on `AttributeError`".to_string())
+        );
+        assert_eq!(
+            summary(
+                "`wrap` returns `limit - 1` when `value < 0`; returns `0` when `value >= limit`; otherwise `value`."
+            ),
+            Ok("a guard chain".to_string())
         );
         // A literal expression is a literal value; names are the arithmetic row.
         assert_eq!(summary("`f` returns `1 + 2`."), Ok("a literal".to_string()));
