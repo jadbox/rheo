@@ -1,0 +1,236 @@
+//! A document as claims: the same `Spec`/`Effect` representation the code
+//! path projects, each claim carrying a line span.
+//!
+//! The reader is line-aware. A sentence with no claim is a `Skip` with a
+//! reason, never silent. Structural Markdown (headings, tables, fences) is
+//! named, not read as prose.
+
+use rheo_reason::spec::{Span, Spec, project_claim};
+
+/// One document sentence that yielded no claim, with the reason it refused.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Skip {
+    pub span: Span,
+    pub reason: String,
+}
+
+/// The claims a document projects, and the sentences it refused.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Document {
+    pub specs: Vec<Spec>,
+    pub skipped: Vec<Skip>,
+}
+
+/// Read `text` as claim effects. `is_verb` is the caller's declared verb
+/// lexicon; the engine supplies none.
+pub fn read_document(label: &str, text: &str, is_verb: &dyn Fn(&str) -> bool) -> Document {
+    let mut document = Document::default();
+    let mut paragraph = Paragraph::default();
+    let mut fenced = false;
+    for (index, raw) in text.lines().enumerate() {
+        let line = index + 1;
+        let trimmed = raw.trim();
+        let fence = trimmed.starts_with("```") || trimmed.starts_with("~~~");
+        if fenced || fence {
+            flush(&mut document, label, &mut paragraph, is_verb);
+            document.skipped.push(Skip {
+                span: span(label, line),
+                reason: "code fence".to_string(),
+            });
+            if fence {
+                fenced = !fenced;
+            }
+            continue;
+        }
+        if trimmed.is_empty() {
+            flush(&mut document, label, &mut paragraph, is_verb);
+            continue;
+        }
+        if trimmed.starts_with('#') {
+            flush(&mut document, label, &mut paragraph, is_verb);
+            document.skipped.push(Skip {
+                span: span(label, line),
+                reason: "heading".to_string(),
+            });
+            continue;
+        }
+        if trimmed.starts_with('|') {
+            flush(&mut document, label, &mut paragraph, is_verb);
+            document.skipped.push(Skip {
+                span: span(label, line),
+                reason: "table row".to_string(),
+            });
+            continue;
+        }
+        if horizontal_rule(trimmed) {
+            flush(&mut document, label, &mut paragraph, is_verb);
+            document.skipped.push(Skip {
+                span: span(label, line),
+                reason: "horizontal rule".to_string(),
+            });
+            continue;
+        }
+        // A list item or quote is its own paragraph; the marker is syntax.
+        if let Some(body) = marker(trimmed) {
+            flush(&mut document, label, &mut paragraph, is_verb);
+            paragraph.push(line, body);
+            continue;
+        }
+        paragraph.push(line, trimmed);
+    }
+    flush(&mut document, label, &mut paragraph, is_verb);
+    document
+}
+
+fn span(label: &str, line: usize) -> Span {
+    Span {
+        source: label.to_string(),
+        line,
+    }
+}
+
+fn horizontal_rule(line: &str) -> bool {
+    let marks: Vec<char> = line.chars().filter(|ch| !ch.is_whitespace()).collect();
+    marks.len() >= 3
+        && matches!(marks[0], '-' | '*' | '_')
+        && marks.iter().all(|ch| *ch == marks[0])
+}
+
+/// The body of a list item or blockquote, if the line opens one.
+fn marker(line: &str) -> Option<&str> {
+    if let Some(body) = ["- ", "* ", "+ ", "> "]
+        .iter()
+        .find_map(|cue| line.strip_prefix(cue))
+    {
+        return Some(body);
+    }
+    let digits = line.chars().take_while(|ch| ch.is_ascii_digit()).count();
+    if digits > 0
+        && let Some(body) = line[digits..]
+            .strip_prefix(". ")
+            .or_else(|| line[digits..].strip_prefix(") "))
+    {
+        return Some(body);
+    }
+    None
+}
+
+/// A wrapped paragraph, with the line each byte offset came from.
+#[derive(Default)]
+struct Paragraph {
+    text: String,
+    origins: Vec<(usize, usize)>,
+}
+
+impl Paragraph {
+    fn push(&mut self, line: usize, fragment: &str) {
+        let fragment = fragment.trim();
+        if fragment.is_empty() {
+            return;
+        }
+        if !self.text.is_empty() {
+            self.text.push(' ');
+        }
+        self.origins.push((self.text.len(), line));
+        self.text.push_str(fragment);
+    }
+
+    fn line_at(&self, offset: usize) -> usize {
+        self.origins
+            .iter()
+            .rev()
+            .find(|(at, _)| *at <= offset)
+            .map(|(_, line)| *line)
+            .unwrap_or(1)
+    }
+}
+
+fn flush(
+    document: &mut Document,
+    label: &str,
+    paragraph: &mut Paragraph,
+    is_verb: &dyn Fn(&str) -> bool,
+) {
+    let text = std::mem::take(&mut *paragraph);
+    for (start, end) in sentence_ranges(&text.text) {
+        let Some(raw) = text.text.get(start..end) else {
+            continue;
+        };
+        let lead = raw.len() - raw.trim_start().len();
+        let sentence = raw.trim();
+        if sentence.is_empty() {
+            continue;
+        }
+        let at = start + lead;
+        let line = text.line_at(at);
+        let span = span(label, line);
+        if !sentence.ends_with('.') {
+            let reason = if sentence.ends_with(['?', '!']) {
+                "not a declarative claim"
+            } else {
+                "no terminal period"
+            };
+            document.skipped.push(Skip {
+                span,
+                reason: reason.to_string(),
+            });
+            continue;
+        }
+        match project_claim(label, sentence, line, is_verb) {
+            Some(spec) => {
+                // A claim must be citable on the line it names: a subject that
+                // crosses a line break has no single span, so it is refused.
+                let subject = &spec.effects[0].subject;
+                if text.line_at(at + subject.len()) != line {
+                    document.skipped.push(Skip {
+                        span,
+                        reason: "subject spans lines".to_string(),
+                    });
+                    continue;
+                }
+                document.specs.push(spec);
+            }
+            None => document.skipped.push(Skip {
+                span,
+                reason: "no claim in the declared verb lexicon".to_string(),
+            }),
+        }
+    }
+}
+
+/// Byte ranges of the sentences in one paragraph. A period splits only before
+/// a capital or an opening mark, so a path, a decimal, or an abbreviation does
+/// not invent a sentence.
+fn sentence_ranges(text: &str) -> Vec<(usize, usize)> {
+    let bytes = text.as_bytes();
+    let mut ranges = Vec::new();
+    let mut start = 0usize;
+    let mut at = 0usize;
+    while at < bytes.len() {
+        let terminal = matches!(bytes[at], b'.' | b'?' | b'!');
+        if !terminal {
+            at += 1;
+            continue;
+        }
+        let mut next = at + 1;
+        if next < bytes.len() && !bytes[next].is_ascii_whitespace() {
+            at += 1;
+            continue;
+        }
+        while next < bytes.len() && bytes[next].is_ascii_whitespace() {
+            next += 1;
+        }
+        let opens = next >= bytes.len()
+            || bytes[next].is_ascii_uppercase()
+            || matches!(bytes[next], b'`' | b'"' | b'\'' | b'[' | b'*' | b'_' | b'(');
+        if opens {
+            ranges.push((start, at + 1));
+            start = at + 1;
+        }
+        at += 1;
+    }
+    if start < bytes.len() {
+        ranges.push((start, bytes.len()));
+    }
+    ranges
+}

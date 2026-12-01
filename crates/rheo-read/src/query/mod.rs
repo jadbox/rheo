@@ -9,6 +9,7 @@ pub mod consistency;
 pub mod measurement;
 pub mod multidoc;
 pub mod numeric;
+pub mod prose;
 mod reply;
 mod requirement;
 pub mod suggest;
@@ -665,14 +666,19 @@ const PROPERTY_CUES: &[&str] = &[
 /// a claim rather than a source (`according to the report, the basis is
 /// empty.`), which is not an interrogative and is not answered here.
 pub fn source_adjunct(question: &str) -> Option<String> {
-    const NOUNS: [&str; 7] = ["text", "source", "document", "passage", "book", "author", "reading"];
+    const NOUNS: [&str; 7] = [
+        "text", "source", "document", "passage", "book", "author", "reading",
+    ];
     let question = question.trim();
     let lower = question.to_ascii_lowercase();
     let rest = lower.strip_prefix("according to ")?;
     let comma = rest.find(',')?;
     let source = question["according to ".len().."according to ".len() + comma].trim();
     let words: Vec<&str> = source.split_whitespace().collect();
-    let determiner = matches!(words.first(), Some(&"the") | Some(&"this") | Some(&"that") | Some(&"a"));
+    let determiner = matches!(
+        words.first(),
+        Some(&"the") | Some(&"this") | Some(&"that") | Some(&"a")
+    );
     let noun = words
         .last()
         .is_some_and(|word| NOUNS.contains(&word.trim_end_matches(',')));
@@ -5611,7 +5617,6 @@ mod embedded_question_tests {
             Some("whether the basis is pure")
         );
     }
-
 }
 
 #[cfg(test)]

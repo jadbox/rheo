@@ -19,7 +19,7 @@ pub struct Span {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Effect {
-    /// `assign`, `guard`, `action`, or `period`.
+    /// `assign`, `guard`, `action`, `predicate`, or `period`.
     pub kind: &'static str,
     pub subject: String,
     pub relation: String,
@@ -1066,6 +1066,36 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     Ok(Spec {
         claim: lowered.trim().to_string(),
         effects,
+    })
+}
+
+/// A declarative document sentence as a claim effect, in the same `Spec` the
+/// code path projects. The span is the document line; the claim is the
+/// sentence with hard wraps and runs of space collapsed, so its render is
+/// exact by construction; the effect keeps the surface frame.
+pub fn project_claim(
+    label: &str,
+    sentence: &str,
+    line: usize,
+    is_verb: &dyn Fn(&str) -> bool,
+) -> Option<Spec> {
+    let sentence = sentence.split_whitespace().collect::<Vec<_>>().join(" ");
+    let body = sentence.strip_suffix('.')?;
+    let (subject, relation, object) = claim_frame_with(body, is_verb)?;
+    Some(Spec {
+        claim: format!("{subject} {relation} {object}."),
+        effects: vec![Effect {
+            kind: "predicate",
+            subject,
+            relation,
+            object,
+            declaration: String::new(),
+            form: String::new(),
+            span: Span {
+                source: label.to_string(),
+                line,
+            },
+        }],
     })
 }
 
@@ -3499,6 +3529,16 @@ fn copy_cue(filter: &Effect) -> &'static str {
 }
 
 pub fn render_prose(spec: &Spec) -> Result<String, String> {
+    // A claim: the exact inverse of `project_claim`'s surface frame. One
+    // predicate is one sentence; a multi-effect spec is not this arm.
+    if let [predicate] = spec.effects.as_slice()
+        && predicate.kind == "predicate"
+    {
+        return Ok(format!(
+            "{} {} {}.",
+            predicate.subject, predicate.relation, predicate.object
+        ));
+    }
     let words = |text: &str| text.replace('_', " ");
     if let Some(transform) = spec
         .effects
@@ -4031,28 +4071,32 @@ fn passive_transform(text: &str) -> Option<(String, String)> {
 
 /// `X is/are/has Y` -> a descriptive predicate (a claim, not a mechanism).
 fn predicate_frame(text: &str) -> Option<(String, String, String)> {
+    claim_frame_with(text, &|word| matches!(word, "is" | "are" | "has" | "have"))
+}
+
+/// The surface frame of a claim: everything before the first declared verb is
+/// the subject, that word is the relation, and everything after is the
+/// complement. The verb test is the caller's lexicon, so no verb table enters
+/// the engine; the frame keeps the source spellings, so its render is exact.
+fn claim_frame_with(
+    text: &str,
+    is_verb: &dyn Fn(&str) -> bool,
+) -> Option<(String, String, String)> {
     let words: Vec<&str> = text.split_whitespace().collect();
     for (index, word) in words.iter().enumerate() {
-        let relation = match *word {
-            "is" | "are" => "is",
-            "has" | "have" => "has",
-            _ => continue,
-        };
         if index == 0 {
             continue;
         }
-        let subject = words[..index]
-            .iter()
-            .rev()
-            .find(|word| {
-                word.chars().all(|ch| ch.is_alphanumeric()) && !matches!(**word, "a" | "an" | "the")
-            })?
-            .to_string();
+        let bare = word.trim_matches(|ch: char| !ch.is_alphanumeric());
+        if bare.is_empty() || !is_verb(bare) {
+            continue;
+        }
+        let subject = words[..index].join(" ");
         let object = words[index + 1..].join(" ");
         if object.is_empty() || matches!(object.as_str(), "a" | "an" | "the" | "not") {
             continue;
         }
-        return Some((subject, relation.to_string(), object));
+        return Some((subject, (*word).to_string(), object));
     }
     None
 }
