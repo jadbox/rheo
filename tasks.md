@@ -48,12 +48,24 @@ into `exact`:
 | quote a brace-bearing statement + bracket a closure binding | **3993**, but `refused_spec 1`, `lossy 1` |
 | quote any body nothing names (an all-observed fallback) | **3977**, `refused_spec 1`, `lossy 1` |
 
-The lesson is structural: **the chooser is the lever.** `explain_body` picks the
-first sentence that projects, so widening the projector or the reader re-ranks
-every body. The last body needs a chooser that prefers the sentence whose
-*synthesis round-trips* (explain → project → synth → explain), not the first
-one that projects. That is one change at the selection point, with the corpus
-as the gate; it is not another clause law.
+The lesson is structural: **projection is one-directional.** `projects()` asks
+whether a sentence has *a* reading; it does not ask whether that reading
+re-emits the body. `explain_body` then picks the first sentence that projects,
+so widening the projector or the reader re-ranks every body — and a sentence
+that projects to the wrong spec wins (the `lossy 36` row above).
+
+The engine cannot close this at the reader: the writer is the adapter's, and
+`rheo-reason` must not depend on `rheo-rust`. So the invariant has to be
+strengthened where it is checkable:
+
+- **the projector is sound**: a sentence projects only if its synthesis is the
+  form the sentence names (a binding, not a value; a step, not a return);
+- **the adapter round-trips**: `explain` → `project` → `synth` → `explain` is
+  one sentence, and the body is the source's.
+
+The corpus already tests the adapter half (`exact`). The last body fails the
+projector half, so the next change is the soundness rule in `sequence.rs`, with
+the corpus as the gate — not another clause law and not a re-ranking.
 
 State held: **3990 exact · refused_explain 1 · refused_spec 0 · lossy 0 ·
 differs 0 · wrong 0**.
