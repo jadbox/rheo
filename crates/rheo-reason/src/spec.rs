@@ -1576,8 +1576,10 @@ pub fn request_clause(text: &str) -> Result<(String, Option<String>, String), St
         _ => clause,
     };
     // `<verb> the <object> when <condition>` is the declarative mechanism the
-    // law reads: `the object <cue> when <condition>`.
-    Ok((name, signature, imperative_mechanism(clause)))
+    // law reads: `the object <cue> when <condition>`. A comparison phrase in
+    // the condition is the operator it names.
+    let clause = crate::code_phrase::comparatives(&imperative_mechanism(clause));
+    Ok((name, signature, clause))
 }
 
 /// A clause the projector's own grammar reads: a fenced span, a declared

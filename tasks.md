@@ -37,6 +37,32 @@ and [`docs/archive/tasks-2026-11-30.md`](./docs/archive/tasks-2026-11-30.md)
 | Translator | 40/41 held-out sentences (1 honest refusal) | `code_phrase_holdout` |
 | Dogfood packages | **tinyglobby 20/20 `check`, 130/130 tests** · **app-cat-server 4/4 `check`, 2/2 tests, live 2→4** · nanoid **19/20 exact** · cookie **7/7** · tinyglobby · pathe · escape-html · rheo-ts-dogfood 14 functions (TS) · rheo-log-report 17 functions across 3 modules (TS) · rheo-tic-tac-toe 7 functions / 3 tests (Rust) · rheo-snake 256-line state/branching game / 8 tests (Rust) · rheo-wordcount 41-word file/stream CLI (Rust) · rheo-report-cli 3 modules / 9 functions / 10 tests (TS) · rheo-task-cli 4 modules / 14 functions / 6 tests (TS) — **23/23 byte-exact `check`, simplify 0 refused** — itoa · adler2 · rheo-marks10 · rheo-retry (Rust) | read + write; the retry program is generated, test-passing, and byte-identical on read-back; optimize gated by each suite |
 
+**Dogfood, latest (2026-11-30).**
+
+Rust `tmpagent/invoice-cli` (4 functions, 4 tests): `audit` 4/4 explained,
+`check` 4/4 identical; `optimize` rewrites `subtotal` (a guarded projected
+fold → `filter.map.sum`) and `first_large` (a search with a parameter threshold
+→ `.iter().find(…)`); the crate is green after the rewrite and both read back
+identical.
+
+TypeScript `tmpagent/inbox` (4 hand-written shapes + 3 generated from prose):
+`tsc` 0, **7/7 identical**, 0 refused. Two gaps it found are fixed:
+
+- **a type import already imports the name.** A file with
+  `import type { Entry } from "./model"` and a generated `import { Entry }`
+  failed as a duplicate identifier; `without_duplicate_imports` now dedupes by
+  (module, name), with or without `type`, and keeps a mixed import's missing
+  names only.
+- **a comparison phrase is its operator.** `x is at least n` now normalizes to
+  `x >= n` in a request clause (`code_phrase::comparatives`, a declared phrase
+  table: at least/at most/more than/fewer than/greater than or equal/less than
+  or equal/equal to), so the natural phrasing generates the same filter as the
+  operator form.
+
+Still outside the request grammar: `returns the entries whose score is at
+least min` (a lookup-shaped sentence, not the declared `keeps each … when …`
+clause).
+
 ## Current state and the next item (2026-11-30)
 
 Corpus **3990 exact · refused_explain 1 · refused_spec 0 · lossy 0 · differs 0

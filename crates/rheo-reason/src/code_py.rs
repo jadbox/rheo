@@ -283,7 +283,13 @@ fn guard_chain(name: &str, body: &str) -> Option<String> {
     let statements = statements(body);
     let mut arms = Vec::new();
     for (header, block) in &statements {
-        let Some(condition) = header.strip_prefix("if ") else {
+        // `elif` is another arm of the same chain: the source writes `if` for
+        // the first and `elif` for the rest, and the sentence names the same
+        // run.
+        let Some(condition) = header
+            .strip_prefix("if ")
+            .or_else(|| header.strip_prefix("elif "))
+        else {
             break;
         };
         let [returned] = block.as_slice() else {
@@ -339,6 +345,34 @@ fn loop_tail(name: &str, prefix: &str, body: &str) -> Result<String, String> {
         .map(|line| line.trim())
         .find(|line| !line.is_empty())
         .ok_or("an empty loop body")?;
+    // A guarded append is a filter that builds a list: `for x in xs:` /
+    // `    if c:` / `        out.append(v)` / `return out`.
+    let mut lines = block
+        .iter()
+        .map(|line| line.trim_end())
+        .filter(|line| !line.trim().is_empty());
+    if let (Some(first), Some(second), None) = (lines.next(), lines.next(), lines.next())
+        && second.starts_with(' ')
+        && let Some(condition) = first.trim().strip_prefix("if ")
+        && let Some((target, rest)) = second.trim().split_once(".append(")
+        && let Some(value) = rest.strip_suffix(')')
+        && let Some(ret) = tail.strip_prefix("return ")
+    {
+        let lead = if prefix.trim().is_empty() {
+            format!("`{name}`")
+        } else {
+            format!("`{name}` {}", prefix.trim().trim_end_matches(';'))
+        };
+        return Ok(format!(
+            "{lead}; for each `{}` in `{}` [when `{}` [appends `{}` to `{}`]]; returns `{}`.",
+            pattern.trim(),
+            iter.trim(),
+            condition.trim_end_matches(':').trim(),
+            value.trim(),
+            target.trim(),
+            ret.trim()
+        ));
+    }
     if block.iter().filter(|line| !line.trim().is_empty()).count() > 1 {
         return Err("a multi-statement loop body is not the shape".to_string());
     }
@@ -836,6 +870,23 @@ mod tests {
         assert_eq!(
             explain_function(source, "advance").expect("state"),
             "`advance` inserts `head` at the front of `body`; drops the last `body` element when `grow` is false."
+        );
+    }
+
+    #[test]
+    fn an_elif_chain_and_a_guarded_append_explain() {
+        // `elif` is another arm, not a broken tail: the same value chain.
+        let source = "def label(kind):\n    if kind == \"a\":\n        return \"alpha\"\n    elif kind == \"b\":\n        return \"beta\"\n    return \"other\"\n";
+        assert_eq!(
+            explain_function(source, "label").expect("elif chain"),
+            "`label` returns `\"alpha\"` when `kind == \"a\"`; returns `\"beta\"` when `kind == \"b\"`; otherwise `\"other\"`."
+        );
+        // A guarded append is the same loop shape the Rust and TypeScript
+        // readers state.
+        let source = "def positive(values):\n    kept = []\n    for value in values:\n        if value > 0:\n            kept.append(value)\n    return kept\n";
+        assert_eq!(
+            explain_function(source, "positive").expect("guarded append"),
+            "`positive` binds `kept` to `[]`; for each `value` in `values` [when `value > 0` [appends `value` to `kept`]]; returns `kept`."
         );
     }
 

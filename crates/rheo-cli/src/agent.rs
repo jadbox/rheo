@@ -1315,14 +1315,61 @@ fn ts_with_imports(source: &str, target: Option<&Path>, root: &Path) -> String {
 /// destination are dropped. A name imported twice is a compile error, and the
 /// project's own import is the one that stays.
 fn without_duplicate_imports(source: &str, existing: &str) -> String {
-    source
+    // The name, not the line, is what a second import redeclares: a file's
+    // `import type { Entry }` already imports `Entry`, so the generated
+    // `import { Entry }` is a duplicate even though the text differs.
+    let already: Vec<(String, Vec<String>)> = existing
         .lines()
-        .filter(|line| {
-            let line = line.trim();
-            !(line.starts_with("import ") && line.ends_with(';') && existing.contains(line))
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
+        .filter_map(import_parts)
+        .map(|(names, module)| (module.to_string(), names))
+        .collect();
+    let mut kept_lines = Vec::new();
+    for line in source.lines() {
+        let Some((names, module)) = import_parts(line) else {
+            kept_lines.push(line.to_string());
+            continue;
+        };
+        let missing: Vec<&String> = names
+            .iter()
+            .filter(|name| {
+                !already
+                    .iter()
+                    .any(|(have_module, have)| have_module == module && have.contains(name))
+            })
+            .collect();
+        if missing.is_empty() {
+            continue;
+        }
+        if missing.len() == names.len() {
+            kept_lines.push(line.to_string());
+        } else {
+            kept_lines.push(format!(
+                "import {{ {} }} from \"{module}\";",
+                missing
+                    .iter()
+                    .map(|name| name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+    }
+    kept_lines.join("\n")
+}
+
+/// The names and module of an `import` line, with or without `type`.
+fn import_parts(line: &str) -> Option<(Vec<String>, &str)> {
+    let rest = line.trim().strip_prefix("import ")?;
+    let rest = rest.strip_prefix("type ").unwrap_or(rest);
+    let (names, rest) = rest.split_once(" from ")?;
+    let names = names.trim().strip_prefix('{')?.strip_suffix('}')?;
+    let module = rest.trim().trim_end_matches(';').trim().trim_matches('"');
+    let names: Vec<String> = names
+        .split(',')
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_string)
+        .collect();
+    (!names.is_empty() && !module.is_empty()).then_some((names, module))
 }
 
 /// The file a request names after ` to `, when it has an extension (the
@@ -1543,5 +1590,28 @@ mod tests {
         let target = src.join("expenses.ts");
         assert_eq!(ts_with_imports(source, Some(&target), &dir), source);
         let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+#[cfg(test)]
+mod import_dedupe_tests {
+    use super::without_duplicate_imports;
+
+    #[test]
+    fn a_type_import_already_imports_the_name() {
+        let existing = "import type { Entry } from \"./model\";\n\nexport function all(e: Entry[]): Entry[] {\n  return e;\n}\n";
+        let made = "import { Entry } from \"./model\";\nexport function f(e: Entry[]): Entry[] {\n  return e;\n}\n";
+        let merged = without_duplicate_imports(made, existing);
+        assert!(!merged.contains("import { Entry }"), "{merged}");
+        assert!(merged.contains("export function f"), "{merged}");
+    }
+
+    #[test]
+    fn a_mixed_import_keeps_only_the_missing_name() {
+        let existing = "import { Entry } from \"./model\";\n";
+        let made = "import { Entry, Unread } from \"./model\";\nexport function f(e: Entry[]): Entry[] {\n  return e;\n}\n";
+        let merged = without_duplicate_imports(made, existing);
+        assert!(merged.contains("import { Unread } from \"./model\";"), "{merged}");
+        assert!(!merged.contains("Entry,"), "{merged}");
     }
 }

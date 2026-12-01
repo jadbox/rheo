@@ -222,6 +222,27 @@ pub fn translate(language: Language, text: &str) -> Result<String, String> {
     }
 }
 
+/// A comparison phrase is the operator it names: `x is at least n` is
+/// `x >= n`. The cue words are fixed, so this is a declared phrase rewrite,
+/// not string similarity; the operands are kept verbatim.
+pub fn comparatives(text: &str) -> String {
+    const PHRASES: [(&str, &str); 6] = [
+        (" is greater than or equal to ", " >= "),
+        (" is less than or equal to ", " <= "),
+        (" is at least ", " >= "),
+        (" is at most ", " <= "),
+        (" is more than ", " > "),
+        (" is fewer than ", " < "),
+    ];
+    let mut out = text.to_string();
+    for (phrase, operator) in PHRASES {
+        out = out.replace(phrase, operator);
+    }
+    out.replace(" is less than ", " < ")
+        .replace(" is equal to ", " == ")
+        .replace(" is not equal to ", " != ")
+}
+
 /// `keeps each x in xs when c and maps each x to f and returns the sum of
 /// them` -> the fenced sentence the projector reads. Each optional stage is
 /// independent: filter+map+reduce, filter+map, filter+reduce, map+reduce, map.
@@ -1014,5 +1035,27 @@ mod fence_tests {
         ] {
             assert_eq!(translate(Language::Rust, text).expect(text), want);
         }
+    }
+}
+
+#[cfg(test)]
+mod comparative_tests {
+    use super::comparatives;
+
+    #[test]
+    fn a_comparison_phrase_is_its_operator() {
+        assert_eq!(
+            comparatives("keeps each x in xs when x is at least n"),
+            "keeps each x in xs when x >= n"
+        );
+        assert_eq!(
+            comparatives("keeps each x in xs when x is fewer than n"),
+            "keeps each x in xs when x < n"
+        );
+        // An operator already written is left alone.
+        assert_eq!(
+            comparatives("keeps each x in xs when x >= n"),
+            "keeps each x in xs when x >= n"
+        );
     }
 }
