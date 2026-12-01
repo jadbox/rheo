@@ -114,11 +114,14 @@ fn a_document_line_is_a_claim_effect_that_renders_itself() {
             let subject_tail = effect.subject.split_whitespace().last().unwrap_or_default();
             let object_head = effect.object.split_whitespace().next().unwrap_or_default();
             let line = lines[effect.span.line - 1];
+            // A split seam cites the value's line (the object head), labelled
+            // `split`; a whole seam holds all three pieces.
+            let split = effect.form == "split";
             assert!(
-                line.contains(subject_tail)
-                    && line.contains(effect.relation.trim())
-                    && line.contains(object_head),
-                "{path}:{}: the cited line is not the claim's seam: `{line}`",
+                line.contains(object_head)
+                    && (split
+                        || (line.contains(subject_tail) && line.contains(effect.relation.trim()))),
+                "{path}:{}: the cited line is not the claim's citation: `{line}`",
                 effect.span.line
             );
             binding_on_line += 1;

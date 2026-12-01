@@ -127,17 +127,17 @@ split seam of their own: the relation ends one line and the object's head
 starts the next, or the subject's tail ends a line and the relation starts the
 next. Under the strict seam they refuse rather than move.
 
-So the falsifier "the 1795 stay render-exact" is **not met**: the total rises
-(2040) but 218 existing citations are lost. Two lawful endings, not yet
-decided:
+So the falsifier "the 1795 stay render-exact" is **not met** by the strict
+seam: the total rises (2040) but 218 existing citations are lost.
 
-- **(a) keep the strict seam** — a claim with no single seam line has no
-  citation; the loss is named in the skip reasons.
-- **(b) a split seam cites the object head's line** (the value), marked
-  `split`; the citation still points at the checkable quantity while the
-  subject and relation sit above it. This keeps every claim and weakens the
-  "all three pieces on one line" invariant to "the value's line".
+**Resolved: (b), a split seam cites the object head's line.** The citation
+points at the value; the subject tail and relation sit on the line(s) above,
+and `Effect.form = "split"` says so. The strict-seam refusal is the loser: it
+fails the falsifier and loses 218 real claims for a citation that is already
+checkable at the value.
 
-The decision as written chose (a); the measured loss is the input to choosing
-between them.
+Measured after the resolution: **2258 claims** (1795 + 463 — every wrapped
+subject and every existing claim), 0 seam refusals, 1758 skips; all render-exact
+and binding-on-line. The invariant is: the cited line holds the object head
+always, and for a whole seam also the subject tail and the relation.
 

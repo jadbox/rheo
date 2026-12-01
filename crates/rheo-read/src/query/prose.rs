@@ -202,16 +202,22 @@ fn flush(
                 // last word, the relation, and the object's head. A wrap
                 // before the seam is layout; a seam split across lines has no
                 // single citation and refuses by name.
-                let Some(seam) = seam_line(&text, at, sentence, &spec.effects[0], own_subject)
+                let Some((seam, split)) =
+                    seam_line(&text, at, sentence, &spec.effects[0], own_subject)
                 else {
                     document.skipped.push(Skip {
                         span,
-                        reason: "the claim's seam spans lines".to_string(),
+                        reason: "the claim's frame is not in its sentence".to_string(),
                     });
                     continue;
                 };
                 if let Some(effect) = spec.effects.first_mut() {
                     effect.span.line = seam;
+                    if split {
+                        // The citation is the value's line; the subject tail
+                        // and relation are above it.
+                        effect.form = "split".to_string();
+                    }
                 }
                 document.specs.push(spec);
             }
@@ -232,7 +238,7 @@ fn seam_line(
     sentence: &str,
     effect: &rheo_reason::spec::Effect,
     own_subject: bool,
-) -> Option<usize> {
+) -> Option<(usize, bool)> {
     // The projector strips the final period and collapses runs before it
     // frames the claim; match the parsed words in order, so the source's own
     // spacing (a double space, a wrap) does not change the citation.
@@ -289,27 +295,19 @@ fn seam_line(
         return None;
     };
     let seam = text.line_at(at + relation_at);
-    if let Some(tail) = subject_tail
-        && text.line_at(at + tail) != seam
-    {
-        if debug {
-            eprintln!(
-                "seam: subject tail line {} vs relation line {seam} in {sentence:?}",
-                text.line_at(at + tail)
-            );
-        }
-        return None;
+    let tail_on_seam = subject_tail.is_none_or(|tail| text.line_at(at + tail) == seam);
+    let object_on_seam = text.line_at(at + object_at) == seam;
+    if tail_on_seam && object_on_seam {
+        return Some((seam, false));
     }
-    if text.line_at(at + object_at) != seam {
-        if debug {
-            eprintln!(
-                "seam: object head line {} vs relation line {seam} in {sentence:?}",
-                text.line_at(at + object_at)
-            );
-        }
-        return None;
+    // A split seam still has a checkable citation: the object head's line,
+    // which holds the value. The split is labelled, so a reader knows the
+    // subject tail and relation sit on the line(s) above.
+    let object_line = text.line_at(at + object_at);
+    if debug {
+        eprintln!("seam: split, citing the object head line {object_line} in {sentence:?}");
     }
-    Some(seam)
+    Some((object_line, true))
 }
 
 /// A subject-less sentence inherits the enclosing declaration's name: a
