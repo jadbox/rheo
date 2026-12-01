@@ -40,8 +40,8 @@ pub fn guard_chain_effects(slice: &str, label: &str) -> Option<Vec<rheo_reason::
         source: label.to_string(),
         line: 1,
     };
-    let effect =
-        |kind: &'static str, subject: &str, relation: &str, object: &str| rheo_reason::adapter::Effect {
+    let effect = |kind: &'static str, subject: &str, relation: &str, object: &str| {
+        rheo_reason::adapter::Effect {
             kind,
             subject: subject.to_string(),
             relation: relation.to_string(),
@@ -49,7 +49,8 @@ pub fn guard_chain_effects(slice: &str, label: &str) -> Option<Vec<rheo_reason::
             declaration: String::new(),
             form: String::new(),
             span: span.clone(),
-        };
+        }
+    };
     Some(vec![
         effect("retif", condition, "then", value),
         effect("if_value", case, "", then_value),
@@ -189,7 +190,10 @@ fn restore_raw(text: &str, literals: &[String]) -> String {
         // When the token is the whole span, fence the literal; when it sits
         // inside a larger span (a call argument), widen that span instead.
         if out.contains(&rheo_reason::adapter::fence(&token)) {
-            out = out.replace(&rheo_reason::adapter::fence(&token), &rheo_reason::adapter::fence(literal));
+            out = out.replace(
+                &rheo_reason::adapter::fence(&token),
+                &rheo_reason::adapter::fence(literal),
+            );
             continue;
         }
         let Some(at) = out.find(&token) else {
@@ -353,7 +357,10 @@ fn explain_body_inner(name: &str, body: &str) -> Result<String, String> {
             // its attribution, and the round trip survive; no false mechanism
             // is claimed.
             if reason.contains("nested control branch") {
-                let quoted = format!("`{name}` then `{}`.", rheo_reason::adapter::fence(body.trim()));
+                let quoted = format!(
+                    "`{name}` then `{}`.",
+                    rheo_reason::adapter::fence(body.trim())
+                );
                 if projects(&quoted) {
                     trace_sentence("quoted", &quoted);
                     return Ok(quoted);
@@ -775,7 +782,6 @@ pub(crate) fn place_assignment(statement: &str) -> Option<String> {
     ))
 }
 
-
 fn state_mutation(statement: &str) -> Option<(String, &'static str, String)> {
     let statement = statement.trim().trim_end_matches(';').trim();
     // The call opens at the statement's first `(`; its receiver is the last
@@ -879,7 +885,11 @@ fn statement_clause(name: &str, statement: &str) -> Result<String, String> {
         return Ok(format!("then {}", rheo_reason::adapter::fence(statement)));
     }
     if let Some((collection, relation, value)) = state_mutation(statement) {
-        return Ok(rheo_reason::adapter::state_clause(relation, &collection, &value));
+        return Ok(rheo_reason::adapter::state_clause(
+            relation,
+            &collection,
+            &value,
+        ));
     }
     // A mutation of a place is the same clause TypeScript states for the same
     // shape: a compound update names its verb, a plain assignment sets the
@@ -1052,16 +1062,18 @@ fn loop_then_tail(name: &str, prefix: &str, rest: &str) -> Result<String, String
         return Err("a multi-statement loop body is not the shape".to_string());
     }
     let (verb, target, value) = loop_statement(statement)?;
-    Ok(rheo_reason::adapter::loop_sentence(rheo_reason::adapter::Loop {
-        name,
-        prefix,
-        pattern,
-        iter,
-        verb,
-        target: &target,
-        value: &value,
-        tail,
-    }))
+    Ok(rheo_reason::adapter::loop_sentence(
+        rheo_reason::adapter::Loop {
+            name,
+            prefix,
+            pattern,
+            iter,
+            verb,
+            target: &target,
+            value: &value,
+            tail,
+        },
+    ))
 }
 
 fn loop_statement(statement: &str) -> Result<(&'static str, String, String), String> {
@@ -1187,61 +1199,36 @@ fn leading_bindings(mut rest: &str) -> Result<Bindings<'_>, String> {
     Ok((bindings, rest.trim_start()))
 }
 
-/// Two or more early-return guards followed by a tail:
-/// `if a { return 1; } if b { return 2; } 3`.
+/// Two or more early-return guards followed by a tail, or an
+/// if/else-if/else chain. `if a { return 1; } if b { return 2; } 3` is a
+/// statement run (a `then` step per arm); `if a { return 1; } else if b {
+/// return 2; } else { return 3; }` is one chain, stated as the clause pair so
+/// the writer spells `else if`/`else`.
 fn guard_chain(name: &str, body: &str) -> Option<Result<String, String>> {
     let mut rest = body.trim();
     let mut guards: Vec<(String, String)> = Vec::new();
-    while rest.starts_with("if ") {
-        let open = rest.find('{')?;
+    let mut any_else_if = false;
+    loop {
+        let arm = if let Some(after) = rest.strip_prefix("else ") {
+            if !after.starts_with("if ") {
+                break;
+            }
+            any_else_if = true;
+            after
+        } else if rest.starts_with("if ") {
+            rest
+        } else {
+            break;
+        };
         if std::env::var_os("RHEO_TRACE_MATCHING").is_some() {
-            let mask = rheo_reason::adapter::code_mask(rest);
-            // The window is diagnostic; a short body has no offset 380 and a
-            // trace line must never panic the reader.
-            let low = 380.min(open);
-            if low < open {
-                eprintln!("window: {:?}", &rest[low..open]);
-            }
-            let mut cursor = 0;
-            while cursor < rest.len() {
-                let value = mask[cursor];
-                let start = cursor;
-                while cursor < rest.len() && mask[cursor] == value {
-                    cursor += 1;
-                }
-                if !value {
-                    eprintln!(
-                        "masked {start}..{cursor} {:?}",
-                        &rest[start..cursor.min(start + 50)]
-                    );
-                }
-            }
-            for at in 340..open.min(rest.len()) {
-                if rest.is_char_boundary(at) {
-                    eprintln!("mask {at} {} {:?}", mask[at], rest[at..].chars().next());
-                }
-            }
-            eprintln!(
-                "pre-match: open={open} len={} masked={} rest={:?}",
-                rest.len(),
-                rheo_reason::adapter::code_mask(rest)
-                    .get(open)
-                    .copied()
-                    .unwrap_or(true),
-                rest.chars().take(50).collect::<String>()
-            );
+            eprintln!("guard arm: {arm:?}");
         }
-        let close = match matching(rest, open) {
+        let open = arm.find('{')?;
+        let close = match matching(arm, open) {
             Ok(close) => close,
             Err(reason) => return Some(Err(reason)),
         };
-        if std::env::var_os("RHEO_TRACE_MATCHING").is_some() {
-            eprintln!(
-                "guard: open={open} close={close} rest={:?}",
-                rest.chars().take(50).collect::<String>()
-            );
-        }
-        let returned = rest[open + 1..close]
+        let returned = arm[open + 1..close]
             .trim()
             .strip_prefix("return ")
             .map(|value| value.trim().trim_end_matches(';').trim());
@@ -1252,43 +1239,101 @@ fn guard_chain(name: &str, body: &str) -> Option<Result<String, String>> {
             break;
         }
         guards.push((
-            rest["if ".len()..open]
+            arm["if ".len()..open]
                 .split_whitespace()
                 .collect::<Vec<_>>()
                 .join(" "),
             rheo_reason::adapter::flatten(returned),
         ));
-        rest = rest[close + 1..].trim_start();
+        rest = arm[close + 1..].trim_start();
     }
     if guards.is_empty() {
         return None;
     }
-    // A lone guard with no tail is a plain early return; another law owns it.
-    // With a value tail it is a body: `if c { return v; } w`.
-    if guards.len() == 1 && rest.is_empty() {
-        return None;
+    // An `else { return v; }` block is the chain's default.
+    let mut otherwise: Option<String> = None;
+    if let Some(after) = rest.strip_prefix("else ") {
+        let open = match after.find('{') {
+            Some(open) => open,
+            None => return Some(Err("an else arm is not one returned value".to_string())),
+        };
+        let close = match matching(after, open) {
+            Ok(close) => close,
+            Err(reason) => return Some(Err(reason)),
+        };
+        let Some(value) = after[open + 1..close]
+            .trim()
+            .strip_prefix("return ")
+            .map(|value| value.trim().trim_end_matches(';').trim())
+        else {
+            return Some(Err("an else arm is not one returned value".to_string()));
+        };
+        if value.is_empty() || value.contains(';') || value.contains(['{', '}']) {
+            return Some(Err("an else arm is not one returned value".to_string()));
+        }
+        otherwise = Some(rheo_reason::adapter::flatten(value));
+        rest = after[close + 1..].trim_start();
     }
-    if rest.is_empty() || rest.contains(';') || rest.contains(['{', '}']) {
+    // Separate guards and a tail are a statement run: each arm is a return
+    // step, and the tail is the value.
+    if !any_else_if && otherwise.is_none() {
+        if guards.len() == 1 && rest.is_empty() {
+            return None;
+        }
+        if rest.is_empty() || rest.contains(';') || rest.contains(['{', '}']) {
+            return Some(Err("trailing steps after the guards".to_string()));
+        }
+        let mut clauses: Vec<String> = guards
+            .iter()
+            .map(|(condition, value)| {
+                format!(
+                    "when {}, then {}",
+                    rheo_reason::adapter::fence(condition),
+                    rheo_reason::adapter::fence(&format!(
+                        "return {}",
+                        rheo_reason::adapter::flatten(value)
+                    ))
+                )
+            })
+            .collect();
+        clauses.push(format!(
+            "returns {}",
+            rheo_reason::adapter::fence(&rheo_reason::adapter::flatten(rest))
+        ));
+        return Some(Ok(format!("`{name}` {}.", clauses.join("; "))));
+    }
+    // One chain: every arm after the first nests in the pair, the else is the
+    // default, and a value tail after the chain stays a sibling.
+    if otherwise.is_some() && !rest.is_empty() {
         return Some(Err("trailing steps after the guards".to_string()));
     }
-    // A run of guards is a statement run, not a value chain: each arm says
-    // `when c, then return v`, and the tail returns. The value form
-    // (`returns v when c; otherwise w`) is a different source shape — an
-    // if/else expression — and writing it here would lose the form.
-    let mut clauses: Vec<String> = guards
-        .iter()
-        .map(|(condition, value)| {
-            format!(
-                "when {}, then {}",
-                rheo_reason::adapter::fence(condition),
-                rheo_reason::adapter::fence(&format!("return {}", rheo_reason::adapter::flatten(value)))
-            )
-        })
-        .collect();
-    clauses.push(format!(
-        "returns {}",
-        rheo_reason::adapter::fence(&rheo_reason::adapter::flatten(rest))
-    ));
+    if !rest.is_empty() && (rest.contains(';') || rest.contains(['{', '}'])) {
+        return Some(Err("trailing steps after the guards".to_string()));
+    }
+    let mut clauses: Vec<String> = Vec::new();
+    for (index, (condition, value)) in guards.iter().enumerate() {
+        let arm = format!(
+            "when {} [returns {}]",
+            rheo_reason::adapter::fence(condition),
+            rheo_reason::adapter::fence(value)
+        );
+        if index == 0 {
+            clauses.push(arm);
+        } else {
+            clauses.push(format!("otherwise [{arm}]"));
+        }
+    }
+    if let Some(value) = otherwise {
+        clauses.push(format!(
+            "otherwise [returns {}]",
+            rheo_reason::adapter::fence(&value)
+        ));
+    } else if !rest.is_empty() {
+        clauses.push(format!(
+            "returns {}",
+            rheo_reason::adapter::fence(&rheo_reason::adapter::flatten(rest))
+        ));
+    }
     Some(Ok(format!("`{name}` {}.", clauses.join("; "))))
 }
 
@@ -1638,7 +1683,9 @@ pub(crate) fn expression(name: &str, body: &str) -> Option<String> {
         && (identifier(left) || identifier(right))
         && left != right
     {
-        return Some(rheo_reason::adapter::arithmetic_sentence(name, left, op, right));
+        return Some(rheo_reason::adapter::arithmetic_sentence(
+            name, left, op, right,
+        ));
     }
     // The index of the first matching element: the index row's Rust spelling.
     if let Some((base, item, condition, default)) = find_index_value(flat) {
@@ -1791,7 +1838,9 @@ fn slice_transform(name: &str, flat: &str) -> Option<String> {
                 Some((param, value)) => rheo_reason::adapter::filter_map_reduce_sentence(
                     name, base, &param, &predicate, &value, noun,
                 ),
-                None => rheo_reason::adapter::filter_reduce_sentence(name, base, &param, &predicate, noun),
+                None => rheo_reason::adapter::filter_reduce_sentence(
+                    name, base, &param, &predicate, noun,
+                ),
             });
         }
         // A deref closure (`|x| *x > 0`) is the threshold clause; a
@@ -1844,7 +1893,9 @@ fn slice_transform(name: &str, flat: &str) -> Option<String> {
     if !collect_tail(after) {
         return None;
     }
-    Some(rheo_reason::adapter::map_sentence(name, base, &param, &value))
+    Some(rheo_reason::adapter::map_sentence(
+        name, base, &param, &value,
+    ))
 }
 
 /// `x > 0` as (subject, operator, object) when it is one comparison of a
@@ -2217,7 +2268,10 @@ pub(crate) fn if_chain_clause(body: &str) -> Option<Result<String, String>> {
             clause.push_str(&format!("{arm}; "));
         }
         let otherwise = if otherwise.leading.is_empty() {
-            format!("otherwise {}", rheo_reason::adapter::fence(&otherwise.value))
+            format!(
+                "otherwise {}",
+                rheo_reason::adapter::fence(&otherwise.value)
+            )
         } else {
             format!(
                 "otherwise {} after {}",
@@ -2861,7 +2915,10 @@ mod tests {
             .expect("chain without default");
         assert!(text.contains("when `k == 0`"), "{text}");
         assert!(text.contains("otherwise [when `k == 1`"), "{text}");
-        assert!(rheo_reason::adapter::project_prose("p", &text).is_ok(), "{text}");
+        assert!(
+            rheo_reason::adapter::project_prose("p", &text).is_ok(),
+            "{text}"
+        );
     }
 
     #[test]
@@ -2876,7 +2933,10 @@ mod tests {
             text.contains("otherwise") && text.contains(" after "),
             "{text}"
         );
-        assert!(rheo_reason::adapter::project_prose("p", &text).is_ok(), "{text}");
+        assert!(
+            rheo_reason::adapter::project_prose("p", &text).is_ok(),
+            "{text}"
+        );
     }
 
     #[test]
@@ -2886,7 +2946,10 @@ mod tests {
         )
         .expect("bare block");
         assert!(text.contains("then `{"), "{text}");
-        assert!(rheo_reason::adapter::project_prose("p", &text).is_ok(), "{text}");
+        assert!(
+            rheo_reason::adapter::project_prose("p", &text).is_ok(),
+            "{text}"
+        );
     }
 
     #[test]
@@ -2900,7 +2963,10 @@ mod tests {
             text.contains("when `ok`, then `println!(\"a\")`; otherwise `println!(\"b\")`"),
             "{text}"
         );
-        assert!(rheo_reason::adapter::project_prose("p", &text).is_ok(), "{text}");
+        assert!(
+            rheo_reason::adapter::project_prose("p", &text).is_ok(),
+            "{text}"
+        );
         // A value pair is unchanged.
         let value = explain_function("fn f(ok: bool) -> u32 { if ok { 1 } else { 2 } }")
             .expect("value branch");
@@ -2915,7 +2981,10 @@ mod tests {
         .expect("unit else-if chain");
         assert!(text.contains("when b"), "{text}");
         assert!(text.contains("otherwise"), "{text}");
-        assert!(rheo_reason::adapter::project_prose("p", &text).is_ok(), "{text}");
+        assert!(
+            rheo_reason::adapter::project_prose("p", &text).is_ok(),
+            "{text}"
+        );
     }
 
     #[test]
@@ -2923,13 +2992,19 @@ mod tests {
         let text =
             explain_function("fn f(c: bool) { if c { println!(\"a\"); } }").expect("lone guard");
         assert!(text.contains("when c"), "{text}");
-        assert!(rheo_reason::adapter::project_prose("p", &text).is_ok(), "{text}");
+        assert!(
+            rheo_reason::adapter::project_prose("p", &text).is_ok(),
+            "{text}"
+        );
         // Two independent guards stay two statements.
         let two = explain_function(
             "fn f(a: bool, b: bool) { if a { println!(\"a\"); } if b { println!(\"b\"); } }",
         )
         .expect("two guards");
-        assert!(rheo_reason::adapter::project_prose("p", &two).is_ok(), "{two}");
+        assert!(
+            rheo_reason::adapter::project_prose("p", &two).is_ok(),
+            "{two}"
+        );
     }
 
     #[test]
@@ -2937,7 +3012,10 @@ mod tests {
         let text = explain_function("fn f(c: &mut Child) { let _ = c.kill(); let _ = c.wait(); }")
             .expect("wildcard effects");
         assert!(text.contains("binds _ to"), "{text}");
-        assert!(rheo_reason::adapter::project_prose("p", &text).is_ok(), "{text}");
+        assert!(
+            rheo_reason::adapter::project_prose("p", &text).is_ok(),
+            "{text}"
+        );
     }
 
     #[test]
@@ -2950,7 +3028,10 @@ mod tests {
             text.contains("returns `Some(\"zero\")` when `x == 0`"),
             "{text}"
         );
-        assert!(rheo_reason::adapter::project_prose("p", &text).is_ok(), "{text}");
+        assert!(
+            rheo_reason::adapter::project_prose("p", &text).is_ok(),
+            "{text}"
+        );
     }
 
     #[test]
@@ -2988,7 +3069,10 @@ mod tests {
         assert!(text.contains("then `let mut x: u32`"), "{text}");
         assert!(text.contains("sets x to"), "{text}");
         // The one-letter name is harmonized bare; `then` is a declared cue.
-        assert!(rheo_reason::adapter::project_prose("p", &text).is_ok(), "{text}");
+        assert!(
+            rheo_reason::adapter::project_prose("p", &text).is_ok(),
+            "{text}"
+        );
     }
 
     #[test]
@@ -3007,7 +3091,10 @@ mod tests {
             .expect("bare block arm");
         assert!(block.contains("then `{ a(); b() }`"), "{block}");
         assert!(!block.contains("returns `{ a(); b() }`"), "{block}");
-        assert!(rheo_reason::adapter::project_prose("p", &block).is_ok(), "{block}");
+        assert!(
+            rheo_reason::adapter::project_prose("p", &block).is_ok(),
+            "{block}"
+        );
     }
 
     #[test]
@@ -3084,7 +3171,10 @@ mod tests {
         // and the writer splices the block it was given.
         let block = explain_function("fn f() -> i64 { let x = { 1 }; x }").expect("block binding");
         assert!(block.contains("then `let x = { 1 }`"), "{block}");
-        assert!(rheo_reason::adapter::project_prose("p", &block).is_ok(), "{block}");
+        assert!(
+            rheo_reason::adapter::project_prose("p", &block).is_ok(),
+            "{block}"
+        );
     }
 
     #[test]
@@ -3326,7 +3416,10 @@ mod tests {
         )
         .expect("nested loop");
         assert!(text.contains("when c ["), "{text}");
-        assert!(rheo_reason::adapter::project_prose("p", &text).is_ok(), "{text}");
+        assert!(
+            rheo_reason::adapter::project_prose("p", &text).is_ok(),
+            "{text}"
+        );
     }
 
     #[test]
@@ -3346,7 +3439,10 @@ mod tests {
         )
         .expect("loop branch");
         assert!(text.contains("when c [for each "), "{text}");
-        assert!(rheo_reason::adapter::project_prose("p", &text).is_ok(), "{text}");
+        assert!(
+            rheo_reason::adapter::project_prose("p", &text).is_ok(),
+            "{text}"
+        );
     }
 
     #[test]
@@ -3358,7 +3454,10 @@ mod tests {
         )
         .expect("nested loops");
         assert!(text.contains("[for each "), "{text}");
-        assert!(rheo_reason::adapter::project_prose("p", &text).is_ok(), "{text}");
+        assert!(
+            rheo_reason::adapter::project_prose("p", &text).is_ok(),
+            "{text}"
+        );
     }
 
     #[test]
@@ -3369,7 +3468,10 @@ mod tests {
         )
         .expect("struct push");
         assert!(text.contains("appends `Fix {"), "{text}");
-        assert!(rheo_reason::adapter::project_prose("p", &text).is_ok(), "{text}");
+        assert!(
+            rheo_reason::adapter::project_prose("p", &text).is_ok(),
+            "{text}"
+        );
     }
 
     #[test]
@@ -3395,7 +3497,10 @@ mod tests {
         )
         .expect("nested while");
         assert!(nested.contains("then `while"), "{nested}");
-        assert!(rheo_reason::adapter::project_prose("p", &nested).is_ok(), "{nested}");
+        assert!(
+            rheo_reason::adapter::project_prose("p", &nested).is_ok(),
+            "{nested}"
+        );
         let simple = explain_function(
             "fn f(lines: &[&str]) -> usize { let mut i = 0; while i < lines.len() { i += 1; } i }",
         )
@@ -3432,7 +3537,10 @@ mod tests {
         let text = explain_function("fn f(&mut self) { while self.running { self.n += 1; } }")
             .expect("a lone loop is a body");
         assert!(text.contains("while `self.running`"), "{text}");
-        assert!(rheo_reason::adapter::project_prose("p", &text).is_ok(), "{text}");
+        assert!(
+            rheo_reason::adapter::project_prose("p", &text).is_ok(),
+            "{text}"
+        );
         let nested = explain_function("fn f() { if x { if y { a } else { b } } else { c } }")
             .expect("a nested block is restated");
         assert!(nested.contains("then `"), "{nested}");

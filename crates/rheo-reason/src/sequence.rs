@@ -485,7 +485,17 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
                     consumed += 1;
                 }
                 effects.push(effect("otherwise", "", "", "", span));
+                let mark = effects.len();
                 block_effects(&list, span, effects)?;
+                // The arm inside an `otherwise` block is an else-if: the
+                // writer that has `else if` must collapse it, not nest a
+                // second `if` inside the `else`.
+                if let Some(when) = effects[mark..]
+                    .iter_mut()
+                    .find(|effect| effect.kind == "when" && effect.form.is_empty())
+                {
+                    when.form = "chain".to_string();
+                }
                 effects.push(effect("endwhen", "", "", "", span));
                 at += 1 + consumed;
                 continue;
