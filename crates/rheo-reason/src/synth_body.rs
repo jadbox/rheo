@@ -518,6 +518,17 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
             .iter()
             .any(|effect| wanted.contains(&effect.kind))
     };
+    // A pure conditional chain is a value, not a sequence: the broad
+    // sequence check below also matches `if_value`, which made
+    // `value_return_body` unreachable and sent `build` through the statement
+    // emitter. A chain *beside* a bind/return/statement is still a sequence.
+    if kinds(&["if_value"])
+        && !kinds(&[
+            "bind", "return", "stmt", "guard", "loop", "when", "state", "retif", "dispatch",
+        ])
+    {
+        return value_return_body(spec);
+    }
     // A sequence is anything the restatement, guard, and state laws do not
     // own: a block child, a mutation beside a binding or a return, or a guard
     // that scopes a binding.
@@ -1654,6 +1665,21 @@ fn identifier(text: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::{Body, body_from_spec};
+
+    #[test]
+    fn a_pure_conditional_chain_is_a_value_return() {
+        let spec = crate::spec::project_prose(
+            "p",
+            "`f` returns `1` when `let Some(x) = v`; otherwise `0`.",
+        )
+        .expect("chain");
+        assert!(
+            matches!(body_from_spec(&spec).expect("body"), Body::ValueReturn { .. }),
+            "a pure chain is a value return, not a statement sequence"
+        );
+    }
+
     use super::binding_pattern;
 
     #[test]
