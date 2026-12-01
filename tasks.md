@@ -46,7 +46,7 @@ named in `log.md` and are not re-measured here.
 | Prose golds | holdout 46/46 · judgment **11/11, false_answers 0** · register **12/12** | strict under `RHEO_REQUIRE_INPUTS` |
 | Prose contrast **†** | **15/15 recall · wrong 0** · 446 claims · 298 skipped | 15 seeded + 15 consistent docs; each finding cites both lines |
 | TS reading | **21/21 explained, 21/21 identical**; nanoid 20/20, tinyglobby 20/20; daily-ts2 **24/24** | class methods, async, generics, `+=`, place accumulators |
-| Python reading **†** | **17/17 explained**; **check 15/17 exact, 1 not exact (`total`), 1 refused (the histogram)**; **write** and **optimize** are behaviour-gated (unittest or bare-function tests) | `check`/`write`/`optimize` are explain→project→`from_spec`→`py_source`; `daily-py` and `daily-py-pytest` |
+| Python reading **†** | **17/17 explained**; **check 16/17 exact, 1 not exact (`total`), 0 refused**; **write** and **optimize** are behaviour-gated (unittest or bare-function tests) | `check`/`write`/`optimize` are explain→project→`from_spec`→`py_source`; a `try`/`except` is one `recover` body |
 | Python docstrings **†** | **claims with absolute lines; a claim-free docstring refuses by name** | `audit <file.py> --docstring`; `"""`/`'''`, one-line, prefixed `r`; bytes/f-strings and exotic headers are named limits |
 | Documented contract **†** | `explain` prints holds / violated / refused for `# Safety`/`# Panics`/`# Errors` | Rust first (`62d8b08`); the body's own requirements are the next gap |
 | Body contract **†** | `explain` states an uncaught loop failure; the body does not undo earlier iterations | Rust: the `?`/`try!` expression (`2ee9822`); TS: any call, an exception is untyped; Python absent |

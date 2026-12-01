@@ -896,6 +896,21 @@ fn py_source(
         crate::synth_body::Body::ValueReturn { .. } => {
             Err("a value return is not declared for Python".to_string())
         }
+        crate::synth_body::Body::Recover {
+            attempt,
+            error,
+            fallback,
+        } => {
+            // A fallible value: the attempt's value, or the fallback when the
+            // attempt raises the named exception.
+            let attempt = crate::spec::unfence_code(attempt);
+            let fallback = crate::spec::unfence_code(fallback);
+            let error = crate::spec::unfence_code(error);
+            let source = format!(
+                "def {name}({params}):\n    try:\n        return {attempt}\n    except {error}:\n        return {fallback}\n"
+            );
+            Ok((source.clone(), source))
+        }
         crate::synth_body::Body::Fold {
             iter,
             method,
@@ -1979,9 +1994,20 @@ def sign(x):
     #[test]
     fn a_try_with_a_fallback_is_one_recovery_sentence() {
         let source = "def summary(self):\n    try:\n        return f\"{self.owner}: {self.balance}\"\n    except AttributeError:\n        return \"unknown\"\n";
+        let sentence = explain_function(source, "summary").expect("recovery");
         assert_eq!(
-            explain_function(source, "summary").expect("recovery"),
+            sentence,
             "`summary` returns `f\"{self.owner}: {self.balance}\"`, or `\"unknown\"` when the attempt raises `AttributeError`."
+        );
+        // The sentence projects to the recovery body and the writer re-emits
+        // the same try/except: the judgment runs both ways.
+        let spec = crate::spec::project_prose("p", &sentence).expect("project recovery");
+        let made = synthesize_spec("summary", "self", &spec).expect("synthesize recovery");
+        assert_eq!(
+            normalize_source(&made.source),
+            normalize_source(source),
+            "{}",
+            made.source
         );
     }
 

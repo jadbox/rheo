@@ -144,6 +144,9 @@ impl Block {
             Body::ValueDispatch { .. } => {
                 return Err("a value dispatch is emitted by its language".to_string());
             }
+            Body::Recover { .. } => {
+                return Err("a recovery is emitted by its language".to_string());
+            }
             Body::ValueReturn { .. } => {
                 return Err("a value return is emitted by its language".to_string());
             }

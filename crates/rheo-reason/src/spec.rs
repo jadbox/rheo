@@ -324,6 +324,19 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             effects,
         });
     }
+    // A recovery: `returns `A`, or `B` when the attempt raises `E`. The
+    // attempt is the value, the exception names the failure, and the fallback
+    // is the value on that failure. One law; each language spells it.
+    let recover_span = Span {
+        source: label.to_string(),
+        line: 1,
+    };
+    if let Some(effects) = recover_effects(text, &recover_span) {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects,
+        });
+    }
     // A guard chain: `returns `a` when `c`; returns `b` when `d`; otherwise
     // `e`. Checked before the single-return law so an arm is never mistaken
     // for the whole body.
@@ -2322,6 +2335,33 @@ fn join_separator(text: &str) -> Option<String> {
         _ => return None,
     };
     Some(value.to_string())
+}
+
+/// `returns `A`, or `B` when the attempt raises `E``: a fallible value with
+/// a fallback. The values keep their source spelling; the error is a name.
+fn recover_effects(text: &str, span: &Span) -> Option<Vec<Effect>> {
+    let rest = text.trim().trim_end_matches('.');
+    let rest = rest.split_once(" returns ")?.1.trim();
+    let rest = rest.strip_prefix('`')?;
+    let (attempt, rest) = rest.split_once("`, or `")?;
+    let (fallback, rest) = rest.split_once("` when the attempt raises `")?;
+    let error = rest
+        .trim()
+        .trim_end_matches('.')
+        .trim_end_matches('`')
+        .trim();
+    if attempt.trim().is_empty() || fallback.trim().is_empty() || error.is_empty() {
+        return None;
+    }
+    Some(vec![Effect {
+        form: attempt.trim().to_string(),
+        declaration: String::new(),
+        kind: "recover",
+        subject: String::new(),
+        relation: error.to_string(),
+        object: fallback.trim().to_string(),
+        span: span.clone(),
+    }])
 }
 
 /// Strip every syntax backtick from a code value. A double-fenced span keeps

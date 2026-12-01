@@ -250,6 +250,14 @@ pub enum Body {
         arms: Vec<(String, String)>,
         default: Option<String>,
     },
+    /// A fallible value with a fallback: the value, or the fallback when the
+    /// attempt raises the named exception. One law; each language spells it
+    /// (`try`/`except`, `unwrap_or`, `??`).
+    Recover {
+        attempt: String,
+        error: String,
+        fallback: String,
+    },
     /// A map and a join: `xs.map(f).join(sep)`. One law, two spellings
     /// (`.collect::<Vec<_>>().join`, `.join`).
     Render {
@@ -395,6 +403,7 @@ fn expression_shaped(spec: &Spec) -> bool {
                 | "case"
                 | "if_value"
                 | "if_value_block"
+                | "recover"
         )
     })
 }
@@ -441,6 +450,13 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
     } else {
         spec
     };
+    if let Some(effect) = spec.effects.iter().find(|effect| effect.kind == "recover") {
+        return Ok(Body::Recover {
+            attempt: effect.form.clone(),
+            error: effect.relation.clone(),
+            fallback: effect.object.clone(),
+        });
+    }
     if let Some(effect) = spec.effects.iter().find(|effect| effect.kind == "first") {
         return Ok(Body::First {
             item: effect.form.clone(),
@@ -1558,6 +1574,11 @@ pub fn signature(name: &str, body: &Body) -> Signature {
             ret: Type::Int,
         },
         Body::ValueDispatch { .. } => Signature {
+            name: name.to_string(),
+            params: Vec::new(),
+            ret: Type::Int,
+        },
+        Body::Recover { .. } => Signature {
             name: name.to_string(),
             params: Vec::new(),
             ret: Type::Int,

@@ -509,6 +509,7 @@ pub(crate) fn synth_rust_body(
                 expected: false,
             })
         }
+        Body::Recover { .. } => Err("a recovery is not declared for Rust".to_string()),
         Body::ValueDispatch {
             scrutinee,
             arms,

@@ -3643,6 +3643,7 @@ fn ts_expression(body: &rheo_reason::adapter::Body) -> Result<String, String> {
         | Body::Guards { .. }
         | Body::Restate { .. }
         | Body::LoopThen { .. }
+        | Body::Recover { .. }
         | Body::Sequence { .. } => Err(
             "a statement body (state or guard chain) needs a statement emitter; \
              the TypeScript adapter emits expressions only"
