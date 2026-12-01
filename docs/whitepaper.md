@@ -1194,6 +1194,13 @@ only when its step is the writer's postfix increment (`i++`); a prefix
 (`++i`) or an additive update is a different source form and is not folded into
 the range, so the source's step survives.
 
+**One chain arm is a clause list.** The two reader laws that state an `if`
+chain compose an arm the same way: a run of statements is one bracket joined
+with `; `, never a comma run — a comma join puts two `then` clauses in one arm,
+and the projector reads the arm as a single statement whose text still carries
+backticks. The chain cue is `else when`; the writer spells `else if` from
+`chained`, and a braced `else` from the block.
+
 **An arm that is a run is a block.** The flat chain form states one clause per
 arm (`when c, then X`), so an arm with two statements is bracketed
 (`when c [then X; then Y]`). Written flat, the second statement reads as a second

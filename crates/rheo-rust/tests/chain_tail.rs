@@ -608,3 +608,16 @@ fn an_empty_loop_body_is_a_loop_not_nothing() {
         made.body
     );
 }
+
+#[test]
+fn an_else_if_chain_with_a_run_arm_is_one_chain() {
+    // The first arm returns, the second is a run of bindings. The chain is one
+    // clause list (`when …; else when …`), and a run arm is one bracket joined
+    // with `; `, so the writer spells `else if` and no arm leaks a backtick.
+    let source = "fn c(x: u32) {\n    if x == 0 {\n        return;\n    } else if x == 1 {\n        let y = 2;\n        let _ = y;\n    }\n}";
+    let sentence = explain_function(source).expect("explain");
+    assert!(sentence.contains("; else when "), "{sentence}");
+    let spec = project_prose("test", &sentence).expect("spec");
+    let made = synth_with(&spec, Some("fn c(x: u32)")).expect("synth");
+    assert!(made.body.contains("} else if x == 1 {"), "{}", made.body);
+}

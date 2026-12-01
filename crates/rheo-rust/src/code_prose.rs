@@ -2184,7 +2184,19 @@ fn chain_arm(condition: String, block: &str, otherwise: bool) -> Option<ChainArm
         });
     }
     let steps = steps(block).ok()?;
-    let value = if otherwise {
+    // A run of statements is one bracket, `; `-separated: a comma join would
+    // put two `then` clauses in one arm, and the projector reads the arm as a
+    // single statement whose text still carries backticks.
+    let value = if steps.len() > 1 {
+        format!(
+            "[{}]",
+            steps
+                .iter()
+                .map(|step| format!("then `{step}`"))
+                .collect::<Vec<_>>()
+                .join("; ")
+        )
+    } else if otherwise {
         otherwise_chain(&steps)
     } else {
         then_chain(&steps)
@@ -2246,7 +2258,10 @@ pub(crate) fn if_chain_clause(body: &str) -> Option<Result<String, String>> {
             && otherwise.as_ref().is_none_or(ChainArm::is_statement)
         {
             let step = |arm: &ChainArm| {
-                if arm.statements {
+                // A bracketed arm needs no comma: `when c [ … ]`.
+                if arm.value.starts_with('[') {
+                    format!("when `{}` {}", arm.condition, arm.value)
+                } else if arm.statements {
                     format!("when `{}`, {}", arm.condition, arm.value)
                 } else {
                     format!("when `{}`, then `{}`", arm.condition, arm.value)
@@ -2377,6 +2392,33 @@ fn block_then_tail(name: &str, prefix: &str, body: &str) -> Result<Option<String
         let then_composed = steps(&rest[open + 1..close]).is_err();
         let then = block_clause(name, &rest[open + 1..close])?;
         let after = rest[close + 1..].trim_start();
+        // The chain continues (`else if c { … }`). The remainder is the same
+        // law's clause list, so the whole chain states as one: the first arm,
+        // the `else when` cue, and the remainder — which carries the body's
+        // tail through the same laws.
+        if let Some(chain) = after.strip_prefix("else if ") {
+            // The first arm is a statement block: a run joins with `; ` inside
+            // one bracket, never with a comma.
+            let arm_text = explain_body(name, &rest[open + 1..close])?;
+            let arm = strip_lead(name, &arm_text)?
+                .trim_end_matches('.')
+                .to_string();
+            let inner_text = explain_body(name, &format!("if {chain}"))?;
+            let inner = strip_lead(name, &inner_text)?
+                .trim_end_matches('.')
+                .to_string();
+            let head = format!(
+                "when {} [{arm}]; else {inner}",
+                rheo_reason::adapter::fence(&condition)
+            );
+            let binding = prefix.trim().trim_end_matches(';').trim();
+            let head = if binding.is_empty() {
+                head
+            } else {
+                format!("{binding}; {head}")
+            };
+            return Ok(Some(format!("`{name}` {head}.")));
+        }
         if let Some(after) = after.strip_prefix("else") {
             let after = after.trim_start();
             let open = after.find('{').ok_or("no else block")?;
