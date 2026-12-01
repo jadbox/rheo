@@ -1146,6 +1146,10 @@ fn write_construct(
         }
         text.push('\n');
         text.push_str(&source);
+        // A file ends with a newline, as every formatter writes it.
+        if !text.ends_with('\n') {
+            text.push('\n');
+        }
         std::fs::write(&path, text).map_err(|error| format!("{}: {error}", path.display()))?;
         println!("claim: {explanation}");
         println!(

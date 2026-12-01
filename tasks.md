@@ -62,6 +62,12 @@ does not project. Each attempt below was measured and reverted:
 | bracket a loop body that starts with a let-else | 3988, neutral: the body already reads identical |
 | a control tail is not a value (`block_clause`) | **3987**, `lossy 1` |
 
+**A constructed file ends with a newline (2026-11-30).** `write_construct`
+appended the function without one; the file now ends `}\n`, as a formatter
+writes it. `tmpagent/pricing` (a fresh TypeScript project) generates
+`subtotal` from prose: `tsc 0`, reads back identical, and `taxed` appends the
+same way.
+
 **The buckets now reconcile.** The corpus counts `differs`: a body that
 synthesizes to a different text but re-reads to the same sentence — the form
 the writer chose, not a mechanism lost. It was the invisible bucket the
