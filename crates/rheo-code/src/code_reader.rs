@@ -556,6 +556,16 @@ pub fn mechanism_summary(spec: &rheo_reason::spec::Spec) -> Result<String, Strin
     if find(&["arm"]).is_some() {
         return Ok("a guard chain".to_string());
     }
+    if find(&[
+        "if_value",
+        "if_default",
+        "if_value_block",
+        "if_default_block",
+    ])
+    .is_some()
+    {
+        return Ok("a value chain".to_string());
+    }
     if find(&["case", "dispatch", "match_value", "match_default"]).is_some() {
         return Ok("a dispatch".to_string());
     }
@@ -977,5 +987,20 @@ mod tests {
         ] {
             assert!(adapter_for(Path::new(path)).is_none(), "{path}");
         }
+    }
+}
+
+#[cfg(test)]
+mod value_chain_tests {
+    use super::mechanism_summary;
+
+    #[test]
+    fn a_value_chain_is_one_mechanism() {
+        let spec = rheo_reason::spec::project_prose(
+            "x",
+            "`f` returns `\"one\"` when `n === 1`; returns `\"two\"` when `n === 2`; otherwise `\"many\"`.",
+        )
+        .expect("spec");
+        assert_eq!(mechanism_summary(&spec).as_deref(), Ok("a value chain"));
     }
 }

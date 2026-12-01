@@ -424,7 +424,9 @@ fn audit_names_a_body_the_writer_would_refuse() {
     let file = dir.join("lib.rs");
     fs::write(
         &file,
-        "pub fn map_option(x: Option<i64>) -> Option<String> {\n    x.map(|v| v.to_string())\n}\n",
+        // Still refused by the writer: a filter-only chain cannot yield a
+        // `Result<Vec<_>>` element. The read succeeds; the emit note must fire.
+        "pub fn parse_all(xs: &[&str]) -> Result<Vec<i64>, String> {\n    xs.iter().filter(|x| x.len() > 0).collect()\n}\n",
     )
     .unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
