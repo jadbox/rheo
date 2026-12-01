@@ -43,6 +43,10 @@ pub struct Signature {
     pub name: String,
     pub arity: usize,
     pub ret: ReturnKind,
+    /// The kind of the value inside a wrapper (`Option<T>`/`Result<T, E>`), or
+    /// the union's non-null member. `Unknown` when the payload is unreadable;
+    /// a payload claim that meets it is a refusal, never a match.
+    pub payload: ReturnKind,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -115,7 +119,13 @@ pub fn from_doc(sentence: &str) -> Result<Signature, SignatureRefusal> {
             ret_phrase.trim().trim_end_matches('.').to_string(),
         ));
     }
-    Ok(Signature { name, arity, ret })
+    Ok(Signature {
+        name,
+        arity,
+        ret,
+        // The prose states the value, not a declaration's wrapper payload.
+        payload: ReturnKind::Unknown,
+    })
 }
 
 /// The declared contract of one function header: how many arguments a caller
@@ -128,6 +138,8 @@ pub fn from_doc(sentence: &str) -> Result<Signature, SignatureRefusal> {
 pub struct Declared {
     pub arity: usize,
     pub ret: ReturnKind,
+    /// The value inside a wrapper (`Option<T>`, `Result<T, E>`, `T | null`).
+    pub payload: ReturnKind,
     /// The return type as the source writes it; empty when it has none.
     pub ret_text: String,
 }
@@ -210,8 +222,71 @@ pub fn declared(
     Ok(Declared {
         arity,
         ret,
+        payload: payload_of_type(ret_text),
         ret_text: ret_text.to_string(),
     })
+}
+
+/// The value inside a wrapper: `Option<T>`/`Result<T, E>` take their first
+/// argument, and a union with `null`/`undefined` takes its other member. A
+/// non-wrapper type has no payload (the value is the type itself).
+fn payload_of_type(type_text: &str) -> ReturnKind {
+    let lower = type_text.trim().to_lowercase();
+    if let Some(args) = generic_args(&lower) {
+        if lower.starts_with("option") || lower.starts_with("result") {
+            return args
+                .first()
+                .map(|arg| kind_of_type(arg))
+                .unwrap_or(ReturnKind::Unknown);
+        }
+        return ReturnKind::Unknown;
+    }
+    let parts: Vec<&str> = lower
+        .split('|')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect();
+    if parts.len() > 1 {
+        let mut payload = None;
+        for part in parts {
+            if matches!(part, "null" | "undefined") {
+                continue;
+            }
+            let kind = kind_of_type(part);
+            if payload.is_some_and(|seen| seen != kind) {
+                return ReturnKind::Unknown;
+            }
+            payload = Some(kind);
+        }
+        return payload.unwrap_or(ReturnKind::Unknown);
+    }
+    ReturnKind::Unknown
+}
+
+/// The top-level arguments of a generic type, `Option<T>` -> `[T]`.
+fn generic_args(text: &str) -> Option<Vec<&str>> {
+    let open = text.find('<')?;
+    let close = text.rfind('>')?;
+    if close <= open {
+        return None;
+    }
+    let inner = &text[open + 1..close];
+    let mut out = Vec::new();
+    let mut depth = 0i32;
+    let mut start = 0usize;
+    for (at, ch) in inner.char_indices() {
+        match ch {
+            '<' | '(' | '[' => depth += 1,
+            '>' | ')' | ']' => depth -= 1,
+            ',' if depth == 0 => {
+                out.push(inner[start..at].trim());
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    out.push(inner[start..].trim());
+    Some(out)
 }
 
 /// The byte offset where a return type ends: a top-level `;`, or the end. A
@@ -229,6 +304,20 @@ fn type_end(text: &str) -> usize {
     text.len()
 }
 
+/// The signature a declaration header states. `arrow` is the language's return
+/// form: a `->` declaration has a unit return when the annotation is absent,
+/// while a `:` declaration infers it, which the kind table cannot read, so an
+/// absent annotation refuses.
+pub fn from_declared(name: &str, header: &str, arrow: bool) -> Result<Signature, SignatureRefusal> {
+    let found = declared(name, header, arrow, arrow)?;
+    Ok(Signature {
+        name: name.to_string(),
+        arity: found.arity,
+        ret: found.ret,
+        payload: found.payload,
+    })
+}
+
 /// Derive a signature from a Rust source declaration. The line is 1-based.
 pub fn from_source(source: &str, name: &str) -> Result<(Signature, usize), SignatureRefusal> {
     let needle = format!("fn {name}");
@@ -240,15 +329,8 @@ pub fn from_source(source: &str, name: &str) -> Result<(Signature, usize), Signa
         .find('{')
         .map(|offset| at + offset)
         .unwrap_or(source.len());
-    let found = declared(name, &source[at..end], true, true)?;
-    Ok((
-        Signature {
-            name: name.to_string(),
-            arity: found.arity,
-            ret: found.ret,
-        },
-        line,
-    ))
+    let signature = from_declared(name, &source[at..end], true)?;
+    Ok((signature, line))
 }
 
 /// What a real doc comment states: a name from the adjacent declaration, and
@@ -290,33 +372,66 @@ pub fn from_doc_named(name: &str, text: &str) -> Result<PartialSignature, Signat
 
 /// Compare only the fields the prose states.
 pub fn compare_partial(doc: &PartialSignature, source: &str, doc_span: &str) -> Verdict {
-    let (source_signature, line) = match from_source(source, &doc.name) {
-        Ok(found) => found,
-        Err(reason) => return Verdict::Refusal(reason.label()),
-    };
+    match from_source(source, &doc.name) {
+        Ok((signature, line)) => compare_known(doc, &signature, line, doc_span),
+        Err(reason) => Verdict::Refusal(reason.label()),
+    }
+}
+
+/// Compare the fields the prose states against a signature already read. One
+/// comparison serves every language: the adapter only supplies the signature
+/// and its line.
+pub fn compare_known(
+    doc: &PartialSignature,
+    source: &Signature,
+    line: usize,
+    doc_span: &str,
+) -> Verdict {
     if let Some(arity) = doc.arity
-        && arity != source_signature.arity
+        && arity != source.arity
     {
         return Verdict::Mismatch {
             field: "arity",
             doc: format!("{arity}"),
-            source: format!("{}", source_signature.arity),
+            source: format!("{}", source.arity),
             doc_span: doc_span.to_string(),
             source_span: format!("line {line}"),
         };
     }
     if let Some(ret) = doc.ret {
-        if source_signature.ret == ReturnKind::Unknown {
+        if source.ret == ReturnKind::Unknown {
             return Verdict::Refusal("the source type is not in the kind table".to_string());
         }
-        if !kinds_agree(ret, source_signature.ret) {
+        if !kinds_agree(ret, source.ret) {
             return Verdict::Mismatch {
                 field: "return",
                 doc: ret.label().to_string(),
-                source: source_signature.ret.label().to_string(),
+                source: source.ret.label().to_string(),
                 doc_span: doc_span.to_string(),
                 source_span: format!("line {line}"),
             };
+        }
+        // A scalar claim against a wrapper states the payload. The wrapper's
+        // payload kind must confirm it: `Option<String>` agrees with "a
+        // string", `Option<Task>` refuses it, and `Option<i32>` contradicts it.
+        let wrapped = matches!(source.ret, ReturnKind::Option | ReturnKind::Result);
+        let scalar = !matches!(
+            ret,
+            ReturnKind::Option | ReturnKind::Result | ReturnKind::Unknown
+        );
+        if wrapped && scalar {
+            if source.payload == ReturnKind::Unknown {
+                return Verdict::Refusal("the payload type is not in the kind table".to_string());
+            }
+            if !kinds_agree(ret, source.payload) {
+                return Verdict::Mismatch {
+                    field: "return",
+                    doc: ret.label().to_string(),
+                    source: source.payload.label().to_string(),
+                    doc_span: doc_span.to_string(),
+                    source_span: format!("line {line}"),
+                };
+            }
         }
     }
     Verdict::Match
@@ -848,6 +963,48 @@ mod tests {
         assert_eq!(found.ret, ReturnKind::Number);
         let found = declared("f", "export function f(x: number)", false, false).expect("header");
         assert_eq!(found.ret, ReturnKind::Unknown);
+    }
+
+    #[test]
+    fn a_payload_claim_meets_the_payload_kind() {
+        let doc: PartialSignature = PartialSignature {
+            name: "f".to_string(),
+            arity: None,
+            ret: Some(ReturnKind::String),
+        };
+        // `Option<String>` agrees with "a string"; `Option<i32>` contradicts it.
+        let wrapped = declared("f", "fn f() -> Option<String>", true, true).expect("header");
+        let signature = Signature {
+            name: "f".to_string(),
+            arity: wrapped.arity,
+            ret: wrapped.ret,
+            payload: wrapped.payload,
+        };
+        assert_eq!(compare_known(&doc, &signature, 1, "d:1"), Verdict::Match);
+        let wrapped = declared("f", "fn f() -> Option<i32>", true, true).expect("header");
+        let signature = Signature {
+            name: "f".to_string(),
+            arity: wrapped.arity,
+            ret: wrapped.ret,
+            payload: wrapped.payload,
+        };
+        assert!(matches!(
+            compare_known(&doc, &signature, 1, "d:1"),
+            Verdict::Mismatch { field, .. } if field == "return"
+        ));
+        // A named payload is unreadable: a refusal, not a match.
+        let wrapped =
+            declared("f", "export function f(): Task | null", false, false).expect("header");
+        let signature = Signature {
+            name: "f".to_string(),
+            arity: wrapped.arity,
+            ret: wrapped.ret,
+            payload: wrapped.payload,
+        };
+        assert_eq!(
+            compare_known(&doc, &signature, 1, "d:1"),
+            Verdict::Refusal("the payload type is not in the kind table".to_string())
+        );
     }
 
     #[test]

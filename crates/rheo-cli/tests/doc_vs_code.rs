@@ -17,7 +17,10 @@ fn lexicon() -> Option<PathBuf> {
     let candidate = std::env::var_os("RHEO_LEXICONS")
         .map(PathBuf::from)
         .unwrap_or_else(|| root().join("training/lexicons"));
-    candidate.join("wordnet-3.1/dict").is_dir().then_some(candidate)
+    candidate
+        .join("wordnet-3.1/dict")
+        .is_dir()
+        .then_some(candidate)
 }
 
 fn require_lexicon() -> Option<PathBuf> {
@@ -91,19 +94,90 @@ fn another_language_names_the_missing_contract_adapter() {
     let Some(lexicon) = require_lexicon() else {
         return;
     };
-    let dir = fixture("ts", STR);
-    fs::write(
-        dir.join("lib.ts"),
-        "export function first_word(s: string): string { return s; }\n",
-    )
-    .expect("ts");
-    let (_, stderr, code) = review(&dir, &lexicon, "contract.md", "lib.ts");
+    let dir = fixture("py", STR);
+    fs::write(dir.join("lib.py"), "def first_word(s):\n    return s\n").expect("py");
+    let (_, stderr, code) = review(&dir, &lexicon, "contract.md", "lib.py");
     assert_eq!(code, Some(3), "{stderr}");
     assert!(
-        stderr.contains("declared for Rust declarations"),
+        stderr.contains("declared for Rust and TypeScript declarations"),
         "{stderr}"
     );
-    assert!(stderr.contains("TypeScript has no contract adapter"), "{stderr}");
+    assert!(
+        stderr.contains("Python has no contract adapter"),
+        "{stderr}"
+    );
+    let _ = fs::remove_dir_all(dir);
+}
+
+const TS_OPTION: &str =
+    "export function parseTaskLine(line: string): ParsedTask | null {\n  return null;\n}\n";
+const TS_NUMBER: &str = "export function skipSpaces(text: string): number {\n  return 0;\n}\n";
+const TS_RECORD: &str =
+    "export function readTaskInput(row: unknown): Record<string, number> {\n  return {};\n}\n";
+
+fn ts_fixture(tag: &str, doc: &str, code: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("rheo-doc-ts-{}-{tag}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("fixture dir");
+    fs::write(dir.join("contract.md"), doc).expect("doc");
+    fs::write(dir.join("parse.ts"), code).expect("code");
+    dir
+}
+
+#[test]
+fn a_typescript_claim_matches_the_declaration() {
+    let Some(lexicon) = require_lexicon() else {
+        return;
+    };
+    let dir = ts_fixture(
+        "match",
+        "# Contract\n\nThe `parseTaskLine` function returns an option.\n",
+        TS_OPTION,
+    );
+    let (stdout, stderr, code) = review(&dir, &lexicon, "contract.md", "parse.ts");
+    assert_eq!(code, Some(0), "{stdout:?} {stderr:?}");
+    assert!(stdout.contains("match contract.md:3"), "{stdout}");
+    assert!(stdout.contains("1 match"), "{stdout}");
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_typescript_return_mismatch_names_the_field_and_both_spans() {
+    let Some(lexicon) = require_lexicon() else {
+        return;
+    };
+    let dir = ts_fixture(
+        "mismatch",
+        "# Contract\n\nThe `skipSpaces` function returns a string.\n",
+        TS_NUMBER,
+    );
+    let (stdout, stderr, code) = review(&dir, &lexicon, "contract.md", "parse.ts");
+    assert_eq!(code, Some(2), "{stdout:?} {stderr:?}");
+    assert!(
+        stdout.contains("return says `string`, code says `number`"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("contract.md:3"), "{stdout}");
+    assert!(stdout.contains("line 1"), "{stdout}");
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_typescript_type_outside_the_kind_table_refuses() {
+    let Some(lexicon) = require_lexicon() else {
+        return;
+    };
+    let dir = ts_fixture(
+        "record",
+        "# Contract\n\nThe `readTaskInput` function returns a number.\n",
+        TS_RECORD,
+    );
+    let (stdout, stderr, code) = review(&dir, &lexicon, "contract.md", "parse.ts");
+    assert_eq!(code, Some(1), "{stdout:?} {stderr:?}");
+    assert!(
+        stdout.contains("refused contract.md:3: the source type is not in the kind table"),
+        "{stdout}"
+    );
     let _ = fs::remove_dir_all(dir);
 }
 const PACK: &str = "fn pack() -> Option<i32> {\n    Some(1)\n}\n";
@@ -130,4 +204,3 @@ fn a_body_that_constructs_another_payload_is_a_finding() {
     assert!(stdout.contains("constructs `string`"), "{stdout}");
     let _ = fs::remove_dir_all(dir);
 }
-

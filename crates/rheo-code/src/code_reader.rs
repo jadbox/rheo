@@ -345,7 +345,7 @@ pub fn explain(language: Language, source: &str, name: &str) -> Result<String, S
 /// a partial effect. The statement is read from the source, not guessed from a
 /// method name; a handler inside the loop or enclosing it is silent.
 pub fn body_contract(language: Language, source: &str, name: &str) -> Option<String> {
-    let body = body_of(language, source, name)?;
+    let body = function_body(language, source, name)?;
     let (start, block) = loop_block(&body)?;
     if enclosing_try(&body, start) {
         return None;
@@ -365,7 +365,7 @@ pub fn declaration_contract(
     source: &str,
     name: &str,
 ) -> Result<String, String> {
-    use rheo_reason::signature::{ReturnKind, declared};
+    use rheo_reason::signature::declared;
     let found = match language {
         Language::Rust => {
             let slice = rheo_reason::adapter::function_slice(source, name)
@@ -385,46 +385,99 @@ pub fn declaration_contract(
         }
         Language::Python => return Err("Python has no declaration contract yet".to_string()),
     };
-    if found.ret == ReturnKind::Unknown {
-        return Err(if found.ret_text.is_empty() {
-            format!("`{name}` declares no return type")
-        } else {
-            format!(
-                "the return type `{}` is not in the kind table",
-                found.ret_text
-            )
-        });
-    }
     let arguments = match found.arity {
         0 => "no arguments".to_string(),
         1 => "1 argument".to_string(),
         count => format!("{count} arguments"),
     };
-    let value = match found.ret {
-        ReturnKind::String => "a string",
-        ReturnKind::Number => "a number",
-        ReturnKind::Bool => "a bool",
-        ReturnKind::Option => "an option",
-        ReturnKind::Result => "a result",
-        ReturnKind::Tuple => "a tuple",
-        ReturnKind::Unit | ReturnKind::Unknown => "unit",
+    // The declaration's own type is the contract; the kind table is the review's
+    // comparison, not a label that hides `Task[]` behind a refusal.
+    let value = if found.ret_text.is_empty() {
+        if language == Language::Rust {
+            // Rust's absent annotation is `()`.
+            "returns nothing".to_string()
+        } else {
+            return Err(format!("`{name}` declares no return type"));
+        }
+    } else if found.ret_text.trim() == "()" {
+        "returns nothing".to_string()
+    } else {
+        format!(
+            "returns `{}`",
+            found
+                .ret_text
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+        )
     };
-    Ok(format!("takes {arguments}; returns {value}"))
+    Ok(format!("takes {arguments}; {value}"))
+}
+
+/// The declaration's signature and source line for `name`, through the one
+/// declaration parser. Rust reads the `fn` header; TypeScript reads the
+/// function's own header, where an absent annotation is inferred rather than
+/// unit.
+pub fn declaration_signature(
+    language: Language,
+    source: &str,
+    name: &str,
+) -> Result<(rheo_reason::signature::Signature, usize), String> {
+    use rheo_reason::signature::{SignatureRefusal, from_declared, from_source};
+    match language {
+        Language::Rust => from_source(source, name).map_err(|reason| reason.label()),
+        Language::TypeScript => {
+            let (start, end) = rheo_ts::function_range(source, name)
+                .ok_or_else(|| SignatureRefusal::NoSource(name.to_string()).label())?;
+            let header = rheo_ts::function_header(&source[start..end])
+                .ok_or_else(|| SignatureRefusal::NoSource(name.to_string()).label())?;
+            let line = source[..start].matches('\n').count() + 1;
+            from_declared(name, &header, false)
+                .map(|signature| (signature, line))
+                .map_err(|reason| reason.label())
+        }
+        Language::Python => Err("Python has no declaration contract yet".to_string()),
+    }
+}
+
+/// Compare a document claim against a declaration in any adapter. The
+/// language supplies the signature; the shared kind table decides the verdict.
+/// A return type outside the table is a named refusal, never a guess.
+pub fn compare_declared_claim(
+    language: Language,
+    claim: &rheo_reason::signature::PartialSignature,
+    source: &str,
+    doc_span: &str,
+) -> rheo_reason::signature::Verdict {
+    match declaration_signature(language, source, &claim.name) {
+        Ok((signature, line)) => {
+            rheo_reason::signature::compare_known(claim, &signature, line, doc_span)
+        }
+        Err(reason) => rheo_reason::signature::Verdict::Refusal(reason),
+    }
 }
 
 /// The body between a function's braces. A declaration without a block has no
-/// body contract.
-fn body_of(language: Language, source: &str, name: &str) -> Option<String> {
-    let slice = match language {
-        Language::Rust => rheo_reason::adapter::function_slice(source, name)?.to_string(),
+/// body. The Rust slice begins at `fn`, so its first brace is the body; a
+/// TypeScript declaration may carry an object return type or destructured
+/// parameters, so its own header decides where the body opens.
+pub fn function_body(language: Language, source: &str, name: &str) -> Option<String> {
+    let (slice, open) = match language {
+        Language::Rust => {
+            let slice = rheo_reason::adapter::function_slice(source, name)?;
+            let open = slice.find('{')?;
+            (slice, open)
+        }
         Language::TypeScript => {
             let (start, end) = rheo_ts::function_range(source, name)?;
-            source.get(start..end)?.to_string()
+            let slice = source.get(start..end)?;
+            let declaration = rheo_ts::function_declaration(slice)?;
+            let after = slice.find(declaration)? + declaration.len();
+            (slice, after + slice[after..].find('{')?)
         }
         Language::Python => return None,
     };
-    let open = slice.find('{')?;
-    let close = slice.rfind('}')?;
+    let close = matching_brace(slice, open)?;
     (open < close).then(|| slice[open + 1..close].to_string())
 }
 
@@ -549,18 +602,20 @@ mod tests {
         let source = "pub fn with(pairs: &[(&str, u32)]) -> Result<MemoryStock, OrderError> { Ok(MemoryStock::new()) }";
         assert_eq!(
             declaration_contract(Language::Rust, source, "with").as_deref(),
-            Ok("takes 1 argument; returns a result")
+            Ok("takes 1 argument; returns `Result<MemoryStock, OrderError>`")
         );
-        let source = "impl S {\n    fn is_empty(&self) -> bool {\n        self.lines.is_empty()\n    }\n}";
+        let source =
+            "impl S {\n    fn is_empty(&self) -> bool {\n        self.lines.is_empty()\n    }\n}";
         assert_eq!(
             declaration_contract(Language::Rust, source, "is_empty").as_deref(),
-            Ok("takes no arguments; returns a bool")
+            Ok("takes no arguments; returns `bool`")
         );
         // A record is outside the kind table: a named refusal, not a guess.
         let source = "impl S {\n    fn lines(&self) -> &[Line] {\n        &self.lines\n    }\n}";
+        // A container is quoted, not hidden behind a kind it is not.
         assert_eq!(
-            declaration_contract(Language::Rust, source, "lines"),
-            Err("the return type `&[Line]` is not in the kind table".to_string())
+            declaration_contract(Language::Rust, source, "lines").as_deref(),
+            Ok("takes no arguments; returns `&[Line]`")
         );
         assert_eq!(
             declaration_contract(Language::Python, "def f(x):\n    return x\n", "f"),

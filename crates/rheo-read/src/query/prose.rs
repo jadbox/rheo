@@ -240,6 +240,15 @@ fn project_claim_subject_less(
 /// the prose side, so the verdict is between what the document said and what
 /// the code declares. `None` when the claim names no function at all.
 pub fn compare_claim(spec: &Spec, source: &str) -> Option<rheo_reason::signature::Verdict> {
+    let (partial, doc_span) = claim_partial(spec)?;
+    Some(rheo_reason::signature::compare_partial(
+        &partial, source, &doc_span,
+    ))
+}
+
+/// The fields a claim states and its doc span, without a source to compare. A
+/// caller with its own signature reader (a language adapter) supplies both.
+pub fn claim_partial(spec: &Spec) -> Option<(rheo_reason::signature::PartialSignature, String)> {
     let effect = spec.effects.first()?;
     let name = claim_name(effect)?;
     let sentence = rheo_reason::spec::render_prose(spec).ok()?;
@@ -251,10 +260,9 @@ pub fn compare_claim(spec: &Spec, source: &str) -> Option<rheo_reason::signature
         arity: None,
         ret: (doc.ret != rheo_reason::signature::ReturnKind::Unknown).then_some(doc.ret),
     };
-    Some(rheo_reason::signature::compare_partial(
-        &partial,
-        source,
-        &format!("{}:{}", effect.span.source, effect.span.line),
+    Some((
+        partial,
+        format!("{}:{}", effect.span.source, effect.span.line),
     ))
 }
 

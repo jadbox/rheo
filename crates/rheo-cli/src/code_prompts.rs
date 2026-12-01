@@ -409,20 +409,25 @@ fn claim_gate(file: &Path, text: &str) -> Result<(), String> {
 
 /// `review <doc> against <code>`: every document claim that names a function is
 /// checked against its declaration. A mismatch names the field and both spans;
-/// a claim that names no function is not compared. Rust declarations are the
-/// first contract adapter; another language refuses by name.
+/// a claim that names no function is not compared. Rust and TypeScript share
+/// one declaration parser and one kind table; another language refuses by name.
 fn review_against(doc: &str, code: &str) -> Result<ExitCode, String> {
+    use rheo_code::code_reader::Language;
     let code_path = Path::new(code);
     let Some(adapter) = rheo_code::code_reader::adapter_for(code_path) else {
         return Err(format!("{} has no code adapter", code_path.display()));
     };
-    if adapter.language != Some(rheo_code::code_reader::Language::Rust) {
-        return Err(format!(
-            "`review <doc> against <code>` is declared for Rust declarations; \
-             {} has no contract adapter yet",
-            adapter.name
-        ));
-    }
+    let language = match adapter.language {
+        Some(Language::Rust) => Language::Rust,
+        Some(Language::TypeScript) => Language::TypeScript,
+        _ => {
+            return Err(format!(
+                "`review <doc> against <code>` is declared for Rust and TypeScript \
+                 declarations; {} has no contract adapter yet",
+                adapter.name
+            ));
+        }
+    };
     let Some(verbs) = claim_verbs() else {
         return Err(
             "a document review needs the declared lexicon; set RHEO_LEXICONS".to_string(),
@@ -438,9 +443,11 @@ fn review_against(doc: &str, code: &str) -> Result<ExitCode, String> {
     let (mut compared, mut matches, mut mismatches, mut refused) = (0usize, 0usize, 0usize, 0usize);
     let (mut body_matches, mut body_mismatches) = (0usize, 0usize);
     for spec in &document.specs {
-        let Some(verdict) = rheo_read::query::prose::compare_claim(spec, &source) else {
+        let Some((claim, doc_span)) = rheo_read::query::prose::claim_partial(spec) else {
             continue;
         };
+        let verdict =
+            rheo_code::code_reader::compare_declared_claim(language, &claim, &source, &doc_span);
         compared += 1;
         let span = &spec.effects[0].span;
         match verdict {
@@ -470,13 +477,12 @@ fn review_against(doc: &str, code: &str) -> Result<ExitCode, String> {
         // A body that constructs a different payload is a finding the
         // declaration cannot see (`Some("x")` under `Option<i32>`).
         if let Some(name) = rheo_read::query::prose::claim_function(spec)
-            && let Some(slice) = rheo_reason::code_source::function_slice(&source, name)
-            && let (Some(open), Some(close)) = (slice.find('{'), slice.rfind('}'))
+            && let Some(body) = rheo_code::code_reader::function_body(language, &source, name)
+            && let Some(verdict) = rheo_read::query::prose::compare_claim_body(spec, &body)
         {
-            let body = &slice[open + 1..close];
-            match rheo_read::query::prose::compare_claim_body(spec, body) {
-                Some(rheo_reason::signature::Verdict::Match) => body_matches += 1,
-                Some(rheo_reason::signature::Verdict::Mismatch { source, .. }) => {
+            match verdict {
+                rheo_reason::signature::Verdict::Match => body_matches += 1,
+                rheo_reason::signature::Verdict::Mismatch { source, .. } => {
                     body_mismatches += 1;
                     println!(
                         "  body mismatch {}:{}: the body constructs `{source}`",
