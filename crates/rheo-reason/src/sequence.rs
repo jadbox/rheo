@@ -1185,3 +1185,29 @@ mod tests {
         assert_eq!(effects[0].object, "let");
     }
 }
+
+#[cfg(test)]
+mod span_cue_tests {
+    use super::*;
+
+    #[test]
+    fn a_when_inside_the_appended_value_is_data() {
+        // The value's own span holds the word `when`; the clause is one append.
+        let text = "`collect` for each `m` in `msgs` [when `m.online` [appends `format!(\"{} when {}\", m.text, m.online)` to `out`]]; returns `out`.";
+        let span = Span {
+            source: "t".to_string(),
+            line: 1,
+        };
+        let effects = sequence_spec(text, &span).expect("sequence");
+        assert!(
+            effects.iter().any(|effect| effect.kind == "when"),
+            "{effects:?}"
+        );
+        assert!(
+            effects
+                .iter()
+                .any(|effect| effect.kind == "state" && effect.relation == "append"),
+            "{effects:?}"
+        );
+    }
+}

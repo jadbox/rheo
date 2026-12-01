@@ -65,7 +65,21 @@ still:   ask_scope_branch — the loop body composes a struct-literal push as
 
 The unit test `a_let_else_fallback_is_part_of_the_binding` is renamed to
 `a_let_else_is_a_statement_the_clause_grammar_restates`: the old sentence
-named a binding for a pattern.
+named a binding for a pattern. `span_cue_tests` pins the append guard.
+
+**Dogfood, the two fixed shapes (2026-11-30).** `tmpagent/chatbot` (Rust, with
+tests) has both:
+
+```rust
+pub fn greeting(msg: &Msg) -> String {
+    let Some(rest) = msg.text.strip_prefix("say ") else { return String::new(); };
+    format!("{} when {}", msg.text, rest)
+}
+```
+reads: `greeting` then `let Some(rest) = … else { … }`; returns `format!(…)` —
+and `collect`, whose append value is `format!("{} when {}", …)` inside a guard,
+reads as one append, not a guard clause. `audit 2/2 explained`, both
+`identical`, crate tests green.
 
 ## Status — the iteration form, and the nested clause (2026-11-30)
 
