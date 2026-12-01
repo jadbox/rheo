@@ -269,10 +269,9 @@ writers are already `&[Stmt]`-shaped, which is what makes this cheap.
   is a `predicate` with a span, so a docstring report counts it while a
   sentence with no verb is a skip. It never produces a verdict; the count is
   inflated, not the judgment.
-- **A wrapped claim is cited at its seam (0168).** `20/20` is skipped because
-  its subject crosses lines; the fix is the seam line (subject tail, relation,
-  object head), not a line range. 463 skips become claims, 23 split seams
-  refuse; 193 current claims cite a line without their object.
+- **A wrapped claim is cited at its seam (0168).** The seam line holds the
+  subject tail, relation, and object head; 463 skips become claims and 218
+  split seams refuse (2040 claims). Open: strict seam vs a value-line citation.
 - **Python's `check` is the emitter's declared subset; `write`/`optimize` are
   behaviour-gated.** 17/17 on the breadth package (7 byte-exact); a write or
   rewrite needs a covering test (unittest or a bare-function `test_*.py`) and

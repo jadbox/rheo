@@ -113,3 +113,31 @@ cited lines of its sentence. It stays `== claims`.
 assertion becomes the seam assertion. No `Span` change, no numeric adapter
 change, no new claim kind. The whitepaper sentence “the span is its first line”
 becomes “the span is the line that carries the claim's seam”.
+
+## Measured after implementation (2026-12-01)
+
+The seam is implemented in `crates/rheo-read/src/query/prose.rs` (`seam_line`).
+On the 40-doc gold the reader now yields **2040 claims** (1795 + 463 − 218),
+render-exact, and 1976 skips. The seam refusal is `the claim's seam spans
+lines`: **218** claims.
+
+The earlier probe's 23 counted split seams **within the 463 wrapped-subject
+set**. It did not measure the 1795 existing claims, and ~195 of those have a
+split seam of their own: the relation ends one line and the object's head
+starts the next, or the subject's tail ends a line and the relation starts the
+next. Under the strict seam they refuse rather than move.
+
+So the falsifier "the 1795 stay render-exact" is **not met**: the total rises
+(2040) but 218 existing citations are lost. Two lawful endings, not yet
+decided:
+
+- **(a) keep the strict seam** — a claim with no single seam line has no
+  citation; the loss is named in the skip reasons.
+- **(b) a split seam cites the object head's line** (the value), marked
+  `split`; the citation still points at the checkable quantity while the
+  subject and relation sit above it. This keeps every claim and weakens the
+  "all three pieces on one line" invariant to "the value's line".
+
+The decision as written chose (a); the measured loss is the input to choosing
+between them.
+

@@ -189,20 +189,29 @@ fn flush(
             });
             continue;
         }
-        let claim = project_claim(label, sentence, line, is_verb)
-            .or_else(|| project_claim_subject_less(label, sentence, line, owner, is_verb));
+        let (claim, own_subject) = match project_claim(label, sentence, line, is_verb) {
+            Some(spec) => (Some(spec), true),
+            None => (
+                project_claim_subject_less(label, sentence, line, owner, is_verb),
+                false,
+            ),
+        };
         match claim {
-            Some(spec) => {
-                // A claim must be citable on the line it names: a subject that
-                // crosses a line break has no single span, so it is refused.
-                // (A wrapped subject is a named skip, not a truncated claim.)
-                let subject = &spec.effects[0].subject;
-                if text.line_at(at + subject.len()) != line {
+            Some(mut spec) => {
+                // The citation is the seam: the line holding the subject's
+                // last word, the relation, and the object's head. A wrap
+                // before the seam is layout; a seam split across lines has no
+                // single citation and refuses by name.
+                let Some(seam) = seam_line(&text, at, sentence, &spec.effects[0], own_subject)
+                else {
                     document.skipped.push(Skip {
                         span,
-                        reason: "subject spans lines".to_string(),
+                        reason: "the claim's seam spans lines".to_string(),
                     });
                     continue;
+                };
+                if let Some(effect) = spec.effects.first_mut() {
+                    effect.span.line = seam;
                 }
                 document.specs.push(spec);
             }
@@ -212,6 +221,95 @@ fn flush(
             }),
         }
     }
+}
+
+/// The seam line: the line on which the subject's last word (when the subject
+/// is in the sentence), the relation, and the object's head all occur. `None`
+/// when the seam spans lines, so the citation is never guessed.
+fn seam_line(
+    text: &Paragraph,
+    at: usize,
+    sentence: &str,
+    effect: &rheo_reason::spec::Effect,
+    own_subject: bool,
+) -> Option<usize> {
+    // The projector strips the final period and collapses runs before it
+    // frames the claim; match the parsed words in order, so the source's own
+    // spacing (a double space, a wrap) does not change the citation.
+    let sentence = sentence.trim_end_matches('.');
+    let relation = effect.relation.trim();
+    let mut cursor = 0usize;
+    if !own_subject {
+        // A subject-less claim inherits the declaration's name; the sentence
+        // starts with the verb, which the projector lowercased.
+        let first = sentence.split_whitespace().next()?;
+        if !first.eq_ignore_ascii_case(relation) {
+            return None;
+        }
+        cursor = first.len();
+    }
+    let mut find = |needle: &str| -> Option<usize> {
+        let position = sentence[cursor..].find(needle)? + cursor;
+        cursor = position + needle.len();
+        Some(position)
+    };
+    let debug = std::env::var_os("RHEO_SEAM_DEBUG").is_some();
+    let mut subject_tail = None;
+    if own_subject {
+        for word in effect.subject.split_whitespace() {
+            match find(word) {
+                Some(position) => subject_tail = Some(position),
+                None => {
+                    if debug {
+                        eprintln!("seam: subject word {word:?} not found in {sentence:?}");
+                    }
+                    return None;
+                }
+            }
+        }
+    }
+    let relation_at = if own_subject {
+        match find(relation) {
+            Some(position) => position,
+            None => {
+                if debug {
+                    eprintln!("seam: relation {relation:?} not found in {sentence:?}");
+                }
+                return None;
+            }
+        }
+    } else {
+        0
+    };
+    let object_head = effect.object.split_whitespace().next()?;
+    let Some(object_at) = find(object_head) else {
+        if debug {
+            eprintln!("seam: object head {object_head:?} not found in {sentence:?}");
+        }
+        return None;
+    };
+    let seam = text.line_at(at + relation_at);
+    if let Some(tail) = subject_tail
+        && text.line_at(at + tail) != seam
+    {
+        if debug {
+            eprintln!(
+                "seam: subject tail line {} vs relation line {seam} in {sentence:?}",
+                text.line_at(at + tail)
+            );
+        }
+        return None;
+    }
+    if text.line_at(at + object_at) != seam {
+        if debug {
+            eprintln!(
+                "seam: object head line {} vs relation line {seam} in {sentence:?}",
+                text.line_at(at + object_at)
+            );
+        }
+        return None;
+    }
+    Some(seam)
 }
 
 /// A subject-less sentence inherits the enclosing declaration's name: a

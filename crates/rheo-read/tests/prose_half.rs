@@ -82,7 +82,7 @@ fn a_document_line_is_a_claim_effect_that_renders_itself() {
     let mut claims = 0usize;
     let mut skips = 0usize;
     let mut exact = 0usize;
-    let mut full_subject_on_line = 0usize;
+    let mut binding_on_line = 0usize;
     let mut reasons: BTreeMap<String, usize> = BTreeMap::new();
     for (id, path, _sha) in &rows {
         let text = fs::read_to_string(gold_dir().join(format!("{id}.md")))
@@ -108,14 +108,20 @@ fn a_document_line_is_a_claim_effect_that_renders_itself() {
             assert_eq!(effect.kind, "predicate");
             assert_eq!(effect.span.source, *path);
             assert!(effect.span.line >= 1 && effect.span.line <= lines.len());
-            let subject = effect.subject.as_str();
+            // The citation is the seam: the subject's tail, the relation, and
+            // the object's head on the cited line. A wrap before the seam is
+            // layout, so the whole subject need not be on that one line.
+            let subject_tail = effect.subject.split_whitespace().last().unwrap_or_default();
+            let object_head = effect.object.split_whitespace().next().unwrap_or_default();
             let line = lines[effect.span.line - 1];
             assert!(
-                line.contains(subject),
-                "{path}:{}: line does not hold the subject `{subject}`",
+                line.contains(subject_tail)
+                    && line.contains(effect.relation.trim())
+                    && line.contains(object_head),
+                "{path}:{}: the cited line is not the claim's seam: `{line}`",
                 effect.span.line
             );
-            full_subject_on_line += 1;
+            binding_on_line += 1;
         }
         skips += document.skipped.len();
         for skip in &document.skipped {
@@ -123,12 +129,12 @@ fn a_document_line_is_a_claim_effect_that_renders_itself() {
         }
     }
     println!(
-        "prose-half: docs={} claims={claims} skips={skips} render_exact={exact} subject_on_line={full_subject_on_line}",
+        "prose-half: docs={} claims={claims} skips={skips} render_exact={exact} binding_on_line={binding_on_line}",
         rows.len()
     );
     println!("skips by reason: {reasons:?}");
     assert_eq!(exact, claims);
-    assert_eq!(full_subject_on_line, claims);
+    assert_eq!(binding_on_line, claims);
 }
 
 #[test]
@@ -151,9 +157,9 @@ fn the_bracketed_slot_is_part_of_the_object() {
     );
     assert_eq!(render_prose(&spec).expect("render"), spec.claim);
 
-    // The README sentence wraps its subject. The auxiliary selector now
-    // names it `subject spans lines` instead of reading `blind` as the
-    // relation: a named skip, not a wrong claim.
+    // The README sentence wraps its subject. The citation is the seam: the
+    // line holding the subject's tail, the relation (the auxiliary), and the
+    // object's head; the wrap above it is layout, not a skip.
     let Some(wordnet) = load_wordnet() else {
         eprintln!("skip: WordNet dict not found");
         return;
@@ -169,19 +175,24 @@ fn the_bracketed_slot_is_part_of_the_object() {
         .expect("the bracket is on a line")
         + 1;
     assert_eq!(bracket_line, 674);
-    assert!(
-        document.skipped.iter().any(|skip| {
-            skip.reason == "subject spans lines"
-                && (bracket_line.saturating_sub(1)..=bracket_line).contains(&skip.span.line)
-        }),
-        "the wrapped-subject claim is a named skip"
+    let claim = document
+        .specs
+        .iter()
+        .find(|spec| effect(spec).object.contains("20/20 (1.00)"))
+        .expect("the wrapped-subject claim is read");
+    let cited = effect(claim).span.line;
+    assert_eq!(cited, bracket_line, "the span is the seam line");
+    assert_eq!(
+        effect(claim).relation,
+        "is",
+        "the auxiliary is the relation"
     );
     assert!(
         !document
-            .specs
+            .skipped
             .iter()
-            .any(|spec| effect(spec).object.contains("20/20 (1.00)")),
-        "no wrong relation claims the bracketed line"
+            .any(|skip| skip.reason == "subject spans lines"),
+        "no wrapped subject is a blanket skip"
     );
 }
 
