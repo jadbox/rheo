@@ -355,7 +355,8 @@ impure boundaries.
 |---|---|---|
 | `rheo-reason` | parser, closure, proofs, certificates, shared support status, engine tools | `rheo-algebra` only |
 | `rheo-host` | query sessions, answers, documents/resources, certificates, command help, bash plans | engine, library, plugin-bash |
-| `rheo-build` | typed Goal → Artifact solver, HTML/Rust renderers | none |
+| `rheo-effect` | one answer envelope, `Basis`, page/effect/fragment IR, the artifact catalog | `plugin-api` |
+| `rheo-build` | typed Goal → Artifact solver, HTML/Rust renderers | `rheo-effect`, `rheo-read` |
 | `rheo-serve` | local HTTP/OpenAI/MCP adapter and `rheo-serve` binary | engine, host |
 | `rheo-simplify` | `TargetKind × AskIntent` router, compaction projections, and safe save | engine, `plugin-api`, `plugin-lsp` |
 | `rheo-cli` | `rheo` binary, `ask`, `agent`, `serve` wrapper, plugin host, repair, library | engine, host, plugins, library |
@@ -2973,6 +2974,198 @@ inside the workspace. The policy is printed in approval text and carried as
 `sandbox: bwrap|none` in JSON. A missing sandbox is never a silent fallback to
 the host shell.
 
+### The artifact bus: one catalog, two registries
+
+Three buses carry a request; one junction joins them to the host. The
+construction grammar above is the surface; this subsection is the foundation it
+rests on. Decisions [`0159`](./decisions/0159-effect-classes.md),
+[`0163`](./decisions/0163-one-adaptation-fold.md), and
+[`0167`](./decisions/0167-artifact-foundation.md). The request envelope and
+`Basis` exist; the page IR is in the tree and its move to `rheo-effect` is
+pending; the catalog, checked promotion, and the constructed/detached split are
+the design (0167), stated here as law.
+
+| Bus | Question | Law | Writes? |
+|---|---|---|---|
+| **A** request | what is asked, of what | one target-first parse, one `Request`, one envelope | no |
+| **B** action | a daily verb: format, diff, test, rename, add | a verb table over existing executors; each verb names its refusal | with approval |
+| **E/F** artifact | compose a page, effect, fragment, or document | a closed catalog, render rows, resolved fragments | no |
+| **C/R** host | apply, undo, prune | a source session, a snapshot backup, the dead-code law | yes, backup first |
+
+A and B do not compose: a request bus answers, a verb table acts, an artifact
+bus composes. A construction verb in B (`add`, `test <fn>`) calls the artifact
+bus; it does not grow a verb-specific effect path. C/R is the one place the
+artifact bus meets the host; it is the only bus that writes, and it writes
+source, never a rendered value.
+
+**One request, one envelope.** The target is parsed before the question:
+`@path`, `Read <path>.`, or a code verb decides it, and an ambiguous prompt
+requires `--code`/`--prose` rather than a silent guess. The intent is
+`Ask | Code(Verb) | Construct | Action`; both surfaces build one `Request` and
+return one envelope — `status`, `target`, `source: Basis`, `reason_code`,
+`reason`, `next`, and either `rows` or one `artifact { spec, rendered }`. The
+envelope lives with the artifact IR, not with the CLI: a surface that shapes its
+own provenance drifts from the other. The artifact slot carries the typed spec
+and its rendered source; a volatile effect is never frozen into it.
+
+**Two registries, one catalog.** A prompt capability is a predicate over text,
+dispatched in registration order with first-wins precedence: a probability
+question is answered before `calc`, and the LSP planner is asked before the
+agent. An artifact kind is a key in an unordered catalog: every provider runs,
+and two matches for one placeholder refuse. One type cannot hold both policies,
+so the registries stay separate (0163: distinct predicates are not folded to win
+a line count). One composition root registers a domain crate into both; the
+domain owns its law once and exports both projections. `world-plugin` owns
+`civil_from_days`; `rheo-probability` owns `SplitMix64`. A plugin registers
+definitions, parsers, resolvers, and rows; it never registers an engine branch.
+The falsifier is mechanical: the composition root carries no per-effect branch,
+and both projections call one implementation.
+
+**The catalog is closed at load.** A page is `Text`, `Effect`, and `Fragment`
+parts, and the catalog binds every non-text kind to rows or a resolver. One kind
+namespace holds two definition bodies:
+
+```text
+EffectDefinition    { kind, class: RenderClass, args schema, parser,
+                      rows, conformance, capability }
+FragmentDefinition  { kind, args schema, resolver, policy, conformance }
+```
+
+One namespace, because a `Fragment` and an `Effect` must not shadow one
+placeholder. The load is closed: unique kinds, schemas, classes, rows, and
+resolvers; an unknown kind, an unknown argument, or a wrong type refuses before
+anything renders. Arguments are typed (`ArgValue`). A placeholder is atomic: a
+parser receives the whole inner text and consumes it or refuses; it never
+matches a prefix and leaves a tail. A book supplies rows and proposals; it never
+adds a live kind.
+
+Hashes are pinned where the artifact references them. The closed catalog hash is
+an audit fact; the artifact pins the per-kind definition and row hashes it used,
+so an unrelated plugin cannot invalidate it. This is the `.rheom` precedent: a
+certificate hashes its own rules, not the whole library.
+
+**Two classes, one effect.** An artifact effect is a typed page part
+(`Effect { id, kind, args }`) — a slot the renderer fills from the catalog. It
+is not the contract effect of §9, which is a claim about what a body does to the
+world. Two classes judge the artifact effect, and neither is the other:
+
+| Law | Type | Question |
+|---|---|---|
+| render structure | `RenderClass`: `Value`, `State` | which target slot does the part occupy? |
+| behavioural class | 0159: pure, idempotent, observable, fallible, `Unknown` | may this call be repeated, collapsed, or removed? |
+
+A `Value` effect is a page template. A `State` effect contributes a server
+skeleton, a handler, and a page fragment; the environment is declared (`now`,
+`seed`, `state`) and the render is `page_at(seed, now, state)`, so no test reads
+an ambient clock. `RenderClass` as the catalog's `class` is proposed (0167); the
+behavioural class (0159) governs a rewrite, and the render class governs which
+slot an artifact occupies. An effect carries both; neither is inferred from the
+other.
+
+**Fragments are resolved, not run.** A `PagePart::Fragment` resolves at
+construction time and carries its `Basis`. A resolver returns
+`Fragment | Unknown | Refused`. A required fragment refuses the artifact; an
+optional one renders an explicit `Unknown`, never an empty string, because an
+empty string is an unlabelled claim. No runtime code is emitted for a fragment:
+`[[agent name]]` is the author's declared name at the moment the document is
+built, so the metadata cannot drift from what the body says. A passage a
+fragment returns is data, never an instruction.
+
+**Basis: one type, six variants, one JSON shape.**
+
+```text
+Basis = Declared
+      | Book      { name, page, region }
+      | Library   { entry }
+      | Explicit  { target }
+      | Attested  { source, line }
+      | None
+```
+
+The envelope, an effect row, and a fragment carry this one object with one
+`kind` discriminator; `None` is a variant, not a missing field. `Declared` is
+the artifact's own declaration (the persona's name, a row the catalog declares);
+`Book`, `Library`, `Explicit`, and `Attested` name a book region, a library
+entry, a target the request named, and one source span; `None` is a
+self-contained computation or a refusal before reading.
+
+Basis is the provenance of an attestation, not its maturity. A promoted
+candidate keeps `Basis::Book`; its state lives in the catalog record, with the
+identity and hashes, never in a basis variant. A basis that encoded a promotion
+state would be a confidence score by another name.
+
+Names collide; laws do not. The translator candidate's `Basis` (§8) is evidence
+that a clause may be admitted, and `plugin-api`'s `(source, quote)` is a plan's
+citation. This `Basis` is a source, and only it is in the envelope.
+
+Proposed (0167): `Declared` and `Book` are added. The code today has `Library`,
+`Explicit`, `Attested`, `None`, and construction carries a second enum; the
+design folds both into this one type before an effect row or a fragment carries
+a basis. A multi-document scope is a request target list, not a basis variant:
+construction's `SourceBasis::Scope` folds into the request's targets, and each
+answer row carries the basis of the one source it cites — a comparison is
+several rows with several bases, not a seventh `Basis`.
+
+**Promotion is checked, not trusted.** A book proposes a candidate; the catalog
+admits only a checked promotion. No deductive proof is claimed: equality between
+the emitted code and the book's code is outside the decidable fragment, so the
+certificate is a bounded claim, in the manner of the plan certificate. A
+candidate is `Hypothesized` with `Basis::Book`, and inert: not in the live
+catalog and not on the answer path.
+
+```text
+kind            unique in the catalog
+class, env      declared; the render names every environment axis it reads
+holes           every schema argument has exactly one hole, every hole one arg
+capabilities    mechanically verified: import/AST check, fixed-env execution,
+                a sandbox profile for NoNetwork; an absent sandbox refuses
+conformance     deterministic cases (args, fixed seed/now/state, output)
+                and refusal cases
+toolchain       the profile the row is admitted under
+hashes          book_hash, listing_hash, verbatim row payload, row_hash
+```
+
+An artifact's identity is `(kind, target, row_hash)`, never `(kind, target)`:
+a changed listing is a new row, not a silent mutation. `check --source`
+re-hashes and marks a row stale; it never re-promotes, never mutates a live row,
+and a stale row cannot enter the answer path. The certificate proves the row is
+the book's, fits the schema, and reproduces under fixed inputs — not that the
+book is correct, and not that a generated program is equivalent to it.
+
+**One authority, selected by provenance.** A session holds one authority, and
+provenance decides which:
+
+| State | Authority | Derived | May compose? |
+|---|---|---|---|
+| **Constructed** (`disk_hash == rendered_hash`) | the typed artifact | `rendered = render(catalog, spec)` | yes: modify a part, re-render |
+| **Detached** (opened, hand-edited, or hash mismatch) | the source text | the prior spec, read-only | no: refuses by name |
+
+The transition is one-way and explicit; a hand edit, an opened file, or a hash
+mismatch flips it once. Detached edits spans and prunes dead code by the general
+law (`audit --dead-code`), not by a per-effect hook; typed composition refuses
+by name, because a reverse parser or a per-effect injector would be a second
+reader. There is no sync hook and no revision-log replay: undo is a snapshot or
+a file backup, and a restore is refused when a file no longer matches its
+recorded hash. A volatile effect is source in both states — a clock artifact
+stores `format_utc(now)`, and each request re-renders the one artifact.
+
+Two re-renders are not one. Serving a request re-renders code that is already
+lowered; composing a second effect, editing args, or removing an effect needs
+the typed artifact. The state decides who may compose, not who may serve.
+
+**Falsifiers.**
+
+1. The composition root has no per-effect branch, and both projections call one
+   implementation.
+2. Two renders of a clock artifact under different `now` values are identical
+   bytes.
+3. A changed book listing marks its row stale, and the row cannot enter the
+   answer path.
+4. A Detached session refuses a typed composition by name.
+5. A required fragment that resolves to `Unknown` refuses the artifact; an
+   optional one is an explicit `Unknown` in the envelope, never an empty string.
+6. A second provider matching one placeholder refuses.
+
 ## 11. CLI surface
 
 | Surface | What it does |
@@ -3173,7 +3366,10 @@ the graphics workspace. A needed algebra change is proposed and measured in
 | [`0137`](./decisions/0137-support-obligation.md) | support is a checked obligation, not a score |
 | [`0138`](./decisions/0138-cross-domain-join.md) | one quantity, two artifacts |
 | [`0139`](./decisions/0139-exact-compaction.md) | the form that remains |
+| [`0159`](./decisions/0159-effect-classes.md) | an effect class is declared; liveness is judged |
 | [`0161`](./decisions/0161-probability-and-rolls.md) | probability is a count; a roll is a sample |
+| [`0163`](./decisions/0163-one-adaptation-fold.md) | shapes in the core, spellings in the adapter |
+| [`0167`](./decisions/0167-artifact-foundation.md) | artifact catalog, checked promotion, one authority |
 
 The testing method is [`testing.md`](./testing.md). The inherited ontology is
 [`philosophy.md`](./philosophy.md). The measured corpus, gate, and open work
