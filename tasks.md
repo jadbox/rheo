@@ -120,7 +120,7 @@ earlier one; the numbers are stable identifiers.
 | # | item | state |
 | --- | --- | --- |
 | 10 | The prose half (one grammar, judged) | numeric shapes only; no document is a `Spec` |
-| 3 | The seam (a law → a template row) | 4 of 6 rows |
+| 3 | The seam (a law → a template row) | 5 of 6 rows |
 | 8 | Ergonomics (`tasks-erg.md`): A, E, F, B, C, R | proposed; no workstream landed |
 | 9 | Tooling (`docs/plantools.md`) | not started; needs item 8 (A1–A4, F1–F3, C1–C3, R1–R3) |
 | 4 | Optimization (statement-sequence laws) | 5 Rust laws, 3 fire in TS |
@@ -153,9 +153,10 @@ earlier one; the numbers are stable identifiers.
 3. **The seam.** Acceptance: each law moves to a template row, so a language is
    two tables and two verbs. Falsifier: a second emitter (Python) reproduces the
    row without touching the shared IR.
-   **Status: 4 of 6 rows** — `render`, `dispatch`, `fold`, `value-return`.
-   Remaining: **predicate** (a claim, not a program; may need no row) and
-   **mutation**, still inline.
+   **Status: 5 of 6 rows** — `render`, `dispatch`, `fold`, `value-return`,
+   **mutation** (one `state_call` table per adapter; Rust's inline match was
+   the last holdout). Remaining: **predicate** (a claim, not a program; it may
+   need no row).
 
 8. **Ergonomics.** Land [`tasks-erg.md`](./tasks-erg.md) in its stated order:
    **A1–A4** (one request model and envelope), **E1–E4 + F1** (typed effect IR,

@@ -1159,22 +1159,46 @@ fn rust_when(
     Ok(out)
 }
 
+/// The Rust spelling of a neutral mutation: one row per `StateRelation`.
+/// The place and the value are holes; the row decides only the surface.
+fn rust_state_call(
+    collection: &str,
+    op: &rheo_reason::adapter::StateRelation,
+    value: Option<&rheo_reason::adapter::Expr>,
+) -> Result<String, String> {
+    use rheo_reason::adapter::{Expr, StateRelation};
+    let rendered = match value {
+        Some(Expr::Text(text)) => Some(text.clone()),
+        _ => None,
+    };
+    let needs_value = || {
+        rendered
+            .clone()
+            .ok_or_else(|| "a mutation needs one value".to_string())
+    };
+    Ok(match op {
+        StateRelation::InsertFront => format!("{collection}.insert(0, {});", needs_value()?),
+        StateRelation::Append => format!("{collection}.push({});", needs_value()?),
+        StateRelation::DropLast => format!("{collection}.pop();"),
+        StateRelation::DropFirst => format!("{collection}.remove(0);"),
+        StateRelation::Set => format!("{collection} = {};", needs_value()?),
+        StateRelation::Add => format!("{collection} += {};", needs_value()?),
+        StateRelation::Subtract => format!("{collection} -= {};", needs_value()?),
+        StateRelation::Multiply => format!("{collection} *= {};", needs_value()?),
+        StateRelation::Divide => format!("{collection} /= {};", needs_value()?),
+        StateRelation::AppendText => format!("{collection}.push({});", needs_value()?),
+    })
+}
+
 fn rust_sequence(
     stmts: &[rheo_reason::adapter::Stmt],
     indent: usize,
     unit: bool,
 ) -> Result<String, String> {
-    use rheo_reason::adapter::StateRelation;
     use rheo_reason::adapter::{Expr, Stmt};
     let pad = "    ".repeat(indent);
     let inner = "    ".repeat(indent + 1);
     let mut out = String::new();
-    let value = |value: &Option<Expr>| -> Result<String, String> {
-        match value {
-            Some(Expr::Text(text)) => Ok(text.clone()),
-            _ => Err("a mutation needs one value".to_string()),
-        }
-    };
     for (at, stmt) in stmts.iter().enumerate() {
         match stmt {
             Stmt::Let {
@@ -1257,20 +1281,7 @@ fn rust_sequence(
                 value: mutated,
                 guard,
             } => {
-                let call = match op {
-                    StateRelation::InsertFront => {
-                        format!("{collection}.insert(0, {});", value(mutated)?)
-                    }
-                    StateRelation::Append => format!("{collection}.push({});", value(mutated)?),
-                    StateRelation::DropLast => format!("{collection}.pop();"),
-                    StateRelation::DropFirst => format!("{collection}.remove(0);"),
-                    StateRelation::Set => format!("{collection} = {};", value(mutated)?),
-                    StateRelation::Add => format!("{collection} += {};", value(mutated)?),
-                    StateRelation::Subtract => format!("{collection} -= {};", value(mutated)?),
-                    StateRelation::Multiply => format!("{collection} *= {};", value(mutated)?),
-                    StateRelation::Divide => format!("{collection} /= {};", value(mutated)?),
-                    StateRelation::AppendText => format!("{collection}.push({});", value(mutated)?),
-                };
+                let call = rust_state_call(collection, op, mutated.as_ref())?;
                 match guard {
                     Some(guard) => {
                         let cond = if guard.negated {
@@ -2766,6 +2777,29 @@ pub fn lsp_request(text: &str) -> Result<Option<String>, String> {
 #[cfg(test)]
 mod deref_chain_tests {
     use super::synth_with;
+
+    #[test]
+    fn a_mutation_row_covers_every_relation() {
+        use rheo_reason::adapter::{Expr, StateRelation};
+        let value = Some(Expr::Text("x".to_string()));
+        for op in [
+            StateRelation::InsertFront,
+            StateRelation::Append,
+            StateRelation::DropLast,
+            StateRelation::DropFirst,
+            StateRelation::Set,
+            StateRelation::Add,
+            StateRelation::Subtract,
+            StateRelation::Multiply,
+            StateRelation::Divide,
+            StateRelation::AppendText,
+        ] {
+            let row = super::rust_state_call("p", &op, value.as_ref()).expect("row");
+            assert!(!row.is_empty(), "{op:?}");
+        }
+        assert!(super::rust_state_call("p", &StateRelation::DropLast, None).is_ok());
+        assert!(super::rust_state_call("p", &StateRelation::Append, None).is_err());
+    }
 
     #[test]
     fn a_deref_predicate_keeps_the_borrowed_chain() {
