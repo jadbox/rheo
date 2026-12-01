@@ -241,37 +241,55 @@ fn explain_body(name: &str, body: &str) -> Result<String, String> {
     {
         return Ok(with_prefix(text, &prefix));
     }
-    // A run of call statements (a test's assertions) is a statement run: each
-    // is quoted with its span, never named as a mechanism.
-    if let Some(text) = statement_run(name, rest, &prefix) {
+    // A run of steps (a test's assertions, a declaration, a call) and an
+    // optional returned value: each step is quoted with its span, and the
+    // value is what the last `return` names.
+    if let Some(text) = step_run(name, rest, &prefix) {
         return Ok(text);
     }
     Err("a Python body is outside the declared shapes".to_string())
 }
 
-/// A body that is a run of plain statements: each is restated verbatim. A
-/// control block, a binding with a block, or a declaration is not the shape.
-fn statement_run(name: &str, rest: &str, prefix: &str) -> Option<String> {
+/// A body that is a run of quoted steps and an optional returned value. A
+/// plain statement is restated verbatim; a nested function definition is one
+/// declaration step, quoted by its head, because its body is a function of its
+/// own and is read under its name; a final `return X` is the body's value.
+///
+/// A control block is another law's shape, so it refuses here rather than being
+/// quoted as a step (a decline must not become a wrong reading).
+fn step_run(name: &str, rest: &str, prefix: &str) -> Option<String> {
     let mut clauses = Vec::new();
     if !prefix.is_empty() {
         clauses.push(prefix.to_string());
     }
-    for line in rest.lines().map(str::trim).filter(|line| !line.is_empty()) {
-        if [
-            "if ", "for ", "while ", "def ", "class ", "return ", "with ", "try:", "else:", "elif ",
-        ]
-        .iter()
-        .any(|cue| line.starts_with(cue))
-        {
-            return None;
+    let statements = statements(rest);
+    let last = statements.len().saturating_sub(1);
+    for (index, (header, block)) in statements.iter().enumerate() {
+        if let Some(value) = header.strip_prefix("return ") {
+            // Only the last statement is the body's value. An earlier return
+            // is a guard's exit, which the guard laws own.
+            if index != last || !block.is_empty() {
+                return None;
+            }
+            clauses.push(format!("returns {}", crate::prose::fence(value.trim())));
+            continue;
         }
-        let statement = line.trim_end_matches(';').trim();
-        if statement.is_empty()
-            || !(crate::code_source::is_expression(statement) || statement.contains(" = "))
-        {
+        let step = if block.is_empty() {
+            let statement = header.trim_end_matches(';').trim();
+            if statement.is_empty()
+                || !(crate::code_source::is_expression(statement) || statement.contains(" = "))
+            {
+                return None;
+            }
+            statement
+        } else if header.starts_with("def ") || header.starts_with("async def ") {
+            // The colon opens the nested body; the head is the declaration's
+            // form, and the body keeps its own sentence.
+            header.trim_end_matches(':').trim()
+        } else {
             return None;
-        }
-        clauses.push(format!("then `{statement}`"));
+        };
+        clauses.push(format!("then {}", crate::prose::fence(step)));
     }
     (!clauses.is_empty()).then(|| format!("`{name}` {}.", clauses.join("; ")))
 }
@@ -892,9 +910,7 @@ fn py_source(
         crate::synth_body::Body::FirstIndex { .. } => {
             Err("a first-index is not declared for Python".to_string())
         }
-        Body::Render { .. } => {
-            Err("a render is not declared for Python".to_string())
-        }
+        Body::Render { .. } => Err("a render is not declared for Python".to_string()),
         Body::Compute { left, op, right } => {
             let expression = format!("{left} {op} {right}");
             Ok((py_function(name, params, &expression), expression))
@@ -1661,6 +1677,36 @@ def sign(x):
             explain_function(transfer, "transfer_to").expect("guard then call"),
             "`transfer_to` when `not self.withdraw(amount)`, then `return False`; then `other.deposit(amount)`; returns `True`."
         );
+    }
+
+    #[test]
+    fn a_nested_definition_is_one_step_and_the_tail_is_the_value() {
+        // A decorator returning a closure: the nested function is a
+        // declaration step, the tail names the value. Its body is a function
+        // of its own, read under its name.
+        let source = "def logged(fn):\n    def wrapper(*args, **kwargs):\n        print(\"call\", fn.__name__)\n        return fn(*args, **kwargs)\n\n    return wrapper\n";
+        assert_eq!(
+            explain_function(source, "logged").expect("nested declaration"),
+            "`logged` then `def wrapper(*args, **kwargs)`; returns `wrapper`."
+        );
+        // The nested body is a step run of its own: one statement and a value.
+        assert_eq!(
+            explain_function(source, "wrapper").expect("nested body"),
+            "`wrapper` then `print(\"call\", fn.__name__)`; returns `fn(*args, **kwargs)`."
+        );
+        for sentence in [
+            "`logged` then `def wrapper(*args, **kwargs)`; returns `wrapper`.",
+            "`wrapper` then `print(\"call\", fn.__name__)`; returns `fn(*args, **kwargs)`.",
+        ] {
+            assert!(
+                crate::spec::project_prose("p", sentence).is_ok(),
+                "{sentence}"
+            );
+        }
+        // A control block is another law's shape: quoting it as a step would
+        // turn a decline into a wrong reading.
+        let source = "def f(c):\n    g()\n    if c:\n        return 1\n    return 2\n";
+        assert!(explain_function(source, "f").is_err());
     }
 
     #[test]
