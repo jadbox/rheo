@@ -647,6 +647,46 @@ pub(crate) fn pipe_outside_regex(text: &str) -> bool {
     false
 }
 
+/// A conditional value: `c ? a : b` (TypeScript), `a if c else b` (Python),
+/// or `if c { a } else { b }` (Rust). One shape, three spellings; the mask
+/// keeps a string's `if`/`?` from counting. Both branches and the condition
+/// must be non-empty, so prose with a stray `if` is not a value.
+fn conditional_expression(text: &str) -> bool {
+    let mask = code_mask(text);
+    let top = |needle: &str| {
+        text.match_indices(needle).any(|(at, _)| {
+            mask.get(at).copied().unwrap_or(false)
+                && mask
+                    .get(at + needle.len().saturating_sub(1))
+                    .copied()
+                    .unwrap_or(false)
+        })
+    };
+    if top(" ? ") && top(" : ") {
+        let Some((condition, branches)) = text.split_once(" ? ") else {
+            return false;
+        };
+        let Some((then, other)) = branches.split_once(" : ") else {
+            return false;
+        };
+        return !condition.trim().is_empty() && !then.trim().is_empty() && !other.trim().is_empty();
+    }
+    if top(" if ") && top(" else ") {
+        let Some((then, rest)) = text.split_once(" if ") else {
+            return false;
+        };
+        let Some((condition, other)) = rest.split_once(" else ") else {
+            return false;
+        };
+        return !then.trim().is_empty() && !condition.trim().is_empty() && !other.trim().is_empty();
+    }
+    text.starts_with("if ")
+        && top(" else ")
+        && text
+            .split_once(" else ")
+            .is_some_and(|(then, other)| !then.trim().is_empty() && !other.trim().is_empty())
+}
+
 pub fn is_expression(text: &str) -> bool {
     let text = text.trim();
     if text.is_empty() {
@@ -788,7 +828,9 @@ pub fn is_expression(text: &str) -> bool {
         text.split_once(operator)
             .is_some_and(|(left, right)| !left.trim().is_empty() && !right.trim().is_empty())
     });
-    depth == 0 && quote.is_none() && (single || evidence || cast || keyword_operator)
+    depth == 0
+        && quote.is_none()
+        && (single || evidence || cast || keyword_operator || conditional_expression(text))
 }
 
 /// Whether the `'` before `at` opens a lifetime, not a char literal. A char
