@@ -2814,13 +2814,36 @@ fn node_test_failures(dir: &Path) -> Result<std::collections::BTreeSet<String>, 
         return Ok(std::collections::BTreeSet::new());
     }
     let mut names = std::collections::BTreeSet::new();
+    // `not ok 3 - adds` names the test; the TAP diagnostic's `code:` names the
+    // failure kind. Both are part of the signature: a test that failed one way
+    // before a write and another way after is a new failure.
+    let mut pending: Option<String> = None;
     for line in text.lines() {
-        let line = line.trim();
-        // `not ok 3 - adds`; a file that fails to load is a name too.
-        if let Some(rest) = line.strip_prefix("not ok ") {
-            let name = rest.split_once(" - ").map(|(_, name)| name).unwrap_or(rest);
-            names.insert(name.trim().to_string());
+        let trimmed = line.trim();
+        if trimmed.starts_with("# Subtest") || trimmed.starts_with("ok ") {
+            if let Some(name) = pending.take() {
+                names.insert(name);
+            }
+            continue;
         }
+        if let Some(rest) = trimmed.strip_prefix("not ok ") {
+            if let Some(name) = pending.take() {
+                names.insert(name);
+            }
+            let name = rest.split_once(" - ").map(|(_, name)| name).unwrap_or(rest);
+            pending = Some(name.trim().to_string());
+            continue;
+        }
+        if pending.is_some()
+            && let Some(rest) = line.trim_start().strip_prefix("code: ")
+        {
+            let code = rest.trim().trim_matches('\'').to_string();
+            let name = pending.take().unwrap_or_default();
+            names.insert(format!("{name} ({code})"));
+        }
+    }
+    if let Some(name) = pending {
+        names.insert(name);
     }
     if names.is_empty() {
         return Err(text);
@@ -2960,6 +2983,35 @@ mod tests {
         assert!(report.unchanged);
         let _ = std::fs::remove_dir_all(&dir);
     }
+    #[test]
+    fn a_ts_failure_signature_carries_its_code() {
+        // Two failing tests are not one failure: TAP's `code:` separates an
+        // assertion from a runtime error, so a rewrite cannot trade one for
+        // the other.
+        let dir = std::env::temp_dir().join(format!("rheo-host-tap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("package.json"), "{\"type\":\"module\"}").unwrap();
+        std::fs::write(
+            dir.join("t.test.mjs"),
+            "import { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\n\ntest(\"adds\", () => {\n  assert.equal(1, 2);\n});\n\ntest(\"errors\", () => {\n  throw new ReferenceError(\"boom\");\n});\n",
+        )
+        .unwrap();
+        let failures = crate::update::node_test_failures(&dir).expect("tap");
+        assert_eq!(failures.len(), 2, "{failures:?}");
+        assert!(
+            failures.iter().any(|name| name.contains("ERR_ASSERTION")),
+            "{failures:?}"
+        );
+        assert!(
+            failures
+                .iter()
+                .any(|name| name.contains("ERR_TEST_FAILURE")),
+            "{failures:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_pre_existing_failure_keeps_its_kind() {
         // A test that failed with `AssertionError` before a write and fails
