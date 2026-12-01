@@ -1901,6 +1901,12 @@ law claims a sentence only when nothing precedes the chain, or when the composer
 has already read what precedes it; a leading clause the sequence law cannot read
 refuses the whole sentence rather than being dropped.
 
+**A copy is stated, not derived.** `.copied()`/`.cloned()` appear only where the
+sentence says so, or where the element is used *by value* and the return needs
+ownership. A map whose value reads a field or calls a method on the binder
+(`|v| v.id`) borrows the element: the chain the source wrote is the chain, and
+inserting a copy changes it.
+
 **A trailing comma before `}` is punctuation.** In Rust, `None => g()` and
 `None => g(),` are the same arm, so the comparison form drops a comma that sits
 immediately before a closing brace (a `;` inside `';'` stays data). `check`

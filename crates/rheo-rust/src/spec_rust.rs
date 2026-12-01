@@ -754,6 +754,13 @@ pub(crate) fn synth_rust_body(
                     "a copied chain carries an owned predicate; state the deref form".to_string(),
                 );
             }
+            // A map whose value reads a field or calls a method on the element
+            // (`|v| v.id`) borrows it: the source wrote no `.copied()`, and
+            // inserting one would change the chain the sentence states.
+            let map_receiver = transform.map.as_ref().is_some_and(|(param, value)| {
+                let value = value.trim_start();
+                value == param || value.starts_with(&format!("{param}."))
+            });
             let copied = match kind {
                 // An `Option` is a value, not a slice: it has no `.copied()`,
                 // and its map already receives `T` (its filter receives `&T`).
@@ -763,7 +770,8 @@ pub(crate) fn synth_rust_body(
                 // sentence's own `copied` is trusted.
                 RetKind::ResultCollection => transform.copied,
                 RetKind::Collection | RetKind::Iterator => {
-                    transform.copied || (primitive && !pattern_binder && !deref_predicate)
+                    transform.copied
+                        || (primitive && !pattern_binder && !deref_predicate && !map_receiver)
                 }
             };
             let cloned = transform.cloned;

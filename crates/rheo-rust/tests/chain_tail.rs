@@ -653,3 +653,17 @@ fn a_guard_arm_that_is_a_run_keeps_its_scope() {
     assert!(made.body.contains("if c {"), "{}", made.body);
     assert!(made.body.contains("out.push(3)"), "{}", made.body);
 }
+
+#[test]
+fn a_map_value_that_reads_a_field_does_not_copy() {
+    // `values.iter().map(|v| v.id)` borrows each element; the writer must not
+    // insert `.copied()` that neither the source nor the sentence carries.
+    let source =
+        "fn ids(values: &[Tracked]) -> Vec<usize> { values.iter().map(|v| v.id).collect() }";
+    let sentence = explain_function(source).expect("explain");
+    assert!(sentence.contains("maps each"), "{sentence}");
+    let spec = project_prose("test", &sentence).expect("spec");
+    let made = synth_with(&spec, Some("fn ids(values: &[Tracked]) -> Vec<usize>")).expect("synth");
+    assert!(!made.body.contains(".copied()"), "{}", made.body);
+    assert!(made.body.contains(".map(|v| v.id)"), "{}", made.body);
+}
