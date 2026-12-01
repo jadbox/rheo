@@ -67,11 +67,12 @@ Two candidate laws were tried and both broke a real gold:
 - **Require different sources**: every gold case bundles its two sources in one
   document text, so source identity is not available to the law. Not tried.
 
-The next step is a tag on `Inconsistency` (`denial` vs `revision-candidate`) so
-the CLI can report a two-positive pair as a note (exit 1) while a denial stays
-exit 2 — without changing the query's verdict, which the two-source gold
-asserts. The tag needs a measured precision on natural revisions first; until
-then the pair is reported and the limit is named here.
+Solved (2026-12-01): `Inconsistency` carries `revision: bool`. The polarity
+branch and the complementary-state branch are denials; two values of one
+property (`The family is 6 derived` / `5 derived`) are revisions. The CLI
+reports a revision as a note (exit 1) and a denial as a contradiction (exit 2);
+the query's verdict is unchanged, so the two-source gold still asserts `no:`.
+The status log that was the measured defect now exits 1, labelled `revision`.
 
 ## Falsifier
 

@@ -469,7 +469,11 @@ fn prose_report(file: &Path) -> Result<ExitCode, String> {
     }
     Ok(if audit.contradicts() || classes.pairs > 0 {
         ExitCode::from(2)
-    } else if audit.clean() && classes.temporal == 0 && classes.contrasts == 0 && classes.classified
+    } else if audit.clean()
+        && classes.revisions == 0
+        && classes.temporal == 0
+        && classes.contrasts == 0
+        && classes.classified
     {
         ExitCode::SUCCESS
     } else {
@@ -556,6 +560,9 @@ fn docstring_report(file: &Path) -> Result<ExitCode, String> {
 /// declared lexicon cannot run is named, never counted as consistent.
 struct ClaimClasses {
     pairs: usize,
+    /// Two positive values of one functional relation: a revision candidate,
+    /// not a denial (`docs/decisions/0169`).
+    revisions: usize,
     temporal: usize,
     contrasts: usize,
     classified: bool,
@@ -564,7 +571,7 @@ struct ClaimClasses {
 
 impl ClaimClasses {
     fn findings(&self) -> usize {
-        self.pairs + self.temporal + self.contrasts
+        self.pairs + self.revisions + self.temporal + self.contrasts
     }
 }
 
@@ -572,6 +579,7 @@ fn claim_classes(text: &str, label: &str) -> (plugin_lp::prose::Audit, ClaimClas
     let audit = plugin_lp::prose::audit(text);
     let mut classes = ClaimClasses {
         pairs: 0,
+        revisions: 0,
         temporal: 0,
         contrasts: 0,
         classified: claim_wordnet().is_some(),
@@ -608,6 +616,17 @@ fn claim_classes(text: &str, label: &str) -> (plugin_lp::prose::Audit, ClaimClas
     // never rewritten in the proof.
     let flat = |quote: &str| quote.split_whitespace().collect::<Vec<_>>().join(" ");
     for pair in &pairs {
+        if pair.revision {
+            classes.lines.push(format!(
+                "  revision p{}: `{}` vs p{}: `{}`",
+                pair.positive.page,
+                flat(&pair.positive.quote),
+                pair.negative.page,
+                flat(&pair.negative.quote)
+            ));
+            classes.revisions += 1;
+            continue;
+        }
         classes.lines.push(format!(
             "  contradiction p{}: `{}` vs p{}: `{}`",
             pair.positive.page,
@@ -633,7 +652,7 @@ fn claim_classes(text: &str, label: &str) -> (plugin_lp::prose::Audit, ClaimClas
             contrast.subject, contrast.first.page, contrast.second.page
         ));
     }
-    classes.pairs = pairs.len();
+    classes.pairs = pairs.len() - classes.revisions;
     classes.temporal = temporal.len();
     classes.contrasts = contrasts.len();
     (audit, classes)
@@ -646,7 +665,11 @@ fn prose_summary(file: &Path) -> (usize, usize, usize) {
     let (audit, classes) = claim_classes(&text, &file.display().to_string());
     let status = if audit.contradicts() || classes.pairs > 0 {
         "inconsistent"
-    } else if audit.clean() && classes.temporal == 0 && classes.contrasts == 0 && classes.classified
+    } else if audit.clean()
+        && classes.revisions == 0
+        && classes.temporal == 0
+        && classes.contrasts == 0
+        && classes.classified
     {
         "consistent"
     } else {

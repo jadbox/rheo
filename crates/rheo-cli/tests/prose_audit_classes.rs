@@ -100,3 +100,19 @@ fn a_wrapped_pair_is_cited_on_one_line() {
         "{stdout}"
     );
 }
+
+#[test]
+fn two_values_of_one_property_are_a_revision_note() {
+    // A status log revises a count: `6 derived` at one gate, `5 derived` at
+    // the next. Without an instant the later entry may supersede the earlier,
+    // so the pair is reported as a revision, not as a contradiction.
+    let file = doc(
+        "revision.md",
+        "# Status\n\nThe crate is 6 derived, 2 templated.\n\nThe crate is 5 derived, 2 templated.\n",
+    );
+    let output = audit(&file);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(1), "{stdout}");
+    assert!(stdout.contains("revision p1"), "{stdout}");
+    assert!(!stdout.contains("contradiction p"), "{stdout}");
+}

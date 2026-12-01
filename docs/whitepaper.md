@@ -853,7 +853,14 @@ sentence-initial title, then a **unique proper name in object position that is
 not a source or a person introduction** (`reviewed The Night Before` is the
 work; `On Rotten Tomatoes` is a source), then a unique definite description.
 
-**A heading is a label, not a mention.** A Markdown heading is a sentence of its
+**A differing value without an instant is a revision candidate.** Two values of
+one property (`The family is 6 derived` … `5 derived`) are two claims in
+discourse order: without a named instant the later may supersede the earlier, so
+the pair is reported as a revision, never as a contradiction. A denial (`X is Y`
+against `X is not Y`) is a contradiction. The reply's verdict is the same; the
+report's label is what distinguishes them.
+
+ A Markdown heading is a sentence of its
 own so its words do not merge into the body, but it contributes no subject, no
 title, and no proper name to the document topic: `# Gate` over `The suite is not
 the scan` reads the subject `suite`, never `gate`. A heading names a section;

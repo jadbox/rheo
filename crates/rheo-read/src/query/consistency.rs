@@ -2926,6 +2926,7 @@ fn polarity_pairs(
         pairs.push(Inconsistency {
             positive: evidence(affirmed.page, &affirmed.sentence),
             negative: evidence(denied.page, &denied.sentence),
+            revision: false,
         });
     }
     // Two affirmative states of one subject that are complementary antonyms
@@ -2968,6 +2969,7 @@ fn polarity_pairs(
                 pairs.push(Inconsistency {
                     positive: evidence(affirmed.page, &affirmed.sentence),
                     negative: evidence(denied.page, &denied.sentence),
+                    revision: false,
                 });
             }
         }
@@ -3018,6 +3020,7 @@ fn polarity_pairs(
                 pairs.push(Inconsistency {
                     positive: evidence(first.page, &first.sentence),
                     negative: evidence(second.page, &second.sentence),
+                    revision: true,
                 });
             }
         }
@@ -3051,9 +3054,12 @@ fn polarity_pairs(
                 rheo_math::exact::format_exact(high),
             );
             if measured.insert(pair) {
+                // Two values of one property, with no instant named: the later
+                // entry may revise the earlier (a status log, a growing count).
                 pairs.push(Inconsistency {
                     positive: evidence(first.page, &first.sentence),
                     negative: evidence(second.page, &second.sentence),
+                    revision: true,
                 });
             }
         }

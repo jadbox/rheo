@@ -555,6 +555,10 @@ pub enum ConsistencyKind {
 pub struct Inconsistency {
     pub positive: Evidence,
     pub negative: Evidence,
+    /// Two positive values of one functional relation, with no shared instant.
+    /// The discourse order is the only order, so a later entry may revise an
+    /// earlier one: the pair is a revision candidate, not a denial.
+    pub revision: bool,
 }
 
 /// A numeric or dimensional finding that is a logical inconsistency: a sum of
