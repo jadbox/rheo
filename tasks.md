@@ -58,11 +58,18 @@ dated record, attempt, loser and status narrative lives in
    open: a *bare* member name refuses without naming its qualified form, one
    refusal still says "optimize is declared for Rust only" while TypeScript
    works, and Python has no `check`/`optimize` path at all.
-3. **Program items 3–9** below: the seam's last two rows, the translator's one
-   refusal, the crate split, ergonomics (`tasks-erg.md`), and the tooling
-   (`docs/plantools.md`, which follows ergonomics).
+3. **Program items 3–10** below: the seam, the translator, the crate split,
+   ergonomics (`tasks-erg.md`), the tooling that follows it, and the prose half.
 4. **External counterexamples** (`write_mantissa`, `vtable`, `macros`, bytes
    `drop`/`put`): the corpora are not local; re-run when they are.
+5. **Zero warnings.** `cargo clippy --workspace --all-targets` reports **69**
+   (15 needless borrow, 8 unneeded `return`, 7 collapsible `if`, 3
+   `useless format!`, 3 `?`-able blocks, 2 complex types, 2 items after a test
+   module, …) plus rustc's dead code and unused deps (`ternary`, `reduction`,
+   `tree-sitter*` in `rheo-ts`, `project_request`, `keyword`). Acceptance: 0
+   warnings on that command and on `cargo build --workspace`, with the corpus
+   digit and every guardrail unchanged; a removal is proved dead by
+   `--all-targets`, never by eye.
 
 ## Laws that are live contracts
 
@@ -102,6 +109,7 @@ one.
 | 7 | The crate split | phase 1 done |
 | 8 | Ergonomics (`tasks-erg.md`): A, E, F, B, C, R | proposed; no workstream landed |
 | 9 | Tooling (`docs/plantools.md`) | not started; needs item 8 (A1–A4, F1–F3, C1–C3, R1–R3) |
+| 10 | The prose half (one grammar, judged) | numeric shapes only; no document is a `Spec` |
 
 3. **The seam.** Acceptance: each law moves to a template row, so a language is
    two tables and two verbs. Falsifier: a second emitter (Python) reproduces the
@@ -113,14 +121,12 @@ one.
    covering test. Acceptance: a law with a measured real-file win; a law that
    never fires on real code is recorded as a loser. The rewrite is a **line
    splice**, never a whole-body re-emission, so comments survive.
-   **Status: five laws** (inline a returned binding; inline a single-use binding
-   into the next condition; drop a dead write; fold an accumulator; inline an
-   adjacent sole slot/field/one-argument call), each gated on ten registry
-   crates and green in their own suites; the effect-class laws (pure/idempotent
-   callee, liveness, loop collapse) add four more on both Rust and TypeScript.
-   TypeScript diff is the next lever: the three source-text laws fire on a fresh
-   covered package, but no published TS call-site win is recorded — the
-   covering-test gate, not the recognizer, is the filter.
+   **Status: five laws** (inline a returned binding, in both spellings; inline a
+   single-use binding into the next condition; drop a dead write; fold an
+   accumulator; inline an adjacent sole slot/field/call), each gated on ten
+   registry crates; the effect-class laws (pure/idempotent callee, liveness,
+   loop collapse) add four on Rust and TypeScript. Next lever: a published TS
+   call-site win — the covering-test gate, not the recognizer, is the filter.
 5. **The translator.** Held-out sentences, closed lexicon, refusal by name.
    Acceptance: mapping rate rises with no wrong program.
    **Status: 40/41** (`code_phrase_holdout`); only a bare `average` refuses,
@@ -162,6 +168,23 @@ one.
    **Status: not started; needs item 8.** Re-read the document when it is
    worked, review it against the measured state, then implement with the usual
    gate. Do not let it displace items 1–2.
+10. **The prose half: one grammar, judged.** A body is read into clauses with
+   spans; a document must be too. A claim is `(subject, relation, object, span)`
+   in the same `Spec`/`Effect` the code path already uses — no second extractor,
+   no English word tables. Acceptance: **(a)** every read claim is an effect
+   with a span, and `claim → Spec → sentence` is byte-stable on 40 documents;
+   **(b)** a gold document set (30 docs: 15 with seeded numerical or
+   definitional contradictions, 15 consistent) gives `wrong 0` — every finding
+   carries a checkable proof — with recall ≥ 0.9 on the seeded ones; **(c)** a
+   bracketed annotation is a slot, so `20/20 (1.00)` is a claim, not a skip;
+   **(d)** doc-vs-code: a claim about a function is checked against its body and
+   either agrees or names the counter-clause; **(e)** a second surface (Python
+   docstrings, a translated document) reads or refuses by name — no silent
+   English-only branch. Falsifier: a finding a reader cannot check, or a claim
+   that projects back to a different sentence.
+   **Status: numbers only.** README 1 → 15 claims, 0 contradictions over 252
+   documents, but no document is a `Spec` yet and there is no gold document set;
+   (a)–(e) are open.
 
 ## The surface (verbs)
 
@@ -174,55 +197,38 @@ me about it*. The verbs follow those promises, not the implementation.
 | action | `simplify <file\|dir>` | file, directory | yes (backup + covering test) |
 | report | `audit <file\|dir>` | file, directory | no |
 
-**Still to do:** `compact` has two meanings (an alias and the dead-code audit) —
-pick one and move the other to `audit --dead-code`. A Python file still refuses
-`optimize` by name; that refusal must say which adapters have an optimizer
-rather than "Rust only".
+**Still to do:** `compact` has two meanings (alias, dead-code audit) — keep one
+and move the other to `audit --dead-code`; and the Python `optimize` refusal must
+name which adapters have one, not "Rust only".
 
 ## The edit law (edit, not reprint)
 
 A rewrite is a *patch over spans*; a generation is a *print of the IR*. The mode
-is chosen by provenance: a spec from a source carries spans, so the writer
-replaces only the spans whose text changed and every unchanged byte (comment,
-blank line, spacing) survives; a spec from a request has no spans and prints the
-whole body.
-
-**Falsifier:** a body where a changed clause's span cannot be identified in the
-source without re-parsing the prose — then the patch needs the writer's parse,
-and the law is weaker than stated. Remaining: the changed-body case for a
-language whose laws are not line-local.
+comes from provenance: a spec from a source carries spans, so only the changed
+spans are replaced and every unchanged byte (comment, spacing) survives; a spec
+from a request prints the whole body. **Falsifier:** a body where a changed
+clause's span cannot be found in the source without re-parsing the prose.
+Remaining: a changed body in a language whose laws are not line-local.
 
 ## The form layer
 
-One question — *what shape did the source give this construct?* — has one
-carrier, `Effect.form`; `tests/form_ratchet.rs` fails if a retired spelling
-returns. **Remaining:** decide whether `Effect.declaration` (`let`/`const`/`mut`)
-is the same axis or a second one — decide, do not merge blindly.
+One carrier, `Effect.form`; `tests/form_ratchet.rs` fails if a retired spelling
+returns. Open: is `Effect.declaration` (`let`/`const`/`mut`) the same axis? Decide.
 
 ## The adapter API
 
-`rheo_reason::adapter` is the vocabulary an adapter may touch, and
-`adapters_touch_only_the_adapter_api` fails the build if an adapter reaches past
-it. It is one flat re-export list, so the ratchet stops reaching *around* the
-door but not *into* it. The candidate shape is by role (`adapter::span`,
-`::body`, `::sentence`, `::spec`, `::eval`), so a ratchet could say "an adapter
-may project, not compose". Not done: a naming exercise with no measured consumer
-yet.
+`rheo_reason::adapter` is the one door, and `adapters_touch_only_the_adapter_api`
+holds it. It is flat, so the ratchet stops reaching *around* the door, not
+*into* it. Candidate: split by role (`span`, `body`, `sentence`, `spec`, `eval`)
+so it can say "may project, not compose". Not done: no measured consumer yet.
 
 ## `Body` is a second tree
 
-`Body` duplicates the statement tree (`Sequence` carries `Vec<Stmt>`, `Guards`
-carries value arms only; `While`, `Loop`, `Match` have block producers with no
-`Body` spelling). Route, each commit green:
-
-1. extract `synth_body::from_spec_block(spec) -> Result<Block, String>`;
-2. re-point one emitter at a time (`spec_rust`, `code_ts`, `code_py`), asserting
-   the gold set is unchanged at each step;
-3. keep `Body` only where a language spells an *expression* — `Fold`,
-   `ValueDispatch`, `Quote`, `Compute` — and delete the statement arms.
-
-The statement writers are already `&[Stmt]`-shaped, which is what makes this
-cheap.
+`Body` duplicates the statement tree. Route, each commit green: extract
+`synth_body::from_spec_block`, re-point one emitter at a time (`spec_rust`, then
+`code_ts`, then `code_py`) with the gold set unchanged, then keep `Body` only for
+an *expression* row (`Fold`, `ValueDispatch`, `Quote`, `Compute`). The statement
+writers are already `&[Stmt]`-shaped, which is what makes this cheap.
 
 ## Task tracking
 
