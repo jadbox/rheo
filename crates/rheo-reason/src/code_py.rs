@@ -492,6 +492,25 @@ fn loop_tail(name: &str, prefix: &str, body: &str) -> Result<String, String> {
     if block.iter().filter(|line| !line.trim().is_empty()).count() > 1 {
         return Err("a multi-statement loop body is not the shape".to_string());
     }
+    // A generator's loop yields: the yielded expression is a quoted step, and
+    // the loop is the whole body (there is no returned accumulator). The step
+    // keeps its span, so a generator is attributed, not guessed.
+    if let Some(value) = statement.strip_prefix("yield ") {
+        if !tail.trim().is_empty() {
+            return Err("a yield loop with a tail is not the shape".to_string());
+        }
+        let lead = if prefix.trim().is_empty() {
+            format!("`{name}`")
+        } else {
+            format!("`{name}` {}", prefix.trim().trim_end_matches(';'))
+        };
+        return Ok(format!(
+            "{lead} for each `{}` in `{}` [then `yield {}`].",
+            pattern.trim(),
+            iter.trim(),
+            value.trim()
+        ));
+    }
     let (verb, target, value) = loop_statement(statement)?;
     let ret = tail
         .strip_prefix("return ")
@@ -1590,6 +1609,19 @@ def sign(x):
         return -1
     return 1
 "#;
+
+    #[test]
+    fn a_generator_loop_is_a_quoted_yield_step() {
+        // A generator has no returned accumulator: the yielded expression is a
+        // quoted step, and the loop is the whole body.
+        let source = "def chunked(items, size):\n    for start in range(0, len(items), size):\n        yield items[start:start + size]\n";
+        let text = explain_function(source, "chunked").expect("generator");
+        assert_eq!(
+            text,
+            "`chunked` for each `start` in `range(0, len(items), size)` [then `yield items[start:start + size]`]."
+        );
+        assert!(crate::spec::project_prose("x", &text).is_ok(), "{text}");
+    }
 
     #[test]
     fn a_python_loop_and_guard_explain() {
