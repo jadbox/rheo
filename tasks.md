@@ -259,10 +259,10 @@ writers are already `&[Stmt]`-shaped, which is what makes this cheap.
 - **The LSP index budget is wall-clock.** `RHEO_LSP_READY_MS` (20 s default)
   bounds the wait for `cachePriming`; a cold graph on a loaded machine exceeds
   it. The refusal names the knob.
-- **A histogram loop refuses to project.** `counts[key] += 1` in a flat loop
-  body: the sentence is true (`TaskStore.summary`), the flat loop branch reads
-  only an append, and four widenings moved bodies (log). A projector redesign,
-  not a patch; the appends branch and fold precedence are load-bearing.
+- **A histogram loop refuses to project.** `counts[key] += 1` in a flat loop:
+  the sentence is true (`TaskStore.summary`), the flat branch reads only an
+  append, and four widenings moved bodies (log). The typed fold is fixed
+  (`835efa8`); a place accumulator and a no-local-bind method remain.
 - **The claim review counts a noun-phrase summary as a claim.** `A quiet plan`
   is a `predicate` with a span, so a docstring report counts it while a
   sentence with no verb is a skip. It never produces a verdict; the count is
