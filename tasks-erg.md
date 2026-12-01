@@ -234,6 +234,9 @@ rows.
 - [ ] **E7. Capability policy.**
       Capabilities: `StdOnly`, `NoNetwork`, `ReadOnly`, `State`, `Browser`.
       A table row declares them; the builder policy refuses an exceeded row.
+      This pass is a **small checked allowlist** enforced at load/compile time;
+      the full lattice waits until `counter` (`State`) and client `clock`
+      (`Browser`) land (0167 §2).
       Files: `crates/rheo-effect`, `crates/rheo-build`.
       Gate: a clock row passes as std-only; a network row refuses; a state row
       requires the state capability.
@@ -246,12 +249,14 @@ rows.
       A book may propose a **new candidate effect**, never a live kind. The
       candidate must declare its class, args schema, conformance, and
       capability, then pass the gate before it enters the catalog. The gate is a
-      checked certificate (0167): 1:1 hole coverage, capabilities verified
-      mechanically (not declared), deterministic conformance with refusal
-      cases, and `book_hash`/`listing_hash`/`row_hash` pinned; identity is
+      checked certificate (0167): `class`/`env`, 1:1 hole coverage,
+      capabilities verified mechanically (not declared), deterministic
+      conformance with refusal cases, a toolchain profile, and
+      `book_hash`/`listing_hash`/`row_hash` pinned; identity is
       `(kind, target, row_hash)`. The answer path never admits an unpromoted
-      candidate. Build the pipeline only when a book-extracted row fixture
-      exists.
+      candidate. Build the pipeline only when at least two built-in effects
+      (`clock`, `counter`) and one real book-extracted row fixture exist — the
+      certificate's falsifier.
       Catalog and book hashes are recorded; a changed listing is a new row,
       not a silent mutation.
       Files: `crates/rheo-effect`, `crates/rheo-library`.
