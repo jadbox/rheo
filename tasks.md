@@ -94,80 +94,23 @@ contracts this file tracks are:
   a branch that ends in an exit is bracketed, and one scan (`split_clauses`)
   decides where a clause ends.
 
-## The program
+## The program (in working order)
 
 Items 1–2 (reading authored code; refusals on published code) are done; their
-records are in [`log.md`](./log.md). **Work order: 10 → 3 → 8 → 9; items 4, 5 and
-6 are continuous; item 7 waits until the IR stops moving.** Do not start a later
-item to dodge a failing earlier one.
+records are in [`log.md`](./log.md). Do not start a later item to dodge a failing
+earlier one; the numbers are stable identifiers.
 
 | # | item | state |
 | --- | --- | --- |
+| 10 | The prose half (one grammar, judged) | numeric shapes only; no document is a `Spec` |
 | 3 | The seam (a law → a template row) | 4 of 6 rows |
+| 8 | Ergonomics (`tasks-erg.md`): A, E, F, B, C, R | proposed; no workstream landed |
+| 9 | Tooling (`docs/plantools.md`) | not started; needs item 8 (A1–A4, F1–F3, C1–C3, R1–R3) |
 | 4 | Optimization (statement-sequence laws) | 5 Rust laws, 3 fire in TS |
 | 5 | The translator (held-out sentences) | 40/41 |
 | 6 | A prose plan is effects | phases 1–4 done; falsifier open |
 | 7 | The crate split | phase 1 done |
-| 8 | Ergonomics (`tasks-erg.md`): A, E, F, B, C, R | proposed; no workstream landed |
-| 9 | Tooling (`docs/plantools.md`) | not started; needs item 8 (A1–A4, F1–F3, C1–C3, R1–R3) |
-| 10 | The prose half (one grammar, judged) | numeric shapes only; no document is a `Spec` |
 
-3. **The seam.** Acceptance: each law moves to a template row, so a language is
-   two tables and two verbs. Falsifier: a second emitter (Python) reproduces the
-   row without touching the shared IR.
-   **Status: 4 of 6 rows** — `render`, `dispatch`, `fold`, `value-return`.
-   Remaining: **predicate** (a claim, not a program; may need no row) and
-   **mutation**, still inline.
-4. **Optimization.** Laws are stated on the statement sequence and gated by the
-   covering test. Acceptance: a law with a measured real-file win; a law that
-   never fires on real code is recorded as a loser. The rewrite is a **line
-   splice**, never a whole-body re-emission, so comments survive.
-   **Status: five laws** (inline a returned binding, in both spellings; inline a
-   single-use binding into the next condition; drop a dead write; fold an
-   accumulator; inline an adjacent sole slot/field/call), each gated on ten
-   registry crates; the effect-class laws (pure/idempotent callee, liveness,
-   loop collapse) add four on Rust and TypeScript. Next lever: a published TS
-   call-site win — the covering-test gate, not the recognizer, is the filter.
-5. **The translator.** Held-out sentences, closed lexicon, refusal by name.
-   Acceptance: mapping rate rises with no wrong program.
-   **Status: 40/41** (`code_phrase_holdout`); only a bare `average` refuses,
-   because its empty case is not stated.
-6. **A prose plan is effects, not a private type.** The merge law runs on the
-   effect sequence; `before` is declared, never inferred; the optimizer's
-   dead-write law and the plan's supplies check share one predicate
-   (`code_source::mentions`).
-   **Status: phases 1–4 done.** Remaining: the falsifier — one predicate serves
-   both sides, and no new plan law gets its own test.
-7. **The crate split.** Target: `rheo-reason` (IR, grammar, projector, laws),
-   `rheo-rust`/`rheo-ts`/`rheo-py` (parse, project, emit), `rheo-code`
-   (dispatch/audit/explain), `rheo-host` (files, tests, splice gates),
-   `rheo-cli` (verbs). An adapter reaches the engine only through
-   `rheo_reason::adapter`, and `tests/adapter_ratchet.rs` holds the count at
-   zero. Acceptance per phase: every corpus digit identical, one commit, no
-   logic change.
-   **Status: phase 1 done** (`spec_rust` and `assemble` out; the corpus gate is
-   `crates/rheo-rust/tests/round_trip.rs`). Next: `code_prose` and `code_py`.
-8. **Ergonomics.** Land [`tasks-erg.md`](./tasks-erg.md) in its stated order:
-   **A1–A4** (one request model and envelope), **E1–E4 + F1** (typed effect IR,
-   providers, renderer table, value/state split), **F2–F5**, **E5–E7** (clock,
-   counter, capability policy — the first real effects and the seam's
-   falsifier), **B1–B6 + A5–A10** (daily verbs, source targeting), **C1 + R1**
-   (source session, backup, text edits), **R2–R4**, **C2–C4**, **E8**.
-   Acceptance: each phase green under its own gate, with a fixture, a p95 and a
-   falsifier; a phase without all three is not green. Falsifier: a verb that
-   needs a second parser, or a target the one `Request` cannot name.
-   **Status: proposed; no workstream landed.** The page/effect seed is in (the
-   Rust roll server is 3/3 live); the provider interface, renderer table,
-   `clock`/`counter`, environment injection, source sessions, and the shared
-   `Basis` are not.
-9. **Tooling.** Implement the tooling proposal in `docs/plantools.md`.
-   **Prerequisite:** item 8 — at minimum A1–A4, F1–F3, C1–C3, R1–R3. Plantools
-   reuses the shared `Request`/`Intent` and envelope, the `rheo-code::transform`
-   IR, the fragment/document resolver, and the source apply path; it does not use
-   the effect catalog, and its Phase 0 is that seam.
-   **Status: not started; needs item 8.** Re-read the document when it is
-   worked, review it against the measured state, then implement with the usual
-   gate. Do not let it displace items 1–2.
 10. **The prose half: one grammar, judged.** A body is read into clauses with
    spans; a document must be too. A claim is `(subject, relation, object, span)`
    in the same `Spec`/`Effect` the code path already uses — no second extractor,
@@ -185,6 +128,69 @@ item to dodge a failing earlier one.
    **Status: numbers only.** README 1 → 15 claims, 0 contradictions over 252
    documents, but no document is a `Spec` yet and there is no gold document set;
    (a)–(e) are open.
+
+3. **The seam.** Acceptance: each law moves to a template row, so a language is
+   two tables and two verbs. Falsifier: a second emitter (Python) reproduces the
+   row without touching the shared IR.
+   **Status: 4 of 6 rows** — `render`, `dispatch`, `fold`, `value-return`.
+   Remaining: **predicate** (a claim, not a program; may need no row) and
+   **mutation**, still inline.
+
+8. **Ergonomics.** Land [`tasks-erg.md`](./tasks-erg.md) in its stated order:
+   **A1–A4** (one request model and envelope), **E1–E4 + F1** (typed effect IR,
+   providers, renderer table, value/state split), **F2–F5**, **E5–E7** (clock,
+   counter, capability policy — the first real effects and the seam's
+   falsifier), **B1–B6 + A5–A10** (daily verbs, source targeting), **C1 + R1**
+   (source session, backup, text edits), **R2–R4**, **C2–C4**, **E8**.
+   Acceptance: each phase green under its own gate, with a fixture, a p95 and a
+   falsifier; a phase without all three is not green. Falsifier: a verb that
+   needs a second parser, or a target the one `Request` cannot name.
+   **Status: proposed; no workstream landed.** The page/effect seed is in (the
+   Rust roll server is 3/3 live); the provider interface, renderer table,
+   `clock`/`counter`, environment injection, source sessions, and the shared
+   `Basis` are not.
+
+9. **Tooling.** Implement the tooling proposal in `docs/plantools.md`.
+   **Prerequisite:** item 8 — at minimum A1–A4, F1–F3, C1–C3, R1–R3. Plantools
+   reuses the shared `Request`/`Intent` and envelope, the `rheo-code::transform`
+   IR, the fragment/document resolver, and the source apply path; it does not use
+   the effect catalog, and its Phase 0 is that seam.
+   **Status: not started; needs item 8.** Re-read the document when it is
+   worked, review it against the measured state, then implement with the usual
+   gate. Do not let it displace items 1–2.
+
+4. **Optimization.** Laws are stated on the statement sequence and gated by the
+   covering test. Acceptance: a law with a measured real-file win; a law that
+   never fires on real code is recorded as a loser. The rewrite is a **line
+   splice**, never a whole-body re-emission, so comments survive.
+   **Status: five laws** (inline a returned binding, in both spellings; inline a
+   single-use binding into the next condition; drop a dead write; fold an
+   accumulator; inline an adjacent sole slot/field/call), each gated on ten
+   registry crates; the effect-class laws (pure/idempotent callee, liveness,
+   loop collapse) add four on Rust and TypeScript. Next lever: a published TS
+   call-site win — the covering-test gate, not the recognizer, is the filter.
+
+5. **The translator.** Held-out sentences, closed lexicon, refusal by name.
+   Acceptance: mapping rate rises with no wrong program.
+   **Status: 40/41** (`code_phrase_holdout`); only a bare `average` refuses,
+   because its empty case is not stated.
+
+6. **A prose plan is effects, not a private type.** The merge law runs on the
+   effect sequence; `before` is declared, never inferred; the optimizer's
+   dead-write law and the plan's supplies check share one predicate
+   (`code_source::mentions`).
+   **Status: phases 1–4 done.** Remaining: the falsifier — one predicate serves
+   both sides, and no new plan law gets its own test.
+
+7. **The crate split.** Target: `rheo-reason` (IR, grammar, projector, laws),
+   `rheo-rust`/`rheo-ts`/`rheo-py` (parse, project, emit), `rheo-code`
+   (dispatch/audit/explain), `rheo-host` (files, tests, splice gates),
+   `rheo-cli` (verbs). An adapter reaches the engine only through
+   `rheo_reason::adapter`, and `tests/adapter_ratchet.rs` holds the count at
+   zero. Acceptance per phase: every corpus digit identical, one commit, no
+   logic change.
+   **Status: phase 1 done** (`spec_rust` and `assemble` out; the corpus gate is
+   `crates/rheo-rust/tests/round_trip.rs`). Next: `code_prose` and `code_py`.
 
 ## The surface (verbs)
 
