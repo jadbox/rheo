@@ -1363,12 +1363,37 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                 {
                     let source = fs::read_to_string(&file)
                         .map_err(|error| format!("{}: {error}", file.display()))?;
-                    let prose = rheo_code::code_reader::explain(
-                        rheo_code::code_reader::language_of(&file),
-                        &source,
-                        &name,
-                    )?;
+                    let language = rheo_code::code_reader::language_of(&file);
+                    let prose = rheo_code::code_reader::explain(language, &source, &name)?;
                     println!("{name}: {prose}");
+                    // The documented contract is the other half of the audit:
+                    // what the function requires and refuses, checked against
+                    // the body. Rust is the first contract adapter.
+                    if language == rheo_code::code_reader::Language::Rust
+                        && let Some(doc) =
+                            rheo_reason::code_source::documented_contract(&source, &name)
+                    {
+                        use rheo_reason::contract::Verdict;
+                        match rheo_reason::contract::check_in_file(
+                            &doc,
+                            &source,
+                            &name,
+                            &file.display().to_string(),
+                        ) {
+                            Verdict::Satisfied => println!("  contract: holds"),
+                            Verdict::Violated {
+                                law, source_span, ..
+                            } => {
+                                println!("  contract: violated `{law}` at {source_span}");
+                                return Ok(Some(ExitCode::FAILURE));
+                            }
+                            Verdict::Refused(reason) if !reason.starts_with("no #") => {
+                                println!("  contract: refused: {reason}");
+                                return Ok(Some(ExitCode::FAILURE));
+                            }
+                            _ => {}
+                        }
+                    }
                     return Ok(Some(ExitCode::SUCCESS));
                 }
                 Ok(Target::Dir(dir))

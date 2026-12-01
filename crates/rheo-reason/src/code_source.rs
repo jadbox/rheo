@@ -379,7 +379,9 @@ pub fn documented_contract(source: &str, name: &str) -> Option<String> {
         break;
     }
     doc.reverse();
-    let doc = doc.join(" ").trim().to_string();
+    // Keep the source's lines: a contract heading (`# Safety`) is a line, and
+    // a flat join would erase it. A one-line summary is unchanged.
+    let doc = doc.join("\n").trim().to_string();
     (!doc.is_empty()).then_some(doc)
 }
 
