@@ -283,7 +283,91 @@ pub fn function_names(language: Language, source: &str) -> Vec<String> {
     }
 }
 
-/// The qualified forms a bare member name could mean (`put` ->
+/// Whether a function is an entry point: the test harness or a consumer calls
+/// it, not a name in this source. A dead-code candidate is a body nothing
+/// calls; an entry point is called from outside the file, so it is never a
+/// candidate. The spellings are the adapter's (`pub`/`export`/`test_` and the
+/// Rust test attribute), not a shared law.
+pub fn entry_point(language: Language, source: &str, name: &str) -> bool {
+    let bare = name.rsplit(['.', ':']).next().unwrap_or(name);
+    match language {
+        Language::Rust => {
+            let Some(slice) = rheo_reason::code_source::function_slice(source, name) else {
+                return false;
+            };
+            // A slice may carry its own attribute block, and a caller may see
+            // it starting at `fn`: collect both.
+            let at = source.find(slice).unwrap_or(0);
+            let above: String = source[..at]
+                .lines()
+                .rev()
+                .take_while(|line| line.trim_start().starts_with("#["))
+                .collect::<Vec<_>>()
+                .join(" ");
+            let attributes = format!("{above} {slice}");
+            // An attribute may call the function: `#[test]`, `#[bench]`, and a
+            // proc-macro test (`#[apply(...)]`, `#[rstest(...)]`) all do. Only
+            // the inert ones leave it called by name.
+            let mut rest = attributes.as_str();
+            while let Some(start) = rest.find("#[") {
+                rest = &rest[start + 2..];
+                let name: String = rest
+                    .chars()
+                    .take_while(|ch| ch.is_alphanumeric() || matches!(ch, '_' | ':'))
+                    .collect();
+                let inert = matches!(
+                    name.as_str(),
+                    "inline"
+                        | "cold"
+                        | "must_use"
+                        | "deprecated"
+                        | "allow"
+                        | "warn"
+                        | "deny"
+                        | "forbid"
+                        | "cfg"
+                        | "cfg_attr"
+                        | "doc"
+                        | "repr"
+                        | "track_caller"
+                        | "non_exhaustive"
+                        | "expect"
+                );
+                if !inert {
+                    return true;
+                }
+            }
+            let line_start = source[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
+            let prefix = &source[line_start..at];
+            if prefix
+                .split_whitespace()
+                .any(|word| matches!(word, "pub" | "pub(crate)" | "pub(super)" | "pub(in"))
+            {
+                return true;
+            }
+            let attrs: String = source[..at]
+                .lines()
+                .rev()
+                .take_while(|line| line.trim_start().starts_with("#["))
+                .collect::<Vec<_>>()
+                .join(" ");
+            attrs.contains("#[test]") || attrs.contains("#[bench]")
+        }
+        Language::TypeScript => source
+            .lines()
+            .find(|line| {
+                let trimmed = line.trim_start();
+                (trimmed.contains(&format!("function {bare}"))
+                    || trimmed.contains(&format!("{bare} =")))
+                    && trimmed.starts_with("export ")
+            })
+            .is_some(),
+        // pytest calls `test_*` by convention.
+        Language::Python => bare.starts_with("test_"),
+    }
+}
+
+/// The qualified forms a bare member name could mean (`put` ->/// The qualified forms a bare member name could mean (`put` ->
 /// `PriceCache.put`). The audit prints the qualified name, so a refusal that
 /// names it is the difference between a dead end and the string to type.
 /// Silent when the bare name is itself a function, or nothing ends in it.
@@ -1005,5 +1089,22 @@ mod value_chain_tests {
         )
         .expect("spec");
         assert_eq!(mechanism_summary(&spec).as_deref(), Ok("a value chain"));
+    }
+}
+
+#[cfg(test)]
+mod entry_point_tests {
+    use super::*;
+
+    #[test]
+    fn a_test_or_public_function_is_an_entry_point() {
+        let source = "#[test]\nfn one() {}\n\npub fn two() {}\n\nfn three() {}\n\n#[apply(cases)]\nfn four() {}\n\n#[inline]\nfn five() {}\n";
+        assert!(entry_point(Language::Rust, source, "one"), "test attr");
+        assert!(entry_point(Language::Rust, source, "two"), "pub");
+        assert!(!entry_point(Language::Rust, source, "three"), "private");
+        // A proc-macro test attribute calls the function; an inert attribute
+        // does not make it an entry point.
+        assert!(entry_point(Language::Rust, source, "four"), "apply");
+        assert!(!entry_point(Language::Rust, source, "five"), "inline");
     }
 }

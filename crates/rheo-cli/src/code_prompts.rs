@@ -1101,6 +1101,11 @@ fn lsp_dead_code(
             }
         };
         for name in rheo_code::code_reader::function_names(language, source) {
+            // An entry point is called from outside the file (the test
+            // harness, a consumer): never a dead candidate.
+            if rheo_code::code_reader::entry_point(language, source, &name) {
+                continue;
+            }
             let (container, bare) = name
                 .rsplit_once(['.', ':'])
                 .map_or((None, name.as_str()), |(head, tail)| (Some(head), tail));
@@ -1155,6 +1160,11 @@ fn name_scan(
     let mut candidates = Vec::new();
     for (file, language, source) in sources {
         for name in rheo_code::code_reader::function_names(*language, source) {
+            // An entry point is called from outside the file: the test
+            // harness, a consumer, a route.
+            if rheo_code::code_reader::entry_point(*language, source, &name) {
+                continue;
+            }
             let bare = name
                 .rsplit(['.', ':'])
                 .next()

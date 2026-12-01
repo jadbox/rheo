@@ -10,7 +10,10 @@ fn dead_code_names_an_unreferenced_function() {
     fs::create_dir_all(&dir).unwrap();
     fs::write(
         dir.join("lib.rs"),
-        "pub fn used() -> i64 {\n    1\n}\n\npub fn unused() -> i64 {\n    2\n}\n\nfn caller() -> i64 {\n    used()\n}\n",
+        // `pub` is the crate's API surface, a test attribute is the harness, and
+        // a proc-macro test is the harness too: none is a dead candidate. A
+        // private function nobody calls is.
+        "pub fn used() -> i64 {\n    1\n}\n\npub fn api_only() -> i64 {\n    9\n}\n\nfn unused() -> i64 {\n    2\n}\n\nfn caller() -> i64 {\n    used()\n}\n",
     )
     .unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
@@ -22,6 +25,7 @@ fn dead_code_names_an_unreferenced_function() {
     assert!(output.status.success(), "{stdout}");
     assert!(stdout.contains("lib.rs:unused  candidate"), "{stdout}");
     assert!(!stdout.contains("lib.rs:used  candidate"), "{stdout}");
+    assert!(!stdout.contains("lib.rs:api_only  candidate"), "{stdout}");
     assert!(stdout.contains("unreferenced candidate"), "{stdout}");
     // No manifest above a temp dir: the report says it is the name scan.
     assert!(stdout.contains("name scan"), "{stdout}");

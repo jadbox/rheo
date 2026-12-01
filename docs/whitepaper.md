@@ -1907,6 +1907,14 @@ refuses the whole sentence rather than being dropped.
 terminated segments as steps; a macro invocation (`println!("{}")`) keeps its own
 law and its own phrasing.
 
+**An entry point is not a candidate.** `audit --dead-code` reports a body no
+name calls; a function the test harness or a consumer calls from outside the file
+is not one. The spellings are the adapter's: `pub`/`pub(crate)` and any
+non-inert attribute in Rust (a proc-macro test such as `#[apply(...)]` calls the
+function), `export` in TypeScript, `test_` in Python. Only the inert attributes
+(`inline`, `cold`, `must_use`, `allow`, `cfg`, `doc`, …) leave a function called
+by name.
+
 **A copy is stated, not derived.** `.copied()`/`.cloned()` appear only where the
 sentence says so, or where the element is used *by value* and the return needs
 ownership. A map whose value reads a field or calls a method on the binder
