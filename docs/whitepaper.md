@@ -3098,10 +3098,9 @@ Names collide; laws do not. The translator candidate's `Basis` (§8) is evidence
 that a clause may be admitted, and `plugin-api`'s `(source, quote)` is a plan's
 citation. This `Basis` is a source, and only it is in the envelope.
 
-Proposed (0167): `Declared` and `Book` are added. The code today has `Library`,
-`Explicit`, `Attested`, `None`, and construction carries a second enum; the
-design folds both into this one type before an effect row or a fragment carries
-a basis. A multi-document scope is a request target list, not a basis variant:
+`Declared` and `Book` are in the type — the first 0167 step; the fold of
+construction's second enum is still pending, and the design folds it into the
+request's targets before an effect row or a fragment carries a basis. A multi-document scope is a request target list, not a basis variant:
 construction's `SourceBasis::Scope` folds into the request's targets, and each
 answer row carries the basis of the one source it cites — a comparison is
 several rows with several bases, not a seventh `Basis`.
