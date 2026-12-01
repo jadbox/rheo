@@ -175,6 +175,9 @@ pub fn loop_clause(verb: &str, target: &str, value: &str) -> String {
     match verb {
         "multiplies" => format!("multiplies {target} by {value}"),
         "subtracts" => format!("subtracts {value} from {target}"),
+        // `sets` names the target first; the accumulation verbs name the
+        // value first.
+        "sets" => format!("sets {target} to {value}"),
         _ => format!("{verb} {value} to {target}"),
     }
 }

@@ -1643,18 +1643,40 @@ fn loop_tail(name: &str, prefix: &str, body: &str) -> Result<String, String> {
             .trim()
             .trim_end_matches(';')
             .trim();
+        // A flat loop body is one plain accumulator. A place target
+        // (`counts[k] += 1`, `this.total += v`) is not a name the fold law
+        // reads; the bracketed body states its scope and projects.
+        let place = !target
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_');
         if steps.is_empty() {
-            return Ok(rheo_reason::adapter::loop_sentence(
-                rheo_reason::adapter::Loop {
-                    name,
-                    prefix,
-                    pattern: &pattern,
-                    iter: &iter,
-                    verb,
-                    target: &target,
-                    value: &value,
-                    tail: &flat(ret),
-                },
+            let lead = if prefix.is_empty() {
+                rheo_reason::adapter::fence(name)
+            } else {
+                format!("{} {prefix}", rheo_reason::adapter::fence(name))
+            };
+            let clause = rheo_reason::adapter::loop_clause(verb, &target, &value);
+            let body_form = if place {
+                format!(
+                    "for each {} in {} [{}]",
+                    rheo_reason::adapter::fence(&pattern),
+                    rheo_reason::adapter::fence(&iter),
+                    clause
+                )
+            } else {
+                format!(
+                    "for each {} in {}, {}",
+                    rheo_reason::adapter::fence(&pattern),
+                    rheo_reason::adapter::fence(&iter),
+                    clause
+                )
+            };
+            // The name is not a clause: an empty prefix glues with a space,
+            // so the sentence has no empty clause after it.
+            let glue = if prefix.is_empty() { " " } else { "; " };
+            return Ok(format!(
+                "{lead}{glue}{body_form}; returns {}.",
+                rheo_reason::adapter::fence(&flat(ret))
             ));
         }
         let lead = if prefix.is_empty() {
@@ -1662,15 +1684,23 @@ fn loop_tail(name: &str, prefix: &str, body: &str) -> Result<String, String> {
         } else {
             format!("{} {prefix}", rheo_reason::adapter::fence(name))
         };
-        let mut clauses = vec![
-            lead,
+        let clause = rheo_reason::adapter::loop_clause(verb, &target, &value);
+        let body_form = if place {
+            format!(
+                "for each {} in {} [{}]",
+                rheo_reason::adapter::fence(&pattern),
+                rheo_reason::adapter::fence(&iter),
+                clause
+            )
+        } else {
             format!(
                 "for each {} in {}, {}",
                 rheo_reason::adapter::fence(&pattern),
                 rheo_reason::adapter::fence(&iter),
-                rheo_reason::adapter::loop_clause(verb, &target, &value)
-            ),
-        ];
+                clause
+            )
+        };
+        let mut clauses = vec![lead, body_form];
         for (step, value) in &steps {
             clauses.push(format!(
                 "binds {} to {}",
@@ -4692,6 +4722,30 @@ mod closure_tests {
 #[cfg(test)]
 mod locator_tests {
     use super::*;
+
+    #[test]
+    fn a_place_accumulator_is_bracketed_and_reads_back() {
+        // A subscript or a receiver field is not a name the fold law reads;
+        // the bracketed body states its scope, and `sets` names the target
+        // first (the accumulation verbs name the value first).
+        for (source, name, clause) in [
+            (
+                "export function tally(values: string[]): Record<string, number> {\n  const counts: Record<string, number> = {};\n  for (const value of values) {\n    counts[value] = (counts[value] ?? 0) + 1;\n  }\n  return counts;\n}\n",
+                "tally",
+                "[sets `counts[value]` to `(counts[value] ?? 0) + 1`]",
+            ),
+            (
+                "export class Cart {\n  total = 0;\n  addAll(values: number[]): number {\n    for (const value of values) {\n      this.total += value;\n    }\n    return this.total;\n  }\n}\n",
+                "Cart.addAll",
+                "[adds `value` to `this.total`]",
+            ),
+        ] {
+            let text = explain_function(source, name).expect("place body");
+            assert!(text.contains(clause), "{text}");
+            // The name is not a clause: no empty clause before the loop.
+            assert!(!text.contains("` ;"), "{text}");
+        }
+    }
 
     #[test]
     fn a_count_class_sentence_round_trips() {
