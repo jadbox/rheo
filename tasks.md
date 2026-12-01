@@ -40,7 +40,7 @@ named in `log.md` and are not re-measured here.
 
 | surface | figure | note |
 | --- | --- | --- |
-| Rust corpus **†** | **4101 · refused_synth 10 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; a clean checkout of `35c368e` measures **3964**, same guardrails — the gap is the untracked probability crate |
+| Rust corpus **†** | **4106 · refused_synth 10 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; a clean checkout of `35c368e` measures **3964**, same guardrails — the gap is the untracked probability crate |
 | Reading the workspace **†** | **3926/3926 explained, 0 refused** (24 crates, working tree) | `audit crates/*/src`; 142 duplicate bodies were silently collapsed before 2026-11-30 |
 | Prose claims **†** | README **15** · philosophy 5 · **0 contradictions over 252 documents** | 19 skipped in the README; the cap is the bracketed annotation |
 | Prose golds | holdout 46/46 · judgment **11/11, false_answers 0** · register **12/12** | strict under `RHEO_REQUIRE_INPUTS` |
@@ -61,14 +61,13 @@ named in `log.md` and are not re-measured here.
 1. **The prose half** (program item 10) — (a), (b) and (c) landed: a document
    line is a `predicate` effect with a line span (40 docs / 2075 claims
    render-exact), the 30-doc contrast gold is **15/15 recall, wrong 0**, and the
-   bracket is a slot. (d) landed through `review <doc> against <code>`
-   (`35c368e`): a claim naming a function is compared with its Rust
-   declaration, a mismatch names the field and both spans, and another language
-   refuses by name. Open: (d)'s body-kind comparison; (e)'s CLI refusal landed
-   (`e403bc7`) but Python docstrings and a translated document are not yet a
-   declared surface. The claim reader's own caller still takes the raw WordNet
-   set, so the bracket sentence reads `blind`, not `is`; the finite selector
-   lives in the CLI gate.
+   bracket is a slot. (d) landed (`35c368e`, `b1bbc61`): a claim naming a
+   function is compared with its Rust declaration and its body payload
+   (`Some("x")` under `Option<i32>` is a finding the declaration cannot see);
+   another language refuses by name. Open: (e)'s Python docstrings and a
+   translated document. The claim reader's own caller still takes the raw
+   WordNet set, so the bracket sentence reads `blind`, not `is`; the finite
+   selector lives in the CLI gate.
 2. **Breadth for daily use.** The adapter registry landed (`2794276`): one
    `Verb`/`Adapter` table answers `read`/`check`/`optimize`/`rebuild`/
    `synthesize`, a Go file beside Rust is named and the directory fails, and
@@ -139,8 +138,8 @@ earlier one; the numbers are stable identifiers.
    that projects back to a different sentence.
    **Status: (a)–(d) landed.** 40 docs / 2075 claims render-exact; the
    30-doc gold is **15/15 recall, wrong 0**; `review <doc> against <code>`
-   checks a function claim against its Rust declaration (`35c368e`). Open:
-   (d)'s body-kind comparison; (e) Python docstrings and a translated
+   checks a function claim against its declaration and its body payload
+   (`35c368e`, `b1bbc61`). Open: (e) Python docstrings and a translated
    document; a finite selector for the claim reader's own caller (the bracket
    sentence reads `blind`, not `is`). Design:
    [`docs/brainstorming/2026-11-30-prose-half-plan.md`](./docs/brainstorming/2026-11-30-prose-half-plan.md).
