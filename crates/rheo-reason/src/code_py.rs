@@ -454,9 +454,15 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
             || header.starts_with("async def ")
             || header.starts_with("class ")
         {
-            // A nested definition is one declaration step, quoted by its head;
-            // its body is read under its own name.
-            out.push(format!("then {}", crate::prose::fence(header.trim())));
+            // A nested definition is one declaration step, quoted whole: the
+            // head alone is not a body the writer could re-emit. Its own
+            // function is still read under its name.
+            let span: Vec<&str> = block[at..end]
+                .iter()
+                .map(|line| line.trim_end())
+                .filter(|line| !line.trim().is_empty())
+                .collect();
+            out.push(format!("then {}", crate::prose::fence(&span.join("\n"))));
             at = end;
             continue;
         }
@@ -1123,10 +1129,13 @@ fn py_stmt(stmt: &crate::adapter::Stmt, indent: usize) -> Result<String, String>
         Stmt::Store { value } => {
             let value = py_reindent(value, &pad);
             let head = value.trim_start();
-            if head.starts_with("def ")
+            if (head.starts_with("def ")
                 || head.starts_with("class ")
-                || head.starts_with("async def ")
+                || head.starts_with("async def "))
+                && !value.contains('\n')
             {
+                // A head without its body is not a program; the reader quotes
+                // the whole declaration.
                 return Err("a nested definition's body is not in its span".to_string());
             }
             Ok(format!("{pad}{value}\n"))
@@ -2003,7 +2012,7 @@ def sign(x):
         let source = "def logged(fn):\n    def wrapper(*args, **kwargs):\n        print(\"call\", fn.__name__)\n        return fn(*args, **kwargs)\n\n    return wrapper\n";
         assert_eq!(
             explain_function(source, "logged").expect("nested declaration"),
-            "`logged` then `def wrapper(*args, **kwargs)`; returns `wrapper`."
+            "`logged` then `def wrapper(*args, **kwargs):\n    print(\"call\", fn.__name__)\n    return fn(*args, **kwargs)`; returns `wrapper`."
         );
         // The nested body is a step run of its own: one statement and a value.
         assert_eq!(
@@ -2011,7 +2020,7 @@ def sign(x):
             "`wrapper` then `print(\"call\", fn.__name__)`; returns `fn(*args, **kwargs)`."
         );
         for sentence in [
-            "`logged` then `def wrapper(*args, **kwargs)`; returns `wrapper`.",
+            "`logged` then `def wrapper(*args, **kwargs):\n    print(\"call\", fn.__name__)\n    return fn(*args, **kwargs)`; returns `wrapper`.",
             "`wrapper` then `print(\"call\", fn.__name__)`; returns `fn(*args, **kwargs)`.",
         ] {
             assert!(
