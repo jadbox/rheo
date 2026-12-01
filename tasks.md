@@ -37,6 +37,19 @@ and [`docs/archive/tasks-2026-11-30.md`](./docs/archive/tasks-2026-11-30.md)
 | Translator | 40/41 held-out sentences (1 honest refusal) | `code_phrase_holdout` |
 | Dogfood packages | **tinyglobby 20/20 `check`, 130/130 tests** · **app-cat-server 4/4 `check`, 2/2 tests, live 2→4** · nanoid **19/20 exact** · cookie **7/7** · tinyglobby · pathe · escape-html · rheo-ts-dogfood 14 functions (TS) · rheo-log-report 17 functions across 3 modules (TS) · rheo-tic-tac-toe 7 functions / 3 tests (Rust) · rheo-snake 256-line state/branching game / 8 tests (Rust) · rheo-wordcount 41-word file/stream CLI (Rust) · rheo-report-cli 3 modules / 9 functions / 10 tests (TS) · rheo-task-cli 4 modules / 14 functions / 6 tests (TS) — **23/23 byte-exact `check`, simplify 0 refused** — itoa · adler2 · rheo-marks10 · rheo-retry (Rust) | read + write; the retry program is generated, test-passing, and byte-identical on read-back; optimize gated by each suite |
 
+**A background subagent closed the map class (2026-11-30).** `spec_rust`
+read only `Vec<T>` and the first `)` of the signature, so `premise_keys`
+(BTreeSet), `names`/`default_kinds` (no named parameter), and `outcome_label`
+(method receiver) refused. Now the element comes from `Vec`, `BTreeSet`,
+`HashSet`, or `VecDeque` (the container is the signature's, `.collect()`
+infers it); the parameter list balances `<>`/`[]`/`()`, skips a `self`
+receiver, and allows none; and the closure pattern is read back from the
+sentence's quoted span, so `|&premise|` destructures as the source did.
+Corpus 3993 → **4002**, `refused_synth` 25 → 21. The pattern recovery is a
+workaround for `map_clause`'s `ident` dropping the `&`; threading the pattern
+through the effect would touch the TypeScript emitter too, so it is recorded
+rather than rushed.
+
 **Dogfood, latest (2026-11-30).**
 
 Rust `tmpagent/invoice-cli` (4 functions, 4 tests): `audit` 4/4 explained,
@@ -74,12 +87,13 @@ clause).
 
 ## Current state and the next item (2026-11-30)
 
-Corpus **3993 exact · refused_explain 0 · refused_spec 0 · lossy 0 · differs 0
-· inconclusive 0 · wrong 0**. Every body the reader accepts now round-trips;
-the read direction's last hole (a nested `match` value in an arm) closed. The
-next work is the **write direction's 25 `refused_synth`** (scattered: map
-signatures, dispatch keys, odd quoted bindings — no dominant law) and the
-external composer counterexamples below. The measured attempts and their
+Corpus **4002 exact · refused_explain 0 · refused_spec 0 · lossy 0 · differs 0
+· inconclusive 0 · wrong 0 · refused_synth 21**. Every body the reader accepts
+round-trips; the read direction's last hole (a nested `match` value in an arm)
+closed, and four **map** bodies closed with it (a set return, a balanced
+parameter list, and the quoted `&` closure pattern). The next work is the
+remaining 21 `refused_synth` (dispatch keys, odd quoted bindings — no dominant
+law) and the external composer counterexamples below. The measured attempts and their
 figures are in [`log.md`](./log.md); so are the past statuses, decisions, and
 dated dogfood records this file used to carry.
 

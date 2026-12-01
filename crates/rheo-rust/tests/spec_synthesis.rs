@@ -482,3 +482,23 @@ fn a_stated_average_is_a_total_reduction() {
     let made = synth_with(&five, Some("pub fn avg(values: &[i64]) -> f64")).expect("synth");
     assert!(made.body.contains("{ 5 as f64 }"), "{}", made.body);
 }
+
+#[test]
+fn a_referenced_map_pattern_survives_the_projection() {
+    // The sentence quotes the source's closure pattern (`&premise`); the spec's
+    // name canonicalizes it, so the writer reads the pattern back from the
+    // quoted span. Writing `|premise|` would state a different binding.
+    let spec = project_prose(
+        "body",
+        "maps each `&premise` in `premises` to `premise.key()`.",
+    )
+    .expect("map");
+    let made = synth_with(&spec, Some("pub fn keys(premises: &[Premise]) -> Vec<String>"))
+        .expect("synth");
+    assert!(made.body.contains("|&premise|"), "{}", made.body);
+    let plain = project_prose("body", "maps each `premise` in `premises` to `premise.key()`.")
+        .expect("map plain");
+    let made = synth_with(&plain, Some("pub fn keys(premises: &[Premise]) -> Vec<String>"))
+        .expect("synth plain");
+    assert!(made.body.contains("|premise|"), "{}", made.body);
+}
