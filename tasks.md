@@ -40,7 +40,7 @@ named in `log.md` and are not re-measured here.
 
 | surface | figure | note |
 | --- | --- | --- |
-| Rust corpus **†** | **4055 · refused_synth 9 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; a clean checkout of `dd0b95e` measures **3918**, same guardrails — the gap is the untracked probability crate |
+| Rust corpus **†** | **4068 · refused_synth 10 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; a clean checkout of `db9f570` measures **3931**, same guardrails — the gap is the untracked probability crate |
 | Reading the workspace **†** | **3926/3926 explained, 0 refused** (24 crates, working tree) | `audit crates/*/src`; 142 duplicate bodies were silently collapsed before 2026-11-30 |
 | Prose claims **†** | README **15** · philosophy 5 · **0 contradictions over 252 documents** | 19 skipped in the README; the cap is the bracketed annotation |
 | Prose golds | holdout 46/46 · judgment **11/11, false_answers 0** · register **12/12** | strict under `RHEO_REQUIRE_INPUTS` |
@@ -52,14 +52,16 @@ named in `log.md` and are not re-measured here.
 | Names **†** | a printed name resolves for `check`/`explain`/`optimize`/`edit`/`write`; a bare duplicate hints its qualified forms | repeated names print `Item.label`; `Item.label` resolves |
 | Dogfood crates | `storefront`, `session-store`, `rate-limit`, `rate-limit-ts`, `unit`, `unit-ts`, `opt-real`, `daily-rust`, `daily-ts`, `breadth` | each with its own tests; the 2026-11-30 findings are in the log |
 | Construct path | verified in the target's crate; a rejected body is reverted | `crates/rheo-cli/tests/revert.rs` |
-| Gate **†** | workspace, **exit 0** (gate 153, `dd0b95e` clean checkout) | 227 binaries, 0 failures |
+| Gate **†** | workspace, **exit 0** (gate 154, `db9f570` clean checkout) | 228 binaries, 0 failures |
 | Warnings **†** | clippy **0** · build **0** (working tree) | `--workspace --all-targets`; 42 → 0 in `2be5765` |
 
 ## Next work (value order)
 
-1. **The prose half** (program item 10) — the weakest surface. Its numeric shapes
-   read, but no document is a `Spec`, there is no gold document set, and the
-   bracketed annotation is refused. (a)–(e) are open.
+1. **The prose half** (program item 10) — (a) and (c) landed: a document line
+   is a `predicate` effect with a line span, 40 docs / 2075 claims render
+   exactly, and the bracket is a slot. Open: (b) the 30-doc contradiction gold,
+   (d) doc-vs-code, (e) the second-surface refusal, and a finite-verb selector
+   (the bracket sentence reads `blind`, not `is`).
 2. **Breadth for daily use.** On a real package Python reads **10/17**
    (ordinary `if x: raise` and `try/except` refuse), Go has no adapter, a mixed
    directory still skips a file it cannot read (a directory that reads *nothing*
@@ -67,13 +69,14 @@ named in `log.md` and are not re-measured here.
    adapter registry with per-verb capabilities and one refusal builder; the
    bare-name hint, the shared miss message and the TypeScript write closure
    landed on 2026-11-30.
-3. **The last 9 `refused_synth`.** All nine are real bodies; none is a harness
+3. **The last 10 `refused_synth`.** All are real bodies; none is a harness
    artifact — corrected 2026-11-30, when the sample began printing the body's
    name. The shapes: a struct literal as a value (`loop_sentence` → `Loop {`,
    `finish` → `Build {`); a closure value in a binding (`reply_witnesses`,
    `fold_spec`); a sentence leaking into code, a backtick outside a string
-   (`collect_suggestions`, `win_length`, `build`, `validate_sorts`); and a guard
-   that swallows its tail (`interval`). Two attempts to move them are measured
+   (`collect_suggestions`, `win_length`, `build`, `validate_sorts`); a guard
+   that swallows its tail (`interval`); and the new prose reader's own
+   `read_document` (a tuple binding inside its loop). Two attempts to move them are measured
    losers (log): bracketing a control-block arm, and promoting the step law to
    nested bodies. The metric is honest; these are the shapes to earn.
 4. **External counterexamples** (`write_mantissa`, `vtable`, `macros`, bytes
@@ -127,13 +130,16 @@ earlier one; the numbers are stable identifiers.
    docstrings, a translated document) reads or refuses by name — no silent
    English-only branch. Falsifier: a finding a reader cannot check, or a claim
    that projects back to a different sentence.
-   **Status: numbers only.** README 1 → 15 claims, 0 contradictions over 252
-   documents, but no document is a `Spec` yet and there is no gold document set;
-   (a)–(e) are open. The smallest first commit is designed in
-   [`docs/brainstorming/2026-11-30-prose-half-plan.md`](./docs/brainstorming/2026-11-30-prose-half-plan.md):
-   `project_claim` + the `predicate` render arm + a line-aware `read_document`,
-   with `README.md:674` as the bracket-slot acceptance and the French probe as
-   the second-surface falsifier.
+   **Status: (a) and (c) landed** (`db9f570`). `project_claim` is a
+   `predicate` effect with a line `Span`; `read_document` is line-aware and
+   names every heading, table, fence, question, claim-free sentence and
+   cross-line subject as a `Skip`. Measured: 40 tracked docs, **2075 claims,
+   2075 render-exact, 2075 subjects on their cited line**, 1941 named skips;
+   README's `**20/20 (1.00)**` is a claim whose object keeps the slot
+   (673–674). Open: (b) the 30-doc contradiction gold, (d) doc-vs-code, (e) the
+   second-surface refusal (French still yields a false contradiction), and the
+   finite-verb selector. Design:
+   [`docs/brainstorming/2026-11-30-prose-half-plan.md`](./docs/brainstorming/2026-11-30-prose-half-plan.md).
 
 3. **The seam.** Acceptance: each law moves to a template row, so a language is
    two tables and two verbs. Falsifier: a second emitter (Python) reproduces the
