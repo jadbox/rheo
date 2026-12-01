@@ -49,6 +49,13 @@ pub(crate) fn audit_path(path: &str, explain: bool) -> Result<ExitCode, String> 
 
 /// `check <path>` / `check --diff <path>`: read-only, no cargo.
 pub(crate) fn check_path(path: &str, diff: bool) -> Result<ExitCode, String> {
+    check_path_total(path, diff).map(|(code, _)| code)
+}
+
+/// `check_path`, also returning how many function bodies were read: a
+/// directory that reads none is not a clean directory, and only the count
+/// can tell the two apart.
+fn check_path_total(path: &str, diff: bool) -> Result<(ExitCode, usize), String> {
     let file = Path::new(path);
     if !file.is_file() {
         return Err(format!("{} is not a file", file.display()));
@@ -62,7 +69,7 @@ pub(crate) fn check_path(path: &str, diff: bool) -> Result<ExitCode, String> {
         && lines.is_empty()
     {
         println!("{}: no changed lines", file.display());
-        return Ok(ExitCode::SUCCESS);
+        return Ok((ExitCode::SUCCESS, 0));
     }
     let report = rheo_host::update::check_file_lines(file, lines.as_deref())?;
     let total = report.exact.len() + report.not_exact.len() + report.refused.len();
@@ -97,10 +104,11 @@ pub(crate) fn check_path(path: &str, diff: bool) -> Result<ExitCode, String> {
     }
     // A refusal is not a pass: the check could not read the body. A clean
     // check means every body was read and all but none re-emitted differently.
+    let read = report.exact.len() + report.not_exact.len();
     if report.not_exact.is_empty() && report.refused.is_empty() {
-        Ok(ExitCode::SUCCESS)
+        Ok((ExitCode::SUCCESS, read))
     } else {
-        Ok(ExitCode::FAILURE)
+        Ok((ExitCode::FAILURE, read))
     }
 }
 
@@ -113,6 +121,7 @@ fn check_dir(dir: &Path, diff: bool) -> Result<ExitCode, String> {
     }
     let mut failed = false;
     let mut checked = 0usize;
+    let mut read = 0usize;
     for file in &files {
         // A prose doc is the doc side's, not the code adapter's: a directory
         // check reports code only and does not fail on a README.
@@ -120,8 +129,9 @@ fn check_dir(dir: &Path, diff: bool) -> Result<ExitCode, String> {
             continue;
         }
         checked += 1;
-        match check_path(&file.to_string_lossy(), diff) {
-            Ok(code) => {
+        match check_path_total(&file.to_string_lossy(), diff) {
+            Ok((code, bodies)) => {
+                read += bodies;
                 if code != ExitCode::SUCCESS {
                     failed = true;
                 }
@@ -136,6 +146,15 @@ fn check_dir(dir: &Path, diff: bool) -> Result<ExitCode, String> {
         return Err(format!(
             "{} holds no code file to check; the prose side is `audit`/`optimize`",
             dir.display()
+        ));
+    }
+    // A directory that reads no body is not a clean directory: a zero count
+    // and a directory of exact bodies look identical on the exit code.
+    if read == 0 {
+        return Err(format!(
+            "{}: refused: {} file(s) read, 0 function bodies; a directory that reads nothing is not clean",
+            dir.display(),
+            checked
         ));
     }
     Ok(if failed {

@@ -1157,7 +1157,13 @@ branch** (an inner `if`/`match` inside a branch) refuses because two
 containing a **backtick** refuses because the sentence delimits code with
 backticks; a guard, a nested block inside an arm, or trailing steps refuses.
 
-**A fence is a run, and its inverse strips one matching run.** A value that is
+**A directory that reads nothing is not clean.** `check` on a directory
+reports the exit code of every body it read; when the files hold no function
+body at all the run refuses and names the count, because a zero read and a
+directory of exact bodies are otherwise the same exit 0. The same holds for a
+write: it re-reads its own emission before it keeps it.
+
+ A value that is
 itself a template literal is fenced with a longer run, and the projector
 removes exactly the sentence's run — never every tick, which would turn
 `` `a${x}` `` into `a${x}` and write invalid TypeScript. A reader fences a
