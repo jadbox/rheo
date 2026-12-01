@@ -1821,8 +1821,9 @@ fn index_header(header: &str) -> Option<(String, String)> {
     if test_var != var {
         return None;
     }
-    let increments =
-        step == format!("{var}++") || step == format!("++{var}") || step == format!("{var} += 1");
+    // The writer spells the step `var++`; a prefix or an additive update is a
+    // different source form, so the loop is not the range sentence.
+    let increments = step == format!("{var}++");
     if !increments {
         return None;
     }

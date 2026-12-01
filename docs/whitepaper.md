@@ -1150,6 +1150,11 @@ quoted block remains the faithful form. Measured on the workspace: 32 of 173
 `while` bodies state the loop structurally; the rest keep the quote because
 their bodies carry multi-line statements.
 
+**A range loop's step is its spelling.** A counted loop is the range sentence
+only when its step is the writer's postfix increment (`i++`); a prefix
+(`++i`) or an additive update is a different source form and is not folded into
+the range, so the source's step survives.
+
 **A branch's form is its clause.** `returns a when c; otherwise b` is the
 expression form; a whole-body guard is read as the branch and re-emitted
 exactly. `when c [returns a]; returns b` is the statement form: a reader whose
