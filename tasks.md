@@ -35,6 +35,38 @@ The previous ledger is archived at
 | Translator | 40/41 held-out sentences (1 honest refusal) | `code_phrase_holdout` |
 | Dogfood packages | **tinyglobby 20/20 `check`, 130/130 tests** · **app-cat-server 4/4 `check`, 2/2 tests, live 2→4** · nanoid **19/20 exact** · cookie **7/7** · tinyglobby · pathe · escape-html · rheo-ts-dogfood 14 functions (TS) · rheo-log-report 17 functions across 3 modules (TS) · rheo-tic-tac-toe 7 functions / 3 tests (Rust) · rheo-snake 256-line state/branching game / 8 tests (Rust) · rheo-wordcount 41-word file/stream CLI (Rust) · rheo-report-cli 3 modules / 9 functions / 10 tests (TS) · rheo-task-cli 4 modules / 14 functions / 6 tests (TS) — **23/23 byte-exact `check`, simplify 0 refused** — itoa · adler2 · rheo-marks10 · rheo-retry (Rust) | read + write; the retry program is generated, test-passing, and byte-identical on read-back; optimize gated by each suite |
 
+## Status — the let-else statement form (2026-11-30)
+
+**One of the two nested-loop refusals is closed, and the let-else has a
+statement form.** Three laws, each measured:
+
+1. **A let-else is a statement, not a binding.** `let Some(x) = e else { … };`
+   binds a *pattern*; the clause grammar restates the whole statement
+   (`clause_of` skips the binding law for that shape only), and the restated
+   span uses `fence()`, so a statement that itself contains a backtick
+   (`find('`')`) is double-fenced rather than broken.
+2. **A cue inside a code span is data (again).** `clause_after` searched the
+   raw sentence, so `format!("{} when {}", …)` was read as a guard clause.
+   It now skips a cue between backticks.
+3. **The append's guard is top-level.** `appends v to t when c` split at the
+   *first* ` when `, including one inside the value's span; it now uses
+   `rsplit_outside_fences`.
+
+```text
+corpus:  3989 → 3990 exact · refused_explain 2 → 1 · refused_spec 0 ·
+         lossy 0 · differs 0 · wrong 0
+closed:  state_body (code_py) — identical
+still:   ask_scope_branch — the loop body composes a struct-literal push as
+         `returns members.push(…)` (statement_clause's fallback), and quoting
+         it costs two `refused_spec` rows whose sentences are flat `binds`
+         bodies the projector does not read (a let-else value fenced only in
+         part). That is the next single step.
+```
+
+The unit test `a_let_else_fallback_is_part_of_the_binding` is renamed to
+`a_let_else_is_a_statement_the_clause_grammar_restates`: the old sentence
+named a binding for a pattern.
+
 ## Status — the iteration form, and the nested clause (2026-11-30)
 
 **1. The loop's iteration form — done.** The writer appended `.iter()` to any
@@ -2034,10 +2066,17 @@ later item to dodge a failing earlier one.
    `prose`, `reader_seq` and `block` must go through the API like the others.
 
 8. **Tooling.** Implement the tooling proposal in `docs/plantools.md`.
-   **Status:** **not started.** The document is deliberately unread: read it
-   only when this item is worked, then (a) review it against the measured
-   state, (b) add a `tasks.md` category that tracks it, (c) implement the plan
-   with the usual gate. Do not let it displace items 1–2.
+   **Prerequisite:** `tasks-erg.md` — at minimum A1–A4 (request/envelope),
+   F1–F3 (document slots), C1–C3 (source session, backup, diff), and R1–R3
+   (source edits). Plantools reuses the shared `Request`/`Intent` and envelope,
+   the `rheo-code::transform` IR, the fragment/document resolver, and the
+   source apply path; it does not use the effect catalog. Its Phase 0 is that
+   shared seam.
+   **Status:** **not started; gated on `tasks-erg.md`.** The document is a
+   follow-on design: re-read it when this item is worked, then (a) review it
+   against the measured state and `tasks-erg.md`, (b) add a `tasks.md` category
+   that tracks it, (c) implement the plan with the usual gate. Do not let it
+   displace items 1–2.
 
 ## The surface (verbs) — opened 2026-11-29
 

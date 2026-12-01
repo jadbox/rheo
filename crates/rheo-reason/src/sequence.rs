@@ -867,7 +867,9 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
     if let Some(appended) = clause.strip_prefix("appends ") {
         // The writer may put the guard after the append: `appends v to t
         // when c`. One clause, two effects.
-        let (append, guard) = match appended.split_once(" when ") {
+        // A ` when ` inside the appended value's own span is data
+        // (`format!("{} when {}", …)`); only a top-level one is a guard.
+        let (append, guard) = match crate::prose::rsplit_outside_fences(appended, " when ") {
             Some((append, guard)) => (append, Some(fenced(guard)?)),
             None => (appended, None),
         };

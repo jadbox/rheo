@@ -4022,8 +4022,16 @@ fn inside_fence(text: &str, at: usize) -> bool {
 
 fn clause_after<'a>(text: &'a str, cues: &[&str]) -> Option<&'a str> {
     for cue in cues {
-        if let Some(at) = text.find(cue) {
-            let rest = text[at + cue.len()..].trim();
+        let mut from = 0usize;
+        while let Some(at) = text[from..].find(cue) {
+            let start = from + at;
+            from = start + cue.len().max(1);
+            // A cue inside a code span is data: `format!("{} when {}", …)` is
+            // one value, not a guard clause.
+            if inside_fence(text, start) {
+                continue;
+            }
+            let rest = text[start + cue.len()..].trim();
             if !rest.is_empty() {
                 return Some(rest);
             }

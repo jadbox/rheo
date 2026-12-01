@@ -2717,15 +2717,19 @@ mod tests {
     }
 
     #[test]
-    fn a_let_else_fallback_is_part_of_the_binding() {
+    fn a_let_else_is_a_statement_the_clause_grammar_restates() {
+        // A `let-else` binds a *pattern*, not a name: its else block is a
+        // second statement, so the whole statement is restated rather than
+        // folded into a binding value.
         let text = explain_function("fn f() -> u32 { let Some(x) = g() else { return 0; }; x }")
             .expect("let-else body");
         assert!(
-            text.contains("binds `Some(x)` to `g() else { return 0; }`"),
+            text.contains("then `let Some(x) = g() else { return 0; }`"),
             "{text}"
         );
+        // A one-letter name reads bare in the display form (`returns x`).
         assert!(text.contains("returns x"), "{text}");
-        // A bare block is still not one value.
+        // A bare block binding is still not one value at the top level.
         assert!(
             explain_function("fn h() { let _x = { a(); b() }; }").is_err(),
             "a block value must refuse"

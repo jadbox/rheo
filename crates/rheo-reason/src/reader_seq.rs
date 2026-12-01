@@ -897,6 +897,40 @@ fn eternal_loop_clause(statement: &str) -> Option<String> {
 /// One statement as a clause inside a block: a binding, a guarded statement,
 /// an append, or a restated statement. A return inside a block is not this
 /// law's shape.
+/// A `let` whose value has a top-level `else`: the else block is a second
+/// statement, so the binding law does not own it. A control value
+/// (`let x = if c { … } else { … };`) is one value and is not this shape.
+fn let_else(statement: &str) -> bool {
+    let statement = statement.trim_start();
+    let Some(rest) = statement.strip_prefix("let ") else {
+        return false;
+    };
+    let Some((_, value)) = rest.split_once(" = ") else {
+        return false;
+    };
+    let value = value.trim_start();
+    if ["if ", "match ", "while ", "for "]
+        .iter()
+        .any(|cue| value.starts_with(cue))
+    {
+        return false;
+    }
+    let mask = crate::code_source::code_mask(value);
+    let mut depth = 0i32;
+    for (at, ch) in value.char_indices() {
+        match ch {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            _ => {}
+        }
+        if depth == 0 && value[at..].starts_with(" else ") && mask.get(at).copied().unwrap_or(false)
+        {
+            return true;
+        }
+    }
+    false
+}
+
 fn clause_of(statement: &str, nested: bool) -> Option<String> {
     // The branch laws parse a block, and a failed branch falls to the next
     // law: without a memo a nested if is parsed once per path down the tree.
@@ -910,7 +944,11 @@ fn clause_of(statement: &str, nested: bool) -> Option<String> {
 }
 
 fn clause_of_uncached(statement: &str, nested: bool) -> Option<String> {
-    if let Some(clause) = bind_clause(statement) {
+    // A let-else is a statement run, not one binding: the binding law's value
+    // would swallow the else block. The `let` branch below restates it whole.
+    if !let_else(statement)
+        && let Some(clause) = bind_clause(statement)
+    {
         return Some(clause);
     }
     // A declaration without an initializer is a statement: `let mut x: T;`
@@ -918,8 +956,8 @@ fn clause_of_uncached(statement: &str, nested: bool) -> Option<String> {
     if statement.starts_with("let ") {
         if !statement.contains(" = ") {
             return Some(format!(
-                "then `{}`",
-                flat(statement.trim_end_matches(';').trim())
+                "then {}",
+                fence(&flat(statement.trim_end_matches(';').trim()))
             ));
         }
         // A binding whose value is a block (`let proof = { … };`) is not one
@@ -928,10 +966,11 @@ fn clause_of_uncached(statement: &str, nested: bool) -> Option<String> {
         if statement
             .split_once(" = ")
             .is_some_and(|(_, value)| value.trim_start().starts_with('{'))
+            || let_else(statement)
         {
             return Some(format!(
-                "then `{}`",
-                flat(statement.trim_end_matches(';').trim())
+                "then {}",
+                fence(&flat(statement.trim_end_matches(';').trim()))
             ));
         }
         return None;
