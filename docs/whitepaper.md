@@ -1901,6 +1901,12 @@ law claims a sentence only when nothing precedes the chain, or when the composer
 has already read what precedes it; a leading clause the sequence law cannot read
 refuses the whole sentence rather than being dropped.
 
+**A terminated call with a block argument is a step.** In a clause run,
+`drop(unsafe { own });` is a statement: phrased `returns`, the writer emits
+`return drop(…)` and the control flow changes. The clause law reads the run's
+terminated segments as steps; a macro invocation (`println!("{}")`) keeps its own
+law and its own phrasing.
+
 **A copy is stated, not derived.** `.copied()`/`.cloned()` appear only where the
 sentence says so, or where the element is used *by value* and the return needs
 ownership. A map whose value reads a field or calls a method on the binder

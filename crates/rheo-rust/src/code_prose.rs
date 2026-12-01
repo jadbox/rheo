@@ -711,7 +711,23 @@ fn sequence(name: &str, prefix: &str, body: &str) -> Result<Option<String>, Stri
         if statement.is_empty() {
             continue;
         }
-        clauses.push(statement_clause(name, statement)?);
+        let clause = statement_clause(name, statement)?;
+        // Every segment here is a terminated statement, so it is a step. A
+        // quoted call whose argument is a block (`drop(unsafe { own });`)
+        // reaches the clause law as a `returns` value and the writer would emit
+        // `return drop(…)`. A macro with braces only inside its format string
+        // (`println!("{}")`) has no code brace and is already read as a step.
+        let clause = match clause.strip_prefix("returns ") {
+            Some(value)
+                if has_code_brace(value.trim().trim_matches('`'))
+                    && !value.trim().trim_matches('`').contains('!')
+                    && rheo_reason::adapter::is_expression(value.trim().trim_matches('`')) =>
+            {
+                format!("then {value}")
+            }
+            _ => clause,
+        };
+        clauses.push(clause);
     }
     let tail = tail.trim();
     if tail == "return" {

@@ -667,3 +667,16 @@ fn a_map_value_that_reads_a_field_does_not_copy() {
     assert!(!made.body.contains(".copied()"), "{}", made.body);
     assert!(made.body.contains(".map(|v| v.id)"), "{}", made.body);
 }
+
+#[test]
+fn a_terminated_call_with_a_block_argument_is_a_step() {
+    // `drop(unsafe { own });` is a statement; phrasing it `returns` makes the
+    // writer emit `return drop(…)`, which changes the control flow.
+    let source = "fn rest(ok: bool, e: P) {\n    if ok {\n        let own = e;\n        drop(unsafe { own });\n    } else {\n        let own = e;\n        drop(unsafe { own });\n    }\n}";
+    let sentence = explain_function(source).expect("explain");
+    assert!(!sentence.contains("returns `drop("), "{sentence}");
+    let spec = project_prose("test", &sentence).expect("spec");
+    let made = synth_with(&spec, Some("fn rest(ok: bool, e: P)")).expect("synth");
+    assert!(!made.body.contains("return drop("), "{}", made.body);
+    assert!(made.body.contains("drop(unsafe { own });"), "{}", made.body);
+}

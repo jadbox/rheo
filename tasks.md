@@ -40,7 +40,7 @@ named in `log.md` and are not re-measured here.
 
 | surface | figure | note |
 | --- | --- | --- |
-| Rust corpus **†** | **4251 · refused_synth 0 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; gate 281 at `3a91b377` measures **4125 / 0** clean |
+| Rust corpus **†** | **4251 · refused_synth 0 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; gate 282 at `f3273bcf` measures **4125 / 0** clean |
 | Reading the workspace **†** | **3926/3926 explained, 0 refused** (24 crates, working tree) | `audit crates/*/src`; 142 duplicate bodies were silently collapsed before 2026-11-30 |
 | Prose claims **†** | README **15** · philosophy 5 · **0 contradictions over 252 documents** | claim gold **40 docs / 1795 render-exact**, subject-on-line 1795 |
 | Prose golds | holdout 46/46 · judgment **11/11, false_answers 0** · register **12/12** | strict under `RHEO_REQUIRE_INPUTS` |
@@ -59,9 +59,9 @@ named in `log.md` and are not re-measured here.
 | External Rust read-back | 493/495 exact · 2 refused | **itoa 11/11 byte-exact** (`let`+`return` block); `format` is the `unsafe {…}` arm |
 | Optimizer | Rust 5 laws · TS 3 fire on a covered package · Python a loop becomes `sum`; the inline law fires on real `daily-ts2`; `simplify`/`optimize` preview, `and save` copies, `and overwrite` writes | a print is spliced only behind a closed round trip and a covering test; `audit --dead-code` reports, it never rewrites |
 | Names **†** | a printed name resolves for `explain`/`write`/`check`, including a generic owner (`find<'a>` → `find`); a bare duplicate hints its qualified forms | repeated names print `Item.label`; `Item.label` resolves |
-| Dogfood crates | `storefront`, `session-store`, `rate-limit(-ts)`, `unit(-ts)`, `opt-real`, `daily-*`, `breadth`, `adler2` 16/16, `itoa` 11/11, `stockroom` 26/26, `real-ts` 17/17, `pathe` 48/48; 20 registry crates **3111/3113** (anyhow ×2), 5 JS packages **78/78**. | each with its own tests; findings and losers in the log |
+| Dogfood crates | `storefront`, `session-store`, `rate-limit(-ts)`, `unit(-ts)`, `opt-real`, `daily-*`, `breadth`, `adler2` 16/16, `itoa` 11/11, `stockroom` 26/26, `real-ts` 17/17, `pathe` 48/48; 20 registry crates **3113/3113** (8 inspected crates 0 bad rows), 5 JS packages **78/78**. | each with its own tests; findings and losers in the log |
 | Construct path | one sentence → Rust/TS/Python, each verified in the target's crate; a rejected body is reverted | `crates/rheo-cli/tests/revert.rs` |
-| Gate **†** | workspace, **exit 0** (gate 281, `3a91b377` clean checkout) | 251 binaries, 0 failures |
+| Gate **†** | workspace, **exit 0** (gate 282, `f3273bcf` clean checkout) | 251 binaries, 0 failures |
 | Warnings **†** | clippy **0** · build **0** (working tree) | `--workspace --all-targets`; 42 → 0 in `2be5765` |
 
 ## Next work (value order)
