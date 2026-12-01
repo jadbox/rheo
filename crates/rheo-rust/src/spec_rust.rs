@@ -916,7 +916,8 @@ enum RetKind {
     Collection,
     /// `Option<T>`: the value's own chain, no tail.
     Option,
-    /// `Result<Vec<T>, E>`: `.collect::<Result<Vec<_>, _>>()`.
+    /// `Result<Vec<T>, E>`: `.collect()`; the declared return fixes the
+    /// collected type, so the source's own spelling is kept.
     ResultCollection,
     /// `impl Iterator<Item = T> + …`: the chain itself.
     Iterator,
@@ -927,7 +928,7 @@ impl RetKind {
     fn tail(self) -> &'static str {
         match self {
             RetKind::Collection => ".collect()",
-            RetKind::ResultCollection => ".collect::<Result<Vec<_>, _>>()",
+            RetKind::ResultCollection => ".collect()",
             RetKind::Option | RetKind::Iterator => "",
         }
     }

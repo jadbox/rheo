@@ -434,9 +434,9 @@ fn an_option_filter_keeps_the_sources_binder_and_deref() {
 
 #[test]
 fn a_fallible_collection_tail_collects_a_result() {
-    // `Result<Vec<T>, E>` collects a `Result` per element; the tail states the
-    // turbofish so the error type is the declared one.
-    let source = "pub fn parse_all(xs: &[&str]) -> Result<Vec<i64>, String> {\n    xs.iter().map(|x| x.parse::<i64>().map_err(|e| e.to_string())).collect::<Result<Vec<_>, _>>()\n}";
+    // `Result<Vec<T>, E>` collects a `Result` per element; the declared return
+    // fixes the collected type, so the source's plain `.collect()` is kept.
+    let source = "pub fn parse_all(xs: &[&str]) -> Result<Vec<i64>, String> {\n    xs.iter().map(|x| x.parse::<i64>().map_err(|e| e.to_string())).collect()\n}";
     let sentence = explain_function(source).expect("explain");
     let spec = project_prose("test", &sentence).expect("project");
     let made = synth_with(
@@ -446,14 +446,14 @@ fn a_fallible_collection_tail_collects_a_result() {
     .expect("synth");
     assert_eq!(
         made.body,
-        "xs.iter().map(|x| x.parse::<i64>().map_err(|e| e.to_string())).collect::<Result<Vec<_>, _>>()"
+        "xs.iter().map(|x| x.parse::<i64>().map_err(|e| e.to_string())).collect()"
     );
 }
 
 #[test]
 fn a_fallible_collection_needs_a_map() {
-    // A filter alone cannot produce a `Result` per element, so the turbofish
-    // would not compile: refuse by name instead of guessing.
+    // A filter alone cannot produce a `Result` per element: refuse by name
+    // instead of a `collect()` the compiler would reject.
     let spec = project_prose("body", "keeps the xs when x > 0.").expect("project");
     let refused = synth_with(
         &spec,
