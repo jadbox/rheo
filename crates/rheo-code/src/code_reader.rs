@@ -390,6 +390,17 @@ pub fn declaration_contract(
         1 => "1 argument".to_string(),
         count => format!("{count} arguments"),
     };
+    // A constructor has no return annotation by the language's own rule: it
+    // returns the instance of its class. The qualified name carries the class,
+    // so the contract is attested, not inferred from the body.
+    if language == Language::TypeScript {
+        if let Some(class) = name.strip_suffix(".constructor") {
+            return Ok(format!("takes {arguments}; returns a new `{class}`"));
+        }
+        if name == "constructor" {
+            return Ok(format!("takes {arguments}; returns a new instance"));
+        }
+    }
     // The declaration's own type is the contract; the kind table is the review's
     // comparison, not a label that hides `Task[]` behind a refusal.
     let value = if found.ret_text.is_empty() {
@@ -596,6 +607,17 @@ fn propagated_call(block: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_ts_constructor_returns_its_class() {
+        // A constructor has no return annotation by rule; the instance is the
+        // contract, and the qualified name carries the class.
+        let source = "export class E {\n  constructor(name: string, code: number) {\n    this.name = name;\n  }\n}\n";
+        assert_eq!(
+            declaration_contract(Language::TypeScript, source, "E.constructor").as_deref(),
+            Ok("takes 2 arguments; returns a new `E`")
+        );
+    }
 
     #[test]
     fn a_declaration_states_its_own_contract() {
