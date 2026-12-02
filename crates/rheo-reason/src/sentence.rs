@@ -245,8 +245,14 @@ fn clauses(stmts: &[Stmt], nested_return: bool) -> Option<String> {
     Some(out.join("; "))
 }
 
-/// The sentence a `Block` states, without the leading name.
+/// The sentence a `Block` states, without the leading name. The display
+/// policy is the reader's: `harmonize` un-fences a one-letter span (`_`, `x`),
+/// so the two sides of the comparison spell the same span the same way.
 pub fn of_block(block: &Block) -> Option<String> {
+    of_block_plain(block).map(|text| crate::prose::harmonize(&text))
+}
+
+fn of_block_plain(block: &Block) -> Option<String> {
     let mut text = clauses(&block.stmts, false)?;
     match &block.tail {
         None => Some(text),

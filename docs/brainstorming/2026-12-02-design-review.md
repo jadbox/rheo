@@ -131,6 +131,21 @@ is the reader's own spelling, not a token the IR lacks — which is the opposite
 the review's hypothesis and a better outcome: it means the inversion does not
 need new IR relations, it needs one spelling module.
 
+
+## Inventory of the conventions (agent report, this turn)
+
+| convention | reader sites | projection | class |
+|---|---|---|---|
+| bare `_` / one-letter span | `code_prose.rs:90` (`harmonize`) + `prose.rs:98-104` | `sentence.rs` fence only | **closed**: the projection now calls `harmonize`, **equal 3568 → 3906 (+338)** |
+| flat arm's `then` | ts:523-531, 695-700; rust:2398-2402, 2810-2816 | `sentence.rs:144` | 6 reader sites; one `guard(c, clause)` emitter |
+| `and returns` vs `; returns` | `code_prose.rs:682-685`, 600-603 | `sentence.rs:258` | **not spelling**: the conjunction selects the parse law (`spec.rs:3661/3677`: `bind_return` vs the sequence), so unifying it is a decision |
+| a value containing a backtick | `prose.rs:151-154`, `code_prose.rs:230` | `sentence.rs` fence | **not spelling**: the IR drops the tick at `spec.rs:3644` (`trim_matches`) and `spec.rs:2475` (`unfence_code`) |
+| a multi-line span | py:1184; ts:2612-2618, 2261-2268; rust:829 | `sequence.rs` flattens at 9 sites | **not spelling**: the IR has no line-break channel; a flatten can emit invalid source |
+
+After the `harmonize` fix: **equal 3906 · differ 1317 · unrepresentable 105** (of 5328
+blocks). The remaining top classes are exactly the four design items above, and
+nothing else is above 6.
+
 ## Revised decision
 
 Adopt the projection as the *direction*, but the first work item is not the flow:
