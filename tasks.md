@@ -43,7 +43,7 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 | Reading the workspace **†** | **3926/3926 explained, 0 refused** (24 crates) | spot checks today: `rheo-reason` 1135/1135, `rheo-rust` 166/166 |
 | Prose claims | 40 docs / **2258 claims render-exact**, binding-on-line; **0 contradictions over 252 documents** | `audit`, claim gold; contrast **15/15 recall, wrong 0** (446 claims) |
 | TypeScript | 21/21 · nanoid 20/20 · tinyglobby 20/20 · daily-ts2 24/24; **real TSX 248/299** (`picoclaw` 207/249, `medeligo-web` 41/50); `pathe` 48/48 | TSX is the same language as TS (one grammar fallback); a silent zero refuses by name |
-| Python | own package **17/17**; **`packaging` 326/502 exact (190 byte-exact), 31 refused**; `filelock` 231/468, `httpcore` 267/429, `platformdirs` 344/413, `distro` 47/57 | multiline docstrings, `try/except/else/finally`, `elif` at depth, binderless `with`, loop `else`, one-line bodies, destructuring targets |
+| Python | own package **17/17**; **`packaging` 329/502 exact (192 byte-exact), 21 refused**; `filelock` 231/468, `httpcore` 267/429, `platformdirs` 344/413, `distro` 47/57 | multiline docstrings, `try/except/else/finally`, `elif` at depth, binderless `with`, loop `else`, one-line bodies, destructuring targets |
 | Registry | 20 published crates **3113/3113**; 5 JS packages **78/78** | measured sweep; causes closed in `log.md` |
 | Optimizer **†** | 9 crates: **79 proposals, 174 refusals, 0 failed**; every rewrite proves it erases no step | Rust and TypeScript; a rewrite needs a covering test, a backup, and a closed round trip |
 | Gate **†** | workspace **exit 0** (gate 304, `a2d9a0d0` clean) | 253 binaries; 13-thread cap |
@@ -52,9 +52,9 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 ## Next work (value order)
 
 1. **The refusal tails, by class.** Each class is one law, never a name list.
-   - Python (31 on `packaging`): `assert`/`raise` as statements; more than one
+   - Python (21 on `packaging`): more than one
      `except` handler (a handler *list* — the same frame shape as `success`);
-     `yield from`.
+     a docstring after a statement; the `version is not None and inclusive` value.
    - TypeScript (34 on the real app, 9 on the other): "an expression outside the
      declared mechanisms" — JSX expressions and chained calls.
    - Rust (5 on `regex-syntax`): "no declared mechanism cue" — the body is read
@@ -146,9 +146,8 @@ contracts this file tracks:
 - **No spelling for two shapes.** An expression-bodied arrow and a ternary chain
   keep the writer's form; `let`/`const` and loop-versus-fold are translation
   choices, not misses.
-- **`assert` and `raise` are not statements yet.** Python refuses
-  `assert x` and `raise E(...)` by name (3 on `packaging`); a `while … else:`
-  refuses by name (the `for` arm landed, the `while` arm is the same law).
+- **A `while … else:` refuses by name.** The `for` completion arm landed;
+  the `while` arm is the same law and is not wired yet.
 
 ## Pointers
 

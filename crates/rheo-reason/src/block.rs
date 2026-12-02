@@ -519,8 +519,14 @@ impl Block {
                     // one. So a statement is a statement by its head, braced or
                     // flat: an if/else chain is never a value, and neither is
                     // `throw`, which no language spells as an expression.
+                    // A statement head is any adapter's spelling of one: the
+                    // sentence carries the source's keyword and the writer
+                    // emits it (an adapter that has no such statement refuses
+                    // it where its own reader would never produce it).
                     let control = matches!(value.trim(), "break" | "continue")
-                        || value.trim_start().starts_with("throw ")
+                        || ["throw ", "raise ", "assert ", "yield ", "del "]
+                            .iter()
+                            .any(|cue| value.trim_start().starts_with(cue))
                         || control_head(value)
                         || declaration;
                     if !control && !crate::code_source::is_expression(value) {

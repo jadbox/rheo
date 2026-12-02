@@ -1932,6 +1932,12 @@ the source wrote, and a blank line inside the span is the string's own paragraph
 break — content, not layout. Nothing else in a body carries a blank line, so
 preserving one never adds a step.
 
+**A statement is a statement by its head.** `raise E(x)`, `assert c`, `yield from`,
+`del d`, `throw e`, `break` are statement heads, not values: the sentence carries
+the source's keyword in a span and the writer emits it. An adapter whose own
+reader can never produce the head is where the refusal belongs - the shared
+statement law does not keep a per-language list.
+
 **A loop's completion arm is the loop's.** `for each x in R [ … ] else [ … ]`
 states the block that runs when the loop ended without a `break`. The arm is the
 loop's own clause, parsed after the loop's closing bracket, never a sibling
