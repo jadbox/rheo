@@ -194,8 +194,16 @@ fn clause(stmt: &Stmt, nested_return: bool) -> Option<String> {
             }
             text
         }
-        Stmt::While { cond, body } => {
-            format!("while {} [{}]", fenced(cond), clauses(body, nested_return)?)
+        Stmt::While {
+            cond,
+            body,
+            completion,
+        } => {
+            let mut text = format!("while {} [{}]", fenced(cond), clauses(body, nested_return)?);
+            if let Some(arm) = completion {
+                text.push_str(&format!(" else [{}]", clauses(arm, nested_return)?));
+            }
+            text
         }
         Stmt::With {
             keyword,

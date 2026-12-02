@@ -563,21 +563,32 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
             continue;
         }
         // `while `cond` [steps]`: a conditional loop stated structurally.
-        if let Some(guarded) = clause.strip_prefix("while ")
-            && let Some((condition, inner)) = bracket(guarded)
-            && !inner.is_empty()
-        {
-            effects.push(effect(
-                "while",
-                &crate::prose::flatten(&fenced(condition)?),
-                "",
-                "",
-                span,
-            ));
-            block_effects(&split_clauses(inner), span, effects)?;
-            effects.push(effect("endwhile", "", "", "", span));
-            at += 1;
-            continue;
+        if let Some(guarded) = clause.strip_prefix("while ") {
+            // The completion arm is split first, exactly as a `for` loop's:
+            // the ` else ` is outside the body's bracket and any fence, and
+            // `bracket` then sees a clause whose last character is its `]`.
+            let (loop_text, completion) = loop_completion(guarded);
+            if let Some((condition, inner)) = bracket(loop_text)
+                && !inner.is_empty()
+            {
+                effects.push(effect(
+                    "while",
+                    &crate::prose::flatten(&fenced(condition)?),
+                    "",
+                    "",
+                    span,
+                ));
+                block_effects(&split_clauses(inner), span, effects)?;
+                // A `while … else …` arm is the loop's own, exactly as a
+                // `for … else …`'s is: the same `completed` frame closes it.
+                if let Some(arm) = completion {
+                    effects.push(effect("completed", "", "", "body", span));
+                    block_effects(&split_clauses(arm), span, effects)?;
+                }
+                effects.push(effect("endwhile", "", "", "", span));
+                at += 1;
+                continue;
+            }
         }
         if let Some(inner) = clause.strip_prefix("loop [") {
             // An eternal loop: no pattern, no iterator, one body.

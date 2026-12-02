@@ -1208,23 +1208,31 @@ fn body_clauses_in(block: &[&str], nested: bool) -> Result<Vec<String>, String> 
         }
         if let Some(condition) = header.strip_prefix("while ") {
             // A `while … else:` names the arm that runs when the loop ended
-            // without `break`; a for-loop states it, a while does not yet, so
-            // the shape is a named refusal rather than an `otherwise` that
-            // attaches to an enclosing branch.
+            // without `break`. The arm is the loop's own, exactly as a
+            // `for … else:`'s is; the grammar states both with `completed`.
+            let mut completion = String::new();
+            let mut next = end;
             if block.get(end).is_some_and(|line| {
                 indent_of(line) == indent && line.trim().strip_suffix(':') == Some("else")
             }) {
-                return Err("a Python `while` completion arm is not declared".to_string());
+                let else_end = indented_end(block, end, indent);
+                let arm = body_clauses(&block[end + 1..else_end])?;
+                if arm.is_empty() {
+                    return Err("a Python `else` needs a body".to_string());
+                }
+                completion = format!(" else [{}]", arm.join("; "));
+                next = else_end;
             }
             // A conditional loop is the shared grammar's `while c [ … ]`; the
             // adapter supplies its spelling and the body's clauses.
             let inner = body_clauses(&block[at + 1..end])?;
             out.push(format!(
-                "while {} [{}]",
+                "while {} [{}]{}",
                 rheo_reason::adapter::fence(condition.trim()),
-                inner.join("; ")
+                inner.join("; "),
+                completion
             ));
-            at = end;
+            at = next;
             continue;
         }
         if header.starts_with("def ")
@@ -2852,9 +2860,17 @@ fn py_stmt(stmt: &rheo_reason::adapter::Stmt, indent: usize) -> Result<String, S
             py_when(&mut out, cond, then, otherwise, indent, "if")?;
             Ok(out)
         }
-        Stmt::While { cond, body } => {
+        Stmt::While {
+            cond,
+            body,
+            completion,
+        } => {
             let mut out = format!("{pad}while {cond}:\n");
             out.push_str(&py_sequence(body, indent + 1, None)?);
+            if let Some(arm) = completion {
+                out.push_str(&format!("{pad}else:\n"));
+                out.push_str(&py_sequence(arm, indent + 1, None)?);
+            }
             Ok(out)
         }
         Stmt::With {
@@ -3549,10 +3565,13 @@ mod tests {
                 .expect("project");
         let made = synthesize_spec("check", "xs", &spec).expect("emit");
         assert_eq!(made.source, source);
-        // A while-loop's completion arm is a named gap, not an `otherwise`.
+        // A while-loop's completion arm is the loop's own arm too.
         let spin = "def spin(n):\n    while n:\n        n -= 1\n    else:\n        return 0\n    return 1\n";
-        let reason = explain_function(spin, "spin").expect_err("while else");
-        assert!(reason.contains("completion arm"), "{reason}");
+        let prose = explain_function(spin, "spin").expect("while else");
+        assert!(prose.contains("else [returns `0`]"), "{prose}");
+        let spec = rheo_reason::adapter::project_prose("p", &prose).expect("project");
+        let made = synthesize_spec("spin", "n", &spec).expect("emit");
+        assert_eq!(made.source, spin);
     }
 
     #[test]

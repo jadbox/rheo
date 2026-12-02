@@ -55,15 +55,14 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 ## Next work (value order)
 
 1. **The refusal tails, by class.** Each class is one law, never a name list.
-   - Python **†**: 8 installed packages **5754/5766 = 99.8%**, **10 refused**;
+   - Python **†**: 8 installed packages **5756/5766 = 99.8%**, **8 refused**;
      `packaging` **502/502 exact**, 0 refused. Closed this session: the
      `=`-in-string pair, the triple-quote return/call forms, the `with`
-     binder/resource family, the single-quote/lifetime pair, and the note
-     before a later `except` (the note is the handler's leading step).
-     Remaining 10: bare-name word operators (2), spec `when` runs (2),
-     mechanism cue (2), `while … else` (2), a nested `for … else` (1), an
-     assigned triple value (1). The 2 not-exacts are canonical
-     `else: if` → `elif`, not losses.
+     binder/resource family, the single-quote/lifetime pair, the note before a
+     later `except`, and the `while … else` completion arm (one law, shared
+     with `for`). Remaining 8: bare-name word operators (2), spec `when` runs
+     (2), mechanism cue (2), a nested `for … else` (1), an assigned triple
+     value (1). The 2 not-exacts are canonical `else: if` → `elif`, not losses.
    - Probability **†**: the two HIGH defects from the audit are fixed — a range
      (`between 2 and 4` on a d6) answered `0` with a proof and now answers
      `1/2`; a narrative (`The character rolled the dice and lost.`) was claimed
@@ -226,8 +225,7 @@ contracts this file tracks:
 - **No spelling for two shapes.** An expression-bodied arrow and a ternary chain
   keep the writer's form; `let`/`const` and loop-versus-fold are translation
   choices, not misses.
-- **A `while … else:` refuses by name.** The `for` completion arm landed;
-  the `while` arm is the same law and is not wired yet.
+
 
 ## Pointers
 

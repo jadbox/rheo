@@ -1204,7 +1204,7 @@ impl Evaluator<'_> {
                         _ => return Err("let-else needs an Option".to_string()),
                     }
                 }
-                Stmt::While { cond, body } => {
+                Stmt::While { cond, body, .. } => {
                     let mut budget = 0usize;
                     loop {
                         budget += 1;

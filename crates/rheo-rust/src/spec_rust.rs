@@ -1370,7 +1370,14 @@ fn rust_sequence(
             } => {
                 out.push_str(&rust_when(cond, then, otherwise, indent, "")?);
             }
-            Stmt::While { cond, body } => {
+            Stmt::While {
+                cond,
+                body,
+                completion,
+            } => {
+                if completion.is_some() {
+                    return Err("a Rust while has no completion arm".to_string());
+                }
                 out.push_str(&format!("{pad}while {cond} {{\n"));
                 out.push_str(&rust_sequence(body, indent + 1, unit)?);
                 out.push_str(&format!("{pad}}}\n"));

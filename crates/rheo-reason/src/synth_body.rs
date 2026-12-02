@@ -1328,6 +1328,8 @@ enum Frame {
     While {
         cond: String,
         body: Vec<crate::block::Stmt>,
+        completion: Option<Vec<crate::block::Stmt>>,
+        in_completion: bool,
     },
     With {
         keyword: String,
@@ -1381,7 +1383,17 @@ impl Frame {
             } else {
                 body
             }),
-            Frame::While { body, .. } | Frame::Arm { body, .. } => Ok(body),
+            Frame::While {
+                body,
+                completion,
+                in_completion,
+                ..
+            } => Ok(if *in_completion {
+                completion.get_or_insert_with(Vec::new)
+            } else {
+                body
+            }),
+            Frame::Arm { body, .. } => Ok(body),
             Frame::With { body, .. } => Ok(body),
             Frame::Try {
                 attempt,
@@ -1549,11 +1561,20 @@ fn build_sequence(
             "while" => frames.push(Frame::While {
                 cond: effect.subject.clone(),
                 body: Vec::new(),
+                completion: None,
+                in_completion: false,
             }),
             "endwhile" => match frames.pop() {
-                Some(Frame::While { cond, body }) => {
-                    open(&mut frames, &mut stmts)?.push(crate::block::Stmt::While { cond, body })
-                }
+                Some(Frame::While {
+                    cond,
+                    body,
+                    completion,
+                    ..
+                }) => open(&mut frames, &mut stmts)?.push(crate::block::Stmt::While {
+                    cond,
+                    body,
+                    completion,
+                }),
                 _ => return Err("an `endwhile` needs a `while`".to_string()),
             },
             "loop" => frames.push(Frame::Loop {
@@ -1567,6 +1588,11 @@ fn build_sequence(
             // The loop's completion arm: what runs when no `break` fired.
             "completed" => match frames.last_mut() {
                 Some(Frame::Loop {
+                    completion,
+                    in_completion,
+                    ..
+                })
+                | Some(Frame::While {
                     completion,
                     in_completion,
                     ..

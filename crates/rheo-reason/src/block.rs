@@ -47,7 +47,12 @@ pub enum Stmt {
     },
     /// A conditional loop: `while cond { … }`. The condition is a span; the
     /// body is a block of statements.
-    While { cond: String, body: Vec<Stmt> },
+    While {
+        cond: String,
+        body: Vec<Stmt>,
+        /// The arm that runs when the loop ended without `break`.
+        completion: Option<Vec<Stmt>>,
+    },
     /// A scope: `with <resource> as <binder>, … { … }`. One block opens every
     /// binding, so the lifetime is shared; the resources and binders are the
     /// source's own spans, so the adapter emits the header verbatim and
@@ -131,7 +136,19 @@ impl Stmt {
                     }
                 }
             }
-            Stmt::While { body, .. } | Stmt::With { body, .. } => {
+            Stmt::While {
+                body, completion, ..
+            } => {
+                for stmt in body {
+                    stmt.clear_layout();
+                }
+                if let Some(arm) = completion {
+                    for stmt in arm {
+                        stmt.clear_layout();
+                    }
+                }
+            }
+            Stmt::With { body, .. } => {
                 for stmt in body {
                     stmt.clear_layout();
                 }
@@ -715,7 +732,7 @@ impl Block {
                         return Err("a fold needs a seed, a range, and a value".to_string());
                     }
                 }
-                Stmt::While { cond, body } => {
+                Stmt::While { cond, body, .. } => {
                     if cond.trim().is_empty()
                         || !crate::code_source::is_expression(cond)
                         || body.is_empty()

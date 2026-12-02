@@ -3825,7 +3825,12 @@ fn ts_sequence_with_tail(
                 stack.extend(body.iter());
                 stack.extend(completion.iter().flatten());
             }
-            rheo_reason::adapter::Stmt::While { cond, body } => {
+            rheo_reason::adapter::Stmt::While {
+                cond,
+                body,
+                completion,
+            } => {
+                stack.extend(completion.iter().flatten());
                 // `while (i--)` mutates `i` in the condition: the binding needs
                 // `let`, and the condition is not a statement the scan sees.
                 if let Some(name) = stepped_name(cond) {
@@ -4011,7 +4016,14 @@ fn ts_sequence_with_tail(
                     }
                 }
             }
-            Stmt::While { cond, body } => {
+            Stmt::While {
+                cond,
+                body,
+                completion,
+            } => {
+                if completion.is_some() {
+                    return Err("a TypeScript while has no completion arm".to_string());
+                }
                 out.push_str(&format!("{pad}while ({cond}) {{\n"));
                 out.push_str(&ts_sequence(body, indent + 1)?);
                 out.push_str(&format!("{pad}}}\n"));
