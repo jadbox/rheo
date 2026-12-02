@@ -35,7 +35,7 @@ Items in working order. The numbers are stable identifiers; do not start a later
 
 ### 10. The prose half — one grammar, judged
 
-**Acceptance.** A claim is `(subject, relation, object, span)` in the same `Spec`/`Effect` the code path uses; `claim → Spec → sentence` is byte-stable; a seeded-contradiction gold gives `wrong 0` at recall ≥ 0.9. Falsifier: a finding a reader cannot check, or a claim that projects back differently. (a)–(e) are landed; design: `docs/brainstorming/2026-11-30-prose-half-plan.md`.
+**Acceptance.** A claim is `(subject, relation, object, span)` in the same `Spec`/`Effect` the code path uses; `claim → Spec → sentence` is byte-stable; a seeded-contradiction gold gives `wrong 0` at recall ≥ 0.9. Falsifier: a finding a reader cannot check, or a claim that projects back differently. (a)–(e) are landed; design: `docs/brainstorming/2026-11-30-prose-half-plan.md`. Prose is the third projection of the move calculus (item 11, P5.1–P5.6, proposed); it starts only after Phase 1 and the prose counters.
 
 - [ ] **10.1 A noun phrase is not a claim.** `A quiet plan` is projected as a `predicate` with a span, so a docstring report counts it while a sentence with no verb is a `Skip`; it never yields a verdict, so the claim count is inflated. Law: a claim is a clause — a verb from the caller's lexicon or a declared relation — with a `Span`; a noun phrase is `Skip { span, reason }`, never a claim and never a contradiction. Files: `crates/rheo-read/src/query/prose.rs` (`read_document`, `read_document_of`, `project_claim_subject_less`), `crates/rheo-reason/src/spec.rs` (`project_claim`). Gate: the 40-doc count falls by exactly the noun-phrase summaries; `prose_half` and `prose_docs` gold stay render-exact with 0 contradictions; the noun phrase appears as a named skip. Blocked by: no tree recorded for the 2258-claim figure.
 
@@ -89,7 +89,7 @@ Each law is a template row; a second emitter reproduces the row without touching
 
 ### 4. Optimization — statement-sequence laws
 
-Five Rust laws and four effect-class laws share one proof obligation; the residue proposal is a recorded loser. Acceptance: each law has a measured real-file win and a covering test; a law that never fires is a recorded loser; the rewrite is a **line splice**, so comments survive. Falsifier: bytes that are not a patch over spans.
+Five Rust laws and four effect-class laws share one proof obligation; the residue proposal is a recorded loser, and its successor is item 11 (C4.5–C4.8, proposed; Phase 0 first). Acceptance: each law has a measured real-file win and a covering test; a law that never fires is a recorded loser; the rewrite is a **line splice**, so comments survive. Falsifier: bytes that are not a patch over spans.
 
 - [ ] **4.1 Clause and mechanism tables for refusals.** A refusal must name the mechanism clause or the binding it would erase, not fall into an unclassified bucket; the table is the one place the optimizer learns what a clause permits. Files: `crates/rheo-reason/src/optimize.rs` (refusal classes), the adapter mechanism tables (`crates/rheo-rust/src`, `crates/rheo-ts/src`). Gate: every refusal from `optimize crates/rheo-rust/src` names a clause or a binding; the clean-checkout probe at `/tmp/opencode/wt-qual` holds its **8 applied, 0 reverted, 8 refused** (4 by the borrow law); the 9-crate sweep stays 0 failed.
 - [x] **4.2 Binding-preserving rewrites.** Every erasure is now either moved by a law or refused by name. **Landed:** the last erasure in `rheo-rust/src` (`attributes` → `rest = attributes.as_str()`) is a **conversion borrow** and is refused by the same temporary-borrow rule; the bucket is **8 refused, all `the rewrite would borrow a temporary`**, with **0 reverted, 0 failed** (was 1 unnamed erasure + 7 borrow). The earlier "4 multi-use/closure" figure was stale: the borrow law had already reclassified them. The refused-below-8 target is withdrawn as unmeetable by a lawful rewrite — in every remaining case the borrowed result may outlive the temporary, so a substitution would be unsound; the floor is 8. itoa 1.0.19 holds 3 rewritten, 4 unchanged, 3 refused, 13/13 tests.
@@ -115,6 +115,12 @@ Phases 1–4 are done at `3eb210b` (`Step` → effects, merge on the effect sequ
 Phase 2 is complete (`code_py` → `rheo-py`; `code_prose`/`reader_seq` → `rheo-rust`), and `adapter_ratchet.rs` holds the engine's adapter boundary at zero. Acceptance: an adapter reaches the engine only through `rheo_reason::adapter`; every corpus digit is identical per phase.
 
 - [ ] **7.1 Remove the second tree.** `Block::from_body(body_from_spec(spec))` routes through `Body`, which duplicates the same statements; add `synth_body::from_spec_block` returning a `Block` directly, re-point one emitter at a time (Rust, then TypeScript, then Python) with the corpus unchanged, and keep `Body` for an expression row only. Files: `crates/rheo-reason/src/synth_body.rs`, `crates/rheo-reason/src/block.rs`, `crates/rheo-rust/src/spec_rust.rs`, `crates/rheo-ts/src/lib.rs`, `crates/rheo-py/src/lib.rs`. Gate: after each emitter the Rust corpus keeps every guardrail 0 and an unchanged exact count; `form_ratchet.rs` and `adapter_ratchet.rs` stay green. Falsifier: an emitter still sends a statement through `Body`.
+
+### 11. The move calculus — proposed, no code yet
+
+**Status.** Proposed; Phase 0 counters first ([proposal](./docs/proposal-gratification-v2.md) §3). It supersedes the residue proposal (a recorded loser) and names its missing consumer: the writer-side refusals. No code until a counter fires; the v1 mask stays a recorded loser.
+
+**Acceptance.** A repair plan, a fold, and a prose compaction produce one `MoveLedger`, and `check` verifies all three without re-running the search. First consumer: the writer-side class (borrow, multi-use, `itoa`), Phase 0 R0.1–R0.3. The fold half is C4.5–C4.8 in item 4; the prose half is P5.1–P5.6 in item 10.
 
 ## Live contracts
 
