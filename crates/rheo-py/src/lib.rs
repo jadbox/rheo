@@ -612,8 +612,40 @@ fn chain_arms(arms: &[(String, String)]) -> String {
 /// leaf, and the splitter's form rules for a guard and a nested loop. The
 /// mechanism names are the shared grammar's; this function decides only the
 /// sentence form the source's block structure carries.
+/// The comment run at an arm's own level, and the index of the line after it.
+///
+/// A note written between an arm's body and the next arm header documents that
+/// next arm (`# This is already a string.` above `else:`), so it is stated as
+/// the arm's leading step rather than beside it: a clause between an arm and
+/// its `otherwise` orphans the arm.
+fn arm_notes(block: &[&str], mut at: usize, indent: usize) -> (Vec<String>, usize) {
+    let mut notes = Vec::new();
+    while let Some(line) = block.get(at) {
+        let text = line.trim();
+        if text.is_empty() {
+            at += 1;
+            continue;
+        }
+        if text.starts_with('#') && indent_of(line) == indent {
+            notes.push(text.to_string());
+            at += 1;
+            continue;
+        }
+        break;
+    }
+    (notes, at)
+}
+
+/// Whether a line opens an arm: `else:`, `elif c:`, `except T:`, `finally:`.
+fn is_arm_header(text: &str) -> bool {
+    text == "else:" || text == "finally:" || text.starts_with("elif ") || text.starts_with("except")
+}
+
 fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
     let mut out = Vec::new();
+    // A note before an arm header belongs to that arm; it is consumed when the
+    // arm states its body.
+    let mut pending_notes: Vec<String> = Vec::new();
     // A bracketed `elif` chain: the index of its `otherwise` clause and the
     // arms stated so far. A later `elif` or `else` nests inside the last one.
     let mut elif_chain: Option<(usize, Vec<String>)> = None;
@@ -632,19 +664,16 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
         // note, and keeping it in the body but not the sentence would make
         // every commented body unverifiable.
         if text.starts_with('#') {
-            // A comment that sits between an arm and its `else` cannot be a
-            // clause there without orphaning the `otherwise`; it is a named
-            // gap (the arm would have to own it), so it is skipped rather than
-            // emitted at the wrong level.
-            let next = block[at + 1..]
-                .iter()
-                .find(|line| !line.trim().is_empty())
-                .map(|line| line.trim());
-            let before_else = next.is_some_and(|line| {
-                line == "else:" || line.starts_with("elif ") || line.starts_with("except")
-            });
-            if before_else {
-                at += 1;
+            // A run of comments before an arm header documents that arm; state
+            // it as the arm's leading step, never as a clause beside the arm.
+            let (notes, ahead) = arm_notes(block, at, indent);
+            if ahead > at
+                && block
+                    .get(ahead)
+                    .is_some_and(|line| indent_of(line) == indent && is_arm_header(line.trim()))
+            {
+                pending_notes.extend(notes);
+                at = ahead;
                 continue;
             }
             out.push(format!("then {}", rheo_reason::adapter::fence(text)));
@@ -819,7 +848,16 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
                 .map(|line| line.trim())
                 .filter(|line| !line.is_empty())
                 .collect();
-            let inner_clauses = body_clauses(&block[at + 1..end])?;
+            let mut inner_clauses = body_clauses(&block[at + 1..end])?;
+            // A note written above this arm is the arm's first step.
+            if !pending_notes.is_empty() {
+                let mut lead: Vec<String> = std::mem::take(&mut pending_notes)
+                    .iter()
+                    .map(|note| format!("then {}", rheo_reason::adapter::fence(note)))
+                    .collect();
+                lead.extend(inner_clauses);
+                inner_clauses = lead;
+            }
             // One exit guard followed by statements is the flat form. A
             // return is quoted here rather than bracketed: the pair
             // `otherwise [when …]; otherwise …` (else-if then else) has no
@@ -965,7 +1003,15 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
             continue;
         }
         if header == "else" {
-            let inner = body_clauses(&block[at + 1..end])?;
+            let mut inner = body_clauses(&block[at + 1..end])?;
+            if !pending_notes.is_empty() {
+                let mut lead: Vec<String> = std::mem::take(&mut pending_notes)
+                    .iter()
+                    .map(|note| format!("then {}", rheo_reason::adapter::fence(note)))
+                    .collect();
+                lead.extend(inner);
+                inner = lead;
+            }
             let body = inner.join("; ");
             // An `else` closes the nearest chain: inside the last `elif`'s
             // otherwise, not beside it.
