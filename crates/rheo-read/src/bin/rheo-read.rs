@@ -1157,16 +1157,16 @@ fn run_branch(args: Box<BranchArgs>) -> Result<ExitCode, String> {
                 "assumption".to_string(),
                 plugin_api::Json::string(&branch.assumption),
             ),
-            (
-                "query".to_string(),
-                plugin_api::Json::string(&branch.query),
-            ),
+            ("query".to_string(), plugin_api::Json::string(&branch.query)),
             (
                 "before".to_string(),
                 plugin_api::Json::string(&branch.before),
             ),
             ("after".to_string(), plugin_api::Json::string(&branch.after)),
-            ("changed".to_string(), plugin_api::Json::bool(branch.changed)),
+            (
+                "changed".to_string(),
+                plugin_api::Json::bool(branch.changed),
+            ),
             (
                 "branch".to_string(),
                 plugin_api::Json::string(&branch.state_hash),
@@ -1188,8 +1188,7 @@ fn run_branch(args: Box<BranchArgs>) -> Result<ExitCode, String> {
             witness("before", &branch.before),
             witness("after", &branch.after),
         ];
-        let mut envelope =
-            rheo_effect::Envelope::rows(None, rheo_effect::Basis::Declared, rows);
+        let mut envelope = rheo_effect::Envelope::rows(None, rheo_effect::Basis::Declared, rows);
         envelope.reason_code = "branch".to_string();
         println!("{}", envelope.render());
     } else {
@@ -1390,7 +1389,9 @@ fn run_ask(args: Box<AskArgs>) -> Result<ExitCode, String> {
                 ("detail".to_string(), plugin_api::Json::string(&text)),
             ]);
             let source = rheo_effect::Basis::Explicit {
-                target: target.clone().unwrap_or_else(|| format!("document:{document_hash:016x}")),
+                target: target
+                    .clone()
+                    .unwrap_or_else(|| format!("document:{document_hash:016x}")),
             };
             let mut envelope = rheo_effect::Envelope::rows(target, source, vec![row]);
             envelope.reason_code = "overview".to_string();
@@ -1408,10 +1409,7 @@ fn run_ask(args: Box<AskArgs>) -> Result<ExitCode, String> {
             // question is a witness carrying its own basis. A suggestion is
             // inferred from the document, never observed, and the row says so.
             let answer = plugin_api::Json::Object(vec![
-                (
-                    "label".to_string(),
-                    plugin_api::Json::string("answer"),
-                ),
+                ("label".to_string(), plugin_api::Json::string("answer")),
                 (
                     "detail".to_string(),
                     plugin_api::Json::string(format!(
@@ -1435,10 +1433,7 @@ fn run_ask(args: Box<AskArgs>) -> Result<ExitCode, String> {
             let mut rows = vec![answer];
             for suggestion in suggestions_json(&suggestions) {
                 let mut row = vec![
-                    (
-                        "label".to_string(),
-                        plugin_api::Json::string("witness"),
-                    ),
+                    ("label".to_string(), plugin_api::Json::string("witness")),
                     (
                         "detail".to_string(),
                         plugin_api::Json::string(
@@ -1462,8 +1457,7 @@ fn run_ask(args: Box<AskArgs>) -> Result<ExitCode, String> {
             let source = rheo_effect::Basis::Explicit {
                 target: target.clone(),
             };
-            let mut envelope =
-                rheo_effect::Envelope::rows(Some(target), source, rows);
+            let mut envelope = rheo_effect::Envelope::rows(Some(target), source, rows);
             envelope.reason_code = "suggested".to_string();
             println!("{}", envelope.render());
         } else {
@@ -1509,11 +1503,8 @@ fn run_ask(args: Box<AskArgs>) -> Result<ExitCode, String> {
                 }
                 Err(message) => {
                     if options.json_mode {
-                        let mut envelope = rheo_effect::Envelope::rows(
-                            None,
-                            rheo_effect::Basis::None,
-                            Vec::new(),
-                        );
+                        let mut envelope =
+                            rheo_effect::Envelope::rows(None, rheo_effect::Basis::None, Vec::new());
                         envelope.status = rheo_effect::Status::Unknown;
                         envelope.reason_code = "no_attested_answer".to_string();
                         envelope.reason = message;
@@ -1553,11 +1544,8 @@ fn run_ask(args: Box<AskArgs>) -> Result<ExitCode, String> {
         Ok(None) => {}
         Err(message) => {
             if options.json_mode {
-                let mut envelope = rheo_effect::Envelope::rows(
-                    None,
-                    rheo_effect::Basis::None,
-                    Vec::new(),
-                );
+                let mut envelope =
+                    rheo_effect::Envelope::rows(None, rheo_effect::Basis::None, Vec::new());
                 envelope.status = rheo_effect::Status::Unknown;
                 envelope.reason_code = "no_attested_answer".to_string();
                 envelope.reason = message;
@@ -2732,10 +2720,7 @@ fn print_what_if(report: &query::WhatIfReport, json_mode: bool, document_hash: u
         let witness = |row: &query::Evidence| {
             plugin_api::Json::Object(vec![
                 ("label".to_string(), plugin_api::Json::string("witness")),
-                (
-                    "detail".to_string(),
-                    plugin_api::Json::string(&row.quote),
-                ),
+                ("detail".to_string(), plugin_api::Json::string(&row.quote)),
                 ("page".to_string(), plugin_api::Json::number(row.page)),
                 ("quote".to_string(), plugin_api::Json::string(&row.quote)),
                 (
@@ -2776,19 +2761,14 @@ fn print_what_if(report: &query::WhatIfReport, json_mode: bool, document_hash: u
                 "detail".to_string(),
                 plugin_api::Json::string(format!("before: {}", report.before.status)),
             ),
-            (
-                "state".to_string(),
-                plugin_api::Json::string("before"),
-            ),
+            ("state".to_string(), plugin_api::Json::string("before")),
             (
                 "status".to_string(),
                 plugin_api::Json::string(report.before.status),
             ),
             (
                 "reason".to_string(),
-                plugin_api::Json::string(
-                    report.before.reason.clone().unwrap_or_default(),
-                ),
+                plugin_api::Json::string(report.before.reason.clone().unwrap_or_default()),
             ),
         ];
         before_fields.push((

@@ -4324,12 +4324,12 @@ fn ts_expression(body: &rheo_reason::adapter::Body) -> Result<String, String> {
                 None => ("a", "b"),
             };
             match reduction {
-                Reduction::Sum => {
-                    Ok(format!("{chain}.reduce(({a}, {b}) => {a} + {b}, {identity})"))
-                }
-                Reduction::Product => {
-                    Ok(format!("{chain}.reduce(({a}, {b}) => {a} * {b}, {identity})"))
-                }
+                Reduction::Sum => Ok(format!(
+                    "{chain}.reduce(({a}, {b}) => {a} + {b}, {identity})"
+                )),
+                Reduction::Product => Ok(format!(
+                    "{chain}.reduce(({a}, {b}) => {a} * {b}, {identity})"
+                )),
                 Reduction::Count => Ok(format!("{chain}.length")),
                 Reduction::Average => Ok(format!(
                     "{chain}.length === 0 ? {identity} : {chain}.reduce(({a}, {b}) => {a} + {b}, 0) / {chain}.length"

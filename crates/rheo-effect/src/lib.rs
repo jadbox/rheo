@@ -18,7 +18,10 @@ pub enum PagePart {
     Text(String),
     /// An effect part carries its row's basis: a page is not one source, so a
     /// mixed page names every part (A4's artifact lists the deduped join).
-    Effect { effect: PageEffect, basis: Basis },
+    Effect {
+        effect: PageEffect,
+        basis: Basis,
+    },
 }
 
 /// One typed argument to a page effect.
@@ -618,10 +621,7 @@ mod tests {
 
     fn chance_part(basis: Basis) -> PagePart {
         PagePart::Effect {
-            effect: PageEffect::new(
-                "chance",
-                Args::new([("dice", 2), ("sides", 6)]),
-            ),
+            effect: PageEffect::new("chance", Args::new([("dice", 2), ("sides", 6)])),
             basis,
         }
     }
