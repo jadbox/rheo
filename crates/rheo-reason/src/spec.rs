@@ -5231,6 +5231,21 @@ pub fn has_place_element(text: &str) -> bool {
         .any(|part| crate::block::place(part) && !plain_ident(part))
 }
 
+/// A value that is a product: `f(), g()`. It is the mirror of a destructuring
+/// target -- each element is an expression, and the source stated the product
+/// with a top-level comma. A lone expression is not a product.
+pub fn is_value_product(text: &str) -> bool {
+    let text = text.trim();
+    if outer_group(text).is_some() {
+        return false;
+    }
+    let parts = target_parts(text);
+    parts.len() > 1
+        && parts
+            .iter()
+            .all(|part| crate::code_source::is_expression(part))
+}
+
 /// A product of names only: `a, b`, `(a, b)`, `((a, b), _)`. Rust and
 /// TypeScript destructure names; a field or an index in the product is a place
 /// their pattern grammar cannot spell.

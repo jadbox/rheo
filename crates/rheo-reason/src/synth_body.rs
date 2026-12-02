@@ -832,34 +832,6 @@ fn binding_pattern(text: &str) -> bool {
         || crate::spec::is_target_pattern(text)
 }
 
-/// A bare tuple value: a comma outside every bracket or quote. `a, b` is a
-/// tuple at the value slot; `f(a, b)` and `(a, b)` are one value.
-fn bare_tuple(text: &str) -> bool {
-    let mut depth = 0i32;
-    let mut quote: Option<char> = None;
-    let mut escaped = false;
-    for ch in text.chars() {
-        if let Some(open) = quote {
-            if escaped {
-                escaped = false;
-            } else if ch == '\\' {
-                escaped = true;
-            } else if ch == open {
-                quote = None;
-            }
-            continue;
-        }
-        match ch {
-            '"' | '\'' | '`' => quote = Some(ch),
-            '(' | '[' | '{' => depth += 1,
-            ')' | ']' | '}' => depth -= 1,
-            ',' if depth == 0 => return true,
-            _ => {}
-        }
-    }
-    false
-}
-
 fn declared(effect: &crate::spec::Effect) -> String {
     if effect.declaration.is_empty() {
         effect.subject.clone()
@@ -879,11 +851,8 @@ fn restate_body(spec: &Spec) -> Result<Body, String> {
                 if !binding_pattern(name) {
                     return Err(format!("`{name}` is not a binding name"));
                 }
-                if name.contains(',') && bare_tuple(value) {
-                    return Err(format!(
-                        "a binding value is one expression, not a tuple: `{value}`"
-                    ));
-                }
+                // A product target may take a product value: the adapter
+                // spells it (`a, b = f(), g()`) or refuses it by name.
                 if !crate::code_source::is_expression(value) {
                     return Err(format!("`{value}` is not an expression"));
                 }
@@ -2079,17 +2048,17 @@ mod tests {
         // A lone place is a store, not a pattern.
         assert!(!binding_pattern("items[0]"));
         assert!(!binding_pattern("self.items"));
-        // A bare tuple value has no single-expression spelling this pass; the
-        // writer must not invent parentheses.
+        // A product value is the mirror of a product target: the adapter
+        // spells it (`items, errors = text.split(":"), []`).
         let spec = crate::spec::project_prose(
             "p",
             "`f` binds `items, errors` to `text.split(\":\"), []`; returns `items`.",
         )
         .expect("spec");
-        assert_eq!(
-            body_from_spec(&spec).expect_err("a tuple value"),
-            "a binding value is one expression, not a tuple: `text.split(\":\"), []`"
-        );
+        assert!(matches!(
+            body_from_spec(&spec).expect("a product value"),
+            Body::Restate { .. }
+        ));
         // One call value is one destructuring sentence.
         let spec = crate::spec::project_prose(
             "p",

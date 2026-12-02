@@ -464,6 +464,7 @@ impl Block {
                     }
                     if let Expr::Text(text) = value
                         && !crate::code_source::is_expression(text)
+                        && !crate::spec::is_value_product(text)
                     {
                         return Err(format!("`{text}` is not an expression"));
                     }
