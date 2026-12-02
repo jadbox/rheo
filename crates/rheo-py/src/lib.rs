@@ -830,9 +830,18 @@ fn body_clauses(block: &[&str], top_level: bool) -> Result<Vec<String>, String> 
                 at = end;
                 continue;
             }
-            // One element mutation is the postfix guard.
+            // One element mutation is the postfix guard -- unless an `else`
+            // follows: then the guard selects between two statements and the
+            // branch form is the one that states both.
+            let has_else = block.get(end).is_some_and(|line| {
+                let text = line.trim();
+                !text.is_empty()
+                    && indent_of(line) == indent
+                    && text.strip_suffix(':') == Some("else")
+            });
             if let [only] = inner_clauses.as_slice()
                 && state_clause_text(only)
+                && !has_else
             {
                 let condition = match condition.trim().strip_prefix("not ") {
                     Some(negated) => {
