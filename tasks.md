@@ -61,7 +61,7 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
      `match` 12, docstring span 7, mechanism cue 20. A census of the 103 refuses ranked:
      mechanism cue 20, implicit tuple value 13 (landed: 11 bodies),
      `match` 12, nested `def` 6, unbalanced parameters 5 (fixed), docstring span 7.
-   - Rust (1 on `regex-syntax`): only `add`, and it is **refused at projection**,
+   - Rust (1 on `regex-syntax`): only `add`; decision 0173 step 1 was measured and
      not mis-emitted -- `bracket_guard_body` refuses to bracket a composed arm that
      ends in a plain step, and the flat `when c, binds ...` is outside the clause
      grammar. Bracketing it is loser 13: exact 4300 -> 4298, lossy 2

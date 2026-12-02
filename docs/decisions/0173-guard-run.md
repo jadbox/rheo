@@ -1,6 +1,7 @@
 # 0173 — A guard's branch is a run, not one clause
 
-**Status:** proposed. No code until the measurement below is run.
+**Status:** step 1 measured and **falsified** (loser 15); the paper's fallback is
+loser 13. See "Falsification" at the end. No code from this paper is in the tree.
 
 ## The question
 
@@ -132,6 +133,32 @@ arm (one adapter, one spelling) and the grammar keeps its single-clause rule.
 
 `add` still refused, or `print_json`/`run_scope_branch` move off exact, or the
 tree corpus leaves `4303 / 0 / 0 / 0`.
+
+## Falsification (measured)
+
+Step 1 was implemented. The law reads as intended, and the corpus refuses it:
+
+```text
+wide rule       `add` 11/11 byte-exact      exact 4303 -> 4287
+                differs 2 · lossy 16 · inconclusive 18
+narrow rule     first clause must be `binds` (a composed arm), not any clause
+                exact 4303 -> 4291 · differs 2 · lossy 12 · inconclusive 14
+lossy names     print_json · run_scope_branch · stage_atomic · find_code_examples
+                · docstrings (among 16)
+```
+
+The cause is stated in the Critique above and it is decisive: **a flat guard
+clause and the first clause of a composed arm are the same text.** The extent of
+the arm is not in the sentence, so a grammar rule cannot recover it; any rule
+that does is guessing, and the writer's block spelling then guards siblings the
+source left unguarded. The fallback this paper pre-committed to — a reader-side
+bracket in the Rust adapter — is loser 13, measured at 2 lost bodies.
+
+What survives: an **arm-extent marker** the reader emits and the grammar reads
+(`when c, [<run>]`, only for a composed arm, where the reader already knows
+`then_composed`). Its cost is loser 13's set of arms, so it needs the writer to
+keep the source's flat spelling, or a measured exemption for the two bodies.
+That is a new decision, not a re-run of this one.
 
 ## Sources
 
