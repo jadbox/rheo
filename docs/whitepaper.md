@@ -1928,7 +1928,9 @@ read at all.
 not one statement per physical line: the reader carries it as a single quoted
 step whose text holds its newlines, and a writer re-indents every line by the
 statement's own pad. A reader that joins the span with spaces rewrites a string
-the source wrote.
+the source wrote, and a blank line inside the span is the string's own paragraph
+break — content, not layout. Nothing else in a body carries a blank line, so
+preserving one never adds a step.
 
 **A recovery has a success arm.** `try [attempt] except `E` [fallback] else
 [success] finally [closing]` states all four positions, because "the attempt

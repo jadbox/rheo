@@ -321,16 +321,15 @@ fn logical_lines(body: &str) -> Result<Vec<String>, String> {
             None if text.is_empty() => out.push(String::new()),
             None => current = Some(line.trim_end().to_string()),
             Some(current) => {
-                if !text.is_empty() {
-                    // Inside a triple quote the physical lines are the value:
-                    // joining them with a space would rewrite the string.
-                    if quoting == Quoting::None {
-                        current.push(' ');
-                        current.push_str(text);
-                    } else {
-                        current.push('\n');
-                        current.push_str(line.trim_end());
-                    }
+                // Inside a triple quote the physical lines are the value:
+                // joining them with a space would rewrite the string, and a
+                // blank line is the string's own paragraph break.
+                if quoting != Quoting::None {
+                    current.push('\n');
+                    current.push_str(line.trim_end());
+                } else if !text.is_empty() {
+                    current.push(' ');
+                    current.push_str(text);
                 }
             }
         }
@@ -2107,7 +2106,11 @@ fn py_reindent(value: &str, pad: &str) -> String {
     let base = first.chars().take_while(|ch| *ch == ' ').count();
     let mut out = format!("{}{}", pad, first.trim_start());
     for line in lines {
+        // A blank line inside a multi-line value is content: a docstring's
+        // paragraph break is the string's own text, and dropping it rewrites
+        // the source. Nothing else in a body carries a blank line.
         if line.trim().is_empty() {
+            out.push('\n');
             continue;
         }
         let indent = line.chars().take_while(|ch| *ch == ' ').count();
