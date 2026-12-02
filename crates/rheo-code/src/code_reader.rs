@@ -555,17 +555,28 @@ pub fn mechanism_summary(spec: &rheo_reason::spec::Spec) -> Result<String, Strin
     if let Some(loop_) = find(&["loop"]) {
         return Ok(format!("a loop over `{}`", loop_.relation));
     }
-    if let Some(stmt) = find(&["stmt"]) {
+    // A restated statement has an operator of its own. Scan every `stmt` and
+    // name the first one that classifies; a bare `return`/`break` carries no
+    // operator, so it must not shadow a later call. If nothing classifies, the
+    // fallback below is "a statement".
+    let statements: Vec<&rheo_reason::spec::Effect> = spec
+        .effects
+        .iter()
+        .filter(|effect| effect.kind == "stmt")
+        .collect();
+    for stmt in &statements {
+        let quoted = stmt.object.trim().trim_matches('`').trim();
         // A quoted control statement is a loop the reader declined to
         // decompose; naming it is more useful than "a statement".
-        let quoted = stmt.object.trim().trim_matches('`').trim();
         if ["for ", "while ", "loop ", "do "]
             .iter()
             .any(|cue| quoted.starts_with(cue))
         {
             return Ok("a quoted loop".to_string());
         }
-        return Ok("a statement".to_string());
+        if let Some(summary) = statement_summary(quoted) {
+            return Ok(summary);
+        }
     }
     if find(&["compute"]).is_some() {
         return Ok("an arithmetic value".to_string());
@@ -615,7 +626,77 @@ pub fn mechanism_summary(spec: &rheo_reason::spec::Spec) -> Result<String, Strin
     if find(&["bind"]).is_some() {
         return Ok("a binding".to_string());
     }
+    if !statements.is_empty() {
+        return Ok("a statement".to_string());
+    }
     Err("the mechanism is not in the declared table".to_string())
+}
+
+/// A restated statement's own operator, read from its span: a call names its
+/// callee and receiver, an assignment names its place. This is the same
+/// lexical classification as `value_summary`, one level up; the clause grammar
+/// declined to decompose the statement, so the summary must not hide what the
+/// span says.
+fn statement_summary(text: &str) -> Option<String> {
+    let text = text
+        .trim()
+        .trim_matches('`')
+        .trim()
+        .trim_end_matches(';')
+        .trim();
+    let text = text.strip_prefix("await ").map(str::trim).unwrap_or(text);
+    // A control block is a guard, not a call: its head may contain a call in
+    // its condition, but the statement's own operator is the control keyword.
+    for (cue, summary) in [
+        ("if (", "a guard"),
+        ("if(", "a guard"),
+        ("if ", "a guard"),
+        ("switch ", "a dispatch"),
+        ("try {", "a guarded attempt"),
+        ("try ", "a guarded attempt"),
+        ("throw ", "raises a value"),
+    ] {
+        if text.starts_with(cue) {
+            return Some(summary.to_string());
+        }
+    }
+    // A call: `recv.name(args)` or `name(args)`. The first `(` opens the
+    // arguments; the head before it must be a dotted identifier path, so a
+    // statement that merely contains a call (a block, an expression) is not
+    // read as one.
+    if let Some(at) = text.find('(') {
+        let head = text[..at].trim();
+        let is_path = |path: &str| {
+            !path.is_empty()
+                && path.split('.').all(|part| {
+                    !part.is_empty()
+                        && part
+                            .chars()
+                            .all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '$')
+                })
+        };
+        if is_path(head) {
+            let (receiver, name) = match head.rsplit_once('.') {
+                Some((receiver, name)) => (receiver.trim(), name.trim()),
+                None => ("", head),
+            };
+            return Some(if receiver.is_empty() {
+                format!("calls `{name}`")
+            } else {
+                format!("calls `{name}` on `{receiver}`")
+            });
+        }
+    }
+    // An assignment or an update: the place is one operand.
+    for op in [" += ", " -= ", " *= ", " /= ", " = "] {
+        if let Some((place, _)) = text.split_once(op) {
+            let place = place.trim();
+            if !place.is_empty() && !place.contains(char::is_whitespace) {
+                return Some(format!("assigns to `{place}`"));
+            }
+        }
+    }
+    None
 }
 
 /// A quoted value's form: a literal, a comparison, or a call. A lexical
@@ -881,6 +962,37 @@ mod tests {
             declaration_contract(Language::Python, "def f(x):\n    return x\n", "f").as_deref(),
             Ok("takes 1 argument; no declared return")
         );
+    }
+
+    #[test]
+    fn a_statement_summary_names_its_operator() {
+        assert_eq!(
+            statement_summary("sessionStorage.setItem(a, b)").as_deref(),
+            Some("calls `setItem` on `sessionStorage`")
+        );
+        assert_eq!(
+            statement_summary("hide();").as_deref(),
+            Some("calls `hide`")
+        );
+        assert_eq!(
+            statement_summary("this.nextStepTime.set(room, 1)").as_deref(),
+            Some("calls `set` on `this.nextStepTime`")
+        );
+        assert_eq!(
+            statement_summary("x.y = 1").as_deref(),
+            Some("assigns to `x.y`")
+        );
+        assert_eq!(
+            statement_summary("if (ready) {").as_deref(),
+            Some("a guard")
+        );
+        // A block that contains a call is not itself a call: it is the
+        // guarded attempt. A declaration is not an assignment.
+        assert_eq!(
+            statement_summary("try {\n  prepare();\n}").as_deref(),
+            Some("a guarded attempt")
+        );
+        assert_eq!(statement_summary("const x = 1"), None);
     }
 
     #[test]
