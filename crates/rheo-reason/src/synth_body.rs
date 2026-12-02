@@ -813,10 +813,12 @@ fn binding_pattern(text: &str) -> bool {
     identifier(text)
         || text == "_"
         // A typed declaration: `span: Span`. The type is written verbatim and
-        // the compiler checks it.
-        || text
-            .split_once(':')
-            .is_some_and(|(name, ty)| identifier(name.trim()) && !ty.trim().is_empty())
+        // the compiler checks it. An annotated *place* (`self.stack: list[str]`)
+        // is the same annotation on a field, so the name is a place there.
+        || text.split_once(':').is_some_and(|(name, ty)| {
+            !ty.trim().is_empty()
+                && (identifier(name.trim()) || crate::block::place(name.trim()))
+        })
         || (text.starts_with(['(', '[']) && text.ends_with([')', ']']))
         || (text
             .chars()
