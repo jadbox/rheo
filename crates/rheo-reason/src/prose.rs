@@ -609,6 +609,17 @@ pub fn render_sentence(
     )
 }
 
+/// `xs.join(S)`: the collection's elements joined by a separator. It is a
+/// render with no element law, not a special case of one.
+pub fn join_sentence(name: &str, collection: &str, separator: &str) -> String {
+    format!(
+        "{} returns the {} joined by {}.",
+        fence(name),
+        fence(collection),
+        fence(separator)
+    )
+}
+
 /// One state mutation clause: a collection changes by one element.
 pub fn state_clause(relation: &str, collection: &str, value: &str) -> String {
     match relation {

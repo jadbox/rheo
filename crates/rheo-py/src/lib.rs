@@ -2623,6 +2623,20 @@ fn py_source(
         rheo_reason::adapter::Body::FirstIndex { .. } => {
             Err("a first-index is not declared for Python".to_string())
         }
+        Body::Join {
+            collection,
+            separator,
+        } => {
+            let separator = match separator.as_str() {
+                "newline" => "\"\\n\"",
+                "comma" => "\", \"",
+                "space" => "\" \"",
+                "empty" => "\"\"",
+                other => other,
+            };
+            let expression = format!("{separator}.join({collection})");
+            Ok((format!("{head}\n    return {expression}\n"), expression))
+        }
         Body::Render { .. } => Err("a render is not declared for Python".to_string()),
         Body::Compute { left, op, right } => {
             let expression = format!("{left} {op} {right}");
@@ -3637,9 +3651,14 @@ mod tests {
     fn a_docstring_example_is_not_a_function() {
         // A triple-quoted span may hold a line that looks like a header. It is
         // the string's text, so the module declares no `example`.
-        let source = "def f(x):\n    \"\"\"Usage:\n\ndef example(y):\n    return y\n\"\"\"\n    return x\n";
+        let source =
+            "def f(x):\n    \"\"\"Usage:\n\ndef example(y):\n    return y\n\"\"\"\n    return x\n";
         assert_eq!(function_names(source), vec!["f".to_string()]);
-        assert!(explain_function(source, "f").expect("docstring").contains("Usage:"));
+        assert!(
+            explain_function(source, "f")
+                .expect("docstring")
+                .contains("Usage:")
+        );
     }
 
     #[test]

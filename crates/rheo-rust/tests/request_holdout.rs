@@ -19,6 +19,10 @@ const BUILT: &[&str] = &[
     // file destination.
     "add a function named parse_tags(text: &str) -> Vec<&str> that maps each part in text.split(\",\") to part.trim()",
     "add a function named trim_parts(text: &str) -> Vec<&str> that maps each part in text.split_whitespace() to part.trim()",
+    // A join is a collection law, with or without an element law in front of
+    // it: one body each, and the source's separator.
+    "add a function named join_tags(parts: &[&str]) -> String that returns the `parts` joined by comma",
+    "add a function named parse_tags(text: &str) -> String that maps each part in text.split(\",\") to part.trim() then joins the results with comma",
 ];
 
 const REFUSED: &[(&str, &str)] = &[

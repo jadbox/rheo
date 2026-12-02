@@ -281,6 +281,12 @@ pub enum Body {
         value: String,
         separator: String,
     },
+    /// A join with no element law: `xs.join(sep)`. The map is the identity,
+    /// so there is no closure to state and no element value to read back.
+    Join {
+        collection: String,
+        separator: String,
+    },
     /// A run of statements and a returned tail (or none, for a unit body).
     Sequence {
         stmts: Vec<crate::block::Stmt>,
@@ -522,6 +528,12 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
             separator: join.object.clone(),
         });
     }
+    if let Some(join) = spec.effects.iter().find(|effect| effect.kind == "join") {
+        return Ok(Body::Join {
+            collection: join.subject.clone(),
+            separator: join.object.clone(),
+        });
+    }
     if let Some(quote) = spec.effects.iter().find(|effect| effect.kind == "quote") {
         // A product is one value: `return a, b` is the tuple the source wrote.
         if !crate::code_source::is_expression(&quote.object)
@@ -754,10 +766,7 @@ fn reduce_body(spec: &Spec) -> Result<Body, String> {
             Some((accumulator, element))
                 if identifier(accumulator.trim()) && identifier(element.trim()) =>
             {
-                Some((
-                    accumulator.trim().to_string(),
-                    element.trim().to_string(),
-                ))
+                Some((accumulator.trim().to_string(), element.trim().to_string()))
             }
             _ => return Err("a reduction binder is not a name".to_string()),
         },
@@ -2002,6 +2011,11 @@ pub fn signature(name: &str, body: &Body) -> Signature {
         Body::Render { collection, .. } => Signature {
             name: name.to_string(),
             params: vec![(collection_param(&collection.clone()), Type::IntSlice)],
+            ret: Type::String,
+        },
+        Body::Join { .. } => Signature {
+            name: name.to_string(),
+            params: Vec::new(),
             ret: Type::String,
         },
         Body::Transform(transform) => Signature {

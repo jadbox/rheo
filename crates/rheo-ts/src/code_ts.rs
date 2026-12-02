@@ -29,8 +29,32 @@ fn guard_operator(guard: &rheo_reason::adapter::Effect) -> Option<&str> {
     )
 }
 
+thread_local! {
+    /// Whether a plain `.join(` is read as a collection join. It is a render
+    /// capability: a body the writer emitted may be read back with it, while
+    /// arbitrary source keeps a `path.join(...)` uninterpreted (the sentence
+    /// carries no type to tell the two apart).
+    static RENDER_READ: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn render_read() -> bool {
+    RENDER_READ.with(std::cell::Cell::get)
+}
+
 /// Explain the free function `name` in `source` (a `.ts`/`.js` file).
 pub fn explain_function(source: &str, name: &str) -> Result<String, String> {
+    explain_source(source, name)
+}
+
+/// The read-back capability for a render body the writer emitted.
+pub fn explain_function_with_render(source: &str, name: &str) -> Result<String, String> {
+    RENDER_READ.with(|on| on.set(true));
+    let made = explain_source(source, name);
+    RENDER_READ.with(|on| on.set(false));
+    made
+}
+
+fn explain_source(source: &str, name: &str) -> Result<String, String> {
     let body = function_body(source, name)?;
     // A block comment is documentation; strip it before any law. The scanner
     // must know every JavaScript literal because a regex may carry a quote
@@ -2751,6 +2775,9 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
             name, &params, &base, &value, &separator,
         ));
     }
+    if let Some((base, separator)) = plain_join(expr) {
+        return Ok(rheo_reason::adapter::join_sentence(name, &base, &separator));
+    }
     if let Some((base, param, value)) = map_only(expr) {
         return Ok(rheo_reason::adapter::map_sentence(
             name,
@@ -2884,6 +2911,17 @@ fn transforms(expr: &str) -> Option<Transform> {
         predicate: pred,
         map,
     })
+}
+
+/// `base.join(separator)`: a join with no element law.
+fn plain_join(expr: &str) -> Option<(String, String)> {
+    if !render_read() {
+        return None;
+    }
+    let (base, rest) = expr.rsplit_once(".join(")?;
+    let base = base.trim();
+    let separator = rest.strip_suffix(')')?.trim();
+    (simple(base) && !separator.is_empty()).then(|| (base.to_string(), separator.to_string()))
 }
 
 /// `base.map((a, b) => value).join(separator)`: a rendered collection.
@@ -3232,7 +3270,7 @@ pub fn request_loop(
         None => inferred_header(&name, &spec)?,
     };
     let made = synthesize_spec_in(&spec, &header, false)?;
-    let back_sentence = explain_function(&made.source, &made.name)
+    let back_sentence = explain_function_with_render(&made.source, &made.name)
         .map_err(|reason| format!("the generated body does not read back: {reason}"))?;
     let back = rheo_reason::adapter::project_prose("generated", &back_sentence)
         .map_err(|reason| format!("the generated sentence does not project: {reason}"))?;
@@ -4263,6 +4301,19 @@ fn ts_expression(body: &rheo_reason::adapter::Body) -> Result<String, String> {
                 "{collection}.map(({param}) => {value}).join({separator})"
             ))
         }
+        Body::Join {
+            collection,
+            separator,
+        } => {
+            let separator = match separator.as_str() {
+                "newline" => "'\\n'",
+                "comma" => "','",
+                "space" => "' '",
+                "empty" => "''",
+                other => other,
+            };
+            Ok(format!("{collection}.join({separator})"))
+        }
         Body::FirstIndex {
             item,
             collection,
@@ -4827,6 +4878,20 @@ mod tests {
         );
         let made = synthesize_spec(&spec, "export function render(parts: string[])").expect("emit");
         assert!(made.body.contains(".join("), "{}", made.body);
+    }
+
+    #[test]
+    fn a_join_body_comes_from_the_shared_ir() {
+        let prose = "`join` returns the `parts` joined by `comma`.";
+        let spec = rheo_reason::adapter::project_prose("t", prose).expect("join sentence");
+        let body = rheo_reason::adapter::from_spec(&spec).expect("shared body");
+        assert!(
+            matches!(body, rheo_reason::adapter::Body::Join { .. }),
+            "{body:?}"
+        );
+        let made =
+            synthesize_spec(&spec, "export function join(parts: string[]): string").expect("emit");
+        assert!(made.body.contains(".join(',')"), "{}", made.body);
     }
 
     #[test]

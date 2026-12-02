@@ -70,7 +70,33 @@ fn if_block(text: &str) -> Option<(&str, &str, &str)> {
     Some((condition, block, tail))
 }
 
+thread_local! {
+    /// Whether the render shapes (`.join`, a call-chain receiver) are read as
+    /// collection laws. The construct certificate turns it on for a body the
+    /// writer just emitted; the reader of arbitrary source keeps them
+    /// uninterpreted, because a `Path::join` and a slice join differ only by a
+    /// type the sentence does not carry.
+    static RENDER_READ: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 pub fn explain_function(source: &str) -> Result<String, String> {
+    explain_source(source)
+}
+
+/// The read-back capability for a render body the writer emitted: a join and a
+/// call-chain receiver are lawful there, and only there.
+pub fn explain_function_with_render(source: &str) -> Result<String, String> {
+    RENDER_READ.with(|on| on.set(true));
+    let made = explain_source(source);
+    RENDER_READ.with(|on| on.set(false));
+    made
+}
+
+fn render_read() -> bool {
+    RENDER_READ.with(std::cell::Cell::get)
+}
+
+fn explain_source(source: &str) -> Result<String, String> {
     let (name, body) = function_body(source)?;
     // A unit function's control/macro tail is a statement, not a returned
     // value: `match …` and `println!(…)` are written without `return`.
@@ -1906,6 +1932,10 @@ pub(crate) fn expression(name: &str, body: &str) -> Option<String> {
     if let Some(text) = slice_transform(name, flat) {
         return Some(text);
     }
+    // A join with no element law: `parts.join(", ")`.
+    if let Some(text) = join_value(name, flat) {
+        return Some(text);
+    }
     // A single call: `g(a)` / `self.g(a)` / `T::f(a)`. The source's own
     // terminator decides the clause: `f(x);` is a step, `f(x)` is the body's
     // value. A method name is not a return type — `HashMap::insert` returns
@@ -2072,6 +2102,23 @@ fn slice_transform(name: &str, flat: &str) -> Option<String> {
     ))
 }
 
+/// `parts.join(", ")`: a collection joined by the separator its source states.
+fn join_value(name: &str, flat: &str) -> Option<String> {
+    // A `.join` is a collection join only in a render read-back; `Path::join`
+    // in arbitrary source is a method call on a path, and the sentence carries
+    // no type to tell them apart.
+    if !render_read() {
+        return None;
+    }
+    let (base, separator) = flat.rsplit_once(".join(")?;
+    let separator = separator.strip_suffix(')')?.trim();
+    let base = simple_base(base)?;
+    if separator.is_empty() {
+        return None;
+    }
+    Some(rheo_reason::adapter::join_sentence(name, base, separator))
+}
+
 /// `x > 0` as (subject, operator, object) when it is one comparison of a
 /// name against a literal or a name.
 fn comparison(predicate: &str) -> Option<(&str, &str, &str)> {
@@ -2120,11 +2167,21 @@ fn simple_base(text: &str) -> Option<&str> {
         .strip_suffix(".iter().copied()")
         .or_else(|| base.strip_suffix(".iter()"))
         .unwrap_or(base);
+    let name_only = !base.is_empty()
+        && base
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_');
+    if name_only {
+        return Some(base);
+    }
+    // A call-chain receiver is a render shape: the writer emitted it, so the
+    // certificate may read it back; arbitrary source keeps it uninterpreted.
     let allowed = |ch: char| {
         ch.is_ascii_alphanumeric()
             || matches!(ch, '_' | '(' | ')' | ',' | '\'' | '"' | '.' | ':' | ' ')
     };
-    (!base.is_empty()
+    (render_read()
+        && !base.is_empty()
         && !base.contains(".filter(")
         && !base.contains(".map(")
         && base.chars().all(allowed))

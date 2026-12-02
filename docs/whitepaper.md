@@ -1371,6 +1371,15 @@ is the collection a map reads, exactly as `values` is; a call chain whose own
 and the writer share the shape, so a generated `split(…).map(…).collect()`
 re-projects to the spec that emitted it.
 
+**A join is a collection law, with or without an element law.**
+`parts.join(", ")` is one body; `xs.map(f).join(sep)` is the render body. The
+separator is the source's spelling (a named `comma`/ `newline`, or a literal).
+The read-back of a call-chain receiver and a `.join` is a **render
+capability**: the construct certificate enables it for the body the writer just
+emitted, while the reader of arbitrary source keeps them uninterpreted — a
+`Path::join` and a slice join differ by a type the sentence does not carry, and
+an audit must not claim a path is a collection.
+
 **A rewrite may not drop what the sentence cannot carry.** A comment is
 documentation, not code: the reader strips it before any law, and the sentence
 has no slot for it. So a rewrite that reprints a body and would remove a

@@ -531,6 +531,24 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
             ],
         });
     }
+    // A join with no element law: `returns the xs joined by S`. It is a
+    // render whose map is the identity, kept as its own body so the reader
+    // can re-project it.
+    if let Some((collection, separator)) = join_clause(text) {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects: vec![Effect {
+                form: String::new(),
+                binders: String::new(),
+                declaration: String::new(),
+                kind: "join",
+                subject: collection_slot(&collection),
+                relation: String::new(),
+                object: separator,
+                span,
+            }],
+        });
+    }
     // A rendered collection: `maps each (x, i) in xs to E, then joins the
     // results with S`. One map and one join over the same set.
     // The raw sentence: `normalize_prose` flattens the tuple's parentheses
@@ -2499,6 +2517,19 @@ fn map_when(lowered: &str) -> Option<(String, String, String, String, String)> {
     Some((iter, relation, threshold, var, expr))
 }
 
+/// `returns the `parts` joined by `, ``: a collection and a separator.
+fn join_clause(text: &str) -> Option<(String, String)> {
+    let lowered = strip_owner(text).trim_end_matches('.').trim();
+    let rest = lowered
+        .split_once(" returns the ")
+        .map(|(_, rest)| rest)
+        .or_else(|| lowered.strip_prefix("returns the "))?;
+    let (collection, separator) = rest.split_once(" joined by ")?;
+    let collection = unfence_span(collection.trim());
+    let separator = join_separator(separator.trim())?;
+    (!collection.is_empty() && !separator.is_empty()).then_some((collection, separator))
+}
+
 /// `maps each x in xs to x * 2`.
 /// `keeps the xs when x > 0 and maps each x to x * 2 and returns the sum of
 /// them`: filter, map, reduce in one pass over the same set.
@@ -2549,6 +2580,10 @@ fn join_separator(text: &str) -> Option<String> {
     let text = text.trim().trim_end_matches('.').trim();
     if text.starts_with('`') {
         return Some(unfence_span(text));
+    }
+    // A literal separator keeps its source spelling (quotes included).
+    if text.starts_with('"') || text.starts_with('\'') {
+        return Some(text.to_string());
     }
     let phrase = text
         .strip_prefix("a ")
@@ -4064,6 +4099,20 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
         return Ok(format!(
             "returns {} {} {}.",
             compute.subject, compute.relation, compute.object
+        ));
+    }
+    // A render: a map and a join over one set, or a join alone; the inverse of
+    // `render_join` and `join_clause`.
+    if let Some(join) = spec.effects.iter().find(|effect| effect.kind == "join") {
+        if let Some(map) = spec.effects.iter().find(|effect| effect.kind == "map") {
+            return Ok(format!(
+                "maps each {} in {} to {}, then joins the results with {}.",
+                map.relation, map.subject, map.object, join.object
+            ));
+        }
+        return Ok(format!(
+            "returns the {} joined by {}.",
+            join.subject, join.object
         ));
     }
     // A filter, a map, and a reduction: the reader's own sentence, so the

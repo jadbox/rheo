@@ -312,7 +312,7 @@ impl Block {
             // A render is emitted from the `Body` by its language: there is no
             // statement form to lower it to, and inventing one would put one
             // language's spelling in the shared IR.
-            Body::Render { .. } => {
+            Body::Render { .. } | Body::Join { .. } => {
                 return Err("a render is emitted by its language, not lowered".to_string());
             }
             Body::ValueDispatch { .. } => {
@@ -888,10 +888,9 @@ impl Block {
                         ));
                     }
                     match (op, value) {
-                        (
-                            StateRelation::InsertFront | StateRelation::Append,
-                            Some(value),
-                        ) if !value.is_value() => {
+                        (StateRelation::InsertFront | StateRelation::Append, Some(value))
+                            if !value.is_value() =>
+                        {
                             return Err(format!("`{}` is not one inserted value", value.text()));
                         }
                         (StateRelation::InsertFront | StateRelation::Append, Some(_)) => {}
@@ -913,10 +912,7 @@ impl Block {
                             // An implicit tuple is one value: `a = b, c` is the
                             // assignment twin of `return b, c`, which the return
                             // law already accepts.
-                            return Err(format!(
-                                "`{}` is not one assigned value",
-                                value.text()
-                            ));
+                            return Err(format!("`{}` is not one assigned value", value.text()));
                         }
                         (
                             StateRelation::Set

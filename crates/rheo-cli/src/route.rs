@@ -721,6 +721,10 @@ mod tests {
             // `code` is an authoring verb, but `code review` names the reader.
             ("code review src/lib.rs", Intent::Question),
             (
+                "add a function named join_tags(parts: &[&str]) -> String that returns the `parts` joined by comma to src/join_tags.rs",
+                Intent::Unsupported,
+            ),
+            (
                 "add a function named parse_tags(text: &str) -> Vec<&str> that maps each part in text.split_whitespace() to part.trim() to src/parse_tags.rs",
                 Intent::Unsupported,
             ),

@@ -455,6 +455,14 @@ fn a_predicate_filter_binds_its_element() {
 }
 
 #[test]
+fn a_join_emits_the_collection_join() {
+    let spec =
+        project_prose("body", "`join` returns the `parts` joined by `comma`.").expect("spec");
+    let made = synth_with(&spec, Some("pub fn join(parts: &[&str]) -> String")).expect("synth");
+    assert!(made.body.contains("parts.join(\", \")"), "{}", made.body);
+}
+
+#[test]
 fn an_integer_reduction_takes_the_declared_type() {
     // `-> i32` is the declaration, not a refusal against an assumed `i64`:
     // the iterator's `sum()` infers the annotated type.

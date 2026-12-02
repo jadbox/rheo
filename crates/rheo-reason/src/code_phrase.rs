@@ -331,6 +331,13 @@ fn fence_declared(text: &str) -> Option<String> {
                 if map_binder.trim() != binder {
                     return None;
                 }
+                if let Some((value, separator)) = tail.split_once(" then joins the results with ") {
+                    return Some(format!(
+                        "keeps each {set} when `{condition}` and maps each `{binder}` to `{}`, then joins the results with `{}`.",
+                        value.trim(),
+                        separator.trim()
+                    ));
+                }
                 match tail.split_once(" and returns the ") {
                     Some((value, op)) => format!(
                         "keeps each {set} when `{condition}` and maps each `{binder}` to `{}` and returns the {op}.",
@@ -346,6 +353,19 @@ fn fence_declared(text: &str) -> Option<String> {
         }
     } else if let Some((collection, after)) = rest.split_once(" to ") {
         let set = fenced_set(collection.trim());
+        // A map followed by a join is a render: the join clause is its own
+        // stage, never part of the mapped value.
+        if let Some((value, separator)) = after
+            .split_once(" then joins the results with ")
+            .or_else(|| after.split_once(", then joins the results with "))
+            .or_else(|| after.split_once(" then joins with "))
+        {
+            return Some(format!(
+                "maps each {set} to `{}`, then joins the results with `{}`.",
+                value.trim(),
+                separator.trim()
+            ));
+        }
         match after.split_once(" and returns the ") {
             Some((value, op)) => format!(
                 "maps each {set} to `{}` and returns the {op}.",

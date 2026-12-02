@@ -381,9 +381,44 @@ pub(crate) fn synth_rust_body(
                 "empty" => "\"\"",
                 other => other,
             };
-            let body = format!(
-                "{collection}.iter().map(|{param}| {value}).collect::<Vec<_>>().join({separator})"
-            );
+            // A collection is iterated as its own type spells it: a slice is
+            // `xs.iter()`, an expression that already yields an iterator
+            // (`text.split(",")`) is used as it is.
+            let iter = if collection.contains('(') {
+                collection.clone()
+            } else {
+                format!("{collection}.iter()")
+            };
+            let body =
+                format!("{iter}.map(|{param}| {value}).collect::<Vec<_>>().join({separator})");
+            Ok(Generated {
+                source: function_source(signature, &body),
+                name,
+                body,
+                params: Vec::new(),
+                sample: Vec::new(),
+                expected: false,
+            })
+        }
+        Body::Join {
+            collection,
+            separator,
+        } => {
+            let signature =
+                signature.ok_or("a join needs the declared signature of the function")?;
+            let (name, _, ret) = signature_parts(signature)
+                .ok_or("the signature has no function name, parameter, and return")?;
+            if ret != "String" {
+                return Err(format!("the signature returns `{ret}`, not `String`"));
+            }
+            let separator = match separator.as_str() {
+                "newline" => "\"\\n\"",
+                "comma" => "\", \"",
+                "space" => "\" \"",
+                "empty" => "\"\"",
+                other => other,
+            };
+            let body = format!("{collection}.join({separator})");
             Ok(Generated {
                 source: function_source(signature, &body),
                 name,
@@ -2746,7 +2781,6 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
 /// A request -> checked function and its prose explanation. The requested name
 /// wins; the synthesized name is the fallback.
 pub fn request_loop(text: &str) -> Result<(Generated, Spec, String), String> {
-    use crate::code_prose::explain_function;
     use rheo_reason::adapter::{Language, certify_mechanism, translate};
     let (requested, signature, clause) = rheo_reason::adapter::request_clause(text)?;
     // A natural phrase goes through the language's translator. A clause that
@@ -2771,7 +2805,7 @@ pub fn request_loop(text: &str) -> Result<(Generated, Spec, String), String> {
     }
     // The construct certificate: the emitted body must read back to the same
     // mechanism. A body that does not is a wrong program, not a draft.
-    let back_sentence = explain_function(&generated.source)
+    let back_sentence = crate::code_prose::explain_function_with_render(&generated.source)
         .map_err(|reason| format!("the generated body does not read back: {reason}"))?;
     let back = rheo_reason::adapter::project_prose("generated", &back_sentence)
         .map_err(|reason| format!("the generated sentence does not project: {reason}"))?;

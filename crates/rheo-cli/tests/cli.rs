@@ -2338,6 +2338,38 @@ fn code_a_typescript_function_writes_a_typed_file() {
 }
 
 #[test]
+fn code_a_rust_join_function_writes_a_compiling_file() {
+    // A join is a collection law: the agent writes the function and its own
+    // verification compiles it in the crate it names.
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("agent-code-join-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).expect("construct root");
+    fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"join_probe\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n",
+    )
+    .expect("Cargo.toml");
+    fs::write(dir.join("src/lib.rs"), "").expect("lib.rs");
+    let output = Command::new(binary())
+        .args([
+            "-p",
+            "add a function named join_tags(parts: &[&str]) -> String that returns the `parts` joined by comma in joined.rs",
+            "--root",
+            dir.to_str().expect("path"),
+        ])
+        .output()
+        .expect("construct");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    let path = dir.join("joined.rs");
+    let source = fs::read_to_string(&path).expect("the construct writes the named file");
+    assert!(source.contains("parts.join(\", \")"), "{source}");
+    let _ = fs::remove_dir_all(&dir);
+}
+#[test]
 fn ask_fix_imports_a_local_typescript_name_when_the_server_is_available() {
     let Ok(tsc) = Command::new("tsc").arg("--version").output() else {
         eprintln!("skip: tsc not installed");
