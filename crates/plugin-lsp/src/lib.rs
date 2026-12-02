@@ -1326,7 +1326,14 @@ fn unescape_quoted(text: &str) -> String {
     let mut escaped = false;
     for ch in text.chars() {
         if escaped {
-            out.push(ch);
+            // A quoted source carries its layout as escapes, so a function
+            // keeps the lines it was written with.
+            out.push(match ch {
+                'n' => '\n',
+                't' => '\t',
+                'r' => '\r',
+                other => other,
+            });
             escaped = false;
         } else if ch == '\\' {
             escaped = true;

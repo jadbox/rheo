@@ -94,3 +94,42 @@ fn a_new_rust_file_is_written_and_verified_against_the_crate() {
     );
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_function_added_to_an_existing_file_keeps_its_lines() {
+    // The quoted-source transport carries layout as `\n` escapes: the inserted
+    // function and its test are lines, not one long line.
+    let dir = fixture("append");
+    let lib = dir.join("src/lib.rs");
+    let prompt = format!(
+        "add a function named positives that keeps the values when value > 0 to {}",
+        lib.display()
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .arg("-y")
+        .arg("--root")
+        .arg(&dir)
+        .arg("-p")
+        .arg(prompt)
+        .output()
+        .expect("run");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stdout:?} {stderr:?}");
+    let made = fs::read_to_string(&lib).expect("lib");
+    assert!(made.contains("pub fn positives(values: &[i64]) -> Vec<i64> {"), "{made}");
+    assert!(made.contains("\n#[cfg(test)]\nmod positives_tests {"), "{made}");
+    // The generated test runs.
+    let tested = Command::new(env!("CARGO"))
+        .args(["test", "-q", "positives_tests"])
+        .current_dir(&dir)
+        .output()
+        .expect("cargo test");
+    assert!(
+        tested.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&tested.stdout),
+        String::from_utf8_lossy(&tested.stderr)
+    );
+    let _ = fs::remove_dir_all(&dir);
+}

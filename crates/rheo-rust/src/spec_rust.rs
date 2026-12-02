@@ -2865,16 +2865,15 @@ pub fn lsp_request(text: &str) -> Result<Option<String>, String> {
     // and only the full text lets the clause stripper find the real target.
     let _ = head;
     let (generated, _, _) = request_loop(trimmed)?;
-    // The function and its generated test travel together, one line so the
-    // quoted-source mutation accepts them.
-    let function = generated
+    // The function and its generated test travel together. The quoted-source
+    // mutation carries layout as `\n` escapes, so the inserted code keeps the
+    // lines it was written with instead of one long line.
+    let escaped = generated
         .source
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
-    // The quoted-source mutation understands backslash escapes; a data
-    // function carries its string literal through `\"`.
-    let escaped = function.replace('\\', "\\\\").replace('"', "\\\"");
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\n', "\\n")
+        .replace('\t', "\\t");
     Ok(Some(format!("add a function \"{escaped}\" to {file}")))
 }
 

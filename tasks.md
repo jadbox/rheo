@@ -50,7 +50,7 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 | Optimizer **†** | 9 crates: **79+ proposals, 170+ refusals, 0 failed**; every rewrite proves it erases no step; self-run on `rheo-rust/src`: **3 proposed, 152 unchanged, 15 refused (each names the binding it would erase), 0 failed** | Rust and TypeScript; a rewrite needs a covering test, a backup, and a closed round trip |
 | Gate **†** | workspace **exit 0** (gate 402, `ff17524f` clean) | 258 binaries; 13-thread cap |
 | Warnings **†** | clippy **0** · build **0** | `--workspace --all-targets` |
-| Construction (prose→code) | **recognition 19/20 · 9 accepted · 3 misread · 7 slot-frame refusals**; routing sound; no demo | decision 0177: slots, not phrase frames |
+| Construction (prose→code) | **demoed**: `build … into <dir>` writes a CLI, runs its tests and a demo; `add a function … to <file> --yes` appends the function and its test, `cargo check`/`cargo test` green, layout kept; **recognition 19/20 · 9 accepted · 3 misread · 7 slot-frame refusals** | decision 0177: slots, not phrase frames |
 
 ## Next work (value order)
 
