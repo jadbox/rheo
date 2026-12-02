@@ -851,6 +851,9 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
             if let [only] = inner_clauses.as_slice()
                 && state_clause_text(only)
                 && !has_else
+                // An `elif` is an else arm: a postfix guard would state a second
+                // independent `if`, which runs after the first arm ran.
+                && !header.starts_with("elif ")
             {
                 let condition = match condition.trim().strip_prefix("not ") {
                     Some(negated) => {
