@@ -211,6 +211,59 @@ pub fn entry_point(source: &str, name: &str) -> bool {
 /// before an empty list may count as a clean pass (law 19). A file that spells
 /// `function` or an arrow but yields no name is a refused read, not a quiet
 /// zero.
+/// A declaration source: every `function` it spells is a signature (no body),
+/// so there is nothing to read. A TypeScript declaration file (`.d.ts`) is
+/// this shape. The extension is provenance; the syntax decides.
+pub fn declarations_only(source: &str) -> bool {
+    let mask = rheo_reason::adapter::code_mask(source);
+    let bytes = source.as_bytes();
+    let mut saw = false;
+    let mut from = 0usize;
+    while let Some(offset) = source[from..].find("function ") {
+        let at = from + offset;
+        from = at + "function ".len();
+        if !mask.get(at).copied().unwrap_or(true) {
+            continue;
+        }
+        let Some(open) = source[from..].find('(').map(|index| from + index) else {
+            return false;
+        };
+        if !mask.get(open).copied().unwrap_or(true) {
+            continue;
+        }
+        let Some(close) = matching(source, open, '(', ')') else {
+            return false;
+        };
+        // The next brace or semicolon at depth zero decides: a body opens a
+        // block, a signature ends. A return type may hold brackets/generics.
+        let mut depth = 0i32;
+        let mut at = close + 1;
+        let mut body = false;
+        while at < bytes.len() {
+            if !mask.get(at).copied().unwrap_or(true) {
+                at += 1;
+                continue;
+            }
+            match bytes[at] {
+                b'{' if depth == 0 => {
+                    body = true;
+                    break;
+                }
+                b';' if depth == 0 => break,
+                b'(' | b'[' => depth += 1,
+                b')' | b']' => depth -= 1,
+                _ => {}
+            }
+            at += 1;
+        }
+        if body {
+            return false;
+        }
+        saw = true;
+    }
+    saw
+}
+
 pub fn declares_a_function(source: &str) -> bool {
     // The tree sees a function literal in argument position, which the line scan
     // below cannot (`test("…", () => { … })`). A file that holds bodies the
@@ -5712,6 +5765,24 @@ mod loop_form_tests {
         assert!(assigned_here("state.globstar = true").is_empty());
         assert!(assigned_here("'a = b'").is_empty());
         assert_eq!(assigned_here("x = 1"), vec!["x"]);
+    }
+
+    #[test]
+    fn a_declaration_file_has_signatures_not_bodies() {
+        // A `.d.ts` spells signatures; there is no body to read or to refuse.
+        assert!(declarations_only(
+            "export declare function nanoid(size?: number): string;"
+        ));
+        assert!(declarations_only(
+            r#"declare module "m" { function g(): void; }"#
+        ));
+        assert!(!declarations_only(
+            "export function f(x: number): number {
+  return x;
+}
+"
+        ));
+        assert!(!declarations_only("export const f = (x: number) => x;"));
     }
 
     #[test]

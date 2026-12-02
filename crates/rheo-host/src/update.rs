@@ -589,6 +589,11 @@ fn check_ts(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRepor
     // A file that spells functions but yields no body is a refusal, not a
     // clean pass: a scan that reads nothing is not a pass (law 19).
     if names.is_empty() && rheo_ts::declares_a_function(source) {
+        // A declaration source (`.d.ts`) spells signatures, not bodies: there
+        // is nothing to read, so it is a skip and not a failed read.
+        if rheo_ts::declarations_only(source) {
+            return Ok(report);
+        }
         // A same-line repeat is a body known by name but not bound to either
         // call: report it by name, not as a silent zero.
         let collisions = rheo_ts::name_collisions(source);
