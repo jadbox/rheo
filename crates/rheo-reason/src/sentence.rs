@@ -45,7 +45,10 @@ fn clause(stmt: &Stmt, nested_return: bool) -> Option<String> {
         Stmt::Return { value } => {
             if nested_return {
                 if value.trim().is_empty() {
-                    format!("then {}", fenced("return"))
+                    // A guard on a bare return spells its nil: `then `return`` is
+                    // a trailing space the reader reads as a statement named
+                    // `return`, not as the return.
+                    format!("then {}", fenced("return nothing"))
                 } else {
                     format!("then {}", fenced(&format!("return {value}")))
                 }
@@ -56,11 +59,12 @@ fn clause(stmt: &Stmt, nested_return: bool) -> Option<String> {
             }
         }
         Stmt::ReturnIf { cond, value } => {
-            format!(
-                "when {}, then {}",
-                fenced(cond),
-                fenced(&format!("return {value}"))
-            )
+            let returned = if value.trim().is_empty() {
+                "return nothing".to_string()
+            } else {
+                format!("return {value}")
+            };
+            format!("when {}, then {}", fenced(cond), fenced(&returned))
         }
         Stmt::Store { value } => format!("then {}", fenced(value)),
         Stmt::Mutate {
@@ -126,15 +130,22 @@ fn clause(stmt: &Stmt, nested_return: bool) -> Option<String> {
             then,
             otherwise,
             braced,
-            ..
+            chained,
         } => {
             if *braced {
                 let mut text = format!("when {} [{}]", fenced(cond), clauses(then, nested_return)?);
                 if !otherwise.is_empty() {
-                    text.push_str(&format!(
-                        "; otherwise [{}]",
-                        clauses(otherwise, nested_return)?
-                    ));
+                    // A chained else is the reader's `else when` cue; only an
+                    // unchained else is `otherwise`. The flag cannot be
+                    // recovered from the clause text.
+                    if *chained {
+                        text.push_str(&format!("; else {}", clauses(otherwise, nested_return)?));
+                    } else {
+                        text.push_str(&format!(
+                            "; otherwise [{}]",
+                            clauses(otherwise, nested_return)?
+                        ));
+                    }
                 }
                 text
             } else {
@@ -264,6 +275,11 @@ pub fn of_block(block: &Block) -> Option<String> {
 
 fn of_block_plain(block: &Block) -> Option<String> {
     let mut text = clauses(&block.stmts, false)?;
+    // A body with nothing to do is the reader's own unit spelling; an empty
+    // sentence is not a sentence.
+    if text.is_empty() && block.tail.is_none() {
+        text = "does nothing".to_string();
+    }
     match &block.tail {
         None => Some(text),
         Some(Tail::Value(value)) => {
