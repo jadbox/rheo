@@ -130,6 +130,14 @@ enum Request {
 fn classify(question: &str) -> Request {
     let tokens = space::tokenize(question);
     let Some(parsed) = space::parse(&tokens) else {
+        // A die/coin token that names a space but fails its bounds is ours and
+        // malformed: refuse by name instead of handing the sentence to the
+        // document reader (`roll 0d6` once loaded a book and refused there).
+        if let Some(token) = tokens.iter().find(|token| space::names_space(token)) {
+            return Request::Refused(format!(
+                "`{token}` is not a roll space: `NdM` needs 1-64 dice and 2-1000000 sides"
+            ));
+        }
         return Request::NotMine;
     };
     let space = parsed.space;
@@ -160,6 +168,7 @@ fn classify(question: &str) -> Request {
                 | "threw"
         )
     });
+    let imperative_roll = imperative_roll(question, &tokens);
     let canonical = question.split_once(':').is_some_and(|(before, _)| {
         let before = before.to_lowercase();
         parsed
@@ -202,16 +211,51 @@ fn classify(question: &str) -> Request {
     }
 
     let bare = event::is_bare(&roll_words);
-    if roll_asked || bare {
+    if (roll_asked && imperative_roll) || bare {
+        // An event the question states must parse: dropping it answered a
+        // different question (`roll 2d6 banana` returned a roll and no event).
+        let event = match roll_event {
+            Ok(event) => Some(event),
+            Err(_) if bare => None,
+            Err(reason) => return Request::Refused(reason),
+        };
         return Request::Roll {
             space,
             repeat,
-            event: roll_event.ok(),
+            event,
             seed: explicit_seed(&tokens),
         };
     }
 
     Request::NotMine
+}
+
+/// Whether the sentence *asks* for a roll rather than mentioning one. A
+/// narrative (`The character rolled the dice and lost.`) or a question
+/// (`Did the dice roll?`) belongs to the document reader; only an imperative
+/// frame owns the sample. The leading words are address and modality, not a
+/// domain phrase list.
+fn imperative_roll(question: &str, tokens: &[String]) -> bool {
+    if question.trim_end().ends_with('?') {
+        return false;
+    }
+    const LEAD: &[&str] = &[
+        "please", "now", "just", "quickly", "can", "could", "would", "will", "you", "i", "we",
+        "want", "need", "must", "should", "may", "might", "like", "to", "let's", "lets", "us",
+        "go", "ahead", "and", "shall",
+    ];
+    let verb = |token: &str| {
+        matches!(
+            token,
+            "roll" | "rolls" | "flip" | "flips" | "toss" | "tosses" | "throw" | "throws"
+        )
+    };
+    tokens
+        .iter()
+        .map(String::as_str)
+        .skip_while(|token| LEAD.contains(token))
+        .next()
+        .is_some_and(verb)
 }
 
 /// The unmasked event tokens. A `seed <n>` pair is always removed; repeat
@@ -436,6 +480,42 @@ mod tests {
 
         let probability = probability_of("What is the chance two dice are doubles?");
         assert_eq!(probability.fraction, "1/6");
+    }
+
+    #[test]
+    fn a_narrative_roll_is_not_a_sample_request() {
+        for question in [
+            "The character rolled the dice and lost.",
+            "Did the dice roll in the game?",
+            "How many times did the coin flip?",
+        ] {
+            assert!(matches!(answer(question), Outcome::NotMine), "{question}");
+        }
+    }
+
+    #[test]
+    fn a_between_range_is_one_predicate() {
+        // The face path split `between 2 and 4` at `and`, read the face `2`,
+        // and answered `0` with a proof. One range is one predicate.
+        let probability =
+            probability_of("what is the probability of rolling between 2 and 4 on a d6");
+        assert_eq!(probability.fraction, "1/2");
+    }
+
+    #[test]
+    fn a_named_but_malformed_space_refuses() {
+        for question in ["roll 0d6", "roll 2d", "roll 1d1", "roll 100d100"] {
+            assert!(
+                matches!(answer(question), Outcome::Refused(_)),
+                "{question}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_stated_event_must_parse() {
+        // `roll 2d6 banana` once dropped the event and answered the roll.
+        assert!(matches!(answer("roll 2d6 banana"), Outcome::Refused(_)));
     }
 
     #[test]

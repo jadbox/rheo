@@ -414,7 +414,15 @@ impl<'a> Parser<'a> {
                 break;
             }
             if word == "and" {
-                if self.suffix_continues(self.pos + 1) {
+                // A range cue owns its `and`: `between 2 and 4` is one
+                // predicate, not a conjunction of two faces. Splitting it made
+                // the face path answer `0` for a range it could not read.
+                let range = self.words[start..self.pos]
+                    .iter()
+                    .any(|word| *word == "between");
+                if self.suffix_continues(self.pos + 1)
+                    || (range && self.list_continues(self.pos + 1))
+                {
                     self.pos += 1;
                     continue;
                 }
@@ -785,6 +793,10 @@ fn parse_predicate(words: &[&str]) -> Option<Phrase> {
             let label = format!("between {low} and {high}");
             return Some((Predicate::Between(low, high), label.clone(), label));
         }
+        // A range cue with no second bound is not a value: falling through
+        // would read `between 2` as the face `2` and answer a different
+        // question.
+        return None;
     }
 
     if let Some(at) = first_cue(

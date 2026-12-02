@@ -299,6 +299,22 @@ fn is_trial_start(token: &str) -> bool {
     matches!(token, "coin" | "coins" | "die" | "dice") || notation(token).is_some()
 }
 
+/// Whether the token *names* a roll space, even when the space is malformed
+/// (`0d6`, `2d`, `1d1`). A named-but-invalid space must refuse by name; it must
+/// not fall through to the document reader and be answered as prose.
+pub(crate) fn names_space(token: &str) -> bool {
+    if is_trial_start(token) {
+        return true;
+    }
+    let Some((left, right)) = token.split_once('d') else {
+        return false;
+    };
+    token.matches('d').count() == 1
+        && left.chars().all(|ch| ch.is_ascii_digit())
+        && right.chars().all(|ch| ch.is_ascii_digit())
+        && (!left.is_empty() || !right.is_empty())
+}
+
 pub(crate) fn parse(tokens: &[String]) -> Option<Parsed> {
     let mut masked = vec![false; tokens.len()];
     let mut trials = Vec::new();
