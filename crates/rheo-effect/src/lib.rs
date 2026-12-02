@@ -287,11 +287,14 @@ impl Basis {
     }
 }
 
-/// One answer row: a label and its detail.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Row {
-    pub label: String,
-    pub detail: String,
+/// One answer row's shape: a label and its detail. A verb may add fields to its
+/// own row object; the envelope requires only that the body is rows or one
+/// artifact, never both.
+pub fn row(label: impl Into<String>, detail: impl Into<String>) -> Json {
+    Json::object(vec![
+        ("label", Json::string(label)),
+        ("detail", Json::string(detail)),
+    ])
 }
 
 /// A typed artifact: the spec it came from and the source it rendered to.
@@ -302,15 +305,15 @@ pub struct Artifact {
     pub rendered: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Body {
-    Rows(Vec<Row>),
+    Rows(Vec<Json>),
     Artifact(Artifact),
 }
 
 /// The one envelope. `source` is the answer's basis; `body` is either rows or
 /// one artifact, never both.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Envelope {
     pub status: Status,
     pub target: Option<String>,
@@ -322,7 +325,7 @@ pub struct Envelope {
 }
 
 impl Envelope {
-    pub fn rows(target: Option<String>, source: Basis, rows: Vec<Row>) -> Self {
+    pub fn rows(target: Option<String>, source: Basis, rows: Vec<Json>) -> Self {
         Self {
             status: Status::Ok,
             target,
@@ -389,19 +392,7 @@ impl Envelope {
             ),
         ];
         match &self.body {
-            Body::Rows(rows) => pairs.push((
-                "rows",
-                Json::array(
-                    rows.iter()
-                        .map(|row| {
-                            Json::object(vec![
-                                ("label", Json::string(&row.label)),
-                                ("detail", Json::string(&row.detail)),
-                            ])
-                        })
-                        .collect(),
-                ),
-            )),
+            Body::Rows(rows) => pairs.push(("rows", Json::array(rows.clone()))),
             Body::Artifact(artifact) => pairs.push((
                 "artifact",
                 Json::object(vec![

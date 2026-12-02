@@ -1,5 +1,5 @@
 use plugin_api::Json;
-use rheo_effect::{Basis, Body, Envelope, Row};
+use rheo_effect::{Basis, Body, Envelope, row};
 
 fn keys(json: &Json) -> Vec<String> {
     match json {
@@ -42,10 +42,7 @@ fn rows_and_an_artifact_have_one_shape() {
         Basis::Explicit {
             target: "crates/foo".to_string(),
         },
-        vec![Row {
-            label: "add".to_string(),
-            detail: "takes 2 arguments; returns `i64`".to_string(),
-        }],
+        vec![row("add", "takes 2 arguments; returns `i64`")],
     )
     .json();
     for key in [
@@ -121,15 +118,7 @@ fn a_refusal_is_a_code_and_a_reason() {
 
 #[test]
 fn the_renderer_is_compact_and_escapes() {
-    let rendered = Envelope::rows(
-        None,
-        Basis::None,
-        vec![Row {
-            label: "a\"b".to_string(),
-            detail: "line\nnext".to_string(),
-        }],
-    )
-    .render();
+    let rendered = Envelope::rows(None, Basis::None, vec![row("a\"b", "line\nnext")]).render();
     assert!(rendered.starts_with('{'), "{rendered}");
     assert!(rendered.contains("\"status\":\"ok\""), "{rendered}");
     assert!(rendered.contains("a\\\"b"), "{rendered}");

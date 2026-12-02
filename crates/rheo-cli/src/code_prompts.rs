@@ -47,19 +47,12 @@ pub(crate) fn audit_path(path: &str, explain: bool) -> Result<ExitCode, String> 
     audit_file(&path)
 }
 
-/// `check <path>` / `check --diff <path>`: read-only, no cargo.
-pub(crate) fn check_path(path: &str, diff: bool) -> Result<ExitCode, String> {
-    check_path_total(path, diff).map(|(code, _)| code)
-}
-
-/// `check_path`, also returning how many function bodies were read: a
-/// directory that reads none is not a clean directory, and only the count
-/// can tell the two apart.
-fn check_path_total(path: &str, diff: bool) -> Result<(ExitCode, usize), String> {
-    let file = Path::new(path);
-    if !file.is_file() {
-        return Err(format!("{} is not a file", file.display()));
-    }
+/// One file's check report, with the diff filter applied. `None` means the
+/// filter selected no changed line, not an empty file.
+fn check_file(
+    file: &Path,
+    diff: bool,
+) -> Result<Option<(rheo_host::update::CheckReport, usize)>, String> {
     let lines = if diff {
         Some(changed_lines(file)?)
     } else {
@@ -68,14 +61,96 @@ fn check_path_total(path: &str, diff: bool) -> Result<(ExitCode, usize), String>
     if let Some(lines) = &lines
         && lines.is_empty()
     {
-        println!("{}: no changed lines", file.display());
-        return Ok((ExitCode::SUCCESS, 0));
+        return Ok(None);
     }
     let report = rheo_host::update::check_file_lines(file, lines.as_deref())?;
+    let read = report.exact.len() + report.not_exact.len();
+    Ok(Some((report, read)))
+}
+
+/// The envelope rows for one file: the summary, then each body that differs,
+/// was refused, or is visible but unread.
+fn check_rows(label: &str, report: &rheo_host::update::CheckReport) -> Vec<plugin_api::Json> {
+    let total = report.exact.len() + report.not_exact.len() + report.refused.len();
+    let mut rows = vec![rheo_effect::row(
+        label,
+        format!(
+            "{total} functions, {} exact ({} byte-exact), {} not exact, {} refused",
+            report.exact.len(),
+            report.byte_exact,
+            report.not_exact.len(),
+            report.refused.len()
+        ),
+    )];
+    for name in &report.not_exact {
+        rows.push(rheo_effect::row(
+            format!("{label}:{name}"),
+            "not exact: the body re-emits differently",
+        ));
+    }
+    for (name, reason) in &report.refused {
+        rows.push(rheo_effect::row(
+            format!("{label}:{name}"),
+            format!("refused: {reason}"),
+        ));
+    }
+    for (name, reason) in &report.unread {
+        rows.push(rheo_effect::row(
+            format!("{label}:{name}"),
+            format!("unread: {reason}"),
+        ));
+    }
+    rows
+}
+
+/// One envelope for a check. `status` is `ok` when every body was read — a
+/// canonical difference is named in `reason_code` and the rows — and `refused`
+/// when a body could not be read.
+fn check_envelope(
+    target: &str,
+    reports: &[(String, rheo_host::update::CheckReport)],
+) -> rheo_effect::Envelope {
+    let mut rows = Vec::new();
+    let mut refused = 0usize;
+    let mut differed = 0usize;
+    for (label, report) in reports {
+        rows.extend(check_rows(label, report));
+        refused += report.refused.len();
+        differed += report.not_exact.len();
+    }
+    let source = rheo_effect::Basis::Explicit {
+        target: target.to_string(),
+    };
+    let mut envelope = rheo_effect::Envelope::rows(Some(target.to_string()), source, rows);
+    if refused > 0 {
+        envelope.status = rheo_effect::Status::Refused;
+        envelope.reason_code = "refused_bodies".to_string();
+        envelope.reason = format!(
+            "{refused} bod{} refused",
+            if refused == 1 { "y" } else { "ies" }
+        );
+    } else if differed > 0 {
+        envelope.reason_code = "not_exact".to_string();
+        envelope.reason = format!(
+            "{differed} bod{} re-emit differently",
+            if differed == 1 { "y" } else { "ies" }
+        );
+    }
+    envelope
+}
+
+fn check_exit(report: &rheo_host::update::CheckReport) -> ExitCode {
+    if report.not_exact.is_empty() && report.refused.is_empty() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn print_check(label: &str, report: &rheo_host::update::CheckReport) {
     let total = report.exact.len() + report.not_exact.len() + report.refused.len();
     println!(
-        "{}: {total} functions, {} exact ({} byte-exact), {} not exact, {} refused",
-        file.display(),
+        "{label}: {total} functions, {} exact ({} byte-exact), {} not exact, {} refused",
         report.exact.len(),
         report.byte_exact,
         report.not_exact.len(),
@@ -102,18 +177,34 @@ fn check_path_total(path: &str, diff: bool) -> Result<(ExitCode, usize), String>
             println!("  {name:<24} unread: {reason}");
         }
     }
-    // A refusal is not a pass: the check could not read the body. A clean
-    // check means every body was read and all but none re-emitted differently.
-    let read = report.exact.len() + report.not_exact.len();
-    if report.not_exact.is_empty() && report.refused.is_empty() {
-        Ok((ExitCode::SUCCESS, read))
-    } else {
-        Ok((ExitCode::FAILURE, read))
-    }
 }
 
-/// `check <dir>`: the read-only report for every code file under a directory.
-fn check_dir(dir: &Path, diff: bool) -> Result<ExitCode, String> {
+/// `check <path>`: the read-only report, printed or as one envelope.
+pub(crate) fn check_path(path: &str, diff: bool, json: bool) -> Result<ExitCode, String> {
+    let file = Path::new(path);
+    if !file.is_file() {
+        return Err(format!("{} is not a file", file.display()));
+    }
+    let Some((report, _read)) = check_file(file, diff)? else {
+        if json {
+            println!("{}", check_envelope(path, &[]).render());
+        } else {
+            println!("{}: no changed lines", file.display());
+        }
+        return Ok(ExitCode::SUCCESS);
+    };
+    let code = check_exit(&report);
+    if json {
+        let label = file.display().to_string();
+        println!("{}", check_envelope(path, &[(label, report)]).render());
+    } else {
+        print_check(&file.display().to_string(), &report);
+    }
+    Ok(code)
+}
+
+/// `check <dir>`: every code file under a directory, one report or one envelope.
+fn check_dir(dir: &Path, diff: bool, json: bool) -> Result<ExitCode, String> {
     let mut files = Vec::new();
     collect_code(dir, &mut files)?;
     if files.is_empty() {
@@ -122,6 +213,7 @@ fn check_dir(dir: &Path, diff: bool) -> Result<ExitCode, String> {
     let mut failed = false;
     let mut checked = 0usize;
     let mut read = 0usize;
+    let mut reports = Vec::new();
     for file in &files {
         // A prose doc is the doc side's, not the code adapter's: a directory
         // check reports code only and does not fail on a README.
@@ -129,16 +221,30 @@ fn check_dir(dir: &Path, diff: bool) -> Result<ExitCode, String> {
             continue;
         }
         checked += 1;
-        match check_path_total(&file.to_string_lossy(), diff) {
-            Ok((code, bodies)) => {
+        match check_file(file, diff) {
+            Ok(Some((report, bodies))) => {
                 read += bodies;
-                if code != ExitCode::SUCCESS {
-                    failed = true;
+                failed |= !report.not_exact.is_empty() || !report.refused.is_empty();
+                if json {
+                    reports.push((file.display().to_string(), report));
+                } else {
+                    print_check(&file.display().to_string(), &report);
+                }
+            }
+            Ok(None) => {
+                if !json {
+                    println!("{}: no changed lines", file.display());
                 }
             }
             Err(reason) => {
-                println!("{}: {reason}", file.display());
                 failed = true;
+                if json {
+                    let mut report = rheo_host::update::CheckReport::default();
+                    report.refused.push(("<file>".to_string(), reason));
+                    reports.push((file.display().to_string(), report));
+                } else {
+                    println!("{}: {reason}", file.display());
+                }
             }
         }
     }
@@ -151,11 +257,30 @@ fn check_dir(dir: &Path, diff: bool) -> Result<ExitCode, String> {
     // A directory that reads no body is not a clean directory: a zero count
     // and a directory of exact bodies look identical on the exit code.
     if read == 0 {
-        return Err(format!(
-            "{}: refused: {} file(s) read, 0 function bodies; a directory that reads nothing is not clean",
-            dir.display(),
-            checked
-        ));
+        let reason = format!(
+            "{checked} file(s) read, 0 function bodies; a directory that reads nothing is not clean"
+        );
+        if json {
+            let envelope = rheo_effect::Envelope::refused(
+                Some(dir.display().to_string()),
+                rheo_effect::Basis::Explicit {
+                    target: dir.display().to_string(),
+                },
+                "refused_bodies",
+                &reason,
+                Vec::new(),
+            );
+            println!("{}", envelope.render());
+        } else {
+            return Err(format!("{}: refused: {reason}", dir.display()));
+        }
+        return Ok(ExitCode::FAILURE);
+    }
+    if json {
+        println!(
+            "{}",
+            check_envelope(&dir.display().to_string(), &reports).render()
+        );
     }
     Ok(if failed {
         ExitCode::FAILURE
@@ -1282,11 +1407,10 @@ fn where_used(name: &str, root: &Path, json: bool) -> Result<ExitCode, String> {
         }
     }
     if json {
-        let rows: Vec<rheo_effect::Row> = hits
+        let rows: Vec<plugin_api::Json> = hits
             .iter()
-            .map(|(file, line, text)| rheo_effect::Row {
-                label: format!("{}:{line}", file.display()),
-                detail: text.clone(),
+            .map(|(file, line, text)| {
+                rheo_effect::row(format!("{}:{line}", file.display()), text.clone())
             })
             .collect();
         let target = root.display().to_string();
@@ -1873,10 +1997,10 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                         return Ok(Some(rebuild(&file, &name)?));
                     }
                     Target::File(file) => {
-                        return Ok(Some(check_path(&file.to_string_lossy(), diff)?));
+                        return Ok(Some(check_path(&file.to_string_lossy(), diff, json)?));
                     }
                     Target::Dir(dir) => {
-                        return Ok(Some(check_dir(&dir, diff)?));
+                        return Ok(Some(check_dir(&dir, diff, json)?));
                     }
                 }
             }
