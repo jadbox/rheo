@@ -146,19 +146,24 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
    place with the result and the reopen condition. The L7 lift law stays as a
    design option, not work. The next effort is the clause/mechanism tables and
    binding-preserving rewrites.
-5. **The optimizer's remaining churn, named by the 2026-12-02 dogfood.**
-   (a) `in <file>` splits only `.rs/.html/.md/.json/.txt`, so a TypeScript
-   prompt cannot name its file — replace the literal list with the adapter
-   registry's extension set. (b) `erased_binding` refuses on name-presence; the
-   whitepaper now states the single-read substitution law (a name that vanishes
-   because its one adjacent use was replaced by its initializer is not an
-   erasure), waiting for its gated implementation; measured 15 refusals in
-   `rheo-rust/src` and 5 in `spec_rust.rs`. (c) A reduction's integer type is
-   now the declaration's (fixed: the emitter no longer refuses `-> i32`), so
-   the optimizer is idempotent on its own loop→sum rewrite. (d) General
-   function synthesis beyond literal templates refuses by name
-   (`parse_tags` from prose). Recorded in
-   `docs/brainstorming/2026-12-02-daily-dogfood.md`.
+5. **The optimizer's remaining churn, after the use-coverage law.**
+   (a) **Done:** `in <file>` is now a path-shaped tail (one token with an
+   extension), not a language list; a `.ts` destination splits. (b) **Done:**
+   `erased_binding` implements the whitepaper's single-read substitution — a
+   binding used once on the immediately following line, whose covered line the
+   rewrite carries with the initializer (bare or parenthesised), is not an
+   erasure. Measured on `crates/rheo-rust/src`: **15 refused → 1**, proposals
+   **1 → 15**, and the rest move to `no test` (the covering-test gate is the
+   remaining limit, by design); `spec_rust.rs`: 5 refused → 1. The one refusal
+   left is a use inside a closure, which the law keeps because it may run
+   later. End-to-end, an
+   agent-written `first_word` in `tmpagent/opt-probe` was rewritten by the law
+   with its covering test, tests green, and re-optimised to canonical. (c)
+   **Done:** a reduction's integer type is the declaration's. (d) General
+   function synthesis beyond literal templates still refuses by name
+   (`parse_tags` from prose), and a `Code a typescript function … in x.ts`
+   prompt is claimed by a similarly named book before the builder — both named
+   targets.
 6. **Item 9 (tooling).** Needs item 8's F1–F3, C1–C3, R1–R3; only the A road is
    done. Re-read `docs/plantools.md` against the measured state before starting.
 7. **`Body` is a second tree.** Extract `synth_body::from_spec_block`, re-point

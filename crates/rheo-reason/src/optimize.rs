@@ -19,7 +19,8 @@
 /// in Rust, the same plus `var ` in TypeScript, and an empty slice for Python's
 /// bare `name = value`. The law is one; only the spelling is the adapter's.
 pub fn erased_binding(before: &str, after: &str, declarations: &[&str]) -> Option<String> {
-    for line in before.lines() {
+    let lines: Vec<&str> = before.lines().collect();
+    for (at, line) in lines.iter().enumerate() {
         let line = line.trim();
         let Some((pattern, value)) = declared_binding(line, declarations) else {
             continue;
@@ -42,9 +43,48 @@ pub fn erased_binding(before: &str, after: &str, declarations: &[&str]) -> Optio
         // by substring: `owner_lower =` never keeps `lower` alive, and a name
         // inside a quoted span is data, not a use.
         let kept = after.lines().any(|other| mentions(other, &name));
-        if !kept {
-            return Some(name);
+        if kept {
+            continue;
         }
+        // The single-read substitution: a binding used exactly once, on the
+        // immediately following line, is inlined when the rewrite carries the
+        // initializer. The name disappeared because its one use did; the value
+        // is evaluated once at the same point in the sequence. A second read,
+        // an intervening statement, or an initializer absent from the rewrite
+        // is still an erasure.
+        let uses: usize = lines
+            .iter()
+            .enumerate()
+            .filter(|(index, _other)| *index != at)
+            .map(|(_, other)| mention_count(other, &name))
+            .sum();
+        let initializer = value.trim().trim_end_matches(';').trim();
+        // A closure or lambda on the use line may run later, so moving the
+        // initializer into it would change when the value is evaluated. The
+        // law keeps the binding there.
+        let deferred = at + 1 < lines.len()
+            && (lines[at + 1].contains('|')
+                || lines[at + 1].contains("=>")
+                || lines[at + 1].contains("lambda "));
+        // The law may parenthesise the substituted expression; both forms are
+        // the same substitution.
+        let substituted = [initializer.to_string(), format!("({initializer})")]
+            .into_iter()
+            .filter_map(|value| substitute_token(lines[at + 1], &name, &value))
+            .any(|line| {
+                after
+                    .lines()
+                    .any(|other| squeeze_line(other) == squeeze_line(&line))
+            });
+        if uses == 1
+            && at + 1 < lines.len()
+            && mention_count(lines[at + 1], &name) == 1
+            && !deferred
+            && substituted
+        {
+            continue;
+        }
+        return Some(name);
     }
     None
 }
@@ -76,6 +116,61 @@ fn declared_binding<'a>(line: &'a str, declarations: &[&str]) -> Option<(&'a str
 
 /// Whether `name` occurs as an identifier token, outside a quoted span.
 fn mentions(line: &str, name: &str) -> bool {
+    mention_count(line, name) > 0
+}
+
+/// Replace the one identifier-token occurrence of `name` with `value`.
+fn substitute_token(line: &str, name: &str, value: &str) -> Option<String> {
+    let mut out = String::new();
+    let mut token = String::new();
+    let mut quote: Option<char> = None;
+    let mut replaced = false;
+    for ch in line.chars() {
+        if let Some(close) = quote {
+            out.push(ch);
+            if ch == close {
+                quote = None;
+            }
+            continue;
+        }
+        if matches!(ch, '"' | '\'') {
+            quote = Some(ch);
+            out.push_str(&token);
+            token.clear();
+            out.push(ch);
+            continue;
+        }
+        if ch.is_ascii_alphanumeric() || ch == '_' {
+            token.push(ch);
+            continue;
+        }
+        if token == name && !replaced {
+            out.push_str(value);
+            replaced = true;
+        } else {
+            out.push_str(&token);
+        }
+        token.clear();
+        out.push(ch);
+    }
+    if token == name && !replaced {
+        out.push_str(value);
+        replaced = true;
+    } else {
+        out.push_str(&token);
+    }
+    replaced.then_some(out)
+}
+
+/// A line with its whitespace collapsed, so a law's re-spacing is not a
+/// different substitution.
+fn squeeze_line(line: &str) -> String {
+    line.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// How many times `name` occurs as an identifier token, outside a quoted span.
+fn mention_count(line: &str, name: &str) -> usize {
+    let mut count = 0;
     let mut token = String::new();
     let mut quote: Option<char> = None;
     for ch in line.chars().chain(std::iter::once(' ')) {
@@ -95,11 +190,11 @@ fn mentions(line: &str, name: &str) -> bool {
             continue;
         }
         if token == name {
-            return true;
+            count += 1;
         }
         token.clear();
     }
-    false
+    count
 }
 
 /// A value that carries no computation.
@@ -1235,6 +1330,54 @@ mod proof_obligation_tests {
                 &["let "]
             ),
             None
+        );
+    }
+
+    #[test]
+    fn a_single_read_substitution_is_not_an_erasure() {
+        // The one use is the next line, and the rewrite carries that line with
+        // the initializer in place of the name: the name went because its use
+        // did, at the same point in the sequence.
+        let before = "let params = signature.split_once('(')?.1.split_once(')')?.0;\n    let first = params.split(',').next()?.trim();";
+        let after = "    let first = signature.split_once('(')?.1.split_once(')')?.0.split(',').next()?.trim();";
+        assert_eq!(erased_binding(before, after, &["let "]), None);
+        // An intervening statement is not adjacency.
+        assert_eq!(
+            erased_binding(
+                "let params = split(sig)?.0;\npaint(1);\nlet first = params.split(',')?;",
+                "paint(1);\nlet first = split(sig)?.0.split(',')?;",
+                &["let "]
+            ),
+            Some("params".to_string())
+        );
+        // Two reads are two uses.
+        assert_eq!(
+            erased_binding(
+                "let params = split(sig)?.0;\npaint(params, params);",
+                "paint(split(sig)?.0, split(sig)?.0);",
+                &["let "]
+            ),
+            Some("params".to_string())
+        );
+        // A global collapse is not a substitution: the covered use line was
+        // not carried, even though the initializer appears in the rewrite.
+        assert_eq!(
+            erased_binding(
+                "let a = read(p)?;\nlet b = parse(&a)?;\npaint(b);",
+                "paint(parse(&read(p)?)?);",
+                &["let "]
+            ),
+            Some("a".to_string())
+        );
+        // A closure may run later: moving the initializer inside changes when
+        // the value is evaluated, so the binding stays.
+        assert_eq!(
+            erased_binding(
+                "let x = read(p)?;\nlet f = || x + 1;",
+                "let f = || (read(p)?) + 1;",
+                &["let "]
+            ),
+            Some("x".to_string())
         );
     }
 }

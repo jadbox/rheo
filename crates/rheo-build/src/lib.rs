@@ -2232,15 +2232,27 @@ fn split_unquoted(text: &str, separator: char) -> Vec<String> {
     out
 }
 
+/// A destination is a final `in <path>`: one whitespace-free token with an
+/// extension. The law is the path's shape, not a list of languages — a new
+/// adapter's extension needs no row here, and prose ("in the file") has a
+/// space so it is not a destination.
+fn destination_token(tail: &str) -> bool {
+    let tail = tail.trim();
+    !tail.is_empty()
+        && !tail.contains(char::is_whitespace)
+        && tail.rsplit_once('.').is_some_and(|(stem, extension)| {
+            !stem.is_empty()
+                && !extension.is_empty()
+                && extension.chars().all(|ch| ch.is_ascii_alphanumeric())
+        })
+}
+
 pub(crate) fn split_destination(text: &str) -> (String, Option<PathBuf>) {
     let lower = text.to_ascii_lowercase();
     let mut best = None;
     for (index, _) in lower.match_indices(" in ") {
         let tail = text[index + 4..].trim();
-        if ["html", "rs", "md", "json", "txt"].iter().any(|extension| {
-            tail.to_ascii_lowercase()
-                .ends_with(&format!(".{extension}"))
-        }) {
+        if destination_token(tail) {
             best = Some((index, tail.to_string()));
         }
     }
@@ -2521,6 +2533,19 @@ mod tests {
             format_utc::format_utc(1_700_000_000),
             "2023-11-14T22:13:20Z"
         );
+    }
+
+    #[test]
+    fn a_destination_is_a_path_shaped_tail() {
+        // Any adapter's extension is a destination; prose is not.
+        let (body, path) = crate::split_destination("make a function in src/tool.ts");
+        assert_eq!(body, "make a function");
+        assert_eq!(path, Some(std::path::PathBuf::from("src/tool.ts")));
+        let (body, path) = crate::split_destination("say hello in the file");
+        assert_eq!(body, "say hello in the file");
+        assert_eq!(path, None);
+        let (_, path) = crate::split_destination("build a page in out/server.py");
+        assert_eq!(path, Some(std::path::PathBuf::from("out/server.py")));
     }
 
     #[test]
