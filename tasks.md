@@ -39,7 +39,7 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 
 | surface | figure | note |
 | --- | --- | --- |
-| Rust corpus **†** | **4348 clean · 0 wrong · 0 refused_synth/spec/explain · 0 lossy · 0 differs** | gate 395 at `1eecf377` measured **4348 / 0** clean |
+| Rust corpus **†** | **4349 clean · 0 wrong · 0 refused_synth/spec/explain · 0 lossy · 0 differs** | gate 396 at `a5a9c3fb` measured **4349 / 0** clean |
 | Reading the workspace **†** | **4146/4146 explained, 0 refused** (every crate's `src`) | `audit crates/*/src`; a per-crate spot check agrees |
 | Prose claims | 40 docs / **2258 claims render-exact**, binding-on-line; **0 contradictions over 252 documents** | `audit`, claim gold; contrast **15/15 recall, wrong 0** (446 claims) |
 | TypeScript | 21/21 · nanoid 20/20 · tinyglobby 20/20 · daily-ts2 24/24; **real TSX 290/299** (`picoclaw` 240/249, `medeligo-web` 50/50), 0 refused; `pathe` 48/48 | TSX is the same language as TS (one grammar fallback); a silent zero refuses by name |
@@ -48,7 +48,7 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 | Dogfood `tmpagent` **†** | **1749/1776 exact, 1690 byte-exact, 1 not-exact, 26 refused** (292 dirs, 502 files) | real agent-written code; decision 0178 names 433 callables at their binding sites (`test("label")`, `bench.add('x')`), with 12 `describe` groups; the 2 remaining file-level refusals are bodyless `.d.ts` (the named boundary); 24 bodies refuse by shape (14 bench loops whose body is an indexed assignment, 7 assert-statement shapes, 2 tail-`if` runs, 1 unprojected group); the 1 not-exact is a TS fold's `(sum, x)` binders (a loss blocked at the sentence layer; the Rust `else if` is fixed); 12 `.go` files error by name; **25/502 files print 0 functions, 0 yield no body** |
 | Registry | 20 published crates **3113/3113**; 5 JS packages **78/78** | measured sweep; causes closed in `log.md` |
 | Optimizer **†** | 9 crates: **79+ proposals, 170+ refusals, 0 failed**; every rewrite proves it erases no step; self-run on `rheo-rust/src`: **3 proposed, 152 unchanged, 15 refused (each names the binding it would erase), 0 failed** | Rust and TypeScript; a rewrite needs a covering test, a backup, and a closed round trip |
-| Gate **†** | workspace **exit 0** (gate 395, `1eecf377` clean) | 258 binaries; 13-thread cap |
+| Gate **†** | workspace **exit 0** (gate 396, `a5a9c3fb` clean) | 258 binaries; 13-thread cap |
 | Warnings **†** | clippy **0** · build **0** | `--workspace --all-targets` |
 | Construction (prose→code) | **recognition 19/20 · 9 accepted · 3 misread · 7 slot-frame refusals**; routing sound; no demo | decision 0177: slots, not phrase frames |
 
