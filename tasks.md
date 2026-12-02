@@ -55,8 +55,9 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 ## Next work (value order)
 
 1. **The refusal tails, by class.** Each class is one law, never a name list.
-   - Python **†**: 8 installed packages **5724/5727 = 99.9%**, **1 refused**,
-     **2 not exact**; `packaging` **502/502 exact**, 0 refused. The denominator
+   - Python **†**: 8 installed packages **5725/5727 = 99.96%**, **0 refused**,
+     **2 not exact** (canonical `else: if` → `elif`); `packaging` **502/502
+     exact**, 0 refused. The denominator
      fell by 39 because a `def` line inside a docstring was counted as a
      function of the module; it is the string's text, and the reader now says
      so. Closed this session: the `=`-in-string pair, the triple-quote
@@ -67,8 +68,8 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
      reader and the clause grammar disagreed), a `for … else` nested in a loop
      body (it became a sibling `otherwise`), and an assigned triple-quoted
      value (the body's line range ended at the string's own line).
-     Remaining 1: a tuple of list comprehensions (`_unlink_owner_paths`). The 2
-     not-exacts are canonical rewrites, not losses.
+     The last refusal was a tuple of comprehensions read as one comprehension
+     (the bracket must pair at the value's last character); the class is closed.
    - Probability **†**: the two HIGH defects from the audit are fixed — a range
      (`between 2 and 4` on a d6) answered `0` with a proof and now answers
      `1/2`; a narrative (`The character rolled the dice and lost.`) was claimed

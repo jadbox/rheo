@@ -87,11 +87,14 @@ fn fold_rewritten(original: &rheo_reason::spec::Spec, reread: &rheo_reason::spec
     if left.len() != right.len() {
         return false;
     }
+    // A value is stated as a quoted span (decision 0180): the two laws may
+    // quote it or not, and the span's text is the value either way.
+    let code = rheo_reason::adapter::unfence_code;
     if !left.iter().zip(&right).all(|(left, right)| {
         left.kind == right.kind
             && left.subject == right.subject
-            && left.relation == right.relation
-            && left.object == right.object
+            && code(&left.relation) == code(&right.relation)
+            && code(&left.object) == code(&right.object)
     }) {
         return false;
     }
@@ -104,9 +107,9 @@ fn fold_rewritten(original: &rheo_reason::spec::Spec, reread: &rheo_reason::spec
             .find(|effect| effect.kind == "return")
             .map(|effect| {
                 if effect.relation == "then" {
-                    effect.object.clone()
+                    code(&effect.object)
                 } else {
-                    effect.relation.clone()
+                    code(&effect.relation)
                 }
             })
     };
@@ -117,6 +120,8 @@ fn fold_rewritten(original: &rheo_reason::spec::Spec, reread: &rheo_reason::spec
 /// `.iter().copied().sum()`/`.product()`, or TypeScript's
 /// `.reduce((a, b) => a + b, …)`.
 fn is_reduction(relation: &str, iter: &str, op: &str) -> bool {
+    // A value is stated as a quoted span (decision 0180); its text is the code.
+    let relation = rheo_reason::adapter::unfence_code(relation);
     let relation = relation.trim();
     let iter = iter.trim();
     let Some(rest) = relation.strip_prefix(iter) else {

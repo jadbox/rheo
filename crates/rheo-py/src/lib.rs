@@ -2064,9 +2064,38 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
 }
 
 /// `[value * 2 for value in values if value > 0]`
+///
+/// The bracket must pair at the value's last character: a tuple of two
+/// comprehensions (`[a for …], [b for …]`) is one product, not one
+/// comprehension whose filter runs into the second.
 fn comprehension(expr: &str) -> Option<(&str, &str, &str, Option<&str>)> {
-    let inner = expr.strip_prefix('[')?.strip_suffix(']')?.trim();
-    comprehension_parts(inner)
+    let expr = expr.trim();
+    if !expr.starts_with('[') {
+        return None;
+    }
+    let mask = rheo_reason::adapter::code_mask(expr);
+    let mut depth = 0i32;
+    let mut close = None;
+    for (at, ch) in expr.char_indices() {
+        if !mask.get(at).copied().unwrap_or(true) {
+            continue;
+        }
+        match ch {
+            '[' => depth += 1,
+            ']' => {
+                depth -= 1;
+                if depth == 0 {
+                    close = Some(at);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    if close != Some(expr.len() - 1) {
+        return None;
+    }
+    comprehension_parts(&expr[1..expr.len() - 1])
 }
 
 fn comprehension_parts(inner: &str) -> Option<(&str, &str, &str, Option<&str>)> {
