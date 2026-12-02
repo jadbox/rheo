@@ -141,7 +141,17 @@ fn clause(stmt: &Stmt, nested_return: bool) -> Option<String> {
                 let [only] = then.as_slice() else {
                     return None;
                 };
-                let mut text = format!("when {}, {}", fenced(cond), clause(only, nested_return)?);
+                // A flat arm is a statement, and the grammar states a statement
+                // with `then`: `when c, sets x to v` names no mechanism, while
+                // `when c, then sets x to v` reads as the guard's body. The
+                // clause law already prefixes its own `then` for a verbatim
+                // step, so add one only when the clause does not carry it.
+                let body = clause(only, nested_return)?;
+                let mut text = if body.starts_with("then ") {
+                    format!("when {}, {}", fenced(cond), body)
+                } else {
+                    format!("when {}, then {}", fenced(cond), body)
+                };
                 if !otherwise.is_empty() {
                     text.push_str(&format!(
                         "; otherwise [{}]",
@@ -304,6 +314,19 @@ mod conjunction_tests {
     fn block_of(sentence: &str) -> crate::block::Block {
         let spec = crate::spec::project_prose("body", sentence).expect("spec");
         crate::block::Block::from_spec(&spec).expect("block")
+    }
+
+    #[test]
+    fn a_flat_guard_states_its_step_with_then() {
+        // A guard's body is a statement, and the grammar selects the statement
+        // law with `then`: without it the whole clause names no mechanism.
+        // The projection must therefore reproduce the reader's own spelling,
+        // or the sentence it emits cannot be read back.
+        let block = block_of("`f` binds `x` to `0`; when `x == 0`, then sets `x` to `1`.");
+        let sentence = of_block(&block).expect("projection");
+        assert!(sentence.contains(", then sets "), "{sentence}");
+        let spec = crate::spec::project_prose("body", &sentence).expect("re-read");
+        assert_eq!(crate::block::Block::from_spec(&spec).expect("block"), block);
     }
 
     #[test]

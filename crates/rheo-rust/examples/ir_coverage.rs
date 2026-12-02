@@ -53,6 +53,11 @@ fn main() {
     rust_files(Path::new(&root), &mut files);
     let (mut bodies, mut read, mut projected, mut blocked) = (0usize, 0usize, 0usize, 0usize);
     let (mut equal, mut differ, mut unrepresentable) = (0usize, 0usize, 0usize);
+    // The stronger law: the sentence a Block projects must read back to that
+    // Block. A projection that differs from the reader's wording but re-reads
+    // is a spelling; one that does not re-read is lost structure.
+    let (mut reread_ok, mut reread_bad) = (0usize, 0usize);
+    let mut reread_samples: Vec<(String, String)> = Vec::new();
     let mut reasons: BTreeMap<String, usize> = BTreeMap::new();
     let mut samples: Vec<(String, String, String)> = Vec::new();
     let mut classes: BTreeMap<String, usize> = BTreeMap::new();
@@ -78,6 +83,26 @@ fn main() {
                     blocked += 1;
                     match rheo_reason::sentence::of_block(&block) {
                         Some(rendered) => {
+                            match rheo_reason::sentence::of_block(&block).and_then(|text| {
+                                rheo_reason::spec::project_prose("body", &text)
+                                    .ok()
+                                    .and_then(|spec| {
+                                        rheo_reason::block::Block::from_spec(&spec).ok()
+                                    })
+                            }) {
+                                Some(back) if back == block => reread_ok += 1,
+                                other => {
+                                    reread_bad += 1;
+                                    if reread_samples.len() < 4 {
+                                        reread_samples.push((
+                                            name.clone(),
+                                            rheo_reason::sentence::of_block(&block)
+                                                .unwrap_or_default(),
+                                        ));
+                                    }
+                                    let _ = other;
+                                }
+                            }
                             let original = clause_part(&explanation).to_string();
                             if rendered == original {
                                 equal += 1;
@@ -120,6 +145,10 @@ fn main() {
     println!(
         "sentence projection: equal {equal} · differ {differ} · unrepresentable {unrepresentable}"
     );
+    println!("projection re-read: ok {reread_ok} · lost {reread_bad}");
+    for (name, text) in &reread_samples {
+        println!("LOST {name}\n  {text}");
+    }
     for (name, original, rendered) in &samples {
         println!("DIFF {name}\n  was={original}\n  now={rendered}");
     }
