@@ -43,7 +43,7 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 | Reading the workspace **†** | **4146/4146 explained, 0 refused** (every crate's `src`) | `audit crates/*/src`; a per-crate spot check agrees |
 | Prose claims | 40 docs / **2258 claims render-exact**, binding-on-line; **0 contradictions over 252 documents** | `audit`, claim gold; contrast **15/15 recall, wrong 0** (446 claims) |
 | TypeScript | 21/21 · nanoid 20/20 · tinyglobby 20/20 · daily-ts2 24/24; **real TSX 290/299** (`picoclaw` 240/249, `medeligo-web` 50/50), 0 refused; `pathe` 48/48 | TSX is the same language as TS (one grammar fallback); a silent zero refuses by name |
-| Python **†** | 8 installed packages **5744/5766 exact (99.6%), 2727 byte-exact, 19 refused, 3 not-exact**; **`packaging` 502/502 exact, 0 refused**; `filelock` 467/468 | a comment is a step; a note above a `case` arm belongs to the arm; a local `def`/`class` is a declaration step; a nested docstring keeps its blank lines and indent; `match` reads 12/12 statements; multiline docstrings, `try/except/else/finally`, `elif` at depth, binderless `with`, loop `else`, one-line bodies, destructuring targets |
+| Python **†** | 8 installed packages **5752/5766 exact (99.8%), 2765 byte-exact, 12 refused, 2 not-exact**; **`packaging` 502/502 exact, 0 refused**; `filelock` 467/468 | a comment is a step; a note above a `case` arm belongs to the arm; a local `def`/`class` is a declaration step; a nested docstring keeps its blank lines and indent; `match` reads 12/12 statements; multiline docstrings, `try/except/else/finally`, `elif` at depth, binderless `with`, loop `else`, one-line bodies, destructuring targets |
 | Probability | **25 unit + 7 gold tests; the two HIGH audit defects fixed** | exact rational spaces, seeded SplitMix64; a range is one predicate (`between 2 and 4` on a d6 = 1/2, not 0); a narrative is not a roll; a malformed space or an unparsed event refuses by name |
 | Dogfood `tmpagent` **†** | **1769/1773 exact, 1712 byte-exact, 1 not-exact, 5 refused** (292 dirs, 502 files) | real agent-written code; decision 0178 names 433 callables at their binding sites (`test("label")`, `bench.add('x')`), with 12 `describe` groups; the 5 remaining are the named tail: 2 bodyless `.d.ts`, 2 tail-`if` bodies, and the pre-existing Rust `arm_loop`; the 1 not-exact is a TS fold's `(sum, x)` binders (a loss blocked at the sentence layer; the Rust `else if` is fixed); 12 `.go` files error by name; **25/502 files print 0 functions, 0 yield no body** |
 | Registry | 20 published crates **3113/3113**; 5 JS packages **78/78** | measured sweep; causes closed in `log.md` |
@@ -55,14 +55,14 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 ## Next work (value order)
 
 1. **The refusal tails, by class.** Each class is one law, never a name list.
-   - Python **†**: 8 installed packages **5744/5766 = 99.6%**, **19 refused**;
-     `packaging` **502/502 exact**, 0 refused. The census (23 Python refusals +
-     1 `.js` file-level): the **splitter** was the largest cause; the
-     `=`-in-string pair and two of the three triple-quote bodies now read (an
-     assigned triple value still refuses). Remaining: a note before `except`
-     (2), `with` binders/resources (5), single-quote/lifetime (2), bare-name
-     word operators (2), spec `when` runs (2), mechanism cue (2), `while … else`
-     (2), a nested `for … else` (1). The 3 not-exacts are canonical
+   - Python **†**: 8 installed packages **5752/5766 = 99.8%**, **12 refused**;
+     `packaging` **502/502 exact**, 0 refused. Closed this session: the
+     `=`-in-string pair, the triple-quote return/call forms, the `with`
+     binder/resource family (patterns, places, grouped managers), and the
+     single-quote/lifetime pair (the shared quote law). Remaining 12: a note
+     before `except` (2), bare-name word operators (2), spec `when` runs (2),
+     mechanism cue (2), `while … else` (2), a nested `for … else` (1), an
+     assigned triple value (1). The 2 not-exacts are canonical
      `else: if` → `elif`, not losses.
    - Probability **†**: the two HIGH defects from the audit are fixed — a range
      (`between 2 and 4` on a d6) answered `0` with a proof and now answers
