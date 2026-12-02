@@ -396,7 +396,13 @@ fn logical_lines(body: &str) -> Result<Vec<String>, String> {
                     current.push('\n');
                     current.push_str(line.trim_end());
                 } else if !text.is_empty() {
-                    current.push(' ');
+                    // A line break before a closing bracket is not a space:
+                    // the writer states `f(a)` for a call split across lines,
+                    // and the reader must state the same span or its own
+                    // sentence cannot be re-read.
+                    if !text.starts_with([')', ']', '}']) {
+                        current.push(' ');
+                    }
                     current.push_str(text);
                 }
             }
@@ -1420,7 +1426,8 @@ fn python_clause(line: &str) -> String {
 /// A `with` header and its body clauses: `with `<r1>` as `b1`, `<r2>` [ … ]`.
 /// One scope opens a binding list, so every manager's lifetime is the block;
 /// the body is the grammar's block form. A manager that binds nothing states
-/// only its resource; a trailing comma refuses by name.
+/// only its resource. A bare trailing comma refuses by name; inside a
+/// parenthesised group it is punctuation, not a third manager.
 fn with_clause(header: &str, inner: &[String]) -> Result<String, String> {
     // The scope keyword is the source's: `with`, or `async with`. A writer that
     // dropped `async` would open the scope synchronously.
@@ -1434,8 +1441,17 @@ fn with_clause(header: &str, inner: &[String]) -> Result<String, String> {
                 .ok_or_else(|| format!("a Python control statement is not the shape: {header}"))?,
         )
     };
+    // A parenthesised manager group is one scope's header list, not one
+    // resource: `with (a, b as c,):` opens two managers. The parentheses are
+    // surface, so unwrap the group before the top-level split. A trailing
+    // comma inside the group is punctuation, not a third manager.
+    let grouped = parenthesised_group(rest);
+    let mut parts = split_with_managers(grouped.unwrap_or(rest));
+    if grouped.is_some() && parts.last().is_some_and(|part| part.trim().is_empty()) {
+        parts.pop();
+    }
     let mut managers = Vec::new();
-    for manager in split_with_managers(rest) {
+    for manager in parts {
         let manager = manager.trim();
         if manager.is_empty() {
             return Err("a Python `with` header ends with a comma".to_string());
@@ -1449,6 +1465,9 @@ fn with_clause(header: &str, inner: &[String]) -> Result<String, String> {
             // A manager that names no binding states only its resource.
             _ => rheo_reason::adapter::fence(manager),
         });
+    }
+    if managers.is_empty() {
+        return Err("a Python `with` header needs a manager".to_string());
     }
     Ok(format!(
         "{keyword} {} [{}]",
@@ -1497,6 +1516,46 @@ fn split_with_managers(text: &str) -> Vec<&str> {
     }
     parts.push(&text[start..]);
     parts
+}
+
+/// The text inside the one pair of parentheses that wraps the whole header,
+/// or nothing when they do not enclose it (`(a) + (b)`). A quote or an escape
+/// inside the group is data, not a delimiter.
+fn parenthesised_group(text: &str) -> Option<&str> {
+    let text = text.trim();
+    let rest = text.strip_prefix('(')?;
+    let bytes = rest.as_bytes();
+    let mut depth = 1i32;
+    let mut quote: Option<u8> = None;
+    let mut escaped = false;
+    let mut index = 0usize;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if let Some(close) = quote {
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == close {
+                quote = None;
+            }
+            index += 1;
+            continue;
+        }
+        match byte {
+            b'"' | b'\'' => quote = Some(byte),
+            b'(' => depth += 1,
+            b')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return (index + 1 == bytes.len()).then(|| &rest[..index]);
+                }
+            }
+            _ => {}
+        }
+        index += 1;
+    }
+    None
 }
 
 /// A `try` block: its attempt body, its caught error, its fallback body, and
@@ -3652,6 +3711,66 @@ def sign(x):
     }
 
     #[test]
+    fn a_with_binder_may_be_a_pattern_or_a_place() {
+        // A tuple binder: Python unpacks a manager into names.
+        let tuple = "def unpack(ctx):\n    with ctx as (stream, color):\n        return stream\n";
+        let prose = explain_function(tuple, "unpack").expect("tuple binder");
+        assert_eq!(
+            prose,
+            "`unpack` with `ctx` as `(stream, color)` [returns `stream`]."
+        );
+        let spec = rheo_reason::adapter::project_prose("x", &prose).expect("project");
+        let params = function_params(tuple, "unpack").expect("params");
+        let made = synthesize_spec("unpack", &params, &spec).expect("emit");
+        assert_eq!(made.source, tuple);
+
+        // A field binder: the manager binds a place, not a name.
+        let field = "def scope(obj):\n    with CancelScope() as obj._accept_scope:\n        return obj._accept_scope\n";
+        let prose = explain_function(field, "scope").expect("field binder");
+        assert_eq!(
+            prose,
+            "`scope` with `CancelScope()` as `obj._accept_scope` [returns `obj._accept_scope`]."
+        );
+        let spec = rheo_reason::adapter::project_prose("x", &prose).expect("project");
+        let params = function_params(field, "scope").expect("params");
+        let made = synthesize_spec("scope", &params, &spec).expect("emit");
+        assert_eq!(made.source, field);
+
+        // A parenthesised manager group is one scope's list: the group is
+        // surface, and the trailing comma is punctuation, not a manager.
+        let grouped = "def grouped(a, b):\n    with (\n        open(a),\n        open(b) as maybe,\n    ):\n        return maybe\n";
+        let prose = explain_function(grouped, "grouped").expect("grouped managers");
+        assert_eq!(
+            prose,
+            "`grouped` with `open(a)`, `open(b)` as `maybe` [returns `maybe`]."
+        );
+        let spec = rheo_reason::adapter::project_prose("x", &prose).expect("project");
+        let params = function_params(grouped, "grouped").expect("params");
+        let made = synthesize_spec("grouped", &params, &spec).expect("emit");
+        assert!(
+            made.source.contains("with open(a), open(b) as maybe:"),
+            "{}",
+            made.source
+        );
+        // The plain list is the same sentence, so the writer round-trips it.
+        assert_eq!(
+            explain_function(&made.source, "grouped").expect("re-read"),
+            prose
+        );
+
+        // A binder that is neither a pattern nor a place still refuses by name.
+        let broken = "def broken(ctx):\n    with ctx as left right:\n        return left\n";
+        let reason = explain_function(broken, "broken")
+            .and_then(|prose| rheo_reason::adapter::project_prose("x", &prose))
+            .and_then(|spec| {
+                let params = function_params(broken, "broken").expect("params");
+                synthesize_spec("broken", &params, &spec).map(|_| String::new())
+            })
+            .expect_err("malformed binder");
+        assert!(reason.contains("not a scoped binding"), "{reason}");
+    }
+
+    #[test]
     fn a_sequence_body_re_emits_with_its_guard_and_tail() {
         let source = "def withdraw(self, amount):\n    if amount > self.balance:\n        return False\n    self.balance -= amount\n    return True\n";
         let prose = explain_function(source, "withdraw").expect("explain");
@@ -3889,7 +4008,7 @@ def sign(x):
         let source = "def check(x: int) -> int:\n    return x + 1\n\n\ndef run(x: int) -> int:\n    y = check(\n        x,\n    )\n    return y\n";
         assert_eq!(
             explain_function(source, "run").expect("one binding"),
-            "`run` binds `y` to `check( x, )`; returns `y`."
+            "`run` binds `y` to `check( x,)`; returns `y`."
         );
         let prose = explain_function(source, "run").expect("explain");
         let spec = rheo_reason::adapter::project_prose("x", &prose).expect("project");

@@ -741,8 +741,15 @@ impl Block {
                         if !crate::code_source::is_expression(resource) {
                             return Err(format!("`{resource}` is not a scoped resource"));
                         }
-                        // A scope may name its lifetime or only open it.
-                        if !binder.is_empty() && !identifier(binder) {
+                        // A scope may name its lifetime or only open it. A
+                        // binder is a binding pattern (tuple/list) or a place
+                        // (field/index), not only a plain name: Python unpacks
+                        // a manager into either.
+                        if !binder.is_empty()
+                            && !crate::spec::is_binder_pattern(binder)
+                            && !crate::spec::is_target_pattern(binder)
+                            && !place(binder)
+                        {
                             return Err(format!("`{binder}` is not a scoped binding"));
                         }
                     }
@@ -1256,10 +1263,24 @@ mod tests {
         block.validate().expect("a scope with two bindings");
         let body = block.to_body().expect("sequence");
         assert!(matches!(body, Body::Sequence { .. }), "{body:?}");
+        // A binder is a binding pattern or a place, not only a name: Python
+        // unpacks a manager into a tuple and binds a field.
+        for binder in ["(left, right)", "[left, right]", "self.slot", "items[0]"] {
+            Block {
+                stmts: vec![Stmt::With {
+                    keyword: "with".to_string(),
+                    bindings: vec![("open(a)".to_string(), binder.to_string())],
+                    body: Vec::new(),
+                }],
+                tail: None,
+            }
+            .validate()
+            .unwrap_or_else(|error| panic!("`{binder}` should bind: {error}"));
+        }
         let broken = Block {
             stmts: vec![Stmt::With {
                 keyword: "with".to_string(),
-                bindings: vec![("open(a)".to_string(), "left, right".to_string())],
+                bindings: vec![("open(a)".to_string(), "left right".to_string())],
                 body: Vec::new(),
             }],
             tail: None,

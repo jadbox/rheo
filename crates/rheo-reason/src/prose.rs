@@ -655,7 +655,12 @@ pub fn flatten(text: &str) -> String {
             .rsplit([' ', '\t', '\n'])
             .next()
             .is_some_and(|word| matches!(word, "is" | "not" | "in" | "and" | "or"));
+        // `:=` is one operator: its colon does not bind to the left, so the
+        // space the source wrote before it stays. A dict colon or a slice
+        // colon still binds left.
+        let walrus = ch == ':' && text[at..].chars().nth(1).is_some_and(|next| next == '=');
         let binds = matches!(ch, '.' | ',' | ')' | ']' | '?' | ':')
+            && !walrus
             && !(ch == '.' && (ellipsis || after_operator));
         if space && !out.is_empty() && !binds {
             out.push(' ');
