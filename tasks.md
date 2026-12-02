@@ -43,7 +43,7 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 | Reading the workspace **†** | **4146/4146 explained, 0 refused** (every crate's `src`) | `audit crates/*/src`; a per-crate spot check agrees |
 | Prose claims | 40 docs / **2258 claims render-exact**, binding-on-line; **0 contradictions over 252 documents** | `audit`, claim gold; contrast **15/15 recall, wrong 0** (446 claims) |
 | TypeScript | 21/21 · nanoid 20/20 · tinyglobby 20/20 · daily-ts2 24/24; **real TSX 290/299** (`picoclaw` 240/249, `medeligo-web` 50/50), 0 refused; `pathe` 48/48 | TSX is the same language as TS (one grammar fallback); a silent zero refuses by name |
-| Python **†** | 8 installed packages **5739/5766 exact (99.5%), 2726 byte-exact, 24 refused, 3 not-exact**; **`packaging` 502/502 exact, 0 refused**; `filelock` 467/468 | a comment is a step; a note above a `case` arm belongs to the arm; a local `def`/`class` is a declaration step; a nested docstring keeps its blank lines and indent; `match` reads 12/12 statements; multiline docstrings, `try/except/else/finally`, `elif` at depth, binderless `with`, loop `else`, one-line bodies, destructuring targets |
+| Python **†** | 8 installed packages **5741/5765 exact (99.6%), 2726 byte-exact, 22 refused, 3 not-exact**; **`packaging` 502/502 exact, 0 refused**; `filelock` 467/468 | a comment is a step; a note above a `case` arm belongs to the arm; a local `def`/`class` is a declaration step; a nested docstring keeps its blank lines and indent; `match` reads 12/12 statements; multiline docstrings, `try/except/else/finally`, `elif` at depth, binderless `with`, loop `else`, one-line bodies, destructuring targets |
 | Probability | **25 unit + 7 gold tests; the two HIGH audit defects fixed** | exact rational spaces, seeded SplitMix64; a range is one predicate (`between 2 and 4` on a d6 = 1/2, not 0); a narrative is not a roll; a malformed space or an unparsed event refuses by name |
 | Dogfood `tmpagent` **†** | **1336/1398 exact, 1278 byte-exact, 1 not-exact, 61 refused** (292 dirs, 502 files) | real agent-written code; the 61 are **4 shapes**: 56 files of named callables (decision 0178; up to 357 bodies), 2 bodyless `.d.ts`, 2 tail-`if` runs, 1 range fold; the 1 not-exact is a TS fold's `(sum, x)` binders (a loss, blocked at the sentence layer; the Rust `else if` is fixed); 12 `.go` files error by name; **23/502 files print 0 functions, 79 yield no body** (the old 74/502 figure does not reproduce) |
 | Registry | 20 published crates **3113/3113**; 5 JS packages **78/78** | measured sweep; causes closed in `log.md` |
@@ -55,12 +55,14 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 ## Next work (value order)
 
 1. **The refusal tails, by class.** Each class is one law, never a name list.
-   - Python **†**: 8 installed packages **5739/5766 = 99.5%**, **24 refused**;
-     `packaging` **502/502 exact**, 0 refused. A local `def`/`class`/`function`
-     is a declaration step (shared vocabulary), and a nested declaration keeps
-     its docstring's blank lines and indent — 8 more real bodies read. The 24
-     refused are not yet bucketed by cause; bucket before the next law; the 3
-     not-exact are the checker's canonical tier.
+   - Python **†**: 8 installed packages **5741/5765 = 99.6%**, **22 refused**;
+     `packaging` **502/502 exact**, 0 refused. The census (23 Python refusals +
+     1 `.js` file-level): the **splitter** is the largest cause (5 left:
+     triple-quote continuation 3, comment before `except` 2; the `=`-in-string
+     pair is fixed), then `with` binders/resources (5), single-quote/lifetime
+     (2), bare-name word operators (2), spec `when` runs (2), mechanism cue (2),
+     `while … else` (2), a nested `for … else` (1). The 3 not-exacts are
+     canonical `else: if` → `elif`, not losses.
    - Probability **†**: the two HIGH defects from the audit are fixed — a range
      (`between 2 and 4` on a d6) answered `0` with a proof and now answers
      `1/2`; a narrative (`The character rolled the dice and lost.`) was claimed
