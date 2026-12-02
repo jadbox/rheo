@@ -1220,6 +1220,27 @@ fn rust_state_call(
     })
 }
 
+fn reindent(value: &str, pad: &str) -> String {
+    let mut lines = value.lines();
+    let Some(first) = lines.next() else {
+        return String::new();
+    };
+    let mut out = first.trim_start().to_string();
+    for line in lines {
+        if line.trim().is_empty() {
+            out.push('\n');
+            continue;
+        }
+        let shift = line.len() - line.trim_start().len();
+        out.push_str(&format!(
+            "\n{pad}{}{}",
+            " ".repeat(shift),
+            line.trim_start()
+        ));
+    }
+    out
+}
+
 fn rust_sequence(
     stmts: &[rheo_reason::adapter::Stmt],
     indent: usize,
@@ -1234,20 +1255,20 @@ fn rust_sequence(
             Stmt::Let {
                 decl,
                 value: Expr::Text(text),
-            } => out.push_str(&format!("{pad}let {decl} = {text};\n")),
+            } => out.push_str(&format!("{pad}let {decl} = {};\n", reindent(text, &pad))),
             Stmt::Let { .. } => return Err("a sequence binding is a quoted value".to_string()),
             Stmt::Store { value } => {
                 // A block statement (`if`, `match`, `loop`, …) is not
                 // terminated: a `;` after the brace is a separate empty
                 // statement, and the source does not carry one.
-                let value = value.clone();
+                let value = reindent(value, &pad);
                 if value.trim_end().ends_with(';') {
                     // A restated span carries its own terminator.
                     out.push_str(&format!("{pad}{value}\n"));
                 } else if rheo_reason::adapter::block_statement(&value) {
                     out.push_str(&format!("{pad}{value}\n"));
                 } else {
-                    out.push_str(&format!("{pad}{value};\n"));
+                    out.push_str(&format!("{pad}{};\n", reindent(&value, &pad)));
                 }
             }
             Stmt::Return { value } => {
@@ -1266,7 +1287,7 @@ fn rust_sequence(
                 } else if tail {
                     out.push_str(&format!("{pad}{value};\n"));
                 } else {
-                    out.push_str(&format!("{pad}return {value};\n"));
+                    out.push_str(&format!("{pad}return {};\n", reindent(value, &pad)));
                 }
             }
             Stmt::Match { scrutinee, arms } => {

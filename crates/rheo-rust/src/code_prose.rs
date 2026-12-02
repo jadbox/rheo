@@ -364,7 +364,10 @@ fn explain_body(name: &str, body: &str) -> Result<String, String> {
     made
 }
 
-fn explain_body_inner(name: &str, body: &str) -> Result<String, String> {
+fn explain_body_inner(name: &str, entered: &str) -> Result<String, String> {
+    // One body, one dedent: a clause span is carried relative to its block.
+    let body = crate::reader_seq::dedented(entered);
+    let body = body.as_str();
     // An empty body (comments are already stripped) is one clause: the
     // function does nothing.
     if body.trim().is_empty() {
@@ -1563,9 +1566,11 @@ fn bracket_guard_body(then: String, then_composed: bool, inner: &str) -> String 
     // A run whose arm carries a block statement (`unsafe { … }`) needs the
     // bracket: the `; ` after its first clause would end the guard and the
     // rest would run unconditionally (probe9 `f`, probe11 `cc`).
-    let block_stmt = then.contains("unsafe {");
-    let multi_clause =
-        block_stmt && rheo_reason::adapter::split_outside_fences(&then, "; ").is_some();
+    // A run whose arm carries a block statement (`unsafe { … }`) needs the
+    // bracket: the `; ` after its first clause would end the guard and the
+    // rest would run unconditionally (probe9 `f`, probe11 `cc`).
+    let multi_clause = then.contains("unsafe {")
+        && rheo_reason::adapter::split_outside_fences(&then, "; ").is_some();
     if tail_binding
         || nested
         || multiple_controls

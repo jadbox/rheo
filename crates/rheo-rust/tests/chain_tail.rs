@@ -558,11 +558,12 @@ fn the_two_else_spellings_keep_their_form() {
     let sentence = explain_function(braced).expect("explain");
     let spec = project_prose("test", &sentence).expect("spec");
     let made = synth_with(&spec, Some("fn take(iter: &mut I, out: &mut Vec<u8>)")).expect("synth");
-    assert!(
-        made.body.contains("} else {\n            if "),
-        "{}",
-        made.body
+    eprintln!(
+        "MADE:
+{}",
+        made.source
     );
+    assert!(made.body.contains("} else {\n        if "), "{}", made.body);
     assert!(!made.body.contains("} else if "), "{}", made.body);
 }
 
