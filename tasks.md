@@ -52,11 +52,10 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 ## Next work (value order)
 
 1. **The refusal tails, by class.** Each class is one law, never a name list.
-   - Python (10 refused; 55 not-exact): **34 suffix comments** (decision 0170;
-     losers 11/12 show the note must attach at the clause builder), **21 own-line
-     only** -- and the detail pair for the first of them is token-identical to its
-     emitted text, so the *instrument* disagrees with the comparator: settle that
-     before the residual can be named.
+   - Python (10 refused; 6 not-exact): the 55 collapsed when the comparison stopped
+     letting a quote inside a comment flip the string state (a reporting artifact,
+     not unread bodies; 437 -> 486 exact). Left: 34 suffix comments (decision 0170;
+     losers 11/12), 4 `otherwise` refusals from a comment before an `else`.
    - Rust (1 on `regex-syntax`): only `add` -- the arm bracket (losers 5-10). Its
      emitter is found by grepping the unique marker across `Generated {` sites,
      not by trace order. `from_name` reads now (a statement before a dispatch is
