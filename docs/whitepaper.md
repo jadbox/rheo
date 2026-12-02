@@ -1939,6 +1939,17 @@ writer without the keyword spells a flag and refuses by name when it cannot.
 The success arm requires a caught type — without one, "raised nothing" has no
 meaning.
 
+**A nested body is compared at its own base.** Prose is context-free: a method
+inside a class is read and written at column 0, so the source text it is
+compared against is dedented by the head line's own indentation, and nothing
+deeper is touched (a string's inner indentation is its content). Without this,
+every nested body is unverifiable while the *emitted* code is correct.
+
+**An `elif` is an else arm.** `if A … elif B …` states that `B` is the else of
+`A`, not a second `if`: writing it as a sibling `if` runs it after `A` took its
+branch, which changes the program. A run of `elif`s nests, one `otherwise`
+inside the previous, at any depth, and the writer spells `elif` at that depth.
+
 **A caught type is a span, not a name.** `except (A, B):` is one relation: the
 handler's type is a code span the adapter emits verbatim, so a tuple is the same
 clause as one name. A bare `except:` is still refused, because the type it

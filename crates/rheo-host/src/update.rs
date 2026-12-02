@@ -440,10 +440,6 @@ fn check_py(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRepor
         if !in_scope(source, start, end, lines) {
             continue;
         }
-        let slice = &source[start..end];
-        // A docstring spans lines; the sentence carries it on one, so its
-        // layout cannot be verified: refuse it by name rather than report a
-        // rewrite. `explain` still states the body's mechanism.
         // The printed name carries its owner and decorator; the writer emits
         // the source's own `def` spelling.
         let bare = rheo_py::bare_name(&name).to_string();
@@ -457,8 +453,10 @@ fn check_py(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRepor
         });
         match made {
             Ok((spec, made)) => {
-                if rheo_py::normalize_source(&made.source) == rheo_py::normalize_source(slice) {
-                    if made.source.trim() == slice.trim() {
+                if rheo_py::normalize_source(&made.source)
+                    == rheo_py::normalize_source(&rheo_py::own_text(source, start, end))
+                {
+                    if made.source.trim() == rheo_py::own_text(source, start, end).trim() {
                         report.byte_exact += 1;
                     } else {
                         report.layout_only += 1;
@@ -478,7 +476,7 @@ fn check_py(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRepor
                     if std::env::var_os("RHEO_CHECK_DETAIL").is_some() {
                         eprintln!(
                             "{name}\n current: {}\n emitted: {}",
-                            rheo_py::normalize_source(slice),
+                            rheo_py::normalize_source(&rheo_py::own_text(source, start, end)),
                             rheo_py::normalize_source(&made.source)
                         );
                     }
@@ -1582,7 +1580,6 @@ fn optimize_py_with(
             ));
             continue;
         };
-        let slice = &source[start..end];
         // The printed name carries its owner and decorator; the writer emits
         // the source's own `def` spelling.
         let bare = rheo_py::bare_name(&name).to_string();
@@ -1595,7 +1592,9 @@ fn optimize_py_with(
         });
         match made {
             Ok(made) => {
-                if rheo_py::normalize_source(&made.source) == rheo_py::normalize_source(slice) {
+                if rheo_py::normalize_source(&made.source)
+                    == rheo_py::normalize_source(&rheo_py::own_text(&source, start, end))
+                {
                     report.unchanged.push(name);
                     continue;
                 }

@@ -573,14 +573,47 @@ fn loop_tail(name: &str, prefix: &str, body: &str) -> Result<String, String> {
     Ok(format!("{lead}{glue}{body_form}{tail}."))
 }
 
+/// A chain of guard arms: the first is a `when`, each later arm is the
+/// previous arm's `otherwise`, so the writer can spell `elif` at any depth.
+/// `last` is the closing `else` block when the source stated one.
+fn nested_otherwise(arms: &[String], last: Option<&str>) -> String {
+    let mut chain = last.unwrap_or_default().to_string();
+    for arm in arms.iter().rev() {
+        chain = if chain.is_empty() {
+            arm.clone()
+        } else {
+            format!("{arm}; otherwise [{chain}]")
+        };
+    }
+    chain
+}
+
+fn chain_arms(arms: &[(String, String)]) -> String {
+    let arms: Vec<String> = arms
+        .iter()
+        .map(|(condition, value)| {
+            format!(
+                "when {} [returns {}]",
+                rheo_reason::adapter::fence(condition),
+                rheo_reason::adapter::fence(value)
+            )
+        })
+        .collect();
+    nested_otherwise(&arms, None)
+}
+
 /// A body as clauses, one per top-level statement: the syntax table for a
 /// leaf, and the splitter's form rules for a guard and a nested loop. The
 /// mechanism names are the shared grammar's; this function decides only the
 /// sentence form the source's block structure carries.
 fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
     let mut out = Vec::new();
+    // A bracketed `elif` chain: the index of its `otherwise` clause and the
+    // arms stated so far. A later `elif` or `else` nests inside the last one.
+    let mut elif_chain: Option<(usize, Vec<String>)> = None;
     let mut at = 0;
     while at < block.len() {
+        let chain_at = elif_chain.take();
         let line = block[at];
         if line.trim().is_empty() {
             at += 1;
@@ -718,20 +751,14 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
                 if any_elif {
                     // An `elif` is the else-if form, not a second `if`: state
                     // the nested chain so the writer can spell `elif`/`else`.
-                    for (index, (condition, value)) in arms.iter().enumerate() {
-                        if index == 0 {
-                            out.push(format!(
-                                "when {} [returns {}]",
-                                rheo_reason::adapter::fence(condition),
-                                rheo_reason::adapter::fence(value)
-                            ));
-                        } else {
-                            out.push(format!(
-                                "otherwise [when {} [returns {}]]",
-                                rheo_reason::adapter::fence(condition),
-                                rheo_reason::adapter::fence(value)
-                            ));
-                        }
+                    // A chain read from an `elif` starts *inside* the preceding
+                    // arm's otherwise; stating it as a sibling `when` would
+                    // make a second `if`, which runs when the first arm does.
+                    let chain = chain_arms(&arms);
+                    if header.starts_with("elif ") {
+                        out.push(format!("otherwise [{chain}]"));
+                    } else {
+                        out.push(chain);
                     }
                     // A bare fallthrough is a sibling tail, not an `else:`
                     // branch: the source kept the return after the chain.
@@ -807,19 +834,28 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
             }
             // Otherwise the guard brackets its body.
             let inner_text = inner_clauses.join("; ");
-            out.push(if header.starts_with("elif ") {
-                format!(
-                    "otherwise [when {} [{}]]",
-                    rheo_reason::adapter::fence(condition.trim()),
-                    inner_text
-                )
+            let arm = format!(
+                "when {} [{}]",
+                rheo_reason::adapter::fence(condition.trim()),
+                inner_text
+            );
+            if header.starts_with("elif ") {
+                // An `elif` is the preceding arm's `otherwise`, and a run of
+                // them nests, so the writer can spell `elif` at any depth.
+                match chain_at {
+                    Some((index, mut arms)) => {
+                        arms.push(arm);
+                        out[index] = format!("otherwise [{}]", nested_otherwise(&arms, None));
+                        elif_chain = Some((index, arms));
+                    }
+                    None => {
+                        out.push(format!("otherwise [{arm}]"));
+                        elif_chain = Some((out.len() - 1, vec![arm]));
+                    }
+                }
             } else {
-                format!(
-                    "when {} [{}]",
-                    rheo_reason::adapter::fence(condition.trim()),
-                    inner_text
-                )
-            });
+                out.push(arm);
+            }
             at = end;
             continue;
         }
@@ -870,7 +906,15 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
         }
         if header == "else" {
             let inner = body_clauses(&block[at + 1..end])?;
-            out.push(format!("otherwise [{}]", inner.join("; ")));
+            let body = inner.join("; ");
+            // An `else` closes the nearest chain: inside the last `elif`'s
+            // otherwise, not beside it.
+            match chain_at {
+                Some((index, arms)) => {
+                    out[index] = format!("otherwise [{}]", nested_otherwise(&arms, Some(&body)));
+                }
+                None => out.push(format!("otherwise [{body}]")),
+            }
             at = end;
             continue;
         }
@@ -1568,6 +1612,37 @@ pub fn synthesize_spec_with(
     })
 }
 
+/// A function's text dedented by its head's own line indentation. Prose is
+/// context-free: a method inside a class is read and written at column 0, so
+/// the comparison must see its text that way too. Only the head line's prefix
+/// is removed from each line, so a string's own deeper content is untouched.
+pub fn own_text(source: &str, start: usize, end: usize) -> String {
+    let line_start = source[..start].rfind('\n').map(|at| at + 1).unwrap_or(0);
+    let head = &source[line_start..start];
+    let base = if head.chars().all(|ch| ch == ' ' || ch == '\t') {
+        head
+    } else {
+        ""
+    };
+    let slice = &source[start..end];
+    let mut lines = slice.lines();
+    let Some(first) = lines.next() else {
+        return String::new();
+    };
+    let mut out = String::from(first.trim_start());
+    for line in lines {
+        out.push('\n');
+        match line.strip_prefix(base) {
+            Some(rest) => out.push_str(rest),
+            None => out.push_str(line),
+        }
+    }
+    if slice.ends_with('\n') {
+        out.push('\n');
+    }
+    out
+}
+
 /// The token stream: whitespace is layout, and so is its placement beside a
 /// bracket, a comma, or a colon. A quoted span is one token, kept verbatim.
 pub fn normalize_source(source: &str) -> String {
@@ -1875,6 +1950,40 @@ fn py_source(
     }
 }
 
+/// A guard and its arms. An arm whose only statement is another guard is the
+/// `elif` spelling at the same indent, whatever depth the chain reaches; any
+/// other block is `else`.
+fn py_when(
+    out: &mut String,
+    cond: &str,
+    then: &[rheo_reason::adapter::Stmt],
+    otherwise: &[rheo_reason::adapter::Stmt],
+    indent: usize,
+    keyword: &str,
+) -> Result<(), String> {
+    use rheo_reason::adapter::Stmt;
+    let pad = "    ".repeat(indent);
+    out.push_str(&format!("{pad}{keyword} {cond}:\n"));
+    out.push_str(&py_sequence(then, indent + 1, None)?);
+    if otherwise.is_empty() {
+        return Ok(());
+    }
+    if let [
+        Stmt::When {
+            cond,
+            then,
+            otherwise,
+            ..
+        },
+    ] = otherwise
+    {
+        return py_when(out, cond, then, otherwise, indent, "elif");
+    }
+    out.push_str(&format!("{pad}else:\n"));
+    out.push_str(&py_sequence(otherwise, indent + 1, None)?);
+    Ok(())
+}
+
 /// A statement sequence, one `Stmt` row per statement: Python's own syntax
 /// for the shared block IR. The forms are the source's; an unread row refuses.
 fn py_sequence(
@@ -1969,30 +2078,8 @@ fn py_stmt(stmt: &rheo_reason::adapter::Stmt, indent: usize) -> Result<String, S
             if cond.trim_start().starts_with("let ") {
                 return Err("Python has no `if let`".to_string());
             }
-            let mut out = format!("{pad}if {cond}:\n");
-            out.push_str(&py_sequence(then, indent + 1, None)?);
-            if !otherwise.is_empty() {
-                // A chained arm is Python's `elif`; a nested block is `else`.
-                if let [
-                    Stmt::When {
-                        cond,
-                        then,
-                        otherwise,
-                        ..
-                    },
-                ] = otherwise.as_slice()
-                {
-                    out.push_str(&format!("{pad}elif {cond}:\n"));
-                    out.push_str(&py_sequence(then, indent + 1, None)?);
-                    if !otherwise.is_empty() {
-                        out.push_str(&format!("{pad}else:\n"));
-                        out.push_str(&py_sequence(otherwise, indent + 1, None)?);
-                    }
-                } else {
-                    out.push_str(&format!("{pad}else:\n"));
-                    out.push_str(&py_sequence(otherwise, indent + 1, None)?);
-                }
-            }
+            let mut out = String::new();
+            py_when(&mut out, cond, then, otherwise, indent, "if")?;
             Ok(out)
         }
         Stmt::While { cond, body } => {
@@ -2618,6 +2705,35 @@ mod tests {
         let body = function_body(source, "f").expect("body");
         assert!(body.contains("return specifier"), "{body}");
         assert!(function_range(source, "f").is_some());
+    }
+
+    #[test]
+    fn an_elif_after_a_bracketed_arm_is_an_else_arm() {
+        // The first arm's body is a guard, so the chain reader brackets it; the
+        // `elif` that follows is still an else arm. Stating it as a sibling
+        // `when` would write a second `if`, which runs when the first arm did.
+        let source = "def f(a, b, c):\n    if a:\n        if b:\n            c = 1\n    elif c:\n        return 2\n    return c\n";
+        assert_eq!(
+            explain_function(source, "f").expect("elif"),
+            "`f` when `a` [when `b` [sets `c` to `1`]]; otherwise [when `c` [returns `2`]]; returns `c`."
+        );
+        let params = function_params(source, "f").expect("params");
+        let spec =
+            rheo_reason::adapter::project_prose("p", &explain_function(source, "f").unwrap())
+                .expect("spec");
+        let made = synthesize_spec_with("f", &params, None, &spec).expect("synth");
+        assert_eq!(made.source, source);
+        // A run of `elif`s nests, at any depth.
+        let three = "def g(a, b, c, d):\n    x = 0\n    if a:\n        if b:\n            x = 1\n    elif c:\n        x = 2\n    elif d:\n        x = 3\n    return x\n";
+        assert_eq!(
+            explain_function(three, "g").expect("three"),
+            "`g` binds `x` to `0`; when `a` [when `b` [sets `x` to `1`]]; otherwise [when `c` [sets `x` to `2`]; otherwise [when `d` [sets `x` to `3`]]]; returns `x`."
+        );
+        let params = function_params(three, "g").expect("params");
+        let spec = rheo_reason::adapter::project_prose("p", &explain_function(three, "g").unwrap())
+            .expect("spec");
+        let made = synthesize_spec_with("g", &params, None, &spec).expect("synth");
+        assert_eq!(made.source, three);
     }
 
     #[test]
