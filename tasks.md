@@ -43,9 +43,9 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 | Reading the workspace **†** | **4146/4146 explained, 0 refused** (every crate's `src`) | `audit crates/*/src`; a per-crate spot check agrees |
 | Prose claims | 40 docs / **2258 claims render-exact**, binding-on-line; **0 contradictions over 252 documents** | `audit`, claim gold; contrast **15/15 recall, wrong 0** (446 claims) |
 | TypeScript | 21/21 · nanoid 20/20 · tinyglobby 20/20 · daily-ts2 24/24; **real TSX 290/299** (`picoclaw` 240/249, `medeligo-web` 50/50), 0 refused; `pathe` 48/48 | TSX is the same language as TS (one grammar fallback); a silent zero refuses by name |
-| Python **†** | 8 installed packages **5741/5765 exact (99.6%), 2726 byte-exact, 22 refused, 3 not-exact**; **`packaging` 502/502 exact, 0 refused**; `filelock` 467/468 | a comment is a step; a note above a `case` arm belongs to the arm; a local `def`/`class` is a declaration step; a nested docstring keeps its blank lines and indent; `match` reads 12/12 statements; multiline docstrings, `try/except/else/finally`, `elif` at depth, binderless `with`, loop `else`, one-line bodies, destructuring targets |
+| Python **†** | 8 installed packages **5744/5766 exact (99.6%), 2727 byte-exact, 19 refused, 3 not-exact**; **`packaging` 502/502 exact, 0 refused**; `filelock` 467/468 | a comment is a step; a note above a `case` arm belongs to the arm; a local `def`/`class` is a declaration step; a nested docstring keeps its blank lines and indent; `match` reads 12/12 statements; multiline docstrings, `try/except/else/finally`, `elif` at depth, binderless `with`, loop `else`, one-line bodies, destructuring targets |
 | Probability | **25 unit + 7 gold tests; the two HIGH audit defects fixed** | exact rational spaces, seeded SplitMix64; a range is one predicate (`between 2 and 4` on a d6 = 1/2, not 0); a narrative is not a roll; a malformed space or an unparsed event refuses by name |
-| Dogfood `tmpagent` **†** | **1336/1398 exact, 1278 byte-exact, 1 not-exact, 61 refused** (292 dirs, 502 files) | real agent-written code; the 61 are **4 shapes**: 56 files of named callables (decision 0178; up to 357 bodies), 2 bodyless `.d.ts`, 2 tail-`if` runs, 1 range fold; the 1 not-exact is a TS fold's `(sum, x)` binders (a loss, blocked at the sentence layer; the Rust `else if` is fixed); 12 `.go` files error by name; **23/502 files print 0 functions, 79 yield no body** (the old 74/502 figure does not reproduce) |
+| Dogfood `tmpagent` **†** | **1749/1776 exact, 1690 byte-exact, 1 not-exact, 26 refused** (292 dirs, 502 files) | real agent-written code; decision 0178 names 433 callables at their binding sites (`test("label")`, `bench.add('x')`), with 12 `describe` groups; the 2 remaining file-level refusals are bodyless `.d.ts` (the named boundary); 24 bodies refuse by shape (14 bench loops whose body is an indexed assignment, 7 assert-statement shapes, 2 tail-`if` runs, 1 unprojected group); the 1 not-exact is a TS fold's `(sum, x)` binders (a loss blocked at the sentence layer; the Rust `else if` is fixed); 12 `.go` files error by name; **25/502 files print 0 functions, 0 yield no body** |
 | Registry | 20 published crates **3113/3113**; 5 JS packages **78/78** | measured sweep; causes closed in `log.md` |
 | Optimizer **†** | 9 crates: **79+ proposals, 170+ refusals, 0 failed**; every rewrite proves it erases no step; self-run on `rheo-rust/src`: **3 proposed, 152 unchanged, 15 refused (each names the binding it would erase), 0 failed** | Rust and TypeScript; a rewrite needs a covering test, a backup, and a closed round trip |
 | Gate **†** | workspace **exit 0** (gate 395, `1eecf377` clean) | 258 binaries; 13-thread cap |
@@ -55,14 +55,15 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 ## Next work (value order)
 
 1. **The refusal tails, by class.** Each class is one law, never a name list.
-   - Python **†**: 8 installed packages **5741/5765 = 99.6%**, **22 refused**;
+   - Python **†**: 8 installed packages **5744/5766 = 99.6%**, **19 refused**;
      `packaging` **502/502 exact**, 0 refused. The census (23 Python refusals +
-     1 `.js` file-level): the **splitter** is the largest cause (5 left:
-     triple-quote continuation 3, comment before `except` 2; the `=`-in-string
-     pair is fixed), then `with` binders/resources (5), single-quote/lifetime
-     (2), bare-name word operators (2), spec `when` runs (2), mechanism cue (2),
-     `while … else` (2), a nested `for … else` (1). The 3 not-exacts are
-     canonical `else: if` → `elif`, not losses.
+     1 `.js` file-level): the **splitter** was the largest cause; the
+     `=`-in-string pair and two of the three triple-quote bodies now read (an
+     assigned triple value still refuses). Remaining: a note before `except`
+     (2), `with` binders/resources (5), single-quote/lifetime (2), bare-name
+     word operators (2), spec `when` runs (2), mechanism cue (2), `while … else`
+     (2), a nested `for … else` (1). The 3 not-exacts are canonical
+     `else: if` → `elif`, not losses.
    - Probability **†**: the two HIGH defects from the audit are fixed — a range
      (`between 2 and 4` on a d6) answered `0` with a proof and now answers
      `1/2`; a narrative (`The character rolled the dice and lost.`) was claimed
@@ -71,8 +72,12 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
      (`roll 2d6 banana`) refuses instead of answering without it.
    - Rust: `regex-syntax` `error.rs` **11/11 byte-exact**; `add` is closed by the
      site-scoped bracket (0175).
-   - TS/JS **†**: 56 of the 61 tmpagent refusals are callables with no declared
-     name (test/bench callbacks); the name is the binding site (0178). The two
+   - TS/JS **†**: decision 0178 landed. A callable bound at a call is named by
+     its binding site (`test("label")`, `bench.add('x')`, a line qualifier on a
+     repeat), a `describe` nests, and a callback with no literal label is not a
+     body; the writer re-emits the call. The 56 file-level refusals are gone;
+     the remaining 24 are body shapes (14 benchmark loops with an indexed
+     assignment, 7 assert statements, 2 tail-`if` runs, 1 group). The one
      not-exact is a loss blocked at the sentence layer: a TS fold's `(sum, x)`
      binders; the Rust `else if` was fixed (`9860c7f2`).
    - Construction: routing is sound, recognition is 19/20; the **slot readers**
@@ -178,12 +183,12 @@ contracts this file tracks:
 
 ## Open defects (open only; fixed records are in the log)
 
-- **A triple-quoted value is refused, and joining it is a re-indent loss.** A
-  `return dedent(\n f"""…"""\n)` body refuses because the logical join and the
-  clause split disagree. Joining the logical line alone reads the body but
-  re-emits the string's content four spaces deeper (a loss, not a canonical
-  spelling). The fix must be string-aware re-indentation shared by the writer
-  and the joiner, verified byte-exact.
+- **An assigned triple-quoted value refuses; a tail return is not exact.** The
+  try/else-return and call forms now read and re-explain. `x = f"""…"""` in a
+  nested assignment is still cut at the string, and a function whose whole body
+  is one `return dedent(f"""…""")` (the tail-value writer) is not exact because
+  its continuation lines are not padded. Both are the same span law, not a new
+  one.
 - **A fold drops its binder names.** A TS `reduce((sum, x) => sum + x, 0)`
   re-emits as `reduce((a, b) => a + b, 0)`. The loss is before `Body::Fold`: the
   reader's `reduction_parts` verifies `left op right` and discards the names;
