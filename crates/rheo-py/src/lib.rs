@@ -291,26 +291,75 @@ fn function_body(source: &str, name: &str) -> Result<String, String> {
 }
 
 fn close_paren(text: &str) -> Option<usize> {
+    // A quoted run and a comment are opaque: a `)` inside a string, a triple
+    // quote, or a `# constructor's` comment does not close the list.
+    let chars: Vec<char> = text.chars().collect();
+    let mut byte_at = Vec::with_capacity(chars.len() + 1);
+    let mut byte = 0usize;
+    for ch in &chars {
+        byte_at.push(byte);
+        byte += ch.len_utf8();
+    }
+    byte_at.push(byte);
     let mut depth = 0usize;
-    let mut quote = None;
-    for (index, ch) in text.char_indices() {
-        if let Some(open) = quote {
-            if ch == open {
-                quote = None;
+    let mut quote: Option<char> = None;
+    let mut triple = false;
+    let mut escaped = false;
+    let mut in_comment = false;
+    let mut i = 0;
+    while i < chars.len() {
+        let ch = chars[i];
+        if in_comment {
+            if ch == '\n' {
+                in_comment = false;
             }
+            i += 1;
+            continue;
+        }
+        if let Some(open) = quote {
+            let closes = !escaped && ch == open;
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            }
+            if closes {
+                if triple {
+                    if chars.get(i + 1) == Some(&open) && chars.get(i + 2) == Some(&open) {
+                        quote = None;
+                        triple = false;
+                        i += 3;
+                        continue;
+                    }
+                } else {
+                    quote = None;
+                }
+            }
+            i += 1;
+            continue;
+        }
+        if ch == '#' {
+            in_comment = true;
+            i += 1;
+            continue;
+        }
+        if matches!(ch, '"' | '\'') {
+            quote = Some(ch);
+            triple = chars.get(i + 1) == Some(&ch) && chars.get(i + 2) == Some(&ch);
+            i += if triple { 3 } else { 1 };
             continue;
         }
         match ch {
-            '"' | '\'' => quote = Some(ch),
             '(' | '[' | '{' => depth += 1,
             ')' | ']' | '}' => {
                 depth = depth.saturating_sub(1);
                 if depth == 0 {
-                    return Some(index);
+                    return Some(byte_at[i]);
                 }
             }
             _ => {}
         }
+        i += 1;
     }
     None
 }
@@ -1658,23 +1707,86 @@ fn simple(text: &str) -> bool {
 /// Remove `# …` outside strings.
 fn strip_hash_comments(body: &str) -> String {
     let mut out = String::with_capacity(body.len());
-    let mut chars = body.chars().peekable();
-    let mut quote = None;
-    // A comment at bracket depth 0 is a statement's own line. Inside a bracket
-    // it is part of one expression, which the sentence cannot place, so it is
-    // dropped with the expression rather than joined into it.
     let mut depth: usize = 0;
-    while let Some(ch) = chars.next() {
-        if let Some(open) = quote {
+    // A quoted run is one string: a `#` or a bracket inside it is text. Python
+    // has triple quotes, and treating one as three single quotes leaves the
+    // scanner inside the docstring for the rest of the body -- an apostrophe in
+    // prose (`doesn't`) then makes a real `#` look like string content.
+    let mut quote: Option<char> = None;
+    let mut triple = false;
+    let mut escaped = false;
+    let mut in_comment = false;
+    let mut keep_text = false;
+    let mut last_newline = 0usize;
+    let chars: Vec<char> = body.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let ch = chars[i];
+        if in_comment {
+            if ch == '\n' {
+                in_comment = false;
+                out.push(ch);
+                last_newline = out.len();
+            } else if keep_text {
+                out.push(ch);
+            }
+            i += 1;
+            continue;
+        }
+        if let Some(close) = quote {
             out.push(ch);
-            if ch == open {
+            let closes = !escaped && ch == close;
+            let triples = closes
+                && triple
+                && i + 2 < chars.len()
+                && chars[i + 1] == close
+                && chars[i + 2] == close;
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            }
+            if triples {
+                out.push(close);
+                out.push(close);
+                quote = None;
+                triple = false;
+                i += 3;
+                continue;
+            }
+            if closes && !triple {
                 quote = None;
             }
+            i += 1;
             continue;
         }
         if matches!(ch, '"' | '\'') {
             quote = Some(ch);
+            let opens_triple = i + 2 < chars.len() && chars[i + 1] == ch && chars[i + 2] == ch;
+            triple = opens_triple;
+            if opens_triple {
+                out.push(ch);
+                out.push(ch);
+                out.push(ch);
+                i += 3;
+                continue;
+            }
+            escaped = false;
             out.push(ch);
+            i += 1;
+            continue;
+        }
+        if ch == '#' {
+            // A comment on a line of its own is documentation the body carries;
+            // a comment after code annotates that statement and is dropped, and
+            // one inside a bracketed expression is part of its layout.
+            let own_line = out[last_newline..].trim().is_empty();
+            keep_text = own_line && depth == 0;
+            if keep_text {
+                out.push('#');
+            }
+            in_comment = true;
+            i += 1;
             continue;
         }
         match ch {
@@ -1682,31 +1794,11 @@ fn strip_hash_comments(body: &str) -> String {
             ')' | ']' | '}' => depth = depth.saturating_sub(1),
             _ => {}
         }
-        if ch == '#' {
-            // A comment on its own line is documentation the body carries; a
-            // comment after code annotates that statement (a suffix this pass
-            // does not state yet, so it is dropped rather than reflowed).
-            let line_start = out.rfind('\n').map(|at| at + 1).unwrap_or(0);
-            if depth == 0 && out[line_start..].trim().is_empty() {
-                out.push('#');
-                while let Some(&next) = chars.peek() {
-                    if next == '\n' {
-                        break;
-                    }
-                    out.push(next);
-                    chars.next();
-                }
-                continue;
-            }
-            while let Some(&next) = chars.peek() {
-                if next == '\n' {
-                    break;
-                }
-                chars.next();
-            }
-            continue;
-        }
         out.push(ch);
+        if ch == '\n' {
+            last_newline = out.len();
+        }
+        i += 1;
     }
     out
 }

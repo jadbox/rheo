@@ -739,6 +739,9 @@ pub fn is_expression(text: &str) -> bool {
         .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '$');
     let mut depth = 0i32;
     let mut quote: Option<char> = None;
+    // A triple quote is one span: three single quotes leave the scanner inside
+    // a docstring, and then a `:` in prose is read as a block header.
+    let mut triple = false;
     let mut escaped = false;
     let mut evidence = false;
     let chars: Vec<char> = text.chars().collect();
@@ -754,7 +757,15 @@ pub fn is_expression(text: &str) -> bool {
             } else if ch == '\\' {
                 escaped = true;
             } else if ch == open {
-                quote = None;
+                if triple {
+                    if chars.get(at) == Some(&open) && chars.get(at + 1) == Some(&open) {
+                        at += 2;
+                        quote = None;
+                        triple = false;
+                    }
+                } else {
+                    quote = None;
+                }
             }
             continue;
         }
@@ -825,6 +836,10 @@ pub fn is_expression(text: &str) -> bool {
             }
             '"' | '\'' | '`' => {
                 quote = Some(ch);
+                triple = chars.get(at) == Some(&ch) && chars.get(at + 1) == Some(&ch);
+                if triple {
+                    at += 2;
+                }
                 evidence = true;
             }
             '(' | '[' | '{' => {

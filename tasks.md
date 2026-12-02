@@ -54,11 +54,13 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 1. **The refusal tails, by class.** Each class is one law, never a name list.
    - Python (5 refused; **3** not-exact after 0172 canonical spellings;
      packaging **497/502**, 8 installed packages
-     **5657/5765 = 98.1%**): import/scope declarations are steps (`from`, `global`,
+     **5659/5765 = 98.2%**): import/scope declarations are steps (`from`, `global`,
      `nonlocal`), which took the 8-package refusals 217 -> 164. `async` is stated at all three levels
      (0171): `async def`, `async with`, `async for each`; the writer re-emits the
      keyword and refuses one it cannot spell. 8-package refusals 164 -> 109. Smaller: tuple target 7,
-     `match` 12, docstring span 7, mechanism cue 20.
+     `match` 12, docstring span 7, mechanism cue 20. A census of the 103 refuses ranked:
+     mechanism cue 20, implicit tuple value 13 (one condition in the assignment check),
+     `match` 12, nested `def` 6, unbalanced parameters 5 (fixed), docstring span 7.
    - Rust (1 on `regex-syntax`): only `add`, and it is **refused at projection**,
      not mis-emitted -- `bracket_guard_body` refuses to bracket a composed arm that
      ends in a plain step, and the flat `when c, binds ...` is outside the clause
