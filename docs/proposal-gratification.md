@@ -25,6 +25,9 @@ span-level proof.
 - The answer path does not move. `check` and `ask` refuse a frozen span by
   name; `audit` keeps it as `Unknown`, labelled `unparsed`. Only proposal paths
   (`simplify`, `plan`, `fill`) carry one.
+- A frozen span can also be **lifted**: a higher-order reading (a definition, a
+  contract, a composition) that makes it lawful. The lift is attested, not
+  guessed, and it discharges the residue.
 - Phase 0 is a probe with a stop rule. If the known refusals are naming and
   declaration laws rather than unreadable spans, the law never fires and is
   recorded as a loser instead of built.
@@ -96,10 +99,26 @@ The laws are language-neutral; the adapter supplies spelling and a keyword set.
   freeze; a body that refuses without naming a span is `refused`, not
   `partial`. The frozen set is the minimal set the refusal names, never a
   convenience.
+- **L7 — lift.** A frozen span is a question to the whole. A *lift* is a
+  higher-order reading that makes the span lawful: a definition, a contract, a
+  composition, a reification, or an alias, each attested by its own span. A
+  lift is accepted iff it is (a) attested — every new distinction has a source
+  span and a proof; (b) conservative — the lower-order artifact and the frozen
+  bytes are preserved; (c) re-read — the lifted artifact projects back to the
+  lower-order artifact plus the new support; and (d) discharged — the span's
+  status changes from `frozen` to `lifted`, with the witness span; the bytes
+  stay. A lift that leaves the residue unchanged is commentary, not a lift.
 
 L6 is the control on the residue. Without it, `frozen` becomes the place where
 the engine puts everything it finds hard, and `partial_yield` is won by freezing
 the body. The residue must be the obstacle the refusal names, not a mood.
+
+L7 is the order-of-orders move: the frozen span is not patched at its own level;
+the reading is raised to an order in which the span is lawful. The witness is
+found in the whole — the closure of attested spans — never invented. That is the
+only oracle the engine can have: it unfolds what is enfolded, and the scribe
+writes the unfoldment with a span. It is not a prediction and not a similarity
+guess. (The super-implicate order is the analogy, not the mechanism.)
 
 L2 is the existing "unparsed is not dead" rule lifted from prose to code. It is
 not a relaxation of soundness: an unparsed claim is still kept and still
@@ -153,6 +172,10 @@ sentence is kept and returned as `Unknown`, labelled `unparsed`.
 - **A work queue, not a wall.** The residue is an obligation the next pass, the
   planner, or the author can target. The problem becomes a graph of movable and
   frozen spans, which is a higher-level representation than one parse result.
+- **Higher unifying solutions.** A frozen span can be discharged by a lift — a
+  definition, a contract, a composition, a reification, or an alias — not only
+  by a future adapter. The problem is solved at a higher order, not patched at
+  its own.
 - **Bounded claim.** No new inference, no new search, no answer-path change. The
   gain is measured in moved spans and named residues, nothing else.
 
@@ -327,6 +350,22 @@ start a later phase to dodge a failing earlier one.
 - Falsifier: a frozen span with no hash; a certificate that verifies after a
   frozen byte changes; a second obligation type.
 
+### Phase 6 — the lift (order of orders)
+
+- A frozen span is a query to the closure: is there an attested witness — a
+  definition, a contract, a composition, a reification, an alias — that makes
+  the span lawful? The witness is a span; the application is a proof.
+- The lift does not rewrite the frozen bytes. It adds a support and re-reads
+  the artifact at the higher order; the lower-order artifact is preserved.
+- The query uses the materialized closure, not a new retrieval path: no BM25,
+  no BFS, no embedding. A witness that is not in the table is not a lift.
+- Gate **G6:** on the frozen set from Phases 2–3, ≥1 lift per artifact class;
+  `lift_yield > 0`; `lift_unsupported = 0`; `lift_residue_unchanged = 0`;
+  `lift_roundtrip_loss = 0`; no lift in an answer path without a proof.
+- Falsifier: a lift with no source span; a lift that changes the frozen bytes;
+  a lift that is a similarity guess; a lift that leaves the residue unchanged;
+  a lift that erases a lower-order step.
+
 ## 6. Metrics
 
 All figures are per corpus and per tree, recorded in `log.md`. The hard guards
@@ -345,6 +384,11 @@ are zeros; the yield is measured, never targeted before G0.
 | `frozen_survives_capability` | frozen spans still present after the adapter table covers their shape | **0** |
 | `plain_refusal` | refusals that name no span; recorded as `refused`, never frozen | reported |
 | `residue` | frozen spans per artifact | reported |
+| `lift_yield` | frozen spans discharged by a lift ÷ frozen spans with an attested witness | measured |
+| `lift_unsupported` | lifts with no source span or proof | **0** |
+| `lift_residue_unchanged` | lifts that leave the span frozen | **0** |
+| `lift_roundtrip_loss` | lifted artifacts that do not project back to the lower-order artifact plus the support | **0** |
+| `residue_discharged` | frozen spans discharged by a lift | reported |
 
 The baseline is `tasks.md` at the implementing commit: Rust 4347 / 0; Python
 5739/5766; TSX 290/299; tmpagent 1335/1398. A partial pass may not lower any of
@@ -369,6 +413,10 @@ This proposal is rejected if any of these holds:
     counted as a freeze.
 11. A frozen span survives the capability that covers its shape; the artifact
     is not re-read to `exact`.
+12. A lift with no source span or no proof.
+13. A lift that changes the frozen bytes or erases a lower-order step.
+14. A lift that leaves the span frozen; that is commentary, not a lift.
+15. A lift admitted to an answer path without a proof.
 
 ## 8. Risks and mitigations
 
@@ -393,6 +441,8 @@ This proposal is rejected if any of these holds:
 - Not a reason to skip the covering test, the backup, or the closed round trip.
 - Not a claim that a partial artifact is correct. It is *more moved*, with a
   named residue.
+- A lift is a query over the existing closure, not a second solver, a new
+  fragment, or a new retrieval path.
 
 ## 10. Rollout and stop rule
 
@@ -406,6 +456,8 @@ This proposal is rejected if any of these holds:
    `partial_yield > 0` and every hard guard is zero.
 6. After each adapter table grows, re-run the probe. The frozen set must shrink;
    a span that survives its capability is a bug, and the obligation re-opens.
+7. Ship Phase 6 only after G5. A lift must name its witness; if no witness is
+   found in the frozen set, record the loser and keep the residue.
 
 The decision paper is written after Phase 2, when the law has a measured body
 and a clean-corpus zero. Until then this is a proposal, and the whitepaper does
@@ -424,3 +476,51 @@ not change.
   for `partial`. Decide at G5 with the first consumer.
 - Should the residue be an input to the planner's cost, or only a report? A cost
   would be a magnitude; keep it a report until a consumer proves otherwise.
+- Is a lift a new projection, a new rule, or a definition in the same fragment?
+  The conservative-extension reading says a definition; decide at G6.
+- What attests a contract for an opaque block: a doc comment, a type, a test?
+  The span must be a source span; decide per adapter.
+- Can the witness query be a closure query, or does it need a second index? The
+  no-second-retrieval law says closure; test it.
+
+## Phase 0 result (2026-12-02) — the stop rule fired; recorded loser
+
+The proposal was re-read after the refusal buckets closed (E1c/E3/E6 gated;
+gate 415 at `b4138167`). The bucket below is the probe's own evidence, so the
+harness in §4 is not built: it would have measured zero.
+
+**The bucket.**
+- `optimize crates/rheo-rust/src`: **15 refused**, every message of one class —
+  `the rewrite erases the binding `X`` (e.g. `rest`, `with_semi`, `inner`,
+  `ok`). Spot runs on `rheo-effect/src` and `rheo-read/src` are the same class.
+  This is L1's second witness (no declared binding erased): a **law-level**
+  refusal, not an unreadable span.
+- Python corpus: **0 refused** (5739/5766 exact). tmpagent: **0 body refusals**
+  (1813/1813). Neither has a span to freeze.
+- Real-world TypeScript (210 files, 980 explained body lines): the file-level
+  "names functions but none was read" bucket is **closed** (object-literal
+  namespaces now bind); the remaining refusals name a **pattern** or a
+  **mechanism clause** (`has no pattern `MCPLogLevel.ERROR``, `no declared
+  mechanism cue`, `outside the declared grammar`), never a byte span.
+- The `else if`/fold-binder `differs` and the probe `inconclusive` are
+  canonicalisation and probe records, not refusals.
+
+**Why this stops it.** L6 freezes only a span the refusal *names*. No current
+refusal names a byte range, so `plain_refusal` is the whole bucket and
+`frozen_not_named` would equal the frozen set if anything were frozen. A freeze
+that enables no move is decoration (§4 step 3), so
+`partial_yield = moved_with_frozen - moved_without_frozen = 0` by construction.
+The bucket is exactly the naming/declaration case the stop rule names.
+
+**Verdict.** Per §10.1, Phases 1–6 are not built and this proposal is a
+**recorded loser**, not a feature. The diagnosis in §1 is still true (the
+artifact-level gate does veto local moves) but its remedy is not a frozen span:
+the observed obstacles are binding/declaration laws and mechanism tables, which
+a partial artifact cannot discharge. The L7 *lift* law is preserved intact as
+the order-of-orders move for a future where a refusal names a span; it was not
+needed here.
+
+**What reopens it.** An adapter refusal that names a byte span, reproduced on a
+body where freezing that span enables at least one proved move elsewhere
+(`partial_yield > 0`). Until then, effort belongs to the clause/mechanism
+tables and the binding-preserving rewrites, not to a residue mask.

@@ -136,18 +136,15 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
    `page(seed, state)` — measured live. Review:
    `docs/brainstorming/2026-12-02-composable-effects-review.md`; design:
    `docs/brainstorming/2026-12-02-counter-state-effect.md`.
-4. **The residue proposal (probe first).** **Re-read
-   `docs/proposal-gratification.md` when this item starts** — it was updated
-   on 2026-12-02 after the last reading. It would change the unit of acceptance
-   from the artifact to the **span**: a span
-   the reader cannot represent is frozen byte-exact and named, and other spans
-   may still move. It is a proposal, not a measure: Phase 0 is a go/no-go probe,
-   and its own stop rule warns that the known refusals may be naming and
-   declaration laws rather than unreadable spans (56 of 61 tmpagent refusals are
-   unnamed callables, which freezing cannot fix). Run the probe only after the
-   refusal buckets above are landed; a zero `partial_yield`, or a bucket that is
-   naming/declaration, closes it as a recorded loser. No whitepaper change until
-   a gate; a decision paper only after Phase 2.
+4. **The residue proposal — probed and closed (loser).** Phase 0 fired its
+   own stop rule on 2026-12-02: every current refusal names a **binding** or a
+   **mechanism clause**, never a byte span (`optimize` on `rheo-rust/src` is 15
+   "erases the binding" refusals; Python and tmpagent have none; TS refusals
+   name a pattern or a clause). L6 has nothing to freeze, so `partial_yield` is
+   0 by construction and Phases 1–6 are not built. The proposal is archived in
+   place with the result and the reopen condition. The L7 lift law stays as a
+   design option, not work. The next effort is the clause/mechanism tables and
+   binding-preserving rewrites.
 5. **The optimizer's remaining churn.** 11 proposals are still re-indent churn
    (no law yet); the LSP index budget is wall-clock (open defect).
 6. **Item 9 (tooling).** Needs item 8's F1–F3, C1–C3, R1–R3; only the A road is
