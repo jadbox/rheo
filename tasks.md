@@ -56,10 +56,11 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
      cannot shape, an `otherwise` with no `when`, a drop that carries a value, a
      docstring whose span is the whole body, the mechanism summary.
    - Rust (3 on `regex-syntax`), all one family -- **chain composition**:
-     (1) the arm bracket: four sites cleared by trace (reader, Store, `harmonize`,
-     `rust_sequence` -- the last never runs for the row), so the flat body comes
-     from a value-law branch of `synth_inner`; instrument that branch next.
-     `add` reads but costs two bodies (losers 5-9);
+     (1) the arm bracket: reader, Store and `harmonize` cleared; loser 9's
+     `rust_sequence` claim was **withdrawn** (its trace anchor was not unique).
+     `synth_inner` shows the row is `body_shaped=true` with ten binds and a
+     return, so the sequence writer *is* on the path; anchor the next trace at
+     that function's end. `add` reads but costs two bodies (losers 5-8);
      (2) `len` (src/debug.rs) mixes a guarded return with a value arm in one
      `if/else if` chain, and the projector refuses `an else arm is not one
      returned value`;
