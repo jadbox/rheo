@@ -110,9 +110,12 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
    a scope answer is `rows[0]` plus one witness per member document, a branch is
    the hypothetical state plus `before`/`after` witnesses, and `--suggest` (which
    once printed nothing) answers with the count plus one witness per suggested
-   question; the attested-template fallback is the same envelope. Remaining:
-   the what-if JSON (`question/status/reason/rows`) and the overview text; the
-   service has no profile path (it reads through `rheo-read`).
+   question; the attested-template fallback is the same envelope. **What-if
+   and overview are folded too**: a counterfactual is the after state as
+   `rows[0]` with its rows as witnesses and the before state as one witness
+   (a refused after is an empty body), and `--overview --json` is the overview
+   text as an answer row. Remaining: the service has no profile path (it reads
+   through `rheo-read`).
 3. **Composable effects: E1b → E5.** E1a landed (`18272e26`): an effect is a
    catalog key and typed args (`PageEffect`), the `chance` row is data, and the
    renderer looks it up with no kind `match`; the roll server's source is

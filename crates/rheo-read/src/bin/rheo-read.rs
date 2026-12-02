@@ -1381,7 +1381,23 @@ fn run_ask(args: Box<AskArgs>) -> Result<ExitCode, String> {
         options.explain_mode,
     )?;
     if options.overview_mode {
-        print!("{}", query::overview(&report, &graph));
+        let text = query::overview(&report, &graph);
+        if options.json_mode {
+            // The overview is prose: it is the answer's text, in the one
+            // envelope, not raw text on a JSON channel.
+            let row = plugin_api::Json::Object(vec![
+                ("label".to_string(), plugin_api::Json::string("answer")),
+                ("detail".to_string(), plugin_api::Json::string(&text)),
+            ]);
+            let source = rheo_effect::Basis::Explicit {
+                target: target.clone().unwrap_or_else(|| format!("document:{document_hash:016x}")),
+            };
+            let mut envelope = rheo_effect::Envelope::rows(target, source, vec![row]);
+            envelope.reason_code = "overview".to_string();
+            println!("{}", envelope.render());
+        } else {
+            print!("{text}");
+        }
         return Ok(ExitCode::SUCCESS);
     }
     if options.suggest_mode && question.is_empty() {
@@ -1493,15 +1509,15 @@ fn run_ask(args: Box<AskArgs>) -> Result<ExitCode, String> {
                 }
                 Err(message) => {
                     if options.json_mode {
-                        println!(
-                            "{}",
-                            serde_json::json!({
-                                "question": question,
-                                "status": "unknown",
-                                "reason": message,
-                                "rows": [],
-                            })
+                        let mut envelope = rheo_effect::Envelope::rows(
+                            None,
+                            rheo_effect::Basis::None,
+                            Vec::new(),
                         );
+                        envelope.status = rheo_effect::Status::Unknown;
+                        envelope.reason_code = "no_attested_answer".to_string();
+                        envelope.reason = message;
+                        println!("{}", envelope.render());
                     } else {
                         println!("unknown: {message}");
                     }
@@ -1537,15 +1553,15 @@ fn run_ask(args: Box<AskArgs>) -> Result<ExitCode, String> {
         Ok(None) => {}
         Err(message) => {
             if options.json_mode {
-                println!(
-                    "{}",
-                    serde_json::json!({
-                        "question": question,
-                        "status": "unknown",
-                        "reason": message,
-                        "rows": [],
-                    })
+                let mut envelope = rheo_effect::Envelope::rows(
+                    None,
+                    rheo_effect::Basis::None,
+                    Vec::new(),
                 );
+                envelope.status = rheo_effect::Status::Unknown;
+                envelope.reason_code = "no_attested_answer".to_string();
+                envelope.reason = message;
+                println!("{}", envelope.render());
             } else {
                 println!("unknown: {message}");
             }
@@ -2654,55 +2670,149 @@ fn glob_match(pattern: &str, name: &str) -> bool {
 
 fn print_what_if(report: &query::WhatIfReport, json_mode: bool, document_hash: u64) {
     if json_mode {
-        let view = |answer: &query::AnswerView| {
-            serde_json::json!({
-                "status": answer.status,
-                "reason": answer.reason,
-                "rows": answer.rows.iter().map(|row| {
-                    serde_json::json!({
-                        "page": row.page,
-                        "quote": row.quote,
-                        "id": row.id,
-                        "proof": row.proof,
-                        "support": {
-                            "status": row.support.status.label(),
-                            "detail": row.support.detail,
-                        },
-                    })
-                }).collect::<Vec<_>>(),
-            })
+        // The one envelope: the after state is the answer, its rows are the
+        // witnesses, and the before state travels as one witness. A refused
+        // after state has an empty body (0179).
+        let reason = report.after.reason.clone().unwrap_or_default();
+        let status = match report.after.status {
+            "answer" => rheo_effect::Status::Ok,
+            "refused" => rheo_effect::Status::Refused,
+            _ => rheo_effect::Status::Unknown,
         };
-        println!(
-            "{}",
-            serde_json::json!({
-                "question": report.original,
-                "status": report.after.status,
-                "reason": report.after.reason,
-                "answer": report.after.status,
-                "rows": report.after.rows.iter().map(|row| {
-                    serde_json::json!({
-                        "page": row.page,
-                        "quote": row.quote,
-                        "id": row.id,
-                        "proof": row.proof,
-                        "support": {
-                            "status": row.support.status.label(),
-                            "detail": row.support.detail,
-                        },
-                    })
-                }).collect::<Vec<_>>(),
-                "what_if": {
-                    "assumption": report.assumption,
-                    "main_question": report.question,
-                    "retracted": report.retracted,
-                    "changed": report.changed,
-                    "before": view(&report.before),
-                    "after": view(&report.after),
-                    "certificate": report.certificate,
-                },
-                "document_hash": format!("{document_hash:016x}"),
-            })
-        );
+        let detail = if reason.is_empty() {
+            format!(
+                "what-if `{}`: before {}, after {} (changed: {})",
+                report.assumption, report.before.status, report.after.status, report.changed
+            )
+        } else {
+            reason.clone()
+        };
+        let answer = plugin_api::Json::Object(vec![
+            ("label".to_string(), plugin_api::Json::string("answer")),
+            ("detail".to_string(), plugin_api::Json::string(&detail)),
+            (
+                "assumption".to_string(),
+                plugin_api::Json::string(&report.assumption),
+            ),
+            (
+                "main_question".to_string(),
+                plugin_api::Json::string(&report.question),
+            ),
+            (
+                "retracted".to_string(),
+                plugin_api::Json::Array(
+                    report
+                        .retracted
+                        .iter()
+                        .map(plugin_api::Json::string)
+                        .collect(),
+                ),
+            ),
+            (
+                "changed".to_string(),
+                plugin_api::Json::bool(report.changed),
+            ),
+            (
+                "before_status".to_string(),
+                plugin_api::Json::string(report.before.status),
+            ),
+            (
+                "after_status".to_string(),
+                plugin_api::Json::string(report.after.status),
+            ),
+            (
+                "certificate".to_string(),
+                plugin_api::Json::string(&report.certificate),
+            ),
+            (
+                "document_hash".to_string(),
+                plugin_api::Json::string(format!("{document_hash:016x}")),
+            ),
+        ]);
+        let witness = |row: &query::Evidence| {
+            plugin_api::Json::Object(vec![
+                ("label".to_string(), plugin_api::Json::string("witness")),
+                (
+                    "detail".to_string(),
+                    plugin_api::Json::string(&row.quote),
+                ),
+                ("page".to_string(), plugin_api::Json::number(row.page)),
+                ("quote".to_string(), plugin_api::Json::string(&row.quote)),
+                (
+                    "id".to_string(),
+                    match &row.id {
+                        Some(id) => plugin_api::Json::string(id),
+                        None => plugin_api::Json::Null,
+                    },
+                ),
+                (
+                    "proof".to_string(),
+                    match &row.proof {
+                        Some(proof) => plugin_api::Json::string(proof),
+                        None => plugin_api::Json::Null,
+                    },
+                ),
+                (
+                    "support".to_string(),
+                    plugin_api::Json::Object(vec![
+                        (
+                            "status".to_string(),
+                            plugin_api::Json::string(row.support.status.label()),
+                        ),
+                        (
+                            "detail".to_string(),
+                            plugin_api::Json::string(&row.support.detail),
+                        ),
+                    ]),
+                ),
+            ])
+        };
+        let mut rows = vec![answer];
+        rows.extend(report.after.rows.iter().map(witness));
+        // The before state is one witness of the branch, not a second answer.
+        let mut before_fields = vec![
+            ("label".to_string(), plugin_api::Json::string("witness")),
+            (
+                "detail".to_string(),
+                plugin_api::Json::string(format!("before: {}", report.before.status)),
+            ),
+            (
+                "state".to_string(),
+                plugin_api::Json::string("before"),
+            ),
+            (
+                "status".to_string(),
+                plugin_api::Json::string(report.before.status),
+            ),
+            (
+                "reason".to_string(),
+                plugin_api::Json::string(
+                    report.before.reason.clone().unwrap_or_default(),
+                ),
+            ),
+        ];
+        before_fields.push((
+            "rows".to_string(),
+            plugin_api::Json::Array(report.before.rows.iter().map(witness).collect()),
+        ));
+        rows.push(plugin_api::Json::Object(before_fields));
+        if status == rheo_effect::Status::Refused {
+            rows.clear();
+        }
+        let source = rheo_effect::Basis::Declared;
+        let mut envelope = rheo_effect::Envelope::rows(None, source, rows);
+        envelope.status = status;
+        envelope.reason_code = if reason.is_empty() {
+            if report.changed {
+                "changed".to_string()
+            } else {
+                "unchanged".to_string()
+            }
+        } else {
+            "no_attested_answer".to_string()
+        };
+        envelope.reason = reason;
+        println!("{}", envelope.render());
     } else {
         print!("{report}");
     }
