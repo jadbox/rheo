@@ -67,9 +67,20 @@ rows[1..] = { label: "witness", detail: <quote>, page, proof, support }
   witness-only body, and a named `reason_code` — never a flat error object.
 - A client that only knows the outer keys can still find the answer text.
 
+## Carrier
+
+The answer starts in the **reader**, which serialized it with `serde_json`,
+while the envelope is `plugin_api::Json`. Resolved 2026-12-02: the reader adopts
+the envelope (option B), not a CLI-side converter. The reasons are the ones the
+decision already names — one writer, no compatibility layer, the service as a
+passthrough — and the `check` precedent builds its envelope at the verb. The
+reader stays the one writer of an answer; the CLI passes its bytes through; the
+service wrapper is the next commit. A boundary converter would leave two shapes
+and need a second converter for the service.
+
 ## Open
 
 The `plan`, `entities`, `relations`, `intersection`, and `candidates` fields are
-diagnostics, not answer fields. They belong on the answer row under a `detail`
-object or behind `--explain`; the decision above keeps them on the row until a
-consumer shows which subset must stay.
+diagnostics, not answer fields. `rows[0].detail` is the answer **text** (a
+string); the typed fields are siblings on the row. The diagnostics stay there
+until a consumer shows which subset must move behind `--explain`.

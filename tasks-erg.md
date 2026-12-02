@@ -130,7 +130,9 @@ the override, not a gate.
       (status/target/source/reason/rows). `Body::Rows` is verb-specific JSON with
       a `row(label, detail)` helper, so a rich report keeps its fields; a check
       maps `not_exact` to `status: ok` + `reason_code: "not_exact"` and a refused
-      body to `status: refused`. Remaining: the library answer path,
+      body to `status: refused`. Carrier decided (0179): the reader adopts the
+      envelope as its one writer; the CLI passes the bytes through; the service
+      wrapper is the next commit. Remaining: the profile/ledger path,
       construction, and the service wrapper.
 
 - [ ] **A5. `@path` document targeting.**
