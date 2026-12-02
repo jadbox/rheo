@@ -648,7 +648,16 @@ pub fn flatten(text: &str) -> String {
         // A token that binds to the left (a method call, a closing delimiter,
         // a postfix `?`) continues the line it came from: `slice[..open]` then
         // `.split_whitespace()`, never ` .split_whitespace()`.
-        if space && !out.is_empty() && !matches!(ch, '.' | ',' | ')' | ']' | '?' | ':') {
+        // A dot binds to a value, not to an operator word: `x is ...` is an
+        // ellipsis, not a member of `is`, and `x is ...` must keep its space.
+        let ellipsis = ch == '.' && text[at..].chars().nth(1).is_some_and(|next| next == '.');
+        let after_operator = out
+            .rsplit([' ', '\t', '\n'])
+            .next()
+            .is_some_and(|word| matches!(word, "is" | "not" | "in" | "and" | "or"));
+        let binds = matches!(ch, '.' | ',' | ')' | ']' | '?' | ':')
+            && !(ch == '.' && (ellipsis || after_operator));
+        if space && !out.is_empty() && !binds {
             out.push(' ');
         }
         space = false;
