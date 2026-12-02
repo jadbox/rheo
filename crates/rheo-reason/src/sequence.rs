@@ -607,10 +607,10 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
         // bodies are the clause grammar's own block form, so nesting is the
         // same scan. `try` opens, `except` carries the caught type as its
         // subject, `endtry` closes — the same three-marker frame as a scope.
-        if let Some((attempt, handler, success, finally)) = try_parts(clause) {
+        if let Some((attempt, handlers, success, finally)) = try_parts(clause) {
             effects.push(effect("try", "", "", "body", span));
             block_effects(&split_clauses(attempt), span, effects)?;
-            if let Some((error, fallback)) = handler {
+            for (error, fallback) in handlers {
                 effects.push(effect("except", &fenced(error)?, "", "body", span));
                 block_effects(&split_clauses(fallback), span, effects)?;
             }
@@ -1110,7 +1110,7 @@ fn bracketed(text: &str) -> Option<&str> {
 /// source did not state is never read as one.
 type TryParts<'a> = (
     &'a str,
-    Option<(&'a str, &'a str)>,
+    Vec<(&'a str, &'a str)>,
     Option<&'a str>,
     Option<&'a str>,
 );
@@ -1119,11 +1119,13 @@ fn try_parts(clause: &str) -> Option<TryParts<'_>> {
     let rest = clause.strip_prefix("try ")?;
     let (attempt, rest) = leading_block(rest)?;
     let mut rest = rest;
-    let mut handler = None;
-    if let Some(after) = rest.strip_prefix("except ") {
+    // A recovery may catch more than one type: each `except `E` [body]` is
+    // one handler, in source order.
+    let mut handlers = Vec::new();
+    while let Some(after) = rest.strip_prefix("except ") {
         let (error, after) = leading_fenced(after)?;
         let (fallback, after) = leading_block(after)?;
-        handler = Some((error, fallback));
+        handlers.push((error, fallback));
         rest = after;
     }
     let mut success = None;
@@ -1138,10 +1140,10 @@ fn try_parts(clause: &str) -> Option<TryParts<'_>> {
         finally = Some(closing);
         rest = after;
     }
-    if !rest.is_empty() || (handler.is_none() && finally.is_none()) {
+    if !rest.is_empty() || (handlers.is_empty() && finally.is_none()) {
         return None;
     }
-    Some((attempt, handler, success, finally))
+    Some((attempt, handlers, success, finally))
 }
 
 /// The leading `[ … ]` block: its inner clauses and the text after it. A

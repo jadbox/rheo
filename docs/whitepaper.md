@@ -1946,6 +1946,12 @@ loop's own clause, parsed after the loop's closing bracket, never a sibling
 word, as in `try … else …`; an adapter with no such arm refuses it by name, and a
 `while` completion arm is a named gap, not a silent reattachment.
 
+**A recovery may catch more than one type.** `try [attempt] except `E1` [B1]
+except `E2` [B2] ...` states one handler per caught type, in source order; each is
+a (type, block) pair, and the list is the recovery's own, not a second recovery.
+A try with no handler needs a `finally`, and a success arm needs at least one
+handler to say what "raised nothing" means.
+
 **A recovery has a success arm.** `try [attempt] except `E` [fallback] else
 [success] finally [closing]` states all four positions, because "the attempt
 raised nothing" is a branch every language has: Python spells it `else:`, a

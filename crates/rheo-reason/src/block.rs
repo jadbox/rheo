@@ -54,13 +54,14 @@ pub enum Stmt {
         body: Vec<Stmt>,
     },
     /// A recovery region whose bodies are statements: `try … except E …
-    /// finally …`. The error is a code span (empty when there is no handler);
-    /// each body is a statement list and may be empty. `finally` is `Some`
-    /// when the source guaranteed the closing block, `None` when it did not.
+    /// finally …`. Each caught type is a code span and each body a statement
+    /// list that may be empty; a handler list states one per type. `finally` is
+    /// `Some` when the source guaranteed the closing block, `None` when not.
     Try {
         attempt: Vec<Stmt>,
-        error: String,
-        fallback: Vec<Stmt>,
+        /// The handlers, in source order: a caught type and the block it runs.
+        /// Empty only for a `try`/`finally` with no handler.
+        handlers: Vec<(String, Vec<Stmt>)>,
         /// The block that runs when the attempt raised nothing (Python's
         /// `else:`). A writer whose language has no such arm refuses it.
         success: Option<Vec<Stmt>>,
@@ -621,32 +622,29 @@ impl Block {
                 }
                 Stmt::Try {
                     attempt,
-                    error,
-                    fallback,
+                    handlers,
                     success,
                     finally,
                 } => {
-                    // The error is a code span naming the caught type; it is
-                    // empty only for a `try`/`finally` with no handler. Each
-                    // body is a statement list and may be empty.
-                    if error.trim().is_empty() {
-                        if !fallback.is_empty() || finally.is_none() {
-                            return Err(
-                                "a `try` without a caught error needs a `finally` and no fallback"
-                                    .to_string(),
-                            );
+                    // A recovery needs a handler or a closing block; each
+                    // caught type is a code span, and every body is a
+                    // statement list that may be empty.
+                    if handlers.is_empty() && finally.is_none() {
+                        return Err("a `try` needs a handler or a `finally`".to_string());
+                    }
+                    for (error, _) in handlers {
+                        if !crate::code_source::is_expression(error) {
+                            return Err(format!("`{error}` is not a caught error type"));
                         }
-                    } else if !crate::code_source::is_expression(error) {
-                        return Err(format!("`{error}` is not a caught error type"));
                     }
                     // A success arm runs when the attempt raised nothing: it
                     // needs the handler that decides what raising means.
-                    if success.is_some() && error.trim().is_empty() {
+                    if success.is_some() && handlers.is_empty() {
                         return Err("a `try` success arm needs a caught error type".to_string());
                     }
                     for stmt in attempt
                         .iter()
-                        .chain(fallback)
+                        .chain(handlers.iter().flat_map(|(_, body)| body))
                         .chain(success.iter().flatten())
                         .chain(finally.iter().flatten())
                     {
@@ -1066,16 +1064,16 @@ mod tests {
             [
                 Stmt::Try {
                     attempt,
-                    error,
-                    fallback,
+                    handlers,
                     success,
                     finally,
                 },
             ] => {
-                assert_eq!(error, "ValueError");
+                assert_eq!(handlers.len(), 1);
+                assert_eq!(handlers[0].0, "ValueError");
                 assert!(success.is_none());
                 assert_eq!(attempt.len(), 1);
-                assert_eq!(fallback.len(), 1);
+                assert_eq!(handlers[0].1.len(), 1);
                 assert!(finally.is_none());
             }
             other => panic!("{other:?}"),
@@ -1088,8 +1086,7 @@ mod tests {
         let broken = Block {
             stmts: vec![Stmt::Try {
                 attempt: Vec::new(),
-                error: "ValueError(".to_string(),
-                fallback: Vec::new(),
+                handlers: vec![("ValueError(".to_string(), Vec::new())],
                 success: None,
                 finally: None,
             }],

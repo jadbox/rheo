@@ -43,7 +43,7 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 | Reading the workspace **†** | **4146/4146 explained, 0 refused** (every crate's `src`) | `audit crates/*/src`; a per-crate spot check agrees |
 | Prose claims | 40 docs / **2258 claims render-exact**, binding-on-line; **0 contradictions over 252 documents** | `audit`, claim gold; contrast **15/15 recall, wrong 0** (446 claims) |
 | TypeScript | 21/21 · nanoid 20/20 · tinyglobby 20/20 · daily-ts2 24/24; **real TSX 248/299** (`picoclaw` 207/249, `medeligo-web` 41/50); `pathe` 48/48 | TSX is the same language as TS (one grammar fallback); a silent zero refuses by name |
-| Python | own package **17/17**; **`packaging` 329/502 exact (192 byte-exact), 21 refused**; `filelock` 231/468, `httpcore` 267/429, `platformdirs` 344/413, `distro` 47/57 | multiline docstrings, `try/except/else/finally`, `elif` at depth, binderless `with`, loop `else`, one-line bodies, destructuring targets |
+| Python | own package **17/17**; **`packaging` 330/502 exact (193 byte-exact), 18 refused**; `filelock` 231/468, `httpcore` 267/429, `platformdirs` 344/413, `distro` 47/57 | multiline docstrings, `try/except/else/finally`, `elif` at depth, binderless `with`, loop `else`, one-line bodies, destructuring targets |
 | Registry | 20 published crates **3113/3113**; 5 JS packages **78/78** | measured sweep; causes closed in `log.md` |
 | Optimizer **†** | 9 crates: **79 proposals, 174 refusals, 0 failed**; every rewrite proves it erases no step | Rust and TypeScript; a rewrite needs a covering test, a backup, and a closed round trip |
 | Gate **†** | workspace **exit 0** (gate 305, `2f3a6cbf` clean) | 253 binaries; 13-thread cap |
@@ -52,9 +52,9 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 ## Next work (value order)
 
 1. **The refusal tails, by class.** Each class is one law, never a name list.
-   - Python (21 on `packaging`): more than one
-     `except` handler (a handler *list* — the same frame shape as `success`);
-     a docstring after a statement; the `version is not None and inclusive` value.
+   - Python (18 on `packaging`): a docstring after a statement; two value
+     shapes (`version is not None and inclusive`, `value or 0`); the mechanism
+     summary.
    - TypeScript (34 on the real app, 9 on the other): "an expression outside the
      declared mechanisms" — JSX expressions and chained calls.
    - Rust (5 on `regex-syntax`): "no declared mechanism cue" — the body is read

@@ -679,10 +679,13 @@ fn body_clauses(block: &[&str], top_level: bool) -> Result<Vec<String>, String> 
         if header == "try" {
             let split = try_split(block, at, indent)?;
             let attempt = body_clauses(split.attempt, false)?;
-            let handler = split
-                .handler
-                .map(|(error, fallback)| body_clauses(fallback, false).map(|f| (error, f)))
-                .transpose()?;
+            let handlers = split
+                .handlers
+                .iter()
+                .map(|(error, fallback)| {
+                    body_clauses(fallback, false).map(|f| ((*error).to_string(), f))
+                })
+                .collect::<Result<Vec<_>, _>>()?;
             let success = split
                 .success
                 .map(|body| body_clauses(body, false))
@@ -693,7 +696,7 @@ fn body_clauses(block: &[&str], top_level: bool) -> Result<Vec<String>, String> 
                 .transpose()?;
             out.push(try_clause(
                 &attempt,
-                handler.as_ref().map(|(error, f)| (*error, f.as_slice())),
+                &handlers,
                 success.as_deref(),
                 finally.as_deref(),
             ));
@@ -1110,7 +1113,8 @@ fn split_with_managers(text: &str) -> Vec<&str> {
 /// typed handler refuses by name rather than guess a body.
 struct TrySplit<'a> {
     attempt: &'a [&'a str],
-    handler: Option<(&'a str, &'a [&'a str])>,
+    /// The handlers, in source order: a caught type and its block.
+    handlers: Vec<(&'a str, &'a [&'a str])>,
     success: Option<&'a [&'a str]>,
     finally: Option<&'a [&'a str]>,
     next: usize,
@@ -1123,6 +1127,34 @@ fn indented_end(block: &[&str], at: usize, indent: usize) -> usize {
         end += 1;
     }
     end
+}
+
+/// A caught type is a code span: `except (A, B):` is the same relation as one
+/// name, emitted verbatim. It must be balanced and one expression, never a
+/// second statement.
+fn caught_type(error: &str) -> Result<&str, String> {
+    let error = error.trim();
+    if error.is_empty() {
+        return Err("a Python bare `except:` is not declared; name its error type".to_string());
+    }
+    let mut depth = 0i32;
+    for ch in error.chars() {
+        match ch {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth -= 1,
+            ':' | ';' => {
+                return Err(format!("a Python `except` type is not one span: `{error}`"));
+            }
+            _ => {}
+        }
+        if depth < 0 {
+            return Err(format!("a Python `except` type is not one span: `{error}`"));
+        }
+    }
+    if depth != 0 {
+        return Err(format!("a Python `except` type is not one span: `{error}`"));
+    }
+    Ok(error)
 }
 
 fn try_split<'a>(block: &'a [&'a str], at: usize, indent: usize) -> Result<TrySplit<'a>, String> {
@@ -1141,7 +1173,7 @@ fn try_split<'a>(block: &'a [&'a str], at: usize, indent: usize) -> Result<TrySp
         let finally_end = indented_end(block, attempt_end, indent);
         return Ok(TrySplit {
             attempt: &block[at + 1..attempt_end],
-            handler: None,
+            handlers: Vec::new(),
             success: None,
             finally: Some(&block[attempt_end + 1..finally_end]),
             next: finally_end,
@@ -1150,57 +1182,43 @@ fn try_split<'a>(block: &'a [&'a str], at: usize, indent: usize) -> Result<TrySp
     if header == "except" {
         return Err("a Python bare `except:` is not declared; name its error type".to_string());
     }
-    let Some(error) = header.strip_prefix("except ") else {
+    let Some(first) = header.strip_prefix("except ") else {
         return Err(format!(
             "a Python `try` is followed by `{handler}`, not an `except` or `finally`"
         ));
     };
-    let error = error.trim();
-    if error.is_empty() {
-        return Err("a Python bare `except:` is not declared; name its error type".to_string());
-    }
-    // A caught type is a code span, so a tuple (`except (A, B):`) is the same
-    // relation as one name: the adapter emits the span verbatim. It must be
-    // balanced and one expression, never a second statement.
-    let mut depth = 0i32;
-    for ch in error.chars() {
-        match ch {
-            '(' | '[' => depth += 1,
-            ')' | ']' => depth -= 1,
-            ':' | ';' => {
-                return Err(format!("a Python `except` type is not one span: `{error}`"));
-            }
-            _ => {}
+    // One recovery may catch several types: each `except` line opens a
+    // handler whose body is the indented block under it.
+    let mut handlers: Vec<(&str, &[&str])> = Vec::new();
+    let mut next = attempt_end;
+    let mut error = first;
+    loop {
+        let error_text = caught_type(error)?;
+        let end = indented_end(block, next, indent);
+        handlers.push((error_text, &block[next + 1..end]));
+        next = end;
+        let Some(line) = block.get(next) else { break };
+        let text = line.trim();
+        if text.is_empty() || indent_of(line) != indent {
+            break;
         }
-        if depth < 0 {
-            return Err(format!("a Python `except` type is not one span: `{error}`"));
-        }
+        let Some(head) = text.strip_suffix(':') else {
+            break;
+        };
+        let Some(more) = head.strip_prefix("except ") else {
+            break;
+        };
+        error = more;
     }
-    if depth != 0 {
-        return Err(format!("a Python `except` type is not one span: `{error}`"));
-    }
-    let fallback_end = indented_end(block, attempt_end, indent);
-    let mut next = fallback_end;
     // An `else:` runs when the attempt raised nothing.
     let mut success = None;
-    if let Some(line) = block.get(fallback_end) {
-        let text = line.trim();
-        if !text.is_empty() && indent_of(line) <= indent {
-            let head = text.strip_suffix(':').unwrap_or(text);
-            match head {
-                "else" => {
-                    let else_end = indented_end(block, fallback_end, indent);
-                    success = Some(&block[fallback_end + 1..else_end]);
-                    next = else_end;
-                }
-                head if head == "except" || head.starts_with("except ") => {
-                    return Err(
-                        "a Python `try` with more than one `except` is not declared".to_string()
-                    );
-                }
-                _ => {}
-            }
-        }
+    if let Some(line) = block.get(next)
+        && indent_of(line) == indent
+        && line.trim().strip_suffix(':') == Some("else")
+    {
+        let else_end = indented_end(block, next, indent);
+        success = Some(&block[next + 1..else_end]);
+        next = else_end;
     }
     let mut finally = None;
     if let Some(line) = block.get(next) {
@@ -1216,24 +1234,24 @@ fn try_split<'a>(block: &'a [&'a str], at: usize, indent: usize) -> Result<TrySp
     }
     Ok(TrySplit {
         attempt: &block[at + 1..attempt_end],
-        handler: Some((error, &block[attempt_end + 1..fallback_end])),
+        handlers,
         success,
         finally,
         next,
     })
 }
 
-/// The one clause a `try` body states: the attempt, an optional handler with
-/// its caught type, and an optional closing block; each body is the grammar's
-/// block form.
+/// The one clause a `try` body states: the attempt, one handler per caught
+/// type, and the optional success and closing blocks; each body is the
+/// grammar's block form.
 fn try_clause(
     attempt: &[String],
-    handler: Option<(&str, &[String])>,
+    handlers: &[(String, Vec<String>)],
     success: Option<&[String]>,
     finally: Option<&[String]>,
 ) -> String {
     let mut clause = format!("try [{}]", attempt.join("; "));
-    if let Some((error, fallback)) = handler {
+    for (error, fallback) in handlers {
         clause.push_str(&format!(
             " except {} [{}]",
             rheo_reason::adapter::fence(error),
@@ -1277,10 +1295,13 @@ fn block_clauses(block: &[&str], in_loop: bool) -> Result<Vec<String>, String> {
         if header == "try" {
             let split = try_split(block, at, indent)?;
             let attempt = block_clauses(split.attempt, in_loop)?;
-            let handler = split
-                .handler
-                .map(|(error, fallback)| block_clauses(fallback, in_loop).map(|f| (error, f)))
-                .transpose()?;
+            let handlers = split
+                .handlers
+                .iter()
+                .map(|(error, fallback)| {
+                    block_clauses(fallback, in_loop).map(|f| ((*error).to_string(), f))
+                })
+                .collect::<Result<Vec<_>, _>>()?;
             let success = split
                 .success
                 .map(|body| block_clauses(body, in_loop))
@@ -1291,7 +1312,7 @@ fn block_clauses(block: &[&str], in_loop: bool) -> Result<Vec<String>, String> {
                 .transpose()?;
             out.push(try_clause(
                 &attempt,
-                handler.as_ref().map(|(error, f)| (*error, f.as_slice())),
+                &handlers,
                 success.as_deref(),
                 finally.as_deref(),
             ));
@@ -2149,8 +2170,7 @@ fn py_stmt(stmt: &rheo_reason::adapter::Stmt, indent: usize) -> Result<String, S
         }
         Stmt::Try {
             attempt,
-            error,
-            fallback,
+            handlers,
             success,
             finally,
         } => {
@@ -2158,7 +2178,7 @@ fn py_stmt(stmt: &rheo_reason::adapter::Stmt, indent: usize) -> Result<String, S
             // re-indented one level under its header.
             let mut out = format!("{pad}try:\n");
             out.push_str(&py_sequence(attempt, indent + 1, None)?);
-            if !error.is_empty() {
+            for (error, fallback) in handlers {
                 out.push_str(&format!("{pad}except {error}:\n"));
                 out.push_str(&py_sequence(fallback, indent + 1, None)?);
             }
@@ -3320,6 +3340,22 @@ def sign(x):
             "def f(x):\n    try:\n        y = int(x)\n    except:\n        y = 0\n    return y\n";
         let error = explain_function(bare, "f").expect_err("must refuse");
         assert!(error.contains("bare `except:`"), "{error}");
+    }
+
+    #[test]
+    fn a_recovery_may_catch_more_than_one_type() {
+        // One handler per `except`, in source order, with one success arm and
+        // one closing block: the whole recovery is one clause.
+        let source = "def load(path):\n    try:\n        value = read(path)\n    except OSError:\n        value = 0\n    except (ValueError, TypeError):\n        value = 1\n    else:\n        value = value + 1\n    finally:\n        close()\n    return value\n";
+        assert_eq!(
+            explain_function(source, "load").expect("two handlers"),
+            "`load` try [sets `value` to `read(path)`] except `OSError` [sets `value` to `0`] except `(ValueError, TypeError)` [sets `value` to `1`] else [sets `value` to `value + 1`] finally [then `close()`]; returns `value`."
+        );
+        let spec =
+            rheo_reason::adapter::project_prose("p", &explain_function(source, "load").unwrap())
+                .expect("project");
+        let made = synthesize_spec("load", "path", &spec).expect("emit");
+        assert_eq!(made.source, source);
     }
 
     #[test]

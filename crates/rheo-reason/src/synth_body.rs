@@ -1323,14 +1323,13 @@ enum Frame {
     },
     Try {
         attempt: Vec<crate::block::Stmt>,
-        error: String,
-        fallback: Vec<crate::block::Stmt>,
         /// The block that runs when the attempt raised nothing.
         success: Option<Vec<crate::block::Stmt>>,
         /// The closing block, when the source stated one.
         finally: Option<Vec<crate::block::Stmt>>,
-        /// The `except` marker was seen; the next statements fill the fallback.
-        in_fallback: bool,
+        /// The handlers, in source order; `current` is the one being filled.
+        handlers: Vec<(String, Vec<crate::block::Stmt>)>,
+        current: Option<usize>,
         /// The `else` marker was seen; the next statements fill the success arm.
         in_success: bool,
         /// The `finally` marker was seen; the next statements fill the closing.
@@ -1373,10 +1372,10 @@ impl Frame {
             Frame::With { body, .. } => Ok(body),
             Frame::Try {
                 attempt,
-                fallback,
+                handlers,
+                current,
                 success,
                 finally,
-                in_fallback,
                 in_success,
                 in_finally,
                 ..
@@ -1384,8 +1383,8 @@ impl Frame {
                 finally.get_or_insert_with(Vec::new)
             } else if *in_success {
                 success.get_or_insert_with(Vec::new)
-            } else if *in_fallback {
-                fallback
+            } else if let Some(at) = *current {
+                &mut handlers[at].1
             } else {
                 attempt
             }),
@@ -1572,11 +1571,10 @@ fn build_sequence(
             },
             "try" => frames.push(Frame::Try {
                 attempt: Vec::new(),
-                error: String::new(),
-                fallback: Vec::new(),
+                handlers: Vec::new(),
+                current: None,
                 success: None,
                 finally: None,
-                in_fallback: false,
                 in_success: false,
                 in_finally: false,
             }),
@@ -1591,12 +1589,18 @@ fn build_sequence(
                 }
                 _ => return Err("a `success` needs a `try`".to_string()),
             },
+            // Each `except` opens its own handler: a recovery may catch
+            // more than one type, and each body is filled in turn.
             "except" => match frames.last_mut() {
                 Some(Frame::Try {
-                    error, in_fallback, ..
+                    handlers,
+                    current,
+                    in_success,
+                    ..
                 }) => {
-                    *error = effect.subject.clone();
-                    *in_fallback = true;
+                    handlers.push((effect.subject.clone(), Vec::new()));
+                    *current = Some(handlers.len() - 1);
+                    *in_success = false;
                 }
                 _ => return Err("an `except` needs a `try`".to_string()),
             },
@@ -1614,15 +1618,13 @@ fn build_sequence(
             "endtry" => match frames.pop() {
                 Some(Frame::Try {
                     attempt,
-                    error,
-                    fallback,
+                    handlers,
                     success,
                     finally,
                     ..
                 }) => open(&mut frames, &mut stmts)?.push(Stmt::Try {
                     attempt,
-                    error,
-                    fallback,
+                    handlers,
                     success,
                     finally,
                 }),
