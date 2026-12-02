@@ -1192,12 +1192,20 @@ fn body_clauses_in(block: &[&str], nested: bool) -> Result<Vec<String>, String> 
         {
             // A nested definition is one declaration step, quoted whole: the
             // head alone is not a body the writer could re-emit. Its own
-            // function is still read under its name.
-            let span: Vec<&str> = block[at..end]
+            // function is still read under its name. The span is context-free,
+            // dedented by its own block indent, exactly as a function body is:
+            // the writer re-adds the pad from its own depth (`py_reindent`),
+            // so a span that keeps its indent re-indents every continuation
+            // line -- the string content a docstring carries. A blank line
+            // inside the span is content (a paragraph break); only the trailing
+            // run, which belongs to the next sibling, is dropped.
+            let mut span: Vec<String> = block[at..end]
                 .iter()
-                .map(|line| line.trim_end())
-                .filter(|line| !line.trim().is_empty())
+                .map(|line| strip_indent(line.trim_end(), indent))
                 .collect();
+            while span.last().is_some_and(|line| line.trim().is_empty()) {
+                span.pop();
+            }
             out.push(format!(
                 "then {}",
                 rheo_reason::adapter::fence(&span.join("\n"))
@@ -3908,6 +3916,20 @@ def sign(x):
         );
         let spec = rheo_reason::adapter::project_prose("p", &text).expect("project");
         let made = synthesize_spec("parse", "text", &spec).expect("emit");
+        assert_eq!(made.source, source);
+    }
+
+    #[test]
+    fn a_nested_docstring_keeps_its_paragraph_break() {
+        // A blank line inside a quoted multi-line span is the string's content,
+        // not layout: a docstring's paragraph break survives the round trip.
+        // The span is also dedented by its own block, or the writer's pad
+        // re-indents every continuation line the string carries.
+        let source = "def outer(x, /):\n    def inner(y):\n        \"\"\"Doc line.\n\n        Second paragraph.\n        \"\"\"\n        return y\n    return inner(x)\n";
+        let text = explain_function(source, "outer").expect("nested docstring");
+        assert!(text.contains("Doc line.\n\n"), "{text}");
+        let spec = rheo_reason::adapter::project_prose("p", &text).expect("project");
+        let made = synthesize_spec("outer", "x, /", &spec).expect("emit");
         assert_eq!(made.source, source);
     }
 
