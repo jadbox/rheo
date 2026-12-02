@@ -610,6 +610,16 @@ impl Block {
                         "enum ",
                         "impl ",
                         "fn ",
+                        // A local definition is a declaration in every language,
+                        // and its span may hold `/` (a positional-only marker)
+                        // or a backtick in a note, which an expression scan
+                        // misreads. The sentence carries the keyword; the
+                        // adapter emits it.
+                        "def ",
+                        "async def ",
+                        "class ",
+                        "function ",
+                        "async function ",
                         "trait ",
                         "type ",
                         "use ",
