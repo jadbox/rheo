@@ -1379,6 +1379,13 @@ is the collection a map reads, exactly as `values` is; a call chain whose own
 and the writer share the shape, so a generated `split(…).map(…).collect()`
 re-projects to the spec that emitted it.
 
+**A filter is a join's element law.** `keeps each x in xs when cond, then joins
+the results with sep` is one body: the predicate filters, the collect owns the
+elements, and the join consumes them. The copy form (`cloned`) is the
+adapter's, because the collect and join are its spelling, not the mechanism's;
+the sentence states the predicate and the separator, and the emitted body reads
+back to it.
+
 **A join is a collection law, with or without an element law.**
 `parts.join(", ")` is one body; `xs.map(f).join(sep)` is the render body. The
 separator is the source's spelling (a named `comma`/ `newline`, or a literal).

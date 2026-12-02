@@ -707,6 +707,36 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
             ],
         });
     }
+    // A filter and a join: `keeps each copied x in xs when cond, then joins
+    // the results with sep`. It must run before the plain filter, which would
+    // otherwise take the join clause as part of the predicate.
+    if let Some((iter, binder, condition, separator)) = filter_join_clause(&lowered) {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects: vec![
+                Effect {
+                    form: String::new(),
+                    binders: String::new(),
+                    declaration: binder,
+                    kind: "filter",
+                    subject: collection_slot(&iter),
+                    relation: "predicate".to_string(),
+                    object: condition,
+                    span: span.clone(),
+                },
+                Effect {
+                    form: String::new(),
+                    binders: String::new(),
+                    declaration: String::new(),
+                    kind: "join",
+                    subject: collection_slot(&iter),
+                    relation: String::new(),
+                    object: separator,
+                    span,
+                },
+            ],
+        });
+    }
     // A filter: `keeps each x in xs when x > 0`.
     if let Some((iter, relation, threshold, binder, copy)) = filter_clause(&lowered) {
         return Ok(Spec {
@@ -2948,6 +2978,33 @@ fn predicate_filter_clause(lowered: &str) -> Option<(String, String, String, Str
     ))
 }
 
+/// `keeps each copied x in xs when cond, then joins the results with sep`.
+fn filter_join_clause(lowered: &str) -> Option<(String, String, String, String)> {
+    let lowered = strip_owner(lowered).trim_end_matches('.').trim();
+    let rest = lowered
+        .strip_prefix("keeps ")
+        .or_else(|| lowered.strip_prefix("keep "))?;
+    let (binder, rest) = match rest.strip_prefix("each ") {
+        Some(bound) => {
+            let (binder_text, rest) = bound.split_once(" in ")?;
+            let (binder, _copy) = binder_copy(binder_text);
+            (unfence(binder), rest)
+        }
+        None => (String::new(), rest.strip_prefix("the ").unwrap_or(rest)),
+    };
+    let (iter, after) = rest.split_once(" when ")?;
+    let (condition, separator) = after
+        .split_once(", then joins the results with ")
+        .or_else(|| after.split_once(" then joins the results with "))
+        .or_else(|| after.split_once(" then joins with "))?;
+    let condition = unfence_span(condition.trim());
+    let separator = join_separator(separator.trim())?;
+    if iter.trim().is_empty() || binder.is_empty() || condition.is_empty() {
+        return None;
+    }
+    Some((unfence_span(iter.trim()), binder, condition, separator))
+}
+
 fn filter_clause(lowered: &str) -> Option<(String, String, String, String, String)> {
     let lowered = strip_owner(lowered);
     let rest = lowered
@@ -4108,6 +4165,12 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
             return Ok(format!(
                 "maps each {} in {} to {}, then joins the results with {}.",
                 map.relation, map.subject, map.object, join.object
+            ));
+        }
+        if let Some(filter) = spec.effects.iter().find(|effect| effect.kind == "filter") {
+            return Ok(format!(
+                "keeps each {} in {} when {}, then joins the results with {}.",
+                filter.declaration, filter.subject, filter.object, join.object
             ));
         }
         return Ok(format!(

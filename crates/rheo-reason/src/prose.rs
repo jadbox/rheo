@@ -620,6 +620,26 @@ pub fn join_sentence(name: &str, collection: &str, separator: &str) -> String {
     )
 }
 
+/// A filter and a join: `keeps each x in xs when cond, then joins the
+/// results with sep`. The copy form is the adapter's collect, not the
+/// mechanism, so it is not stated here.
+pub fn filter_join_sentence(
+    name: &str,
+    collection: &str,
+    binder: &str,
+    condition: &str,
+    separator: &str,
+) -> String {
+    format!(
+        "{} keeps each {} in {} when {}, then joins the results with {}.",
+        fence(name),
+        fence(binder),
+        fence(collection),
+        fence(condition),
+        fence(separator)
+    )
+}
+
 /// One state mutation clause: a collection changes by one element.
 pub fn state_clause(relation: &str, collection: &str, value: &str) -> String {
     match relation {

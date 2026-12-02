@@ -2775,6 +2775,11 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
             name, &params, &base, &value, &separator,
         ));
     }
+    if let Some((base, param, condition, separator)) = plain_filter_join(expr) {
+        return Ok(rheo_reason::adapter::filter_join_sentence(
+            name, &base, &param, &condition, &separator,
+        ));
+    }
     if let Some((base, separator)) = plain_join(expr) {
         return Ok(rheo_reason::adapter::join_sentence(name, &base, &separator));
     }
@@ -2911,6 +2916,25 @@ fn transforms(expr: &str) -> Option<Transform> {
         predicate: pred,
         map,
     })
+}
+
+/// `base.filter((x) => cond).join(separator)`: a filter and a join.
+fn plain_filter_join(expr: &str) -> Option<(String, String, String, String)> {
+    let at = expr.find(".filter(")?;
+    let base = expr[..at].trim();
+    if !simple(base) {
+        return None;
+    }
+    let open = at + ".filter".len();
+    let close = matching(expr, open, '(', ')')?;
+    let (params, condition) = closure_multi(&expr[open + 1..close])?;
+    let param = params.first()?.clone();
+    if params.len() != 1 {
+        return None;
+    }
+    let after = expr[close + 1..].trim();
+    let separator = after.strip_prefix(".join(")?.strip_suffix(')')?.trim();
+    Some((base.to_string(), param, condition, separator.to_string()))
 }
 
 /// `base.join(separator)`: a join with no element law.
@@ -4314,6 +4338,23 @@ fn ts_expression(body: &rheo_reason::adapter::Body) -> Result<String, String> {
             };
             Ok(format!("{collection}.join({separator})"))
         }
+        Body::FilterJoin {
+            collection,
+            param,
+            condition,
+            separator,
+        } => {
+            let separator = match separator.as_str() {
+                "newline" => "'\\n'",
+                "comma" => "','",
+                "space" => "' '",
+                "empty" => "''",
+                other => other,
+            };
+            Ok(format!(
+                "{collection}.filter(({param}) => {condition}).join({separator})"
+            ))
+        }
         Body::FirstIndex {
             item,
             collection,
@@ -4878,6 +4919,24 @@ mod tests {
         );
         let made = synthesize_spec(&spec, "export function render(parts: string[])").expect("emit");
         assert!(made.body.contains(".join("), "{}", made.body);
+    }
+
+    #[test]
+    fn a_filter_join_body_comes_from_the_shared_ir() {
+        let prose = "`join` keeps each `x` in `xs` when `x.length > 0`, then joins the results with `comma`.";
+        let spec = rheo_reason::adapter::project_prose("t", prose).expect("filter+join sentence");
+        let body = rheo_reason::adapter::from_spec(&spec).expect("shared body");
+        assert!(
+            matches!(body, rheo_reason::adapter::Body::FilterJoin { .. }),
+            "{body:?}"
+        );
+        let made =
+            synthesize_spec(&spec, "export function join(xs: string[]): string").expect("emit");
+        assert!(
+            made.body.contains(".filter((x) => x.length > 0).join(',')"),
+            "{}",
+            made.body
+        );
     }
 
     #[test]

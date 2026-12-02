@@ -2637,6 +2637,23 @@ fn py_source(
             let expression = format!("{separator}.join({collection})");
             Ok((format!("{head}\n    return {expression}\n"), expression))
         }
+        Body::FilterJoin {
+            collection,
+            param,
+            condition,
+            separator,
+        } => {
+            let separator = match separator.as_str() {
+                "newline" => "\"\\n\"",
+                "comma" => "\", \"",
+                "space" => "\" \"",
+                "empty" => "\"\"",
+                other => other,
+            };
+            let expression =
+                format!("{separator}.join({param} for {param} in {collection} if {condition})");
+            Ok((format!("{head}\n    return {expression}\n"), expression))
+        }
         Body::Render { .. } => Err("a render is not declared for Python".to_string()),
         Body::Compute { left, op, right } => {
             let expression = format!("{left} {op} {right}");

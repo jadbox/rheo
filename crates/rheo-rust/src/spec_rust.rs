@@ -428,6 +428,40 @@ pub(crate) fn synth_rust_body(
                 expected: false,
             })
         }
+        Body::FilterJoin {
+            collection,
+            param,
+            condition,
+            separator,
+        } => {
+            let signature =
+                signature.ok_or("a filter+join needs the declared signature of the function")?;
+            let (name, _, ret) = signature_parts(signature)
+                .ok_or("the signature has no function name, parameter, and return")?;
+            if ret != "String" {
+                return Err(format!("the signature returns `{ret}`, not `String`"));
+            }
+            let separator = match separator.as_str() {
+                "newline" => "\"\\n\"",
+                "comma" => "\", \"",
+                "space" => "\" \"",
+                "empty" => "\"\"",
+                other => other,
+            };
+            // The collect owns the elements the join consumes; `cloned` covers
+            // both `&[&str]` and `&[String]`.
+            let body = format!(
+                "{collection}.iter().filter(|{param}| {condition}).cloned().collect::<Vec<_>>().join({separator})"
+            );
+            Ok(Generated {
+                source: function_source(signature, &body),
+                name,
+                body,
+                params: Vec::new(),
+                sample: Vec::new(),
+                expected: false,
+            })
+        }
         Body::State(steps) => {
             let signature =
                 signature.ok_or("a state body needs the declared signature of the function")?;

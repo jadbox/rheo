@@ -2420,6 +2420,85 @@ fn a_literal_join_request_delegates_and_refuses_without_a_signature() {
     let _ = fs::remove_dir_all(&dir);
 }
 #[test]
+fn a_filter_join_request_writes_a_compiling_function() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("agent-filter-join-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).expect("construct root");
+    fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"filter_join\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n",
+    )
+    .expect("Cargo.toml");
+    fs::write(dir.join("src/lib.rs"), "").expect("lib.rs");
+    let output = Command::new(binary())
+        .args([
+            "-p",
+            "add a function named join_positives(xs: &[&str]) -> String that keeps each x in xs when x.len() > 0, then joins the results with comma in join.rs",
+            "--root",
+            dir.to_str().expect("path"),
+        ])
+        .output()
+        .expect("construct");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    let source = fs::read_to_string(dir.join("join.rs")).expect("written");
+    assert!(
+        source.contains(".filter(|x| x.len() > 0).cloned()"),
+        "{source}"
+    );
+    assert!(source.contains(".join(\", \")"), "{source}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_typescript_filter_join_request_typechecks() {
+    let Ok(tsc) = Command::new("tsc").arg("--version").output() else {
+        eprintln!("skip: tsc not installed");
+        return;
+    };
+    if !tsc.status.success() {
+        eprintln!("skip: tsc not usable");
+        return;
+    }
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("agent-filter-join-ts-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("construct root");
+    let output = Command::new(binary())
+        .args([
+            "-p",
+            "add a function named joinNonempty(xs: string[]): string that keeps each x in xs when x.length > 0, then joins the results with comma in join.ts",
+            "--root",
+            dir.to_str().expect("path"),
+        ])
+        .output()
+        .expect("construct");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    let path = dir.join("join.ts");
+    let source = fs::read_to_string(&path).expect("written");
+    assert!(
+        source.contains(".filter((x) => x.length > 0).join(',')"),
+        "{source}"
+    );
+    let check = Command::new("tsc")
+        .args(["--noEmit", "--strict", path.to_str().expect("path")])
+        .output()
+        .expect("tsc");
+    assert!(
+        check.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&check.stdout),
+        String::from_utf8_lossy(&check.stderr)
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+#[test]
 fn ask_fix_imports_a_local_typescript_name_when_the_server_is_available() {
     let Ok(tsc) = Command::new("tsc").arg("--version").output() else {
         eprintln!("skip: tsc not installed");

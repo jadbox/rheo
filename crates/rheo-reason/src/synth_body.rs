@@ -287,6 +287,15 @@ pub enum Body {
         collection: String,
         separator: String,
     },
+    /// A filter and a join: `xs.filter(p).join(sep)`. The predicate is the
+    /// element law; the copy form is stated because the collect owns the
+    /// elements the join consumes.
+    FilterJoin {
+        collection: String,
+        param: String,
+        condition: String,
+        separator: String,
+    },
     /// A run of statements and a returned tail (or none, for a unit body).
     Sequence {
         stmts: Vec<crate::block::Stmt>,
@@ -525,6 +534,17 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
             collection: map.subject.clone(),
             param: map.relation.clone(),
             value: map.object.clone(),
+            separator: join.object.clone(),
+        });
+    }
+    if let (Some(filter), Some(join)) = (
+        spec.effects.iter().find(|effect| effect.kind == "filter"),
+        spec.effects.iter().find(|effect| effect.kind == "join"),
+    ) {
+        return Ok(Body::FilterJoin {
+            collection: filter.subject.clone(),
+            param: filter.declaration.clone(),
+            condition: filter.object.clone(),
             separator: join.object.clone(),
         });
     }
@@ -2013,7 +2033,7 @@ pub fn signature(name: &str, body: &Body) -> Signature {
             params: vec![(collection_param(&collection.clone()), Type::IntSlice)],
             ret: Type::String,
         },
-        Body::Join { .. } => Signature {
+        Body::Join { .. } | Body::FilterJoin { .. } => Signature {
             name: name.to_string(),
             params: Vec::new(),
             ret: Type::String,

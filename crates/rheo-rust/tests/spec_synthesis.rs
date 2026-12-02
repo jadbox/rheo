@@ -455,6 +455,23 @@ fn a_predicate_filter_binds_its_element() {
 }
 
 #[test]
+fn a_filter_join_emits_the_predicate_and_the_join() {
+    let spec = project_prose(
+        "body",
+        "`join_positives` keeps each `x` in `xs` when `x.len() > 0`, then joins the results with `comma`.",
+    )
+    .expect("spec");
+    let made =
+        synth_with(&spec, Some("pub fn join_positives(xs: &[&str]) -> String")).expect("synth");
+    assert!(
+        made.body.contains(".filter(|x| x.len() > 0).cloned()"),
+        "{}",
+        made.body
+    );
+    assert!(made.body.contains(".join(\", \")"), "{}", made.body);
+}
+
+#[test]
 fn a_join_emits_the_collection_join() {
     let spec =
         project_prose("body", "`join` returns the `parts` joined by `comma`.").expect("spec");

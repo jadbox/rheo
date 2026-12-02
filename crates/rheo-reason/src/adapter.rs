@@ -16,11 +16,11 @@ pub use crate::code_source::{
 pub use crate::optimize::Lexicon;
 pub use crate::prose::{
     Loop, arithmetic_sentence, arithmetic_sentence_right, clause_lead, composition_sentence, fence,
-    filter_map_reduce_sentence, filter_reduce_sentence, filter_sentence, filter_sentence_of,
-    first_index_sentence, first_sentence, flatten, guard_block_sentence, guard_sentence,
-    guard_sentence_in, harmonize, join_sentence, loop_clause, loop_sentence, map_reduce_sentence,
-    map_sentence, reduce_sentence, render_sentence, rsplit_outside_fences, split_outside_fences,
-    split_statements, state_clause, threshold_sentence, with_binders,
+    filter_join_sentence, filter_map_reduce_sentence, filter_reduce_sentence, filter_sentence,
+    filter_sentence_of, first_index_sentence, first_sentence, flatten, guard_block_sentence,
+    guard_sentence, guard_sentence_in, harmonize, join_sentence, loop_clause, loop_sentence,
+    map_reduce_sentence, map_sentence, reduce_sentence, render_sentence, rsplit_outside_fences,
+    split_outside_fences, split_statements, state_clause, threshold_sentence, with_binders,
 };
 pub use crate::sequence::compound_place_clause;
 pub use crate::spec::{

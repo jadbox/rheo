@@ -2025,6 +2025,13 @@ fn slice_transform(name: &str, flat: &str) -> Option<String> {
             cloned = true;
             after = rest.trim();
         }
+        // A filter and a join: the collect owns the elements and the join
+        // consumes them; the copy form is the adapter's, not the sentence's.
+        if let Some(separator) = join_tail(after) {
+            return Some(rheo_reason::adapter::filter_join_sentence(
+                name, base, &param, &predicate, separator,
+            ));
+        }
         // Only the collected predicate filter states a copy form it can write
         // back; a reduction or a threshold keeps its own law.
         if cloned && (map.is_some() || comparison(&predicate).is_some()) {

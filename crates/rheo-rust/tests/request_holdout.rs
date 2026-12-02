@@ -24,6 +24,9 @@ const BUILT: &[&str] = &[
     "add a function named join_tags(parts: &[&str]) -> String that returns the `parts` joined by comma",
     "add a function named parse_tags(text: &str) -> String that maps each part in text.split(\",\") to part.trim() then joins the results with comma",
     "add a function named join_tags(tags: &[&str]) -> String that returns the tags joined by comma",
+    // A filter and a join: the predicate is the element law, the collect owns
+    // the elements the join consumes.
+    "add a function named join_positives(xs: &[&str]) -> String that keeps each x in xs when x.len() > 0, then joins the results with comma",
 ];
 
 const REFUSED: &[(&str, &str)] = &[

@@ -313,6 +313,18 @@ fn fence_declared(text: &str) -> Option<String> {
     let fenced_set = |set: &str| format!("`{binder}` in `{set}`");
     let sentence = if let Some((collection, after)) = rest.split_once(" when ") {
         let set = fenced_set(collection.trim());
+        // A filter followed by a join is a render: the join is its own stage.
+        if let Some((condition, separator)) = after
+            .split_once(", then joins the results with ")
+            .or_else(|| after.split_once(" then joins the results with "))
+            .or_else(|| after.split_once(" then joins with "))
+        {
+            return Some(format!(
+                "keeps each {set} when `{}`, then joins the results with `{}`.",
+                condition.trim(),
+                separator.trim()
+            ));
+        }
         // The condition ends at the next declared stage, or the sentence does.
         let (condition, tail) = match after.split_once(" and maps each ") {
             Some((condition, tail)) => (condition.trim(), Some(tail)),
