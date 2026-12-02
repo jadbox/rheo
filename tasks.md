@@ -52,11 +52,10 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 ## Next work (value order)
 
 1. **The refusal tails, by class.** Each class is one law, never a name list.
-   - Python (10 refused; 55 not-exact), classified: **34 suffix comments**
-     (largest; decision 0170 designs it as a `Stmt::Noted` wrapper) and **21
-     own-line only** (unexplained). Applied 0170 end to end: **+47 refusals**
-     (loser 12) because the post-hoc merge attaches notes to clauses the grammar
-     does not own. The next attempt attaches the note in the clause builder.
+   - Python (10 refused; 55 not-exact): **34 suffix comments** (decision 0170;
+     losers 11 and 12 show the note must be attached at the builder, not merged),
+     **21 own-line only** (head identical to the source; the difference is deeper
+     -- settle it with a bounded token diff before guessing).
    - Rust (1 on `regex-syntax`): only `add` -- the arm bracket (losers 5-10). Its
      emitter is found by grepping the unique marker across `Generated {` sites,
      not by trace order. `from_name` reads now (a statement before a dispatch is
