@@ -719,6 +719,13 @@ fn is_arm_header(text: &str) -> bool {
 }
 
 fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
+    body_clauses_in(block, false)
+}
+
+/// A body's clauses. `nested` is true when the block is a statement inside a
+/// larger body (a recovery arm, a loop body): there a `return` is a step, and
+/// only the whole body's value is spelled `returns`.
+fn body_clauses_in(block: &[&str], nested: bool) -> Result<Vec<String>, String> {
     let mut out = Vec::new();
     // A note before an arm header belongs to that arm; it is consumed when the
     // arm states its body.
@@ -793,10 +800,20 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
         }
         let Some(header) = text.strip_suffix(':') else {
             if let Some(value) = text.strip_prefix("return ") {
-                out.push(format!(
-                    "returns {}",
-                    rheo_reason::adapter::fence(value.trim())
-                ));
+                if nested {
+                    // A `return` inside a block is a statement: it ends an arm,
+                    // not the body. Its spelling is the step the grammar
+                    // already reads.
+                    out.push(format!(
+                        "then {}",
+                        rheo_reason::adapter::fence(&format!("return {}", value.trim()))
+                    ));
+                } else {
+                    out.push(format!(
+                        "returns {}",
+                        rheo_reason::adapter::fence(value.trim())
+                    ));
+                }
             } else {
                 out.push(python_clause(text));
             }
@@ -805,11 +822,13 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
         };
         if header == "try" {
             let split = try_split(block, at, indent)?;
-            let attempt = body_clauses(split.attempt)?;
+            let attempt = body_clauses_in(split.attempt, true)?;
             let mut handlers = split
                 .handlers
                 .iter()
-                .map(|(error, fallback)| body_clauses(fallback).map(|f| ((*error).to_string(), f)))
+                .map(|(error, fallback)| {
+                    body_clauses_in(fallback, true).map(|f| ((*error).to_string(), f))
+                })
                 .collect::<Result<Vec<_>, _>>()?;
             if let Some(first) = handlers.first_mut() {
                 let mut lead: Vec<String> = split
@@ -820,8 +839,14 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
                 lead.extend(std::mem::take(&mut first.1));
                 first.1 = lead;
             }
-            let success = split.success.map(body_clauses).transpose()?;
-            let finally = split.finally.map(body_clauses).transpose()?;
+            let success = split
+                .success
+                .map(|body| body_clauses_in(body, true))
+                .transpose()?;
+            let finally = split
+                .finally
+                .map(|body| body_clauses_in(body, true))
+                .transpose()?;
             out.push(try_clause(
                 &attempt,
                 &handlers,
