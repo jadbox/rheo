@@ -86,6 +86,8 @@ The probe derives a contradiction but cannot cite both spans, or cites spans tha
 do not state the premises. Then the engine composes without attribution and the
 claim of reasoning fails on provenance, not on logic.
 
+## Sources
+
 `tasks.md` (prose claims row, Rust corpus row); `docs/whitepaper.md` (proof and
 retraction laws); `log.md` (optimizer runs); `crates/rheo-serve` (`check` of a
 `.rheom` certificate).
