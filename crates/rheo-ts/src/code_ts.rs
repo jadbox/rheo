@@ -1671,14 +1671,48 @@ fn collect_bindings<'t>(
                 let Some(value) = declarator.child_by_field_name("value") else {
                     continue;
                 };
-                if !matches!(
-                    value.kind(),
-                    "arrow_function" | "function" | "function_expression"
-                ) {
+                let Some(name) = declarator.child_by_field_name("name") else {
                     continue;
-                }
-                if let Some(name) = declarator.child_by_field_name("name") {
-                    out.push(plain_binding(src[name.byte_range()].to_string(), node));
+                };
+                let owner = &src[name.byte_range()];
+                match value.kind() {
+                    "arrow_function" | "function" | "function_expression" => {
+                        out.push(plain_binding(owner.to_string(), node));
+                    }
+                    // A namespace object: `export const Utils = { show() {} }`
+                    // is a set of callables, named by their owner. A method and
+                    // a function-valued property are the same body; a data
+                    // property is not a binding.
+                    "object" => {
+                        let mut members = value.walk();
+                        for member in value.children(&mut members) {
+                            let callee = match member.kind() {
+                                "method_definition" => member.child_by_field_name("name"),
+                                "pair" => member
+                                    .child_by_field_name("value")
+                                    .filter(|value| {
+                                        matches!(
+                                            value.kind(),
+                                            "arrow_function" | "function" | "function_expression"
+                                        )
+                                    })
+                                    .and_then(|_| member.child_by_field_name("key")),
+                                _ => None,
+                            };
+                            let Some(callee) = callee else {
+                                continue;
+                            };
+                            // A computed key is not a name the reader can type.
+                            if callee.kind() != "property_identifier" {
+                                continue;
+                            }
+                            out.push(plain_binding(
+                                format!("{owner}.{}", &src[callee.byte_range()]),
+                                member,
+                            ));
+                        }
+                    }
+                    _ => {}
                 }
             }
         }
@@ -6256,6 +6290,22 @@ mod comparison_surface_tests {
     fn a_callable_is_an_entry_point() {
         let source = "test(\"x\", () => {\n  one();\n});\n";
         assert!(entry_point(source, "test(\"x\")"));
+    }
+
+    #[test]
+    fn a_namespace_object_binds_its_callables() {
+        // `export const Utils = { show() {}, hide: () => {} }` is a set of
+        // callables with one owner; a data property is not a body.
+        let source = "export const Utils = {\n  show() {\n    one();\n  },\n  hide: () => {\n    two();\n  },\n  data: 3,\n};\n";
+        assert_eq!(
+            function_names(source),
+            vec!["Utils.show".to_string(), "Utils.hide".to_string()]
+        );
+        assert_eq!(
+            explain_function(source, "Utils.show").expect("method"),
+            "`Utils.show` then `one()`."
+        );
+        assert!(explain_function(source, "Utils.data").is_err());
     }
 
     #[test]
