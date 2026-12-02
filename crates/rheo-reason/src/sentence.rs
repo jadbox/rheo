@@ -296,3 +296,24 @@ fn negated(cond: &Cond) -> String {
         fenced(&cond.text)
     }
 }
+
+#[cfg(test)]
+mod conjunction_tests {
+    use super::of_block;
+
+    fn block_of(sentence: &str) -> crate::block::Block {
+        let spec = crate::spec::project_prose("body", sentence).expect("spec");
+        crate::block::Block::from_spec(&spec).expect("block")
+    }
+
+    #[test]
+    fn and_returns_and_the_clause_separator_denote_one_block() {
+        // A decision needs a proof: the two conjunctions are spellings, not two
+        // laws, so the parser may keep `and` for authored requests while the
+        // reader emits the canonical `; returns`.
+        let and = block_of("`f` binds `x` to `1` and returns `x`.");
+        let separator = block_of("`f` binds `x` to `1`; returns `x`.");
+        assert_eq!(and, separator);
+        assert_eq!(of_block(&and), of_block(&separator));
+    }
+}

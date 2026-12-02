@@ -679,8 +679,22 @@ fn explain_bound(name: &str, bindings: &[(String, String)], rest: &str) -> Resul
     if tail.contains(';') || tail.contains(['{', '}']) {
         return Err("trailing steps after the bindings".to_string());
     }
+    // A plain tail takes the clause separator; a tail that is itself a value
+    // chain (`returns A when c; otherwise B`, or an `if` value) keeps `and`,
+    // because the two spellings then select different laws: `and` keeps the
+    // chain one value (`bind_return`), `;` makes it clauses the sequence law
+    // cannot carry (`if_value`).
+    // `and` also stays when a binding's value is block-like (`match`, a
+    // `let … else { … }`): splicing `;` there lets the sequence law read the
+    // value as a statement and lose the step the source wrote.
+    let blockish = prefix.contains('{') || prefix.contains(" else ");
+    let glue = if tail.contains(" when ") || tail.trim_start().starts_with("if ") || blockish {
+        " and returns "
+    } else {
+        "; returns "
+    };
     Ok(format!(
-        "`{name}` {prefix} and returns `{}`.",
+        "`{name}` {prefix}{glue}`{}`.",
         rheo_reason::adapter::flatten(tail)
     ))
 }

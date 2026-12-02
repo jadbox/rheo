@@ -43,7 +43,7 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 | Reading the workspace **†** | **4146/4146 explained, 0 refused** (every crate's `src`) | `audit crates/*/src`; a per-crate spot check agrees |
 | Prose claims | 40 docs / **2258 claims render-exact**, binding-on-line; **0 contradictions over 252 documents** | `audit`, claim gold; contrast **15/15 recall, wrong 0** (446 claims) |
 | TypeScript | 21/21 · nanoid 20/20 · tinyglobby 20/20 · daily-ts2 24/24; **real TSX 290/299** (`picoclaw` 240/249, `medeligo-web` 50/50), 0 refused; `pathe` 48/48 | TSX is the same language as TS (one grammar fallback); a silent zero refuses by name |
-| Python | own package **17/17**; **`packaging` 497/502 exact (218 byte-exact), 5 refused**; a comment is a step and comments no longer flip the comparison; `filelock` 231/468, `httpcore` 267/429, `platformdirs` 344/413, `distro` 47/57 | multiline docstrings, `try/except/else/finally`, `elif` at depth, binderless `with`, loop `else`, one-line bodies, destructuring targets |
+| Python | own package **17/17**; **`packaging` 502/502 exact (220 byte-exact), 0 refused**; a comment is a step and comments no longer flip the comparison; `filelock` 231/468, `httpcore` 267/429, `platformdirs` 344/413, `distro` 47/57 | multiline docstrings, `try/except/else/finally`, `elif` at depth, binderless `with`, loop `else`, one-line bodies, destructuring targets |
 | Dogfood `tmpagent` **†** | **1335/1398 exact, 1278 byte-exact, 2 not-exact, 61 refused** (292 dirs, 502 files) | real agent-written code; Rust 12 fn 11 exact, TS `nanoid` 23 fn 20 exact, **no Python package exists** (17 `.py`, 0 `__init__.py`); 74/502 files read 0 functions |
 | Registry | 20 published crates **3113/3113**; 5 JS packages **78/78** | measured sweep; causes closed in `log.md` |
 | Optimizer **†** | 9 crates: **79+ proposals, 170+ refusals, 0 failed**; every rewrite proves it erases no step; self-run on `rheo-rust/src`: **3 proposed, 152 unchanged, 15 refused (each names the binding it would erase), 0 failed** | Rust and TypeScript; a rewrite needs a covering test, a backup, and a closed round trip |
@@ -55,7 +55,7 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 1. **The refusal tails, by class.** Each class is one law, never a name list.
    - Python (5 refused; **3** not-exact after 0172 canonical spellings;
      packaging **497/502**, 8 installed packages
-     **5731/5765 = 99.3%**): import/scope declarations are steps (`from`, `global`,
+     **5731/5766 = 99.4%**): import/scope declarations are steps (`from`, `global`,
      `nonlocal`), which took the 8-package refusals 217 -> 164. `async` is stated at all three levels
      (0171): `async def`, `async with`, `async for each`; the writer re-emits the
      keyword and refuses one it cannot spell. 8-package refusals 164 -> 109. Smaller: tuple target 7,
