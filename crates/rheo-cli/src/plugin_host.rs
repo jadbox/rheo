@@ -804,43 +804,37 @@ fn is_question(lower: &str) -> bool {
         .any(|prefix| lower.starts_with(prefix))
 }
 
-/// Whether a prompt asks for a code artifact or edit, even when no planner
-/// claims it. The caller can then refuse instead of reading the sentence as a
-/// document question. A question mark or a question opener is not an intent.
-pub(crate) fn code_intent(prompt: &str) -> bool {
-    let lower = prompt.trim().to_ascii_lowercase();
-    if lower.is_empty() || lower.contains('?') || is_question(&lower) {
-        return false;
-    }
-    let verb = lower
+/// Verbs that author a new artifact. Their sentence belongs to construction:
+/// a shell command or a grep must never answer one, even when no goal matches
+/// (the refusal names the goal boundary instead of writing a wrong program).
+const AUTHORING_VERBS: &[&str] = &[
+    "create",
+    "make",
+    "write",
+    "build",
+    "generate",
+    "implement",
+    "scaffold",
+    "init",
+    "initialize",
+];
+
+/// Verbs that edit an artifact that already exists.
+const EDITING_VERBS: &[&str] = &[
+    "add", "import", "change", "replace", "rename", "refactor", "fix", "modify", "update",
+    "remove", "delete",
+];
+
+fn first_word(lower: &str) -> &str {
+    lower
         .split(|ch: char| !ch.is_alphanumeric())
         .next()
-        .unwrap_or("");
-    if !matches!(
-        verb,
-        "create"
-            | "make"
-            | "write"
-            | "build"
-            | "generate"
-            | "add"
-            | "import"
-            | "implement"
-            | "change"
-            | "replace"
-            | "rename"
-            | "refactor"
-            | "fix"
-            | "modify"
-            | "update"
-            | "remove"
-            | "delete"
-            | "scaffold"
-            | "init"
-            | "initialize"
-    ) {
-        return false;
-    }
+        .unwrap_or("")
+}
+
+/// Whether the sentence names a code noun (a language, a source file, a code
+/// kind). The verb classes below share it; one table, not two that drift.
+fn names_code_noun(lower: &str) -> bool {
     let tokens: Vec<&str> = lower
         .split(|ch: char| !ch.is_alphanumeric() && ch != '.')
         .filter(|token| !token.is_empty())
@@ -863,6 +857,17 @@ pub(crate) fn code_intent(prompt: &str) -> bool {
                 | "golang"
                 | "cargo"
                 | "lsp"
+                | "list"
+                | "table"
+                | "heading"
+                | "server"
+                | "page"
+                | "form"
+                | "site"
+                | "endpoint"
+                | "component"
+                | "cli"
+                | "api"
                 | "compile"
                 | "compiler"
                 | "source"
@@ -874,6 +879,30 @@ pub(crate) fn code_intent(prompt: &str) -> bool {
         .any(|extension| token.ends_with(extension))
     }) || lower.contains("unit test")
         || lower.contains("test file")
+}
+
+/// Whether a prompt asks for a code artifact or edit, even when no planner
+/// claims it. The caller can then refuse instead of reading the sentence as a
+/// document question. A question mark or a question opener is not an intent.
+pub(crate) fn code_intent(prompt: &str) -> bool {
+    let lower = prompt.trim().to_ascii_lowercase();
+    if lower.is_empty() || lower.contains('?') || is_question(&lower) {
+        return false;
+    }
+    let verb = first_word(&lower);
+    (AUTHORING_VERBS.contains(&verb) || EDITING_VERBS.contains(&verb)) && names_code_noun(&lower)
+}
+
+/// Whether a prompt *authors* a code artifact. An authoring verb owns its
+/// sentence: when no construction goal matches, the request refuses by goal
+/// boundary rather than falling to a shell or grep planner, which once wrote
+/// and ran a Bun hello-world for `build a typescript function that sums a list`.
+pub(crate) fn authors_code(prompt: &str) -> bool {
+    let lower = prompt.trim().to_ascii_lowercase();
+    if lower.is_empty() || lower.contains('?') || is_question(&lower) {
+        return false;
+    }
+    AUTHORING_VERBS.contains(&first_word(&lower)) && names_code_noun(&lower)
 }
 
 fn looks_actionable(prompt: &str) -> bool {
@@ -920,6 +949,17 @@ mod tests {
             })
             .expect("first plugin wins");
         assert_eq!(output.source, "first");
+    }
+
+    #[test]
+    fn an_authoring_verb_over_a_code_kind_is_authorship() {
+        // An authoring verb owns its sentence: if no goal matches, the request
+        // refuses by goal boundary instead of becoming a shell command.
+        assert!(authors_code("build a typescript function that sums a list"));
+        assert!(authors_code("build a react login form"));
+        assert!(authors_code("make an html list with items cat, dog"));
+        assert!(!authors_code("rename the function foo"));
+        assert!(!authors_code("what is ownership in Rust?"));
     }
 
     #[test]

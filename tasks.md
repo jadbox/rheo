@@ -43,24 +43,27 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 | Reading the workspace **†** | **4146/4146 explained, 0 refused** (every crate's `src`) | `audit crates/*/src`; a per-crate spot check agrees |
 | Prose claims | 40 docs / **2258 claims render-exact**, binding-on-line; **0 contradictions over 252 documents** | `audit`, claim gold; contrast **15/15 recall, wrong 0** (446 claims) |
 | TypeScript | 21/21 · nanoid 20/20 · tinyglobby 20/20 · daily-ts2 24/24; **real TSX 290/299** (`picoclaw` 240/249, `medeligo-web` 50/50), 0 refused; `pathe` 48/48 | TSX is the same language as TS (one grammar fallback); a silent zero refuses by name |
-| Python | own package **17/17**; **`packaging` 502/502 exact (220 byte-exact), 0 refused**; a comment is a step and comments no longer flip the comparison; `filelock` 231/468, `httpcore` 267/429, `platformdirs` 344/413, `distro` 47/57 | multiline docstrings, `try/except/else/finally`, `elif` at depth, binderless `with`, loop `else`, one-line bodies, destructuring targets |
+| Python **†** | 8 installed packages **5732/5766 exact (99.4%), 2726 byte-exact, 31 refused, 3 not-exact**; **`packaging` 502/502 exact, 0 refused**; `filelock` 467/468 | a comment is a step; a note above a `case` arm belongs to the arm; `match` reads 12/12 statements | multiline docstrings, `try/except/else/finally`, `elif` at depth, binderless `with`, loop `else`, one-line bodies, destructuring targets |
 | Dogfood `tmpagent` **†** | **1335/1398 exact, 1278 byte-exact, 2 not-exact, 61 refused** (292 dirs, 502 files) | real agent-written code; Rust 12 fn 11 exact, TS `nanoid` 23 fn 20 exact, **no Python package exists** (17 `.py`, 0 `__init__.py`); 74/502 files read 0 functions |
 | Registry | 20 published crates **3113/3113**; 5 JS packages **78/78** | measured sweep; causes closed in `log.md` |
 | Optimizer **†** | 9 crates: **79+ proposals, 170+ refusals, 0 failed**; every rewrite proves it erases no step; self-run on `rheo-rust/src`: **3 proposed, 152 unchanged, 15 refused (each names the binding it would erase), 0 failed** | Rust and TypeScript; a rewrite needs a covering test, a backup, and a closed round trip |
 | Gate **†** | workspace **exit 0** (gate 382, `a95d7ea5` clean) | 254 binaries; 13-thread cap |
 | Warnings **†** | clippy **0** · build **0** | `--workspace --all-targets` |
+| Construction (prose→code) | **3/13** realistic requests correct; 0 wrong programs left after routing; the goal grammar is phrasing-bound | `docs/demo.md` is the audit demo; there is no construction demo |
 
 ## Next work (value order)
 
 1. **The refusal tails, by class.** Each class is one law, never a name list.
-   - Python: 8 installed packages **5731/5766 = 99.4%**, **32 refused**;
-     `packaging` **502/502 exact**, 0 refused. Top causes: `match` **7** (anyio),
-     mechanism cue, scoped resource/binding. `match` is the largest single
-     construct and the Rust adapter already states it, so port the law, not a
-     name list. 3 not-exact are the checker's missing canonical tier, not the
+   - Python **†**: 8 installed packages **5732/5766 = 99.4%**, **31 refused**;
+     `packaging` **502/502 exact**, 0 refused. The `match` census was stale: 11 of
+     12 statements already read, and the last was a note misread as a `case`
+     header (closed). The 31 are not yet bucketed by cause; bucket before the
+     next law. 3 not-exact are the checker's missing canonical tier, not the
      writer.
    - Rust: `regex-syntax` `error.rs` **11/11 byte-exact**; `add` is closed by the
      site-scoped bracket (0175).
+   - Construction: the probe is in the status table. Routing is sound; the goal
+     grammar still refuses natural phrasing (`of three fruits`).
 2. **A4, one envelope (unblocked).** The stale note said the `Page`/`Effect`
    seed blocked this; measured: `Basis` is committed (`rheo-effect/src/lib.rs:32`)
    and already used by the CLI, so only the seed's builder side is uncommitted.

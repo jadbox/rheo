@@ -5,7 +5,7 @@
 //! for the CLI front door. A new action family must add a classification row,
 //! not another `if` in every caller.
 
-use crate::plugin_host::code_intent;
+use crate::plugin_host::{authors_code, code_intent};
 use plugin_api::SandboxPolicy;
 use std::path::{Path, PathBuf};
 
@@ -533,6 +533,17 @@ pub(crate) fn classify(prompt: &str) -> Request {
     let routed = crate::plugin_host::clean_action_prompt(&prompt);
     if rheo_build::recognizes(&routed) {
         return Request::Construct { prompt };
+    }
+    // A named file is an object the file planner writes literally; the
+    // authoring verb does not make it a construction.
+    if plugin_bash::writes_named_file(&routed) {
+        return Request::Action { prompt };
+    }
+    // An authoring verb owns its sentence even when no goal matches: the
+    // refusal must name the goal boundary, never a shell command or a grep
+    // (a TS sum request once became an executed Bun hello-world).
+    if authors_code(&routed) {
+        return Request::Unsupported { prompt };
     }
     if plugin_bash::recognizes(&routed) || plugin_lsp::detects(&routed) {
         return Request::Action { prompt };

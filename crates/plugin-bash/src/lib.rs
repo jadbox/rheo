@@ -390,6 +390,19 @@ pub fn recognizes(prompt: &str) -> bool {
         .any(|clause| recognizes_clause(clause))
 }
 
+/// Whether the prompt writes a named file literally (`create a file named x
+/// with the text y`). That is a file operation, not a construction over a code
+/// kind: the authoring verb names the object, and the object is the file.
+pub fn writes_named_file(prompt: &str) -> bool {
+    split_clauses(prompt).iter().any(|clause| {
+        let lower = clause
+            .trim()
+            .trim_end_matches(['.', '?', '!'])
+            .to_ascii_lowercase();
+        strip_file_clause(clause, &lower).is_some()
+    })
+}
+
 pub fn recognizes_clause(clause: &str) -> bool {
     let lower = clause
         .trim()
@@ -436,6 +449,18 @@ fn code_request(lower: &str) -> bool {
     .any(|verb| lower.starts_with(verb))
         && !lower.contains(" folder")
         && !lower.contains(" directory")
+}
+
+/// Whether the sentence writes a named file literally rather than asking for a
+/// code artifact: `create a file named x with the text y` has a file object.
+#[test]
+fn named_file_examples() {
+    assert!(writes_named_file(
+        "create a file named hello.txt with the text \"world\""
+    ));
+    assert!(!writes_named_file(
+        "build a rust function that returns a string"
+    ));
 }
 
 /// Whether a clause is a code-example request. The host refuses a failed one

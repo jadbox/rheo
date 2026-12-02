@@ -150,6 +150,14 @@ pub(crate) fn maybe_run_with_root(
                 )?;
                 return Ok(Some(ExitCode::SUCCESS));
             }
+            let clean = crate::plugin_host::clean_action_prompt(&request.prompt);
+            if crate::plugin_host::authors_code(&clean) {
+                return Err(format!(
+                    "refused: `{}` names no constructible goal. I build: {}.",
+                    request.prompt,
+                    rheo_build::GOAL_BOUNDARY
+                ));
+            }
             return Err(format!(
                 "refused: no attested code plan for `{}`; name a file and an attested source",
                 request.prompt
@@ -182,9 +190,15 @@ pub(crate) fn maybe_run_with_root(
             request.cache_dir.as_deref(),
             request.refresh,
         )?),
+        // A construction is synthesized from its typed goal, never cited from a
+        // page, so it takes no implicit basis: owning more books must not make a
+        // supported construction fail (it once aborted before the builder ran).
         None if plugin_bash::needs_evidence(&crate::plugin_host::clean_action_prompt(
             &request.prompt,
-        )) && crate::library::has_books() =>
+        )) && crate::library::has_books()
+            && !rheo_build::recognizes(&crate::plugin_host::clean_action_prompt(
+                &request.prompt,
+            )) =>
         {
             let picked = crate::library::resolve_for_basis(&request.prompt, request.top)?;
             Some(ask::load_document(
@@ -1675,7 +1689,10 @@ mod import_dedupe_tests {
         let existing = "import { Entry } from \"./model\";\n";
         let made = "import { Entry, Unread } from \"./model\";\nexport function f(e: Entry[]): Entry[] {\n  return e;\n}\n";
         let merged = without_duplicate_imports(made, existing);
-        assert!(merged.contains("import { Unread } from \"./model\";"), "{merged}");
+        assert!(
+            merged.contains("import { Unread } from \"./model\";"),
+            "{merged}"
+        );
         assert!(!merged.contains("Entry,"), "{merged}");
     }
 }
@@ -1700,14 +1717,23 @@ mod verify_root_tests {
         let dir = std::env::temp_dir().join(format!("rheo-verify-root-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("app/src")).unwrap();
-        fs::write(dir.join("app/Cargo.toml"), "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n").unwrap();
+        fs::write(
+            dir.join("app/Cargo.toml"),
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )
+        .unwrap();
         fs::write(dir.join("app/src/lib.rs"), "pub fn f() {}\n").unwrap();
         let prompt = format!(
             "add a function named g() -> i64 that returns 1 to {}",
             dir.join("app/src/lib.rs").display()
         );
         let req = request(&prompt, &dir);
-        assert_eq!(verify_root(&req, &dir), dir.join("app").canonicalize().unwrap_or_else(|_| dir.join("app")));
+        assert_eq!(
+            verify_root(&req, &dir),
+            dir.join("app")
+                .canonicalize()
+                .unwrap_or_else(|_| dir.join("app"))
+        );
         // A request naming no file is checked at the request root.
         let plain = request("add a function named g() -> i64 that returns 1", &dir);
         assert_eq!(verify_root(&plain, &dir), dir);
