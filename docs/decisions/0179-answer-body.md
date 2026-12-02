@@ -1,6 +1,6 @@
 # 0179 — The answer body is one row plus witnesses
 
-**Status:** proposed.
+**Status:** accepted; the library answer path landed (2026-12-02). The profile/ledger path and the service wrapper remain.
 
 ## The question
 
@@ -63,8 +63,9 @@ rows[1..] = { label: "witness", detail: <quote>, page, proof, support }
 
 - The same question on both paths returns the same outer keys and the answer at
   `rows[0]`.
-- A refusal is the same envelope with `status: refused`, an empty or
-  witness-only body, and a named `reason_code` — never a flat error object.
+- A refusal is the same envelope with `status: refused`, an **empty** body,
+  and a named `reason_code` plus the refusal text in `reason` — never a flat
+  error object and never the same text in a row.
 - A client that only knows the outer keys can still find the answer text.
 
 ## Carrier

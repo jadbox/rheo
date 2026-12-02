@@ -88,10 +88,11 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
    (`446538d2`): status/target/source/reason/rows, with a refused body as
    `status: refused` and a canonical difference as `ok` + `reason_code:
    not_exact`. The answer body is decided (0179: the answer is `rows[0]`, the
-   witnesses are later rows), and the carrier is decided: the **reader** adopts
-   the envelope as its one writer and the CLI passes the bytes through (0179
-   "Carrier"). In flight. Remaining: the profile/ledger path, construction
-   (still a plan), and the serve wrapper.
+   witnesses are later rows), and the library answer landed (`4bdd11d8`): the
+   **reader** is the one writer, the CLI passes the bytes through, a refusal is
+   an empty body plus `reason`, and the support gate/cert read the envelope.
+   Remaining: the scope/branch/suggest branches, the profile/ledger path,
+   construction (still a plan), and the serve wrapper.
 3. **Composable effects: E1b → E5.** E1a landed (`18272e26`): an effect is a
    catalog key and typed args (`PageEffect`), the `chance` row is data, and the
    renderer looks it up with no kind `match`; the roll server's source is
