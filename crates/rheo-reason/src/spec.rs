@@ -406,7 +406,14 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
             // still the clause sequence the sentence states.
             || effects
                 .iter()
-                .any(|effect| effect.kind == "reduce" && effect.form == "tail");
+                .any(|effect| effect.kind == "reduce" && effect.form == "tail")
+            // A transform tail is a value the clauses before it produce: a
+            // binding and a filter (or a map) is a body, not a value
+            // mechanism with an unattached binding.
+            || (effects.iter().any(|effect| effect.kind == "bind")
+                && effects.last().is_some_and(|effect| {
+                    matches!(effect.kind, "filter" | "map" | "map_ref")
+                }));
         if carries {
             return Ok(Spec {
                 claim: lowered.trim().to_string(),

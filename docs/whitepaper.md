@@ -1534,6 +1534,15 @@ law owns it; a reduction and a join keep their own tail clauses. Measured: a
 webui filter body and a map body are byte-exact; the four-tree refusal count
 falls 3 → 1, and the one left is a map whose element is a block.
 
+**A callback body is an expression.** A map or a filter carries a value, so a
+block-bodied callback (`.map((x) => { const y = …; return …; })`) is a statement
+body the transform does not carry. The reader must not claim such a map: it
+restates the call as a quoted value, which the writer emits verbatim, instead of
+emitting a mechanism sentence its own writer refuses. An object literal is an
+expression and stays a mapped value. The distinction is the adapter's expression
+test, not a search for the first brace. Measured: the webui block-bodied map
+body is byte-exact and the four-tree refusal count reaches zero.
+
 **A reduction states its binders.** A language whose reduction is a closure
 names an accumulator and an element (`reduce((sum, x) => …)`); a language with a
 builtin (`sum`, `.sum()`) names none. The sentence states the names when the

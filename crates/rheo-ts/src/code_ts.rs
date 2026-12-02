@@ -3022,6 +3022,17 @@ fn map_join(expr: &str) -> Option<(String, Vec<String>, String, String)> {
     Some((base.to_string(), params, value, separator.to_string()))
 }
 
+/// A closure body the map laws can carry: an expression, not a block. A
+/// block-bodied callback is a statement body the shared map does not carry, so
+/// the caller restates the call rather than claiming a map the writer cannot
+/// spell. An object literal is an expression and stays.
+fn value_body(body: &str) -> Option<()> {
+    if body.trim_start().starts_with('{') && !rheo_reason::adapter::is_expression(body) {
+        return None;
+    }
+    Some(())
+}
+
 /// `(a, b) => expr`, `(a) => expr`, or `a => expr`.
 fn closure_multi(text: &str) -> Option<(Vec<String>, String)> {
     let text = text.trim();
@@ -3040,6 +3051,7 @@ fn closure_multi(text: &str) -> Option<(Vec<String>, String)> {
     if params.is_empty() || !params.iter().all(|param| simple(param)) {
         return None;
     }
+    value_body(body)?;
     Some((params, flat(body)))
 }
 
@@ -3078,6 +3090,7 @@ fn closure(text: &str) -> Option<(String, String)> {
         .strip_prefix(&format!("*{param}"))
         .map(|rest| format!("{param}{rest}"))
         .unwrap_or_else(|| body.to_string());
+    value_body(&body)?;
     Some((param.to_string(), flat(&body)))
 }
 
