@@ -39,7 +39,7 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 
 | surface | figure | note |
 | --- | --- | --- |
-| Rust corpus **†** | **4291 tree · 0 wrong · 0 refused_synth/spec/explain · 0 lossy · 0 differs** | gate 313 at `f30b4845` measured **4153 / 0** clean |
+| Rust corpus **†** | **4292 tree · 0 wrong · 0 refused_synth/spec/explain · 0 lossy · 0 differs** | gate 313 at `f30b4845` measured **4153 / 0** clean |
 | Reading the workspace **†** | **4146/4146 explained, 0 refused** (every crate's `src`) | `audit crates/*/src`; a per-crate spot check agrees |
 | Prose claims | 40 docs / **2258 claims render-exact**, binding-on-line; **0 contradictions over 252 documents** | `audit`, claim gold; contrast **15/15 recall, wrong 0** (446 claims) |
 | TypeScript | 21/21 · nanoid 20/20 · tinyglobby 20/20 · daily-ts2 24/24; **real TSX 290/299** (`picoclaw` 240/249, `medeligo-web` 50/50), 0 refused; `pathe` 48/48 | TSX is the same language as TS (one grammar fallback); a silent zero refuses by name |

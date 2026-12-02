@@ -72,7 +72,11 @@ pub fn explain_sequence(name: &str, body: &str) -> Option<String> {
     }
     // One memo per body: the same block is reached by more than one law.
     CLAUSE_MEMO.with(|memo| memo.borrow_mut().clear());
-    let statements = statements(body);
+    // A clause's span is carried relative to its statement: the block's own
+    // base indent is removed once, so a span never holds the position it
+    // happened to occupy. The writer re-indents by the pad it emits at.
+    let body = dedented(body);
+    let statements = statements(&body);
     if std::env::var_os("RHEO_READ_TRACE").is_some() {
         eprintln!(
             "sequence statements: {:?}",
@@ -132,7 +136,7 @@ pub fn explain_sequence(name: &str, body: &str) -> Option<String> {
         }
         // One expression is still a tail: `map(|x| { … }).collect()` has
         // braces and `;` only inside its call, never at the top level.
-        if let Some(expr) = one_expression(body) {
+        if let Some(expr) = one_expression(&body) {
             return Some(format!("`{name}` returns {}.", fence(&flat(expr))));
         }
         // A body that is one terminated `return e;` is its answer, but only
@@ -1138,6 +1142,38 @@ fn append_clause(target: String, value: String) -> String {
 
 /// The body's top-level statements: split at `;` outside brackets, strings,
 /// and char literals; a control block is one statement.
+/// The block with its own base indent removed: the indentation of the first
+/// non-empty line, stripped from every line that carries it. A line shorter
+/// than the base (a raw string, a continuation of an already-dedented span)
+/// keeps its text.
+fn dedented(body: &str) -> String {
+    let base = body
+        .lines()
+        .find(|line| !line.trim().is_empty())
+        .map(|line| line.len() - line.trim_start().len())
+        .unwrap_or(0);
+    if base == 0 {
+        return body.to_string();
+    }
+    let mut out = String::new();
+    for (index, line) in body.lines().enumerate() {
+        if index > 0 {
+            out.push('\n');
+        }
+        if line.trim().is_empty() {
+            continue;
+        }
+        match line.get(base..) {
+            Some(rest) if line[..base].chars().all(|ch| ch == ' ') => out.push_str(rest),
+            _ => out.push_str(line),
+        }
+    }
+    if body.ends_with('\n') {
+        out.push('\n');
+    }
+    out
+}
+
 fn statements(body: &str) -> Vec<(String, bool)> {
     let body = body.trim();
     let mut out = Vec::new();
@@ -1225,6 +1261,25 @@ fn flat(text: &str) -> String {
 
 fn fence(text: &str) -> String {
     rheo_reason::adapter::fence(text)
+}
+
+#[cfg(test)]
+mod relative_span_tests {
+    use super::explain_sequence;
+
+    #[test]
+    fn a_statement_span_is_carried_relative_to_its_block() {
+        // The block's own base indent is removed once: a span never holds the
+        // position it happened to occupy, so the writer can place it at any pad.
+        let body = "\n        let x = 1;\n        println!(\n            \"{}\",\n            x\n        );\n    ";
+        let text = explain_sequence("f", body).expect("sequence");
+        assert!(text.contains("println!(\n    \"{}\","), "{text}");
+        assert!(!text.contains("\n            \"{}\""), "{text}");
+        assert!(
+            rheo_reason::adapter::project_prose("f", &text).is_ok(),
+            "{text}"
+        );
+    }
 }
 
 #[cfg(test)]
