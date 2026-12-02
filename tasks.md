@@ -52,11 +52,11 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 ## Next work (value order)
 
 1. **The refusal tails, by class.** Each class is one law, never a name list.
-   - Python (10 refused; **2** not-exact): the comparison fix and the guard
-     spelling (`X is false` → `not X`) took packaging to **490/502**. Left: 4
-     refusals from a comment before an `else`, a `try` shape, a `match`, a
-     drop-with-value, `major_version, minor_version`, a docstring span, the
-     mechanism cue, and 2 not-exact shapes.
+   - Python (10 refused; **2** not-exact): `filter_by_ranges` (an `elif` after a
+     `yield` arm is emitted as a sibling `if`; the sentence is the docstring only,
+     so the arm is never stated) and `pylock._get` (not yet named). Refusals: 4
+     from a comment before an `else`, a `try` header, a `match`, a drop-with-value,
+     `major_version, minor_version`, a docstring span, the mechanism cue.
    - Rust (1 on `regex-syntax`): only `add` -- the arm bracket (losers 5-10). Its
      emitter is found by grepping the unique marker across `Generated {` sites,
      not by trace order. `from_name` reads now (a statement before a dispatch is
