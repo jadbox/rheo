@@ -2095,6 +2095,21 @@ fn py_source(
 /// A guard and its arms. An arm whose only statement is another guard is the
 /// `elif` spelling at the same indent, whatever depth the chain reaches; any
 /// other block is `else`.
+/// A sentence's guard as Python code: `X is false` is `not X`, and a fenced
+/// expression is the expression itself. The sentence is prose; the writer must
+/// not emit a sentence fragment as code.
+fn py_condition(cond: &str) -> String {
+    let cond = cond.trim();
+    if let Some(inner) = cond.strip_suffix(" is false") {
+        let inner = inner.trim().trim_matches('`').trim();
+        return format!("not {inner}");
+    }
+    if cond.starts_with('`') && cond.ends_with('`') && cond.len() > 2 {
+        return cond.trim_matches('`').trim().to_string();
+    }
+    cond.to_string()
+}
+
 fn py_when(
     out: &mut String,
     cond: &str,
@@ -2105,6 +2120,7 @@ fn py_when(
 ) -> Result<(), String> {
     use rheo_reason::adapter::Stmt;
     let pad = "    ".repeat(indent);
+    let cond = py_condition(cond);
     out.push_str(&format!("{pad}{keyword} {cond}:\n"));
     out.push_str(&py_sequence(then, indent + 1, None)?);
     if otherwise.is_empty() {
