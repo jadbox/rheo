@@ -256,10 +256,16 @@ fn function_body(source: &str, name: &str) -> Result<String, String> {
     let after = &text[at + close + 1..];
     let colon = after.find(':').ok_or("no body")?;
     let body_from = at + close + 1 + colon + 1;
-    let body_start = text[body_from..]
-        .find('\n')
-        .map(|index| body_from + index + 1)
-        .ok_or("no body")?;
+    // A body may be stated on the header line (`def f(): return 1`); then the
+    // rest of the line is the body, not a missing block.
+    let Some(next) = text[body_from..].find('\n') else {
+        let body = text[body_from..].trim();
+        if body.is_empty() {
+            return Err("no body".to_string());
+        }
+        return Ok(body.to_string());
+    };
+    let body_start = body_from + next + 1;
     let mut lines = Vec::new();
     let mut body_indent = None;
     for line in text[body_start..].lines() {

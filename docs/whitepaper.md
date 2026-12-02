@@ -1957,6 +1957,11 @@ fills. Python writes all of them; a pattern grammar that spells names only
 (`let (a, b)`, `const [a, b]`) refuses a product of places by name rather than
 invent a spelling. A lone place (`self.a`) is a store, not a product.
 
+**A body may share the header line.** `def f(): return 1` and
+`def f(): ...` are one body of one statement, not a function without a body: the
+reader takes the rest of the header line as the body. A writer may reflow it, and
+the check reports the layout difference rather than refusing the read.
+
 **The expression form belongs to the body.** `returns A when C; otherwise B` is
 a value chain: it is sound only when the chain *is* the function's value. As the
 first clause of a nested block it was never an expression — Python has no
