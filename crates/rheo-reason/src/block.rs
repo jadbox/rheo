@@ -525,7 +525,10 @@ impl Block {
                     // sentence carries the source's keyword and the writer
                     // emits it (an adapter that has no such statement refuses
                     // it where its own reader would never produce it).
-                    let control = matches!(value.trim(), "break" | "continue")
+                    // A comment is documentation a statement may carry; the
+                    // writer emits it at the statement's pad.
+                    let control = value.trim_start().starts_with('#')
+                        || matches!(value.trim(), "break" | "continue")
                         || ["throw ", "raise ", "assert ", "yield ", "del "]
                             .iter()
                             .any(|cue| value.trim_start().starts_with(cue))

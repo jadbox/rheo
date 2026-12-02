@@ -627,6 +627,30 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
         }
         let indent = indent_of(line);
         let text = line.trim();
+        // A comment on its own line is documentation the sentence carries as
+        // its own step: dropping it would let a rewrite erase the source's
+        // note, and keeping it in the body but not the sentence would make
+        // every commented body unverifiable.
+        if text.starts_with('#') {
+            // A comment that sits between an arm and its `else` cannot be a
+            // clause there without orphaning the `otherwise`; it is a named
+            // gap (the arm would have to own it), so it is skipped rather than
+            // emitted at the wrong level.
+            let next = block[at + 1..]
+                .iter()
+                .find(|line| !line.trim().is_empty())
+                .map(|line| line.trim());
+            let before_else = next.is_some_and(|line| {
+                line == "else:" || line.starts_with("elif ") || line.starts_with("except")
+            });
+            if before_else {
+                at += 1;
+                continue;
+            }
+            out.push(format!("then {}", rheo_reason::adapter::fence(text)));
+            at += 1;
+            continue;
+        }
         // A docstring is the body's documentation: a null statement with no
         // effect on the mechanism. It stays as one quoted step so `explain`
         // states the body it read; `check` marks the body unverifiable, because
@@ -1565,6 +1589,21 @@ fn strip_hash_comments(body: &str) -> String {
             continue;
         }
         if ch == '#' {
+            // A comment on its own line is documentation the body carries; a
+            // comment after code annotates that statement (a suffix this pass
+            // does not state yet, so it is dropped rather than reflowed).
+            let line_start = out.rfind('\n').map(|at| at + 1).unwrap_or(0);
+            if out[line_start..].trim().is_empty() {
+                out.push('#');
+                while let Some(&next) = chars.peek() {
+                    if next == '\n' {
+                        break;
+                    }
+                    out.push(next);
+                    chars.next();
+                }
+                continue;
+            }
             while let Some(&next) = chars.peek() {
                 if next == '\n' {
                     break;
