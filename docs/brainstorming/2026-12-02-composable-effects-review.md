@@ -160,8 +160,10 @@ above is their precondition, not their implementation.
       `chance` row; renderer table lookup. Gate: the existing roll server's
       generated source is byte-identical; `rheo-build` has no kind `match`; an
       unknown kind refuses by name. **Landed `18272e26`.**
-- [ ] **E1b.** Per-part basis; the envelope join rule. Gate: a mixed page names
-      both bases; a single-source page still names one.
+- [x] **E1b.** Per-part basis; the envelope join rule. Gate: a mixed page names
+      both bases; a single-source page still names one. **Landed `e2ca857c`:**
+      `EffectDefinition.basis`, `PagePart::Effect { effect, basis }`,
+      `Page::bases()` (deduped; text-only `None`), artifact `basis` array.
 - [ ] **E1c.** `PagePart::Fragment` + a resolver stub with a basis. Gate: a
       fragment without a basis refuses.
 - [x] **E2a (surface).** The single-bracket placeholder is catalog-driven: the
