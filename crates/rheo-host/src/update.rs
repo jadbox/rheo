@@ -925,7 +925,7 @@ pub fn apply_update_ts(root: &Path, file: &str, prompt: &str) -> Result<Applied,
     let backup = backup_path(&path);
     std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
     std::fs::write(&path, &spliced).map_err(|error| format!("{}: {error}", path.display()))?;
-    match run_node_test(&package) {
+    match run_ts_tests(&package) {
         Ok(()) => Ok(Applied {
             name: generated.name,
             backup,
@@ -978,7 +978,7 @@ pub fn refactor_ts(root: &Path, file: &str, name: &str) -> Result<Applied, Strin
     let backup = backup_path(&path);
     std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
     std::fs::write(&path, &spliced).map_err(|error| format!("{}: {error}", path.display()))?;
-    match run_node_test(&package) {
+    match run_ts_tests(&package) {
         Ok(()) => Ok(Applied {
             name: name.to_string(),
             backup,
@@ -2130,7 +2130,7 @@ pub fn fill_ts(file: &Path, clauses: &[(String, String)]) -> Result<FillReport, 
     let backup = backup_path(file);
     std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
     std::fs::write(file, &spliced).map_err(|error| format!("{}: {error}", file.display()))?;
-    match run_node_test(&package) {
+    match run_ts_tests(&package) {
         Ok(()) => Ok(FillReport {
             rewritten,
             added,
@@ -2849,10 +2849,16 @@ fn optimize_ts_with(
             continue;
         }
         // No package, no covering test: the preview reports `no test`, which is
-        // what a bare directory can prove.
-        let covered = package
+        // what a bare directory can prove — unless a **line law** states the
+        // splice, in which case the law is its own witness and the package's
+        // test script is the oracle (the same law as the Rust path).
+        let mut covered = package
             .as_deref()
             .is_some_and(|package| ts_covering_test(package, &name));
+        if !covered && source_laws > 0 {
+            report.law_proven.push(name.clone());
+            covered = true;
+        }
         if !covered {
             report.no_test.push(name.clone());
             if !preview {
@@ -2920,7 +2926,7 @@ fn optimize_ts_with(
     let package = package
         .as_deref()
         .ok_or_else(|| "the write pass needs the package that runs its test".to_string())?;
-    match run_node_test(package) {
+    match run_ts_tests(package) {
         Ok(()) => {
             report.rewritten = candidates
                 .iter()
@@ -3125,6 +3131,109 @@ fn package_root(file: &Path) -> Result<PathBuf, String> {
     )
 }
 
+/// Run the package's own test script when it declares one, else `node --test`.
+/// The script is the package's oracle: a failure reverts the batch; a missing
+/// runner falls back to `node --test`, and when neither runs the refusal names
+/// the runner the package asked for.
+fn run_ts_tests(dir: &Path) -> Result<(), String> {
+    if let Some(script) = test_script(dir) {
+        let manager = package_manager(dir);
+        match Command::new(manager)
+            .args(["run", "test"])
+            .current_dir(dir)
+            .output()
+        {
+            Ok(output) if output.status.success() => return Ok(()),
+            Ok(output) => {
+                return Err(format!(
+                    "`{manager} run test` failed\n{}{}",
+                    String::from_utf8_lossy(&output.stdout),
+                    String::from_utf8_lossy(&output.stderr)
+                ));
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                let _ = script;
+            }
+            Err(error) => return Err(format!("`{manager} run test`: {error}")),
+        }
+    }
+    run_node_test(dir)
+}
+
+/// The package's declared `scripts.test`, if any. A missing or unreadable
+/// manifest is no script; the caller falls back to `node --test`.
+fn test_script(package: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(package.join("package.json")).ok()?;
+    let scripts = text.find("\"scripts\"")?;
+    let open = text[scripts..].find('{')? + scripts;
+    let close = script_brace(&text, open)?;
+    let body = &text[open + 1..close];
+    let key = body.find("\"test\"")?;
+    let colon = body[key..].find(':')? + key;
+    let rest = body[colon + 1..].trim_start();
+    let quote = rest.find('"')?;
+    let rest = &rest[quote + 1..];
+    let mut script = String::new();
+    let mut escaped = false;
+    for ch in rest.chars() {
+        if escaped {
+            script.push(ch);
+            escaped = false;
+            continue;
+        }
+        match ch {
+            '\\' => escaped = true,
+            '"' => return Some(script),
+            other => script.push(other),
+        }
+    }
+    None
+}
+
+/// The package manager the lockfile names; `npm` when none is present.
+/// The brace matching the `{` at `open`, outside a quoted span (a script may
+/// contain braces or quotes).
+fn script_brace(text: &str, open: usize) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let mut depth = 0usize;
+    let mut quote = false;
+    let mut escaped = false;
+    for (at, byte) in bytes.iter().enumerate().skip(open) {
+        if quote {
+            if escaped {
+                escaped = false;
+            } else if *byte == b'\\' {
+                escaped = true;
+            } else if *byte == b'"' {
+                quote = false;
+            }
+            continue;
+        }
+        match *byte {
+            b'"' => quote = true,
+            b'{' => depth += 1,
+            b'}' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return Some(at);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+fn package_manager(package: &Path) -> &'static str {
+    if package.join("bun.lockb").is_file() || package.join("bun.lock").is_file() {
+        "bun"
+    } else if package.join("pnpm-lock.yaml").is_file() {
+        "pnpm"
+    } else if package.join("yarn.lock").is_file() {
+        "yarn"
+    } else {
+        "npm"
+    }
+}
 fn run_node_test(dir: &Path) -> Result<(), String> {
     let output = Command::new("node")
         .arg("--test")
@@ -3626,5 +3735,34 @@ mod fold_gate_tests {
         let product =
             project("`doubled` binds `t` to `vs.reduce((a, b) => a * b, 0)`; returns `t * 2`.");
         assert!(!fold_rewritten(&fold, &product));
+    }
+}
+
+#[cfg(test)]
+mod test_runner_tests {
+    use super::*;
+
+    #[test]
+    fn a_declared_test_script_and_its_manager_are_read() {
+        let dir = std::env::temp_dir().join(format!("rheo-runner-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("dir");
+        std::fs::write(
+            dir.join("package.json"),
+            "{\n  \"scripts\": {\n    \"test\": \"node --test\",\n    \"build\": \"tsc\"\n  }\n}\n",
+        )
+        .expect("package.json");
+        assert_eq!(test_script(&dir).as_deref(), Some("node --test"));
+        assert_eq!(package_manager(&dir), "npm");
+        std::fs::write(dir.join("bun.lock"), "").expect("bun.lock");
+        assert_eq!(package_manager(&dir), "bun");
+        // The declared script is the oracle: a failing one is an error.
+        std::fs::write(
+            dir.join("package.json"),
+            "{\"scripts\": {\"test\": \"exit 1\"}}",
+        )
+        .expect("package.json");
+        assert!(run_ts_tests(&dir).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

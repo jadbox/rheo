@@ -232,3 +232,53 @@ fn optimize_has_the_same_modes_as_simplify() {
     );
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn a_ts_rewrite_runs_the_declared_test_script_and_reverts_on_failure() {
+    let Ok(node) = Command::new("node").arg("--version").output() else {
+        eprintln!("skip: node not installed");
+        return;
+    };
+    if !node.status.success() {
+        eprintln!("skip: node not usable");
+        return;
+    }
+    let root = temp_dir("ts-runner");
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(
+        root.join("package.json"),
+        "{\"type\":\"module\",\"scripts\":{\"test\":\"node --test\"}}\n",
+    )
+    .unwrap();
+    let file = root.join("src/a.ts");
+    let source = "export function toDisplayName(id: string): string {\n  const segments = id.split(/[|\\/]/);\n  const candidate = segments.pop();\n  return candidate && candidate.trim().length > 0 ? candidate : id;\n}\n";
+    fs::write(&file, source).unwrap();
+    fs::write(
+        root.join("src/a.test.ts"),
+        "import { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { toDisplayName } from \"./a.ts\";\ntest(\"name\", () => assert.equal(toDisplayName(\"x|y\"), \"y\"));\n",
+    )
+    .unwrap();
+    let output = Command::new(bin())
+        .args(["ask", &format!("optimize {} and overwrite", file.display())])
+        .output()
+        .expect("optimize");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stdout}{stderr}");
+    let after = fs::read_to_string(&file).unwrap();
+    assert!(after.contains("id.split(/[|\\/]/).pop()"), "{after}");
+    // The declared script is the oracle: `exit 1` reverts the rewrite.
+    fs::write(&file, source).unwrap();
+    fs::write(
+        root.join("package.json"),
+        "{\"type\":\"module\",\"scripts\":{\"test\":\"exit 1\"}}\n",
+    )
+    .unwrap();
+    let output = Command::new(bin())
+        .args(["ask", &format!("optimize {} and overwrite", file.display())])
+        .output()
+        .expect("optimize");
+    assert_eq!(fs::read_to_string(&file).unwrap(), source, "reverted");
+    assert!(!output.status.success(), "the failed oracle is an error");
+    let _ = fs::remove_dir_all(&root);
+}
