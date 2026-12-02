@@ -14,7 +14,7 @@ registry and the composition root registers both projections (a falsifier test,
 not a sync hook); `Basis` is reconciled to one type before E2; E1 first moves
 the seed types to `rheo-effect`; the session store is its own crate; no
 contribution hints anywhere.
-Review 2026-12-02 ([composable-effects review](./brainstorming/2026-12-02-composable-effects-review.md)):
+Review 2026-12-02 ([composable-effects review](./docs/brainstorming/2026-12-02-composable-effects-review.md)):
 the landed seed is the recorded loser — `Effect::UniformDice` is a closed enum
 with one renderer branch and a literal `[roll ` prompt scan. **E1 is amended
 before E5**: `PageEffect { kind, args }` (no `id` until E10), a per-part basis

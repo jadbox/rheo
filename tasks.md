@@ -39,27 +39,34 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 
 | surface | figure | note |
 | --- | --- | --- |
-| Rust corpus **†** | **4323 clean · 0 wrong · 0 refused_synth/spec/explain · 0 lossy · 0 differs** | gate 386 at `1fd1f123` measured **4323 / 0** clean; the probability crate adds 137 bodies |
+| Rust corpus **†** | **4326 clean · 0 wrong · 0 refused_synth/spec/explain · 0 lossy · 0 differs** | gate 388 at `2d17e11e` measured **4326 / 0** clean |
 | Reading the workspace **†** | **4146/4146 explained, 0 refused** (every crate's `src`) | `audit crates/*/src`; a per-crate spot check agrees |
 | Prose claims | 40 docs / **2258 claims render-exact**, binding-on-line; **0 contradictions over 252 documents** | `audit`, claim gold; contrast **15/15 recall, wrong 0** (446 claims) |
 | TypeScript | 21/21 · nanoid 20/20 · tinyglobby 20/20 · daily-ts2 24/24; **real TSX 290/299** (`picoclaw` 240/249, `medeligo-web` 50/50), 0 refused; `pathe` 48/48 | TSX is the same language as TS (one grammar fallback); a silent zero refuses by name |
-| Python **†** | 8 installed packages **5737/5766 exact (99.5%), 2726 byte-exact, 24 refused, 5 not-exact**; **`packaging` 502/502 exact, 0 refused**; `filelock` 467/468 | a comment is a step; a note above a `case` arm belongs to the arm; a local `def`/`class` is a declaration step; `match` reads 12/12 statements | multiline docstrings, `try/except/else/finally`, `elif` at depth, binderless `with`, loop `else`, one-line bodies, destructuring targets |
+| Python **†** | 8 installed packages **5739/5766 exact (99.5%), 2726 byte-exact, 24 refused, 3 not-exact**; **`packaging` 502/502 exact, 0 refused**; `filelock` 467/468 | a comment is a step; a note above a `case` arm belongs to the arm; a local `def`/`class` is a declaration step; a nested docstring keeps its blank lines and indent; `match` reads 12/12 statements |
+| Probability | exact rational spaces, seeded SplitMix64, 25 unit + 7 gold tests | a range is one predicate (`between 2 and 4` on a d6 = 1/2, not 0); a narrative is not a roll; a malformed space or an unparsed event refuses by name | multiline docstrings, `try/except/else/finally`, `elif` at depth, binderless `with`, loop `else`, one-line bodies, destructuring targets |
 | Dogfood `tmpagent` **†** | **1335/1398 exact, 1278 byte-exact, 2 not-exact, 61 refused** (292 dirs, 502 files) | real agent-written code; Rust 12 fn 11 exact, TS `nanoid` 23 fn 20 exact, **no Python package exists** (17 `.py`, 0 `__init__.py`); 74/502 files read 0 functions |
 | Registry | 20 published crates **3113/3113**; 5 JS packages **78/78** | measured sweep; causes closed in `log.md` |
 | Optimizer **†** | 9 crates: **79+ proposals, 170+ refusals, 0 failed**; every rewrite proves it erases no step; self-run on `rheo-rust/src`: **3 proposed, 152 unchanged, 15 refused (each names the binding it would erase), 0 failed** | Rust and TypeScript; a rewrite needs a covering test, a backup, and a closed round trip |
-| Gate **†** | workspace **exit 0** (gate 386, `1fd1f123` clean) | 257 binaries; 13-thread cap |
+| Gate **†** | workspace **exit 0** (gate 388, `2d17e11e` clean) | 257 binaries; 13-thread cap |
 | Warnings **†** | clippy **0** · build **0** | `--workspace --all-targets` |
 | Construction (prose→code) | **recognition 19/20 · 9 accepted · 3 misread · 7 slot-frame refusals**; routing sound; no demo | decision 0177: slots, not phrase frames |
 
 ## Next work (value order)
 
 1. **The refusal tails, by class.** Each class is one law, never a name list.
-   - Python **†**: 8 installed packages **5737/5766 = 99.5%**, **24 refused**;
+   - Python **†**: 8 installed packages **5739/5766 = 99.5%**, **24 refused**;
      `packaging` **502/502 exact**, 0 refused. A local `def`/`class`/`function`
-     is a declaration step (shared vocabulary), which read 7 more real bodies.
-     5 not-exact: 2 are a multi-line span whose blank line or indentation the
-     writer drops (under repair); 3 are the checker's canonical tier. The 24
-     refused are not yet bucketed by cause; bucket before the next law.
+     is a declaration step (shared vocabulary), and a nested declaration keeps
+     its docstring's blank lines and indent — 8 more real bodies read. The 24
+     refused are not yet bucketed by cause; bucket before the next law; the 3
+     not-exact are the checker's canonical tier.
+   - Probability **†**: the two HIGH defects from the audit are fixed — a range
+     (`between 2 and 4` on a d6) answered `0` with a proof and now answers
+     `1/2`; a narrative (`The character rolled the dice and lost.`) was claimed
+     as a roll and is not. A malformed space (`0d6`, `2d`, `1d1`, `100d100`)
+     refuses by name instead of loading a book, and an unparsed event
+     (`roll 2d6 banana`) refuses instead of answering without it.
    - Rust: `regex-syntax` `error.rs` **11/11 byte-exact**; `add` is closed by the
      site-scoped bracket (0175).
    - Construction: routing is sound, recognition is 19/20; the **slot readers**
@@ -74,11 +81,16 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
    schema, the implementation order, and the tests are in `tasks-erg.md` A4.
    Wire `ask`/`rheo-serve` to one `Reply`; then E1's remaining moves and 0167's
    authority step.
-3. **The optimizer's remaining churn.** 11 proposals are still re-indent churn
+3. **Composable effects: E1a.** Replace the closed `Effect::UniformDice` enum
+   with `PageEffect { kind, args }` and a `chance` row; the review
+   (`docs/brainstorming/2026-12-02-composable-effects-review.md`) records the
+   enum as the loser and amends E1 before E5. Then the per-part basis, the env
+   union, and the placeholder surface.
+4. **The optimizer's remaining churn.** 11 proposals are still re-indent churn
    (no law yet); the LSP index budget is wall-clock (open defect).
-4. **Item 9 (tooling).** Needs item 8's F1–F3, C1–C3, R1–R3; only the A road is
+5. **Item 9 (tooling).** Needs item 8's F1–F3, C1–C3, R1–R3; only the A road is
    done. Re-read `docs/plantools.md` against the measured state before starting.
-5. **`Body` is a second tree.** Extract `synth_body::from_spec_block`, re-point
+6. **`Body` is a second tree.** Extract `synth_body::from_spec_block`, re-point
    one emitter at a time with the gold set unchanged, keep `Body` for an
    expression row only.
 
