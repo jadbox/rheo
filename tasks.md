@@ -126,8 +126,9 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
    imports) instead of a template ladder, and the `clock` row formats the
    `now` the page is given with a formatter file the crate compiles and the
    generated program embeds — the mixed `[Roll 2d6]` + `[server UTC NOW]` page
-   is the falsifier. Next: E1c (`Fragment` + resolver stub), E3 (per-target
-   rows/helpers), E6 (counter, the `state` axis). Review:
+   is the falsifier. **E1c**: one `PageCatalog` kind namespace holds effects and fragments; a
+   fragment resolves at construction time and a part with no basis refuses.
+   Next: E3 (per-target rows/helpers), E6 (counter, the `state` axis). Review:
    `docs/brainstorming/2026-12-02-composable-effects-review.md`.
 4. **The residue proposal (probe first).** **Re-read
    `docs/proposal-gratification.md` when this item starts** — it was updated

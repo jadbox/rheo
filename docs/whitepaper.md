@@ -3390,13 +3390,15 @@ basis. One kind namespace holds two definition bodies:
 EffectDefinition    { kind, class: RenderClass, basis: Basis, env: Env,
                       args schema, parser, rows, helpers, conformance,
                       capability }
-FragmentDefinition  { kind, args schema, resolver, policy, conformance }
+FragmentDefinition  { kind, cues, basis: Basis, resolver, args schema,
+                      policy, conformance }
 ```
 
 One namespace, because a `Fragment` and an `Effect` must not shadow one
 placeholder. The load is closed: unique kinds, schemas, classes, rows, and
 resolvers; an unknown kind, an unknown argument, or a wrong type refuses before
-anything renders. Arguments are typed (`ArgValue`). The renderer is a table
+anything renders. A part with no basis refuses: an unattributed value is a
+refusal, never a silence to render. Arguments are typed (`ArgValue`). The renderer is a table
 lookup: a part resolves to its kind's per-target row with the row's holes filled,
 and a target with no row for that kind refuses before code is emitted. A
 per-effect branch in a renderer is a law that failed to become a row.

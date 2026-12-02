@@ -12,7 +12,7 @@ use profile::Target;
 use std::path::PathBuf;
 
 pub use rheo_effect::{
-    ArgKind, Args, EffectCatalog, EffectDefinition, Page, PageEffect, PagePart, RenderClass,
+    ArgKind, Args, EffectDefinition, Page, PageCatalog, PageEffect, PagePart, RenderClass,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1011,38 +1011,41 @@ const CLOCK_ROW: &str = "    out.push_str(&format_utc(now));\n";
 
 /// The closed artifact catalog. One row today (`chance`); the chance law and its
 /// bounds live in `rheo-probability`, the Rust spelling lives here.
-fn catalog() -> &'static EffectCatalog {
-    static CATALOG: std::sync::OnceLock<EffectCatalog> = std::sync::OnceLock::new();
+fn catalog() -> &'static PageCatalog {
+    static CATALOG: std::sync::OnceLock<PageCatalog> = std::sync::OnceLock::new();
     CATALOG.get_or_init(|| {
-        EffectCatalog::new(vec![
-            EffectDefinition {
-                kind: "chance",
-                class: RenderClass::Value,
-                basis: rheo_effect::Basis::Declared,
-                env: rheo_effect::Env::SEED,
-                cues: &["roll", "dice", "chance"],
-                args: &[("dice", ArgKind::Number), ("sides", ArgKind::Number)],
-                row: CHANCE_ROW,
-                helpers: "",
-                parse: parse_chance,
-            },
-            EffectDefinition {
-                kind: "clock",
-                class: RenderClass::Value,
-                basis: rheo_effect::Basis::Declared,
-                env: rheo_effect::Env::NOW,
-                cues: &["server"],
-                args: &[
-                    ("scope", ArgKind::Choice(&["server"])),
-                    ("zone", ArgKind::Choice(&["utc"])),
-                    ("instant", ArgKind::Choice(&["now"])),
-                    ("format", ArgKind::Choice(&["iso8601"])),
-                ],
-                row: CLOCK_ROW,
-                helpers: CLOCK_HELPERS,
-                parse: parse_clock,
-            },
-        ])
+        PageCatalog::new(
+            vec![
+                EffectDefinition {
+                    kind: "chance",
+                    class: RenderClass::Value,
+                    basis: rheo_effect::Basis::Declared,
+                    env: rheo_effect::Env::SEED,
+                    cues: &["roll", "dice", "chance"],
+                    args: &[("dice", ArgKind::Number), ("sides", ArgKind::Number)],
+                    row: CHANCE_ROW,
+                    helpers: "",
+                    parse: parse_chance,
+                },
+                EffectDefinition {
+                    kind: "clock",
+                    class: RenderClass::Value,
+                    basis: rheo_effect::Basis::Declared,
+                    env: rheo_effect::Env::NOW,
+                    cues: &["server"],
+                    args: &[
+                        ("scope", ArgKind::Choice(&["server"])),
+                        ("zone", ArgKind::Choice(&["utc"])),
+                        ("instant", ArgKind::Choice(&["now"])),
+                        ("format", ArgKind::Choice(&["iso8601"])),
+                    ],
+                    row: CLOCK_ROW,
+                    helpers: CLOCK_HELPERS,
+                    parse: parse_clock,
+                },
+            ],
+            vec![],
+        )
         .expect("two catalog rows")
     })
 }
@@ -1083,7 +1086,20 @@ fn parse_clock(cue: &str, rest: &str) -> Result<Args, String> {
 }
 
 fn render_effect_server(route: &str, page: &Page) -> Result<String, String> {
-    let catalog = catalog();
+    render_effect_server_with(catalog(), route, page)
+}
+
+/// The writer is a function of the catalog and the page: the global catalog is
+/// one instantiation, and a test can hand in a catalog that knows its kinds.
+fn render_effect_server_with(
+    catalog: &PageCatalog,
+    route: &str,
+    page: &Page,
+) -> Result<String, String> {
+    // Every non-text part names a source before anything renders. A fragment
+    // has no runtime row: it is resolved at construction time, so a fragment
+    // that reached the writer is an unresolved part, not a value.
+    catalog.validate(page)?;
     let env = page.env(catalog)?;
     // The signature and the call site read one axis order, so a two-axis page
     // cannot swap its arguments silently.
@@ -1123,6 +1139,15 @@ fn render_effect_server(route: &str, page: &Page) -> Result<String, String> {
                 if !row.helpers.is_empty() && !helpers.contains(&row.helpers) {
                     helpers.push(row.helpers);
                 }
+            }
+            // A fragment is resolved data, never runtime code; the rust server
+            // has no row for one yet, so it refuses by name rather than
+            // emitting an empty string.
+            PagePart::Fragment { fragment, .. } => {
+                return Err(format!(
+                    "the rust server has no row for fragment `{}`; a fragment is resolved, not run",
+                    fragment.kind
+                ));
             }
         }
     }
@@ -1852,17 +1877,14 @@ fn parse_page(page: &str) -> Result<Page, String> {
         let Some(close) = rest[at..].find(']').map(|close| at + close) else {
             return Err("an effect placeholder needs a closing `]`".to_string());
         };
-        let effect = catalog().parse(&rest[at + 1..close])?;
-        // The part carries the row's basis; `parse` already proved the row
-        // exists, so a missing one is an internal inconsistency, not a guess.
-        let basis = catalog()
-            .lookup(&effect.kind)
-            .map(|row| row.basis.clone())
-            .ok_or_else(|| format!("no catalog row for `{}`", effect.kind))?;
+        // One surface for every kind: the cue selects an effect or a fragment,
+        // and the part carries its row's basis. An unknown cue refuses; it never
+        // becomes page text.
+        let part = catalog().part(&rest[at + 1..close])?;
         if at > 0 {
             parts.push(PagePart::Text(rest[..at].to_string()));
         }
-        parts.push(PagePart::Effect { effect, basis });
+        parts.push(part);
         rest = &rest[close + 1..];
     }
     if parts.is_empty() {
@@ -2320,7 +2342,10 @@ mod tests {
         let prompt =
             "Code a rust web server endpoint /roll that returns html saying \"hello [frobnicate]\"";
         let error = crate::parse_request(prompt).expect_err("unknown placeholder");
-        assert!(error.contains("unknown effect `frobnicate`"), "{error}");
+        assert!(
+            error.contains("unknown placeholder `frobnicate`"),
+            "{error}"
+        );
     }
 
     #[test]
@@ -2474,6 +2499,36 @@ mod tests {
         assert!(source.contains("format_utc(now)"), "{source}");
         assert_eq!(source.matches("fn format_utc(").count(), 1, "{source}");
         assert_eq!(crate::render(&build.artifact).expect("render"), source);
+    }
+
+    #[test]
+    fn a_fragment_has_no_rust_server_row() {
+        // A fragment is resolved data, never emitted code. The writer refuses
+        // one by name instead of rendering an empty string.
+        let catalog = PageCatalog::new(
+            vec![],
+            vec![rheo_effect::FragmentDefinition {
+                kind: "author",
+                cues: &["author"],
+                basis: rheo_effect::Basis::Declared,
+                resolve: |_cue, rest| Ok(rest.to_string()),
+            }],
+        )
+        .expect("one fragment");
+        let page = crate::Page {
+            parts: vec![
+                crate::PagePart::Text("by ".to_string()),
+                crate::PagePart::Fragment {
+                    fragment: rheo_effect::Fragment {
+                        kind: "author".to_string(),
+                        text: "Ada".to_string(),
+                    },
+                    basis: rheo_effect::Basis::Declared,
+                },
+            ],
+        };
+        let error = render_effect_server_with(&catalog, "/author", &page).expect_err("no row");
+        assert!(error.contains("no row for fragment `author`"), "{error}");
     }
 
     #[test]

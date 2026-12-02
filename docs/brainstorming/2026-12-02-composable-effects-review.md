@@ -164,8 +164,12 @@ above is their precondition, not their implementation.
       both bases; a single-source page still names one. **Landed `e2ca857c`:**
       `EffectDefinition.basis`, `PagePart::Effect { effect, basis }`,
       `Page::bases()` (deduped; text-only `None`), artifact `basis` array.
-- [ ] **E1c.** `PagePart::Fragment` + a resolver stub with a basis. Gate: a
-      fragment without a basis refuses.
+- [x] **E1c.** `PagePart::Fragment` + a resolver stub with a basis. Gate: a
+      fragment without a basis refuses. **Landed:** `Fragment`/`FragmentDefinition`,
+      one `PageCatalog` namespace for effects and fragments (a cue cannot be
+      both), `catalog.part()` as the one placeholder surface, `PageCatalog::validate`
+      refusing an unattributed part, and the rust-server writer refusing a
+      fragment by name; `bases()` folds both roles.
 - [x] **E2a (surface).** The single-bracket placeholder is catalog-driven: the
       cue and the argument parser are rows; an unknown cue refuses with the
       vocabulary. Gate: `hello [Roll 2d6]` and `hello [Dice 1d6]` build; an

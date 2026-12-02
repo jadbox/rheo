@@ -11,17 +11,33 @@
 use plugin_api::Json;
 
 /// One part of a page: literal text, a runtime effect, or a resolved fragment.
-/// `Fragment` lands with E1c; the two roles are distinct (a fragment is resolved
-/// at construction time and carries its basis).
+/// The two non-text roles are distinct: an effect is a slot the renderer fills
+/// at run time, a fragment is a value resolved at construction time. Both carry
+/// their basis, because a page is not one source.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PagePart {
     Text(String),
-    /// An effect part carries its row's basis: a page is not one source, so a
-    /// mixed page names every part (A4's artifact lists the deduped join).
-    Effect {
-        effect: PageEffect,
-        basis: Basis,
-    },
+    Effect { effect: PageEffect, basis: Basis },
+    Fragment { fragment: Fragment, basis: Basis },
+}
+
+impl PagePart {
+    /// The part's provenance, or `None` for literal text.
+    pub fn basis(&self) -> Option<&Basis> {
+        match self {
+            Self::Text(_) => None,
+            Self::Effect { basis, .. } | Self::Fragment { basis, .. } => Some(basis),
+        }
+    }
+}
+
+/// A fragment resolved at construction time: its kind and the value its
+/// resolver returned. No runtime code is emitted for it, so the document cannot
+/// drift from the body that was read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Fragment {
+    pub kind: String,
+    pub text: String,
 }
 
 /// One typed argument to a page effect.
@@ -186,61 +202,154 @@ pub struct EffectDefinition {
     pub parse: fn(&str, &str) -> Result<Args, String>,
 }
 
-/// A closed catalog: unique kinds at load, a lookup by key, and a validation of
-/// one effect against its kind's schema.
-#[derive(Debug, Clone, Default)]
-pub struct EffectCatalog {
-    definitions: Vec<EffectDefinition>,
+/// One fragment kind: the cues that name it in a placeholder, its provenance,
+/// and the resolver that computes its value at construction time.
+#[derive(Debug, Clone)]
+pub struct FragmentDefinition {
+    pub kind: &'static str,
+    pub cues: &'static [&'static str],
+    /// The fragment's provenance. A resolver that cannot attribute its value
+    /// carries `Basis::None`, and a part with no basis refuses at validation.
+    pub basis: Basis,
+    /// Read the cue and the rest into the value the page carries. The resolver
+    /// may refuse by name; it never emits runtime code.
+    pub resolve: fn(&str, &str) -> Result<String, String>,
 }
 
-impl EffectCatalog {
-    pub fn new(definitions: Vec<EffectDefinition>) -> Result<Self, String> {
-        for (at, definition) in definitions.iter().enumerate() {
-            if definitions[..at]
+/// A closed catalog: one kind namespace for effects and fragments, unique kinds
+/// at load, and one validation of a page's parts. A fragment and an effect must
+/// not shadow one placeholder, so a kind is unique across both.
+#[derive(Debug, Clone, Default)]
+pub struct PageCatalog {
+    effects: Vec<EffectDefinition>,
+    fragments: Vec<FragmentDefinition>,
+}
+
+impl PageCatalog {
+    pub fn new(
+        effects: Vec<EffectDefinition>,
+        fragments: Vec<FragmentDefinition>,
+    ) -> Result<Self, String> {
+        for (at, definition) in effects.iter().enumerate() {
+            if effects[..at]
                 .iter()
                 .any(|prior| prior.kind == definition.kind)
             {
                 return Err(format!("two effect rows for `{}`", definition.kind));
             }
+            if fragments.iter().any(|row| row.kind == definition.kind) {
+                return Err(format!(
+                    "`{}` is both an effect and a fragment",
+                    definition.kind
+                ));
+            }
         }
-        Ok(Self { definitions })
+        for (at, definition) in fragments.iter().enumerate() {
+            if fragments[..at]
+                .iter()
+                .any(|prior| prior.kind == definition.kind)
+            {
+                return Err(format!("two fragment rows for `{}`", definition.kind));
+            }
+        }
+        Ok(Self { effects, fragments })
     }
 
     pub fn lookup(&self, kind: &str) -> Option<&EffectDefinition> {
-        self.definitions.iter().find(|row| row.kind == kind)
+        self.effects.iter().find(|row| row.kind == kind)
     }
 
-    /// Parse a placeholder's inside text: the cue, then the row's arguments.
-    /// One surface for every kind; an unknown cue refuses with the catalog's
-    /// vocabulary instead of becoming page text.
-    pub fn parse(&self, inside: &str) -> Result<PageEffect, String> {
+    pub fn lookup_fragment(&self, kind: &str) -> Option<&FragmentDefinition> {
+        self.fragments.iter().find(|row| row.kind == kind)
+    }
+
+    /// Read a placeholder's inside text into the part it names. One surface for
+    /// every kind: the cue selects an effect or a fragment, and an unknown cue
+    /// refuses with the catalog's vocabulary instead of becoming page text.
+    pub fn part(&self, inside: &str) -> Result<PagePart, String> {
         let inside = inside.trim();
         let (cue, rest) = match inside.split_once(char::is_whitespace) {
             Some((cue, rest)) => (cue, rest.trim()),
             None => (inside, ""),
         };
         let cue = cue.to_ascii_lowercase();
-        let definition = self
-            .definitions
+        if let Some(definition) = self
+            .effects
             .iter()
             .find(|row| row.cues.iter().any(|known| *known == cue))
-            .ok_or_else(|| {
-                let known: Vec<String> = self
-                    .definitions
+        {
+            let args = (definition.parse)(&cue, rest)?;
+            let effect = PageEffect::new(definition.kind, args);
+            self.validate_effect(&effect)?;
+            return Ok(PagePart::Effect {
+                effect,
+                basis: definition.basis.clone(),
+            });
+        }
+        if let Some(definition) = self
+            .fragments
+            .iter()
+            .find(|row| row.cues.iter().any(|known| *known == cue))
+        {
+            let text = (definition.resolve)(&cue, rest)?;
+            return Ok(PagePart::Fragment {
+                fragment: Fragment {
+                    kind: definition.kind.to_string(),
+                    text,
+                },
+                basis: definition.basis.clone(),
+            });
+        }
+        let known: Vec<String> = self
+            .effects
+            .iter()
+            .flat_map(|row| row.cues.iter().map(|cue| format!("`[{cue} …]`")))
+            .chain(
+                self.fragments
                     .iter()
-                    .flat_map(|row| row.cues.iter().map(|cue| format!("`[{cue} …]`")))
-                    .collect();
-                format!("unknown effect `{cue}`; I know {}", known.join(", "))
-            })?;
-        let args = (definition.parse)(&cue, rest)?;
-        let effect = PageEffect::new(definition.kind, args);
-        self.validate(&effect)?;
-        Ok(effect)
+                    .flat_map(|row| row.cues.iter().map(|cue| format!("`[{cue} …]`"))),
+            )
+            .collect();
+        Err(format!(
+            "unknown placeholder `{cue}`; I know {}",
+            known.join(", ")
+        ))
+    }
+
+    /// Every non-text part names a source: an unknown kind, an argument outside
+    /// its schema, or a part with no basis refuses before anything renders.
+    pub fn validate(&self, page: &Page) -> Result<(), String> {
+        for part in &page.parts {
+            match part {
+                PagePart::Text(_) => {}
+                PagePart::Effect { effect, basis } => {
+                    self.validate_effect(effect)?;
+                    if *basis == Basis::None {
+                        return Err(format!(
+                            "the effect `{}` has no source; a part must name its basis",
+                            effect.kind
+                        ));
+                    }
+                }
+                PagePart::Fragment { fragment, basis } => {
+                    if self.lookup_fragment(&fragment.kind).is_none() {
+                        return Err(format!("unknown fragment kind `{}`", fragment.kind));
+                    }
+                    if *basis == Basis::None {
+                        return Err(format!(
+                            "the fragment `{}` has no source; a part must name its basis",
+                            fragment.kind
+                        ));
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     /// A kind is admitted, every declared argument is present, and no argument
     /// the schema does not name is carried.
-    pub fn validate(&self, effect: &PageEffect) -> Result<(), String> {
+    pub fn validate_effect(&self, effect: &PageEffect) -> Result<(), String> {
         let definition = self
             .lookup(&effect.kind)
             .ok_or_else(|| format!("unknown effect kind `{}`", effect.kind))?;
@@ -290,7 +399,7 @@ impl EffectCatalog {
     /// The row with its holes filled. Validation is the parse-time duty; a miss
     /// here is a programming error, not user input.
     pub fn render(&self, effect: &PageEffect) -> Result<String, String> {
-        self.validate(effect)?;
+        self.validate_effect(effect)?;
         let definition = self
             .lookup(&effect.kind)
             .ok_or_else(|| format!("unknown effect kind `{}`", effect.kind))?;
@@ -337,7 +446,7 @@ impl Page {
 
     /// The environment the page needs from its caller: the union of its
     /// effects' axes in `ENV_AXES` order. A text-only page needs nothing.
-    pub fn env(&self, catalog: &EffectCatalog) -> Result<Env, String> {
+    pub fn env(&self, catalog: &PageCatalog) -> Result<Env, String> {
         let mut env = Env::empty();
         for part in &self.parts {
             let PagePart::Effect { effect, .. } = part else {
@@ -352,12 +461,12 @@ impl Page {
     }
 
     /// The bases of the page's non-text parts, deduplicated in part order. A
-    /// page with no effects is self-contained (`None`); a page whose parts
-    /// share one source states it once.
+    /// page with no effects or fragments is self-contained (`None`); a page
+    /// whose parts share one source states it once.
     pub fn bases(&self) -> Vec<Basis> {
         let mut out: Vec<Basis> = Vec::new();
         for part in &self.parts {
-            let PagePart::Effect { basis, .. } = part else {
+            let Some(basis) = part.basis() else {
                 continue;
             };
             if !out.contains(basis) {
@@ -664,48 +773,55 @@ mod tests {
         assert_eq!(render_json(&Basis::None.json()), r#"{"kind":"none"}"#);
     }
 
-    fn one_row_catalog() -> EffectCatalog {
-        EffectCatalog::new(vec![EffectDefinition {
-            kind: "chance",
-            class: RenderClass::Value,
-            basis: Basis::Declared,
-            env: Env::SEED,
-            cues: &["roll", "dice", "chance"],
-            args: &[("dice", ArgKind::Number), ("sides", ArgKind::Number)],
-            row: "roll(__DICE__, __SIDES__)",
-            helpers: "",
-            parse: |_cue, text| {
-                let (dice, sides) = text.split_once('d').ok_or("a roll needs `NdM`")?;
-                Ok(Args::new([
-                    (
-                        "dice",
-                        dice.parse().map_err(|_| "a roll needs `NdM`".to_string())?,
-                    ),
-                    (
-                        "sides",
-                        sides
-                            .parse()
-                            .map_err(|_| "a roll needs `NdM`".to_string())?,
-                    ),
-                ]))
-            },
-        }])
+    fn one_row_catalog() -> PageCatalog {
+        PageCatalog::new(
+            vec![EffectDefinition {
+                kind: "chance",
+                class: RenderClass::Value,
+                basis: Basis::Declared,
+                env: Env::SEED,
+                cues: &["roll", "dice", "chance"],
+                args: &[("dice", ArgKind::Number), ("sides", ArgKind::Number)],
+                row: "roll(__DICE__, __SIDES__)",
+                helpers: "",
+                parse: |_cue, text| {
+                    let (dice, sides) = text.split_once('d').ok_or("a roll needs `NdM`")?;
+                    Ok(Args::new([
+                        (
+                            "dice",
+                            dice.parse().map_err(|_| "a roll needs `NdM`".to_string())?,
+                        ),
+                        (
+                            "sides",
+                            sides
+                                .parse()
+                                .map_err(|_| "a roll needs `NdM`".to_string())?,
+                        ),
+                    ]))
+                },
+            }],
+            vec![],
+        )
         .expect("one row")
     }
 
     #[test]
     fn a_placeholder_is_a_cue_and_a_row_parser() {
         let catalog = one_row_catalog();
-        let effect = catalog.parse("Roll 2d6").expect("cue");
+        let PagePart::Effect { effect, .. } = catalog.part("Roll 2d6").expect("cue") else {
+            panic!("a roll is an effect");
+        };
         assert_eq!(effect.kind, "chance");
         assert_eq!(effect.args.number("dice"), Some(2));
-        let effect = catalog.parse("dice 1d6").expect("alias");
+        let PagePart::Effect { effect, .. } = catalog.part("dice 1d6").expect("alias") else {
+            panic!("a roll is an effect");
+        };
         assert_eq!(effect.args.number("sides"), Some(6));
         assert!(
             catalog
-                .parse("server UTC NOW")
+                .part("server UTC NOW")
                 .expect_err("unknown cue")
-                .contains("unknown effect `server`")
+                .contains("unknown placeholder `server`")
         );
     }
 
@@ -716,7 +832,7 @@ mod tests {
         assert_eq!(catalog.render(&effect).expect("row"), "roll(2, 6)");
         assert!(
             catalog
-                .validate(&PageEffect::new("clock", Args::default()))
+                .validate_effect(&PageEffect::new("clock", Args::default()))
                 .expect_err("unknown kind")
                 .contains("unknown effect kind")
         );
@@ -727,13 +843,13 @@ mod tests {
         let catalog = one_row_catalog();
         assert!(
             catalog
-                .validate(&PageEffect::new("chance", Args::new([("dice", 2)])))
+                .validate_effect(&PageEffect::new("chance", Args::new([("dice", 2)])))
                 .expect_err("missing sides")
                 .contains("needs the argument `sides`")
         );
         assert!(
             catalog
-                .validate(&PageEffect::new(
+                .validate_effect(&PageEffect::new(
                     "chance",
                     Args::new([("dice", 2), ("sides", 6), ("faces", 1)]),
                 ))
@@ -786,6 +902,102 @@ mod tests {
         assert_eq!(page.bases(), vec![Basis::Declared]);
     }
 
+    fn fragment_catalog(basis: Basis) -> PageCatalog {
+        PageCatalog::new(
+            vec![],
+            vec![FragmentDefinition {
+                kind: "author",
+                cues: &["author"],
+                basis,
+                resolve: |_cue, rest| Ok(rest.to_string()),
+            }],
+        )
+        .expect("one fragment")
+    }
+
+    #[test]
+    fn a_fragment_resolves_at_construction_and_names_its_source() {
+        let catalog = fragment_catalog(Basis::Declared);
+        let part = catalog.part("author Ada").expect("fragment");
+        let PagePart::Fragment { fragment, .. } = &part else {
+            panic!("an author is a fragment");
+        };
+        assert_eq!(fragment.kind, "author");
+        assert_eq!(fragment.text, "Ada");
+        let page = page_with(vec![PagePart::Text("by ".to_string()), part]);
+        assert_eq!(page.bases(), vec![Basis::Declared]);
+        catalog
+            .validate(&page)
+            .expect("a declared fragment is sourced");
+    }
+
+    #[test]
+    fn a_fragment_without_a_basis_refuses() {
+        // The resolver could not attribute its value; an unattributed part is
+        // not a silence to render, it is a refusal.
+        let catalog = fragment_catalog(Basis::None);
+        let part = catalog.part("author Ada").expect("fragment");
+        let error = catalog
+            .validate(&page_with(vec![part]))
+            .expect_err("no source")
+            .to_string();
+        assert!(error.contains("fragment `author` has no source"), "{error}");
+    }
+
+    #[test]
+    fn an_unknown_fragment_kind_refuses_by_name() {
+        let catalog = fragment_catalog(Basis::Declared);
+        let page = page_with(vec![PagePart::Fragment {
+            fragment: Fragment {
+                kind: "ghost".to_string(),
+                text: "Ada".to_string(),
+            },
+            basis: Basis::Declared,
+        }]);
+        let error = catalog
+            .validate(&page)
+            .expect_err("unknown kind")
+            .to_string();
+        assert!(error.contains("unknown fragment kind `ghost`"), "{error}");
+    }
+
+    #[test]
+    fn an_effect_without_a_basis_refuses() {
+        let catalog = one_row_catalog();
+        let error = catalog
+            .validate(&page_with(vec![chance_part(Basis::None)]))
+            .expect_err("no source")
+            .to_string();
+        assert!(error.contains("effect `chance` has no source"), "{error}");
+    }
+
+    #[test]
+    fn one_placeholder_cannot_be_both_an_effect_and_a_fragment() {
+        let row = EffectDefinition {
+            kind: "author",
+            class: RenderClass::Value,
+            basis: Basis::Declared,
+            env: Env::empty(),
+            cues: &["author"],
+            args: &[],
+            row: "",
+            helpers: "",
+            parse: |_cue, _text| Ok(Args::default()),
+        };
+        let error = PageCatalog::new(
+            vec![row],
+            vec![FragmentDefinition {
+                kind: "author",
+                cues: &["author"],
+                basis: Basis::Declared,
+                resolve: |_cue, rest| Ok(rest.to_string()),
+            }],
+        )
+        .expect_err("one kind, two roles")
+        .to_string();
+        assert!(error.contains("both an effect and a fragment"), "{error}");
+    }
+
     #[test]
     fn two_rows_for_one_kind_refuse_at_load() {
         let row = EffectDefinition {
@@ -799,7 +1011,7 @@ mod tests {
             helpers: "",
             parse: |_cue, _text| Ok(Args::default()),
         };
-        let error = EffectCatalog::new(vec![row.clone(), row])
+        let error = PageCatalog::new(vec![row.clone(), row], vec![])
             .expect_err("duplicate kind")
             .to_string();
         assert!(error.contains("two effect rows"), "{error}");
