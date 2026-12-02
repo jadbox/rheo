@@ -513,6 +513,9 @@ impl Block {
                         "static ",
                         "interface ",
                         "import ",
+                        "from ",
+                        "global ",
+                        "nonlocal ",
                         "export ",
                     ]
                     .iter()
