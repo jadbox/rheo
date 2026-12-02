@@ -55,11 +55,10 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
    - Python (6 on `packaging`): one tuple target, a control statement the reader
      cannot shape, an `otherwise` with no `when`, a drop that carries a value, a
      docstring whose span is the whole body, the mechanism summary.
-   - Rust (2 on `regex-syntax`): `len` reads now (a mixed chain states each arm's
-     form). Left: the arm bracket (`add`, losers 5-10; the flat body's emitter is
-     found by grepping the marker across `Generated {` sites, not by trace order)
-     and a statement `match` (`from_name`), which needs a dispatch with statement
-     arms. Same family: a chain states each arm's form, or refuses.
+   - Rust (1 on `regex-syntax`): only `add` -- the arm bracket (losers 5-10). Its
+     emitter is found by grepping the unique marker across `Generated {` sites,
+     not by trace order. `from_name` reads now (a statement before a dispatch is
+     a prefix step); `len` reads (a chain states each arm's form).
 2. **The wiring: E1 → A4 → 0167 §3.** HEAD carries `page: String`; the
    `Page`/`Effect` seed is another agent's uncommitted tree. When it commits:
    move the type, wire `ask`/`rheo-serve`, then decision 0167's authority step.

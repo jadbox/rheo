@@ -1062,8 +1062,24 @@ fn value_dispatch_body(spec: &Spec) -> Result<Body, String> {
     let mut scrutinee: Option<String> = None;
     let mut arms = Vec::new();
     let mut default = None;
+    // A statement before the dispatch is a prefix step (a local `use …`), not
+    // part of the dispatch: it is emitted before the `match`.
+    let mut prefix: Vec<crate::block::Stmt> = Vec::new();
     for effect in &spec.effects {
         match effect.kind {
+            "stmt" => {
+                prefix.push(crate::block::Stmt::Store {
+                    value: effect.object.clone(),
+                });
+                continue;
+            }
+            "bind" => {
+                prefix.push(crate::block::Stmt::Let {
+                    decl: effect.subject.clone(),
+                    value: crate::block::Expr::Text(effect.relation.clone()),
+                });
+                continue;
+            }
             // The Rust `match` and the TypeScript `switch` name the same
             // shape: one scrutinee, ground keys, one value per key.
             "match_value" | "case" => {
@@ -1085,8 +1101,23 @@ fn value_dispatch_body(spec: &Spec) -> Result<Body, String> {
     if arms.is_empty() {
         return Err("a dispatch needs an arm".to_string());
     }
+    let scrutinee = scrutinee.ok_or("a dispatch needs a scrutinee")?;
+    if !prefix.is_empty() {
+        // The dispatch is a statement after its prefix: one block, in order.
+        prefix.push(crate::block::Stmt::Match {
+            scrutinee: scrutinee.clone(),
+            arms: arms
+                .into_iter()
+                .map(|(pattern, value)| (pattern, Vec::new(), Some(value), true))
+                .collect(),
+        });
+        return Ok(Body::Sequence {
+            stmts: prefix,
+            tail: None,
+        });
+    }
     Ok(Body::ValueDispatch {
-        scrutinee: scrutinee.ok_or("a dispatch needs a scrutinee")?,
+        scrutinee,
         arms,
         default,
     })
