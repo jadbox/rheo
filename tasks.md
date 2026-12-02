@@ -61,13 +61,13 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
      `match` 12, docstring span 7, mechanism cue 20. A census of the 103 refuses ranked:
      mechanism cue 20, implicit tuple value 13 (landed: 11 bodies),
      `match` 12, nested `def` 6, unbalanced parameters 5 (fixed), docstring span 7.
-   - Rust (1 on `regex-syntax`): only `add`; decision 0173 step 1 was measured and
-     not mis-emitted -- `bracket_guard_body` refuses to bracket a composed arm that
-     ends in a plain step, and the flat `when c, binds ...` is outside the clause
-     grammar. Bracketing it is loser 13: exact 4300 -> 4298, lossy 2
-     (`print_json`, `run_scope_branch`), while `add` goes 11/11 byte-exact. The
-     next step is a grammar rule for a guard whose branch is a run, not a wider
-     bracket.
+   - Rust (1 on `regex-syntax`): only `add`, refused at projection. 0173 step 1 (the
+     grammar reads a guard's run) was measured: `add` **11/11 byte-exact**, corpus
+     **4303 -> 4287** (lossy 16, inconclusive 18); narrowed to a composed arm it
+     still costs (4291). An arm's extent is not in the clause text, so the rule
+     guesses and the writer guards siblings: loser 15. What survives is an
+     arm-extent marker the reader emits (`when c, [<run>]`); its cost is loser 13's
+     two bodies (`print_json`, `run_scope_branch`).
 2. **The wiring: E1 → A4 → 0167 §3.** HEAD carries `page: String`; the
    `Page`/`Effect` seed is another agent's uncommitted tree. When it commits:
    move the type, wire `ask`/`rheo-serve`, then decision 0167's authority step.
