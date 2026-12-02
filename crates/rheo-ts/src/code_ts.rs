@@ -5726,6 +5726,18 @@ mod loop_form_tests {
         // no binders (a builtin reduction).
         let default = "export function f(xs: number[]): number {\n  return xs.reduce((a, b) => a + b, 0);\n}\n";
         assert!(round_trip(default).contains(".reduce((a, b) => a + b, 0)"));
+        // Prose to code: the sentence's pair is the emitted closure's.
+        let spec = rheo_reason::adapter::project_prose(
+            "x",
+            "`f` returns the sum of `xs` with binders `sum` and `x`.",
+        )
+        .expect("spec");
+        let made = synthesize_spec(&spec, "export function f(xs: number[]): number").expect("emit");
+        assert!(
+            made.source.contains(".reduce((sum, x) => sum + x, 0)"),
+            "{}",
+            made.source
+        );
     }
 
     #[test]
