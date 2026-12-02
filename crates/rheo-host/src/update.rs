@@ -1584,6 +1584,10 @@ pub struct OptimizeReport {
     /// exact substitution or splice), so the crate suite is the oracle. A
     /// sentence-writer rewrite still needs a covering test.
     pub law_proven: Vec<String>,
+    /// The deferred-slice probe: bodies the reader refused whose source law
+    /// chain still passes every guard. Report only; a reorder needs the trigger.
+    pub gate_refused_with_law: usize,
+    pub gate_refused_with_law_names: Vec<String>,
     pub refused: Vec<(String, String)>,
     pub backup: Option<PathBuf>,
     /// The proposed rewrites, filled by a preview pass and empty on a write.
@@ -1600,6 +1604,8 @@ fn empty_report() -> OptimizeReport {
         unchanged: Vec::new(),
         no_test: Vec::new(),
         law_proven: Vec::new(),
+        gate_refused_with_law: 0,
+        gate_refused_with_law_names: Vec::new(),
         refused: Vec::new(),
         backup: None,
         edits: Vec::new(),
@@ -1812,6 +1818,62 @@ fn optimize_py_with(
     Ok(report)
 }
 
+/// The deferred slice's counter: a body the reader refuses, but whose source
+/// law chain passes every guard. Report only; a reorder would need the trigger.
+fn gate_refused_with_law_rust(body: &str, classes: &rheo_reason::effect::Declared) -> bool {
+    let (lawed, changed) = rust_source_laws(body, classes);
+    changed > 0
+        && rheo_reason::optimize::erased_binding_with_locals(
+            body,
+            &lawed,
+            &["let ", "const "],
+            &["let "],
+        )
+        .is_none()
+        && rheo_reason::optimize::borrowed_initializer(body, &lawed, &["let ", "const "]).is_none()
+        && (!has_comment(body) || has_comment(&lawed))
+}
+
+fn gate_refused_with_law_ts(body: &str, classes: &rheo_reason::effect::Declared) -> bool {
+    let (lawed, changed) = ts_source_laws(body, classes);
+    changed > 0
+        && rheo_reason::optimize::erased_binding(body, &lawed, &["let ", "const ", "var "])
+            .is_none()
+        && rheo_reason::optimize::borrowed_initializer(body, &lawed, &["let ", "const ", "var "])
+            .is_none()
+        && (!has_comment(body) || has_comment(&lawed))
+}
+/// The source-law chain for a Rust body: the rewrite and how many laws fired.
+/// The normal path and the gate-refused probe read one chain, so the probe
+/// cannot drift from what a reorder would apply.
+fn rust_source_laws(slice: &str, classes: &rheo_reason::effect::Declared) -> (String, usize) {
+    let (text, a) = rheo_reason::optimize::inline_returns(slice);
+    let (text, b) = rheo_reason::optimize::fold_return_locals(&text);
+    let (text, c) = rheo_reason::optimize::inline_condition_binding(&text);
+    let (text, d) = rheo_reason::optimize::inline_call_argument(&text);
+    let (text, e) = rheo_reason::optimize::inline_sole_field(&text, &rheo_rust::RUST);
+    let (text, f) = rheo_reason::optimize::drop_dead_stores(&text);
+    let (text, g) = rheo_reason::optimize::collapse_loops(&text, classes);
+    let (text, h) = rheo_reason::optimize::drop_dead_calls(&text, classes);
+    let (text, i) = rheo_reason::optimize::drop_dead_discards(&text, classes);
+    let (text, j) = rheo_reason::optimize::fold_loops(&text);
+    let (text, k) = rheo_reason::optimize::find_loops(&text);
+    (text, a + b + c + d + e + f + g + h + i + j + k)
+}
+
+/// The source-law chain for a TypeScript body.
+fn ts_source_laws(slice: &str, classes: &rheo_reason::effect::Declared) -> (String, usize) {
+    let (text, a) = rheo_reason::optimize::inline_returns(slice);
+    let (text, b) = rheo_reason::optimize::fold_return_locals(&text);
+    let (text, c) = rheo_reason::optimize::inline_condition_binding(&text);
+    let (text, d) = rheo_reason::optimize::inline_call_argument(&text);
+    let (text, e) = rheo_reason::optimize::inline_sole_field(&text, &rheo_ts::TS);
+    let (text, f) = rheo_reason::optimize::drop_dead_stores(&text);
+    let (text, g) = rheo_reason::optimize::collapse_loops(&text, classes);
+    let (text, h) = rheo_reason::optimize::drop_dead_calls(&text, classes);
+    let (text, i) = rheo_reason::optimize::drop_dead_discards(&text, classes);
+    (text, a + b + c + d + e + f + g + h + i)
+}
 fn optimize_file_with(
     file: &Path,
     only: Option<&str>,
@@ -1874,6 +1936,10 @@ fn optimize_file_with(
         let explanation = match rheo_rust::code_prose::explain_function(slice) {
             Ok(explanation) => explanation,
             Err(reason) => {
+                if gate_refused_with_law_rust(&source[open + 1..close], &classes) {
+                    report.gate_refused_with_law += 1;
+                    report.gate_refused_with_law_names.push(name.clone());
+                }
                 report.refused.push((name, reason));
                 continue;
             }
@@ -1881,6 +1947,10 @@ fn optimize_file_with(
         let spec = match rheo_reason::spec::project_prose("body", &explanation) {
             Ok(spec) => spec,
             Err(reason) => {
+                if gate_refused_with_law_rust(&source[open + 1..close], &classes) {
+                    report.gate_refused_with_law += 1;
+                    report.gate_refused_with_law_names.push(name.clone());
+                }
                 report.refused.push((name, reason));
                 continue;
             }
@@ -1891,6 +1961,10 @@ fn optimize_file_with(
         let generated = match rheo_rust::synth_with(&spec, Some(header.trim())) {
             Ok(generated) => generated,
             Err(reason) => {
+                if gate_refused_with_law_rust(&source[open + 1..close], &classes) {
+                    report.gate_refused_with_law += 1;
+                    report.gate_refused_with_law_names.push(name.clone());
+                }
                 report.refused.push((name, reason));
                 continue;
             }
@@ -1901,28 +1975,8 @@ fn optimize_file_with(
         // sentence must re-explain from the printed source. The sentence gates
         // the whole pass: the body must explain and project before any law.
         let current = &source[open + 1..close];
-        let (lawed, inlined) = rheo_reason::optimize::inline_returns(current);
-        let (lawed, tail_folded) = rheo_reason::optimize::fold_return_locals(&lawed);
-        let (lawed, guarded) = rheo_reason::optimize::inline_condition_binding(&lawed);
-        let (lawed, called) = rheo_reason::optimize::inline_call_argument(&lawed);
-        let (lawed, built) = rheo_reason::optimize::inline_sole_field(&lawed, &rheo_rust::RUST);
-        let (lawed, dropped) = rheo_reason::optimize::drop_dead_stores(&lawed);
-        let (lawed, collapsed) = rheo_reason::optimize::collapse_loops(&lawed, &classes);
-        let (lawed, dead) = rheo_reason::optimize::drop_dead_calls(&lawed, &classes);
-        let (lawed, discarded) = rheo_reason::optimize::drop_dead_discards(&lawed, &classes);
-        let (lawed, folded) = rheo_reason::optimize::fold_loops(&lawed);
-        let (lawed, searched) = rheo_reason::optimize::find_loops(&lawed);
-        let lawed_changed = inlined
-            + tail_folded
-            + guarded
-            + called
-            + built
-            + dropped
-            + collapsed
-            + dead
-            + discarded
-            + folded
-            + searched;
+        let (lawed, lawed_changed) = rust_source_laws(current, &classes);
+
         // When the line laws are silent, the sentence's own writer is the
         // rewrite: a closed round trip (`explain(synth) == explain(source)`)
         // proves the printed body is the same mechanism, not the writer's
@@ -1930,9 +1984,7 @@ fn optimize_file_with(
         // two proofs.
         let rewritten_body = if lawed_changed > 0 {
             if std::env::var_os("RHEO_OPT_DEBUG").is_some() {
-                eprintln!(
-                    "{name}: {inlined} inlined, {guarded} guarded, {called} called, {built} built, {dropped} dropped, {folded} folded\n--- lawed ---\n{lawed}\n---"
-                );
+                eprintln!("{name}: {lawed_changed} law(s)\n--- lawed ---\n{lawed}\n---");
             }
             // Only the law's lines changed; every other line is the source's,
             // so comments and layout survive by construction.
@@ -2770,6 +2822,10 @@ fn optimize_ts_with(
         let prose = match rheo_ts::explain_slice(slice, &name) {
             Ok(prose) => prose,
             Err(reason) => {
+                if gate_refused_with_law_ts(slice, &classes) {
+                    report.gate_refused_with_law += 1;
+                    report.gate_refused_with_law_names.push(name.clone());
+                }
                 report.refused.push((name, reason));
                 continue;
             }
@@ -2777,6 +2833,10 @@ fn optimize_ts_with(
         let spec = match rheo_reason::spec::project_prose("optimize", &prose) {
             Ok(spec) => spec,
             Err(reason) => {
+                if gate_refused_with_law_ts(slice, &classes) {
+                    report.gate_refused_with_law += 1;
+                    report.gate_refused_with_law_names.push(name.clone());
+                }
                 report.refused.push((name, reason));
                 continue;
             }
@@ -2784,36 +2844,18 @@ fn optimize_ts_with(
         let generated = match ts_synth(&spec, &header, &source, slice) {
             Ok(generated) => generated,
             Err(reason) => {
+                if gate_refused_with_law_ts(slice, &classes) {
+                    report.gate_refused_with_law += 1;
+                    report.gate_refused_with_law_names.push(name.clone());
+                }
                 report.refused.push((name, reason));
                 continue;
             }
         };
         // The laws edit the source, not the print: a binding the source wrote
         // plainly is inlined where it stands, so comments and layout survive.
-        let (source_lawed, source_inlined) = rheo_reason::optimize::inline_returns(slice);
-        let (source_lawed, source_tail) = rheo_reason::optimize::fold_return_locals(&source_lawed);
-        let (source_lawed, source_guarded) =
-            rheo_reason::optimize::inline_condition_binding(&source_lawed);
-        let (source_lawed, source_called) =
-            rheo_reason::optimize::inline_call_argument(&source_lawed);
-        let (source_lawed, source_built) =
-            rheo_reason::optimize::inline_sole_field(&source_lawed, &rheo_ts::TS);
-        let (source_lawed, source_dropped) = rheo_reason::optimize::drop_dead_stores(&source_lawed);
-        let (source_lawed, source_collapsed) =
-            rheo_reason::optimize::collapse_loops(&source_lawed, &classes);
-        let (source_lawed, source_dead) =
-            rheo_reason::optimize::drop_dead_calls(&source_lawed, &classes);
-        let (source_lawed, source_discarded) =
-            rheo_reason::optimize::drop_dead_discards(&source_lawed, &classes);
-        let source_laws = source_inlined
-            + source_tail
-            + source_guarded
-            + source_called
-            + source_built
-            + source_dropped
-            + source_collapsed
-            + source_dead
-            + source_discarded;
+        let (source_lawed, source_laws) = ts_source_laws(slice, &classes);
+
         // The print is the canonical fallback for a body no source law fires on.
         let (generated_source, inlined) = rheo_reason::optimize::inline_returns(&generated.source);
         let (generated_source, _tail_folded) =
@@ -2826,7 +2868,7 @@ fn optimize_ts_with(
             rheo_reason::optimize::drop_dead_stores(&generated_source);
         if std::env::var_os("RHEO_OPT_DEBUG").is_some() {
             eprintln!(
-                "{name}: source {source_inlined} inlined, {source_guarded} guarded, {source_called} called, {source_built} built, {source_dropped} dropped, {source_dead} dead; print {inlined} inlined, {called} called, {built} built, {dropped} dropped\n--- source lawed ---\n{source_lawed}\n--- generated ---\n{generated_source}\n--- source ---\n{slice}\n---"
+                "{name}: source {source_laws} law(s); print {inlined} inlined, {called} called, {built} built, {dropped} dropped\n--- source lawed ---\n{source_lawed}\n--- generated ---\n{generated_source}\n--- source ---\n{slice}\n---"
             );
         }
         let candidate = if source_laws > 0 {
@@ -3764,5 +3806,27 @@ mod test_runner_tests {
         .expect("package.json");
         assert!(run_ts_tests(&dir).is_err());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod gate_probe_tests {
+    use super::*;
+
+    #[test]
+    fn a_refused_body_with_a_lawed_move_is_counted() {
+        let classes = rheo_reason::effect::Declared::default();
+        // The reader would refuse this shape, but the law chain moves it and
+        // every guard passes: the probe counts it.
+        assert!(gate_refused_with_law_rust(
+            "let x = 1;\nreturn x;",
+            &classes
+        ));
+        // Two reads are not a single-use substitution: no law fires.
+        assert!(!gate_refused_with_law_rust(
+            "let x = compute();\npaint(x);\npaint(x);",
+            &classes
+        ));
+        assert!(gate_refused_with_law_ts("const x = 1\nreturn x", &classes));
     }
 }
