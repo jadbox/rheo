@@ -55,11 +55,12 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
    - Python (6 on `packaging`): one tuple target, a control statement the reader
      cannot shape, an `otherwise` with no `when`, a drop that carries a value, a
      docstring whose span is the whole body, the mechanism summary.
-   - Rust (3 on `regex-syntax`): the span-indent law landed (dedent once at the
-     body entry, reindent by the pad; clean corpus 4154 -> 4155). What remains is
-     the **arm bracket**: re-applied on top it costs lossy 2, so `add` still
-     refuses and the arm needs its own pass; plus a lone flat guard and a
-     statement `match`.
+   - Rust (3 on `regex-syntax`): the arm bracket is **loser 5** -- re-applied on
+     the landed span law it costs lossy 2 (`print_json`, `run_scope_branch`, a
+     4-space span offset), because the reader dedents by the body's first line
+     and not the arm's. The fix is the note's per-statement base in
+     `statements()`; until then the bracket cannot land. Also: a lone flat guard
+     whose arm is a plain step; a statement `match`.
 2. **The wiring: E1 → A4 → 0167 §3.** HEAD carries `page: String`; the
    `Page`/`Effect` seed is another agent's uncommitted tree. When it commits:
    move the type, wire `ask`/`rheo-serve`, then decision 0167's authority step.
