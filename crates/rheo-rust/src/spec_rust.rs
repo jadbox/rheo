@@ -1371,11 +1371,16 @@ fn rust_sequence(
                 return Err("a try recovery is not declared for Rust".to_string());
             }
             Stmt::Loop {
+                keyword,
                 pattern,
                 iter,
                 body,
                 completion,
             } => {
+                let eternal = pattern.trim().is_empty() && iter.trim().is_empty();
+                if !(keyword == "for" || (keyword == "loop" && eternal)) {
+                    return Err(format!("`{keyword}` is not declared for Rust"));
+                }
                 if completion.is_some() {
                     return Err("a loop's completion arm is not declared for Rust".to_string());
                 }

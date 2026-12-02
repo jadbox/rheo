@@ -57,6 +57,7 @@ pub fn sequence_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
         if !(only.starts_with("loop [")
             // A loop is a body with no tail: a void function ends in one.
             || only.starts_with("for each ")
+            || only.starts_with("async for each ")
             || only.starts_with("with ")
             || only.starts_with("async with ")
             || only.starts_with("while ")
@@ -572,7 +573,9 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
         if let Some(inner) = clause.strip_prefix("loop [") {
             // An eternal loop: no pattern, no iterator, one body.
             let inner = inner.strip_suffix(']')?;
-            effects.push(effect("loop", "", "", "body", span));
+            let mut eternal = effect("loop", "", "", "body", span);
+            eternal.form = "loop".to_string();
+            effects.push(eternal);
             block_effects(&split_clauses(inner), span, effects)?;
             effects.push(effect("endloop", "", "", "", span));
             at += 1;
@@ -958,7 +961,14 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
         }
         return Some(());
     }
-    if let Some(loop_text) = clause.strip_prefix("for each ") {
+    // A loop keyword is the source's own: `for each`, or `async for each` where
+    // the language spells an asynchronous iterator. The form carries it.
+    let loop_keyword = if let Some(rest) = clause.strip_prefix("async for each ") {
+        Some(("async for", rest))
+    } else {
+        clause.strip_prefix("for each ").map(|rest| ("for", rest))
+    };
+    if let Some((keyword, loop_text)) = loop_keyword {
         // A loop may state what runs when it finished without `break`:
         // `for each x in xs [ … ] else [ … ]`. The arm is the loop's, not a
         // guard's, so it is a distinct keyword resolved by the frame stack.
@@ -978,13 +988,9 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
                 (iter, body.trim(), false)
             }
         };
-        effects.push(effect(
-            "loop",
-            &fenced(pattern)?,
-            &fenced(iter)?,
-            "body",
-            span,
-        ));
+        let mut loop_effect = effect("loop", &fenced(pattern)?, &fenced(iter)?, "body", span);
+        loop_effect.form = keyword.to_string();
+        effects.push(loop_effect);
         if blocked {
             block_effects(&split_clauses(body), span, effects)?;
         } else if body == "does nothing" {

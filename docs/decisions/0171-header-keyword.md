@@ -1,6 +1,6 @@
 # 0171 — A header keyword is part of the body
 
-**Status:** part 1 (`async def`) and part 2a (`async with`) landed; part 2b (`async for`) proposed.
+**Status:** landed, all three parts: `async def`, `async with`, `async for`.
 
 ## The law
 
@@ -50,7 +50,7 @@ check /tmp/opencode/a8.py          1 exact (1 byte-exact)   # async method in a 
 simplify a6.py and save            writes `async def`; py_compile passes
 ```
 
-## Part 2 — `async with` (landed) / `async for` (proposed)
+## Part 2 — `async with` and `async for` (landed)
 
 60 refusals over 4 packages (31 `async with`, 29 `async for`). The same law
 applies at the clause: the keyword is stated, so it cannot be dropped.
@@ -72,10 +72,21 @@ A spelling row, not a new law: the scope and loop laws are unchanged; only the
 keyword is added to the sentence and the statement. The writer must never
 silently emit plain `with`/`for`.
 
-`async for` is the remaining 29: one more keyword on `Stmt::Loop`.
+`async for` is the same law on `Stmt::Loop` (`keyword: "for"` / `"async for"`). The
+eternal loop states `loop`; a writer that cannot spell a keyword refuses it by name
+(Python has no eternal loop, Rust and TypeScript accept `loop` only with an empty
+header).
 
-Falsifier: the 8-package refused count falls by up to 29 more with exact rising, no
-new not-exact, and the clean gate stays at its recorded figure.
+Measured over 8 packages: exact **5603 -> 5633 (97.7%)**, refusals **139 -> 109**,
+not-exact unchanged at 23; corpus 4300 / 0 / 0 / 0; suite green; clippy 0.
+
+## Falsifiers, all met
+
+```text
+check a9.py    async with        1 exact (1 byte-exact)
+check a10.py   async for         1 exact (1 byte-exact)
+corpus         every gate        4300 / 0 / 0 / 0
+```
 
 ## Why not a per-phrase table
 

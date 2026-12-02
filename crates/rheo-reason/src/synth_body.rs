@@ -1305,6 +1305,8 @@ enum Frame {
         chained: bool,
     },
     Loop {
+        /// The source's loop keyword: `for`, or `async for`.
+        keyword: String,
         pattern: String,
         iter: String,
         body: Vec<crate::block::Stmt>,
@@ -1534,6 +1536,7 @@ fn build_sequence(
                 _ => return Err("an `endwhile` needs a `while`".to_string()),
             },
             "loop" => frames.push(Frame::Loop {
+                keyword: effect.form.clone(),
                 pattern: effect.subject.clone(),
                 iter: effect.relation.clone(),
                 body: Vec::new(),
@@ -1642,12 +1645,14 @@ fn build_sequence(
             },
             "endloop" => match frames.pop() {
                 Some(Frame::Loop {
+                    keyword,
                     pattern,
                     iter,
                     body,
                     completion,
                     ..
                 }) => open(&mut frames, &mut stmts)?.push(Stmt::Loop {
+                    keyword,
                     pattern,
                     iter,
                     body,

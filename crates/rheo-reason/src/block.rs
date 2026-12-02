@@ -35,6 +35,9 @@ pub enum Stmt {
     /// A loop over a range or collection whose body is a block of
     /// statements (guarded pushes, local bindings).
     Loop {
+        /// The source's spelling of the loop keyword: `for`, or `async for`
+        /// where the language has one. The writer emits it verbatim.
+        keyword: String,
         pattern: String,
         iter: String,
         body: Vec<Stmt>,
@@ -474,11 +477,15 @@ impl Block {
                     }
                 }
                 Stmt::Loop {
+                    keyword,
                     pattern,
                     iter,
                     body,
                     completion,
                 } => {
+                    if keyword.trim().is_empty() {
+                        return Err("a loop needs its keyword".to_string());
+                    }
                     // An empty header is the eternal loop (`loop { … }`).
                     // The pattern is quoted, not required to be a name: a
                     // loop may destructure (`&byte`) or discard (`_`).
@@ -1016,6 +1023,7 @@ mod tests {
                     iter,
                     body,
                     completion: None,
+                    ..
                 } => Some((pattern, iter, body)),
                 _ => None,
             })

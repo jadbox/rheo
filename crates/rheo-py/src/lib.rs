@@ -945,7 +945,12 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
             at = end;
             continue;
         }
-        if let Some(loop_header) = header.strip_prefix("for ") {
+        let loop_header_keyword = if let Some(rest) = header.strip_prefix("async for ") {
+            Some(("async for", rest))
+        } else {
+            header.strip_prefix("for ").map(|rest| ("for", rest))
+        };
+        if let Some((loop_keyword, loop_header)) = loop_header_keyword {
             let (pattern, iter) = loop_header
                 .split_once(" in ")
                 .ok_or("a for loop needs ` in `")?;
@@ -968,7 +973,7 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
                 next = else_end;
             }
             out.push(format!(
-                "for each {} in {} [{}]{}",
+                "{loop_keyword} each {} in {} [{}]{}",
                 rheo_reason::adapter::fence(pattern.trim()),
                 rheo_reason::adapter::fence(iter.trim()),
                 inner.join("; "),
@@ -2390,12 +2395,16 @@ fn py_stmt(stmt: &rheo_reason::adapter::Stmt, indent: usize) -> Result<String, S
             Ok(out)
         }
         Stmt::Loop {
+            keyword,
             pattern,
             iter,
             body,
             completion,
         } => {
-            let mut out = format!("{pad}for {pattern} in {iter}:\n");
+            if keyword == "loop" {
+                return Err("an eternal loop is not declared for Python".to_string());
+            }
+            let mut out = format!("{pad}{keyword} {pattern} in {iter}:\n");
             out.push_str(&py_sequence(body, indent + 1, None)?);
             if let Some(arm) = completion {
                 out.push_str(&format!("{pad}else:\n"));
