@@ -39,7 +39,7 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 
 | surface | figure | note |
 | --- | --- | --- |
-| Rust corpus **†** | **4347 clean · 0 wrong · 0 refused_synth/spec/explain · 0 lossy · 0 differs** | gate 394 at `b34215b7` measured **4347 / 0** clean |
+| Rust corpus **†** | **4348 clean · 0 wrong · 0 refused_synth/spec/explain · 0 lossy · 0 differs** | gate 395 at `1eecf377` measured **4348 / 0** clean |
 | Reading the workspace **†** | **4146/4146 explained, 0 refused** (every crate's `src`) | `audit crates/*/src`; a per-crate spot check agrees |
 | Prose claims | 40 docs / **2258 claims render-exact**, binding-on-line; **0 contradictions over 252 documents** | `audit`, claim gold; contrast **15/15 recall, wrong 0** (446 claims) |
 | TypeScript | 21/21 · nanoid 20/20 · tinyglobby 20/20 · daily-ts2 24/24; **real TSX 290/299** (`picoclaw` 240/249, `medeligo-web` 50/50), 0 refused; `pathe` 48/48 | TSX is the same language as TS (one grammar fallback); a silent zero refuses by name |
@@ -48,7 +48,7 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 | Dogfood `tmpagent` **†** | **1336/1398 exact, 1278 byte-exact, 1 not-exact, 61 refused** (292 dirs, 502 files) | real agent-written code; the 61 are **4 shapes**: 56 files of named callables (decision 0178; up to 357 bodies), 2 bodyless `.d.ts`, 2 tail-`if` runs, 1 range fold; the 1 not-exact is a TS fold's `(sum, x)` binders (a loss, blocked at the sentence layer; the Rust `else if` is fixed); 12 `.go` files error by name; **23/502 files print 0 functions, 79 yield no body** (the old 74/502 figure does not reproduce) |
 | Registry | 20 published crates **3113/3113**; 5 JS packages **78/78** | measured sweep; causes closed in `log.md` |
 | Optimizer **†** | 9 crates: **79+ proposals, 170+ refusals, 0 failed**; every rewrite proves it erases no step; self-run on `rheo-rust/src`: **3 proposed, 152 unchanged, 15 refused (each names the binding it would erase), 0 failed** | Rust and TypeScript; a rewrite needs a covering test, a backup, and a closed round trip |
-| Gate **†** | workspace **exit 0** (gate 394, `b34215b7` clean) | 258 binaries; 13-thread cap |
+| Gate **†** | workspace **exit 0** (gate 395, `1eecf377` clean) | 258 binaries; 13-thread cap |
 | Warnings **†** | clippy **0** · build **0** | `--workspace --all-targets` |
 | Construction (prose→code) | **recognition 19/20 · 9 accepted · 3 misread · 7 slot-frame refusals**; routing sound; no demo | decision 0177: slots, not phrase frames |
 
