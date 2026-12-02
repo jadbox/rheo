@@ -39,7 +39,7 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 
 | surface | figure | note |
 | --- | --- | --- |
-| Rust corpus **†** | **4315 tree · 0 wrong · 0 refused_synth/spec/explain · 0 lossy · 0 differs** | gate 380 at `fc1f57c2` measured **4179 / 0** clean |
+| Rust corpus **†** | **4321 tree · 0 wrong · 0 refused_synth/spec/explain · 0 lossy · 0 differs** | gate 382 at `a95d7ea5` measured **4179 / 0** clean |
 | Reading the workspace **†** | **4146/4146 explained, 0 refused** (every crate's `src`) | `audit crates/*/src`; a per-crate spot check agrees |
 | Prose claims | 40 docs / **2258 claims render-exact**, binding-on-line; **0 contradictions over 252 documents** | `audit`, claim gold; contrast **15/15 recall, wrong 0** (446 claims) |
 | TypeScript | 21/21 · nanoid 20/20 · tinyglobby 20/20 · daily-ts2 24/24; **real TSX 290/299** (`picoclaw` 240/249, `medeligo-web` 50/50), 0 refused; `pathe` 48/48 | TSX is the same language as TS (one grammar fallback); a silent zero refuses by name |
@@ -47,31 +47,29 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 | Dogfood `tmpagent` **†** | **1335/1398 exact, 1278 byte-exact, 2 not-exact, 61 refused** (292 dirs, 502 files) | real agent-written code; Rust 12 fn 11 exact, TS `nanoid` 23 fn 20 exact, **no Python package exists** (17 `.py`, 0 `__init__.py`); 74/502 files read 0 functions |
 | Registry | 20 published crates **3113/3113**; 5 JS packages **78/78** | measured sweep; causes closed in `log.md` |
 | Optimizer **†** | 9 crates: **79+ proposals, 170+ refusals, 0 failed**; every rewrite proves it erases no step; self-run on `rheo-rust/src`: **3 proposed, 152 unchanged, 15 refused (each names the binding it would erase), 0 failed** | Rust and TypeScript; a rewrite needs a covering test, a backup, and a closed round trip |
-| Gate **†** | workspace **exit 0** (gate 380, `fc1f57c2` clean) | 254 binaries; 13-thread cap |
+| Gate **†** | workspace **exit 0** (gate 382, `a95d7ea5` clean) | 254 binaries; 13-thread cap |
 | Warnings **†** | clippy **0** · build **0** | `--workspace --all-targets` |
 
 ## Next work (value order)
 
 1. **The refusal tails, by class.** Each class is one law, never a name list.
-   - Python (5 refused; **3** not-exact after 0172 canonical spellings;
-     packaging **497/502**, 8 installed packages
-     **5731/5766 = 99.4%**): import/scope declarations are steps (`from`, `global`,
-     `nonlocal`), which took the 8-package refusals 217 -> 164. `async` is stated at all three levels
-     (0171): `async def`, `async with`, `async for each`; the writer re-emits the
-     keyword and refuses one it cannot spell. 8-package refusals 164 -> 109. Smaller: tuple target 7,
-     `match` 12, docstring span 7, mechanism cue 20. A census of the 103 refuses ranked:
-     mechanism cue 20, implicit tuple value 13 (landed: 11 bodies),
-     `match` 12, nested `def` 6, unbalanced parameters 5 (fixed), docstring span 7.
-   - Rust (1 on `regex-syntax`): only `add`, refused at projection. 0173 step 1 (the
-     grammar reads a guard's run) was measured: `add` **11/11 byte-exact**, corpus
-     **4303 -> 4287** (lossy 16, inconclusive 18); narrowed to a composed arm it
-     still costs (4291). An arm's extent is not in the clause text, so the rule
-     guesses and the writer guards siblings: loser 15. What survives is an
-     arm-extent marker the reader emits (`when c, [<run>]`); its cost is loser 13's
-     two bodies (`print_json`, `run_scope_branch`).
-2. **The wiring: E1 → A4 → 0167 §3.** HEAD carries `page: String`; the
-   `Page`/`Effect` seed is another agent's uncommitted tree. When it commits:
-   move the type, wire `ask`/`rheo-serve`, then decision 0167's authority step.
+   - Python: 8 installed packages **5731/5766 = 99.4%**, **32 refused**;
+     `packaging` **502/502 exact**, 0 refused. Top causes: `match` **7** (anyio),
+     mechanism cue, scoped resource/binding. `match` is the largest single
+     construct and the Rust adapter already states it, so port the law, not a
+     name list. 3 not-exact are the checker's missing canonical tier, not the
+     writer.
+   - Rust: `regex-syntax` `error.rs` **11/11 byte-exact**; `add` is closed by the
+     site-scoped bracket (0175).
+2. **A4, one envelope (unblocked).** The stale note said the `Page`/`Effect`
+   seed blocked this; measured: `Basis` is committed (`rheo-effect/src/lib.rs:32`)
+   and already used by the CLI, so only the seed's builder side is uncommitted.
+   The live gap: a construction request ignores `--json` (it answers on stderr
+   and prints no envelope), and an out-of-scope build falls through to the
+   library (`no attested source for build a react login form`) instead of the
+   construction grammar's named refusal. Wire `ask`/`rheo-serve` to one
+   `{status, target, source: Basis, reason_code, rows | artifact}`. Then E1's
+   remaining moves and 0167's authority step.
 3. **The optimizer's remaining churn.** 11 proposals are still re-indent churn
    (no law yet); the LSP index budget is wall-clock (open defect).
 4. **Item 9 (tooling).** Needs item 8's F1–F3, C1–C3, R1–R3; only the A road is
@@ -121,6 +119,8 @@ earlier one; the numbers are stable identifiers.
 - **7.** An adapter reaches the engine only through `rheo_reason::adapter`; the
   ratchet holds at zero; every corpus digit identical per phase.
 
+- **The sentence is a projection, and it re-reads.** `sentence::of_block` must emit a sentence `project_prose` accepts back to the same `Block`; a string difference is spelling, a Block that does not return is lost structure. `ir_coverage` prints `projection re-read: ok 5204 · lost 23`; equal **4329 · differ 898 · unrepresentable 105**.
+
 ## Live contracts
 
 The standing review laws are [AGENTS.md](./AGENTS.md) rules 1–19; the design
@@ -142,6 +142,7 @@ contracts this file tracks:
 
 ## Open defects (open only; fixed records are in the log)
 
+- **A construction request bypasses `--json` and mis-routes.** `rheo ask --json "build ..."` prints prose to stderr and no envelope; a request outside the closed goal set falls through to the library (`no attested source for `build a react login form``) instead of the construction grammar’s named refusal. Fold construction into the one `Request`/envelope (A4).
 - **The LSP index budget is wall-clock.** `RHEO_LSP_READY_MS` (20 s) bounds the
   wait for `cachePriming`; a cold graph on a loaded machine exceeds it. The
   refusal names the knob.
