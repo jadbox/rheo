@@ -14,6 +14,14 @@ registry and the composition root registers both projections (a falsifier test,
 not a sync hook); `Basis` is reconciled to one type before E2; E1 first moves
 the seed types to `rheo-effect`; the session store is its own crate; no
 contribution hints anywhere.
+Review 2026-12-02 ([composable-effects review](./brainstorming/2026-12-02-composable-effects-review.md)):
+the landed seed is the recorded loser — `Effect::UniformDice` is a closed enum
+with one renderer branch and a literal `[roll ` prompt scan. **E1 is amended
+before E5**: `PageEffect { kind, args }` (no `id` until E10), a per-part basis
+with the envelope join, the page's env as the union of its parts (derived
+signature, not a template ladder), the placeholder (`[[…]]`) as the prompt
+composition surface, one bounds table shared with `rheo-probability`, and a
+rename away from the program-analysis `Effect` (0159).
 Tracks: **A** request model (W1 + W4), **E** artifact/effect seam (W5),
 **B** daily verbs (W2), **C** bounded source sessions (W3), **R** source edits
 and logical removal.
@@ -189,7 +197,10 @@ rows.
       route/page. First move the seed `Page`/`PagePart`/`Effect` from
       `rheo-build` to `rheo-effect` (one commit, corpus unchanged) so plugins
       depend on `rheo-effect` alone. Remaining: the class/catalog split, the
-      `Fragment` part, and the clock/chance/counter definitions.
+      `Fragment` part, and the clock/chance/counter definitions. **Amended
+      2026-12-02**: the seed enum is the loser; E1a/E1b/E1c and E2a/E4a in the
+      review carry the type, the per-part basis, the env union, and the
+      placeholder surface.
       Files: `crates/rheo-build/src/lib.rs`, `crates/rheo-effect/src/lib.rs`.
       Gate: `RustRollServer` is absent; a page with text and two effects parses;
       a static page renders unchanged; the catalog rejects an unknown kind;

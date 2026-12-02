@@ -2474,8 +2474,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
         && prompt_document.is_none()
         && !Path::new(first).is_file()
         && !Path::new(first).is_dir()
-        && !first.contains('*')
-        && !first.contains('?')
+        && !glob_like(first)
         && crate::library::scope_paths(first).is_err()
         && crate::library::has_books()
     {
@@ -2517,7 +2516,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
     };
     // Smart source defaults: a glob or a library entry is a scope; a folder is
     // a scope only when the question carries an explicit `any`/`all` quantifier.
-    let is_glob = document.contains('*') || document.contains('?');
+    let is_glob = glob_like(&document);
     let is_dir = Path::new(&document).is_dir();
     let library_tag = !Path::new(&document).is_file()
         && !is_dir
@@ -2755,6 +2754,17 @@ fn looks_optimization(question: &str) -> bool {
 
 fn looks_counterfactual(question: &str) -> bool {
     rheo_reason::whatif_shape::split_counterfactual(question).is_some()
+}
+
+/// A glob is one path-like token carrying a wildcard. A sentence's trailing `?`
+/// is punctuation, not a wildcard: a prompt with spaces is never a glob. This
+/// once made `rheo ask "What is the capital of France?"` answer "requires a
+/// question" — the whole prompt was taken as a source.
+fn glob_like(value: &str) -> bool {
+    let value = value.trim();
+    !value.is_empty()
+        && !value.contains(char::is_whitespace)
+        && (value.contains('*') || value.contains('?'))
 }
 
 fn push_positional(
