@@ -96,11 +96,21 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
    unknown cue refuses with the vocabulary. Next: the per-part basis (E1b),
    then the clock row (E5) — the mixed-page falsifier. Review:
    `docs/brainstorming/2026-12-02-composable-effects-review.md`.
-4. **The optimizer's remaining churn.** 11 proposals are still re-indent churn
+4. **The residue proposal (probe first).** `docs/proposal-gratification.md`
+   would change the unit of acceptance from the artifact to the **span**: a span
+   the reader cannot represent is frozen byte-exact and named, and other spans
+   may still move. It is a proposal, not a measure: Phase 0 is a go/no-go probe,
+   and its own stop rule warns that the known refusals may be naming and
+   declaration laws rather than unreadable spans (56 of 61 tmpagent refusals are
+   unnamed callables, which freezing cannot fix). Run the probe only after the
+   refusal buckets above are landed; a zero `partial_yield`, or a bucket that is
+   naming/declaration, closes it as a recorded loser. No whitepaper change until
+   a gate; a decision paper only after Phase 2.
+5. **The optimizer's remaining churn.** 11 proposals are still re-indent churn
    (no law yet); the LSP index budget is wall-clock (open defect).
-5. **Item 9 (tooling).** Needs item 8's F1–F3, C1–C3, R1–R3; only the A road is
+6. **Item 9 (tooling).** Needs item 8's F1–F3, C1–C3, R1–R3; only the A road is
    done. Re-read `docs/plantools.md` against the measured state before starting.
-6. **`Body` is a second tree.** Extract `synth_body::from_spec_block`, re-point
+7. **`Body` is a second tree.** Extract `synth_body::from_spec_block`, re-point
    one emitter at a time with the gold set unchanged, keep `Body` for an
    expression row only.
 
@@ -116,7 +126,7 @@ earlier one; the numbers are stable identifiers.
 | 3 | The seam (a law → a template row) | complete: 5 program rows; `predicate` is a claim, not a program |
 | 8 | Ergonomics (`tasks-erg.md`): A, E, F, B, C, R | A1–A3, `Basis`, and the page/effect seed landed; A4 next; E5–E8, B, C, R absent; **not complete** (status at the top of `tasks-erg.md`) |
 | 9 | Tooling (`docs/plantools.md`) | not started; needs item 8 |
-| 4 | Optimization (statement-sequence laws) | 5 Rust laws + 4 effect-class; the proof obligation is shared |
+| 4 | Optimization (statement-sequence laws) | 5 Rust laws + 4 effect-class; the proof obligation is shared; a probe-first proposal (`docs/proposal-gratification.md`) would change the unit to the span — not accepted before Phase 0 |
 | 5 | The translator (held-out sentences) | 40/41 |
 | 6 | A prose plan is effects | phases 1–4 done; falsifier open |
 | 7 | The crate split | phase 2 complete: `code_py` → `rheo-py`; `code_prose`/`reader_seq` → `rheo-rust` |
