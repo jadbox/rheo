@@ -919,10 +919,17 @@ pub fn opens_single_quote(text: &str, at: usize) -> bool {
         }
     }
     let after = rest[end..].chars().next();
-    let lifetime = matches!(
-        after,
-        None | Some(' ' | '\t' | '\n' | '\r' | '>' | ',' | ')' | ']' | '}' | ':' | '+')
-    );
+    // A lifetime is a quote and a *short* name (`'a`, `'static`): an empty run
+    // is a string whose first character is not a name character (`' - '`), and
+    // a long run followed by a space is prose in a string
+    // (`'unexpected value; …'`), not a lifetime.
+    let name = &rest[..end];
+    let lifetime = end > 0
+        && (end <= 2 || name == "static")
+        && matches!(
+            after,
+            None | Some(' ' | '\t' | '\n' | '\r' | '>' | ',' | ')' | ']' | '}' | ':' | '+')
+        );
     if lifetime {
         return false;
     }
