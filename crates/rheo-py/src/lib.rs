@@ -734,11 +734,20 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
         if header == "try" {
             let split = try_split(block, at, indent)?;
             let attempt = body_clauses(split.attempt)?;
-            let handlers = split
+            let mut handlers = split
                 .handlers
                 .iter()
                 .map(|(error, fallback)| body_clauses(fallback).map(|f| ((*error).to_string(), f)))
                 .collect::<Result<Vec<_>, _>>()?;
+            if let Some(first) = handlers.first_mut() {
+                let mut lead: Vec<String> = split
+                    .notes
+                    .iter()
+                    .map(|note| format!("then {}", rheo_reason::adapter::fence(note)))
+                    .collect();
+                lead.extend(std::mem::take(&mut first.1));
+                first.1 = lead;
+            }
             let success = split.success.map(body_clauses).transpose()?;
             let finally = split.finally.map(body_clauses).transpose()?;
             out.push(try_clause(
@@ -1168,6 +1177,8 @@ fn split_with_managers(text: &str) -> Vec<&str> {
 /// typed handler refuses by name rather than guess a body.
 struct TrySplit<'a> {
     attempt: &'a [&'a str],
+    /// Comments written above the first handler: the handler's leading steps.
+    notes: Vec<String>,
     /// The handlers, in source order: a caught type and its block.
     handlers: Vec<(&'a str, &'a [&'a str])>,
     success: Option<&'a [&'a str]>,
@@ -1214,7 +1225,10 @@ fn caught_type(error: &str) -> Result<&str, String> {
 
 fn try_split<'a>(block: &'a [&'a str], at: usize, indent: usize) -> Result<TrySplit<'a>, String> {
     let attempt_end = indented_end(block, at, indent);
-    let handler = block.get(attempt_end).map(|line| line.trim()).unwrap_or("");
+    // A comment written above the handler documents the handler, exactly as a
+    // comment above `else:` documents the else arm.
+    let (notes, handler_at) = arm_notes(block, attempt_end, indent);
+    let handler = block.get(handler_at).map(|line| line.trim()).unwrap_or("");
     if handler.is_empty() {
         return Err("a Python `try` needs an `except` or a `finally`".to_string());
     }
@@ -1225,12 +1239,13 @@ fn try_split<'a>(block: &'a [&'a str], at: usize, indent: usize) -> Result<TrySp
     };
     // A `try`/`finally` has no caught type; the closing block is the scope.
     if header == "finally" {
-        let finally_end = indented_end(block, attempt_end, indent);
+        let finally_end = indented_end(block, handler_at, indent);
         return Ok(TrySplit {
             attempt: &block[at + 1..attempt_end],
+            notes,
             handlers: Vec::new(),
             success: None,
-            finally: Some(&block[attempt_end + 1..finally_end]),
+            finally: Some(&block[handler_at + 1..finally_end]),
             next: finally_end,
         });
     }
@@ -1245,7 +1260,7 @@ fn try_split<'a>(block: &'a [&'a str], at: usize, indent: usize) -> Result<TrySp
     // One recovery may catch several types: each `except` line opens a
     // handler whose body is the indented block under it.
     let mut handlers: Vec<(&str, &[&str])> = Vec::new();
-    let mut next = attempt_end;
+    let mut next = handler_at;
     let mut error = first;
     loop {
         let error_text = caught_type(error)?;
@@ -1289,6 +1304,7 @@ fn try_split<'a>(block: &'a [&'a str], at: usize, indent: usize) -> Result<TrySp
     }
     Ok(TrySplit {
         attempt: &block[at + 1..attempt_end],
+        notes,
         handlers,
         success,
         finally,

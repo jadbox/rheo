@@ -43,7 +43,7 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 | Reading the workspace **†** | **4146/4146 explained, 0 refused** (every crate's `src`) | `audit crates/*/src`; a per-crate spot check agrees |
 | Prose claims | 40 docs / **2258 claims render-exact**, binding-on-line; **0 contradictions over 252 documents** | `audit`, claim gold; contrast **15/15 recall, wrong 0** (446 claims) |
 | TypeScript | 21/21 · nanoid 20/20 · tinyglobby 20/20 · daily-ts2 24/24; **real TSX 290/299** (`picoclaw` 240/249, `medeligo-web` 50/50), 0 refused; `pathe` 48/48 | TSX is the same language as TS (one grammar fallback); a silent zero refuses by name |
-| Python | own package **17/17**; **`packaging` 496/502 exact (218 byte-exact), 6 refused**; a comment is a step and comments no longer flip the comparison; `filelock` 231/468, `httpcore` 267/429, `platformdirs` 344/413, `distro` 47/57 | multiline docstrings, `try/except/else/finally`, `elif` at depth, binderless `with`, loop `else`, one-line bodies, destructuring targets |
+| Python | own package **17/17**; **`packaging` 497/502 exact (218 byte-exact), 5 refused**; a comment is a step and comments no longer flip the comparison; `filelock` 231/468, `httpcore` 267/429, `platformdirs` 344/413, `distro` 47/57 | multiline docstrings, `try/except/else/finally`, `elif` at depth, binderless `with`, loop `else`, one-line bodies, destructuring targets |
 | Registry | 20 published crates **3113/3113**; 5 JS packages **78/78** | measured sweep; causes closed in `log.md` |
 | Optimizer **†** | 9 crates: **79+ proposals, 170+ refusals, 0 failed**; every rewrite proves it erases no step | Rust and TypeScript; a rewrite needs a covering test, a backup, and a closed round trip |
 | Gate **†** | workspace **exit 0** (gate 350, `3e9fcdf1` clean) | 254 binaries; 13-thread cap |
@@ -52,10 +52,10 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 ## Next work (value order)
 
 1. **The refusal tails, by class.** Each class is one law, never a name list.
-   - Python (6 refused; **0** not-exact; packaging **496/502**): a comment run
-     before an arm is the arm's leading step (3 refusals gone). Left: a comment
-     before `except` (the `try` splitter reads it as the handler header), a `match`,
-     a drop-with-value, a tuple target, a docstring span, the mechanism cue.
+   - Python (5 refused; **0** not-exact; packaging **497/502**): a comment run above
+     an arm is the arm's leading step, in `if`/`elif`/`else` and above a `try`'s
+     handled. Left: a tuple target, a `match`, a drop-with-value, a docstring span,
+     the mechanism cue.
    - Rust (1 on `regex-syntax`): only `add` -- the arm bracket (losers 5-10). Its
      emitter is found by grepping the unique marker across `Generated {` sites,
      not by trace order. `from_name` reads now (a statement before a dispatch is
