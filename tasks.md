@@ -48,7 +48,7 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 | Dogfood `tmpagent` **†** | **1800/1800 exact, 1738 byte-exact, 0 not-exact, 0 body refusals** (315 dirs) | real agent-written code, Rust + TypeScript + Python; decision 0178 names callables at their binding sites; the two declaration-only `.d.ts` files (`nanoid`) refuse by name ("names functions, read no body"), the one named boundary left; 12 `.go` files error by name; a directory that reads nothing refuses |
 | Registry | 20 published crates **3113/3113**; 5 JS packages **78/78** | measured sweep; causes closed in `log.md` |
 | Optimizer **†** | 9 crates: **79+ proposals, 170+ refusals, 0 failed**; every rewrite proves it erases no step; self-run on `rheo-rust/src`: **3 proposed, 152 unchanged, 15 refused (each names the binding it would erase), 0 failed** | Rust and TypeScript; a rewrite needs a covering test, a backup, and a closed round trip |
-| Gate **†** | workspace **exit 0** (gate 408, `c018e844` clean) | 260 binaries; 13-thread cap |
+| Gate **†** | workspace **exit 0** (gate 409, `1cd512e9` clean) | 260 binaries; 13-thread cap |
 | Warnings **†** | clippy **0** · build **0** | `--workspace --all-targets` |
 | Construction (prose→code) | **demoed**: `build … into <dir>` writes a CLI, runs its tests and a demo; `add a function … to <file> --yes` appends the function and its test, `cargo check`/`cargo test` green, layout kept; **recognition 19/20 · 9 accepted · 3 misread · 7 slot-frame refusals** | decision 0177: slots, not phrase frames |
 
