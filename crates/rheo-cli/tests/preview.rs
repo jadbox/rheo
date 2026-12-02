@@ -282,3 +282,21 @@ fn a_ts_rewrite_runs_the_declared_test_script_and_reverts_on_failure() {
     assert!(!output.status.success(), "the failed oracle is an error");
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn a_nested_method_and_its_outer_function_do_not_panic() {
+    // A real Svelte rune file had a method nested in the returned object;
+    // both were candidates over one span and the splice panicked. The preview
+    // must prefer the inner, name the outer, and write nothing.
+    let root = temp_dir("ts-nested");
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(root.join("package.json"), "{\"type\":\"module\"}\n").unwrap();
+    let file = root.join("src/a.ts");
+    let source = "export function outer() {\n  const inner = () => {\n    const x = 1;\n    return x;\n  };\n  return inner;\n}\n";
+    fs::write(&file, source).unwrap();
+    let (ok, _stdout, stderr) = run(&format!("optimize {}", file.display()));
+    assert!(ok, "{stderr}");
+    assert!(!stderr.contains("panicked"), "{stderr}");
+    assert_eq!(fs::read_to_string(&file).unwrap(), source);
+    let _ = fs::remove_dir_all(&root);
+}

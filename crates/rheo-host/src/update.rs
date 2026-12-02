@@ -2815,6 +2815,16 @@ fn optimize_ts_with(
         let Some((start, end)) = rheo_ts::function_range(&source, &name) else {
             continue;
         };
+        // A real package can hand the reader a range its own source cannot
+        // hold (a Svelte rune file did: 9490 > 9452). A range outside the file
+        // is a named refusal, never a panic at the splice.
+        if start > end || end > source.len() {
+            report.refused.push((
+                name.clone(),
+                format!("the function range {start}..{end} is outside the file"),
+            ));
+            continue;
+        }
         let slice = &source[start..end];
         let Some(header) = rheo_ts::function_header(slice) else {
             continue;
@@ -2944,8 +2954,42 @@ fn optimize_ts_with(
     if candidates.is_empty() {
         return Ok(report);
     }
+    // A method nested in a function is two candidates over one span. The
+    // outer sentence-writer print is the wider claim; prefer the inner, local
+    // rewrite and name the outer as covered. A partial overlap is ambiguous and
+    // refuses before any splice.
+    let mut ordered = candidates.clone();
+    ordered.sort_by_key(|(start, end, _, _, _)| (*start, std::cmp::Reverse(*end)));
+    let mut kept: Vec<(usize, usize, String, String, bool)> = Vec::new();
+    for candidate in ordered {
+        match kept.last() {
+            Some(last) if candidate.0 < last.1 => {
+                if candidate.1 <= last.1 {
+                    let outer = kept.pop().expect("last");
+                    report.refused.push((
+                        outer.2,
+                        "a nested inner rewrite covers this range".to_string(),
+                    ));
+                    kept.push(candidate);
+                } else {
+                    return Err(format!(
+                        "`{}` and `{}` have overlapping slices",
+                        kept.last().expect("last").2,
+                        candidate.2
+                    ));
+                }
+            }
+            _ => kept.push(candidate),
+        }
+    }
+    let candidates = kept;
     let mut spliced = source.clone();
-    for (start, end, _, text, _) in candidates.iter().rev() {
+    // Splice from the **highest start** down: the candidate list is in name
+    // order, not source order, and a shorter replacement at a lower start
+    // would invalidate a higher range (a real Svelte rune file panicked here).
+    let mut splice_order = candidates.clone();
+    splice_order.sort_by_key(|(start, _, _, _, _)| *start);
+    for (start, end, _, text, _) in splice_order.iter().rev() {
         let insert = ts_insert(&source, *end, text);
         spliced.replace_range(*start..*end, &insert);
     }
