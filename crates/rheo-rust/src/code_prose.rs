@@ -227,7 +227,13 @@ fn restore_raw(text: &str, literals: &[String]) -> String {
         }
         let content = out[open + 1..close_at].replace(&token, literal);
         let run_start = open + 1 - open_run;
-        out.replace_range(run_start..close_at + close_run, &format!("`` {content} ``"));
+        // Widen by the content's own longest tick run (`fence`), not to a fixed
+        // double: a fixed width is a marker the projection cannot see, and a
+        // restored raw string without a tick round-trips as a single fence.
+        out.replace_range(
+            run_start..close_at + close_run,
+            &rheo_reason::adapter::fence(&content),
+        );
     }
     out
 }
