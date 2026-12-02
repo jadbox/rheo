@@ -1798,6 +1798,46 @@ pub fn synthesize(request: &str) -> Result<GeneratedPy, String> {
     })
 }
 
+/// The comment on a function's header line (`def f(x):  # noqa`), if any. It is
+/// the signature's own note, not a body statement, so the sentence does not
+/// carry it and the writer must keep it from the source.
+pub fn header_comment(source: &str) -> Option<String> {
+    let line = source.lines().next()?;
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    for (at, ch) in line.char_indices() {
+        if let Some(close) = quote {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == close {
+                quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '"' | '\'' => quote = Some(ch),
+            '#' => return Some(line[at..].trim_end().to_string()),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// A generated function with the header's own comment restored after the colon:
+/// `def f(x) -> T:  # noqa`. The body is untouched.
+pub fn with_header_comment(source: &str, comment: Option<&str>) -> String {
+    let Some(comment) = comment else {
+        return source.to_string();
+    };
+    let Some(newline) = source.find('\n') else {
+        return source.to_string();
+    };
+    let (head, rest) = source.split_at(newline);
+    format!("{head}  {comment}{rest}")
+}
+
 fn py_source(
     name: &str,
     params: &str,

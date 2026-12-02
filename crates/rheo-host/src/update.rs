@@ -453,10 +453,16 @@ fn check_py(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRepor
         });
         match made {
             Ok((spec, made)) => {
-                if rheo_py::normalize_source(&made.source)
+                // A comment on the `def` line is the signature's own note: the
+                // sentence does not carry it, so the writer keeps the source's.
+                let made = rheo_py::with_header_comment(
+                    &made.source,
+                    rheo_py::header_comment(&rheo_py::own_text(source, start, end)).as_deref(),
+                );
+                if rheo_py::normalize_source(&made)
                     == rheo_py::normalize_source(&rheo_py::own_text(source, start, end))
                 {
-                    if made.source.trim() == rheo_py::own_text(source, start, end).trim() {
+                    if made.trim() == rheo_py::own_text(source, start, end).trim() {
                         report.byte_exact += 1;
                     } else {
                         report.layout_only += 1;
@@ -477,7 +483,7 @@ fn check_py(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRepor
                         eprintln!(
                             "{name}\n current: {}\n emitted: {}",
                             rheo_py::normalize_source(&rheo_py::own_text(source, start, end)),
-                            rheo_py::normalize_source(&made.source)
+                            rheo_py::normalize_source(&made)
                         );
                     }
                     report.not_exact.push(name);
@@ -1602,7 +1608,11 @@ fn optimize_py_with(
         });
         match made {
             Ok(made) => {
-                if rheo_py::normalize_source(&made.source)
+                let made = rheo_py::with_header_comment(
+                    &made.source,
+                    rheo_py::header_comment(&rheo_py::own_text(&source, start, end)).as_deref(),
+                );
+                if rheo_py::normalize_source(&made)
                     == rheo_py::normalize_source(&rheo_py::own_text(&source, start, end))
                 {
                     report.unchanged.push(name);
@@ -1622,7 +1632,7 @@ fn optimize_py_with(
                     start,
                     end,
                     name,
-                    indented_at(&source, start, &made.source),
+                    indented_at(&source, start, &made),
                     covered,
                 ));
             }
