@@ -285,11 +285,16 @@ pub(crate) fn unquote(text: &str) -> String {
 /// A printed owner may carry the declaration's generics (`find<'a>`); the
 /// function's name is the part every verb resolves.
 pub(crate) fn bare_function_name(name: &str) -> String {
+    // A callable's name is its binding site, quoted labels and all; a `<` in
+    // the label is data, not a generic parameter.
+    if is_callable_name(name) {
+        return name.to_string();
+    }
     let Some(at) = name.find('<') else {
         return name.to_string();
     };
     let base = name[..at].trim_end();
-    if name.ends_with('>') && is_function_name(base) {
+    if name.ends_with('>') && is_identifier_path(base) {
         base.to_string()
     } else {
         name.to_string()
@@ -297,6 +302,53 @@ pub(crate) fn bare_function_name(name: &str) -> String {
 }
 
 pub(crate) fn is_function_name(text: &str) -> bool {
+    is_callable_name(text) || is_identifier_path(text)
+}
+
+/// A callable bound at a call is named `callee(<source label>)`, qualified by
+/// its line on a repeat (`callee("label")@12`). This is the name `check`,
+/// `audit`, and `explain` print, so it must also be a name they accept.
+fn is_callable_name(text: &str) -> bool {
+    let text = match text.rsplit_once('@') {
+        Some((base, at)) if !at.is_empty() && at.bytes().all(|byte| byte.is_ascii_digit()) => base,
+        _ => text,
+    };
+    let Some((callee, label)) = text.split_once('(') else {
+        return false;
+    };
+    let Some(label) = label.strip_suffix(')') else {
+        return false;
+    };
+    is_identifier_path(callee) && is_string_literal(label)
+}
+
+fn is_string_literal(text: &str) -> bool {
+    let mut chars = text.chars();
+    let Some(quote) = chars.next() else {
+        return false;
+    };
+    if (quote != '"' && quote != '\'') || text.len() < 2 || !text.ends_with(quote) {
+        return false;
+    }
+    let mut escaped = false;
+    for ch in text[1..text.len() - 1].chars() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if ch == '\\' {
+            escaped = true;
+            continue;
+        }
+        // An unescaped quote would close the literal before the label does.
+        if ch == quote {
+            return false;
+        }
+    }
+    !escaped
+}
+
+fn is_identifier_path(text: &str) -> bool {
     let parts: Vec<&str> = if text.contains("::") {
         text.split("::").collect()
     } else {
@@ -344,9 +396,14 @@ pub(crate) fn resolve_target(text: &str) -> Result<Target, String> {
             });
         }
     }
-    // `<path>:<fn>` (the older rebuild spelling)
-    if let Some((path, name)) = rest.rsplit_once(':') {
-        let (path, name) = (unquote(path), bare_function_name(&unquote(name)));
+    // `<path>:<fn>` (the older rebuild spelling). A callable's label may carry
+    // a colon (`test('deep: 0')`), so every colon is tried and the path is the
+    // first prefix that names a real file.
+    for (at, _) in rest.match_indices(':') {
+        let (path, name) = (
+            unquote(&rest[..at]),
+            bare_function_name(&unquote(&rest[at + 1..])),
+        );
         if is_function_name(&name) && Path::new(&path).is_file() {
             return Ok(Target::Function {
                 file: PathBuf::from(path),

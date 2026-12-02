@@ -1292,6 +1292,23 @@ laws refuses by name. Measured on `tmpagent/ts`: 5 of 6 functions explain
 split/length expression) refuses. Rust and TypeScript give the same sentence
 for the same shape (`positives` in both: ``keeps the `values` when ...``).
 
+**A callable bound at a call is named by its binding site.** A test or bench
+callback has no identifier: `test("label", () => { … })`, `bench.add("x", …)`.
+Its owner is `callee(<label>)` — the callee's receiver and property with the
+label literal in the source's own quotes (`test("label")`,
+`bench.add('rndm')`). A fluent chain is one receiver, so its calls are named by
+that receiver and the method (`bench.add('x')`), not by the intermediate calls.
+The span is the call; the body is the callback's block, or its arrow
+expression. A `describe` group is the same body and nests: its callback holds
+the next rank of named callables. A repeated `(callee, label)` is qualified by
+the call's line (`test("x")@12`); a bare duplicate refuses with the qualified
+names, and a repeat that survives the line qualifier is reported by name, never
+bound to one site. A callback without a string-literal label (`xs.map(x => …)`)
+is not a named body. The writer re-emits the call: the source's own arguments
+and closing text, with the callback's head and body in place. The name is a
+label, not an entity id: it never enters a claim, an inference, or a ledger row
+outside its file.
+
 **A body is one statement grammar.** The statements of a sequence, a `while`
 body and a `for` body are the same productions: a guarded return, a guarded
 append, a guarded statement, a guarded block, a binding, a set, an append, a

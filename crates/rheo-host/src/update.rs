@@ -583,6 +583,13 @@ fn check_ts(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRepor
     // A file that spells functions but yields no body is a refusal, not a
     // clean pass: a scan that reads nothing is not a pass (law 19).
     if names.is_empty() && rheo_ts::declares_a_function(source) {
+        // A same-line repeat is a body known by name but not bound to either
+        // call: report it by name, not as a silent zero.
+        let collisions = rheo_ts::name_collisions(source);
+        if !collisions.is_empty() {
+            report.refused.extend(collisions);
+            return Ok(report);
+        }
         report.refused.push((
             "<file>".to_string(),
             "the file names functions but none was read".to_string(),
@@ -597,15 +604,20 @@ fn check_ts(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRepor
             continue;
         }
         let slice = &source[start..end];
-        let Some(header) = rheo_ts::function_header(slice) else {
-            report
-                .refused
-                .push((name, "the function has no body".to_string()));
-            continue;
-        };
+        let site = rheo_ts::call_site(source, &name);
         let made = rheo_ts::explain_function(source, &name).and_then(|explanation| {
             rheo_reason::spec::project_prose("body", &explanation).and_then(|spec| {
-                ts_synth(&spec, &header, source, slice).map(|made| (made, explanation, spec))
+                let made = match &site {
+                    // A callable is written as its call: the source's own
+                    // arguments stay, and only the callback's body is emitted.
+                    Some(site) => site.synthesize(&spec, source)?,
+                    None => {
+                        let header = rheo_ts::function_header(slice)
+                            .ok_or_else(|| "the function has no body".to_string())?;
+                        ts_synth(&spec, &header, source, slice)?
+                    }
+                };
+                Ok((made, explanation, spec))
             })
         });
         match made {
@@ -928,6 +940,11 @@ pub fn refactor_ts(root: &Path, file: &str, name: &str) -> Result<Applied, Strin
     let (start, end) = rheo_ts::function_range(&source, name)
         .ok_or_else(|| format!("no function `{name}` in the file"))?;
     let slice = &source[start..end];
+    if rheo_ts::is_callable(&source, name) {
+        return Err(format!(
+            "{name}: a callable is refactored through its call, not a declaration"
+        ));
+    }
     let header = rheo_ts::function_header(slice).ok_or("the function has no body")?;
     // The slice is already bounded, so explain it directly: a class member's
     // slice carries no class, and its qualified name is only resolvable here.
@@ -2029,6 +2046,11 @@ pub fn fill_ts(file: &Path, clauses: &[(String, String)]) -> Result<FillReport, 
         match rheo_ts::function_range(&source, name) {
             Some((start, end)) => {
                 let slice = &source[start..end];
+                if rheo_ts::is_callable(&source, name) {
+                    return Err(format!(
+                        "{name}: a callable is written through its call, not a declaration"
+                    ));
+                }
                 let header = rheo_ts::function_header(slice)
                     .ok_or_else(|| format!("{name}: the function has no body"))?;
                 let generated = ts_synth(&spec, &header, &source, slice)
@@ -2502,8 +2524,7 @@ pub fn write_ts(file: &Path, name: &str, sentence: Option<&str>) -> Result<Write
     let (start, end) = rheo_ts::function_range(&source, name)
         .ok_or_else(|| not_a_function(file, &source, name))?;
     let slice = &source[start..end];
-    let header =
-        rheo_ts::function_declaration(slice).ok_or_else(|| format!("`{name}` has no body"))?;
+    let site = rheo_ts::call_site(&source, name);
     // No sentence given: the function's own explanation is the sentence. This
     // is the dogfood path, as in the Rust write.
     let owned;
@@ -2529,8 +2550,16 @@ pub fn write_ts(file: &Path, name: &str, sentence: Option<&str>) -> Result<Write
         Err(TranslateError::NotAPhrase) => attempt(sentence)?,
         Err(TranslateError::Refused(reason)) => return Err(format!("{name}: {reason}")),
     };
-    let made =
-        ts_synth(&spec, header, &source, slice).map_err(|reason| format!("{name}: {reason}"))?;
+    let made = match &site {
+        Some(site) => site
+            .synthesize(&spec, &source)
+            .map_err(|reason| format!("{name}: {reason}"))?,
+        None => {
+            let header = rheo_ts::function_declaration(slice)
+                .ok_or_else(|| format!("`{name}` has no body"))?;
+            ts_synth(&spec, header, &source, slice).map_err(|reason| format!("{name}: {reason}"))?
+        }
+    };
     if let Err(mismatch) = states_the_sentence(rheo_ts::explain_slice(&made.source, name), &spec) {
         return Err(format!(
             "{name}: the emitted body does not restate the sentence it was given \
@@ -2683,6 +2712,12 @@ fn optimize_ts_with(
             continue;
         }
         seen = true;
+        // The optimizer's laws read a body, not a call wrapper; a callable is
+        // left to its own writer.
+        if rheo_ts::is_callable(&source, &name) {
+            report.unchanged.push(name);
+            continue;
+        }
         let Some((start, end)) = rheo_ts::function_range(&source, &name) else {
             continue;
         };

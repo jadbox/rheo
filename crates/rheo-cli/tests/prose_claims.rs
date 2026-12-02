@@ -72,7 +72,10 @@ fn a_document_with_no_claim_in_the_lexicon_refuses() {
         stderr.contains("no claim in the declared verb lexicon"),
         "{stderr}"
     );
-    assert!(stderr.contains("a non-English document is not read as English"), "{stderr}");
+    assert!(
+        stderr.contains("a non-English document is not read as English"),
+        "{stderr}"
+    );
     assert!(!stdout.contains("disagreement"), "{stdout}");
     let _ = fs::remove_dir_all(path.parent().unwrap());
 }

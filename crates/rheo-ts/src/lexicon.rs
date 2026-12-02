@@ -50,10 +50,7 @@ mod tests {
 
     #[test]
     fn a_typescript_sole_field_is_inlined() {
-        let (text, n) = inline_sole_field(
-            "  const n = count(xs);\n  return { n };",
-            &TS,
-        );
+        let (text, n) = inline_sole_field("  const n = count(xs);\n  return { n };", &TS);
         assert_eq!(text, "  return { n: count(xs) };");
         assert_eq!(n, 1);
     }
@@ -72,8 +69,7 @@ mod tests {
 
     #[test]
     fn a_typescript_sole_call_argument_is_inlined() {
-        let (text, n) =
-            inline_sole_field("  const x = 1;\n  return Promise.resolve(x);", &TS);
+        let (text, n) = inline_sole_field("  const x = 1;\n  return Promise.resolve(x);", &TS);
         assert_eq!(text, "  return Promise.resolve(1);");
         assert_eq!(n, 1);
     }

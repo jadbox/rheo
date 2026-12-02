@@ -60,10 +60,7 @@ fn a_panic_contract_holds_and_a_quiet_body_violates_it() {
     assert!(stdout.contains("contract: holds"), "{stdout}");
     let (stdout, stderr, code) = explain(&path, "quiet");
     assert_eq!(code, Some(1), "{stdout:?} {stderr:?}");
-    assert!(
-        stdout.contains("contract: violated `panics`"),
-        "{stdout}"
-    );
+    assert!(stdout.contains("contract: violated `panics`"), "{stdout}");
     assert!(stdout.contains("no panic site"), "{stdout}");
     let _ = fs::remove_dir_all(path.parent().unwrap());
 }
@@ -73,10 +70,7 @@ fn a_safety_heading_on_a_safe_function_is_a_violation() {
     let path = fixture("safety");
     let (stdout, stderr, code) = explain(&path, "safe_but_documented");
     assert_eq!(code, Some(1), "{stdout:?} {stderr:?}");
-    assert!(
-        stdout.contains("contract: violated `safety`"),
-        "{stdout}"
-    );
+    assert!(stdout.contains("contract: violated `safety`"), "{stdout}");
     assert!(stdout.contains("is safe"), "{stdout}");
     let _ = fs::remove_dir_all(path.parent().unwrap());
 }
@@ -128,4 +122,3 @@ fn a_loop_call_without_a_handler_states_the_partial_failure() {
     assert!(!stdout.contains("not caught here"), "{stdout}");
     let _ = fs::remove_dir_all(dir);
 }
-

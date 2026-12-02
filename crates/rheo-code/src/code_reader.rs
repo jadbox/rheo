@@ -299,20 +299,28 @@ pub fn entry_point(language: Language, source: &str, name: &str) -> bool {
 /// names it is the difference between a dead end and the string to type.
 /// Silent when the bare name is itself a function, or nothing ends in it.
 pub fn name_hint(language: Language, source: &str, wanted: &str) -> Option<String> {
-    if wanted.contains('.') || wanted.contains("::") {
-        return None;
-    }
     let names = function_names(language, source);
     if names.iter().any(|name| name == wanted) {
         return None;
     }
-    let suffix_dot = format!(".{wanted}");
-    let suffix_colon = format!("::{wanted}");
+    // A repeated callable is printed line-qualified (`test("x")@12`); a bare
+    // duplicate says which lines it could mean.
+    let qualified = format!("{wanted}@");
     let mut matches: Vec<&str> = names
         .iter()
-        .filter(|name| name.ends_with(&suffix_dot) || name.ends_with(&suffix_colon))
+        .filter(|name| name.starts_with(&qualified))
         .map(String::as_str)
         .collect();
+    if !wanted.contains('.') && !wanted.contains("::") {
+        let suffix_dot = format!(".{wanted}");
+        let suffix_colon = format!("::{wanted}");
+        matches.extend(
+            names
+                .iter()
+                .filter(|name| name.ends_with(&suffix_dot) || name.ends_with(&suffix_colon))
+                .map(String::as_str),
+        );
+    }
     matches.sort_unstable();
     matches.dedup();
     match matches.as_slice() {
@@ -401,6 +409,9 @@ pub fn declaration_contract(
             declared(name, &slice[..open], true, true).map_err(|reason| reason.label())?
         }
         Language::TypeScript => {
+            if rheo_ts::is_callable(source, name) {
+                return Err(format!("`{name}` is a callable, not a declaration"));
+            }
             let (start, end) = rheo_ts::function_range(source, name)
                 .ok_or_else(|| format!("no source declaration for `{name}`"))?;
             let header = rheo_ts::function_header(&source[start..end])
@@ -648,6 +659,9 @@ pub fn declaration_signature(
     match language {
         Language::Rust => from_source(source, name).map_err(|reason| reason.label()),
         Language::TypeScript => {
+            if rheo_ts::is_callable(source, name) {
+                return Err(SignatureRefusal::NoSource(name.to_string()).label());
+            }
             let (start, end) = rheo_ts::function_range(source, name)
                 .ok_or_else(|| SignatureRefusal::NoSource(name.to_string()).label())?;
             let header = rheo_ts::function_header(&source[start..end])

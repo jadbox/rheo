@@ -192,6 +192,11 @@ fn strip_comments(body: &str) -> String {
 /// makes it the module's API, called from outside the file, so it is never a
 /// dead candidate.
 pub fn entry_point(source: &str, name: &str) -> bool {
+    // A callable bound at a call is invoked by that call — the test or bench
+    // framework owns it — so it is never a dead candidate.
+    if is_callable(source, name) {
+        return true;
+    }
     let bare = name.rsplit('.').next().unwrap_or(name);
     source.lines().any(|line| {
         let trimmed = line.trim_start();
@@ -264,12 +269,24 @@ pub fn function_names(source: &str) -> Vec<String> {
     // The parse tree is authoritative, and the string scan is a floor: a
     // grammar that cannot read a dialect must not hide a function the older
     // reader could still name.
+    let Some(tree) = ts_tree(source) else {
+        return Vec::new();
+    };
+    let bindings = module_bindings(&tree, source);
+    let mut counts: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    for binding in &bindings {
+        *counts.entry(binding.name.as_str()).or_default() += 1;
+    }
     let mut out: Vec<String> = Vec::new();
-    if let Some(tree) = ts_tree(source) {
-        for (name, _) in module_bindings(&tree, source) {
-            if !out.contains(&name) {
-                out.push(name);
-            }
+    for binding in &bindings {
+        if out.contains(&binding.name) {
+            continue;
+        }
+        // A name printed twice is a name the tool would not resolve as one
+        // body; it belongs in `unread_names`, not here. A repeated declaration
+        // keeps the older first-body rule; a repeated callable does not.
+        if counts.get(binding.name.as_str()).copied() == Some(1) || binding.call.is_none() {
+            out.push(binding.name.clone());
         }
     }
     out
@@ -277,8 +294,9 @@ pub fn function_names(source: &str) -> Vec<String> {
 
 /// The functions this adapter knows exist but does not read. A method is read
 /// as a function with a receiver, so what remains unread is a class field that
-/// holds a function: its value is a property, not a declaration. Naming it is
-/// the difference between a refusal and a silent omission.
+/// holds a function — its value is a property, not a declaration — and a name
+/// two callables share even after the line qualifier. Naming them is the
+/// difference between a refusal and a silent omission.
 pub fn unread_names(source: &str) -> Vec<(String, String)> {
     let Some(tree) = ts_tree(source) else {
         return Vec::new();
@@ -327,30 +345,51 @@ pub fn unread_names(source: &str) -> Vec<(String, String)> {
             ));
         }
     }
+    // Two callables that still share a name after the line qualifier (one line,
+    // two calls): neither is silently bound, so both are named here.
+    out.extend(name_collisions(source));
     out
 }
 
-/// The body between the outer braces of `function name(…) { … }`.
-fn function_body(source: &str, name: &str) -> Result<String, String> {
-    // The whole file may hold many functions; the slice bounds this one, so a
-    // return annotation's braces and the next function's body cannot confuse
-    // the body scan.
-    let (start, end) =
-        function_range(source, name).ok_or_else(|| format!("no function `{name}` in the file"))?;
-    if let Some(tree) = ts_tree(source)
-        && let Some(node) = binding_node(&tree, source, name)
-        && let Some(body) = node.child_by_field_name("body")
-    {
-        return Ok(match body.kind() {
-            "statement_block" => source[body.start_byte() + 1..body.end_byte() - 1]
-                .trim()
-                .to_string(),
-            // An expression-bodied arrow returns its expression.
-            _ => format!("return {};", source[body.byte_range()].trim()),
-        });
+/// A name two callables share even after the line qualifier. Neither is bound,
+/// so a caller reports it by name rather than keeping one body silently.
+pub fn name_collisions(source: &str) -> Vec<(String, String)> {
+    let Some(tree) = ts_tree(source) else {
+        return Vec::new();
+    };
+    let bindings = module_bindings(&tree, source);
+    let mut counts: std::collections::BTreeMap<&str, (usize, bool)> =
+        std::collections::BTreeMap::new();
+    for binding in &bindings {
+        let entry = counts.entry(binding.name.as_str()).or_default();
+        entry.0 += 1;
+        entry.1 |= binding.call.is_none();
     }
-    let slice = &source[start..end];
-    slice_body(slice)
+    let mut out = Vec::new();
+    for binding in &bindings {
+        let collision = counts
+            .get(binding.name.as_str())
+            .is_some_and(|(count, has_declaration)| *count > 1 && !*has_declaration);
+        if collision
+            && !out
+                .iter()
+                .any(|(name, _): &(String, String)| name == &binding.name)
+        {
+            out.push((
+                binding.name.clone(),
+                "two callables share this name even after the line qualifier".to_string(),
+            ));
+        }
+    }
+    out
+}
+
+/// The body between the outer braces of `function name(…) { … }`, or the
+/// callback's block for a callable bound at a call.
+fn function_body(source: &str, name: &str) -> Result<String, String> {
+    let tree = ts_tree(source).ok_or_else(|| "the file does not parse".to_string())?;
+    let binding = binding_for(&tree, source, name)?;
+    binding_body(source, &binding, name)
 }
 
 /// The body of a slice that already bounds one function. A caller that holds
@@ -361,16 +400,9 @@ pub fn explain_slice(slice: &str, name: &str) -> Result<String, String> {
     // A slice that is a whole declaration is parsed: the AST names its body, so
     // a return type with braces (`): { a: number } {`) is not mistaken for it.
     if let Some(tree) = ts_tree(slice)
-        && let Some(node) = binding_node(&tree, slice, name)
-        && let Some(body) = node.child_by_field_name("body")
+        && let Ok(binding) = binding_for_slice(&tree, slice, name)
     {
-        let body = match body.kind() {
-            "statement_block" => slice[body.start_byte() + 1..body.end_byte() - 1]
-                .trim()
-                .to_string(),
-            _ => format!("return {};", slice[body.byte_range()].trim()),
-        };
-        return explain_body(name, &strip_comments(&body));
+        return explain_body(name, &strip_comments(&binding_body(slice, &binding, name)?));
     }
     explain_body(name, &strip_comments(&slice_body(slice)?))
 }
@@ -1507,20 +1539,40 @@ fn ts_tree(source: &str) -> Option<tree_sitter::Tree> {
     })
 }
 
+/// A registered function: the printable name, the node that holds its body,
+/// and — when the name is a callable bound at a call — the call that owns it.
+/// The writer re-emits the call, so the span and the body are both kept.
+#[derive(Clone)]
+struct Binding<'t> {
+    name: String,
+    base: String,
+    node: tree_sitter::Node<'t>,
+    call: Option<tree_sitter::Node<'t>>,
+}
+
+fn plain_binding<'t>(name: String, node: tree_sitter::Node<'t>) -> Binding<'t> {
+    Binding {
+        base: name.clone(),
+        name,
+        node,
+        call: None,
+    }
+}
+
 /// Every function binding at module level: a declaration, or a variable whose
 /// value is an arrow or a function expression.
 fn collect_bindings<'t>(
     node: tree_sitter::Node<'t>,
     src: &str,
     top: bool,
-    out: &mut Vec<(String, tree_sitter::Node<'t>)>,
+    out: &mut Vec<Binding<'t>>,
 ) {
     match node.kind() {
         // A function declaration is a function at any depth: a nested helper
         // is still a body the reader can explain.
         "function_declaration" | "generator_function_declaration" => {
             if let Some(name) = node.child_by_field_name("name") {
-                out.push((src[name.byte_range()].to_string(), node));
+                out.push(plain_binding(src[name.byte_range()].to_string(), node));
             }
         }
         // A method is a function with a receiver. The class name is part of its
@@ -1540,7 +1592,10 @@ fn collect_bindings<'t>(
                     let Some(name) = member.child_by_field_name("name") else {
                         continue;
                     };
-                    out.push((format!("{class}.{}", &src[name.byte_range()]), member));
+                    out.push(plain_binding(
+                        format!("{class}.{}", &src[name.byte_range()]),
+                        member,
+                    ));
                 }
             }
         }
@@ -1562,7 +1617,7 @@ fn collect_bindings<'t>(
                     continue;
                 }
                 if let Some(name) = declarator.child_by_field_name("name") {
-                    out.push((src[name.byte_range()].to_string(), node));
+                    out.push(plain_binding(src[name.byte_range()].to_string(), node));
                 }
             }
         }
@@ -1575,28 +1630,282 @@ fn collect_bindings<'t>(
     }
 }
 
-fn module_bindings<'t>(
-    tree: &'t tree_sitter::Tree,
+/// The owner word of a call: the leftmost receiver and the property the call is
+/// made through, both the source's spelling. A fluent chain
+/// (`bench.add(…).add(…)`) names both calls `bench.add`, because the chain is
+/// one receiver; the intermediate call does not enter the name.
+fn callee_word(node: tree_sitter::Node<'_>, src: &str) -> Option<String> {
+    match node.kind() {
+        "identifier" | "this" | "super" => Some(src[node.byte_range()].to_string()),
+        "member_expression" => {
+            let object = node.child_by_field_name("object")?;
+            let property = node.child_by_field_name("property")?;
+            // A computed member (`obj[key]`) has no stable spelling.
+            if property.kind() != "property_identifier" {
+                return None;
+            }
+            let root = receiver_root(object, src)?;
+            Some(format!("{root}.{}", &src[property.byte_range()]))
+        }
+        "call_expression" => node
+            .child_by_field_name("function")
+            .and_then(|function| callee_word(function, src)),
+        "parenthesized_expression" => node
+            .named_child(0)
+            .and_then(|inner| callee_word(inner, src)),
+        _ => None,
+    }
+}
+
+fn receiver_root(node: tree_sitter::Node<'_>, src: &str) -> Option<String> {
+    match node.kind() {
+        "identifier" | "this" | "super" => Some(src[node.byte_range()].to_string()),
+        "member_expression" => node
+            .child_by_field_name("object")
+            .and_then(|object| receiver_root(object, src)),
+        "call_expression" => node
+            .child_by_field_name("function")
+            .and_then(|function| receiver_root(function, src)),
+        "parenthesized_expression" => node
+            .named_child(0)
+            .and_then(|inner| receiver_root(inner, src)),
+        _ => None,
+    }
+}
+
+/// A call that binds a callable: a string-literal first argument and a later
+/// function or arrow argument. TypeScript and JavaScript have no named
+/// arguments, so the adapter states the label as argument one.
+fn labelled_call<'t>(
+    call: tree_sitter::Node<'t>,
     src: &str,
-) -> Vec<(String, tree_sitter::Node<'t>)> {
-    let mut out = Vec::new();
-    let mut cursor = tree.walk();
-    for node in tree.root_node().children(&mut cursor) {
-        collect_bindings(node, src, true, &mut out);
+) -> Option<(String, tree_sitter::Node<'t>)> {
+    let function = call.child_by_field_name("function")?;
+    let callee = callee_word(function, src)?;
+    let arguments = call.child_by_field_name("arguments")?;
+    let mut cursor = arguments.walk();
+    let args: Vec<tree_sitter::Node<'t>> = arguments.named_children(&mut cursor).collect();
+    let label = args.first()?;
+    if label.kind() != "string" {
+        return None;
+    }
+    let callback = args
+        .iter()
+        .skip(1)
+        .copied()
+        .find(|arg| is_function_literal(*arg))?;
+    Some((format!("{callee}({})", &src[label.byte_range()]), callback))
+}
+
+/// A call at a statement boundary, and the named callables its callback nests.
+/// A statement-level block (the module, a control body, a group callback) is a
+/// scope: the callables it holds are binding sites. A function body that is not
+/// a group is runtime code and is not scanned.
+fn collect_statement_calls<'t>(node: tree_sitter::Node<'t>, src: &str, out: &mut Vec<Binding<'t>>) {
+    match node.kind() {
+        "statement_block" => {
+            let mut cursor = node.walk();
+            for statement in node.named_children(&mut cursor) {
+                collect_statement_calls(statement, src, out);
+            }
+        }
+        // A module-level control block runs at load time; its body is still a
+        // statement scope (`for (const os of …) { test(…) }`).
+        "for_statement" | "for_in_statement" | "while_statement" | "do_statement"
+        | "if_statement" | "else_clause" | "try_statement" | "catch_clause" | "finally_clause"
+        | "switch_statement" | "switch_body" | "labeled_statement" | "with_statement" => {
+            let mut cursor = node.walk();
+            for child in node.named_children(&mut cursor) {
+                collect_statement_calls(child, src, out);
+            }
+        }
+        "expression_statement" | "await_expression" | "parenthesized_expression" => {
+            if let Some(inner) = node.named_child(0) {
+                collect_statement_calls(inner, src, out);
+            }
+        }
+        // A chain's receiver: only the object is the earlier call; the
+        // property is the method the current call is made through.
+        "member_expression" => {
+            if let Some(object) = node.child_by_field_name("object") {
+                collect_statement_calls(object, src, out);
+            }
+        }
+        "call_expression" => {
+            // A fluent chain: the receiver is the inner call.
+            if let Some(function) = node.child_by_field_name("function") {
+                collect_statement_calls(function, src, out);
+            }
+            if let Some((name, callback)) = labelled_call(node, src) {
+                out.push(Binding {
+                    base: name.clone(),
+                    name,
+                    node: callback,
+                    call: Some(node),
+                });
+            }
+            // A group's callback holds the next rank of named callables. The
+            // group's own label may be computed (a template), so its callback is
+            // scanned even when the group is not itself a registered body.
+            if let Some(arguments) = node.child_by_field_name("arguments") {
+                let mut cursor = arguments.walk();
+                for argument in arguments.named_children(&mut cursor) {
+                    if is_function_literal(argument)
+                        && let Some(body) = argument.child_by_field_name("body")
+                    {
+                        collect_statement_calls(body, src, out);
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn is_function_literal(node: tree_sitter::Node<'_>) -> bool {
+    matches!(
+        node.kind(),
+        "arrow_function"
+            | "function_expression"
+            | "function"
+            | "generator_function"
+            | "generator_function_expression"
+    )
+}
+
+fn line_of(source: &str, at: usize) -> usize {
+    source[..at].bytes().filter(|byte| *byte == b'\n').count() + 1
+}
+
+/// A repeated `(callee, label)` is line-qualified, so a name the tool prints is
+/// one body it accepts (law 15).
+fn qualify<'t>(mut out: Vec<Binding<'t>>, src: &str) -> Vec<Binding<'t>> {
+    // Only a callable is qualified: a repeated declaration keeps its bare name
+    // and the older first-body rule, so a name is never printed `f@3`.
+    let mut counts: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    for binding in out.iter().filter(|binding| binding.call.is_some()) {
+        *counts.entry(binding.base.clone()).or_default() += 1;
+    }
+    for binding in &mut out {
+        if counts.get(binding.base.as_str()).copied().unwrap_or(0) > 1 {
+            let at = binding
+                .call
+                .map_or(binding.node.start_byte(), |call| call.start_byte());
+            binding.name = format!("{}@{}", binding.base, line_of(src, at));
+        }
     }
     out
 }
 
-/// The declaration node of `name`, if the parse tree has one.
-fn binding_node<'t>(
+fn module_bindings<'t>(tree: &'t tree_sitter::Tree, src: &str) -> Vec<Binding<'t>> {
+    let mut out = Vec::new();
+    let mut cursor = tree.walk();
+    for node in tree.root_node().children(&mut cursor) {
+        collect_statement_calls(node, src, &mut out);
+        collect_bindings(node, src, true, &mut out);
+    }
+    out.sort_by_key(|binding| {
+        let at = binding
+            .call
+            .map_or(binding.node.start_byte(), |call| call.start_byte());
+        (at, binding.node.end_byte())
+    });
+    qualify(out, src)
+}
+
+/// The binding for `name`, or the refusal a name deserves. A bare name whose
+/// call is repeated is ambiguous: the second body is never silently bound.
+fn binding_for<'t>(
     tree: &'t tree_sitter::Tree,
     src: &str,
     name: &str,
-) -> Option<tree_sitter::Node<'t>> {
-    module_bindings(tree, src)
-        .into_iter()
-        .find(|(found, _)| found == name)
-        .map(|(_, node)| node)
+) -> Result<Binding<'t>, String> {
+    let bindings = module_bindings(tree, src);
+    let found: Vec<&Binding<'t>> = bindings
+        .iter()
+        .filter(|binding| binding.name == name)
+        .collect();
+    match found.as_slice() {
+        [only] => Ok((*only).clone()),
+        [] => {
+            let repeated: Vec<&Binding<'t>> = bindings
+                .iter()
+                .filter(|binding| binding.base == name)
+                .collect();
+            if repeated.len() > 1 {
+                let lines = repeated
+                    .iter()
+                    .map(|binding| {
+                        let at = binding
+                            .call
+                            .map_or(binding.node.start_byte(), |call| call.start_byte());
+                        format!("{}@{}", binding.base, line_of(src, at))
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                return Err(format!(
+                    "`{name}` is ambiguous in the file; qualify it by line: {lines}"
+                ));
+            }
+            Err(format!("no function `{name}` in the file"))
+        }
+        _ => {
+            // A repeated declaration keeps the first body (the older rule).
+            // A repeated callable has no first body: both binding sites are
+            // named, so a bare name is not silently bound to either.
+            if found.iter().all(|binding| binding.call.is_some()) {
+                Err(format!("`{name}` names more than one body in the file"))
+            } else {
+                Ok((*found[0]).clone())
+            }
+        }
+    }
+}
+
+/// A slice is already bounded to one function, so a line qualifier from the
+/// whole file need not resolve again inside it.
+fn binding_for_slice<'t>(
+    tree: &'t tree_sitter::Tree,
+    src: &str,
+    name: &str,
+) -> Result<Binding<'t>, String> {
+    match binding_for(tree, src, name) {
+        Ok(binding) => Ok(binding),
+        Err(reason) => match name.rsplit_once('@') {
+            Some((base, at)) if !at.is_empty() && at.bytes().all(|byte| byte.is_ascii_digit()) => {
+                binding_for(tree, src, base).map_err(|_| reason)
+            }
+            _ => Err(reason),
+        },
+    }
+}
+
+/// The body a binding holds: a declaration's block, an arrow's expression, or
+/// a callback's block/expression. A generator callback is not this law's shape.
+fn binding_body(source: &str, binding: &Binding<'_>, name: &str) -> Result<String, String> {
+    if binding.call.is_some()
+        && matches!(
+            binding.node.kind(),
+            "generator_function" | "generator_function_expression"
+        )
+    {
+        return Err(format!(
+            "`{name}` is a generator callback, not a block or expression body"
+        ));
+    }
+    if let Some(body) = binding.node.child_by_field_name("body") {
+        return Ok(match body.kind() {
+            "statement_block" => source[body.start_byte() + 1..body.end_byte() - 1]
+                .trim()
+                .to_string(),
+            _ => format!("return {};", source[body.byte_range()].trim()),
+        });
+    }
+    if binding.call.is_some() {
+        return Err(format!("`{name}` has no body argument"));
+    }
+    let (start, end) = (binding.node.start_byte(), binding.node.end_byte());
+    slice_body(&source[start..end])
 }
 
 fn fence(text: &str) -> String {
@@ -3975,8 +4284,109 @@ fn ts_chain(transform: &rheo_reason::adapter::Transform) -> Result<String, Strin
 
 pub fn function_range(source: &str, name: &str) -> Option<(usize, usize)> {
     let tree = ts_tree(source)?;
-    let node = binding_node(&tree, source, name)?;
+    let binding = binding_for(&tree, source, name).ok()?;
+    let node = binding.call.unwrap_or(binding.node);
     Some((node.start_byte(), node.end_byte()))
+}
+
+/// A callable bound at a call argument: `test("label", () => { … })`. Its span
+/// is the whole call; the body is the callback's block, or its expression for
+/// `(x) => expr`. The writer re-emits the call, so the text on both sides of
+/// the callback is carried with the site.
+#[derive(Clone, Debug)]
+pub struct CallSite {
+    pub start: usize,
+    pub end: usize,
+    pub callback_start: usize,
+    pub callback_end: usize,
+    pub body_start: usize,
+    pub body_end: usize,
+    pub expression: bool,
+}
+
+impl CallSite {
+    /// The callback's own head: the arrow or `function (…)` text before its
+    /// body. This is what the emitter writes verbatim.
+    pub fn head<'a>(&self, source: &'a str) -> &'a str {
+        source[self.callback_start..self.body_start].trim_end()
+    }
+
+    /// The call with its callback replaced by `emitted`. The arguments and the
+    /// closing text are the source's own, so the call is never rewritten.
+    pub fn place(&self, source: &str, emitted: &str) -> String {
+        let pad = leading_pad(source, self.start);
+        let mut text = emitted.trim_end();
+        // The emitter terminates a statement; the call supplies its own.
+        if let Some(stripped) = text.strip_suffix(';') {
+            text = stripped;
+        }
+        let mut out = String::new();
+        for (index, line) in text.lines().enumerate() {
+            if index > 0 {
+                out.push('\n');
+                if !line.trim().is_empty() {
+                    out.push_str(pad);
+                }
+            }
+            out.push_str(line);
+        }
+        format!(
+            "{}{}{}",
+            &source[self.start..self.callback_start],
+            out,
+            &source[self.body_end..self.end]
+        )
+    }
+
+    /// Emit the callback from `spec` and place it in the call.
+    pub fn synthesize(
+        &self,
+        spec: &rheo_reason::adapter::Spec,
+        source: &str,
+    ) -> Result<GeneratedTs, String> {
+        let made = synthesize_spec_in(spec, self.head(source), self.expression)?
+            .in_unit(indent_unit(source));
+        let placed = self.place(source, &made.source);
+        Ok(GeneratedTs {
+            source: placed,
+            name: made.name,
+            body: made.body,
+        })
+    }
+}
+
+/// The whitespace from the call's line start to the call, when it is only
+/// indentation. A call after other code on the line keeps no pad.
+fn leading_pad(source: &str, at: usize) -> &str {
+    let line_start = source[..at].rfind('\n').map_or(0, |newline| newline + 1);
+    let pad = &source[line_start..at];
+    if pad.chars().all(|ch| ch == ' ' || ch == '\t') {
+        pad
+    } else {
+        ""
+    }
+}
+
+/// The call that binds `name`, when `name` is a named callable.
+pub fn call_site(source: &str, name: &str) -> Option<CallSite> {
+    let tree = ts_tree(source)?;
+    let binding = binding_for(&tree, source, name).ok()?;
+    let call = binding.call?;
+    let body = binding.node.child_by_field_name("body")?;
+    Some(CallSite {
+        start: call.start_byte(),
+        end: call.end_byte(),
+        callback_start: binding.node.start_byte(),
+        callback_end: binding.node.end_byte(),
+        body_start: body.start_byte(),
+        body_end: body.end_byte(),
+        expression: body.kind() != "statement_block",
+    })
+}
+
+/// Whether a name names a callable bound at a call rather than a declaration.
+pub fn is_callable(source: &str, name: &str) -> bool {
+    call_site(source, name).is_some()
 }
 
 /// The name a condition steps: `i--`, `--i`, `i++`, `++i`.
@@ -5577,7 +5987,10 @@ mod reduce_chain_tests {
 
 #[cfg(test)]
 mod comparison_surface_tests {
-    use super::{explain_function, normalize_body, synthesize_spec};
+    use super::{
+        call_site, entry_point, explain_function, function_names, function_range, name_collisions,
+        normalize_body, synthesize_spec,
+    };
 
     #[test]
     fn a_strict_comparison_re_emits_its_operator() {
@@ -5608,5 +6021,138 @@ mod comparison_surface_tests {
                 made.source
             );
         }
+    }
+
+    #[test]
+    fn a_callable_is_named_by_its_binding_site_and_round_trips() {
+        let source = "import test from \"node:test\";\n\ntest(\"label\", () => {\n  assert.equal(label(\"a\"), \"first\");\n});\n";
+        assert_eq!(function_names(source), vec!["test(\"label\")".to_string()]);
+        assert_eq!(
+            explain_function(source, "test(\"label\")").expect("body"),
+            "`test(\"label\")` then `assert.equal(label(\"a\"), \"first\")`."
+        );
+        let (start, end) = function_range(source, "test(\"label\")").expect("range");
+        // The span is the whole call, so the writer owns the arguments too.
+        assert_eq!(
+            &source[start..end],
+            "test(\"label\", () => {\n  assert.equal(label(\"a\"), \"first\");\n})"
+        );
+        let site = call_site(source, "test(\"label\")").expect("site");
+        let prose = explain_function(source, "test(\"label\")").expect("body");
+        let spec = rheo_reason::adapter::project_prose("t", &prose).expect("spec");
+        let made = site.synthesize(&spec, source).expect("emit");
+        assert_eq!(
+            normalize_body(&made.source),
+            normalize_body(&source[start..end])
+        );
+        assert!(
+            made.source.starts_with("test(\"label\", "),
+            "{}",
+            made.source
+        );
+        assert!(made.source.ends_with("})"), "{}", made.source);
+        assert_eq!(
+            &made.source[..],
+            &source[start..end],
+            "the call is not rewritten"
+        );
+    }
+
+    #[test]
+    fn a_repeated_label_is_line_qualified_and_a_bare_name_refuses() {
+        let source =
+            "test(\"same\", () => {\n  one();\n});\n\ntest(\"same\", () => {\n  two();\n});\n";
+        assert_eq!(
+            function_names(source),
+            vec![
+                "test(\"same\")@1".to_string(),
+                "test(\"same\")@5".to_string()
+            ]
+        );
+        let refusal = explain_function(source, "test(\"same\")").expect_err("ambiguous");
+        assert!(refusal.contains("ambiguous"), "{refusal}");
+        assert!(
+            refusal.contains("@1") && refusal.contains("@5"),
+            "{refusal}"
+        );
+        assert_ne!(
+            explain_function(source, "test(\"same\")@1").expect("first"),
+            explain_function(source, "test(\"same\")@5").expect("second")
+        );
+    }
+
+    #[test]
+    fn a_callable_is_an_entry_point() {
+        let source = "test(\"x\", () => {\n  one();\n});\n";
+        assert!(entry_point(source, "test(\"x\")"));
+    }
+
+    #[test]
+    fn a_repeated_declaration_keeps_its_bare_name() {
+        // Only a callable is line-qualified; `f@3` is not a declaration name.
+        let source = "function f() {\n  one();\n}\n\nfunction f() {\n  two();\n}\n";
+        assert_eq!(function_names(source), vec!["f".to_string()]);
+        assert_eq!(
+            explain_function(source, "f").expect("first"),
+            "`f` then `one()`."
+        );
+    }
+
+    #[test]
+    fn a_same_line_repeat_is_named_not_bound() {
+        let source = "test(\"x\", () => { one(); }); test(\"x\", () => { two(); });\n";
+        assert!(function_names(source).is_empty());
+        let collisions = name_collisions(source);
+        assert_eq!(collisions.len(), 1, "{collisions:?}");
+        assert_eq!(collisions[0].0, "test(\"x\")@1");
+    }
+
+    #[test]
+    fn a_nested_describe_names_both_ranks_and_keeps_the_group_call() {
+        let source = "describe(\"group\", () => {\n  test(\"first\", () => {\n    one();\n  });\n  test(\"second\", () => {\n    two();\n  });\n});\n";
+        assert_eq!(
+            function_names(source),
+            vec![
+                "describe(\"group\")".to_string(),
+                "test(\"first\")".to_string(),
+                "test(\"second\")".to_string()
+            ]
+        );
+        assert_eq!(
+            explain_function(source, "describe(\"group\")").expect("group"),
+            "`describe(\"group\")` then `test(\"first\", () => {\n    one();\n  })`; then `test(\"second\", () => {\n    two();\n  })`."
+        );
+        // The group's own call is the writer's: its arguments are preserved.
+        let site = call_site(source, "describe(\"group\")").expect("site");
+        let prose = explain_function(source, "describe(\"group\")").expect("group");
+        let spec = rheo_reason::adapter::project_prose("t", &prose).expect("spec");
+        let made = site.synthesize(&spec, source).expect("emit");
+        assert!(
+            made.source.contains("test(\"first\", () => {"),
+            "{}",
+            made.source
+        );
+        assert!(made.source.ends_with("})"), "{}", made.source);
+    }
+
+    #[test]
+    fn a_callback_without_a_label_is_not_a_body() {
+        let source = "export function doubles(xs: number[]): number[] {\n  return xs.map((x) => x * 2);\n}\n";
+        assert_eq!(function_names(source), vec!["doubles".to_string()]);
+        assert!(call_site(source, "map").is_none());
+        assert!(call_site(source, "xs.map").is_none());
+    }
+
+    #[test]
+    fn a_callables_label_keeps_the_sources_quotes() {
+        let source = "bench.add('rndm', () => {\n  return rndm();\n});\n";
+        assert_eq!(
+            function_names(source),
+            vec!["bench.add('rndm')".to_string()]
+        );
+        assert_eq!(
+            explain_function(source, "bench.add('rndm')").expect("body"),
+            "`bench.add('rndm')` returns `rndm()`."
+        );
     }
 }

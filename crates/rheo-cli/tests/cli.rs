@@ -2640,3 +2640,35 @@ fn a_python_workspace_never_runs_cargo() {
     let _ = fs::remove_dir_all(&dir);
     let _ = fs::remove_dir_all(&rust);
 }
+
+#[test]
+fn a_named_callable_reads_and_explains_its_binding_site() {
+    let file = root().join("tmpagent/ts-edit-demo/src/label.test.ts");
+    if !file.is_file() {
+        eprintln!("skip: tmpagent fixture absent");
+        return;
+    }
+    let output = Command::new(binary())
+        .arg("ask")
+        .arg(format!("check {}", file.display()))
+        .output()
+        .expect("check");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{stdout}");
+    assert!(stdout.contains("1 functions, 1 exact"), "{stdout}");
+    assert!(
+        !stdout.contains("the file names functions but none was read"),
+        "{stdout}"
+    );
+    let output = Command::new(binary())
+        .arg("ask")
+        .arg(format!("explain {}:test(\"label\")", file.display()))
+        .output()
+        .expect("explain");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{stdout}");
+    assert!(
+        stdout.contains("`test(\"label\")` then `assert.equal(label(\"a\"), \"first\")`"),
+        "{stdout}"
+    );
+}

@@ -1,6 +1,6 @@
 # 0178 — A callable's name is its binding site
 
-**Status:** proposed.
+**Status:** accepted (implemented 2026-12-02; measurement in `tasks.md`).
 
 ## The problem
 
@@ -86,3 +86,16 @@ the body with the existing clause grammar. The writer emits the call from the
 same span. TypeScript and JavaScript are one language; Python's module-level
 lambda and Rust's anonymous items have no instance in the corpus and stay out
 until one appears.
+
+**The adapter's statement about the callee word.** A callee is the source's
+receiver root and the property the call is made through
+(`suite` + `add` → `suite.add`). A fluent chain is one receiver, so
+`bench.add('x', …).add('y', …)` names both calls `bench.add(…)`; the
+intermediate call does not enter the name. A computed member (`obj[key]`) has no
+stable spelling and is not named. The label is argument one: TypeScript and
+JavaScript have no named arguments. A statement-level call's function-literal
+arguments are scanned even when the call itself is not named (a `describe` with
+a template label), and a module-level `for`/`if`/`try` body is still a statement
+scope; a function body that is not a group is not scanned. A repeat that
+survives the line qualifier (two calls on one line) is reported by name, never
+bound to one site.

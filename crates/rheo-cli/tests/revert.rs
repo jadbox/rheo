@@ -63,7 +63,10 @@ fn a_rejected_body_leaves_the_file_byte_identical() {
         .expect("run");
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(!output.status.success(), "a rejected body must fail: {stdout} {stderr}");
+    assert!(
+        !output.status.success(),
+        "a rejected body must fail: {stdout} {stderr}"
+    );
     assert!(
         stdout.contains("reverted") || stderr.contains("reverted"),
         "the revert is reported: {stdout} {stderr}"

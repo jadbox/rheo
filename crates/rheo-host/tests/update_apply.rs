@@ -233,6 +233,40 @@ fn check_reads_typescript_and_refuses_other_languages() {
 }
 
 #[test]
+fn check_names_callables_and_qualifies_a_repeated_label() {
+    let root = std::env::temp_dir().join(format!("rheo-check-callable-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).unwrap();
+    let file = root.join("label.test.ts");
+    fs::write(
+        &file,
+        "import { describe, test } from \"node:test\";\n\ndescribe(\"group\", () => {\n  test(\"first\", () => {\n    assert.equal(one(), 1);\n  });\n});\n\ntest(\"same\", () => {\n  assert.equal(two(), 2);\n});\n\ntest(\"same\", () => {\n  assert.equal(three(), 3);\n});\n\nexport function scaled(xs: number[]): number[] {\n  return xs.map((x) => x * 2);\n}\n",
+    )
+    .unwrap();
+    let report = check_file(&file).expect("ts check");
+    // A describe is a body; its tests nest; the repeated label is qualified by
+    // its line; the map callback has no label and is not a body.
+    assert_eq!(
+        report.exact,
+        vec![
+            "describe(\"group\")".to_string(),
+            "test(\"first\")".to_string(),
+            "test(\"same\")@9".to_string(),
+            "test(\"same\")@13".to_string(),
+            "scaled".to_string(),
+        ],
+        "{report:?}"
+    );
+    assert!(report.not_exact.is_empty(), "{report:?}");
+    assert!(report.refused.is_empty(), "{report:?}");
+    assert!(
+        !report.exact.iter().any(|name| name.contains("map")),
+        "{report:?}"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn undo_restores_the_newest_backup() {
     let (root, file) = case("undo", "fn one() {}\n");
     fs::write(file.with_file_name("lib.rs.rheo-backup"), "fn first() {}\n").unwrap();
