@@ -2039,6 +2039,14 @@ handler's type is a code span the adapter emits verbatim, so a tuple is the same
 clause as one name. A bare `except:` is still refused, because the type it
 catches is not stated.
 
+**A dispatch is one scrutinee and a list of arms.** `match `S` [case `P` [ … ]; …]`
+states a dispatch; the pattern is a code span, so a guard (`P if c`), a wildcard
+(`_`) and a class pattern are the same relation. Each arm is a block in the
+clause grammar's own form, so an arm that holds a loop or a scope nests the same
+way. The IR is one `Match` statement, and a writer that cannot spell a dispatch
+refuses it by name rather than flattening it into a chain of guards: a `match`
+selects one arm, and a chain of `if`s does not.
+
 **A conditional loop is a statement.** `while c [ … ]` is the shared grammar's
 form; every adapter spells its own `while`/`for` header and the body's clauses.
 A loop with no iterable (`while queue:`) is not an unknown control shape, and a

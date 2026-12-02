@@ -60,6 +60,7 @@ pub fn sequence_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
             || only.starts_with("async for each ")
             || only.starts_with("with ")
             || only.starts_with("async with ")
+            || only.starts_with("match ")
             || only.starts_with("while ")
             || only.starts_with("try [")
             || (only.starts_with("when ") && only.contains('['))
@@ -578,6 +579,25 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
             effects.push(eternal);
             block_effects(&split_clauses(inner), span, effects)?;
             effects.push(effect("endloop", "", "", "", span));
+            at += 1;
+            continue;
+        }
+        // A dispatch on one scrutinee: `match `S` [case `P` [clauses]; ...]`.
+        // Each arm is a block in the clause grammar's own form, so an arm that
+        // holds a nested scope or a guard nests the same way.
+        if let Some(rest) = clause.strip_prefix("match ")
+            && let Some((scrutinee, inner)) = bracket(rest)
+        {
+            effects.push(effect("dispatch", &fenced(scrutinee)?, "", "body", span));
+            for arm in split_clauses(inner) {
+                let arm = arm.trim().trim_end_matches('.');
+                let rest = arm.strip_prefix("case ")?;
+                let (pattern, body) = bracket(rest)?;
+                effects.push(effect("arm", &fenced(pattern)?, "", "", span));
+                block_effects(&split_clauses(body), span, effects)?;
+                effects.push(effect("endarm", "", "", "", span));
+            }
+            effects.push(effect("enddispatch", "", "", "", span));
             at += 1;
             continue;
         }

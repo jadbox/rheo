@@ -291,6 +291,10 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                         | "if_value_block"
                         | "match_value"
                         | "match_default"
+                        // A statement dispatch on one scrutinee: the arms are
+                        // blocks, so the dispatch is the statement that carries
+                        // the run.
+                        | "dispatch"
                 )
             })
             // `state` is a statement too: a body that is one mutation

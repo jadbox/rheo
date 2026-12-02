@@ -994,6 +994,50 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
             at = end;
             continue;
         }
+        if let Some(scrutinee) = header.strip_prefix("match ") {
+            // One `match` holds `case` arms at the next level; each arm body is
+            // the clause grammar's block, so a nested statement nests the same.
+            let mut arms = Vec::new();
+            let mut cursor = at + 1;
+            while cursor < end {
+                let line = block[cursor];
+                if line.trim().is_empty() {
+                    cursor += 1;
+                    continue;
+                }
+                let case_indent = indent_of(line);
+                let Some(case_header) = line.trim().strip_suffix(':') else {
+                    return Err("a Python `match` holds `case` arms".to_string());
+                };
+                let Some(pattern) = case_header.strip_prefix("case ") else {
+                    return Err(format!(
+                        "a Python `match` holds `case` arms, not `{}`",
+                        line.trim()
+                    ));
+                };
+                let case_end = indented_end(block, cursor, case_indent);
+                let body = body_clauses(&block[cursor + 1..case_end])?;
+                if body.is_empty() {
+                    return Err("a Python `case` has no body".to_string());
+                }
+                arms.push(format!(
+                    "case {} [{}]",
+                    rheo_reason::adapter::fence(pattern.trim()),
+                    body.join("; ")
+                ));
+                cursor = case_end;
+            }
+            if arms.is_empty() {
+                return Err("a Python `match` needs an arm".to_string());
+            }
+            out.push(format!(
+                "match {} [{}]",
+                rheo_reason::adapter::fence(scrutinee.trim()),
+                arms.join("; ")
+            ));
+            at = end;
+            continue;
+        }
         let loop_header_keyword = if let Some(rest) = header.strip_prefix("async for ") {
             Some(("async for", rest))
         } else {
@@ -2597,7 +2641,29 @@ fn py_stmt(stmt: &rheo_reason::adapter::Stmt, indent: usize) -> Result<String, S
                 "{pad}{seed} = {init}\n{pad}for {pattern} in {iter}:\n{inner}{seed} {op} {value}\n"
             ))
         }
-        Stmt::Match { .. } => Err("a Python match arm is not declared".to_string()),
+        Stmt::Match { scrutinee, arms } => {
+            // Python's own dispatch: one `match`, one `case` per arm, each
+            // body re-indented one level under its pattern.
+            let mut out = format!("{pad}match {scrutinee}:\n");
+            let arm_pad = format!("{pad}    ");
+            for (pattern, body, tail, _) in arms {
+                out.push_str(&format!("{arm_pad}case {pattern}:\n"));
+                if body.is_empty() {
+                    match tail {
+                        Some(tail) => out.push_str(&format!("{pad}        {tail}\n")),
+                        None => out.push_str(&format!("{pad}        pass\n")),
+                    }
+                } else {
+                    out.push_str(&py_sequence(body, indent + 2, None)?);
+                }
+                if let Some(tail) = tail
+                    && !body.is_empty()
+                {
+                    out.push_str(&format!("{pad}        {tail}\n"));
+                }
+            }
+            Ok(out)
+        }
     }
 }
 
