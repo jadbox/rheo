@@ -91,8 +91,10 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
    witnesses are later rows), and the library answer landed (`4bdd11d8`): the
    **reader** is the one writer, the CLI passes the bytes through, a refusal is
    an empty body plus `reason`, and the support gate/cert read the envelope.
-   Remaining: the scope/branch/suggest branches, the profile/ledger path,
-   construction (still a plan), and the serve wrapper.
+   The service wrapper landed (`3732df6b`): `response_format: json_object`
+   asks the reader for `--json` and passes the envelope through. Remaining:
+   the scope/branch/suggest branches, the profile/ledger path, and construction
+   (still a plan).
 3. **Composable effects: E1b → E5.** E1a landed (`18272e26`): an effect is a
    catalog key and typed args (`PageEffect`), the `chance` row is data, and the
    renderer looks it up with no kind `match`; the roll server's source is
