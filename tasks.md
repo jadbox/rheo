@@ -55,15 +55,20 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 ## Next work (value order)
 
 1. **The refusal tails, by class.** Each class is one law, never a name list.
-   - Python **†**: 8 installed packages **5758/5766 = 99.9%**, **6 refused**;
-     `packaging` **502/502 exact**, 0 refused. Closed this session: the
-     `=`-in-string pair, the triple-quote return/call forms, the `with`
-     binder/resource family, the single-quote/lifetime pair, the note before a
-     later `except`, the `while … else` completion arm (one law, shared with
-     `for`), and the bare word-operator value (decision 0180: a quoted span is
-     code by provenance, so the marker rule is not asked of it).
-     Remaining 6: mechanism cue (2), spec `when` runs (3), an assigned triple
-     value (1). The 2 not-exacts are canonical `else: if` → `elif`, not losses.
+   - Python **†**: 8 installed packages **5724/5727 = 99.9%**, **1 refused**,
+     **2 not exact**; `packaging` **502/502 exact**, 0 refused. The denominator
+     fell by 39 because a `def` line inside a docstring was counted as a
+     function of the module; it is the string's text, and the reader now says
+     so. Closed this session: the `=`-in-string pair, the triple-quote
+     return/call forms, the `with` binder/resource family, the
+     single-quote/lifetime pair, the note before a later `except`, the
+     `while … else` completion arm (one law, shared with `for`), the bare
+     word-operator value (decision 0180), the `divides … to` spelling (the
+     reader and the clause grammar disagreed), a `for … else` nested in a loop
+     body (it became a sibling `otherwise`), and an assigned triple-quoted
+     value (the body's line range ended at the string's own line).
+     Remaining 1: a tuple of list comprehensions (`_unlink_owner_paths`). The 2
+     not-exacts are canonical rewrites, not losses.
    - Probability **†**: the two HIGH defects from the audit are fixed — a range
      (`between 2 and 4` on a d6) answered `0` with a proof and now answers
      `1/2`; a narrative (`The character rolled the dice and lost.`) was claimed

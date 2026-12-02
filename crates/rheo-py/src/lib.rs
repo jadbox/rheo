@@ -78,10 +78,19 @@ fn defs(source: &str) -> Vec<Def> {
     let mut classes: Vec<(usize, String)> = Vec::new();
     let mut decorators: Vec<(usize, String)> = Vec::new();
     let mut at = 0usize;
+    // A triple-quoted span may hold a line that looks like a header: a
+    // docstring's example code is text, not a definition of this module.
+    let mut quoting = Quoting::None;
     for line in source.split_inclusive('\n') {
         let line_start = at;
         at += line.len();
         let text_line = line.trim_end_matches('\n');
+        let continued = quoting != Quoting::None;
+        let mut open = Vec::new();
+        track_brackets(text_line, &mut quoting, &mut open);
+        if continued {
+            continue;
+        }
         let indent = text_line.chars().take_while(|ch| *ch == ' ').count();
         let text = text_line.trim_start();
         if text.is_empty() || text.starts_with('#') {
@@ -170,15 +179,21 @@ fn block_end(source: &str, at: usize) -> usize {
     };
     let mut last = offset;
     let mut next = offset + 1;
+    let mut quoting = Quoting::None;
     while next < source.len() {
         let rest = &source[next..];
         let line = rest.split_once('\n').map_or(rest, |(line, _)| line);
+        let continued = quoting != Quoting::None;
+        let mut open = Vec::new();
+        track_brackets(line, &mut quoting, &mut open);
         if line.trim().is_empty() {
             next += line.len() + 1;
             continue;
         }
+        // A triple-quoted span continues the block: the string's own lines
+        // start at any column and are not the block's indentation.
         let line_indent = line.chars().take_while(|ch| *ch == ' ').count();
-        if line_indent <= indent {
+        if !continued && line_indent <= indent {
             break;
         }
         last = next + line.len();
@@ -281,13 +296,22 @@ fn function_body(source: &str, name: &str) -> Result<String, String> {
     let body_start = body_from + next + 1;
     let mut lines = Vec::new();
     let mut body_indent = None;
+    // A triple-quoted span is one statement: its continuation lines may start
+    // at any column (a string's content is not the block's indentation), so
+    // they are the body's own text, not a line that ends it.
+    let mut quoting = Quoting::None;
     for line in text[body_start..].lines() {
+        let continued = quoting != Quoting::None;
+        let mut open = Vec::new();
+        track_brackets(line, &mut quoting, &mut open);
         if line.trim().is_empty() {
             lines.push(String::new());
             continue;
         }
         let line_indent = line.chars().take_while(|ch| *ch == ' ').count();
-        if line_indent <= indent {
+        // Only a *statement* line at the head's indent ends the body; a
+        // triple-quoted span's own line is content and continues it.
+        if !continued && line_indent <= indent {
             break;
         }
         let base = *body_indent.get_or_insert(line_indent);
@@ -1742,6 +1766,9 @@ fn try_clause(
 /// the syntax's, the mechanism is the grammar's.
 fn block_clauses(block: &[&str], in_loop: bool) -> Result<Vec<String>, String> {
     let mut out = Vec::new();
+    // The previous statement's header, so an `else:` can attach to the loop
+    // that owns it rather than becoming a sibling conditional.
+    let mut last_header = String::new();
     let mut at = 0;
     while at < block.len() {
         let line = block[at];
@@ -1759,6 +1786,7 @@ fn block_clauses(block: &[&str], in_loop: bool) -> Result<Vec<String>, String> {
         }
         let Some(header) = text.strip_suffix(':') else {
             out.push(python_clause(text));
+            last_header = text.to_string();
             at = end;
             continue;
         };
@@ -1798,6 +1826,18 @@ fn block_clauses(block: &[&str], in_loop: bool) -> Result<Vec<String>, String> {
         }
         let inner = block_clauses(&block[at + 1..end], in_loop)?;
         let inner_text = inner.join("; ");
+        // `else:` after a loop is the loop's own arm (`for … else:` opens no
+        // conditional), so it joins the loop clause the grammar already reads.
+        if header == "else"
+            && (last_header.starts_with("for ")
+                || last_header.starts_with("async for ")
+                || last_header.starts_with("while "))
+            && let Some(last) = out.last_mut()
+        {
+            last.push_str(&format!(" else [{inner_text}]"));
+            at = end;
+            continue;
+        }
         let guarded = |condition: &str| match condition.strip_prefix("not ") {
             Some(negated) => format!("{} is false", rheo_reason::adapter::fence(negated.trim())),
             None => rheo_reason::adapter::fence(condition),
@@ -1836,6 +1876,7 @@ fn block_clauses(block: &[&str], in_loop: bool) -> Result<Vec<String>, String> {
             ));
         };
         out.push(clause);
+        last_header = header.to_string();
         at = end;
     }
     Ok(out)
@@ -3552,6 +3593,27 @@ mod tests {
     }
 
     #[test]
+    fn a_triple_quoted_assigned_value_re_reads() {
+        // `+=` with a triple-quoted value: the string's own lines are content,
+        // not the block's indentation and not a line that ends the body.
+        let source = "def f(y, q):\n    if q:\n        y += \"\"\"one\ntwo\"\"\"\n    return y\n";
+        let prose = explain_function(source, "f").expect("triple value");
+        assert!(prose.contains("one\ntwo"), "{prose}");
+        let spec = rheo_reason::adapter::project_prose("p", &prose).expect("project");
+        let made = synthesize_spec_with("f", "y, q", None, false, &spec).expect("emit");
+        assert_eq!(made.source, source);
+    }
+
+    #[test]
+    fn a_docstring_example_is_not_a_function() {
+        // A triple-quoted span may hold a line that looks like a header. It is
+        // the string's text, so the module declares no `example`.
+        let source = "def f(x):\n    \"\"\"Usage:\n\ndef example(y):\n    return y\n\"\"\"\n    return x\n";
+        assert_eq!(function_names(source), vec!["f".to_string()]);
+        assert!(explain_function(source, "f").expect("docstring").contains("Usage:"));
+    }
+
+    #[test]
     fn a_loop_completion_arm_round_trips() {
         // `for … else:` states the block that runs when the loop ended without
         // a `break`; the arm is the loop's own clause.
@@ -3572,6 +3634,18 @@ mod tests {
         let spec = rheo_reason::adapter::project_prose("p", &prose).expect("project");
         let made = synthesize_spec("spin", "n", &spec).expect("emit");
         assert_eq!(made.source, spin);
+        // A loop nested in a loop body owns its arm the same way: the `else`
+        // at the loop's indent joins that loop, never a sibling conditional.
+        let nested = "def scan(xs, bs):\n    for q in xs:\n        for b in bs:\n            if b:\n                raise ValueError('a')\n        else:\n            y = 1\n    return y\n";
+        assert_eq!(
+            explain_function(nested, "scan").expect("nested loop else"),
+            "`scan` for each `q` in `xs` [for each `b` in `bs` [when `b` [then `raise ValueError('a')`]] else [sets `y` to `1`]]; returns `y`."
+        );
+        let spec =
+            rheo_reason::adapter::project_prose("p", &explain_function(nested, "scan").unwrap())
+                .expect("project");
+        let made = synthesize_spec_with("scan", "xs, bs", None, false, &spec).expect("emit");
+        assert_eq!(made.source, nested);
     }
 
     #[test]

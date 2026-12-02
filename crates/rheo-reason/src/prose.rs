@@ -189,6 +189,7 @@ pub fn loop_clause(verb: &str, target: &str, value: &str) -> String {
     let (target, value) = (fence(target), fence(value));
     match verb {
         "multiplies" => format!("multiplies {target} by {value}"),
+        "divides" => format!("divides {target} by {value}"),
         "subtracts" => format!("subtracts {value} from {target}"),
         // `sets` names the target first; the accumulation verbs name the
         // value first.
