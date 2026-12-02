@@ -1170,6 +1170,46 @@ pub(crate) fn dedented(body: &str) -> String {
     out
 }
 
+/// The column of the statement that begins at `start`: the indentation of the
+/// line that holds its first non-space character. One helper, shared with the
+/// writer's pad, so a span is relative to its statement on both sides.
+pub(crate) fn statement_column(body: &str, start: usize) -> usize {
+    let Some(first) = body[start..].find(|ch: char| !ch.is_whitespace()) else {
+        return 0;
+    };
+    let first = start + first;
+    let line_start = body[..first].rfind('\n').map(|at| at + 1).unwrap_or(0);
+    body[line_start..first]
+        .chars()
+        .take_while(|ch| *ch == ' ')
+        .count()
+}
+
+/// The text with its statement's column removed from every continuation line.
+/// A line shorter than the column keeps its bytes.
+fn dedent_by(text: &str, base: usize) -> String {
+    if base == 0 || !text.contains('\n') {
+        return text.to_string();
+    }
+    let mut out = String::new();
+    for (index, line) in text.lines().enumerate() {
+        if index > 0 {
+            out.push('\n');
+        }
+        if line.trim().is_empty() {
+            continue;
+        }
+        match line.get(base..) {
+            Some(rest) if line[..base].chars().all(|ch| ch == ' ') => out.push_str(rest),
+            _ => out.push_str(line),
+        }
+    }
+    if text.ends_with('\n') {
+        out.push('\n');
+    }
+    out
+}
+
 fn statements(body: &str) -> Vec<(String, bool)> {
     let body = body.trim();
     let mut out = Vec::new();
@@ -1200,14 +1240,15 @@ fn statements(body: &str) -> Vec<(String, bool)> {
                 // not be a `;`); `else` continues it, and a binding's value
                 // (`let x = if c { … } else { … };`) does not end there.
                 if depth == 0 && ch == '}' {
-                    let segment = body[start..=at].trim();
+                    let column = statement_column(body, start);
+                    let segment = dedent_by(body[start..=at].trim(), column);
                     // A control statement ends at its brace; a bare block
                     // (`{ … } expr`) is a statement too, and its brace ends it.
                     let control = ["if ", "for ", "while ", "match ", "loop "]
                         .iter()
                         .any(|cue| segment.starts_with(cue))
                         || segment.starts_with('{')
-                        || labelled_control(segment);
+                        || labelled_control(&segment);
                     // A pattern may carry a brace of its own (`if x && let
                     // Support::Rule { .. } = &support { .. }`); the statement
                     // ends at the block's brace, which opens after the
@@ -1229,13 +1270,13 @@ fn statements(body: &str) -> Vec<(String, bool)> {
                     if control && !continues && !pattern_brace {
                         // A control block ends at its brace; only a `;` makes
                         // it a statement rather than the function's value.
-                        out.push((segment.to_string(), after.starts_with(';')));
+                        out.push((segment, after.starts_with(';')));
                         start = at + 1;
                     }
                 }
             }
             ';' if depth == 0 => {
-                let statement = body[start..at].trim();
+                let statement = dedent_by(body[start..at].trim(), statement_column(body, start));
                 if !statement.is_empty() {
                     out.push((statement.to_string(), true));
                 }
@@ -1244,7 +1285,7 @@ fn statements(body: &str) -> Vec<(String, bool)> {
             _ => {}
         }
     }
-    let last = body[start..].trim();
+    let last = dedent_by(body[start..].trim(), statement_column(body, start));
     if !last.is_empty() {
         out.push((last.to_string(), false));
     }
