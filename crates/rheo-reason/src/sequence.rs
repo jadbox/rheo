@@ -68,6 +68,7 @@ pub fn sequence_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
             || only.starts_with("with ")
             || only.starts_with("async with ")
             || only.starts_with("match ")
+            || only.starts_with("dispatch ")
             || only.starts_with("while ")
             || only.starts_with("try [")
             || (only.starts_with("when ") && only.contains('['))
@@ -600,8 +601,24 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
                 let arm = arm.trim().trim_end_matches('.');
                 let rest = arm.strip_prefix("case ")?;
                 let (pattern, body) = bracket(rest)?;
+                // An arm marked value is a channel of the arm relation, not of
+                // one spelling: `case P [clauses; tail v]` states it as
+                // `P => [clauses; tail v]` does. Without it the tail is read as
+                // a statement and the block loses the value.
+                let clauses = split_clauses(body);
+                let (tail, body_clauses) = match clauses.last() {
+                    Some(last) if last.trim_start().starts_with("tail ") => {
+                        let value = last.trim_start().trim_start_matches("tail ");
+                        (Some(fenced(value)?), &clauses[..clauses.len() - 1])
+                    }
+                    _ => (None, clauses.as_slice()),
+                };
+                let arm_pos = effects.len();
                 effects.push(effect("arm", &fenced(pattern)?, "", "", span));
-                block_effects(&split_clauses(body), span, effects)?;
+                if let Some(tail) = tail {
+                    effects[arm_pos].declaration = tail;
+                }
+                block_effects(body_clauses, span, effects)?;
                 effects.push(effect("endarm", "", "", "", span));
             }
             effects.push(effect("enddispatch", "", "", "", span));

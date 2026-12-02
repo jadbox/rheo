@@ -1,6 +1,6 @@
 # 0176 — The sentence is a projection: closure, layout, and one arm grammar
 
-**Status:** law landed; the tail channel and the layout comparison are open.
+**Status:** landed; closure is 0 lost.
 
 ## The problem
 
@@ -23,33 +23,37 @@ spelling (0172). The law is **closure** — `of_block` then `project_prose` then
 ## The law
 
 1. **A body with nothing to do states `does nothing`; a bare return states
-   `return nothing`.** Both are the reader's existing nil spellings; the
-   projection must use them at every depth.
+   `return nothing`.** Both are the reader's nil spellings, used at every depth.
 2. **A chained else states `else when`.** `chained` is not recoverable from the
    clause text, and `otherwise` means a non-chained else.
-3. **An arm has one grammar; `case P [ … ]` and `P => …` are its language
-   spellings.** A field the relation owns — the **tail** — must have a channel in
-   every spelling. A field that is only source layout — **`inline`** — is a
-   canonicalization loser: the writer may state the arm as a block, and `check`
-   must compare sentences, not bytes (0172). The field stays in the IR for the
-   writer's display choice; no law reads it.
-4. **The closure counter compares structure, not layout.** `inline` is excluded;
-   `braced`, `chained`, the statement order, and every tail are not.
+3. **An arm has one grammar; `case P [ … ]` and `P => …` are its spellings.**
+   A field the relation owns — the **tail** — has a channel in every spelling
+   (`case P [clauses; tail v]`). A field that is only source layout — **`inline`**
+   — is a canonicalization loser: the writer may state the arm as a block, and
+   `check` compares sentences, not bytes (0172). The field stays in the IR for
+   the writer's display choice; no law reads it.
+4. **The closure counter compares structure, not layout.** `Block::without_layout`
+   clears `inline` only; `braced`, `chained`, statement order, and every tail
+   are structure.
 
 ## Measured
 
 ```text
 before   re-read ok 5204 · lost 23   equal 4331 · differ 897
-after    re-read ok 5217 · lost 11   equal 4340 · differ 888
-corpus   4321 / 0 / 0 / 0            suite green · clippy 0
+after    re-read ok 5231 · lost 0    equal 4343 · differ 888
+corpus   4324 / 0 / 0 / 0            suite green · clippy 0
 ```
 
-The 11 remaining are the `inline` class (8) and the `tail` class (3).
+The two closures: the `case` spelling gained the tail channel the `=>` spelling
+already had, and the closure comparison clears layout, so the 8 unbraced arms
+are canonical rather than lost. Tests: `an_empty_body_states_does_nothing`,
+`an_arm_tail_and_layout_round_trip`, `a_flat_guard_states_its_step_with_then`.
 
 ## Falsifiers
 
-- A round trip whose **statements** differ (order, guard, effect, tail) — a lost
+- A round trip whose **statements** differ (order, guard, effect, tail) — lost
   structure, never a spelling.
-- An arm read from one spelling and written in the other with a different effect.
+- An arm read from one spelling and written in the other with a different
+  effect.
 - A body counted canonical whose written source names a different binding or
   erases a step.

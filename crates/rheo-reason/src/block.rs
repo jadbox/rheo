@@ -113,6 +113,77 @@ pub enum Stmt {
     },
 }
 
+impl Stmt {
+    /// Clear the source-layout flags this statement carries, recursing into
+    /// every body. Only layout is cleared: an arm's extent, a guard's form, and
+    /// a chain membership are structure.
+    fn clear_layout(&mut self) {
+        match self {
+            Stmt::Loop {
+                body, completion, ..
+            } => {
+                for stmt in body {
+                    stmt.clear_layout();
+                }
+                if let Some(arm) = completion {
+                    for stmt in arm {
+                        stmt.clear_layout();
+                    }
+                }
+            }
+            Stmt::While { body, .. } | Stmt::With { body, .. } => {
+                for stmt in body {
+                    stmt.clear_layout();
+                }
+            }
+            Stmt::Try {
+                attempt,
+                handlers,
+                success,
+                finally,
+            } => {
+                for stmt in attempt {
+                    stmt.clear_layout();
+                }
+                for (_, body) in handlers {
+                    for stmt in body {
+                        stmt.clear_layout();
+                    }
+                }
+                if let Some(arm) = success {
+                    for stmt in arm {
+                        stmt.clear_layout();
+                    }
+                }
+                if let Some(arm) = finally {
+                    for stmt in arm {
+                        stmt.clear_layout();
+                    }
+                }
+            }
+            Stmt::When {
+                then, otherwise, ..
+            } => {
+                for stmt in then {
+                    stmt.clear_layout();
+                }
+                for stmt in otherwise {
+                    stmt.clear_layout();
+                }
+            }
+            Stmt::Match { arms, .. } => {
+                for (_, body, _, inline) in arms {
+                    *inline = false;
+                    for stmt in body {
+                        stmt.clear_layout();
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 /// A terminal, value-producing form.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Tail {
@@ -155,6 +226,27 @@ pub struct Cond {
 }
 
 impl Block {
+    /// The block with every source-layout flag cleared. Closure is structural
+    /// (0176): `p => expr` and `p => { expr }` are one arm, so the sentence may
+    /// state either and the round trip stays exact in the canonical tier.
+    pub fn without_layout(&self) -> Self {
+        let mut out = self.clone();
+        for stmt in &mut out.stmts {
+            stmt.clear_layout();
+        }
+        if let Some(Tail::Branch { arms, otherwise }) = &mut out.tail {
+            for (_, block) in arms {
+                for stmt in &mut block.stmts {
+                    stmt.clear_layout();
+                }
+            }
+            for stmt in &mut otherwise.stmts {
+                stmt.clear_layout();
+            }
+        }
+        out
+    }
+
     /// Lower a spec to a block and validate it. The shape parsing is the one
     /// `synth_body` already owns; this module supplies the structure and the
     /// refusal boundary.

@@ -90,7 +90,9 @@ fn main() {
                                         rheo_reason::block::Block::from_spec(&spec).ok()
                                     })
                             }) {
-                                Some(back) if back == block => reread_ok += 1,
+                                Some(back) if rheo_reason::sentence::same_order(&back, &block) => {
+                                    reread_ok += 1;
+                                }
                                 other => {
                                     reread_bad += 1;
                                     if reread_samples.len() < 4 {

@@ -242,8 +242,12 @@ fn clause(stmt: &Stmt, nested_return: bool) -> Option<String> {
             for (pattern, body, tail, _) in arms {
                 let mut arm = format!("case {} [{}]", fenced(pattern), clauses(body, false)?);
                 if let Some(tail) = tail {
+                    // The arm's value is a channel of the arm relation; the
+                    // `case` spelling states it as `tail`, the same marker the
+                    // `=>` spelling uses. `returns` there is a statement and
+                    // loses the value (0176).
                     arm = format!(
-                        "case {} [{}{}; returns {}]",
+                        "case {} [{}{}tail {}]",
                         fenced(pattern),
                         clauses(body, false)?,
                         if body.is_empty() { "" } else { "; " },
@@ -264,6 +268,13 @@ fn clauses(stmts: &[Stmt], nested_return: bool) -> Option<String> {
         out.push(clause(stmt, nested_return)?);
     }
     Some(out.join("; "))
+}
+
+/// Whether two blocks state the same order. Source layout is not structure
+/// (0176): an arm's unbraced spelling is canonicalized, so closure compares the
+/// block with its layout flags cleared.
+pub fn same_order(left: &Block, right: &Block) -> bool {
+    left.without_layout() == right.without_layout()
 }
 
 /// The sentence a `Block` states, without the leading name. The display
@@ -325,11 +336,47 @@ fn negated(cond: &Cond) -> String {
 
 #[cfg(test)]
 mod conjunction_tests {
-    use super::of_block;
+    use super::{of_block, same_order};
 
     fn block_of(sentence: &str) -> crate::block::Block {
         let spec = crate::spec::project_prose("body", sentence).expect("spec");
         crate::block::Block::from_spec(&spec).expect("block")
+    }
+
+    #[test]
+    fn an_arm_tail_and_layout_round_trip() {
+        // The arm relation owns a tail channel in both spellings, and an
+        // unbraced arm is layout: closure compares the block with layout
+        // cleared (0176).
+        use crate::block::{Block, Stmt};
+        let block = Block {
+            stmts: vec![Stmt::Match {
+                scrutinee: "x".to_string(),
+                arms: vec![(
+                    "0".to_string(),
+                    vec![Stmt::Store {
+                        value: "a()".to_string(),
+                    }],
+                    Some("v".to_string()),
+                    true,
+                )],
+            }],
+            tail: None,
+        };
+        let sentence = of_block(&block).expect("projection");
+        assert!(sentence.contains("tail "), "{sentence}");
+        let spec = crate::spec::project_prose("body", &sentence).expect("re-read");
+        let back = Block::from_spec(&spec).expect("block");
+        assert!(same_order(&back, &block), "{back:?}");
+    }
+
+    #[test]
+    fn an_empty_body_states_does_nothing() {
+        let block = crate::block::Block {
+            stmts: Vec::new(),
+            tail: None,
+        };
+        assert_eq!(of_block(&block).as_deref(), Some("does nothing"));
     }
 
     #[test]
