@@ -39,14 +39,14 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 
 | surface | figure | note |
 | --- | --- | --- |
-| Rust corpus **†** | **4293 tree · 0 wrong · 0 refused_synth/spec/explain · 0 lossy · 0 differs** | gate 319 at `23e59716` measured **4154 / 0** clean |
+| Rust corpus **†** | **4293 tree · 0 wrong · 0 refused_synth/spec/explain · 0 lossy · 0 differs** | gate 320 at `76eb4c46` measured **4154 / 0** clean |
 | Reading the workspace **†** | **4146/4146 explained, 0 refused** (every crate's `src`) | `audit crates/*/src`; a per-crate spot check agrees |
 | Prose claims | 40 docs / **2258 claims render-exact**, binding-on-line; **0 contradictions over 252 documents** | `audit`, claim gold; contrast **15/15 recall, wrong 0** (446 claims) |
 | TypeScript | 21/21 · nanoid 20/20 · tinyglobby 20/20 · daily-ts2 24/24; **real TSX 290/299** (`picoclaw` 240/249, `medeligo-web` 50/50), 0 refused; `pathe` 48/48 | TSX is the same language as TS (one grammar fallback); a silent zero refuses by name |
 | Python | own package **17/17**; **`packaging` 336/502 exact (195 byte-exact), 6 refused**; `filelock` 231/468, `httpcore` 267/429, `platformdirs` 344/413, `distro` 47/57 | multiline docstrings, `try/except/else/finally`, `elif` at depth, binderless `with`, loop `else`, one-line bodies, destructuring targets |
 | Registry | 20 published crates **3113/3113**; 5 JS packages **78/78** | measured sweep; causes closed in `log.md` |
 | Optimizer **†** | 9 crates: **79+ proposals, 170+ refusals, 0 failed**; every rewrite proves it erases no step | Rust and TypeScript; a rewrite needs a covering test, a backup, and a closed round trip |
-| Gate **†** | workspace **exit 0** (gate 319, `23e59716` clean) | 254 binaries; 13-thread cap |
+| Gate **†** | workspace **exit 0** (gate 320, `76eb4c46` clean) | 254 binaries; 13-thread cap |
 | Warnings **†** | clippy **0** · build **0** | `--workspace --all-targets` |
 
 ## Next work (value order)
@@ -55,13 +55,12 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
    - Python (6 on `packaging`): one tuple target, a control statement the reader
      cannot shape, an `otherwise` with no `when`, a drop that carries a value, a
      docstring whose span is the whole body, the mechanism summary.
-   - Rust (3 on `regex-syntax`): the composed-arm bracket; its residual is
-     unattributed (differs 1, lossy 1, inconclusive 2 under the last attempt) and
-     needs the failing rows named one by one. Three attempts measured: lossy 2;
-     differs 1; then 4291 with differs 1 / lossy 1 / inconclusive 2. The reader
-     half landed (`dedented`, +1 exact); the writer nesting is now pinned by a test;
-     a lone flat guard whose arm is a plain step; a statement `match` read as
-     one step. The summary is the projection of the effects the reader attested.
+   - Rust (3 on `regex-syntax`): the composed-arm/span family is **parked with a
+     design note** (docs/brainstorming/2026-12-01-span-indent-invariant.md): four
+     measured losers, and the invariant they missed is that reader and writer must
+     share the *statement's* column. Next edit: dedent per statement in
+     `statements()`, not per body; the existing chain_tail test is the judge.
+     Also: a lone flat guard whose arm is a plain step; a statement `match`.
 2. **The wiring: E1 → A4 → 0167 §3.** HEAD carries `page: String`; the
    `Page`/`Effect` seed is another agent's uncommitted tree. When it commits:
    move the type, wire `ask`/`rheo-serve`, then decision 0167's authority step.
