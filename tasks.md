@@ -52,9 +52,9 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 ## Next work (value order)
 
 1. **The refusal tails, by class.** Each class is one law, never a name list.
-   - Python (5 refused; **12** not-exact, 6 of them a sound `elif` spelling;
+   - Python (5 refused; **3** not-exact after 0172 canonical spellings;
      packaging **497/502**, 8 installed packages
-     **5644/5765 = 97.9%**): import/scope declarations are steps (`from`, `global`,
+     **5657/5765 = 98.1%**): import/scope declarations are steps (`from`, `global`,
      `nonlocal`), which took the 8-package refusals 217 -> 164. `async` is stated at all three levels
      (0171): `async def`, `async with`, `async for each`; the writer re-emits the
      keyword and refuses one it cannot spell. 8-package refusals 164 -> 109. Smaller: tuple target 7,

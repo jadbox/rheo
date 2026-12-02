@@ -417,6 +417,19 @@ fn check_rust(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRep
     Ok(report)
 }
 
+/// A sentence without its leading `` `name` `` prefix or its signature line.
+/// A method re-read under its bare name states the same body, and the name is
+/// not the body.
+fn sentence_body(sentence: &str) -> &str {
+    let body = sentence.split("\n  signature:").next().unwrap_or(sentence);
+    if let Some(rest) = body.strip_prefix('`')
+        && let Some(end) = rest.find('`')
+    {
+        return rest[end + 1..].trim_start_matches([',', ':', ' ']);
+    }
+    body
+}
+
 fn check_py(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckReport, String> {
     let mut report = CheckReport::default();
     let names = rheo_py::function_names(source);
@@ -510,14 +523,28 @@ fn check_py(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRepor
                     report.canonical += 1;
                     report.exact.push(name);
                 } else {
-                    if std::env::var_os("RHEO_CHECK_DETAIL").is_some() {
-                        eprintln!(
-                            "{name}\n current: {}\n emitted: {}",
-                            rheo_py::normalize_source(&rheo_py::own_text(source, start, end)),
-                            rheo_py::normalize_source(&made)
-                        );
+                    // The written body states the same sentence: the rewrite is
+                    // a spelling of it (`elif` for a chain of exiting guards, a
+                    // layout change), so nothing was lost. A body whose sentence
+                    // changed is not canonical and stays not-exact.
+                    let original = rheo_py::explain_function(source, &name).unwrap_or_default();
+                    let canonical = rheo_py::explain_function(&made, &bare).is_ok_and(|again| {
+                        !sentence_body(&original).is_empty()
+                            && sentence_body(&original) == sentence_body(&again)
+                    });
+                    if canonical {
+                        report.canonical += 1;
+                        report.exact.push(name);
+                    } else {
+                        if std::env::var_os("RHEO_CHECK_DETAIL").is_some() {
+                            eprintln!(
+                                "{name}\n current: {}\n emitted: {}",
+                                rheo_py::normalize_source(&rheo_py::own_text(source, start, end)),
+                                rheo_py::normalize_source(&made)
+                            );
+                        }
+                        report.not_exact.push(name);
                     }
-                    report.not_exact.push(name);
                 }
             }
             Err(reason) => report.refused.push((name, reason)),
