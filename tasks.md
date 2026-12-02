@@ -106,8 +106,13 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
    is folded**: a mutating construct's `--json` is `rows[0]` (applied/reported/
    confirmation_required) with the plan's steps as witnesses, a refused
    mutation is an empty body plus `reason`, and an error on a mutating request
-   is that refusal, not stderr prose. Remaining: the scope/branch/suggest
-   branches; the service has no profile path (it reads through `rheo-read`).
+   is that refusal, not stderr prose. **Scope, branch and suggest are folded**:
+   a scope answer is `rows[0]` plus one witness per member document, a branch is
+   the hypothetical state plus `before`/`after` witnesses, and `--suggest` (which
+   once printed nothing) answers with the count plus one witness per suggested
+   question; the attested-template fallback is the same envelope. Remaining:
+   the what-if JSON (`question/status/reason/rows`) and the overview text; the
+   service has no profile path (it reads through `rheo-read`).
 3. **Composable effects: E1b → E5.** E1a landed (`18272e26`): an effect is a
    catalog key and typed args (`PageEffect`), the `chance` row is data, and the
    renderer looks it up with no kind `match`; the roll server's source is
@@ -116,8 +121,10 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
    unknown cue refuses with the vocabulary. Next: the per-part basis (E1b),
    then the clock row (E5) — the mixed-page falsifier. Review:
    `docs/brainstorming/2026-12-02-composable-effects-review.md`.
-4. **The residue proposal (probe first).** `docs/proposal-gratification.md`
-   would change the unit of acceptance from the artifact to the **span**: a span
+4. **The residue proposal (probe first).** **Re-read
+   `docs/proposal-gratification.md` when this item starts** — it was updated
+   on 2026-12-02 after the last reading. It would change the unit of acceptance
+   from the artifact to the **span**: a span
    the reader cannot represent is frozen byte-exact and named, and other spans
    may still move. It is a proposal, not a measure: Phase 0 is a go/no-go probe,
    and its own stop rule warns that the known refusals may be naming and

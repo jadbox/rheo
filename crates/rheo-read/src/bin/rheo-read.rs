@@ -1144,18 +1144,54 @@ fn run_branch(args: Box<BranchArgs>) -> Result<ExitCode, String> {
         );
     }
     if options.json_mode {
-        println!(
-            "{}",
-            serde_json::json!({
-                "assumption": branch.assumption,
-                "query": branch.query,
-                "before": branch.before,
-                "after": branch.after,
-                "changed": branch.changed,
-                "branch": branch.state_hash,
-                "certificate_bytes": branch.certificate.len(),
-            })
+        // The branch is a hypothetical state: the answer row states it, and
+        // the before/after states are the witnesses.
+        let detail = format!(
+            "branch {}: before {}, after {} (changed: {})",
+            branch.state_hash, branch.before, branch.after, branch.changed
         );
+        let answer = plugin_api::Json::Object(vec![
+            ("label".to_string(), plugin_api::Json::string("answer")),
+            ("detail".to_string(), plugin_api::Json::string(&detail)),
+            (
+                "assumption".to_string(),
+                plugin_api::Json::string(&branch.assumption),
+            ),
+            (
+                "query".to_string(),
+                plugin_api::Json::string(&branch.query),
+            ),
+            (
+                "before".to_string(),
+                plugin_api::Json::string(&branch.before),
+            ),
+            ("after".to_string(), plugin_api::Json::string(&branch.after)),
+            ("changed".to_string(), plugin_api::Json::bool(branch.changed)),
+            (
+                "branch".to_string(),
+                plugin_api::Json::string(&branch.state_hash),
+            ),
+            (
+                "certificate_bytes".to_string(),
+                plugin_api::Json::number(branch.certificate.len()),
+            ),
+        ]);
+        let witness = |label: &str, state: &str| {
+            plugin_api::Json::Object(vec![
+                ("label".to_string(), plugin_api::Json::string("witness")),
+                ("detail".to_string(), plugin_api::Json::string(state)),
+                ("state".to_string(), plugin_api::Json::string(label)),
+            ])
+        };
+        let rows = vec![
+            answer,
+            witness("before", &branch.before),
+            witness("after", &branch.after),
+        ];
+        let mut envelope =
+            rheo_effect::Envelope::rows(None, rheo_effect::Basis::Declared, rows);
+        envelope.reason_code = "branch".to_string();
+        println!("{}", envelope.render());
     } else {
         println!("{branch}");
     }
@@ -1352,15 +1388,68 @@ fn run_ask(args: Box<AskArgs>) -> Result<ExitCode, String> {
         let suggestions =
             query::suggest::queries(&report, &graph, &wordnet, &text, options.suggest_limit);
         if options.json_mode {
-            println!(
-                "{}",
-                serde_json::json!({
-                    "status": "suggested",
-                    "suggested_not_observed": true,
-                    "document_hash": format!("{:016x}", document_hash),
-                    "suggestions": suggestions_json(&suggestions),
-                })
-            );
+            // The one envelope: the count is the answer, each suggested
+            // question is a witness carrying its own basis. A suggestion is
+            // inferred from the document, never observed, and the row says so.
+            let answer = plugin_api::Json::Object(vec![
+                (
+                    "label".to_string(),
+                    plugin_api::Json::string("answer"),
+                ),
+                (
+                    "detail".to_string(),
+                    plugin_api::Json::string(format!(
+                        "{} questions the document can answer",
+                        suggestions.len()
+                    )),
+                ),
+                (
+                    "count".to_string(),
+                    plugin_api::Json::number(suggestions.len()),
+                ),
+                (
+                    "suggested_not_observed".to_string(),
+                    plugin_api::Json::bool(true),
+                ),
+                (
+                    "document_hash".to_string(),
+                    plugin_api::Json::string(format!("{document_hash:016x}")),
+                ),
+            ]);
+            let mut rows = vec![answer];
+            for suggestion in suggestions_json(&suggestions) {
+                let mut row = vec![
+                    (
+                        "label".to_string(),
+                        plugin_api::Json::string("witness"),
+                    ),
+                    (
+                        "detail".to_string(),
+                        plugin_api::Json::string(
+                            suggestion
+                                .get("text")
+                                .and_then(serde_json::Value::as_str)
+                                .unwrap_or_default(),
+                        ),
+                    ),
+                ];
+                if let serde_json::Value::Object(fields) = suggestion {
+                    for (key, value) in fields {
+                        row.push((key, plugin_json(&value)));
+                    }
+                }
+                rows.push(plugin_api::Json::Object(row));
+            }
+            let target = target
+                .clone()
+                .unwrap_or_else(|| format!("document:{document_hash:016x}"));
+            let source = rheo_effect::Basis::Explicit {
+                target: target.clone(),
+            };
+            let mut envelope =
+                rheo_effect::Envelope::rows(Some(target), source, rows);
+            envelope.reason_code = "suggested".to_string();
+            println!("{}", envelope.render());
         } else {
             print_suggestions("suggestions (suggested, not observed):", &suggestions);
         }
@@ -2275,10 +2364,15 @@ fn run_scope(
     if let Some(formality) = plugin_formalities::formality_only(question) {
         let text = plugin_formalities::formality_reply(formality);
         if json_mode {
-            println!(
-                "{}",
-                serde_json::json!({"question": question, "status": "answer", "text": text})
-            );
+            let row = plugin_api::Json::Object(vec![
+                ("label".to_string(), plugin_api::Json::string("answer")),
+                ("detail".to_string(), plugin_api::Json::string(text)),
+                ("question".to_string(), plugin_api::Json::string(question)),
+            ]);
+            let mut envelope =
+                rheo_effect::Envelope::rows(None, rheo_effect::Basis::Declared, vec![row]);
+            envelope.reason_code = "answered".to_string();
+            println!("{}", envelope.render());
         } else {
             println!("{text}");
         }
@@ -2338,14 +2432,64 @@ fn run_scope(
         }
     }
     if json_mode {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&reply.json()).map_err(|error| error.to_string())?
-        );
+        print_scope_envelope(&reply, &label);
     } else {
         println!("{reply}");
     }
     Ok(ExitCode::from(reply.outcome().exit_code()))
+}
+
+#[allow(clippy::too_many_arguments)]
+/// A scope answer in the one envelope: the reply is the answer, each member
+/// document is a witness of the coverage. A refusal is an empty body (0179).
+fn print_scope_envelope(reply: &query::multidoc::ScopeReply, label: &str) {
+    let value = reply.json();
+    let mut answer = vec![
+        ("label".to_string(), plugin_api::Json::string("answer")),
+        (
+            "detail".to_string(),
+            plugin_api::Json::string(reply.to_string()),
+        ),
+    ];
+    if let serde_json::Value::Object(fields) = &value {
+        for (key, field) in fields {
+            answer.push((key.clone(), plugin_json(field)));
+        }
+    }
+    let mut rows = vec![plugin_api::Json::Object(answer)];
+    if let Some(serde_json::Value::Array(members)) = value.get("members") {
+        for member in members {
+            let detail = member
+                .get("reason")
+                .and_then(serde_json::Value::as_str)
+                .or_else(|| member.get("status").and_then(serde_json::Value::as_str))
+                .unwrap_or_default();
+            rows.push(plugin_api::Json::Object(vec![
+                ("label".to_string(), plugin_api::Json::string("witness")),
+                ("detail".to_string(), plugin_api::Json::string(detail)),
+                ("member".to_string(), plugin_json(member)),
+            ]));
+        }
+    }
+    let status = match reply.outcome() {
+        query::Outcome::Answered => rheo_effect::Status::Ok,
+        query::Outcome::Unknown => rheo_effect::Status::Unknown,
+        query::Outcome::Refused => rheo_effect::Status::Refused,
+    };
+    if status == rheo_effect::Status::Refused {
+        rows.clear();
+    }
+    let source = rheo_effect::Basis::Explicit {
+        target: label.to_string(),
+    };
+    let mut envelope = rheo_effect::Envelope::rows(Some(label.to_string()), source, rows);
+    envelope.status = status;
+    envelope.reason_code = value
+        .get("reason_code")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("answered")
+        .to_string();
+    println!("{}", envelope.render());
 }
 
 #[allow(clippy::too_many_arguments)]

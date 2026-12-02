@@ -1246,10 +1246,16 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
             *question = String::new();
         }
     }
-    let questions = std::mem::take(&mut options.questions);
+    let mut questions = std::mem::take(&mut options.questions);
+    // `--suggest` with no question asks the document what it can answer: the
+    // empty question is the request, so it must reach the speaker instead of
+    // being skipped as a blank positional (the silent-zero bug).
+    if options.suggest && questions.iter().all(|question| question.trim().is_empty()) {
+        questions = vec![String::new()];
+    }
     let mut failed = false;
     for question in questions {
-        if question.trim().is_empty() {
+        if question.trim().is_empty() && !options.suggest {
             continue;
         }
         options.questions = vec![question];
@@ -3579,6 +3585,11 @@ fn discovery_args(options: &Options) -> Vec<String> {
     if options.why {
         args.push("--why".to_string());
     }
+    if options.suggest {
+        // The asker's suggest intent drives the reader's suggest branch; it
+        // was dropped, so `--suggest --json` answered nothing.
+        args.push("--suggest".to_string());
+    }
     if let Some(chapter) = options.chapter {
         args.push("--chapter".to_string());
         args.push(chapter.to_string());
@@ -4052,38 +4063,49 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
             suggest,
         }) {
             if json {
-                let suggestions: Vec<Json> = found
-                    .lines
-                    .iter()
-                    .map(|(cmd_line, quote)| {
-                        Json::object(vec![
-                            ("kind", Json::string("template")),
-                            ("text", Json::string(cmd_line)),
-                            (
-                                "reason",
-                                Json::string(format!("attested in `{}`", found.source)),
-                            ),
-                            ("suggested_not_observed", Json::bool(true)),
-                            (
-                                "basis",
-                                Json::array(vec![Json::object(vec![
-                                    ("source", Json::string(&found.source)),
-                                    ("quote", Json::string(quote)),
-                                ])]),
-                            ),
-                        ])
-                    })
-                    .collect();
-                println!(
-                    "{}",
-                    Json::object(vec![
-                        ("question", Json::string(q)),
-                        ("status", Json::string("answer")),
-                        ("source", Json::string(&found.source)),
-                        ("suggestions", Json::array(suggestions)),
-                    ])
-                    .render()
+                // The one envelope: the count is the answer, each attested
+                // template is a witness with its source and quote.
+                let mut rows = vec![Json::object(vec![
+                    ("label", Json::string("answer")),
+                    (
+                        "detail",
+                        Json::string(format!(
+                            "{} attested suggestions",
+                            found.lines.len()
+                        )),
+                    ),
+                    ("question", Json::string(q)),
+                    ("count", Json::number(found.lines.len())),
+                    ("suggested_not_observed", Json::bool(true)),
+                ])];
+                for (cmd_line, quote) in &found.lines {
+                    rows.push(Json::object(vec![
+                        ("label", Json::string("witness")),
+                        ("detail", Json::string(cmd_line)),
+                        ("kind", Json::string("template")),
+                        ("text", Json::string(cmd_line)),
+                        (
+                            "reason",
+                            Json::string(format!("attested in `{}`", found.source)),
+                        ),
+                        ("suggested_not_observed", Json::bool(true)),
+                        (
+                            "basis",
+                            Json::array(vec![Json::object(vec![
+                                ("source", Json::string(&found.source)),
+                                ("quote", Json::string(quote)),
+                            ])]),
+                        ),
+                    ]));
+                }
+                let rows: Vec<plugin_api::Json> = rows.iter().map(plugin_json).collect();
+                let mut envelope = rheo_effect::Envelope::rows(
+                    None,
+                    rheo_effect::Basis::Declared,
+                    rows,
                 );
+                envelope.reason_code = "suggested".to_string();
+                println!("{}", envelope.render());
             } else {
                 println!("question: {q}");
                 println!("source: {}", found.source);
