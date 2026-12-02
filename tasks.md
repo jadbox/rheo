@@ -178,6 +178,12 @@ contracts this file tracks:
 
 ## Open defects (open only; fixed records are in the log)
 
+- **A triple-quoted value is refused, and joining it is a re-indent loss.** A
+  `return dedent(\n f"""…"""\n)` body refuses because the logical join and the
+  clause split disagree. Joining the logical line alone reads the body but
+  re-emits the string's content four spaces deeper (a loss, not a canonical
+  spelling). The fix must be string-aware re-indentation shared by the writer
+  and the joiner, verified byte-exact.
 - **A fold drops its binder names.** A TS `reduce((sum, x) => sum + x, 0)`
   re-emits as `reduce((a, b) => a + b, 0)`. The loss is before `Body::Fold`: the
   reader's `reduction_parts` verifies `left op right` and discards the names;
