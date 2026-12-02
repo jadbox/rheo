@@ -1313,14 +1313,21 @@ fn leading_bindings(mut rest: &str) -> Result<Bindings<'_>, String> {
 /// the writer spells `else if`/`else`.
 fn guard_chain(name: &str, body: &str) -> Option<Result<String, String>> {
     let mut rest = body.trim();
-    let mut guards: Vec<(String, String)> = Vec::new();
+    // Each arm carries its own form: `true` is an early `return v`, `false` is
+    // the value the arm yields. A chain may mix them (a guard returns, the tail
+    // is the function's value); the sentence must say which each arm is.
+    let mut guards: Vec<(String, String, bool)> = Vec::new();
     let mut any_else_if = false;
     loop {
+        // Only an `else if` joins an arm to the chain: a plain `if` after a
+        // guard is a new statement, and its value is not an `otherwise`.
+        let mut joined = false;
         let arm = if let Some(after) = rest.strip_prefix("else ") {
             if !after.starts_with("if ") {
                 break;
             }
             any_else_if = true;
+            joined = true;
             after
         } else if rest.starts_with("if ") {
             rest
@@ -1335,14 +1342,17 @@ fn guard_chain(name: &str, body: &str) -> Option<Result<String, String>> {
             Ok(close) => close,
             Err(reason) => return Some(Err(reason)),
         };
-        let returned = arm[open + 1..close]
-            .trim()
-            .strip_prefix("return ")
-            .map(|value| value.trim().trim_end_matches(';').trim());
-        let Some(returned) = returned else {
-            break;
+        let body = arm[open + 1..close].trim();
+        let (value, is_return) = match body.strip_prefix("return ") {
+            Some(value) => (value.trim().trim_end_matches(';').trim(), true),
+            // A value arm belongs to the mixed chain only: a chain with no
+            // `return` anywhere is a value chain and keeps its own law.
+            None if joined && guards.iter().any(|(_, _, is_return)| *is_return) => {
+                (body.trim_end_matches(';').trim(), false)
+            }
+            None => break,
         };
-        if returned.is_empty() || returned.contains(';') || returned.contains(['{', '}']) {
+        if value.is_empty() || value.contains(';') || value.contains(['{', '}']) {
             break;
         }
         guards.push((
@@ -1350,7 +1360,8 @@ fn guard_chain(name: &str, body: &str) -> Option<Result<String, String>> {
                 .split_whitespace()
                 .collect::<Vec<_>>()
                 .join(" "),
-            rheo_reason::adapter::flatten(returned),
+            rheo_reason::adapter::flatten(value),
+            is_return,
         ));
         rest = arm[close + 1..].trim_start();
     }
@@ -1358,7 +1369,7 @@ fn guard_chain(name: &str, body: &str) -> Option<Result<String, String>> {
         return None;
     }
     // An `else { return v; }` block is the chain's default.
-    let mut otherwise: Option<String> = None;
+    let mut otherwise: Option<(String, bool)> = None;
     if let Some(after) = rest.strip_prefix("else ") {
         let open = match after.find('{') {
             Some(open) => open,
@@ -1368,17 +1379,18 @@ fn guard_chain(name: &str, body: &str) -> Option<Result<String, String>> {
             Ok(close) => close,
             Err(reason) => return Some(Err(reason)),
         };
-        let Some(value) = after[open + 1..close]
-            .trim()
-            .strip_prefix("return ")
-            .map(|value| value.trim().trim_end_matches(';').trim())
-        else {
-            return Some(Err("an else arm is not one returned value".to_string()));
+        let body = after[open + 1..close].trim();
+        let (value, is_return) = match body.strip_prefix("return ") {
+            Some(value) => (value.trim().trim_end_matches(';').trim(), true),
+            None if guards.iter().any(|(_, _, is_return)| *is_return) => {
+                (body.trim_end_matches(';').trim(), false)
+            }
+            None => return Some(Err("an else arm is not one returned value".to_string())),
         };
         if value.is_empty() || value.contains(';') || value.contains(['{', '}']) {
             return Some(Err("an else arm is not one returned value".to_string()));
         }
-        otherwise = Some(rheo_reason::adapter::flatten(value));
+        otherwise = Some((rheo_reason::adapter::flatten(value), is_return));
         rest = after[close + 1..].trim_start();
     }
     // Separate guards and a tail are a statement run: each arm is a return
@@ -1392,7 +1404,7 @@ fn guard_chain(name: &str, body: &str) -> Option<Result<String, String>> {
         }
         let mut clauses: Vec<String> = guards
             .iter()
-            .map(|(condition, value)| {
+            .map(|(condition, value, _)| {
                 format!(
                     "when {}, then {}",
                     rheo_reason::adapter::fence(condition),
@@ -1417,24 +1429,41 @@ fn guard_chain(name: &str, body: &str) -> Option<Result<String, String>> {
     if !rest.is_empty() && (rest.contains(';') || rest.contains(['{', '}'])) {
         return Some(Err("trailing steps after the guards".to_string()));
     }
+    // A pure-return chain is one value: every arm `returns v`. A mixed chain
+    // states each arm's own form (`then `return v`` or `returns v`).
+    let mixed = guards.iter().any(|(_, _, is_return)| !is_return)
+        || otherwise.as_ref().is_some_and(|(_, is_return)| !is_return);
     let mut clauses: Vec<String> = Vec::new();
-    for (index, (condition, value)) in guards.iter().enumerate() {
-        let arm = format!(
-            "when {} [returns {}]",
-            rheo_reason::adapter::fence(condition),
-            rheo_reason::adapter::fence(value)
-        );
+    for (index, (condition, value, is_return)) in guards.iter().enumerate() {
+        let arm = if mixed && *is_return {
+            format!(
+                "when {} [then {}]",
+                rheo_reason::adapter::fence(condition),
+                rheo_reason::adapter::fence(&format!("return {value}"))
+            )
+        } else {
+            format!(
+                "when {} [returns {}]",
+                rheo_reason::adapter::fence(condition),
+                rheo_reason::adapter::fence(value)
+            )
+        };
         if index == 0 {
             clauses.push(arm);
         } else {
             clauses.push(format!("otherwise [{arm}]"));
         }
     }
-    if let Some(value) = otherwise {
-        clauses.push(format!(
-            "otherwise [returns {}]",
-            rheo_reason::adapter::fence(&value)
-        ));
+    if let Some((value, is_return)) = otherwise {
+        let arm = if mixed && is_return {
+            format!(
+                "then {}",
+                rheo_reason::adapter::fence(&format!("return {value}"))
+            )
+        } else {
+            format!("returns {}", rheo_reason::adapter::fence(&value))
+        };
+        clauses.push(format!("otherwise [{arm}]"));
     } else if !rest.is_empty() {
         clauses.push(format!(
             "returns {}",
@@ -3607,6 +3636,21 @@ mod tests {
             ),
             "{text}"
         );
+        assert!(
+            rheo_reason::adapter::project_prose("f", &text).is_ok(),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_chain_states_each_arms_own_form() {
+        // `if … { return A } else if … { B }`: one guard returns, the next arm
+        // is the chain's value. Stating both as `returns` would lose the exit;
+        // stating both as `then return` would lose the value.
+        let source = "fn len(byte: u8) -> Option<usize> {\n    if byte <= 0x7F {\n        return Some(1);\n    } else if byte <= 0xDF {\n        Some(2)\n    } else {\n        None\n    }\n}";
+        let text = explain_function(source).expect("mixed chain");
+        assert!(text.contains("[then `return Some(1)`]"), "{text}");
+        assert!(text.contains("[returns `Some(2)`]"), "{text}");
         assert!(
             rheo_reason::adapter::project_prose("f", &text).is_ok(),
             "{text}"
