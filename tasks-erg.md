@@ -19,9 +19,11 @@ the landed seed is the recorded loser — `Effect::UniformDice` is a closed enum
 with one renderer branch and a literal `[roll ` prompt scan. **E1 is amended
 before E5**: `PageEffect { kind, args }` (no `id` until E10), a per-part basis
 with the envelope join, the page's env as the union of its parts (derived
-signature, not a template ladder), the placeholder (`[[…]]`) as the prompt
-composition surface, one bounds table shared with `rheo-probability`, and a
-rename away from the program-analysis `Effect` (0159).
+signature, not a template ladder), the placeholder (`[...]`, the existing
+single bracket) as the prompt composition surface, one bounds table shared with
+`rheo-probability`, and a rename away from the program-analysis `Effect` (0159).
+Landed: E1a (`18272e26`) and the E2a surface (`cbb58e9f`) — a placeholder's cue
+and parser are catalog rows.
 Tracks: **A** request model (W1 + W4), **E** artifact/effect seam (W5),
 **B** daily verbs (W2), **C** bounded source sessions (W3), **R** source edits
 and logical removal.
@@ -229,6 +231,10 @@ rows.
       `[[agent name]]`; the library resolver returns citations or `Unknown`; a
       mixed page composes; an unknown kind/arg/type refuses; two matching
       providers refuse.
+      Surface landed 2026-12-02 (`cbb58e9f`): the existing single-bracket
+      placeholder is catalog-driven — the cue and the argument parser are rows,
+      so the builder has no per-cue scan; an unknown cue refuses with the
+      catalog's vocabulary. The clock row (E5) is the mixed-page falsifier.
 
 - [ ] **E3. Declarative renderer table.**
       Rows keyed by typed target/effect/node; templates carry validated holes;

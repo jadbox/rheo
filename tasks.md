@@ -81,11 +81,13 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
    schema, the implementation order, and the tests are in `tasks-erg.md` A4.
    Wire `ask`/`rheo-serve` to one `Reply`; then E1's remaining moves and 0167's
    authority step.
-3. **Composable effects: E1b → E2a → E5.** E1a landed (`18272e26`): an effect
-   is a catalog key and typed args (`PageEffect`), the `chance` row is data, and
-   the renderer looks it up with no kind `match`; the roll server's source is
-   byte-identical. Next: the per-part basis (E1b), the placeholder surface
-   (E2a), then the clock row (E5) — the mixed-page falsifier. Review:
+3. **Composable effects: E1b → E5.** E1a landed (`18272e26`): an effect is a
+   catalog key and typed args (`PageEffect`), the `chance` row is data, and the
+   renderer looks it up with no kind `match`; the roll server's source is
+   byte-identical. The placeholder surface landed (`cbb58e9f`): the cue and the
+   argument parser are catalog rows, so `[Dice 1d6]` is the same kind and an
+   unknown cue refuses with the vocabulary. Next: the per-part basis (E1b),
+   then the clock row (E5) — the mixed-page falsifier. Review:
    `docs/brainstorming/2026-12-02-composable-effects-review.md`.
 4. **The optimizer's remaining churn.** 11 proposals are still re-indent churn
    (no law yet); the LSP index budget is wall-clock (open defect).

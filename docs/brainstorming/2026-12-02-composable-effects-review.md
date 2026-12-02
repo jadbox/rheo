@@ -141,10 +141,12 @@ the engine would refuse.
 3. The page's **env is the union** of its parts' declarations; the writer derives
    `page()` / `page(seed)` / `page(seed, now)` / … rather than choosing a
    template. One signature law.
-4. The prompt's composition surface is the placeholder, not `[roll `. One
-   scanner hands the inside text to every provider; an unknown kind or an
-   ambiguous match refuses with the text. The builder calls the probability
-   engine's bounds; there is one space law.
+4. The prompt's composition surface is the placeholder (`[...]`, the reader's
+   existing surface), not `[roll `. One scanner hands the inside text to every
+   provider; an unknown kind or an ambiguous match refuses with the text. The
+   builder calls the probability engine's bounds; there is one space law.
+   `[[…]]` as a second surface is dropped: an unknown bracket already refuses,
+   and a second syntax buys nothing.
 5. Rename the artifact type to `PageEffect` (or always qualify it): `Effect` is
    already the program-analysis clause in `rheo-reason` (0159). Neon's warning
    becomes a one-line rename now, a vocabulary drift later.
@@ -162,9 +164,11 @@ above is their precondition, not their implementation.
       both bases; a single-source page still names one.
 - [ ] **E1c.** `PagePart::Fragment` + a resolver stub with a basis. Gate: a
       fragment without a basis refuses.
-- [ ] **E2a.** The placeholder scanner (`[[…]]`) in the prompt; all providers;
-      ambiguity refuses. Gate: `hello [[Roll 2d6]] and [[server UTC NOW]]`
-      composes; `[[frobnicate]]` refuses with the kind.
+- [x] **E2a (surface).** The single-bracket placeholder is catalog-driven: the
+      cue and the argument parser are rows; an unknown cue refuses with the
+      vocabulary. Gate: `hello [Roll 2d6]` and `hello [Dice 1d6]` build; an
+      unknown cue refuses with the kind. The clock composition waits on E5.
+      **Landed `cbb58e9f`; `[[…]]` dropped (see the decision).**
 - [ ] **E4a.** The env union and the derived signature. Gate: static, roll, and
       roll+clock pages each render with exactly their union; fixed `now`/`seed`
       tests.
