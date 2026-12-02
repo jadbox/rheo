@@ -56,11 +56,10 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
      cannot shape, an `otherwise` with no `when`, a drop that carries a value, a
      docstring whose span is the whole body, the mechanism summary.
    - Rust (3 on `regex-syntax`), all one family -- **chain composition**:
-     (1) the arm bracket: the sentence keeps the span's lines (`println!(
-    ...`)
-     but the emitted body is flat (57 source lines -> 34), so the loss is in the
-     emit path -- writer or `harmonize` -- not in the reader, which was measured
-     and is not the cause; `add` reads but costs two bodies (loser 7);
+     (1) the arm bracket: the sentence keeps the span's lines but the emitted body
+     is flat (57 source lines -> 34), so the loss is in the emit path -- the
+     writer or `harmonize` -- not the reader, which was measured and is not the
+     cause; `add` reads but costs two bodies (loser 7);
      (2) `len` (src/debug.rs) mixes a guarded return with a value arm in one
      `if/else if` chain (`return Some(1)` then `Some(2)`), and the projector
      refuses `an else arm is not one returned value`;
