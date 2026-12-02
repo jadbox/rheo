@@ -394,6 +394,9 @@ fn word_count(text: &str, name: &str) -> usize {
 /// argument are already delimited, so they keep the bare value.
 fn replace_word(text: &str, name: &str, value: &str) -> Option<String> {
     let bytes = text.as_bytes();
+    // A name inside a string or a format literal is data: substituting it there
+    // rewrites the text, not the program (`format!("…{verb}…")` is not a use).
+    let code = crate::code_source::code_mask(text);
     let mut at = 0usize;
     while at + name.len() <= text.len() {
         let found = text[at..].find(name)? + at;
@@ -401,7 +404,7 @@ fn replace_word(text: &str, name: &str, value: &str) -> Option<String> {
         let property = found > 0 && matches!(bytes[found - 1], b'.' | b'#');
         let after =
             found + name.len() == bytes.len() || !is_word(bytes[found + name.len()] as char);
-        if before && after && !property {
+        if before && after && !property && code.get(found).copied().unwrap_or(false) {
             let insert = if primary(value)
                 || whole_condition(text, name)
                 || sole_argument(text, name)
@@ -1705,6 +1708,23 @@ fn find_loop(window: &[&str]) -> Option<(usize, String)> {
         6,
         format!("{indent}{iter}.iter(){copy}.find(|{pattern}| {condition})"),
     ))
+}
+
+#[cfg(test)]
+mod inline_soundness_tests {
+    use super::replace_word;
+
+    #[test]
+    fn a_name_inside_a_format_literal_is_not_a_use() {
+        // A substitution inside a string rewrites the text, not the program:
+        // `format!("…{verb}…")` is not a read of `verb`.
+        assert_eq!(replace_word("format!(\"{verb}\")", "verb", "any"), None);
+        // A code position still rewrites.
+        assert_eq!(
+            replace_word("let x = verb;", "verb", "any").as_deref(),
+            Some("let x = any;")
+        );
+    }
 }
 
 #[cfg(test)]

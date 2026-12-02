@@ -207,6 +207,14 @@ pub fn entry_point(source: &str, name: &str) -> bool {
 /// `function` or an arrow but yields no name is a refused read, not a quiet
 /// zero.
 pub fn declares_a_function(source: &str) -> bool {
+    // The tree sees a function literal in argument position, which the line scan
+    // below cannot (`test("…", () => { … })`). A file that holds bodies the
+    // reader does not name must refuse by name, not report a silent zero.
+    if let Some(tree) = ts_tree(source)
+        && has_function_literal(tree.root_node())
+    {
+        return true;
+    }
     source.lines().any(|line| {
         let mut line = line.trim_start();
         for keyword in ["export ", "default ", "async "] {
@@ -228,6 +236,28 @@ pub fn declares_a_function(source: &str) -> bool {
             })
         })
     })
+}
+
+/// Whether the tree has a function literal whose body is a block: a declaration,
+/// an expression, or an arrow in argument position. A type-position arrow
+/// (`(a: T) => U`) has a type body, not a block, so it does not count.
+fn has_function_literal(node: tree_sitter::Node<'_>) -> bool {
+    if matches!(
+        node.kind(),
+        "function_declaration"
+            | "function_expression"
+            | "generator_function"
+            | "generator_function_declaration"
+            | "arrow_function"
+            | "method_definition"
+    ) && node
+        .child_by_field_name("body")
+        .is_some_and(|body| body.kind() == "statement_block")
+    {
+        return true;
+    }
+    let mut cursor = node.walk();
+    node.children(&mut cursor).any(has_function_literal)
 }
 
 pub fn function_names(source: &str) -> Vec<String> {
