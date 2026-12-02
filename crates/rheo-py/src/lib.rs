@@ -492,7 +492,7 @@ fn explain_body(name: &str, body: &str) -> Result<String, String> {
     let mut bindings = Vec::new();
     while let Some(line) = lines.first() {
         let line = line.trim();
-        let Some((left, right)) = line.split_once(" = ") else {
+        let Some((left, right)) = split_assignment(line) else {
             break;
         };
         let left = left.trim();
@@ -1248,6 +1248,63 @@ fn body_clauses_in(block: &[&str], nested: bool) -> Result<Vec<String>, String> 
     Ok(out)
 }
 
+/// The first top-level ` = ` of a statement: one assignment, not `==`, not a
+/// comparison, and not an `=` inside a string, an f-string, or a bracket. A
+/// quote-blind split read `f'option: {key} = {config[key]}'` as a binding and
+/// cut the call in half.
+fn split_assignment(line: &str) -> Option<(&str, &str)> {
+    let bytes = line.as_bytes();
+    let mut depth = 0i32;
+    let mut quote: Option<u8> = None;
+    let mut escaped = false;
+    let mut triple = false;
+    let mut at = 0usize;
+    while at < bytes.len() {
+        let ch = bytes[at];
+        if let Some(close) = quote {
+            if escaped {
+                escaped = false;
+            } else if ch == b'\\' {
+                escaped = true;
+            } else if triple
+                && ch == close
+                && bytes.get(at + 1) == Some(&close)
+                && bytes.get(at + 2) == Some(&close)
+            {
+                quote = None;
+                triple = false;
+                at += 3;
+                continue;
+            } else if !triple && ch == close {
+                quote = None;
+            }
+            at += 1;
+            continue;
+        }
+        match ch {
+            b'\'' | b'"' => {
+                triple = bytes.get(at + 1) == Some(&ch) && bytes.get(at + 2) == Some(&ch);
+                quote = Some(ch);
+                at += if triple { 3 } else { 1 };
+                continue;
+            }
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth -= 1,
+            b'=' if depth == 0
+                && bytes.get(at + 1) == Some(&b' ')
+                && at > 0
+                && bytes[at - 1] == b' '
+                && bytes.get(at.wrapping_sub(2)) != Some(&b'=') =>
+            {
+                return Some((&line[..at - 1], &line[at + 2..]));
+            }
+            _ => {}
+        }
+        at += 1;
+    }
+    None
+}
+
 /// A leaf statement's clause: the syntax table. The verbs are the clause
 /// grammar's; the operands are the source's. A statement the table does not
 /// name is a quoted step, so every leaf is attributed.
@@ -1256,7 +1313,7 @@ fn python_clause(line: &str) -> String {
     // `items, errors = …` binds a pattern: a comma list of names is not a
     // place, so it is a binding before the mutation law can read it. A single
     // name, an index, or a field stays a place.
-    if let Some((target, value)) = line.split_once(" = ")
+    if let Some((target, value)) = split_assignment(line)
         && target.contains(',')
         && (rheo_reason::adapter::is_binder_pattern(target)
             || rheo_reason::adapter::is_target_pattern(target))
@@ -1272,7 +1329,7 @@ fn python_clause(line: &str) -> String {
     // `self.stack: list[str] = []` puts the same annotation on a *place*: the
     // annotation is stated as its own clause, so the binding keeps the place's
     // spelling and the writer re-emits `self.stack: list[str] = []`.
-    if let Some((target, value)) = line.split_once(" = ")
+    if let Some((target, value)) = split_assignment(line)
         && let Some((name, ty)) = target.split_once(':')
     {
         let (name, ty) = (name.trim(), ty.trim());
@@ -1306,7 +1363,7 @@ fn python_clause(line: &str) -> String {
             return rheo_reason::adapter::loop_clause(verb, target.trim(), value.trim());
         }
     }
-    if let Some((target, value)) = line.split_once(" = ") {
+    if let Some((target, value)) = split_assignment(line) {
         // A target the grammar can place is a state. One it cannot (an
         // assignment through a call's result) is a restated statement: the
         // source wrote it, the writer reproduces it, and the sentence does not
@@ -4159,6 +4216,17 @@ class NotAHeader:
             explain_function(SAMPLE, "kept").expect("composition"),
             "`kept` maps each `value` in `values` to `value * 2` when `value > 0`."
         );
+    }
+
+    #[test]
+    fn an_equals_inside_a_string_is_not_an_assignment() {
+        // `f'option: {key} = {config[key]}'` is one call argument; a quote-blind
+        // split cut the statement at the f-string's `=` and refused the body.
+        let source =
+            "def f(key, config):\n    print(f'option: {key} = {config[key]}', file=sys.stderr)\n";
+        let text = explain_function(source, "f").expect("f-string");
+        assert!(!text.contains("binds"), "{text}");
+        assert!(text.contains("print("), "{text}");
     }
 
     #[test]
