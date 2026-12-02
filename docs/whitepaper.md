@@ -1932,6 +1932,12 @@ the source wrote, and a blank line inside the span is the string's own paragraph
 break — content, not layout. Nothing else in a body carries a blank line, so
 preserving one never adds a step.
 
+**`<` is never a value start.** A `/` after `<` is not a regex literal: in
+JSX, `</div>` closes a tag, and a lexer that reads it as a regex swallows the
+rest of the value. A line ending in `<` opens a type argument and a line
+starting with `>` closes one, so both continue the statement. `>` stays a
+value start for the one case that needs it (`=> /re/`).
+
 **A statement is a statement by its head.** `raise E(x)`, `assert c`, `yield from`,
 `del d`, `throw e`, `break` are statement heads, not values: the sentence carries
 the source's keyword in a span and the writer emits it. An adapter whose own

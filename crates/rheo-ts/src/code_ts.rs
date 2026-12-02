@@ -1260,10 +1260,10 @@ fn statement_end(text: &str) -> Option<(usize, usize)> {
                 // and so does a line whose next line starts with one: a ternary
                 // or a chained call is written that way.
                 let continues = line.ends_with([
-                    ',', '+', '-', '*', '/', '&', '|', '=', '?', ':', '(', '[', '{',
+                    ',', '+', '-', '*', '/', '&', '|', '=', '?', ':', '(', '[', '{', '<',
                 ]) || line.ends_with("=>")
                     || text[index + 1..].trim_start().starts_with([
-                        '?', ':', '.', ')', ']', ',', '+', '-', '*', '/', '&', '|', '=',
+                        '?', ':', '.', ')', ']', ',', '+', '-', '*', '/', '&', '|', '=', '>',
                     ]);
                 if !continues {
                     return Some((index, index));
