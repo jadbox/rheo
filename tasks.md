@@ -52,11 +52,10 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 ## Next work (value order)
 
 1. **The refusal tails, by class.** Each class is one law, never a name list.
-   - Python (10 refused; 61 not-exact): the 21/21/19 split is **withdrawn** (two
-     classifiers disagree; `_parse_marker_var` is a **header comment** on the `def`
-     line, not a form gap). Verified gaps: a comment on the `def` line, a comment
-     between an arm and its `else` (4 refusals), a suffix comment on a statement.
-     The reliable classification is the detail's `current` vs `emitted` diff.
+   - Python (10 refused; 55 not-exact): the header comment landed (a `def`-line
+     note survives check/optimize; 431 -> 437 exact). Verified gaps left: a suffix
+     comment on a statement, and a comment between an arm and its `else` (4
+     refusals). Classify by the detail diff before the next pass.
    - Rust (1 on `regex-syntax`): only `add` -- the arm bracket (losers 5-10). Its
      emitter is found by grepping the unique marker across `Generated {` sites,
      not by trace order. `from_name` reads now (a statement before a dispatch is
