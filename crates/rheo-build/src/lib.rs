@@ -1735,6 +1735,21 @@ fn parse_page(page: &str) -> Result<Page, String> {
         parts.push(PagePart::Text(String::new()));
     }
     let page = Page { parts };
+    // A bracket that is not the roll placeholder is not text in a constructed
+    // page: answering `[server UTC NOW]` as literal text is a wrong artifact.
+    // The placeholder surface will hand it to the catalog (E2a); until then it
+    // refuses by name rather than passing silently.
+    for part in &page.parts {
+        if let PagePart::Text(text) = part
+            && let Some(at) = text.find('[')
+            && let Some(close) = text[at..].find(']')
+        {
+            let inside = text[at + 1..at + close].trim();
+            return Err(format!(
+                "unknown effect placeholder `[{inside}]`; I know `[Roll NdM]`"
+            ));
+        }
+    }
     // A page is valid only if every part's kind and args are in the catalog.
     for part in &page.parts {
         if let PagePart::Effect(effect) = part {
@@ -2170,6 +2185,15 @@ mod tests {
             "chance",
             crate::Args::new([("dice", dice), ("sides", sides)]),
         ))
+    }
+
+    #[test]
+    fn an_unknown_placeholder_refuses_instead_of_becoming_text() {
+        // A bracket that is not `[Roll NdM]` is an effect the builder does not
+        // know; answering it as literal text is a wrong artifact.
+        let prompt = "Code a rust web server endpoint /roll that returns html saying \"hello [server UTC NOW]\"";
+        let error = crate::parse_request(prompt).expect_err("unknown placeholder");
+        assert!(error.contains("unknown effect placeholder"), "{error}");
     }
 
     #[test]
