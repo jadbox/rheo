@@ -1440,13 +1440,24 @@ fn build_sequence(
             "stmt" => Ok(Stmt::Store {
                 value: effect.object.clone(),
             }),
-            "state" => Ok(Stmt::Mutate {
-                collection: effect.subject.clone(),
-                op: StateRelation::from_name(&effect.relation)
-                    .ok_or_else(|| format!("no state relation `{}`", effect.relation))?,
-                value: Some(Expr::Text(effect.object.clone())),
-                guard: None,
-            }),
+            "state" => {
+                let op = StateRelation::from_name(&effect.relation)
+                    .ok_or_else(|| format!("no state relation `{}`", effect.relation))?;
+                // A drop removes an element and takes no value; every other
+                // state relation writes the object the sentence stated.
+                // A drop removes an element and takes no value; every other
+                // state relation writes the object the sentence stated.
+                let value = match op {
+                    StateRelation::DropLast | StateRelation::DropFirst => None,
+                    _ => Some(Expr::Text(effect.object.clone())),
+                };
+                Ok(Stmt::Mutate {
+                    collection: effect.subject.clone(),
+                    op,
+                    value,
+                    guard: None,
+                })
+            }
             other => Err(format!("a sequence carries no `{other}`")),
         }
     };

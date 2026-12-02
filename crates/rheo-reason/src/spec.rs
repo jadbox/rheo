@@ -268,6 +268,15 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             }],
         });
     }
+    // A state mutation sequence: `inserts `v` at the front of `xs`; drops
+    // the last `xs` element when `grow` is false`. Only clauses in the four
+    // element laws parse, so ordinary prose with `when` cannot match.
+    if let Some(effects) = state_effects(&lowered, &span) {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects,
+        });
+    }
     // A run of clauses: bindings, restated statements, guarded statements,
     // loops with a body. It must carry a statement or a loop; a bind and a
     // return alone is the older restatement law.
@@ -384,15 +393,6 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     // `e`. Checked before the single-return law so an arm is never mistaken
     // for the whole body.
     if let Some(effects) = guard_arm_effects(&lowered, &span) {
-        return Ok(Spec {
-            claim: lowered.trim().to_string(),
-            effects,
-        });
-    }
-    // A state mutation sequence: `inserts `v` at the front of `xs`; drops
-    // the last `xs` element when `grow` is false`. Only clauses in the four
-    // element laws parse, so ordinary prose with `when` cannot match.
-    if let Some(effects) = state_effects(&lowered, &span) {
         return Ok(Spec {
             claim: lowered.trim().to_string(),
             effects,
@@ -1539,6 +1539,9 @@ fn state_effects(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
         };
         let (collection, relation, value) = state_clause_effect(body)?;
         if let Some(condition) = condition {
+            // A guard is the source's own condition: prose-shaped (`grow is
+            // false`) or code-shaped (`path.startswith("/") and …`). The
+            // writer emits it verbatim, so a code guard is kept unfenced.
             let (subject, relation) = guard_effect(condition)?;
             effects.push(Effect {
                 form: String::new(),

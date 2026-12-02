@@ -1105,6 +1105,33 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
         ));
         return Some(());
     }
+    // An insert is the front of the same state relation an append writes.
+    // Its value may be a code span and its guard is optional, exactly as an
+    // append's.
+    if let Some(inserted) = clause.strip_prefix("inserts ") {
+        let (insert, guard) = match crate::prose::rsplit_outside_fences(inserted, " when ") {
+            Some((insert, guard)) => (insert, Some(fenced(guard)?)),
+            None => (inserted, None),
+        };
+        let (value, target) = insert.rsplit_once(" at the front of ")?;
+        // A clause the *code* reader wrote fences its spans. A prose sentence
+        // (`inserts head at the front of body`) is the state law's, not this
+        // grammar's: declining here lets that law read it with its own guard
+        // vocabulary (`when grow is false` is prose, not code).
+        span_content(target)?;
+        span_content(value)?;
+        if let Some(guard) = guard {
+            effects.push(effect("guard", &guard, "holds", "true", span));
+        }
+        effects.push(effect(
+            "state",
+            &fenced(target)?,
+            "insert_front",
+            &fenced(value)?,
+            span,
+        ));
+        return Some(());
+    }
     if let Some(appended) = clause.strip_prefix("appends ") {
         // The writer may put the guard after the append: `appends v to t
         // when c`. One clause, two effects.
@@ -1129,10 +1156,23 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
         ));
         return Some(());
     }
-    if let Some(target) = clause.strip_prefix("drops the last ") {
+    if let Some(rest) = clause.strip_prefix("drops the last ") {
         // A drop inside a block is a statement of that block: the same state
-        // relation `appends` carries, with no value.
-        let target = target.trim().trim_end_matches(" element").trim();
+        // relation `appends` carries, with no value. A guard may follow the
+        // drop (`… element when c`), exactly as it may follow an append.
+        let (rest, guard) = match crate::prose::rsplit_outside_fences(rest, " when ") {
+            Some((body, guard)) => (body, Some(fenced(guard)?)),
+            None => (rest, None),
+        };
+        let target = rest.trim().trim_end_matches(" element").trim();
+        // Only a fenced target is the code reader's: a prose sentence is the
+        // state law's, which reads its own guard vocabulary.
+        if guard.is_some() {
+            span_content(target)?;
+        }
+        if let Some(guard) = guard {
+            effects.push(effect("guard", &guard, "holds", "true", span));
+        }
         effects.push(effect("state", &fenced(target)?, "drop_last", "", span));
         return Some(());
     }

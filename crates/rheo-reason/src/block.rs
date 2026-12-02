@@ -726,7 +726,10 @@ impl Block {
                         }
                     } else if !place(collection) {
                         // A collection may be a field path (`this.items`).
-                        return Err("a mutation needs a collection place".to_string());
+                        // The refusal names the target it could not place.
+                        return Err(format!(
+                            "a mutation needs a collection place: `{collection}`"
+                        ));
                     }
                     match (op, value) {
                         (
