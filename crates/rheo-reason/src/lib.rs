@@ -45,6 +45,7 @@ pub mod reason;
 pub mod retrieval;
 pub mod rheom;
 pub mod schema;
+pub mod sentence;
 pub mod sequence;
 pub mod signature;
 pub mod simplify;

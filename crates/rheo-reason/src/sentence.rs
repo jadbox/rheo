@@ -1,0 +1,292 @@
+//! The IR as a sentence: a projection, not a parse.
+//!
+//! `explain` produces a sentence and the projector parses it. This module renders
+//! a `Block` back to the sentence the reader would have written, so the two can be
+//! compared. A difference is a token the sentence carried and the IR did not.
+
+use crate::block::{Block, Cond, Expr, Stmt, Tail};
+
+fn fenced(text: &str) -> String {
+    crate::prose::fence(text)
+}
+
+fn relation_name(op: &crate::synth_body::StateRelation) -> &'static str {
+    use crate::synth_body::StateRelation::*;
+    match op {
+        Set => "set",
+        Add => "add",
+        Subtract => "subtract",
+        Multiply => "multiply",
+        Divide => "divide",
+        Append => "append",
+        InsertFront => "insert_front",
+        DropLast => "drop_last",
+        DropFirst => "drop_first",
+        AppendText => "append_text",
+    }
+}
+
+fn expr(value: &Expr) -> Option<String> {
+    match value {
+        Expr::Text(text) => Some(text.clone()),
+        Expr::Binary { left, op, right } => Some(format!("{left} {op} {right}")),
+        Expr::Pipeline { .. } => None,
+    }
+}
+
+/// A statement inside a block. A `return` is a step inside a recovery arm
+/// (`then `return v``) and the value tail everywhere else (`returns v`), the
+/// spelling the Python reader uses.
+fn clause(stmt: &Stmt, nested_return: bool) -> Option<String> {
+    Some(match stmt {
+        Stmt::Let { decl, value } => {
+            format!("binds {} to {}", fenced(decl), fenced(&expr(value)?))
+        }
+        Stmt::Return { value } => {
+            if nested_return {
+                if value.trim().is_empty() {
+                    format!("then {}", fenced("return"))
+                } else {
+                    format!("then {}", fenced(&format!("return {value}")))
+                }
+            } else if value.trim().is_empty() {
+                "returns nothing".to_string()
+            } else {
+                format!("returns {}", fenced(value))
+            }
+        }
+        Stmt::ReturnIf { cond, value } => {
+            format!(
+                "when {}, then {}",
+                fenced(cond),
+                fenced(&format!("return {value}"))
+            )
+        }
+        Stmt::Store { value } => format!("then {}", fenced(value)),
+        Stmt::Mutate {
+            collection,
+            op,
+            value,
+            guard,
+        } => {
+            let name = relation_name(op);
+            let mut text = match (name, value) {
+                ("set", Some(value)) => {
+                    format!("sets {} to {}", fenced(collection), fenced(&expr(value)?))
+                }
+                ("add", Some(value)) => {
+                    format!("adds {} to {}", fenced(&expr(value)?), fenced(collection))
+                }
+                ("subtract", Some(value)) => {
+                    format!(
+                        "subtracts {} from {}",
+                        fenced(&expr(value)?),
+                        fenced(collection)
+                    )
+                }
+                ("multiply", Some(value)) => {
+                    format!(
+                        "multiplies {} by {}",
+                        fenced(collection),
+                        fenced(&expr(value)?)
+                    )
+                }
+                ("divide", Some(value)) => {
+                    format!(
+                        "divides {} by {}",
+                        fenced(collection),
+                        fenced(&expr(value)?)
+                    )
+                }
+                ("append", Some(value)) => {
+                    format!(
+                        "appends {} to {}",
+                        fenced(&expr(value)?),
+                        fenced(collection)
+                    )
+                }
+                ("insert_front", Some(value)) => {
+                    format!(
+                        "inserts {} at the front of {}",
+                        fenced(&expr(value)?),
+                        fenced(collection)
+                    )
+                }
+                ("drop_last", _) => format!("drops the last {} element", fenced(collection)),
+                ("drop_first", _) => format!("drops the first {} element", fenced(collection)),
+                _ => return None,
+            };
+            if let Some(guard) = guard {
+                text.push_str(&format!(" when {}", fenced(&guard.text)));
+            }
+            text
+        }
+        Stmt::When {
+            cond,
+            then,
+            otherwise,
+            braced,
+            ..
+        } => {
+            if *braced {
+                let mut text = format!("when {} [{}]", fenced(cond), clauses(then, nested_return)?);
+                if !otherwise.is_empty() {
+                    text.push_str(&format!(
+                        "; otherwise [{}]",
+                        clauses(otherwise, nested_return)?
+                    ));
+                }
+                text
+            } else {
+                let [only] = then.as_slice() else {
+                    return None;
+                };
+                let mut text = format!("when {}, {}", fenced(cond), clause(only, nested_return)?);
+                if !otherwise.is_empty() {
+                    text.push_str(&format!(
+                        "; otherwise [{}]",
+                        clauses(otherwise, nested_return)?
+                    ));
+                }
+                text
+            }
+        }
+        Stmt::Loop {
+            keyword,
+            pattern,
+            iter,
+            body,
+            completion,
+        } => {
+            let mut text = if pattern.trim().is_empty() && iter.trim().is_empty() {
+                format!("loop [{}]", clauses(body, nested_return)?)
+            } else {
+                format!(
+                    "{keyword} each {} in {} [{}]",
+                    fenced(pattern),
+                    fenced(iter),
+                    clauses(body, nested_return)?
+                )
+            };
+            if let Some(completion) = completion {
+                text.push_str(&format!(" else [{}]", clauses(completion, nested_return)?));
+            }
+            text
+        }
+        Stmt::While { cond, body } => {
+            format!("while {} [{}]", fenced(cond), clauses(body, nested_return)?)
+        }
+        Stmt::With {
+            keyword,
+            bindings,
+            body,
+        } => {
+            let managers = bindings
+                .iter()
+                .map(|(resource, binder)| {
+                    if binder.is_empty() {
+                        fenced(resource)
+                    } else {
+                        format!("{} as {}", fenced(resource), fenced(binder))
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("{keyword} {managers} [{}]", clauses(body, nested_return)?)
+        }
+        Stmt::Try {
+            attempt,
+            handlers,
+            success,
+            finally,
+        } => {
+            let mut text = format!("try [{}]", clauses(attempt, true)?);
+            for (error, fallback) in handlers {
+                text.push_str(&format!(
+                    " except {} [{}]",
+                    fenced(error),
+                    clauses(fallback, true)?
+                ));
+            }
+            if let Some(success) = success {
+                text.push_str(&format!(" else [{}]", clauses(success, true)?));
+            }
+            if let Some(finally) = finally {
+                text.push_str(&format!(" finally [{}]", clauses(finally, true)?));
+            }
+            text
+        }
+        Stmt::Match { scrutinee, arms } => {
+            let mut rendered = Vec::new();
+            for (pattern, body, tail, _) in arms {
+                let mut arm = format!("case {} [{}]", fenced(pattern), clauses(body, false)?);
+                if let Some(tail) = tail {
+                    arm = format!(
+                        "case {} [{}{}; returns {}]",
+                        fenced(pattern),
+                        clauses(body, false)?,
+                        if body.is_empty() { "" } else { "; " },
+                        fenced(tail)
+                    );
+                }
+                rendered.push(arm);
+            }
+            format!("match {} [{}]", fenced(scrutinee), rendered.join("; "))
+        }
+        Stmt::Fold { .. } => return None,
+    })
+}
+
+fn clauses(stmts: &[Stmt], nested_return: bool) -> Option<String> {
+    let mut out = Vec::new();
+    for stmt in stmts {
+        out.push(clause(stmt, nested_return)?);
+    }
+    Some(out.join("; "))
+}
+
+/// The sentence a `Block` states, without the leading name.
+pub fn of_block(block: &Block) -> Option<String> {
+    let mut text = clauses(&block.stmts, false)?;
+    match &block.tail {
+        None => Some(text),
+        Some(Tail::Value(value)) => {
+            let value = fenced(&expr(value)?);
+            if text.is_empty() {
+                text = format!("returns {value}");
+            } else {
+                text.push_str(&format!("; returns {value}"));
+            }
+            Some(text)
+        }
+        Some(Tail::Branch { arms, otherwise }) => {
+            let mut parts = Vec::new();
+            for (cond, arm) in arms {
+                let value = fenced(&expr(tail_value(arm)?)?);
+                parts.push(format!("returns {value} when {}", fenced(&cond.text)));
+            }
+            let default = fenced(&expr(tail_value(otherwise)?)?);
+            parts.push(format!("otherwise {default}"));
+            if !text.is_empty() {
+                text.push_str("; ");
+            }
+            Some(format!("{text}{}", parts.join("; ")))
+        }
+    }
+}
+
+fn tail_value(block: &Block) -> Option<&Expr> {
+    match &block.tail {
+        Some(Tail::Value(value)) if block.stmts.is_empty() => Some(value),
+        _ => None,
+    }
+}
+
+#[allow(dead_code)]
+fn negated(cond: &Cond) -> String {
+    if cond.negated {
+        format!("{} is false", fenced(&cond.text))
+    } else {
+        fenced(&cond.text)
+    }
+}

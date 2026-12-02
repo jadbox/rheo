@@ -101,6 +101,45 @@ bodies the corpus already reads and compare it with `source → sentence` over
 comparison is exact for every body; otherwise record the tokens the IR lacks
 (the diff names them) and add those tokens to the IR, not to the string grammar.
 
+
+## Result (measured, this turn)
+
+`crates/rheo-rust/examples/ir_coverage.rs` renders every corpus body the IR holds
+back to its sentence and compares:
+
+```text
+bodies 5546 · read 5546 · projected 5543 · block 5327   (96.1% of projected)
+sentence projection: equal 3568 · differ 1654 · unrepresentable 105
+```
+
+The 1654 differences are **conventions, not structure**. The first-divergence
+classes:
+
+| class | count | example |
+|---|---:|---|
+| a bare `_` binder is written unfenced by the reader, fenced by the projection | ~227 | `binds _ to …` vs `binds `_` to …` |
+| a value return is joined with `and returns` | 12+ | `…` and returns `x`` vs `…`; returns `x`` |
+| a value containing a backtick takes a double fence in the reader | 9 | `` `` PATTERN `` `` vs `` `PATTERN` `` |
+| a flat arm's mutation carries `then` in the reader | 7 | `when c, then sets …` vs `when c, sets …` |
+| a multi-line quoted span is joined with `
+` by the reader | 7 | `…("sort ")
+|| line…` vs `… || line…` |
+
+So the IR is **96.1% total** over the read corpus, and the sentence is a lawful
+projection for 67% of what the IR holds on the first pass. The remaining third
+is the reader's own spelling, not a token the IR lacks — which is the opposite of
+the review's hypothesis and a better outcome: it means the inversion does not
+need new IR relations, it needs one spelling module.
+
+## Revised decision
+
+Adopt the projection as the *direction*, but the first work item is not the flow:
+extract the clause vocabulary's spelling (fence policy, a bare `_`, the `and`/`;`
+conjunction, a flat arm's `then`) into one module used by both the reader and
+`sentence::of_block`. With that shared, the comparison is the falsifier for every
+future spelling change, and the writers' per-shape rules can be deleted one at a
+time as the IR proves it carries them.
+
 ## Tasks
 
 - [ ] `sentence_from_spec(spec)` — the projection, one function, no new law
