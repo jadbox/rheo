@@ -2033,7 +2033,7 @@ fn default_arm(text: &str) -> Option<(String, Option<String>)> {
         None => (text, None),
     };
     let value = value.trim().trim_matches('`').trim();
-    if !crate::code_source::is_expression(value) {
+    if !crate::code_source::is_expression(value) && !is_value_product(value) {
         return None;
     }
     Some((value.to_string(), after))
@@ -2125,7 +2125,8 @@ fn expression_chain(text: &str) -> Option<ExpressionChain> {
             (value.trim(), rest.trim())
         };
         let value = value.trim_matches('`').trim();
-        if !crate::code_source::is_expression(value) {
+        // A returned tuple is one value: the chain carries it like any other.
+        if !crate::code_source::is_expression(value) && !is_value_product(value) {
             return None;
         }
         // A chained arm is a predicate, never a pattern: the reader's cue says

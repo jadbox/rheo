@@ -1255,6 +1255,9 @@ fn rust_sequence(
                 // tail is a statement: the source writes `match …` or
                 // `println!(…);`, not `return …`. A return inside an arm is an
                 // early return and keeps the keyword (`unit` is false there).
+                if rheo_reason::adapter::is_value_product(value) {
+                    return Err("a tuple return is not declared for Rust".to_string());
+                }
                 let tail = unit && at + 1 == stmts.len();
                 if value.trim().is_empty() {
                     out.push_str(&format!("{pad}return;\n"));
@@ -1298,6 +1301,9 @@ fn rust_sequence(
                 out.push_str(&format!("{pad}}}\n"));
             }
             Stmt::ReturnIf { cond, value } => {
+                if rheo_reason::adapter::is_value_product(value) {
+                    return Err("a tuple return is not declared for Rust".to_string());
+                }
                 let returned = if value.trim().is_empty() {
                     "return;".to_string()
                 } else {

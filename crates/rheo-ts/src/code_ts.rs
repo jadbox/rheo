@@ -3562,6 +3562,9 @@ fn ts_sequence_with_tail(
                 }
             }
             Stmt::Return { value } => {
+                if rheo_reason::adapter::is_value_product(value) {
+                    return Err("a tuple return is not declared for TypeScript".to_string());
+                }
                 if value.trim().is_empty() {
                     out.push_str(&format!("{pad}return;\n"));
                 } else {

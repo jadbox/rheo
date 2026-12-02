@@ -538,13 +538,20 @@ impl Block {
                 Stmt::ReturnIf { cond, value } => {
                     // An empty value is a unit early return: `return;`.
                     if cond.trim().is_empty()
-                        || (!value.trim().is_empty() && !crate::code_source::is_expression(value))
+                        || (!value.trim().is_empty()
+                            && !crate::code_source::is_expression(value)
+                            && !crate::spec::is_value_product(value))
                     {
                         return Err("an early return needs a condition and a value".to_string());
                     }
                 }
                 Stmt::Return { value } => {
-                    if !value.trim().is_empty() && !crate::code_source::is_expression(value) {
+                    // A returned value may be a product: `return a, b` is one
+                    // return of a tuple, the mirror of a product binding.
+                    if !value.trim().is_empty()
+                        && !crate::code_source::is_expression(value)
+                        && !crate::spec::is_value_product(value)
+                    {
                         return Err(format!("`{value}` is not one returned value"));
                     }
                 }
