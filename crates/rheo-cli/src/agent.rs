@@ -555,9 +555,12 @@ fn run_plan(
                 ]));
             }
             let rows: Vec<plugin_api::Json> = rows.iter().map(ask::plugin_json).collect();
+            // A construction is a declared goal, not an observed page: the
+            // basis is declared, and there is no file target until it is
+            // written.
             let mut envelope = rheo_effect::Envelope::rows(
                 None,
-                rheo_effect::Basis::None,
+                rheo_effect::Basis::Declared,
                 rows,
             );
             envelope.reason_code = "reported".to_string();
