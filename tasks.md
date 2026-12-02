@@ -159,6 +159,11 @@ contracts this file tracks:
 
 ## Open defects (open only; fixed records are in the log)
 
+- **A `let` with a braced struct-literal value loses its terminator.** `let
+  page = Page { parts };` followed by a statement is read as one quoted step and
+  re-emits without the `;`, so the next statement is absorbed. `parse_page` now
+  returns `Ok(Page { parts })` directly; the law is still open (the same family
+  as "a statement's terminator is not in the IR").
 - **A construction request bypasses `--json` and mis-routes.** `rheo ask --json "build ..."` prints prose to stderr and no envelope; a request outside the closed goal set falls through to the library (`no attested source for `build a react login form``) instead of the construction grammar’s named refusal. Fold construction into the one `Request`/envelope (A4).
 - **The LSP index budget is wall-clock.** `RHEO_LSP_READY_MS` (20 s) bounds the
   wait for `cachePriming`; a cold graph on a loaded machine exceeds it. The
