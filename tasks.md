@@ -152,11 +152,12 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
    `erased_binding` implements the whitepaper's single-read substitution — a
    binding used once on the immediately following line, whose covered line the
    rewrite carries with the initializer (bare or parenthesised), is not an
-   erasure. Measured on `crates/rheo-rust/src`: **15 refused → 1**, proposals
-   **1 → 15**, and the rest move to `no test` (the covering-test gate is the
-   remaining limit, by design); `spec_rust.rs`: 5 refused → 1. The one refusal
-   left is a use inside a closure, which the law keeps because it may run
-   later. End-to-end, an
+   erasure. Measured on `crates/rheo-rust/src`: **15 refused → 4**, proposals
+   **1 → 12**, and the rest move to `no test` (the covering-test gate is the
+   remaining limit, by design); `spec_rust.rs`: 5 refused → 1 (5 proposed). The
+   law accepts only an exact line substitution; a reorder, a duplicate, a use
+   under a guard, a closure that may run later, a destructuring pattern, or a
+   name that is a prefix of a longer token still refuses. End-to-end, an
    agent-written `first_word` in `tmpagent/opt-probe` was rewritten by the law
    with its covering test, tests green, and re-optimised to canonical. (c)
    **Done:** a reduction's integer type is the declaration's. (d) General

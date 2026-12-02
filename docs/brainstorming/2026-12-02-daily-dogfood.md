@@ -55,10 +55,11 @@ covering test remains the oracle; this law changes which rewrites may be
    language list; `.ts` splits. Test: `a_destination_is_a_path_shaped_tail`.
 2. **Done.** Use-coverage in `erased_binding`: a single adjacent read whose
    covered line the rewrite carries with the initializer is a substitution.
-   Measured: `rheo-rust/src` **15 refused → 1** (1 → 15 proposed, the rest `no
-   test`); `spec_rust.rs` 5 → 1. The one kept refusal is a closure use, which
-   may run later. End-to-end `first_word` rewrite applied with its covering
-   test.
+   Measured: `rheo-rust/src` **15 refused → 4** (1 → 12 proposed, the rest `no
+   test`); `spec_rust.rs` 5 → 1. The law accepts only the exact line
+   substitution; a reorder, a duplicate, a guard, a closure, a destructuring
+   pattern, or a prefix token refuses. End-to-end `first_word` rewrite applied
+   with its covering test.
 3. **Open.** General function synthesis beyond literal templates (R1'); a
    `Code a typescript function … in x.ts` prompt is claimed by a similarly
    named book before the builder.

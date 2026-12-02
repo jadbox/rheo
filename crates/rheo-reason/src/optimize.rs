@@ -19,7 +19,9 @@
 /// in Rust, the same plus `var ` in TypeScript, and an empty slice for Python's
 /// bare `name = value`. The law is one; only the spelling is the adapter's.
 pub fn erased_binding(before: &str, after: &str, declarations: &[&str]) -> Option<String> {
-    let lines: Vec<&str> = before.lines().collect();
+    // The caller's body may begin or end with the brace's newline; the
+    // rewrite is trimmed. Both sides read the same lines.
+    let lines: Vec<&str> = before.trim_matches('\n').lines().collect();
     for (at, line) in lines.iter().enumerate() {
         let line = line.trim();
         let Some((pattern, value)) = declared_binding(line, declarations) else {
@@ -31,12 +33,17 @@ pub fn erased_binding(before: &str, after: &str, declarations: &[&str]) -> Optio
         let name = pattern
             .trim()
             .trim_start_matches("mut ")
-            .split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
+            .split(|ch: char| !(ch.is_alphanumeric() || ch == '_'))
             .next()
             .unwrap_or("")
             .to_string();
+        // A destructuring pattern is several names in one place; one slot's
+        // value is not the initializer, so the law cannot prove it.
         if name.is_empty() {
             continue;
+        }
+        if pattern.contains(',') {
+            return Some(name);
         }
         // Any identifier token in the rewrite counts as a reference -- a
         // field label, an argument, a lone name. The match is by token, not
@@ -52,6 +59,9 @@ pub fn erased_binding(before: &str, after: &str, declarations: &[&str]) -> Optio
         // is evaluated once at the same point in the sequence. A second read,
         // an intervening statement, or an initializer absent from the rewrite
         // is still an erasure.
+        let Some(use_line) = lines.get(at + 1) else {
+            return Some(name);
+        };
         let uses: usize = lines
             .iter()
             .enumerate()
@@ -62,26 +72,38 @@ pub fn erased_binding(before: &str, after: &str, declarations: &[&str]) -> Optio
         // A closure or lambda on the use line may run later, so moving the
         // initializer into it would change when the value is evaluated. The
         // law keeps the binding there.
-        let deferred = at + 1 < lines.len()
-            && (lines[at + 1].contains('|')
-                || lines[at + 1].contains("=>")
-                || lines[at + 1].contains("lambda "));
-        // The law may parenthesise the substituted expression; both forms are
-        // the same substitution.
-        let substituted = [initializer.to_string(), format!("({initializer})")]
+        let deferred = use_line.contains('|')
+            || use_line.contains("=>")
+            || use_line.contains("lambda ")
+            || use_line.contains("function ")
+            || use_line.contains("def ");
+        // A receiver is not checked: a borrowing method (`s.split(…)`) and a
+        // mutating one (`v.push(…)`) are the same spelling without a type.
+        let receiver = false;
+        // The rewrite must be this substitution at this point, not one that
+        // duplicates or reorders it: drop the declaration line, put the
+        // initializer at the covered use, and leave every other line as it
+        // was. The law may parenthesise the substituted expression.
+        let after_lines: Vec<String> = after.trim_matches('\n').lines().map(squeeze_line).collect();
+        let exact = [initializer.to_string(), format!("({initializer})")]
             .into_iter()
-            .filter_map(|value| substitute_token(lines[at + 1], &name, &value))
-            .any(|line| {
-                after
-                    .lines()
-                    .any(|other| squeeze_line(other) == squeeze_line(&line))
+            .filter_map(|value| substitute_token(use_line, &name, &value))
+            .any(|substituted| {
+                let expected: Vec<String> = lines
+                    .iter()
+                    .enumerate()
+                    .filter(|(index, _)| *index != at)
+                    .map(|(index, line)| {
+                        if index == at + 1 {
+                            squeeze_line(&substituted)
+                        } else {
+                            squeeze_line(line)
+                        }
+                    })
+                    .collect();
+                expected == after_lines
             });
-        if uses == 1
-            && at + 1 < lines.len()
-            && mention_count(lines[at + 1], &name) == 1
-            && !deferred
-            && substituted
-        {
+        if uses == 1 && mention_count(use_line, &name) == 1 && !deferred && !receiver && exact {
             continue;
         }
         return Some(name);
@@ -104,9 +126,13 @@ fn declared_binding<'a>(line: &'a str, declarations: &[&str]) -> Option<(&'a str
         }
         return Some((name, value));
     }
-    let rest = declarations
-        .iter()
-        .find_map(|declaration| line.strip_prefix(declaration))?;
+    // A keyword is followed by whitespace, however the source spells it
+    // (a tab, a non-breaking space): `let\tx` is a binding.
+    let rest = declarations.iter().find_map(|declaration| {
+        let keyword = declaration.trim_end();
+        line.strip_prefix(keyword)
+            .filter(|rest| rest.starts_with(char::is_whitespace))
+    })?;
     let (pattern, value) = rest.split_once('=')?;
     if value.starts_with(['=', '>']) {
         return None;
@@ -168,35 +194,48 @@ fn squeeze_line(line: &str) -> String {
     line.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// How many times `name` occurs as an identifier token, outside a quoted span.
+/// How many times `name` occurs as an identifier token, outside a quoted span
+/// and outside a line comment. A name in a comment is data, not a use.
 fn mention_count(line: &str, name: &str) -> usize {
+    let chars: Vec<char> = line.chars().collect();
     let mut count = 0;
     let mut token = String::new();
     let mut quote: Option<char> = None;
-    for ch in line.chars().chain(std::iter::once(' ')) {
+    let mut at = 0usize;
+    while at < chars.len() {
+        let ch = chars[at];
         if let Some(close) = quote {
             if ch == close {
                 quote = None;
             }
+            at += 1;
             continue;
         }
         if matches!(ch, '"' | '\'') {
             quote = Some(ch);
             token.clear();
+            at += 1;
             continue;
         }
-        if ch.is_ascii_alphanumeric() || ch == '_' {
+        if ch == '/' && chars.get(at + 1) == Some(&'/') {
+            break;
+        }
+        if ch.is_alphanumeric() || ch == '_' {
             token.push(ch);
+            at += 1;
             continue;
         }
         if token == name {
             count += 1;
         }
         token.clear();
+        at += 1;
+    }
+    if token == name {
+        count += 1;
     }
     count
 }
-
 /// A value that carries no computation.
 fn literal_value(value: &str) -> bool {
     let value = value.trim().trim_end_matches(';').trim();
@@ -1377,6 +1416,62 @@ mod proof_obligation_tests {
                 "let f = || (read(p)?) + 1;",
                 &["let "]
             ),
+            Some("x".to_string())
+        );
+    }
+
+    #[test]
+    fn the_guard_refuses_a_rewrite_that_is_not_the_substitution() {
+        // A trailing binding is a refusal, never an index panic.
+        assert_eq!(
+            erased_binding("let x = read(p)?;", "paint(1);", &["let "]),
+            Some("x".to_string())
+        );
+        // A name in a comment is not a use.
+        assert_eq!(
+            erased_binding("let n = read();\npaint(n);", "paint(1); // n", &["let "]),
+            Some("n".to_string())
+        );
+        // A reordered call is not the same point in the sequence.
+        assert_eq!(
+            erased_binding("let x = g();\nf(x);", "h();\nf(g());", &["let "]),
+            Some("x".to_string())
+        );
+        // A duplicated call is not one use.
+        assert_eq!(
+            erased_binding(
+                "let x = compute();\nuse_it(x);",
+                "use_it(compute());\nuse_it(compute());",
+                &["let "]
+            ),
+            Some("x".to_string())
+        );
+        // A use moved under a guard is not the same point.
+        assert_eq!(
+            erased_binding(
+                "let v = compute();\n    consume(v);",
+                "if debug {\n    consume(compute());\n}",
+                &["let "]
+            ),
+            Some("v".to_string())
+        );
+        // A destructuring pattern is several names in one place.
+        assert_eq!(
+            erased_binding("a, b = pair()\nuse(a, b)", "use(pair(), b)", &[]),
+            Some("a".to_string())
+        );
+        // A tab after the keyword is still a binding.
+        assert_eq!(
+            erased_binding(
+                "let\tx = read(p)?;\n    paint(1);",
+                "    paint(1);",
+                &["let "]
+            ),
+            Some("x".to_string())
+        );
+        // A non-ASCII suffix is a different token.
+        assert_eq!(
+            erased_binding("let x = read();\nuse(xé);", "use(xé);", &["let "]),
             Some("x".to_string())
         );
     }
