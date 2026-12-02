@@ -549,7 +549,11 @@ fn explain_body(name: &str, body: &str) -> Result<String, String> {
 /// A body as a run of clauses, one per top-level statement. The loop's block
 /// brackets its steps; everything after it is a step of the same sequence.
 fn statement_sequence(name: &str, prefix: &str, rest: &str) -> Result<String, String> {
-    let block: Vec<&str> = rest.lines().collect();
+    // `rest` is logical text: a triple-quoted value still carries its embedded
+    // newlines. Splitting on `\n` would cut the value (and the arm that holds
+    // it), so the splitter sees logical lines again.
+    let logical = logical_lines(rest)?;
+    let block: Vec<&str> = logical.iter().map(String::as_str).collect();
     let clauses = body_clauses(&block)?;
     if clauses.is_empty() {
         return Err("a Python body is outside the declared shapes".to_string());
@@ -733,6 +737,34 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
 /// A body's clauses. `nested` is true when the block is a statement inside a
 /// larger body (a recovery arm, a loop body): there a `return` is a step, and
 /// only the whole body's value is spelled `returns`.
+/// A logical line is one statement even when a triple-quoted value inside it
+/// carries physical newlines. Strip the statement's own indent from every
+/// embedded line, so the span is context-free; the writer re-adds the pad.
+fn dedent_logical(text: &str, indent: usize) -> String {
+    let head = text.trim_start();
+    // A nested declaration owns its own span and dedents it by the block
+    // indent; dedenting it here too would strip the docstring twice.
+    if !text.contains('\n')
+        || head.starts_with("def ")
+        || head.starts_with("class ")
+        || head.starts_with("async def ")
+    {
+        return text.to_string();
+    }
+    let mut out = String::with_capacity(text.len());
+    for (index, line) in text.lines().enumerate() {
+        if index > 0 {
+            out.push('\n');
+        }
+        if index == 0 {
+            out.push_str(line.trim_start());
+        } else {
+            out.push_str(&strip_indent(line.trim_end(), indent));
+        }
+    }
+    out
+}
+
 fn body_clauses_in(block: &[&str], nested: bool) -> Result<Vec<String>, String> {
     let mut out = Vec::new();
     // A note before an arm header belongs to that arm; it is consumed when the
@@ -750,7 +782,12 @@ fn body_clauses_in(block: &[&str], nested: bool) -> Result<Vec<String>, String> 
             continue;
         }
         let indent = indent_of(line);
-        let text = line.trim();
+        // A logical line that carries a multi-line string keeps the string's
+        // physical lines. The span is made context-free here: the statement's
+        // own indent is stripped from every embedded line, so the writer's pad
+        // reproduces the source instead of stacking on the string's content.
+        let dedented = dedent_logical(line.trim(), indent);
+        let text = dedented.as_str();
         // A comment on its own line is documentation the sentence carries as
         // its own step: dropping it would let a rewrite erase the source's
         // note, and keeping it in the body but not the sentence would make
@@ -1201,6 +1238,7 @@ fn body_clauses_in(block: &[&str], nested: bool) -> Result<Vec<String>, String> 
             // run, which belongs to the next sibling, is dropped.
             let mut span: Vec<String> = block[at..end]
                 .iter()
+                .flat_map(|line| line.split('\n'))
                 .map(|line| strip_indent(line.trim_end(), indent))
                 .collect();
             while span.last().is_some_and(|line| line.trim().is_empty()) {
@@ -4227,6 +4265,19 @@ class NotAHeader:
         let text = explain_function(source, "f").expect("f-string");
         assert!(!text.contains("binds"), "{text}");
         assert!(text.contains("print("), "{text}");
+    }
+
+    #[test]
+    fn a_triple_quoted_value_in_an_else_arm_re_reads() {
+        // The else arm holds a multi-line f-string. The logical line is one
+        // statement; the string's physical lines keep their content, and the
+        // written function re-explains to the same sentence.
+        let source = "def f(self):\n    try:\n        x = 1\n    except Exception:\n        return str(self)\n    else:\n        return dedent(\n            f\"\"\"\n            {self.x}\n\n            Uncaught\n            \"\"\".strip()\n        )\n";
+        let text = explain_function(source, "f").expect("triple value");
+        let spec = rheo_reason::adapter::project_prose("p", &text).expect("project");
+        let made = synthesize_spec("f", "self", &spec).expect("emit");
+        let again = explain_function(&made.source, "f").expect("re-read");
+        assert_eq!(again, text);
     }
 
     #[test]
