@@ -1441,6 +1441,14 @@ a borrow of a temporary into a longer-lived expression (`&(f(x)?)`); the
 borrow checker then refuses the candidate and the batch reverts — the compiler
 is the oracle for that class, not the law.
 
+**A borrowed temporary keeps its owner.** A computed initializer whose single
+use takes a reference (`strip_lead(name, &value_text)`) does not inline:
+substituting it writes `&(expr?)`, a temporary the returned reference may
+outlive, so the binding stays and the rewrite refuses by name
+(`the rewrite would borrow a temporary`). A place initializer (a name or a
+field path) already has the owner its reference needs and may inline. The
+distinction is the initializer's form, not the method's name.
+
 **A reduction's integer type is the declaration.** A sum, product, minimum, or
 maximum emits the integer type the signature returns; `i64` is only the
 unannotated default. Assuming `i64` made the optimizer refuse its own applied

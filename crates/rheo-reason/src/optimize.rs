@@ -111,6 +111,77 @@ pub fn erased_binding(before: &str, after: &str, declarations: &[&str]) -> Optio
     None
 }
 
+/// A binding whose single use takes a reference (`&name`): substituting a
+/// computed initializer there makes a temporary the result may outlive, so the
+/// binding keeps its owner. A place initializer (a name or field path) already
+/// has the owner its reference needs.
+pub fn borrowed_initializer(before: &str, after: &str, declarations: &[&str]) -> Option<String> {
+    let lines: Vec<&str> = before.trim_matches('\n').lines().collect();
+    for (at, line) in lines.iter().enumerate() {
+        let line = line.trim();
+        let Some((pattern, value)) = declared_binding(line, declarations) else {
+            continue;
+        };
+        let name = pattern
+            .trim()
+            .trim_start_matches("mut ")
+            .split(|ch: char| !(ch.is_alphanumeric() || ch == '_'))
+            .next()
+            .unwrap_or("")
+            .to_string();
+        if name.is_empty() || pattern.contains(',') {
+            continue;
+        }
+        // A computed value is a temporary; a place is not.
+        if !value.contains('(') && !value.contains('?') {
+            continue;
+        }
+        let Some(use_line) = lines.get(at + 1) else {
+            continue;
+        };
+        let uses: usize = lines
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| *index != at)
+            .map(|(_, other)| mention_count(other, &name))
+            .sum();
+        let kept = after.lines().any(|other| mentions(other, &name));
+        if uses == 1 && !kept && referenced_token(use_line, &name) {
+            return Some(name);
+        }
+    }
+    None
+}
+
+/// Whether the line takes a reference to the token `name` (`&name`, `&mut name`).
+fn referenced_token(line: &str, name: &str) -> bool {
+    let chars: Vec<char> = line.chars().collect();
+    let mut at = 0usize;
+    while at < chars.len() {
+        if chars[at] != '&' {
+            at += 1;
+            continue;
+        }
+        let mut next = at + 1;
+        while next < chars.len() && chars[next].is_whitespace() {
+            next += 1;
+        }
+        // `&mut name` and a plain `&name`.
+        let rest: String = chars[next..].iter().take(name.len() + 4).collect();
+        let rest = rest.strip_prefix("mut ").unwrap_or(&rest);
+        if rest.starts_with(name)
+            && rest[name.len()..]
+                .chars()
+                .next()
+                .is_none_or(|ch| !(ch.is_alphanumeric() || ch == '_'))
+        {
+            return true;
+        }
+        at = next;
+    }
+    false
+}
+
 /// One binding's `(pattern, value)` in the adapter's spelling.
 fn declared_binding<'a>(line: &'a str, declarations: &[&str]) -> Option<(&'a str, &'a str)> {
     if declarations.is_empty() {
@@ -1417,6 +1488,37 @@ mod proof_obligation_tests {
                 &["let "]
             ),
             Some("x".to_string())
+        );
+    }
+
+    #[test]
+    fn a_computed_binding_borrowed_by_its_use_keeps_its_owner() {
+        // `&(expr?)` makes a temporary the returned `&str` outlives.
+        assert_eq!(
+            borrowed_initializer(
+                "let value_text = explain_after_bindings(name, value)?;\n    let value_tail = strip_lead(name, &value_text)?;",
+                "let value_tail = strip_lead(name, &(explain_after_bindings(name, value)?))?;",
+                &["let ", "const "]
+            ),
+            Some("value_text".to_string())
+        );
+        // A place initializer already owns its value.
+        assert_eq!(
+            borrowed_initializer(
+                "let text = self.text;\nlet head = strip_lead(name, &text)?;",
+                "let head = strip_lead(name, &(self.text))?;",
+                &["let "]
+            ),
+            None
+        );
+        // A plain value use is the ordinary substitution.
+        assert_eq!(
+            borrowed_initializer(
+                "let value = read(p)?;\nprint(value);",
+                "print(read(p)?);",
+                &["let "]
+            ),
+            None
         );
     }
 

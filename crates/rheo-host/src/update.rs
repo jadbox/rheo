@@ -1948,6 +1948,20 @@ fn optimize_file_with(
             }
             candidate
         };
+        // A computed binding borrowed by its single use must keep its owner:
+        // `strip_lead(name, &value_text)` cannot become `…&(expr?)` when the
+        // result outlives the statement.
+        if let Some(borrowed) = rheo_reason::optimize::borrowed_initializer(
+            current,
+            &rewritten_body,
+            &["let ", "const "],
+        ) {
+            report.refused.push((
+                name,
+                format!("the rewrite would borrow a temporary (`{borrowed}`)"),
+            ));
+            continue;
+        }
         // The proof obligation: a rewrite may not erase a binding that names a
         // computation. `let x = 1;` is a literal and may go; `let program =
         // parse(&input)?;` is a step the source named.
