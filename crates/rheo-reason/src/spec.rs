@@ -1829,9 +1829,12 @@ pub fn request_clause(text: &str) -> Result<(String, Option<String>, String), St
     let (name, signature, clause) = request_parts(&lowered, text.trim())?;
     // The target file is the caller's: `… to src/lib.rs` names where the
     // function goes, not what it does.
+    // A destination is a path, not an expression: `part.trim()` is the
+    // clause's value, and a method call is never the file the function goes to.
     let clause = match clause.rsplit_once(" to ") {
         Some((head, target))
             if target.split_whitespace().count() == 1
+                && !target.contains('(')
                 && (target.contains('.') || target.contains('/') || target.contains('\\')) =>
         {
             head
@@ -3393,7 +3396,11 @@ fn reduction_binders(text: &str) -> (String, Option<(String, String)>) {
         None => return (text.to_string(), None),
     };
     let accumulator = accumulator.trim().trim_start_matches('`').trim();
-    let element = rest.trim().trim_end_matches(['.', ',', ';']).trim_matches('`').trim();
+    let element = rest
+        .trim()
+        .trim_end_matches(['.', ',', ';'])
+        .trim_matches('`')
+        .trim();
     if !crate::spec::plain_ident(accumulator) || !crate::spec::plain_ident(element) {
         return (text.to_string(), None);
     }

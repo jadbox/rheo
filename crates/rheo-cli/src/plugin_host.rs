@@ -815,6 +815,8 @@ const AUTHORING_VERBS: &[&str] = &[
     "scaffold",
     "init",
     "initialize",
+    // "Code a function ..." is an authoring verb in the user's own speech.
+    "code",
 ];
 
 /// Verbs that edit an artifact that already exists.

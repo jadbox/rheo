@@ -2289,6 +2289,55 @@ fn ask_fix_changes_a_private_item_across_files_when_rust_analyzer_is_available()
 }
 
 #[test]
+fn code_a_typescript_function_writes_a_typed_file() {
+    // A prose construct names its destination and its language; the file it
+    // writes must type-check under the strictest ordinary flags.
+    let Ok(tsc) = Command::new("tsc").arg("--version").output() else {
+        eprintln!("skip: tsc not installed");
+        return;
+    };
+    if !tsc.status.success() {
+        eprintln!("skip: tsc not usable");
+        return;
+    }
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("agent-code-ts-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("construct root");
+    let output = Command::new(binary())
+        .args([
+            "-p",
+            "Code a typescript function named doubled that maps each value in values to value * 2 in tool.ts",
+            "--root",
+            dir.to_str().expect("path"),
+        ])
+        .output()
+        .expect("construct");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    assert!(!stdout.contains("library:"), "{stdout}");
+    let path = dir.join("tool.ts");
+    let source = fs::read_to_string(&path).expect("the construct writes the named file");
+    assert!(
+        source.contains("export function doubled(values: number[]): number[]"),
+        "{source}"
+    );
+    let check = Command::new("tsc")
+        .args(["--noEmit", "--strict", path.to_str().expect("source path")])
+        .output()
+        .expect("tsc");
+    assert!(
+        check.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&check.stdout),
+        String::from_utf8_lossy(&check.stderr)
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn ask_fix_imports_a_local_typescript_name_when_the_server_is_available() {
     let Ok(tsc) = Command::new("tsc").arg("--version").output() else {
         eprintln!("skip: tsc not installed");

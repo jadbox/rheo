@@ -2110,17 +2110,24 @@ fn reduce_noun(text: &str) -> Option<&'static str> {
     .find_map(|(suffix, noun)| (text == suffix).then_some(noun))
 }
 
-/// The receiver of a transform, without an `iter().copied()` adapter.
+/// The receiver of a transform, without an `iter().copied()` adapter. The
+/// receiver may be a call chain of its own (`text.split(',')`): a collection
+/// is an expression, not only a name. A filter or map inside it is a
+/// composition with its own law, so it is not a base here.
 fn simple_base(text: &str) -> Option<&str> {
     let base = text.trim();
     let base = base
         .strip_suffix(".iter().copied()")
         .or_else(|| base.strip_suffix(".iter()"))
         .unwrap_or(base);
+    let allowed = |ch: char| {
+        ch.is_ascii_alphanumeric()
+            || matches!(ch, '_' | '(' | ')' | ',' | '\'' | '"' | '.' | ':' | ' ')
+    };
     (!base.is_empty()
-        && base
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_'))
+        && !base.contains(".filter(")
+        && !base.contains(".map(")
+        && base.chars().all(allowed))
     .then_some(base)
 }
 

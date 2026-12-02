@@ -1354,6 +1354,23 @@ keyword; only the unterminated tail expression is the value. A restated span
 carries no final terminator — the emitter owns punctuation — so a flat control
 statement is validated by its head and terminated on the way out.
 
+**A code request is not a book question.** A prompt that names a code artifact —
+an authoring verb (`code`, `make`, `write`, `build`, …) plus a code noun or a
+path-shaped destination — is the code path's, even when one of its words also
+matches a library title (`typescript` must not become a book). The compound
+`code review`/`code audit`/`code check` names the reader, not an authoring
+verb: the object is a document to judge. The destination
+is a path-shaped tail (`in <path>` or `to <path>`), never an expression:
+`to part.trim()` is the clause's value, and a method call is never the file.
+A relative destination resolves against the request root, and the crate root is
+the process directory (`.`), never the empty path.
+
+**A transform's receiver is an expression, not only a name.** `text.split(',')`
+is the collection a map reads, exactly as `values` is; a call chain whose own
+`.filter(`/`.map(` is a composition with its own law, not a base. The reader
+and the writer share the shape, so a generated `split(…).map(…).collect()`
+re-projects to the spec that emitted it.
+
 **A rewrite may not drop what the sentence cannot carry.** A comment is
 documentation, not code: the reader strips it before any law, and the sentence
 has no slot for it. So a rewrite that reprints a body and would remove a

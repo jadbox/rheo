@@ -585,6 +585,16 @@ pub(crate) fn classify(prompt: &str) -> Request {
     if is_repair(&prompt) {
         return Request::Repair { prompt };
     }
+    // `code review <path>` is the reader's: the object is a document to judge,
+    // not a file to author. `code` is an authoring verb, but this sentence's
+    // verb is `review`.
+    let lower = prompt.to_ascii_lowercase();
+    if ["code review", "code audit", "code check"]
+        .iter()
+        .any(|cue| lower.starts_with(cue))
+    {
+        return Request::Question { prompt };
+    }
     // A contextual how-to (`How do I make a file...`) is still an action.
     // Strip the question wrapper before asking the planners.
     let routed = crate::plugin_host::clean_action_prompt(&prompt);
@@ -703,7 +713,17 @@ mod tests {
                 Intent::Unsupported,
             ),
             ("build a react login form", Intent::Construct),
+            (
+                "Code a typescript function named doubled that maps each value in values to value * 2 in ts/construct.ts",
+                Intent::Construct,
+            ),
             ("rename add to sum in src/lib.rs", Intent::Action),
+            // `code` is an authoring verb, but `code review` names the reader.
+            ("code review src/lib.rs", Intent::Question),
+            (
+                "add a function named parse_tags(text: &str) -> Vec<&str> that maps each part in text.split_whitespace() to part.trim() to src/parse_tags.rs",
+                Intent::Unsupported,
+            ),
         ];
         for (prompt, expected) in cases {
             assert_eq!(classify(prompt).intent(), expected, "{prompt}");

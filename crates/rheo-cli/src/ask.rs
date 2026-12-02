@@ -1069,6 +1069,13 @@ pub(crate) fn pre_resolve(args: &[String]) -> Result<Option<ExitCode>, String> {
     if rheo_build::recognizes(&prompt) {
         return Ok(None);
     }
+    // A request that names a code artifact is the code path's, even when a word
+    // in it matches a library title: `typescript` must not become a book.
+    // `code_request` is a routing predicate; the builder or the adapter still
+    // refuses an artifact it cannot construct.
+    if rheo_build::code_request(&prompt) {
+        return Ok(None);
+    }
     let registry = crate::plugin_host::CliRegistry::load();
     let Some(output) = registry.resolve_pre(&crate::plugin_host::PreContext {
         question: &prompt,
@@ -4069,10 +4076,7 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
                     ("label", Json::string("answer")),
                     (
                         "detail",
-                        Json::string(format!(
-                            "{} attested suggestions",
-                            found.lines.len()
-                        )),
+                        Json::string(format!("{} attested suggestions", found.lines.len())),
                     ),
                     ("question", Json::string(q)),
                     ("count", Json::number(found.lines.len())),
@@ -4099,11 +4103,8 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
                     ]));
                 }
                 let rows: Vec<plugin_api::Json> = rows.iter().map(plugin_json).collect();
-                let mut envelope = rheo_effect::Envelope::rows(
-                    None,
-                    rheo_effect::Basis::Declared,
-                    rows,
-                );
+                let mut envelope =
+                    rheo_effect::Envelope::rows(None, rheo_effect::Basis::Declared, rows);
                 envelope.reason_code = "suggested".to_string();
                 println!("{}", envelope.render());
             } else {

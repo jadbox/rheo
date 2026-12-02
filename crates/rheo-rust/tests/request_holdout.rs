@@ -14,6 +14,11 @@ const BUILT: &[&str] = &[
     "add a function named lower(text: &str) -> String that turns text into lowercase",
     "add a function named first_negative(values: &[i64]) -> Option<i64> that returns the first `value` in `values` when `value < 0`, or `None` when there is none",
     "add a function named first_negative_index(values: &[i64]) -> i64 that returns the index of the first `value` in `values` when `value < 0`, or `-1` when there is none",
+    // A collection is an expression, not only a name: the split call is the
+    // map's receiver, and the trailing `to part.trim()` is the value, never a
+    // file destination.
+    "add a function named parse_tags(text: &str) -> Vec<&str> that maps each part in text.split(\",\") to part.trim()",
+    "add a function named trim_parts(text: &str) -> Vec<&str> that maps each part in text.split_whitespace() to part.trim()",
 ];
 
 const REFUSED: &[(&str, &str)] = &[

@@ -110,72 +110,8 @@ fn run_request(mut request: Request) -> Result<Option<ExitCode>, String> {
             // A certified construct: the request projects to a spec, the
             // emitted body re-projects to that spec, and the function is
             // written whole. A request outside the grammar refuses.
-            let Some(root) = request.root.clone() else {
-                return Err(
-                    "a certified request needs --root <dir>; no file is written without one"
-                        .to_string(),
-                );
-            };
-            let lower = request.prompt.to_lowercase();
-            // The target's extension decides the language; a word is the
-            // fallback when no file is named (`one law, many projections`).
-            let target_ts = request
-                .prompt
-                .rsplit_once(" to ")
-                .map(|(_, file)| file.trim().to_ascii_lowercase())
-                .is_some_and(|file| {
-                    [".ts", ".tsx", ".js", ".jsx"]
-                        .iter()
-                        .any(|ext| file.ends_with(ext))
-                });
-            let typescript =
-                target_ts || lower.contains("typescript") || lower.contains("javascript");
-            if typescript {
-                let prompt = request
-                    .prompt
-                    .replace("TypeScript function", "function")
-                    .replace("typescript function", "function")
-                    .replace("JavaScript function", "function")
-                    .replace("javascript function", "function");
-                if let Ok((made, _, explanation)) = rheo_ts::request_loop(&prompt) {
-                    let target = construct_target(&request.prompt).map(|target| {
-                        let path = Path::new(&target);
-                        if path.is_absolute() {
-                            path.to_path_buf()
-                        } else {
-                            root.join(path)
-                        }
-                    });
-                    // A type the function names may be declared and exported
-                    // by a sibling module; the construct carries the import so
-                    // the new file type-checks in the project.
-                    let source = ts_with_imports(&made.source, target.as_deref(), &root);
-                    verify_ts(&source, target.as_deref())?;
-                    write_construct(
-                        &root,
-                        "ts",
-                        &made.name,
-                        &source,
-                        &explanation,
-                        construct_target(&request.prompt).as_deref(),
-                        request.json,
-                    )?;
-                    return Ok(Some(ExitCode::SUCCESS));
-                }
-            }
-            if let Ok((generated, _, explanation)) = rheo_rust::request_loop(&request.prompt) {
-                let target = construct_target(&request.prompt);
-                verify_rust_in_crate(&generated.source, target.as_deref().map(Path::new))?;
-                write_construct(
-                    &root,
-                    "rs",
-                    &generated.name,
-                    &generated.source,
-                    &explanation,
-                    construct_target(&request.prompt).as_deref(),
-                    request.json,
-                )?;
-                return Ok(Some(ExitCode::SUCCESS));
+            if let Some(code) = adapter_construct(&request)? {
+                return Ok(Some(code));
             }
             return Err(format!(
                 "refused: no attested code plan for `{}`; name a file and an attested source",
@@ -190,6 +126,12 @@ fn run_request(mut request: Request) -> Result<Option<ExitCode>, String> {
                 &request.prompt,
             )) =>
         {
+            // An authoring verb owns a sentence the build grammar does not
+            // recognize; the language adapters get the first attempt, and the
+            // goal boundary is the named refusal after them.
+            if let Some(code) = adapter_construct(&request)? {
+                return Ok(Some(code));
+            }
             return Err(format!("refused: {}", rheo_build::refusal(&request.prompt)));
         }
         Intent::Action | Intent::Construct => {}
@@ -1621,8 +1563,113 @@ fn import_parts(line: &str) -> Option<(Vec<String>, &str)> {
 
 /// The file a request names after ` to `, when it has an extension (the
 /// target file); a trailing clause without one is not a path.
+/// A certified construct, tried by the language adapters. Returns `None`
+/// when no adapter plan matches, so the caller keeps its own named refusal.
+fn adapter_construct(request: &Request) -> Result<Option<ExitCode>, String> {
+    let Some(root) = request.root.clone() else {
+        return Err(
+            "a certified request needs --root <dir>; no file is written without one".to_string(),
+        );
+    };
+    let lower = request.prompt.to_lowercase();
+    let target = construct_target(&request.prompt);
+    // The target's extension decides the language; a word is the fallback when
+    // no file is named (one law, many projections).
+    let target_ts = target.as_deref().is_some_and(|file| {
+        let file = file.to_ascii_lowercase();
+        [".ts", ".tsx", ".js", ".jsx"]
+            .iter()
+            .any(|ext| file.ends_with(ext))
+    });
+    let typescript = target_ts || lower.contains("typescript") || lower.contains("javascript");
+    if typescript {
+        // The destination is the file the request names, not part of the
+        // mechanism: strip it before the adapter reads the sentence.
+        let prompt = codify(&without_destination(&request.prompt, target.as_deref()))
+            .replace("TypeScript function", "function")
+            .replace("typescript function", "function")
+            .replace("JavaScript function", "function")
+            .replace("javascript function", "function");
+        if let Ok((made, _, explanation)) = rheo_ts::request_loop(&prompt) {
+            let path = target.as_ref().map(|target| {
+                let path = Path::new(target);
+                if path.is_absolute() {
+                    path.to_path_buf()
+                } else {
+                    root.join(path)
+                }
+            });
+            // A type the function names may be declared and exported by a
+            // sibling module; the construct carries the import so the new file
+            // type-checks in the project.
+            let source = ts_with_imports(&made.source, path.as_deref(), &root);
+            verify_ts(&source, path.as_deref())?;
+            write_construct(
+                &root,
+                "ts",
+                &made.name,
+                &source,
+                &explanation,
+                target.as_deref(),
+                request.json,
+            )?;
+            return Ok(Some(ExitCode::SUCCESS));
+        }
+    }
+    let prompt = codify(&without_destination(&request.prompt, target.as_deref()));
+    if let Ok((generated, _, explanation)) = rheo_rust::request_loop(&prompt) {
+        verify_rust_in_crate(&generated.source, target.as_deref().map(Path::new))?;
+        write_construct(
+            &root,
+            "rs",
+            &generated.name,
+            &generated.source,
+            &explanation,
+            target.as_deref(),
+            request.json,
+        )?;
+        return Ok(Some(ExitCode::SUCCESS));
+    }
+    Ok(None)
+}
+
+/// The adapters' construction verb is `make`; `code` is the user's synonym
+/// for the same authoring. One alias, not a phrase table.
+fn codify(prompt: &str) -> String {
+    let lower = prompt.to_ascii_lowercase();
+    if lower.starts_with("code a ") {
+        format!("make a {}", &prompt["code a ".len()..])
+    } else if lower.starts_with("code ") {
+        format!("make {}", &prompt["code ".len()..])
+    } else {
+        prompt.to_string()
+    }
+}
+
+/// The sentence without its destination clause: the adapter reads the
+/// mechanism, and the destination is the file's, not the body's.
+fn without_destination(prompt: &str, target: Option<&str>) -> String {
+    let Some(target) = target else {
+        return prompt.to_string();
+    };
+    let Some(before) = prompt.strip_suffix(target) else {
+        return prompt.to_string();
+    };
+    let before = before.trim_end();
+    for separator in ["in", "to"] {
+        if let Some(base) = before.strip_suffix(separator) {
+            return base.trim_end().to_string();
+        }
+    }
+    before.to_string()
+}
+
 fn construct_target(prompt: &str) -> Option<String> {
-    let (_, file) = prompt.rsplit_once(" to ")?;
+    // The sentence names the file with `to` or `in`; the tail's last token is
+    // the path. `in values` is an operand, not a destination.
+    let (_, file) = prompt
+        .rsplit_once(" to ")
+        .or_else(|| prompt.rsplit_once(" in "))?;
     let file = file.trim();
     let last = file.split_whitespace().last().unwrap_or(file);
     (last.contains('.') || last.contains('/')).then(|| last.to_string())
@@ -1712,7 +1759,15 @@ fn crate_root(start: &Path) -> Option<std::path::PathBuf> {
     start
         .ancestors()
         .find(|directory| directory.join("Cargo.toml").is_file())
-        .map(|directory| directory.to_path_buf())
+        // A relative `src` finds the crate at the empty ancestor; the process
+        // directory is `.`, never "" (a spawn with an empty cwd is ENOENT).
+        .map(|directory| {
+            if directory.as_os_str().is_empty() {
+                std::path::PathBuf::from(".")
+            } else {
+                directory.to_path_buf()
+            }
+        })
 }
 
 /// TypeScript's compiler is the type authority for the TS construct. When the
