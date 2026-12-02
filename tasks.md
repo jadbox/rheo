@@ -92,9 +92,12 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
    **reader** is the one writer, the CLI passes the bytes through, a refusal is
    an empty body plus `reason`, and the support gate/cert read the envelope.
    The service wrapper landed (`3732df6b`): `response_format: json_object`
-   asks the reader for `--json` and passes the envelope through. Remaining:
-   the scope/branch/suggest branches, the profile/ledger path, and construction
-   (still a plan).
+   asks the reader for `--json` and passes the envelope through. The
+   profile/ledger path landed (`63a6b866`): the headline is `rows[0].detail`,
+   the table is witness rows, a proof/support failure is one `failure` row with
+   its evidence, and the early refusals use the same envelope. Remaining: the
+   scope/branch/suggest branches and construction (still a plan); the service
+   has no profile path (it reads through `rheo-read`).
 3. **Composable effects: E1b → E5.** E1a landed (`18272e26`): an effect is a
    catalog key and typed args (`PageEffect`), the `chance` row is data, and the
    renderer looks it up with no kind `match`; the roll server's source is

@@ -1,6 +1,6 @@
 # 0179 — The answer body is one row plus witnesses
 
-**Status:** accepted; the library answer path landed (2026-12-02). The profile/ledger path and the service wrapper remain.
+**Status:** accepted and landed for the library and profile/ledger answer paths (2026-12-02); the service wrapper passes the reader envelope through. The scope/branch/suggest answer branches remain.
 
 ## The question
 
@@ -65,7 +65,9 @@ rows[1..] = { label: "witness", detail: <quote>, page, proof, support }
   `rows[0]`.
 - A refusal is the same envelope with `status: refused`, an **empty** body,
   and a named `reason_code` plus the refusal text in `reason` — never a flat
-  error object and never the same text in a row.
+  error object. A proof or support failure is the one exception: it carries a
+  single `failure` row with the checkable evidence, because naming the failed
+  role is the refusal's proof.
 - A client that only knows the outer keys can still find the answer text.
 
 ## Carrier
