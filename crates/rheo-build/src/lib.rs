@@ -13,6 +13,7 @@ use std::path::PathBuf;
 
 pub use rheo_effect::{
     ArgKind, Args, EffectDefinition, Page, PageCatalog, PageEffect, PagePart, RenderClass, Row,
+    StateRow,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,16 +46,6 @@ pub enum Goal {
     RustServer {
         route: Option<String>,
         page: Page,
-    },
-    /// A stateful counter page: GET renders the count, POST increments it.
-    RustCounterServer {
-        page: String,
-        label: String,
-    },
-    /// A render counter: every GET increments and the page shows the count.
-    RustRenderCounterServer {
-        page: String,
-        multiplier: u32,
     },
     Text,
 }
@@ -226,8 +217,6 @@ pub enum Rust {
     Function { name: String, body: Box<Rust> },
     StringLiteral(String),
     Server { route: Option<String>, page: Page },
-    CounterServer { page: String, label: String },
-    RenderCounter { page: String, multiplier: u32 },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -519,10 +508,14 @@ fn same_value(left: &str, right: &str) -> bool {
 /// here, not a new verb list.
 fn value_slot(previous: &str) -> Option<String> {
     match parse_request(previous).ok()??.goal {
-        Goal::RustServer { page, .. } => page.single_text(),
-        Goal::RustCounterServer { page, .. } | Goal::RustRenderCounterServer { page, .. } => {
-            Some(page)
-        }
+        Goal::RustServer { page, .. } => page.single_text().or_else(|| {
+            // A state page's text is one of its parts; the first non-empty one
+            // is the value a follow-up names.
+            page.parts.iter().find_map(|part| match part {
+                PagePart::Text(text) if !text.trim().is_empty() => Some(text.trim().to_string()),
+                _ => None,
+            })
+        }),
         _ => None,
     }
 }
@@ -864,12 +857,6 @@ pub fn solve(goal: Goal) -> Result<Artifact, String> {
         }
         Goal::Text => Ok(Artifact::Text(String::new())),
         Goal::RustServer { route, page } => Ok(Artifact::Rust(Rust::Server { route, page })),
-        Goal::RustCounterServer { page, label } => {
-            Ok(Artifact::Rust(Rust::CounterServer { page, label }))
-        }
-        Goal::RustRenderCounterServer { page, multiplier } => {
-            Ok(Artifact::Rust(Rust::RenderCounter { page, multiplier }))
-        }
         Goal::RustFunction { name, body } => {
             if !valid_ident(&name) {
                 return Err(format!("`{name}` is not a valid Rust function name"));
@@ -983,14 +970,6 @@ fn render_server(page: &str) -> String {
         .replace("__TITLE__", &profile::escape(&title))
 }
 
-fn render_render_counter(page: &str, multiplier: u32) -> String {
-    RENDER_COUNTER_TEMPLATE
-        .replace("__PAGE__", &escape_rust(&profile::escape(page)))
-        .replace("__MULT__", &multiplier.to_string())
-        .replace("__FIRST__", &(multiplier as u64).to_string())
-        .replace("__SECOND__", &(2 * multiplier as u64).to_string())
-}
-
 #[cfg(test)]
 #[path = "rows/format_utc.rs"]
 mod format_utc;
@@ -1021,6 +1000,37 @@ const CLOCK_ROWS: &[Row] = &[Row {
     helpers: CLOCK_HELPERS,
 }];
 
+/// The counter row. A state effect is not a page template: it declares the
+/// static, runs a handler, and appends the count. The page's own markup picks
+/// the handler: a form means the visitor increments (POST); no form means the
+/// page counts its own renders (GET).
+const COUNTER_STATE_ROWS: &[StateRow] = &[StateRow {
+    target: RUST,
+    imports: &["use std::sync::atomic::{AtomicUsize, Ordering};"],
+    statics: "static VIEWS: AtomicUsize = AtomicUsize::new(0);\nconst MULTIPLIER: usize = __MULTIPLIER__;\n\n",
+    on_submit: r#"    if request.starts_with("POST ") {
+        VIEWS.fetch_add(MULTIPLIER, Ordering::SeqCst);
+        return stream.write_all(
+            b"HTTP/1.1 303 See Other\r\nLocation: /\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        );
+    }
+    let views = VIEWS.load(Ordering::SeqCst) as u64;
+"#,
+    on_render: "    let views = (VIEWS.fetch_add(MULTIPLIER, Ordering::SeqCst) + MULTIPLIER) as u64;\n",
+    fragment: "    out.push_str(&state.to_string());\n",
+    helpers: "",
+}];
+
+/// The counter placeholder: `[counter visits]`. The label names the count; a
+/// prompt that declares a multiplier carries it in the goal's part, not here.
+fn parse_counter(_cue: &str, rest: &str) -> Result<Args, String> {
+    let label = rest.trim();
+    if label.is_empty() {
+        return Err("a counter needs a label: `[counter visits]`".to_string());
+    }
+    Ok(Args::new([("multiplier", 1)]).with_text("label", label))
+}
+
 /// The closed artifact catalog. One row today (`chance`); the chance law and its
 /// bounds live in `rheo-probability`, the Rust spelling lives here.
 fn catalog() -> &'static PageCatalog {
@@ -1036,6 +1046,7 @@ fn catalog() -> &'static PageCatalog {
                     cues: &["roll", "dice", "chance"],
                     args: &[("dice", ArgKind::Number), ("sides", ArgKind::Number)],
                     rows: CHANCE_ROWS,
+                    state_rows: &[],
                     parse: parse_chance,
                 },
                 EffectDefinition {
@@ -1051,7 +1062,19 @@ fn catalog() -> &'static PageCatalog {
                         ("format", ArgKind::Choice(&["iso8601"])),
                     ],
                     rows: CLOCK_ROWS,
+                    state_rows: &[],
                     parse: parse_clock,
+                },
+                EffectDefinition {
+                    kind: "counter",
+                    class: RenderClass::State,
+                    basis: rheo_effect::Basis::Declared,
+                    env: rheo_effect::Env::STATE,
+                    cues: &["counter", "visits"],
+                    args: &[("label", ArgKind::Text), ("multiplier", ArgKind::Number)],
+                    rows: &[],
+                    state_rows: COUNTER_STATE_ROWS,
+                    parse: parse_counter,
                 },
             ],
             vec![],
@@ -1123,10 +1146,22 @@ fn render_effect_server_with(
         call.push(match axis {
             "seed" => "seed()".to_string(),
             "now" => "now()".to_string(),
+            // A state part's handler computes the count before the call.
+            "state" => "views".to_string(),
             other => return Err(format!("no caller obtains {other}")),
         });
     }
     let seed = env.contains(rheo_effect::Env::SEED);
+    // A state part contributes server-side pieces; the page body gets its
+    // fragment. One state part per page until a part names its own static.
+    let has_form = page
+        .parts
+        .iter()
+        .any(|part| matches!(part, PagePart::Text(text) if text.contains("<form")));
+    let mut state_imports: Vec<&str> = Vec::new();
+    let mut statics = String::new();
+    let mut handler = String::new();
+    let mut state_parts = 0usize;
     let mut body = String::new();
     let mut helpers: Vec<&str> = Vec::new();
     let mut writes_notes = false;
@@ -1134,6 +1169,32 @@ fn render_effect_server_with(
         match part {
             PagePart::Text(text) => {
                 body.push_str(&format!("    out.push_str(\"{}\");\n", escape_rust(text)));
+            }
+            // The class, not the kind, decides which table is read: a value
+            // part is a page template, a state part adds server pieces and a
+            // fragment.
+            PagePart::Effect { effect, .. } if catalog.is_state(&effect.kind) => {
+                state_parts += 1;
+                let row = catalog.state_row(RUST, &effect.kind)?;
+                for import in row.imports {
+                    if !state_imports.contains(import) {
+                        state_imports.push(import);
+                    }
+                }
+                statics.push_str(&fill_holes(row.statics, effect));
+                // A page that submits a form increments on the visitor's POST;
+                // a page with no form counts its own renders. The page's own
+                // markup is the fact, not a hidden flag.
+                let handler_row = if has_form {
+                    row.on_submit
+                } else {
+                    row.on_render
+                };
+                handler.push_str(&fill_holes(handler_row, effect));
+                body.push_str(&fill_holes(row.fragment, effect));
+                if !row.helpers.is_empty() && !helpers.contains(&row.helpers) {
+                    helpers.push(row.helpers);
+                }
             }
             // A part kind, not an effect kind: the effect's spelling is the
             // catalog row's, so this match never grows with a new effect.
@@ -1180,11 +1241,19 @@ fn render_effect_server_with(
     } else {
         format!("{}\n", helpers.join("\n"))
     };
+    if state_parts > 1 {
+        return Err("a page carries one state part; two need two statics".to_string());
+    }
     let time_import = if env.contains(rheo_effect::Env::SEED) || env.contains(rheo_effect::Env::NOW)
     {
         "use std::time::{SystemTime, UNIX_EPOCH};"
     } else {
         ""
+    };
+    let state_imports = if state_imports.is_empty() {
+        String::new()
+    } else {
+        format!("\n{}", state_imports.join("\n"))
     };
     let dice = if seed { DICE } else { "" };
     let seed_fn = if seed { SEED_FN } else { "" };
@@ -1196,6 +1265,9 @@ fn render_effect_server_with(
     Ok(EFFECT_SERVER_TEMPLATE
         .replace("__ROUTE__", &escape_rust(route))
         .replace("__TIME_IMPORT__", time_import)
+        .replace("__STATE_IMPORTS__", &state_imports)
+        .replace("__STATICS__", &statics)
+        .replace("__HANDLER__", &handler)
         .replace("__DICE__", dice)
         .replace("__HELPERS__", &helper_text)
         .replace(
@@ -1265,11 +1337,11 @@ const NOW_FN: &str = "fn now() -> u64 {\n    SystemTime::now()\n        .duratio
 
 const EFFECT_SERVER_TEMPLATE: &str = r#"use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-__TIME_IMPORT__
+__TIME_IMPORT____STATE_IMPORTS__
 
 const ROUTE: &str = "__ROUTE__";
 
-__DICE____HELPERS____SIGNATURE__
+__STATICS____DICE____HELPERS____SIGNATURE__
 __PROLOGUE____PAGE_BODY__
     format!("<html>\n<body>\n<p>{out}</p>\n{notes}</body>\n</html>")
 }
@@ -1286,7 +1358,7 @@ fn serve(stream: &mut TcpStream) -> std::io::Result<()> {
     let mut request = [0u8; 2048];
     let read = stream.read(&mut request)?;
     let request = String::from_utf8_lossy(&request[..read]);
-    let path = request.split_whitespace().nth(1).unwrap_or("/");
+__HANDLER__    let path = request.split_whitespace().nth(1).unwrap_or("/");
     let path = path.split('?').next().unwrap_or(path);
     let (status, body) = if path == ROUTE {
         ("200 OK", page(__CALL_ARGS__))
@@ -1354,184 +1426,6 @@ mod tests {
         if ROUTE != "/" {
             assert!(get("/").contains("404 Not Found"));
         }
-        server.join().expect("join");
-    }
-}
-"#;
-
-const RENDER_COUNTER_TEMPLATE: &str = r#"use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
-use std::sync::atomic::{AtomicUsize, Ordering};
-
-const PAGE: &str = "__PAGE__";
-const MULTIPLIER: usize = __MULT__;
-static VIEWS: AtomicUsize = AtomicUsize::new(0);
-
-fn page(views: usize) -> String {
-    let shown = views * MULTIPLIER;
-    format!(
-        "<html>\n<body>\n<p>{}</p>\n<p>Page rendered {shown} times.</p>\n</body>\n</html>",
-        PAGE
-    )
-}
-
-fn response(body: &str) -> String {
-    format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-        body.len(),
-        body
-    )
-}
-
-fn serve(stream: &mut TcpStream) -> std::io::Result<()> {
-    let mut request = [0u8; 2048];
-    let read = stream.read(&mut request)?;
-    let _ = request[..read].len();
-    let views = VIEWS.fetch_add(1, Ordering::SeqCst) + 1;
-    stream.write_all(response(&page(views)).as_bytes())
-}
-
-fn main() -> std::io::Result<()> {
-    let listener = TcpListener::bind("127.0.0.1:8080")?;
-    for stream in listener.incoming() {
-        if let Ok(mut stream) = stream {
-            serve(&mut stream)?;
-        }
-    }
-    Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::net::SocketAddr;
-    use std::thread;
-
-    #[test]
-    fn the_page_shows_the_count() {
-        assert!(page(1).contains("Page rendered __FIRST__ times"));
-        assert!(page(2).contains("Page rendered __SECOND__ times"));
-    }
-
-    #[test]
-    fn two_gets_count() {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
-        let address: SocketAddr = listener.local_addr().expect("address");
-        let server = thread::spawn(move || {
-            for _ in 0..2 {
-                if let Ok((mut stream, _)) = listener.accept() {
-                    serve(&mut stream).expect("serve");
-                }
-            }
-        });
-        let get = || {
-            let mut client = std::net::TcpStream::connect(address).expect("connect");
-            client
-                .write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
-                .expect("request");
-            let mut reply = String::new();
-            client.read_to_string(&mut reply).expect("reply");
-            reply
-        };
-        assert!(get().contains("Page rendered __FIRST__ times"));
-        assert!(get().contains("Page rendered __SECOND__ times"));
-        server.join().expect("join");
-    }
-}
-"#;
-
-fn render_counter_server(page: &str, label: &str) -> String {
-    let form = if page.contains("<form") {
-        String::new()
-    } else {
-        "<form method=\"post\"><button type=\"submit\">+1</button></form>".to_string()
-    };
-    let body = format!(
-        "<html>\n<body>\n<p>{}</p>\n{form}\n</body>\n</html>",
-        profile::escape(page)
-    );
-    COUNTER_TEMPLATE
-        .replace("__PAGE__", &escape_rust(&body))
-        .replace("__LABEL__", &escape_rust(label))
-}
-
-const COUNTER_TEMPLATE: &str = r#"use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
-use std::sync::atomic::{AtomicUsize, Ordering};
-
-const PAGE: &str = "__PAGE__";
-static VIEWS: AtomicUsize = AtomicUsize::new(0);
-
-fn page() -> String {
-    PAGE.replace("[[__LABEL__]]", &VIEWS.load(Ordering::SeqCst).to_string())
-}
-
-fn response(body: &str) -> String {
-    format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-        body.len(),
-        body
-    )
-}
-
-fn serve(stream: &mut TcpStream) -> std::io::Result<()> {
-    let mut request = [0u8; 2048];
-    let read = stream.read(&mut request)?;
-    let request = String::from_utf8_lossy(&request[..read]);
-    if request.starts_with("POST ") {
-        VIEWS.fetch_add(1, Ordering::SeqCst);
-        stream.write_all(
-            b"HTTP/1.1 303 See Other\r\nLocation: /\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-        )
-    } else {
-        stream.write_all(response(&page()).as_bytes())
-    }
-}
-
-fn main() -> std::io::Result<()> {
-    let listener = TcpListener::bind("127.0.0.1:8080")?;
-    for stream in listener.incoming() {
-        if let Ok(mut stream) = stream {
-            serve(&mut stream)?;
-        }
-    }
-    Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::net::SocketAddr;
-    use std::thread;
-
-    #[test]
-    fn the_page_replaces_the_counter() {
-        assert!(!page().contains("[["));
-    }
-
-    #[test]
-    fn a_post_increments_the_counter() {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
-        let address: SocketAddr = listener.local_addr().expect("address");
-        let server = thread::spawn(move || {
-            for _ in 0..3 {
-                if let Ok((mut stream, _)) = listener.accept() {
-                    serve(&mut stream).expect("serve");
-                }
-            }
-        });
-        let exchange = |request: &[u8]| {
-            let mut client = std::net::TcpStream::connect(address).expect("connect");
-            client.write_all(request).expect("request");
-            let mut reply = String::new();
-            client.read_to_string(&mut reply).expect("reply");
-            reply
-        };
-        let before = exchange(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n");
-        assert!(before.contains(&PAGE.replace("[[__LABEL__]]", "0")), "{before}");
-        let _ = exchange(b"POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n\r\n");
-        let after = exchange(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n");
-        assert!(after.contains(&PAGE.replace("[[__LABEL__]]", "1")), "{after}");
         server.join().expect("join");
     }
 }
@@ -1621,10 +1515,11 @@ fn render_rust(rust: &Rust) -> Result<String, String> {
         Rust::StringLiteral(text) => Ok(format!("\"{}\"", escape_rust(text))),
         Rust::Server { route, page } => match route {
             Some(route) => render_effect_server(route, page),
+            // A page with parts is a program, not a constant: a counter or a
+            // roll needs the effect server even when the prompt named no route.
+            None if page.has_effects() => render_effect_server("/", page),
             None => Ok(render_server(&page.single_text().unwrap_or_default())),
         },
-        Rust::CounterServer { page, label } => Ok(render_counter_server(page, label)),
-        Rust::RenderCounter { page, multiplier } => Ok(render_render_counter(page, *multiplier)),
         Rust::Function { name, body } => {
             let body = render_rust(body)?;
             Ok(format!(
@@ -1810,7 +1705,7 @@ fn parse_rust_server(body: &str) -> Result<Goal, String> {
     let body = body.trim_start_matches([' ', ',']);
     let lower = body.to_ascii_lowercase();
     // A counter page is the one declared stateful template.
-    if let Some(goal) = parse_counter_server(body) {
+    if let Some(goal) = parse_counter_server(body)? {
         return Ok(goal);
     }
     // A render counter increments on every GET and shows the count.
@@ -1970,25 +1865,58 @@ fn parse_dice(text: &str) -> Option<(u32, u32)> {
 
 /// A page with a placeholder and a submit button that increments it. The page
 /// text is kept; the count is the process's atomic state.
-fn parse_counter_server(body: &str) -> Option<Goal> {
+/// One counter part: the count a state row appends to the page.
+fn counter_part(label: &str, multiplier: u64) -> PagePart {
+    PagePart::Effect {
+        effect: PageEffect::new(
+            "counter",
+            Args::new([("multiplier", multiplier)]).with_text("label", label),
+        ),
+        basis: rheo_effect::Basis::Declared,
+    }
+}
+
+/// A page with a placeholder and a submit button that increments it. The page
+/// text is kept; the count is the process's atomic state.
+fn parse_counter_server(body: &str) -> Result<Option<Goal>, String> {
     let lower = body.to_ascii_lowercase();
     if !(lower.contains("increment") && (lower.contains("form") || lower.contains("button"))) {
-        return None;
+        return Ok(None);
     }
-    let text = body.split_once("page with ")?.1;
+    let Some(text) = body.split_once("page with ").map(|(_, text)| text) else {
+        return Ok(None);
+    };
     let page = text
         .split_once(" with a form")
         .map(|(page, _)| page)
         .unwrap_or(text);
     let page = page.trim().trim_matches('"').trim().to_string();
-    let label = page
-        .split_once("[[")?
-        .1
-        .split_once("]]")?
-        .0
-        .trim()
-        .to_string();
-    Some(Goal::RustCounterServer { page, label })
+    let Some((before, rest)) = page.split_once("[[") else {
+        return Ok(None);
+    };
+    let Some((label, after)) = rest.split_once("]]") else {
+        return Ok(None);
+    };
+    // The text around the counter is an ordinary page: a roll or a clock in it
+    // is a part, so the counter composes with a value effect.
+    let mut parts = if before.is_empty() {
+        Vec::new()
+    } else {
+        parse_page(before)?.parts
+    };
+    parts.push(counter_part(label.trim(), 1));
+    // The page counts submissions, so it needs the control a visitor submits.
+    let mut tail = after.to_string();
+    if !page.contains("<form") {
+        tail.push_str("\n<form method=\"post\"><button type=\"submit\">+1</button></form>");
+    }
+    if !tail.is_empty() {
+        parts.extend(parse_page(&tail)?.parts);
+    }
+    Ok(Some(Goal::RustServer {
+        route: None,
+        page: Page { parts },
+    }))
 }
 
 /// A page that shows how many times it has been rendered.
@@ -2048,9 +1976,17 @@ fn parse_render_counter(body: &str) -> Result<Option<Goal>, String> {
             return Err(format!("`{cue}` is outside the render counter"));
         }
     }
-    Ok(Some(Goal::RustRenderCounterServer {
-        page: page.to_string(),
-        multiplier,
+    // The count is a state part between the page's text and the sentence that
+    // names it; the writer appends the count where the part sits.
+    let parts = vec![
+        PagePart::Text(page.to_string()),
+        PagePart::Text(" Page rendered ".to_string()),
+        counter_part("views", u64::from(multiplier)),
+        PagePart::Text(" times.".to_string()),
+    ];
+    Ok(Some(Goal::RustServer {
+        route: None,
+        page: Page { parts },
     }))
 }
 
@@ -2347,6 +2283,16 @@ fn valid_ident(name: &str) -> bool {
         && chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
 }
 
+/// Fill a template's `__NAME__` holes from an effect's typed arguments. The
+/// catalog checked the holes at load, so a leftover is a programming error.
+fn fill_holes(template: &str, effect: &PageEffect) -> String {
+    let mut out = template.to_string();
+    for (name, value) in &effect.args.0 {
+        out = out.replace(&format!("__{}__", name.to_ascii_uppercase()), &value.text());
+    }
+    out
+}
+
 fn escape_rust(text: &str) -> String {
     text.replace('\\', "\\\\")
         .replace('"', "\\\"")
@@ -2593,13 +2539,21 @@ mod tests {
     fn a_render_counter_page_stops_at_the_count_clause() {
         let prompt = "Code a rust web server that returns hello world with a number that is the number of times the page is rendered";
         let build = crate::parse(prompt).expect("parse").expect("request");
-        match build.artifact {
-            crate::Artifact::Rust(crate::Rust::RenderCounter { page, multiplier }) => {
-                assert_eq!(page, "hello world");
-                assert_eq!(multiplier, 1);
-            }
-            other => panic!("{other:?}"),
-        }
+        let crate::Artifact::Rust(crate::Rust::Server { page, .. }) = build.artifact else {
+            panic!("a render counter is a server page");
+        };
+        assert_eq!(page.parts[0], PagePart::Text("hello world".to_string()));
+        assert!(page.parts.iter().any(
+            |part| matches!(part, PagePart::Effect { effect, .. } if effect.kind == "counter")
+        ));
+        let source = crate::render(&crate::Artifact::Rust(crate::Rust::Server {
+            route: None,
+            page,
+        }))
+        .expect("render");
+        assert!(source.contains("Page rendered"), "{source}");
+        assert!(source.contains("AtomicUsize"), "{source}");
+        assert!(!source.contains("<form"), "{source}");
     }
 
     #[test]
@@ -2638,25 +2592,20 @@ mod tests {
         let counter = crate::apply_followup(previous, "Now add a view counter").expect("counter");
         assert!(crate::recognizes(&counter), "{counter}");
         let build = crate::parse(&counter).expect("parse").expect("request");
-        match build.artifact {
-            crate::Artifact::Rust(crate::Rust::RenderCounter { page, multiplier }) => {
-                assert_eq!(page, "hello world");
-                assert_eq!(multiplier, 1);
-            }
-            other => panic!("{other:?}"),
-        }
+        let crate::Artifact::Rust(crate::Rust::Server { page, .. }) = build.artifact else {
+            panic!("a counter is a server page");
+        };
+        assert_eq!(page.parts[0], PagePart::Text("hello world".to_string()));
         let renamed = crate::apply_followup(
             &counter,
             "Now make it say hello cat instead of hello world.",
         )
         .expect("counter rename");
         let build = crate::parse(&renamed).expect("parse").expect("request");
-        match build.artifact {
-            crate::Artifact::Rust(crate::Rust::RenderCounter { page, .. }) => {
-                assert_eq!(page, "hello cat");
-            }
-            other => panic!("{other:?}"),
-        }
+        let crate::Artifact::Rust(crate::Rust::Server { page, .. }) = build.artifact else {
+            panic!("a counter is a server page");
+        };
+        assert_eq!(page.parts[0], PagePart::Text("hello cat".to_string()));
     }
 
     #[test]
@@ -2817,13 +2766,10 @@ mod tests {
         let request = crate::parse_request(prompt)
             .expect("parse")
             .expect("request");
-        match &request.goal {
-            crate::Goal::RustRenderCounterServer { page, multiplier } => {
-                assert_eq!(page, "hello cats");
-                assert_eq!(*multiplier, 1);
-            }
-            other => panic!("{other:?}"),
-        }
+        let crate::Goal::RustServer { page, .. } = &request.goal else {
+            panic!("a counter is a server page");
+        };
+        assert_eq!(page.parts[0], PagePart::Text("hello cats".to_string()));
         let build = crate::solve_request(request, &crate::SourceData::default()).expect("solve");
         let source = crate::render(&build.artifact).expect("render");
         assert!(source.contains("AtomicUsize"), "{source}");
@@ -2837,18 +2783,31 @@ mod tests {
         let request = crate::parse_request(prompt)
             .expect("parse")
             .expect("request");
-        match &request.goal {
-            crate::Goal::RustRenderCounterServer { page, multiplier } => {
-                assert_eq!(page, "hello cats");
-                assert_eq!(*multiplier, 2);
-            }
-            other => panic!("{other:?}"),
-        }
+        let crate::Goal::RustServer { page, .. } = &request.goal else {
+            panic!("a counter is a server page");
+        };
+        let counter = page
+            .parts
+            .iter()
+            .find_map(|part| match part {
+                PagePart::Effect { effect, .. } if effect.kind == "counter" => Some(effect),
+                _ => None,
+            })
+            .expect("a counter part");
+        assert_eq!(counter.args.number("multiplier"), Some(2));
         let build = crate::solve_request(request, &crate::SourceData::default()).expect("solve");
         let source = crate::render(&build.artifact).expect("render");
         assert!(source.contains("const MULTIPLIER: usize = 2;"), "{source}");
-        assert!(source.contains("Page rendered 2 times"), "{source}");
-        assert!(source.contains("Page rendered 4 times"), "{source}");
+        // The count is read from the state axis, and the handler adds the
+        // multiplier; no literal count is baked into the page.
+        assert!(
+            source.contains("out.push_str(&state.to_string())"),
+            "{source}"
+        );
+        assert!(
+            source.contains("VIEWS.fetch_add(MULTIPLIER, Ordering::SeqCst) + MULTIPLIER"),
+            "{source}"
+        );
     }
 
     #[test]
@@ -2857,25 +2816,51 @@ mod tests {
         let request = crate::parse_request(prompt)
             .expect("parse")
             .expect("request");
-        match &request.goal {
-            crate::Goal::RustCounterServer { page, label } => {
-                assert!(
-                    page.contains("You are visitor [[total page views]]"),
-                    "{page}"
-                );
-                assert_eq!(label, "total page views");
-            }
-            other => panic!("{other:?}"),
-        }
+        let crate::Goal::RustServer { page, .. } = &request.goal else {
+            panic!("a counter is a server page");
+        };
+        assert!(
+            page.parts.iter().any(|part| matches!(
+                part,
+                PagePart::Text(text) if text.contains("You are visitor ")
+            )),
+            "{page:?}"
+        );
+        let counter = page
+            .parts
+            .iter()
+            .find_map(|part| match part {
+                PagePart::Effect { effect, .. } if effect.kind == "counter" => Some(effect),
+                _ => None,
+            })
+            .expect("a counter part");
+        assert_eq!(counter.args.text("label"), Some("total page views"));
         let build = crate::solve_request(request, &crate::SourceData::default()).expect("solve");
         let source = crate::render(&build.artifact).expect("render");
         assert!(source.contains("AtomicUsize"), "{source}");
         assert!(source.contains("fetch_add"), "{source}");
         assert!(source.contains("<form method="), "{source}");
+        assert!(source.contains("You are visitor "), "{source}");
+        assert!(source.contains("let views = VIEWS.load"), "{source}");
+    }
+
+    #[test]
+    fn a_counter_page_composes_with_a_roll() {
+        // The one falsifier E6 names: a state part and a value part on one page.
+        let prompt = "Code a rust web server that returns a page with \"hello [Roll 2d6] and visitor [[views]]\" with a form submit button that when pressed increments the view counter.";
+        let build = crate::parse(prompt).expect("parse").expect("request");
+        let source = crate::render(&build.artifact).expect("render");
         assert!(
-            source.contains("You are visitor [[total page views]]"),
+            source.contains("fn page(seed: u64, state: u64) -> String {"),
             "{source}"
         );
+        assert!(source.contains("page(seed(), views)"), "{source}");
+        assert!(source.contains("roll(&mut rng, 2, 6)"), "{source}");
+        assert!(
+            source.contains("out.push_str(&state.to_string())"),
+            "{source}"
+        );
+        assert!(source.contains("VIEWS.load(Ordering::SeqCst)"), "{source}");
     }
 
     #[test]

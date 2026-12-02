@@ -184,6 +184,12 @@ above is their precondition, not their implementation.
       falsifier. **Landed:** the `clock` row (`[server UTC NOW]`, word args),
       a `now` the page receives, the ISO formatter embedded from the file this
       crate tests, and the mixed roll+clock page.
+- [x] **E6.** The counter as a `State` effect and the composition falsifier.
+      **Landed:** `StateRow` and the class-keyed load; the writer collects a
+      state part's imports, statics, one handler, and fragment; the page's own
+      markup picks POST (form) or GET (no form); both counter variants and
+      templates deleted. `hello [Roll 2d6] and visitor [[views]]` is
+      `page(seed, state)` with a fresh roll and a counted POST.
 
 ## Falsifier
 

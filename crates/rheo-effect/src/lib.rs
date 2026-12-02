@@ -47,6 +47,8 @@ pub enum ArgValue {
     /// A declared word: a scope, a zone, a format. It is typed by the row's
     /// `ArgKind::Choice`, so a word the row does not admit refuses.
     Word(String),
+    /// Declared text the row carries as data: a page label, a phrase.
+    Text(String),
 }
 
 impl ArgValue {
@@ -55,6 +57,7 @@ impl ArgValue {
         match self {
             Self::Number(number) => number.to_string(),
             Self::Word(word) => word.clone(),
+            Self::Text(text) => text.clone(),
         }
     }
 }
@@ -95,6 +98,20 @@ impl Args {
             _ => None,
         })
     }
+
+    /// Add a declared text argument (a row's `ArgKind::Text`).
+    pub fn with_text(mut self, name: &'static str, value: impl Into<String>) -> Self {
+        self.0
+            .push((name.to_string(), ArgValue::Text(value.into())));
+        self
+    }
+
+    pub fn text(&self, name: &str) -> Option<&str> {
+        self.0.iter().find_map(|(declared, value)| match value {
+            ArgValue::Text(text) if declared == name => Some(text.as_str()),
+            _ => None,
+        })
+    }
 }
 
 /// A runtime effect a page may carry: a catalog key and its typed arguments.
@@ -131,6 +148,9 @@ pub enum ArgKind {
     /// One of a closed set of words. The set is the row's spelling of its
     /// accepted values; a word outside it refuses by name.
     Choice(&'static [&'static str]),
+    /// Free text the row carries. A row that needs a shape validates it in its
+    /// parser; the schema only says the slot is text.
+    Text,
 }
 
 /// The environment a page effect needs from its caller: the page's signature
@@ -186,30 +206,69 @@ pub struct Row {
 }
 
 impl Row {
-    /// The template's hole names, in first-appearance order. A scan consumes
-    /// both delimiters, so a repeated hole is one name and a closing delimiter
-    /// never starts the next hole.
     fn holes(&self) -> Vec<String> {
-        let mut out = Vec::new();
-        let mut rest = self.template;
-        while let Some(at) = rest.find("__") {
-            let after = &rest[at + 2..];
-            let Some(close) = after.find("__") else {
-                break;
-            };
-            let name = after[..close].to_ascii_lowercase();
+        hole_names(self.template)
+    }
+}
+
+/// One target's state contribution: a `State` effect is not a page-body
+/// template. It adds imports and statics to the server, runs a handler before
+/// the page renders, and appends one fragment whose expression reads the
+/// page's `state`.
+#[derive(Debug, Clone, Copy)]
+pub struct StateRow {
+    pub target: &'static str,
+    pub imports: &'static [&'static str],
+    /// Declarations placed above the page; holes are checked like a page row's.
+    pub statics: &'static str,
+    /// The handler when the page submits a form: the visitor increments.
+    pub on_submit: &'static str,
+    /// The handler when the page has no form: a render increments.
+    pub on_render: &'static str,
+    /// A Rust expression that renders this part, reading `views`.
+    pub fragment: &'static str,
+    pub helpers: &'static str,
+}
+
+impl StateRow {
+    fn holes(&self) -> Vec<String> {
+        let mut out = hole_names(self.statics);
+        for name in hole_names(self.on_submit)
+            .into_iter()
+            .chain(hole_names(self.on_render))
+            .chain(hole_names(self.fragment))
+        {
             if !out.contains(&name) {
                 out.push(name);
             }
-            rest = &after[close + 2..];
         }
         out
     }
 }
 
+/// The `__NAME__` hole names in a template, in first-appearance order. A scan
+/// consumes both delimiters, so a repeated hole is one name and a closing
+/// delimiter never starts the next hole.
+fn hole_names(template: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = template;
+    while let Some(at) = rest.find("__") {
+        let after = &rest[at + 2..];
+        let Some(close) = after.find("__") else {
+            break;
+        };
+        let name = after[..close].to_ascii_lowercase();
+        if !out.contains(&name) {
+            out.push(name);
+        }
+        rest = &after[close + 2..];
+    }
+    out
+}
+
 /// One effect kind the catalog admits: the class, the cues that name it in a
 /// placeholder, the argument schema, the parser that reads a cue's arguments,
-/// and one row per target that spells it.
+/// and its rows: page rows for a `Value` kind, state rows for a `State` kind.
 #[derive(Debug, Clone)]
 pub struct EffectDefinition {
     pub kind: &'static str,
@@ -224,9 +283,11 @@ pub struct EffectDefinition {
     /// (`[roll …]`, `[dice …]`). A cue is syntax; the kind is identity.
     pub cues: &'static [&'static str],
     pub args: &'static [(&'static str, ArgKind)],
-    /// The targets this kind can be spelled for. Empty is a load error: a kind
-    /// with no row can never render.
+    /// The targets this kind can be spelled for. A `Value` kind has page
+    /// rows; a `State` kind has state rows. The class decides which table the
+    /// load and the writer read, never a kind match.
     pub rows: &'static [Row],
+    pub state_rows: &'static [StateRow],
     /// Read the cue and the text after it into the row's typed arguments.
     /// The cue is passed because two cues may name one kind with a different
     /// declared scope (`[server …]` vs `[client …]`).
@@ -274,9 +335,38 @@ impl PageCatalog {
                     definition.kind
                 ));
             }
-            if definition.rows.is_empty() {
-                return Err(format!("`{}` has no rows", definition.kind));
+            // The class decides the table. A base with both or neither is a
+            // load error, so a writer never has to guess which one to read.
+            match definition.class {
+                RenderClass::Value => {
+                    if definition.rows.is_empty() || !definition.state_rows.is_empty() {
+                        return Err(format!(
+                            "the value kind `{}` needs page rows and no state rows",
+                            definition.kind
+                        ));
+                    }
+                }
+                RenderClass::State => {
+                    if definition.state_rows.is_empty() || !definition.rows.is_empty() {
+                        return Err(format!(
+                            "the state kind `{}` needs state rows and no page rows",
+                            definition.kind
+                        ));
+                    }
+                }
             }
+            let check = |target: &str, holes: Vec<String>| -> Result<(), String> {
+                for hole in holes {
+                    if !definition.args.iter().any(|(name, _)| *name == hole) {
+                        return Err(format!(
+                            "the `{target}` row for `{}` has an unknown hole `__{}__`",
+                            definition.kind,
+                            hole.to_ascii_uppercase()
+                        ));
+                    }
+                }
+                Ok(())
+            };
             for (at, row) in definition.rows.iter().enumerate() {
                 if definition.rows[..at]
                     .iter()
@@ -287,16 +377,19 @@ impl PageCatalog {
                         definition.kind, row.target
                     ));
                 }
-                for hole in row.holes() {
-                    if !definition.args.iter().any(|(name, _)| *name == hole) {
-                        return Err(format!(
-                            "the `{}` row for `{}` has an unknown hole `__{}__`",
-                            row.target,
-                            definition.kind,
-                            hole.to_ascii_uppercase()
-                        ));
-                    }
+                check(row.target, row.holes())?;
+            }
+            for (at, row) in definition.state_rows.iter().enumerate() {
+                if definition.state_rows[..at]
+                    .iter()
+                    .any(|prior| prior.target == row.target)
+                {
+                    return Err(format!(
+                        "`{}` has two state rows for target `{}`",
+                        definition.kind, row.target
+                    ));
                 }
+                check(row.target, row.holes())?;
             }
         }
         for (at, definition) in fragments.iter().enumerate() {
@@ -429,17 +522,21 @@ impl PageCatalog {
                         choices.join(", ")
                     ));
                 }
-                (ArgKind::Number, Some(ArgValue::Word(_))) => {
+                (ArgKind::Number, Some(_)) => {
                     return Err(format!(
                         "`{}` expects `{name}` to be a number",
                         definition.kind
                     ));
                 }
-                (ArgKind::Choice(_), Some(ArgValue::Number(_))) => {
+                (ArgKind::Choice(_), Some(_)) => {
                     return Err(format!(
                         "`{}` expects `{name}` to be a word",
                         definition.kind
                     ));
+                }
+                (ArgKind::Text, Some(ArgValue::Text(_))) => {}
+                (ArgKind::Text, Some(_)) => {
+                    return Err(format!("`{}` expects `{name}` to be text", definition.kind));
                 }
             }
         }
@@ -467,6 +564,24 @@ impl PageCatalog {
     /// The helpers the target's row needs; empty for a self-contained row.
     pub fn row_helpers(&self, target: &str, effect: &PageEffect) -> Result<&'static str, String> {
         Ok(self.row(target, &effect.kind)?.helpers)
+    }
+
+    /// The state row a target spells for a state kind, or a refusal naming both.
+    pub fn state_row(&self, target: &str, kind: &str) -> Result<&StateRow, String> {
+        let definition = self
+            .lookup(kind)
+            .ok_or_else(|| format!("unknown effect kind `{kind}`"))?;
+        definition
+            .state_rows
+            .iter()
+            .find(|row| row.target == target)
+            .ok_or_else(|| format!("`{kind}` has no state row for target `{target}`"))
+    }
+
+    /// Whether a kind is a state effect: the class, never the kind's name.
+    pub fn is_state(&self, kind: &str) -> bool {
+        self.lookup(kind)
+            .is_some_and(|definition| definition.class == RenderClass::State)
     }
 
     /// The target's row with its holes filled. Validation is the parse-time
@@ -861,6 +976,7 @@ mod tests {
                     template: "roll(__DICE__, __SIDES__)",
                     helpers: "",
                 }],
+                state_rows: &[],
                 parse: |_cue, text| {
                     let (dice, sides) = text.split_once('d').ok_or("a roll needs `NdM`")?;
                     Ok(Args::new([
@@ -1062,6 +1178,7 @@ mod tests {
                 template: "",
                 helpers: "",
             }],
+            state_rows: &[],
             parse: |_cue, _text| Ok(Args::default()),
         };
         let error = PageCatalog::new(
@@ -1088,6 +1205,7 @@ mod tests {
                 cues: &["roll"],
                 args: &[("dice", ArgKind::Number)],
                 rows,
+                state_rows: &[],
                 parse: |_cue, _text| Ok(Args::default()),
             }],
             vec![],
@@ -1141,7 +1259,7 @@ mod tests {
         .to_string();
         assert!(two.contains("two rows for target `rust`"), "{two}");
         let none = row_catalog(&[]).expect_err("no rows").to_string();
-        assert!(none.contains("has no rows"), "{none}");
+        assert!(none.contains("needs page rows"), "{none}");
     }
 
     #[test]
@@ -1158,6 +1276,7 @@ mod tests {
                 template: "",
                 helpers: "",
             }],
+            state_rows: &[],
             parse: |_cue, _text| Ok(Args::default()),
         };
         let error = PageCatalog::new(vec![row.clone(), row], vec![])

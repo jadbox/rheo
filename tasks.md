@@ -129,9 +129,13 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
    is the falsifier. **E1c**: one `PageCatalog` kind namespace holds effects and fragments; a
    fragment resolves at construction time and a part with no basis refuses.
    **E3**: rows are keyed by target and their holes are checked at load;
-   a target with no row refuses before emission. Next: E6 (counter, the
-   `state` axis). Review:
-   `docs/brainstorming/2026-12-02-composable-effects-review.md`.
+   a target with no row refuses before emission. **E6**: the counter is a
+   `State` effect with a `StateRow` (imports, statics, handler, fragment); the
+   page's own markup picks POST or GET, both old counter variants and templates
+   are gone, and `hello [Roll 2d6] and visitor [[views]]` takes
+   `page(seed, state)` — measured live. Review:
+   `docs/brainstorming/2026-12-02-composable-effects-review.md`; design:
+   `docs/brainstorming/2026-12-02-counter-state-effect.md`.
 4. **The residue proposal (probe first).** **Re-read
    `docs/proposal-gratification.md` when this item starts** — it was updated
    on 2026-12-02 after the last reading. It would change the unit of acceptance

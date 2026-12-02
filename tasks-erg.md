@@ -283,13 +283,22 @@ rows.
       Gate: `page_at(0, 0)` contains `1970-01-01T00:00:00Z`; live `/clock`
       returns server UTC; `[[client UTC NOW]]` uses the browser and says so.
 
-- [ ] **E6. Counter as an effect.**
+- [x] **E6. Counter as an effect.**
       Catalog entry: `kind = "counter"`, `class = State`, args
-      `{ label: string, multiplier: u32 }`. It replaces `RustCounterServer`
+      `{ label: text, multiplier: u32 }`. It replaces `RustCounterServer`
       and `RustRenderCounterServer`; compose text, chance, and counter on one
       page. The state declaration, handler, page fragment, imports, and tests
       are `rheo-build` contributions; there is no `CounterSpec` type.
-      Files: `crates/rheo-effect`, `crates/rheo-build`.
+      Files: `crates/rheo-effect`, `crates/rheo-build`. **Landed:** `StateRow
+      { imports, statics, on_submit, on_render, fragment, helpers }`, a
+      class-keyed load law (a Value kind has page rows, a State kind state rows),
+      and a writer that dispatches on the class. The page's own markup picks the
+      trigger (a form increments on POST; no form counts its renders). Both old
+      goal/artifact variants and the two whole-server templates are deleted;
+      `hello [Roll 2d6] and visitor [[views]]` takes `page(seed, state)`.
+      Measured: submit counter GET 0/0, POST 303, GET 1; render counter ×2 GET
+      2 then 4; mixed page rolls fresh twice and counts one POST; both programs
+      compile under `-D warnings`.
       Gate: `hello [[Roll 2d6]] and visits` builds; two GETs show a fresh roll
       and increasing count; POST remains atomic; existing counter prompts
       remain equivalent.

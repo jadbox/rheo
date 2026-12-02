@@ -1083,12 +1083,16 @@ generated project's `cargo test` passes 2/2 and a live `curl` returns
 `<h1>Hello, world!</h1>`. A route, state, or a non-page target is outside the
 template and refuses by name. A dynamic cue (`dynamic`, `counter`, `increment`,
 `form`, `button`, `submit`, `post`, `route`, `endpoint`, `handler`, `session`)
-is a named refusal, not a static page whose title repeats the request. The one
-declared **stateful** template is a counter page with a `[[label]]` placeholder:
-GET renders the page with the atomic count, POST increments it and redirects.
-A render counter increments on every GET and carries a declared `MULTIPLIER`
-(`multiplied by two`); another arithmetic modifier refuses. Sessions,
-databases, and multiple routes refuse; it is a template, not synthesis. A trailing `page` is the type marker only when
+is a named refusal, not a static page whose title repeats the request. State is
+a catalog class, not a template family. A `counter` effect declares its static,
+its handler, and a page fragment, and the page's own markup picks the trigger: a
+page with a form increments on the visitor's POST and redirects; a page with no
+form counts its own renders (GET) and carries a declared `MULTIPLIER`
+(`multiplied by two`); another arithmetic modifier refuses. Because the count
+is one page part, state composes with a value part: `hello [Roll 2d6] and
+visitor [[views]]` renders one page with `page(seed, state)`, a fresh roll per
+request and a count that only a POST moves. Sessions, databases, and multiple
+routes refuse; it is a fragment of synthesis, not a second server. A trailing `page` is the type marker only when
 the phrase before it can head one: `hello cats on the` ends in a determiner, so
 `page` closes the content (`hello cats on the page`), not the target. The
 service answers a recognized construction with the rendered artifact, not a
