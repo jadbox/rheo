@@ -1578,6 +1578,10 @@ fn strip_hash_comments(body: &str) -> String {
     let mut out = String::with_capacity(body.len());
     let mut chars = body.chars().peekable();
     let mut quote = None;
+    // A comment at bracket depth 0 is a statement's own line. Inside a bracket
+    // it is part of one expression, which the sentence cannot place, so it is
+    // dropped with the expression rather than joined into it.
+    let mut depth: usize = 0;
     while let Some(ch) = chars.next() {
         if let Some(open) = quote {
             out.push(ch);
@@ -1591,12 +1595,17 @@ fn strip_hash_comments(body: &str) -> String {
             out.push(ch);
             continue;
         }
+        match ch {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
         if ch == '#' {
             // A comment on its own line is documentation the body carries; a
             // comment after code annotates that statement (a suffix this pass
             // does not state yet, so it is dropped rather than reflowed).
             let line_start = out.rfind('\n').map(|at| at + 1).unwrap_or(0);
-            if out[line_start..].trim().is_empty() {
+            if depth == 0 && out[line_start..].trim().is_empty() {
                 out.push('#');
                 while let Some(&next) = chars.peek() {
                     if next == '\n' {
