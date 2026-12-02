@@ -393,7 +393,7 @@ fn json_uses_generic_rows() {
     assert!(stdout.contains("\"scope\""), "{stdout}");
     assert!(stdout.contains("\"gate\""), "{stdout}");
     // The agent contract: status, reason, and structural rows.
-    assert!(stdout.contains("\"status\":\"answer\""), "{stdout}");
+    assert!(stdout.contains("\"status\":\"ok\""), "{stdout}");
     assert!(stdout.contains("\"reason\":null"), "{stdout}");
     assert!(stdout.contains("\"rows\":["), "{stdout}");
     assert!(stdout.contains("\"quote\""), "{stdout}");
@@ -869,7 +869,7 @@ fn a_golden_answer_gate_compares_a_subset() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
-    assert!(stdout.contains("\"status\":\"answer\""), "{stdout}");
+    assert!(stdout.contains("\"status\":\"ok\""), "{stdout}");
     assert!(stdout.contains("\"proof\":{\"checked\":"), "{stdout}");
     assert!(stderr.contains("test: ok"), "{stderr}");
 
@@ -1023,7 +1023,7 @@ fn support_honors_active_and_passive_direction() {
     );
     let stdout = String::from_utf8_lossy(&passive.stdout);
     assert_eq!(passive.status.code(), Some(0), "{stdout}");
-    assert!(stdout.contains("\"status\":\"answer\""), "{stdout}");
+    assert!(stdout.contains("\"status\":\"ok\""), "{stdout}");
 
     let active_swap = support_case_roles(
         "support-active-swap",
@@ -1124,7 +1124,7 @@ fn support_keeps_an_appositive_role() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
-    assert!(stdout.contains("\"status\":\"answer\""), "{stdout}");
+    assert!(stdout.contains("\"status\":\"ok\""), "{stdout}");
     assert!(stdout.contains("\"status\":\"supported\""), "{stdout}");
 }
 
@@ -1214,7 +1214,7 @@ fn unknown_support_is_fatal_to_a_count_but_not_a_list() {
         .expect("list");
     let stdout = String::from_utf8_lossy(&list.stdout);
     assert_eq!(list.status.code(), Some(0), "{stdout}");
-    assert!(stdout.contains("\"status\":\"answer\""), "{stdout}");
+    assert!(stdout.contains("\"status\":\"ok\""), "{stdout}");
     assert!(stdout.contains("\"support\":{\"checked\""), "{stdout}");
     assert!(stdout.contains("unresolved pronoun"), "{stdout}");
     let _ = fs::remove_dir_all(text.parent().expect("parent"));
@@ -1282,7 +1282,7 @@ fn a_supported_candidate_replaces_an_unsupported_one() {
         .expect("ask");
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert_eq!(output.status.code(), Some(0), "{stdout}");
-    assert!(stdout.contains("\"status\":\"answer\""), "{stdout}");
+    assert!(stdout.contains("\"status\":\"ok\""), "{stdout}");
     assert!(stdout.contains("\"retries\":[{"), "{stdout}");
     assert!(stdout.contains("\"from\":\"e_neg\""), "{stdout}");
     assert!(stdout.contains("\"to\":\"e_pos\""), "{stdout}");

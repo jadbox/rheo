@@ -6158,9 +6158,15 @@ fn print_text(answer: &Answer<'_>) {
         );
         let label = relation_label(profile, &query.relation).to_lowercase();
         if selected.is_empty() {
-            println!("answer: no attestation for {label}");
+            println!(
+                "{}",
+                headline_for(entities, &selected, &query.role, &label, counted)
+            );
         } else if counted || selected.len() > 1 {
-            println!("answer: {} {label}", selected.len());
+            println!(
+                "{}",
+                headline_for(entities, &selected, &query.role, &label, counted)
+            );
             let shown = selected
                 .iter()
                 .take(6)
@@ -6182,12 +6188,10 @@ fn print_text(answer: &Answer<'_>) {
             };
             println!("  {shown}{suffix}");
         } else if let Some(row) = selected.first() {
-            let entity = row
-                .roles
-                .get(&query.role)
-                .map(|id| entity_display(entities, id))
-                .unwrap_or_default();
-            println!("answer: {entity} — p{}", row.page);
+            println!(
+                "{}",
+                headline_for(entities, &selected, &query.role, &label, counted)
+            );
             println!("  {}: \"{}\"", query.relation, row.quote);
             if let Some(block) = context.get(&row.id)
                 && let Some((origin, line)) = &block.origin
@@ -6450,19 +6454,14 @@ fn support_note(support: Option<&RowSupport>) -> String {
 /// that there is no answer.
 fn unknown(options: &Options, message: &str) -> u8 {
     if options.json {
-        println!(
-            "{}",
-            Json::object(vec![
-                ("question", Json::string(options.question())),
-                ("status", Json::string("unknown")),
-                ("reason", Json::string(message)),
-                ("hint", Json::Null),
-                ("count", Json::Null),
-                ("scope", Json::Null),
-                ("rows", Json::Array(Vec::new())),
-            ])
-            .render()
+        let mut envelope = refusal_envelope(
+            options,
+            rheo_effect::Status::Unknown,
+            "no_attested_answer",
+            message,
         );
+        envelope.reason = message.to_string();
+        println!("{}", envelope.render());
     } else {
         println!("unknown: {message}");
     }
@@ -6471,81 +6470,251 @@ fn unknown(options: &Options, message: &str) -> u8 {
 
 fn refuse(options: &Options, message: &str) -> u8 {
     if options.json {
-        println!(
-            "{}",
-            Json::object(vec![
-                ("question", Json::string(options.question())),
-                ("status", Json::string("refused")),
-                ("reason", Json::string(message)),
-                ("hint", Json::Null),
-                ("count", Json::Null),
-                ("scope", Json::Null),
-                ("rows", Json::Array(Vec::new())),
-            ])
-            .render()
+        let envelope = refusal_envelope(
+            options,
+            rheo_effect::Status::Refused,
+            "unsupported_request",
+            message,
         );
+        println!("{}", envelope.render());
     } else {
         println!("refused: {message}");
     }
     1
 }
 
+/// A refusal before a profile answer exists is still the one envelope: no body,
+/// a named code, and the reason. The target is the document when one is known.
+fn refusal_envelope(
+    options: &Options,
+    status: rheo_effect::Status,
+    code: &str,
+    reason: &str,
+) -> rheo_effect::Envelope {
+    let target = (!options.document.is_empty()).then(|| options.document.clone());
+    let source = match &target {
+        Some(target) => rheo_effect::Basis::Explicit {
+            target: target.clone(),
+        },
+        None => rheo_effect::Basis::None,
+    };
+    let mut envelope = rheo_effect::Envelope::rows(target, source, Vec::new());
+    envelope.status = status;
+    envelope.reason_code = code.to_string();
+    envelope.reason = reason.to_string();
+    envelope
+}
+
+/// Convert the profile JSON tree to the envelope's one JSON type. The profile
+/// path predates the envelope; this is the boundary, one function.
+fn plugin_json(value: &Json) -> plugin_api::Json {
+    match value {
+        Json::Null => plugin_api::Json::Null,
+        Json::Bool(value) => plugin_api::Json::Bool(*value),
+        Json::Number(value) => plugin_api::Json::Number(value.clone()),
+        Json::String(value) => plugin_api::Json::String(value.clone()),
+        Json::Array(values) => plugin_api::Json::Array(values.iter().map(plugin_json).collect()),
+        Json::Object(fields) => plugin_api::Json::Object(
+            fields
+                .iter()
+                .map(|(key, value)| (key.clone(), plugin_json(value)))
+                .collect(),
+        ),
+    }
+}
+
+fn field_string(fields: &[(String, plugin_api::Json)], key: &str) -> Option<String> {
+    fields.iter().find_map(|(name, value)| match value {
+        plugin_api::Json::String(text) if name == key => Some(text.clone()),
+        _ => None,
+    })
+}
+
+/// A profile witness becomes the reader's witness shape: `quote` is the
+/// `detail`, and the row says it is a witness.
+fn witness_row(value: plugin_api::Json) -> plugin_api::Json {
+    let plugin_api::Json::Object(mut fields) = value else {
+        return value;
+    };
+    let detail = fields
+        .iter()
+        .position(|(key, _)| key == "quote")
+        .map(|at| fields.remove(at).1)
+        .unwrap_or(plugin_api::Json::Null);
+    let mut row = vec![
+        ("label".to_string(), plugin_api::Json::string("witness")),
+        ("detail".to_string(), detail),
+    ];
+    row.extend(fields);
+    plugin_api::Json::Object(row)
+}
+
+/// The one-line answer the plain output prints above its witness table; the
+/// JSON answer row and the text answer share it, so they cannot drift.
+fn headline_for(
+    entities: &[Entity],
+    selected: &[&EventRow],
+    role: &str,
+    label: &str,
+    counted: bool,
+) -> String {
+    if selected.is_empty() {
+        return format!("answer: no attestation for {label}");
+    }
+    if counted || selected.len() > 1 {
+        return format!("answer: {} {label}", selected.len());
+    }
+    let row = &selected[0];
+    let entity = row
+        .roles
+        .get(role)
+        .map(|id| entity_display(entities, id))
+        .unwrap_or_default();
+    format!("answer: {entity} — p{}", row.page)
+}
+
+fn answer_headline(answer: &Answer<'_>) -> String {
+    let state_set: BTreeSet<String> = answer
+        .profile
+        .relations
+        .iter()
+        .filter(|relation| relation.state)
+        .map(|relation| relation.id.clone())
+        .collect();
+    let first = asks_first(answer.options.question());
+    let counted = answer
+        .options
+        .question()
+        .to_lowercase()
+        .contains("how many")
+        && answer
+            .queries
+            .iter()
+            .filter(|query| matches!(query, Query::Relation(_)))
+            .count()
+            == 1
+        && !answer
+            .queries
+            .iter()
+            .any(|query| matches!(query, Query::Entities));
+    let mut lines = Vec::new();
+    for query in answer.queries {
+        let Query::Relation(query) = query else {
+            continue;
+        };
+        let (selected, _) = narrow_first(
+            selected_query(
+                answer.event_rows,
+                answer.later_rows,
+                query,
+                answer.scope,
+                answer.options.as_of,
+                &state_set,
+            ),
+            first,
+        );
+        let label = relation_label(answer.profile, &query.relation).to_lowercase();
+        lines.push(headline_for(
+            answer.entities,
+            &selected,
+            &query.role,
+            &label,
+            counted,
+        ));
+    }
+    lines.join("\n")
+}
+
 fn print_json(answer: &Answer<'_>) {
     print_why(answer);
+    let target = answer.options.document.clone();
+    let source = rheo_effect::Basis::Explicit {
+        target: target.clone(),
+    };
     if !answer.proof.ok() {
-        println!(
-            "{}",
-            Json::object(vec![
-                ("document", Json::string(&answer.options.document)),
-                ("question", Json::string(answer.options.question())),
-                ("status", Json::string("refused")),
-                ("outcome", Json::string("refused")),
-                ("reason_code", Json::string("unsupported_request")),
-                ("reason", Json::string("proof failed")),
-                ("hint", Json::Null),
-                ("count", Json::Null),
-                ("scope", Json::Null),
-                ("rows", Json::Array(Vec::new())),
-                ("proof", answer.proof.json()),
-            ])
-            .render()
+        // A refusal names its evidence: the failed proof is a checkable row,
+        // not a second error object beside the envelope.
+        let mut row = vec![
+            ("label".to_string(), plugin_api::Json::string("failure")),
+            (
+                "detail".to_string(),
+                plugin_api::Json::string("proof failed"),
+            ),
+        ];
+        row.push(("proof".to_string(), plugin_json(&answer.proof.json())));
+        let mut envelope = rheo_effect::Envelope::refused(
+            Some(target),
+            source.clone(),
+            "unsupported_request",
+            "proof failed",
+            Vec::new(),
         );
+        envelope.body = rheo_effect::Body::Rows(vec![plugin_api::Json::Object(row)]);
+        println!("{}", envelope.render());
         return;
     }
     if let Some(reason) = answer.support_gate() {
-        let status = if reason == "support failed" {
-            "refused"
+        let refused = reason == "support failed";
+        let code = if refused {
+            "unsupported_request"
         } else {
-            "unknown"
+            "no_attested_answer"
         };
-        println!(
-            "{}",
-            Json::object(vec![
-                ("document", Json::string(&answer.options.document)),
-                ("question", Json::string(answer.options.question())),
-                ("status", Json::string(status)),
-                ("outcome", Json::string(status)),
-                (
-                    "reason_code",
-                    Json::string(if status == "refused" {
-                        "unsupported_request"
-                    } else {
-                        "no_attested_answer"
-                    })
-                ),
-                ("reason", Json::string(reason)),
-                ("hint", Json::Null),
-                ("count", Json::Null),
-                ("scope", Json::Null),
-                ("rows", Json::Array(Vec::new())),
-                ("proof", answer.proof.json()),
-                ("support", answer.support_summary.json()),
-            ])
-            .render()
-        );
+        let mut row = vec![
+            ("label".to_string(), plugin_api::Json::string("failure")),
+            ("detail".to_string(), plugin_api::Json::string(reason)),
+        ];
+        row.push((
+            "support".to_string(),
+            plugin_json(&answer.support_summary.json()),
+        ));
+        let mut envelope =
+            rheo_effect::Envelope::refused(Some(target), source.clone(), code, reason, Vec::new());
+        envelope.body = rheo_effect::Body::Rows(vec![plugin_api::Json::Object(row)]);
+        if !refused {
+            envelope.status = rheo_effect::Status::Unknown;
+        }
+        println!("{}", envelope.render());
         return;
     }
-    println!("{}", answer_json(answer).render());
+    // The answer is one row and its witnesses follow: the envelope contract.
+    let plugin_api::Json::Object(mut fields) = plugin_json(&answer_json(answer)) else {
+        unreachable!("the profile answer is an object");
+    };
+    let witnesses = fields
+        .iter()
+        .position(|(key, _)| key == "rows")
+        .and_then(|at| match fields.remove(at).1 {
+            plugin_api::Json::Array(rows) => Some(rows),
+            _ => None,
+        })
+        .unwrap_or_default()
+        .into_iter()
+        .map(witness_row)
+        .collect::<Vec<_>>();
+    let reason_code =
+        field_string(&fields, "reason_code").unwrap_or_else(|| "answered".to_string());
+    let reason = field_string(&fields, "reason").unwrap_or_default();
+    fields.retain(|(key, _)| !matches!(key.as_str(), "document" | "question" | "status"));
+    let mut row = vec![
+        ("label".to_string(), plugin_api::Json::string("answer")),
+        (
+            "detail".to_string(),
+            plugin_api::Json::string(answer_headline(answer)),
+        ),
+    ];
+    row.extend(fields);
+    let mut rows = vec![plugin_api::Json::Object(row)];
+    rows.extend(witnesses);
+    let mut envelope = rheo_effect::Envelope::rows(Some(target), source.clone(), rows);
+    envelope.status = match answer.outcome() {
+        "answered" => rheo_effect::Status::Ok,
+        "unknown" => rheo_effect::Status::Unknown,
+        _ => rheo_effect::Status::Refused,
+    };
+    envelope.reason_code = reason_code;
+    envelope.reason = reason;
+    println!("{}", envelope.render());
 }
 
 fn answer_json(answer: &Answer<'_>) -> Json {
