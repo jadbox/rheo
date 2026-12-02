@@ -6540,7 +6540,7 @@ fn refusal_envelope(
 
 /// Convert the profile JSON tree to the envelope's one JSON type. The profile
 /// path predates the envelope; this is the boundary, one function.
-fn plugin_json(value: &Json) -> plugin_api::Json {
+pub(crate) fn plugin_json(value: &Json) -> plugin_api::Json {
     match value {
         Json::Null => plugin_api::Json::Null,
         Json::Bool(value) => plugin_api::Json::Bool(*value),

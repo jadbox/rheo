@@ -157,7 +157,29 @@ fn a_json_construct_prints_one_value() {
     assert!(output.status.success(), "{stdout}");
     assert!(stdout.trim_start().starts_with('{'), "{stdout}");
     let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("one json value");
+    // The one envelope: the answer is `rows[0]`, the plan's steps follow.
     assert_eq!(value["status"], "ok");
-    assert!(value["edits"][0]["path"].as_str().is_some(), "{stdout}");
+    assert_eq!(value["reason_code"], "applied");
+    assert_eq!(value["rows"][0]["label"], "answer", "{stdout}");
+    assert!(value["rows"][0]["detail"].as_str().is_some(), "{stdout}");
+    assert!(value["rows"].as_array().expect("rows").len() >= 2, "{stdout}");
+    // A refused mutation is the same envelope, with an empty body (0179).
+    let again = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .arg("-y")
+        .arg("--json")
+        .arg("--root")
+        .arg(&dir)
+        .arg("-p")
+        .arg(format!(
+            "add a function named negatives that keeps the values when value < 0 to {}",
+            lib.display()
+        ))
+        .output()
+        .expect("run again");
+    let stdout = String::from_utf8_lossy(&again.stdout);
+    assert_eq!(again.status.code(), Some(1), "{stdout}");
+    let refused: serde_json::Value = serde_json::from_str(stdout.trim()).expect("one json value");
+    assert_eq!(refused["status"], "refused", "{stdout}");
+    assert_eq!(refused["rows"].as_array().expect("rows").len(), 0, "{stdout}");
     let _ = fs::remove_dir_all(&dir);
 }

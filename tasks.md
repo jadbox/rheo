@@ -102,9 +102,12 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
    asks the reader for `--json` and passes the envelope through. The
    profile/ledger path landed (`63a6b866`): the headline is `rows[0].detail`,
    the table is witness rows, a proof/support failure is one `failure` row with
-   its evidence, and the early refusals use the same envelope. Remaining: the
-   scope/branch/suggest branches and construction (still a plan); the service
-   has no profile path (it reads through `rheo-read`).
+   its evidence, and the early refusals use the same envelope. **Construction
+   is folded**: a mutating construct's `--json` is `rows[0]` (applied/reported/
+   confirmation_required) with the plan's steps as witnesses, a refused
+   mutation is an empty body plus `reason`, and an error on a mutating request
+   is that refusal, not stderr prose. Remaining: the scope/branch/suggest
+   branches; the service has no profile path (it reads through `rheo-read`).
 3. **Composable effects: E1b → E5.** E1a landed (`18272e26`): an effect is a
    catalog key and typed args (`PageEffect`), the `chance` row is data, and the
    renderer looks it up with no kind `match`; the roll server's source is
@@ -206,7 +209,6 @@ contracts this file tracks:
   re-emits without the `;`, so the next statement is absorbed. `parse_page` now
   returns `Ok(Page { parts })` directly; the law is still open (the same family
   as "a statement's terminator is not in the IR").
-- **A mutating construct answers with the plan, not the answer envelope.** `rheo ask --json --yes "add a function …"` now prints exactly one JSON value (the plan result: `status/edits/checks/verification`), not the one `Envelope` (`rows[0]` + witnesses) that every other answer uses. The plan is a transaction log, not an answer, so the fold is a design decision (wrap it, or name the plan schema), not a bug.
 - **The LSP index budget is wall-clock.** `RHEO_LSP_READY_MS` (20 s) bounds the
   wait for `cachePriming`; a cold graph on a loaded machine exceeds it. The
   refusal names the knob.
