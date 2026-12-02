@@ -991,31 +991,64 @@ fn render_render_counter(page: &str, multiplier: u32) -> String {
         .replace("__SECOND__", &(2 * multiplier as u64).to_string())
 }
 
+#[cfg(test)]
+#[path = "rows/format_utc.rs"]
+mod format_utc;
+
+/// The clock row's helper: the same file this crate compiles and tests,
+/// embedded verbatim, so the generated program runs one implementation.
+const CLOCK_HELPERS: &str = include_str!("rows/format_utc.rs");
+
 /// The builder's one catalog row: a chance draw on the Rust server target. A
 /// row is data; the renderer looks it up, so a second kind adds a row, never a
 /// `match` arm.
 const CHANCE_ROW: &str = "    {\n        let (faces, total) = roll(&mut rng, __DICE__, __SIDES__);\n        out.push_str(&total.to_string());\n        notes.push_str(&format!(\"<!-- __DICE__d__SIDES__: {} = {}; seed {} -->\\n\", detail(&faces), total, seed));\n    }\n";
+
+/// The clock row: the fixed instant the page was given, ISO 8601. The row
+/// formats the passed `now`, never the build-time clock, so a fixed-instance
+/// page is byte-identical across renders.
+const CLOCK_ROW: &str = "    out.push_str(&format_utc(now));\n";
 
 /// The closed artifact catalog. One row today (`chance`); the chance law and its
 /// bounds live in `rheo-probability`, the Rust spelling lives here.
 fn catalog() -> &'static EffectCatalog {
     static CATALOG: std::sync::OnceLock<EffectCatalog> = std::sync::OnceLock::new();
     CATALOG.get_or_init(|| {
-        EffectCatalog::new(vec![EffectDefinition {
-            kind: "chance",
-            class: RenderClass::Value,
-            basis: rheo_effect::Basis::Declared,
-            cues: &["roll", "dice", "chance"],
-            args: &[("dice", ArgKind::Number), ("sides", ArgKind::Number)],
-            row: CHANCE_ROW,
-            parse: parse_chance,
-        }])
-        .expect("one chance row")
+        EffectCatalog::new(vec![
+            EffectDefinition {
+                kind: "chance",
+                class: RenderClass::Value,
+                basis: rheo_effect::Basis::Declared,
+                env: rheo_effect::Env::SEED,
+                cues: &["roll", "dice", "chance"],
+                args: &[("dice", ArgKind::Number), ("sides", ArgKind::Number)],
+                row: CHANCE_ROW,
+                helpers: "",
+                parse: parse_chance,
+            },
+            EffectDefinition {
+                kind: "clock",
+                class: RenderClass::Value,
+                basis: rheo_effect::Basis::Declared,
+                env: rheo_effect::Env::NOW,
+                cues: &["server"],
+                args: &[
+                    ("scope", ArgKind::Choice(&["server"])),
+                    ("zone", ArgKind::Choice(&["utc"])),
+                    ("instant", ArgKind::Choice(&["now"])),
+                    ("format", ArgKind::Choice(&["iso8601"])),
+                ],
+                row: CLOCK_ROW,
+                helpers: CLOCK_HELPERS,
+                parse: parse_clock,
+            },
+        ])
+        .expect("two catalog rows")
     })
 }
 
 /// The `chance` row's parser: `NdM` inside the engine's bounds.
-fn parse_chance(rest: &str) -> Result<Args, String> {
+fn parse_chance(_cue: &str, rest: &str) -> Result<Args, String> {
     let (dice, sides) = roll_space(rest)?;
     Ok(Args::new([
         ("dice", u64::from(dice)),
@@ -1023,10 +1056,58 @@ fn parse_chance(rest: &str) -> Result<Args, String> {
     ]))
 }
 
+/// The clock row's parser: `[server UTC NOW]`. The cue is the scope; the rest
+/// is the declared zone, instant, and format. A word outside the row's
+/// vocabulary refuses by name.
+fn parse_clock(cue: &str, rest: &str) -> Result<Args, String> {
+    let scope = cue.to_ascii_lowercase();
+    if scope != "server" {
+        return Err(format!("the clock has no `{scope}` scope; I know server"));
+    }
+    let words: Vec<String> = rest
+        .split_whitespace()
+        .map(|word| word.to_ascii_lowercase())
+        .collect();
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    if !words.is_empty() && words != ["utc", "now"] {
+        return Err(format!(
+            "the clock takes `UTC NOW`; I read `{}`",
+            words.join(" ")
+        ));
+    }
+    Ok(Args::default()
+        .with_word("scope", "server")
+        .with_word("zone", "utc")
+        .with_word("instant", "now")
+        .with_word("format", "iso8601"))
+}
+
 fn render_effect_server(route: &str, page: &Page) -> Result<String, String> {
-    let mut body = String::from(
-        "    let mut rng = Rng(seed);\n    let mut out = String::new();\n    let mut notes = String::new();\n",
-    );
+    let catalog = catalog();
+    let env = page.env(catalog)?;
+    // The signature and the call site read one axis order, so a two-axis page
+    // cannot swap its arguments silently.
+    let mut signature = Vec::new();
+    let mut call = Vec::new();
+    for (axis, bit) in rheo_effect::ENV_AXES {
+        if !env.contains(bit) {
+            continue;
+        }
+        signature.push(format!("{axis}: u64"));
+        call.push(match axis {
+            "seed" => "seed()".to_string(),
+            "now" => "now()".to_string(),
+            other => return Err(format!("no caller obtains {other}")),
+        });
+    }
+    let seed = env.contains(rheo_effect::Env::SEED);
+    let prologue = if seed {
+        "    let mut rng = Rng(seed);\n    let mut out = String::new();\n    let mut notes = String::new();\n"
+    } else {
+        "    let mut out = String::new();\n    let mut notes = String::new();\n"
+    };
+    let mut body = String::new();
+    let mut helpers: Vec<&str> = Vec::new();
     for part in &page.parts {
         match part {
             PagePart::Text(text) => {
@@ -1034,17 +1115,58 @@ fn render_effect_server(route: &str, page: &Page) -> Result<String, String> {
             }
             // A part kind, not an effect kind: the effect's spelling is the
             // catalog row's, so this match never grows with a new effect.
-            PagePart::Effect { effect, .. } => body.push_str(&catalog().render(effect)?),
+            PagePart::Effect { effect, .. } => {
+                body.push_str(&catalog.render(effect)?);
+                let row = catalog
+                    .lookup(&effect.kind)
+                    .ok_or_else(|| format!("unknown effect kind {}", effect.kind))?;
+                if !row.helpers.is_empty() && !helpers.contains(&row.helpers) {
+                    helpers.push(row.helpers);
+                }
+            }
         }
     }
+    let helper_text = if helpers.is_empty() {
+        String::new()
+    } else {
+        format!("{}\n", helpers.join("\n"))
+    };
+    let time_import = if env.contains(rheo_effect::Env::SEED) || env.contains(rheo_effect::Env::NOW)
+    {
+        "use std::time::{SystemTime, UNIX_EPOCH};"
+    } else {
+        ""
+    };
+    let seed_fn = if seed { SEED_FN } else { "" };
+    let now_fn = if env.contains(rheo_effect::Env::NOW) {
+        NOW_FN
+    } else {
+        ""
+    };
     Ok(EFFECT_SERVER_TEMPLATE
         .replace("__ROUTE__", &escape_rust(route))
+        .replace("__TIME_IMPORT__", time_import)
+        .replace("__HELPERS__", &helper_text)
+        .replace(
+            "__SIGNATURE__",
+            &format!("fn page({}) -> String {{", signature.join(", ")),
+        )
+        .replace("__PROLOGUE__", prologue)
+        .replace("__CALL_ARGS__", &call.join(", "))
+        .replace("__SEED_FN__", seed_fn)
+        .replace("__NOW_FN__", now_fn)
         .replace("__PAGE_BODY__", &body))
 }
 
+/// The seed caller, emitted only when a part needs the RNG.
+const SEED_FN: &str = "fn seed() -> u64 {\n    SystemTime::now()\n        .duration_since(UNIX_EPOCH)\n        .map(|duration| duration.as_nanos() as u64)\n        .unwrap_or(0)\n}\n\n";
+
+/// The now caller, emitted only when a part needs the clock.
+const NOW_FN: &str = "fn now() -> u64 {\n    SystemTime::now()\n        .duration_since(UNIX_EPOCH)\n        .map(|duration| duration.as_secs())\n        .unwrap_or(0)\n}\n\n";
+
 const EFFECT_SERVER_TEMPLATE: &str = r#"use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::time::{SystemTime, UNIX_EPOCH};
+__TIME_IMPORT__
 
 const ROUTE: &str = "__ROUTE__";
 
@@ -1092,8 +1214,8 @@ fn detail(faces: &[u32]) -> String {
         .join(" + ")
 }
 
-fn page(seed: u64) -> String {
-__PAGE_BODY__
+__HELPERS____SIGNATURE__
+__PROLOGUE____PAGE_BODY__
     format!("<html>\n<body>\n<p>{out}</p>\n{notes}</body>\n</html>")
 }
 
@@ -1112,7 +1234,7 @@ fn serve(stream: &mut TcpStream) -> std::io::Result<()> {
     let path = request.split_whitespace().nth(1).unwrap_or("/");
     let path = path.split('?').next().unwrap_or(path);
     let (status, body) = if path == ROUTE {
-        ("200 OK", page(seed()))
+        ("200 OK", page(__CALL_ARGS__))
     } else {
         (
             "404 Not Found",
@@ -1122,14 +1244,7 @@ fn serve(stream: &mut TcpStream) -> std::io::Result<()> {
     stream.write_all(response(status, &body).as_bytes())
 }
 
-fn seed() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_nanos() as u64)
-        .unwrap_or(0)
-}
-
-fn main() -> std::io::Result<()> {
+__SEED_FN____NOW_FN__fn main() -> std::io::Result<()> {
     let listener = TcpListener::bind("127.0.0.1:8080")?;
     for stream in listener.incoming() {
         if let Ok(mut stream) = stream {
@@ -2202,9 +2317,10 @@ mod tests {
     fn an_unknown_placeholder_refuses_instead_of_becoming_text() {
         // A bracket whose cue is not in the catalog is an effect the builder
         // does not know; answering it as literal text is a wrong artifact.
-        let prompt = "Code a rust web server endpoint /roll that returns html saying \"hello [server UTC NOW]\"";
+        let prompt =
+            "Code a rust web server endpoint /roll that returns html saying \"hello [frobnicate]\"";
         let error = crate::parse_request(prompt).expect_err("unknown placeholder");
-        assert!(error.contains("unknown effect `server`"), "{error}");
+        assert!(error.contains("unknown effect `frobnicate`"), "{error}");
     }
 
     #[test]
@@ -2312,6 +2428,62 @@ mod tests {
         let prompt = "Code a rust web server that returns hello [Roll 2d6]";
         let error = crate::parse_request(prompt).unwrap_err();
         assert!(error.contains("endpoint"), "{error}");
+    }
+
+    #[test]
+    fn the_roll_server_source_is_byte_identical() {
+        let prompt = "Code a rust web server endpoint /roll that returns html saying \"hello [Roll 2d6] and [Roll 2d8]\"";
+        let request = crate::parse_request(prompt)
+            .expect("parse")
+            .expect("request");
+        let build = crate::solve_request(request, &crate::SourceData::default()).expect("solve");
+        let source = crate::render(&build.artifact).expect("render");
+        assert_eq!(source, include_str!("../tests/fixtures/roll_server.rs"));
+    }
+
+    #[test]
+    fn a_clock_page_renders_without_the_rng() {
+        let prompt = "Code a rust web server endpoint /clock that returns html saying \"time [server UTC NOW]\"";
+        let request = crate::parse_request(prompt)
+            .expect("parse")
+            .expect("request");
+        let build = crate::solve_request(request, &crate::SourceData::default()).expect("solve");
+        let source = crate::render(&build.artifact).expect("render");
+        assert!(source.contains("fn page(now: u64) -> String {"), "{source}");
+        assert!(source.contains("page(now())"), "{source}");
+        assert!(source.contains("format_utc(now)"), "{source}");
+        assert!(source.contains("fn now() -> u64"), "{source}");
+        assert!(!source.contains("let mut rng = Rng(seed)"), "{source}");
+        assert!(!source.contains("fn seed()"), "{source}");
+    }
+
+    #[test]
+    fn a_mixed_page_composes_a_roll_and_a_clock() {
+        let prompt = "Code a rust web server endpoint /roll that returns html saying \"hello [Roll 2d6] and [server UTC NOW]\"";
+        let request = crate::parse_request(prompt)
+            .expect("parse")
+            .expect("request");
+        let build = crate::solve_request(request, &crate::SourceData::default()).expect("solve");
+        let source = crate::render(&build.artifact).expect("render");
+        assert!(
+            source.contains("fn page(seed: u64, now: u64) -> String {"),
+            "{source}"
+        );
+        assert!(source.contains("page(seed(), now())"), "{source}");
+        assert!(source.contains("roll(&mut rng, 2, 6)"), "{source}");
+        assert!(source.contains("format_utc(now)"), "{source}");
+        assert_eq!(source.matches("fn format_utc(").count(), 1, "{source}");
+        assert_eq!(crate::render(&build.artifact).expect("render"), source);
+    }
+
+    #[test]
+    fn the_epoch_is_iso_8601() {
+        assert_eq!(format_utc::format_utc(0), "1970-01-01T00:00:00Z");
+        assert_eq!(format_utc::format_utc(951_782_400), "2000-02-29T00:00:00Z");
+        assert_eq!(
+            format_utc::format_utc(1_700_000_000),
+            "2023-11-14T22:13:20Z"
+        );
     }
 
     #[test]

@@ -28,6 +28,19 @@ pub enum PagePart {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ArgValue {
     Number(u64),
+    /// A declared word: a scope, a zone, a format. It is typed by the row's
+    /// `ArgKind::Choice`, so a word the row does not admit refuses.
+    Word(String),
+}
+
+impl ArgValue {
+    /// The value as a row hole spells it.
+    pub fn text(&self) -> String {
+        match self {
+            Self::Number(number) => number.to_string(),
+            Self::Word(word) => word.clone(),
+        }
+    }
 }
 
 /// A page effect's arguments, in the order the source stated them. The
@@ -49,6 +62,20 @@ impl Args {
     pub fn number(&self, name: &str) -> Option<u64> {
         self.0.iter().find_map(|(declared, value)| match value {
             ArgValue::Number(number) if declared == name => Some(*number),
+            _ => None,
+        })
+    }
+
+    /// Add a declared word argument (a row's `ArgKind::Choice`).
+    pub fn with_word(mut self, name: &'static str, value: impl Into<String>) -> Self {
+        self.0
+            .push((name.to_string(), ArgValue::Word(value.into())));
+        self
+    }
+
+    pub fn word(&self, name: &str) -> Option<&str> {
+        self.0.iter().find_map(|(declared, value)| match value {
+            ArgValue::Word(word) if declared == name => Some(word.as_str()),
             _ => None,
         })
     }
@@ -85,7 +112,51 @@ pub enum RenderClass {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArgKind {
     Number,
+    /// One of a closed set of words. The set is the row's spelling of its
+    /// accepted values; a word outside it refuses by name.
+    Choice(&'static [&'static str]),
 }
+
+/// The environment a page effect needs from its caller: the page's signature
+/// is the union of its parts' axes, so a static page stays zero-argument and a
+/// roll-plus-clock page takes both. One axis order drives the signature and
+/// the call site.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Env(u8);
+
+impl Env {
+    pub const SEED: Env = Env(1);
+    pub const NOW: Env = Env(2);
+    pub const STATE: Env = Env(4);
+
+    pub const fn empty() -> Self {
+        Env(0)
+    }
+
+    pub const fn contains(self, other: Env) -> bool {
+        self.0 & other.0 == other.0
+    }
+
+    pub const fn union(self, other: Env) -> Env {
+        Env(self.0 | other.0)
+    }
+}
+
+impl std::ops::BitOr for Env {
+    type Output = Env;
+
+    fn bitor(self, rhs: Env) -> Env {
+        Env(self.0 | rhs.0)
+    }
+}
+
+/// The one axis order: the signature and the call site both read it, so a
+/// two-axis page cannot swap its arguments silently.
+pub const ENV_AXES: [(&str, Env); 3] = [
+    ("seed", Env::SEED),
+    ("now", Env::NOW),
+    ("state", Env::STATE),
+];
 
 /// One effect kind the catalog admits: the class, the cues that name it in a
 /// placeholder, the argument schema, the parser that reads a cue's arguments,
@@ -98,13 +169,21 @@ pub struct EffectDefinition {
     /// The row's own provenance: a built-in row is declared; a learned row
     /// carries its book span (E8). A part copies it, never invents one.
     pub basis: Basis,
+    /// What the page must be given for this row: the page's signature is the
+    /// union of its parts' env, never a template ladder.
+    pub env: Env,
     /// The lowercase spellings a placeholder may use for this kind
     /// (`[roll …]`, `[dice …]`). A cue is syntax; the kind is identity.
     pub cues: &'static [&'static str],
     pub args: &'static [(&'static str, ArgKind)],
     pub row: &'static str,
-    /// Read the text after the cue into the row's typed arguments.
-    pub parse: fn(&str) -> Result<Args, String>,
+    /// Row-specific helper functions, emitted once per page when a part needs
+    /// them (a clock's ISO formatter). Empty for a self-contained row.
+    pub helpers: &'static str,
+    /// Read the cue and the text after it into the row's typed arguments.
+    /// The cue is passed because two cues may name one kind with a different
+    /// declared scope (`[server …]` vs `[client …]`).
+    pub parse: fn(&str, &str) -> Result<Args, String>,
 }
 
 /// A closed catalog: unique kinds at load, a lookup by key, and a validation of
@@ -153,7 +232,7 @@ impl EffectCatalog {
                     .collect();
                 format!("unknown effect `{cue}`; I know {}", known.join(", "))
             })?;
-        let args = (definition.parse)(rest)?;
+        let args = (definition.parse)(&cue, rest)?;
         let effect = PageEffect::new(definition.kind, args);
         self.validate(&effect)?;
         Ok(effect)
@@ -165,9 +244,39 @@ impl EffectCatalog {
         let definition = self
             .lookup(&effect.kind)
             .ok_or_else(|| format!("unknown effect kind `{}`", effect.kind))?;
-        for (name, _) in definition.args {
-            if effect.args.number(name).is_none() {
-                return Err(format!("`{}` needs the argument `{name}`", definition.kind));
+        for (name, kind) in definition.args {
+            let value = effect
+                .args
+                .0
+                .iter()
+                .find(|(declared, _)| declared == name)
+                .map(|(_, value)| value);
+            match (kind, value) {
+                (_, None) => {
+                    return Err(format!("`{}` needs the argument `{name}`", definition.kind));
+                }
+                (ArgKind::Number, Some(ArgValue::Number(_))) => {}
+                (ArgKind::Choice(choices), Some(ArgValue::Word(word)))
+                    if choices.contains(&word.as_str()) => {}
+                (ArgKind::Choice(choices), Some(ArgValue::Word(word))) => {
+                    return Err(format!(
+                        "`{}` has no `{word}` for `{name}`; I know {}",
+                        definition.kind,
+                        choices.join(", ")
+                    ));
+                }
+                (ArgKind::Number, Some(ArgValue::Word(_))) => {
+                    return Err(format!(
+                        "`{}` expects `{name}` to be a number",
+                        definition.kind
+                    ));
+                }
+                (ArgKind::Choice(_), Some(ArgValue::Number(_))) => {
+                    return Err(format!(
+                        "`{}` expects `{name}` to be a word",
+                        definition.kind
+                    ));
+                }
             }
         }
         for (name, _) in &effect.args.0 {
@@ -189,12 +298,12 @@ impl EffectCatalog {
         for (name, _) in definition.args {
             let value = effect
                 .args
-                .number(name)
+                .0
+                .iter()
+                .find(|(declared, _)| declared == name)
+                .map(|(_, value)| value.text())
                 .ok_or_else(|| format!("`{}` needs `{name}`", definition.kind))?;
-            row = row.replace(
-                &format!("__{}__", name.to_ascii_uppercase()),
-                &value.to_string(),
-            );
+            row = row.replace(&format!("__{}__", name.to_ascii_uppercase()), &value);
         }
         Ok(row)
     }
@@ -224,6 +333,22 @@ impl Page {
         self.parts
             .iter()
             .any(|part| matches!(part, PagePart::Effect { .. }))
+    }
+
+    /// The environment the page needs from its caller: the union of its
+    /// effects' axes in `ENV_AXES` order. A text-only page needs nothing.
+    pub fn env(&self, catalog: &EffectCatalog) -> Result<Env, String> {
+        let mut env = Env::empty();
+        for part in &self.parts {
+            let PagePart::Effect { effect, .. } = part else {
+                continue;
+            };
+            let row = catalog
+                .lookup(&effect.kind)
+                .ok_or_else(|| format!("unknown effect kind `{}`", effect.kind))?;
+            env = env | row.env;
+        }
+        Ok(env)
     }
 
     /// The bases of the page's non-text parts, deduplicated in part order. A
@@ -544,10 +669,12 @@ mod tests {
             kind: "chance",
             class: RenderClass::Value,
             basis: Basis::Declared,
+            env: Env::SEED,
             cues: &["roll", "dice", "chance"],
             args: &[("dice", ArgKind::Number), ("sides", ArgKind::Number)],
             row: "roll(__DICE__, __SIDES__)",
-            parse: |text| {
+            helpers: "",
+            parse: |_cue, text| {
                 let (dice, sides) = text.split_once('d').ok_or("a roll needs `NdM`")?;
                 Ok(Args::new([
                     (
@@ -665,10 +792,12 @@ mod tests {
             kind: "chance",
             class: RenderClass::Value,
             basis: Basis::Declared,
+            env: Env::empty(),
             cues: &["roll"],
             args: &[],
             row: "",
-            parse: |_| Ok(Args::default()),
+            helpers: "",
+            parse: |_cue, _text| Ok(Args::default()),
         };
         let error = EffectCatalog::new(vec![row.clone(), row])
             .expect_err("duplicate kind")

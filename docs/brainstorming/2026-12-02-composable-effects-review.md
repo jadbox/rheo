@@ -171,11 +171,15 @@ above is their precondition, not their implementation.
       vocabulary. Gate: `hello [Roll 2d6]` and `hello [Dice 1d6]` build; an
       unknown cue refuses with the kind. The clock composition waits on E5.
       **Landed `cbb58e9f`; `[[…]]` dropped (see the decision).**
-- [ ] **E4a.** The env union and the derived signature. Gate: static, roll, and
+- [x] **E4a.** The env union and the derived signature. Gate: static, roll, and
       roll+clock pages each render with exactly their union; fixed `now`/`seed`
-      tests.
-- [ ] **E5.** The clock row — the first second kind and the mixed-page
-      falsifier.
+      tests. **Landed:** `EffectDefinition.env`, `Page::env` union in `ENV_AXES`
+      order, the `page(seed, now)` signature/prologue/call derived, the roll
+      server's source byte-identical.
+- [x] **E5.** The clock row — the first second kind and the mixed-page
+      falsifier. **Landed:** the `clock` row (`[server UTC NOW]`, word args),
+      a `now` the page receives, the ISO formatter embedded from the file this
+      crate tests, and the mixed roll+clock page.
 
 ## Falsifier
 

@@ -23,9 +23,13 @@ signature, not a template ladder), the placeholder (`[...]`, the existing
 single bracket) as the prompt composition surface, one bounds table shared with
 `rheo-probability`, and a rename away from the program-analysis `Effect` (0159).
 Landed: E1a (`18272e26`), the E2a surface (`cbb58e9f`) — a placeholder's cue
-and parser are catalog rows — and **E1b**: an effect part carries its row's
+and parser are catalog rows — **E1b**: an effect part carries its row's
 `Basis`, `Page::bases()` is the deduped list (a text-only page is `None`), and
-the envelope's artifact lists `basis` per part.
+the envelope's artifact lists `basis` per part; **E4a/E5**: the page's env is
+the union of its parts' axes and the signature is derived (`page(seed, now)`),
+the clock row (`[server UTC NOW]`) formats the `now` it is given with the
+formatter source this crate compiles and tests, and the mixed roll+clock page
+is the falsifier.
 Tracks: **A** request model (W1 + W4), **E** artifact/effect seam (W5),
 **B** daily verbs (W2), **C** bounded source sessions (W3), **R** source edits
 and logical removal.

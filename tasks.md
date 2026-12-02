@@ -116,14 +116,18 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
    (a refused after is an empty body), and `--overview --json` is the overview
    text as an answer row. Remaining: the service has no profile path (it reads
    through `rheo-read`).
-3. **Composable effects: E1c → E5.** E1a landed (`18272e26`): an effect is a
-   catalog key and typed args (`PageEffect`), the `chance` row is data, and the
-   renderer looks it up with no kind `match`; the roll server's source is
-   byte-identical. The placeholder surface landed (`cbb58e9f`). **E1b landed**:
-   an effect part carries its row's `Basis`, `Page::bases()` is the deduped
-   list (text-only → `None`), and the envelope's artifact lists `basis` per
-   part. Next: E1c (`PagePart::Fragment` + resolver stub), then E4a (the env
-   union) and E5 (the clock row — the mixed-page falsifier). Review:
+3. **Composable effects: E1c → E6.** E1a landed (`18272e26`): an effect is
+   a catalog key and typed args (`PageEffect`), the `chance` row is data, and
+   the renderer looks it up with no kind `match`; the roll server's source is
+   byte-identical (now pinned by a fixture). The placeholder surface landed
+   (`cbb58e9f`). **E1b**: a part carries its row's `Basis` and the artifact
+   lists the deduped bases. **E4a/E5**: `Page::env` is the union of the parts'
+   axes, the writer derives `page(seed, now)` (prologue, call, helpers,
+   imports) instead of a template ladder, and the `clock` row formats the
+   `now` the page is given with a formatter file the crate compiles and the
+   generated program embeds — the mixed `[Roll 2d6]` + `[server UTC NOW]` page
+   is the falsifier. Next: E1c (`Fragment` + resolver stub), E3 (per-target
+   rows/helpers), E6 (counter, the `state` axis). Review:
    `docs/brainstorming/2026-12-02-composable-effects-review.md`.
 4. **The residue proposal (probe first).** **Re-read
    `docs/proposal-gratification.md` when this item starts** — it was updated

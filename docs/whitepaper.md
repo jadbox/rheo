@@ -3387,8 +3387,9 @@ row, not an arm. A fragment part is resolved at construction time and carries it
 basis. One kind namespace holds two definition bodies:
 
 ```text
-EffectDefinition    { kind, class: RenderClass, args schema, parser,
-                      rows, conformance, capability }
+EffectDefinition    { kind, class: RenderClass, basis: Basis, env: Env,
+                      args schema, parser, rows, helpers, conformance,
+                      capability }
 FragmentDefinition  { kind, args schema, resolver, policy, conformance }
 ```
 
@@ -3412,8 +3413,18 @@ an audit fact; the artifact pins the per-kind definition and row hashes it used,
 so an unrelated plugin cannot invalidate it. This is the `.rheom` precedent: a
 certificate hashes its own rules, not the whole library.
 
+**A volatile effect is the page's input, never its build-time value.** The
+clock row's part is `[server UTC NOW]`: its args declare the scope, zone,
+instant, and format, and its row formats the `now` the page was given. The row
+never calls the ambient clock, so the same `(seed, now)` renders the same bytes
+and a fixed-instance page is testable. The formatter is one source: the file the
+builder compiles and tests is the file the generated program embeds, never a
+second spelling. A page that mixes a roll and a clock takes `(seed, now)`, one
+independent draw and one fixed instant, with no per-kind branch in the
+renderer.
+
 **Two classes, one effect.** An artifact effect is a typed page part
-(`Effect { id, kind, args }`) — a slot the renderer fills from the catalog. It
+(`Effect { kind, args }`) — a slot the renderer fills from the catalog. It
 is not the contract effect of §9, which is a claim about what a body does to the
 world. Two classes judge the artifact effect, and neither is the other:
 
