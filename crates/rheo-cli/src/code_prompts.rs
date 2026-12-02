@@ -1878,7 +1878,9 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                 None => (rest, None),
             };
             let (path, name) = target
-                .rsplit_once(':')
+                .match_indices(':')
+                .map(|(at, _)| (&target[..at], &target[at + 1..]))
+                .find(|(path, _)| Path::new(path.trim()).is_file())
                 .ok_or("a write needs `write <path>:<fn>`")?;
             let sentence =
                 sentence.map(|sentence| sentence.trim().trim_matches(['"', '\'']).trim());
@@ -2437,8 +2439,13 @@ fn rebuild_ts(source: &str, name: &str) -> Result<ExitCode, String> {
         ));
     };
     let slice = &source[start..end];
-    let Some(header) = rheo_ts::function_header(slice) else {
-        return refused("the function has no header");
+    let site = rheo_ts::call_site(source, name);
+    let header = match &site {
+        Some(_) => None,
+        None => match rheo_ts::function_header(slice) {
+            Some(header) => Some(header),
+            None => return refused("the function has no header"),
+        },
     };
     let prose = match rheo_ts::explain_slice(slice, name) {
         Ok(prose) => prose,
@@ -2449,8 +2456,16 @@ fn rebuild_ts(source: &str, name: &str) -> Result<ExitCode, String> {
         Ok(spec) => spec,
         Err(reason) => return refused(&format!("projection: {reason}")),
     };
-    let made = match rheo_ts::synthesize_spec_in(&spec, &header, rheo_ts::arrow_expression(slice)) {
-        Ok(made) => made.in_unit(rheo_ts::indent_unit(source)),
+    let made = match (&site, &header) {
+        (Some(site), _) => site.synthesize(&spec, source),
+        (None, Some(header)) => {
+            rheo_ts::synthesize_spec_in(&spec, header, rheo_ts::arrow_expression(slice))
+                .map(|made| made.in_unit(rheo_ts::indent_unit(source)))
+        }
+        (None, None) => unreachable!("a non-call slice has a header"),
+    };
+    let made = match made {
+        Ok(made) => made,
         Err(reason) => return refused(&format!("synthesis: {reason}")),
     };
     let original = rheo_ts::normalize_body(slice);
@@ -2515,6 +2530,15 @@ mod tests {
         assert!(!crate::route::is_function_name("a.b::c"));
         assert!(!crate::route::is_function_name(".put"));
         assert!(!crate::route::is_function_name("a b"));
+        // A callable is named by its binding site; the label's quotes and
+        // spaces are part of the name, and a repeat carries its line.
+        assert!(crate::route::is_function_name("test(\"label\")"));
+        assert!(crate::route::is_function_name("bench.add('rndm')"));
+        assert!(crate::route::is_function_name("test('deep: 0')@12"));
+        assert!(crate::route::is_function_name("test(\"\")"));
+        assert!(!crate::route::is_function_name("test(\"open)"));
+        assert!(!crate::route::is_function_name("test(label)"));
+        assert!(!crate::route::is_function_name("test(\"label\")@x"));
     }
 
     #[test]
