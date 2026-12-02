@@ -443,6 +443,16 @@ mod tests {
 
     #[test]
     fn a_closure_is_an_expression() {
+        // A logical operator word is an operator: both sides are values, and
+        // the keyword is the only non-operator token (`a and b`, `x is not None`).
+        for chain in [
+            "value or 0",
+            "include_lower and include_upper",
+            "version is not None and inclusive",
+            "prereleases is not False",
+        ] {
+            assert!(is_expression(chain), "{chain}");
+        }
         assert!(is_expression("|x: i64| ScopeWitness { x }"));
         assert!(is_expression("|x: &str| { let y = x; y }"));
         assert!(is_expression("move |x: i64| x + 1"));
@@ -845,12 +855,28 @@ pub fn is_expression(text: &str) -> bool {
             && !right.trim().contains([';', '{', '}'])
     });
     // A keyword operator carries the same evidence as a symbol operator:
-    // `x instanceof Y`, `key in object`. Both sides are values, and the
-    // keyword is the only non-operator token.
+    // `x instanceof Y`, `key in object`, `a and b`, `x is not None`. Both
+    // sides are values, and the keyword is the only non-operator token.
+    // A logical word (`and`, `or`, `is`) is an operator only when an operand
+    // carries a code marker: `include_lower and include_upper` is code, `a
+    // binding and tail` is prose. The JS/Rust word operators need no marker.
+    let marker = |side: &str| {
+        side.chars().any(|ch| {
+            ch.is_ascii_digit() || ch.is_ascii_uppercase() || matches!(ch, '_' | '.' | '(' | '[')
+        })
+    };
     let keyword_operator = ["instanceof", " in "].iter().any(|operator| {
         text.split_once(operator)
             .is_some_and(|(left, right)| !left.trim().is_empty() && !right.trim().is_empty())
-    });
+    }) || [" and ", " or ", " is ", " is not ", " not in "]
+        .iter()
+        .any(|operator| {
+            text.split_once(operator).is_some_and(|(left, right)| {
+                !left.trim().is_empty()
+                    && !right.trim().is_empty()
+                    && (marker(left) || marker(right))
+            })
+        });
     depth == 0
         && quote.is_none()
         && (single || evidence || cast || keyword_operator || conditional_expression(text))
