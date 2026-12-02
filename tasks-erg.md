@@ -126,6 +126,12 @@ the override, not a gate.
       fields with a `kind`, or the quoted sentence plus hashes; `Page`/`Spec` are
       in-process types today. Files: a new `rheo-effect/src/reply.rs`, then
       `rheo-cli/src/ask.rs` and `rheo-serve/src/lib.rs`.
+      Slice landed 2026-12-02 (`446538d2`): `check --json` is one `Envelope`
+      (status/target/source/reason/rows). `Body::Rows` is verb-specific JSON with
+      a `row(label, detail)` helper, so a rich report keeps its fields; a check
+      maps `not_exact` to `status: ok` + `reason_code: "not_exact"` and a refused
+      body to `status: refused`. Remaining: the library answer path,
+      construction, and the service wrapper.
 
 - [ ] **A5. `@path` document targeting.**
       Strip tokens from the question; one target is the source; multiple

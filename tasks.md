@@ -74,13 +74,12 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
      replaces the frames with a goal catalogue and slot readers. Blocked on
      `rheo-build/src/lib.rs` (another agent's uncommitted tree); land or isolate
      before starting.
-2. **A4, one envelope (unblocked).** The page/effect/roll stream landed at
-   `b35494ef` (seed types at `52da8a4c`), so the CLI files are clean. The four
-   surfaces still disagree: a library answer is a flat object, `check` ignores
-   `--json`, a construction returns a plan, the service wraps `"answer"`. The
-   schema, the implementation order, and the tests are in `tasks-erg.md` A4.
-   Wire `ask`/`rheo-serve` to one `Reply`; then E1's remaining moves and 0167's
-   authority step.
+2. **A4, one envelope (landing).** The page/effect/roll stream landed at
+   `b35494ef`, so the CLI files are clean. `check --json` is one envelope
+   (`446538d2`): status/target/source/reason/rows, with a refused body as
+   `status: refused` and a canonical difference as `ok` + `reason_code:
+   not_exact`. Remaining: the library answer path, construction (still a plan),
+   and the serve wrapper. Notes and the schema are in `tasks-erg.md` A4.
 3. **Composable effects: E1b → E5.** E1a landed (`18272e26`): an effect is a
    catalog key and typed args (`PageEffect`), the `chance` row is data, and the
    renderer looks it up with no kind `match`; the roll server's source is
