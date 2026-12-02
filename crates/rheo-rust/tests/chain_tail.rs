@@ -386,7 +386,8 @@ fn an_early_return_branch_keeps_its_scope() {
     // bind and value must stay outside it.
     let source = "fn action_verb(relation: &str, positive: bool) -> Result<String, String> {\n    if let Some((verb, object)) = relation.split_once(' ') {\n        let cue = match verb {\n            \"evict\" => \"evicts\",\n            \"report\" => \"reports\",\n            other => return Err(format!(\"no prose cue for action `{other}`\")),\n        };\n        return Ok(format!(\"{cue} the {object}\"));\n    }\n    let cue = match (relation, positive) {\n        (\"skip\", true) => \"skip\",\n        (\"open\", true) => \"opens\",\n        (\"open\", false) => \"closes\",\n        (\"run\", true) => \"starts\",\n        (\"run\", false) => \"stops\",\n        (\"on\", true) => \"is on\",\n        (\"on\", false) => \"is off\",\n        (other, _) => return Err(format!(\"no prose cue for action `{other}`\")),\n    };\n    Ok(cue.to_string())\n}\n";
     let sentence = explain_function(source).expect("explain");
-    assert!(sentence.contains(", [binds `cue`"), "{sentence}");
+    // A bracketed arm joins with a space, not a comma: `when c [ … ]`.
+    assert!(sentence.contains(" [binds `cue`"), "{sentence}");
     let spec = project_prose("test", &sentence).expect("project");
     let made = synth_with(
         &spec,

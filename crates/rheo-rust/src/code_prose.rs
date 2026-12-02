@@ -2530,17 +2530,29 @@ fn block_then_tail(name: &str, prefix: &str, body: &str) -> Result<Option<String
             let otherwise = block_otherwise(name, &after[open + 1..close])?;
             let then = bracket_guard_body(then, then_composed, &rest[open + 1..close]);
             (
-                format!(
-                    "when {}, {then}; {otherwise}",
-                    rheo_reason::adapter::fence(&condition)
-                ),
+                // A bracketed arm needs no comma: `when c [ … ]`.
+                match then.strip_prefix('[') {
+                    Some(_) => format!(
+                        "when {} {then}; {otherwise}",
+                        rheo_reason::adapter::fence(&condition)
+                    ),
+                    None => format!(
+                        "when {}, {then}; {otherwise}",
+                        rheo_reason::adapter::fence(&condition)
+                    ),
+                },
                 after[close + 1..].trim().to_string(),
                 then_composed || otherwise_composed,
             )
         } else {
             let then = bracket_guard_body(then, then_composed, &rest[open + 1..close]);
             (
-                format!("when {}, {then}", rheo_reason::adapter::fence(&condition)),
+                match then.strip_prefix('[') {
+                    Some(_) => {
+                        format!("when {} {then}", rheo_reason::adapter::fence(&condition))
+                    }
+                    None => format!("when {}, {then}", rheo_reason::adapter::fence(&condition)),
+                },
                 after.trim().to_string(),
                 then_composed,
             )
@@ -2772,6 +2784,12 @@ fn statement_step(clause: &str) -> String {
 
 fn block_otherwise(name: &str, text: &str) -> Result<String, String> {
     if let Ok(steps) = steps(text) {
+        // A run of more than one step is one else arm, not a chain of them:
+        // `otherwise a, otherwise b` puts `b` in no else at all.
+        if steps.len() > 1 {
+            let clauses: Vec<String> = steps.iter().map(|step| format!("then `{step}`")).collect();
+            return Ok(format!("otherwise [{}]", clauses.join("; ")));
+        }
         return Ok(otherwise_chain(&steps));
     }
     let clause = block_clause(name, text)?;
@@ -3533,7 +3551,7 @@ mod tests {
         let text = explain_function(source).expect("branch exit");
         assert_eq!(
             text,
-            "f when `x == 0`, [binds a to `1`; returns a]; returns `0`."
+            "f when `x == 0` [binds a to `1`; returns a]; returns `0`."
         );
         let spec = rheo_reason::adapter::project_prose("f", &text).expect("project");
         let made = crate::synth_with(&spec, Some("fn f(x: u8) -> usize")).expect("synth");
