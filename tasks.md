@@ -55,12 +55,14 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
    - Python (6 on `packaging`): one tuple target, a control statement the reader
      cannot shape, an `otherwise` with no `when`, a drop that carries a value, a
      docstring whose span is the whole body, the mechanism summary.
-   - Rust (3 on `regex-syntax`): the arm bracket is **loser 7, attributed**: its
-     path composes the arm from an already-flat clause, so a multi-line span is
-     emitted on one line and the patch loses the bytes (print_json: 57 source
-     lines, 34 emitted). Fix direction: compose a bracketed arm from the source so
-     the span survives. Also: a lone flat guard whose arm is a plain step; a
-     statement `match`.
+   - Rust (3 on `regex-syntax`), all one family -- **chain composition**:
+     (1) the arm bracket flattens a multi-line span (loser 7: 57 source lines,
+     34 emitted), so `add` reads but costs two bodies;
+     (2) `len` in `src/debug.rs` mixes a guarded return with a value arm in one
+     `if/else if` chain (`return Some(1)`, then `Some(2)`), and the projector
+     refuses `an else arm is not one returned value`;
+     (3) `from_name` is a statement `match` read as one step.
+     One law is missing: a chain states each arm's form separately, or refuses.
 2. **The wiring: E1 → A4 → 0167 §3.** HEAD carries `page: String`; the
    `Page`/`Effect` seed is another agent's uncommitted tree. When it commits:
    move the type, wire `ask`/`rheo-serve`, then decision 0167's authority step.
