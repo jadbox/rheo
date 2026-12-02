@@ -1,6 +1,10 @@
 # Ergonomics and artifact tasks — `ask` CLI, service, and effects
 
-Status: proposed (updated 2026-11-30; reviewed 2026-12-01).
+Status: **in progress** (updated 2026-12-02; reviewed 2026-12-01).
+Completion is recorded on this line. The plan is complete only when every
+A/E/B/C/R row is checked and the definition of done below holds; then this line
+becomes `Status: complete (YYYY-MM-DD)` and `tasks.md` item 8 is updated in the
+same commit.
 Review 2026-12-01 (Neon, decision 0167): two registries with one artifact
 catalog and per-row hashes; a checked promotion certificate; one authority by
 provenance (Constructed/Detached, amending E10); `Value | State` is
@@ -88,6 +92,30 @@ the override, not a gate.
       `crates/rheo-effect` (shared `Basis`).
       Gate: the same request returns the same shape on both surfaces; a clock
       artifact carries its spec/source, not a timestamp.
+      Implementation notes (measured 2026-12-02). The four surfaces disagree
+      today: a library answer is a flat object (`status/outcome/reason_code/
+      rows/scope`), `check`/`audit` ignore `--json`, a construction returns a
+      plan (`plan_id/steps[].lines`), and the service wraps a *different* inner
+      status (`"answer"`) in `choices[0].message.content`. Land:
+      1. `Reply { status: Status, target: Target, source: Basis, reason_code,
+         reason, next, rows, artifact }` with one `json()`. `Status` and `Basis`
+         are `rheo-effect`'s; `Target` is A1's. `rows | artifact`, never both;
+         a volatile effect is carried as spec, never as a frozen value.
+      2. Every verb constructs it at the dispatch boundary (`ask --json` becomes
+         one print). A refusal is `status: refused` with `reason_code`, `reason`,
+         `next`, `rows: []` — the same shape as an answer. A construction puts
+         its page in `artifact { kind, spec, rendered, basis }`; the write
+         destination is `next`, not a report row.
+      3. The service wraps the same `Reply`: text when `response_format` is
+         text, the `Reply` JSON when it is `json_object`; the second status
+         vocabulary is deleted.
+      4. Tests are the gate: a key-set per verb; a refusal; a construction
+         artifact; CLI and serve equal for one request; a clock artifact with no
+         timestamp.
+      Decide before the first commit: the wire form of `artifact.spec` — typed
+      fields with a `kind`, or the quoted sentence plus hashes; `Page`/`Spec` are
+      in-process types today. Files: a new `rheo-effect/src/reply.rs`, then
+      `rheo-cli/src/ask.rs` and `rheo-serve/src/lib.rs`.
 
 - [ ] **A5. `@path` document targeting.**
       Strip tokens from the question; one target is the source; multiple

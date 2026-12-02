@@ -43,7 +43,7 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 | Reading the workspace **†** | **4146/4146 explained, 0 refused** (every crate's `src`) | `audit crates/*/src`; a per-crate spot check agrees |
 | Prose claims | 40 docs / **2258 claims render-exact**, binding-on-line; **0 contradictions over 252 documents** | `audit`, claim gold; contrast **15/15 recall, wrong 0** (446 claims) |
 | TypeScript | 21/21 · nanoid 20/20 · tinyglobby 20/20 · daily-ts2 24/24; **real TSX 290/299** (`picoclaw` 240/249, `medeligo-web` 50/50), 0 refused; `pathe` 48/48 | TSX is the same language as TS (one grammar fallback); a silent zero refuses by name |
-| Python **†** | 8 installed packages **5732/5766 exact (99.4%), 2726 byte-exact, 31 refused, 3 not-exact**; **`packaging` 502/502 exact, 0 refused**; `filelock` 467/468 | a comment is a step; a note above a `case` arm belongs to the arm; `match` reads 12/12 statements | multiline docstrings, `try/except/else/finally`, `elif` at depth, binderless `with`, loop `else`, one-line bodies, destructuring targets |
+| Python **†** | 8 installed packages **5737/5766 exact (99.5%), 2726 byte-exact, 24 refused, 5 not-exact**; **`packaging` 502/502 exact, 0 refused**; `filelock` 467/468 | a comment is a step; a note above a `case` arm belongs to the arm; a local `def`/`class` is a declaration step; `match` reads 12/12 statements | multiline docstrings, `try/except/else/finally`, `elif` at depth, binderless `with`, loop `else`, one-line bodies, destructuring targets |
 | Dogfood `tmpagent` **†** | **1335/1398 exact, 1278 byte-exact, 2 not-exact, 61 refused** (292 dirs, 502 files) | real agent-written code; Rust 12 fn 11 exact, TS `nanoid` 23 fn 20 exact, **no Python package exists** (17 `.py`, 0 `__init__.py`); 74/502 files read 0 functions |
 | Registry | 20 published crates **3113/3113**; 5 JS packages **78/78** | measured sweep; causes closed in `log.md` |
 | Optimizer **†** | 9 crates: **79+ proposals, 170+ refusals, 0 failed**; every rewrite proves it erases no step; self-run on `rheo-rust/src`: **3 proposed, 152 unchanged, 15 refused (each names the binding it would erase), 0 failed** | Rust and TypeScript; a rewrite needs a covering test, a backup, and a closed round trip |
@@ -54,12 +54,12 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 ## Next work (value order)
 
 1. **The refusal tails, by class.** Each class is one law, never a name list.
-   - Python **†**: 8 installed packages **5732/5766 = 99.4%**, **31 refused**;
-     `packaging` **502/502 exact**, 0 refused. The `match` census was stale: 11 of
-     12 statements already read, and the last was a note misread as a `case`
-     header (closed). The 31 are not yet bucketed by cause; bucket before the
-     next law. 3 not-exact are the checker's missing canonical tier, not the
-     writer.
+   - Python **†**: 8 installed packages **5737/5766 = 99.5%**, **24 refused**;
+     `packaging` **502/502 exact**, 0 refused. A local `def`/`class`/`function`
+     is a declaration step (shared vocabulary), which read 7 more real bodies.
+     5 not-exact: 2 are a multi-line span whose blank line or indentation the
+     writer drops (under repair); 3 are the checker's canonical tier. The 24
+     refused are not yet bucketed by cause; bucket before the next law.
    - Rust: `regex-syntax` `error.rs` **11/11 byte-exact**; `add` is closed by the
      site-scoped bracket (0175).
    - Construction: routing is sound, recognition is 19/20; the **slot readers**
@@ -67,15 +67,13 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
      replaces the frames with a goal catalogue and slot readers. Blocked on
      `rheo-build/src/lib.rs` (another agent's uncommitted tree); land or isolate
      before starting.
-2. **A4, one envelope (unblocked).** The stale note said the `Page`/`Effect`
-   seed blocked this; measured: `Basis` is committed (`rheo-effect/src/lib.rs:32`)
-   and already used by the CLI, so only the seed's builder side is uncommitted.
-   The live gap: a construction request ignores `--json` (it answers on stderr
-   and prints no envelope), and an out-of-scope build falls through to the
-   library (`no attested source for build a react login form`) instead of the
-   construction grammar's named refusal. Wire `ask`/`rheo-serve` to one
-   `{status, target, source: Basis, reason_code, rows | artifact}`. Then E1's
-   remaining moves and 0167's authority step.
+2. **A4, one envelope (unblocked).** The page/effect/roll stream landed at
+   `b35494ef` (seed types at `52da8a4c`), so the CLI files are clean. The four
+   surfaces still disagree: a library answer is a flat object, `check` ignores
+   `--json`, a construction returns a plan, the service wraps `"answer"`. The
+   schema, the implementation order, and the tests are in `tasks-erg.md` A4.
+   Wire `ask`/`rheo-serve` to one `Reply`; then E1's remaining moves and 0167's
+   authority step.
 3. **The optimizer's remaining churn.** 11 proposals are still re-indent churn
    (no law yet); the LSP index budget is wall-clock (open defect).
 4. **Item 9 (tooling).** Needs item 8's F1–F3, C1–C3, R1–R3; only the A road is
@@ -94,7 +92,7 @@ earlier one; the numbers are stable identifiers.
 | --- | --- | --- |
 | 10 | The prose half (one grammar, judged) | (a)–(e) landed; design in `docs/brainstorming/2026-11-30-prose-half-plan.md` |
 | 3 | The seam (a law → a template row) | complete: 5 program rows; `predicate` is a claim, not a program |
-| 8 | Ergonomics (`tasks-erg.md`): A, E, F, B, C, R | A1–A4 + `Basis` in; ask/serve wiring blocked; E5–E8, B, C, R absent |
+| 8 | Ergonomics (`tasks-erg.md`): A, E, F, B, C, R | A1–A3, `Basis`, and the page/effect seed landed; A4 next; E5–E8, B, C, R absent; **not complete** (status at the top of `tasks-erg.md`) |
 | 9 | Tooling (`docs/plantools.md`) | not started; needs item 8 |
 | 4 | Optimization (statement-sequence laws) | 5 Rust laws + 4 effect-class; the proof obligation is shared |
 | 5 | The translator (held-out sentences) | 40/41 |
