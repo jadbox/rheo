@@ -499,13 +499,15 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     }
     // Three stages: `keeps the xs when x > 0 and maps each x to x * 2 and
     // returns the sum of them`. The anaphor `them` is the intermediate set.
-    if let Some((iter, relation, threshold, var, expr, op)) = filter_map_reduce(&lowered) {
+    if let Some((iter, relation, threshold, binder, var, expr, op)) = filter_map_reduce(&lowered) {
         return Ok(Spec {
             claim: lowered.trim().to_string(),
             effects: vec![
                 Effect {
                     form: String::new(),
-                    declaration: String::new(),
+                    // The sentence names the filter's binder; dropping it here made
+                    // the writer fall back to `x`, a loss the body could not recover.
+                    declaration: binder_slot(&binder),
                     kind: "filter",
                     subject: collection_slot(&iter),
                     object: if relation == "predicate" {
@@ -2519,11 +2521,13 @@ pub(crate) fn unfence_span(text: &str) -> String {
     body.trim().to_string()
 }
 
-fn filter_map_reduce(text: &str) -> Option<(String, String, String, String, String, String)> {
+type FilterMapReduce = (String, String, String, String, String, String, String);
+
+fn filter_map_reduce(text: &str) -> Option<FilterMapReduce> {
     let lowered = strip_owner(text);
     let (left, right) = lowered.split_once(" and returns ")?;
     let (filter_text, map_text) = left.split_once(" and maps each ")?;
-    let (iter, relation, threshold, _binder, _copy) = filter_clause(filter_text).or_else(|| {
+    let (iter, relation, threshold, binder, _copy) = filter_clause(filter_text).or_else(|| {
         predicate_filter_clause(filter_text).map(|(iter, predicate, binder, _)| {
             (
                 iter,
@@ -2567,7 +2571,7 @@ fn filter_map_reduce(text: &str) -> Option<(String, String, String, String, Stri
         "smallest" => "min",
         other => other,
     };
-    Some((iter, relation, threshold, var, expr, op.to_string()))
+    Some((iter, relation, threshold, binder, var, expr, op.to_string()))
 }
 
 /// `maps each x in xs to x * 2 and returns the sum of them`: a map and a
