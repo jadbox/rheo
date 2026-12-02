@@ -52,10 +52,10 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 ## Next work (value order)
 
 1. **The refusal tails, by class.** Each class is one law, never a name list.
-   - Python (6 refused; 160 not-exact): **159 are comments** (measured); the one
-     form gap is `_Validator._process_import_names`. The largest class is therefore
-     a body's comments, which needs one law (a comment is a step the sentence
-     carries) rather than more shape work.
+   - Python (10 refused; 61 not-exact): a comment is a step, so the largest class
+     landed (336 -> 431 exact). Two named gaps: a comment between an arm and its
+     `else` refuses 4 (the arm would have to own it), and a comment after code
+     (a suffix) is still dropped.
    - Rust (1 on `regex-syntax`): only `add` -- the arm bracket (losers 5-10). Its
      emitter is found by grepping the unique marker across `Generated {` sites,
      not by trace order. `from_name` reads now (a statement before a dispatch is
