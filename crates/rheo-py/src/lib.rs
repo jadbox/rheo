@@ -511,7 +511,15 @@ fn explain_body(name: &str, body: &str) -> Result<String, String> {
     let rest = rest.trim_start();
     let prefix = bindings
         .iter()
-        .map(|(binding, value)| format!("binds `{binding}` to `{value}`"))
+        // A value may contain a backtick: the fence is the one that knows
+        // how long its delimiter run must be.
+        .map(|(binding, value)| {
+            format!(
+                "binds {} to {}",
+                rheo_reason::adapter::fence(binding),
+                rheo_reason::adapter::fence(value)
+            )
+        })
         .collect::<Vec<_>>()
         .join("; ");
     if rest.starts_with("for ") {
@@ -1216,9 +1224,24 @@ fn python_clause(line: &str) -> String {
     }
     // `out: dict[str, int] = {}` declares a typed local: the colon is a type,
     // not a place, so it is a binding before the mutation law can read it.
+    // `self.stack: list[str] = []` puts the same annotation on a *place*: the
+    // annotation is stated as its own clause, so the binding keeps the place's
+    // spelling and the writer re-emits `self.stack: list[str] = []`.
     if let Some((target, value)) = line.split_once(" = ")
-        && target.contains(':')
+        && let Some((name, ty)) = target.split_once(':')
     {
+        let (name, ty) = (name.trim(), ty.trim());
+        // A bare name keeps the compact spelling (`binds `out: T``); only a
+        // place that is not a name needs the hint as its own clause.
+        if rheo_reason::adapter::place(name) && !rheo_reason::adapter::is_binder_pattern(name) {
+            return format!(
+                "declares {} to be {}; binds {} to {}",
+                rheo_reason::adapter::fence(name),
+                rheo_reason::adapter::fence(ty),
+                rheo_reason::adapter::fence(name),
+                rheo_reason::adapter::fence(value.trim())
+            );
+        }
         return format!(
             "binds {} to {}",
             rheo_reason::adapter::fence(target.trim()),
