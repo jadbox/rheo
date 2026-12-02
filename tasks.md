@@ -53,7 +53,7 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 
 1. **The refusal tails, by class.** Each class is one law, never a name list.
    - Python (5 refused; **0** not-exact; packaging **497/502**, 8 installed packages
-     **5494/5765 = 95.3%**): import/scope declarations are steps (`from`, `global`,
+     **5578/5765 = 96.8%**): import/scope declarations are steps (`from`, `global`,
      `nonlocal`), which took the 8-package refusals 217 -> 164. Next by measure:
      **async control, 60 refusals** (31 `async with`, 29 `async for`, 4 packages).
      It needs a sentence marker for `async` -- the writer must not emit plain

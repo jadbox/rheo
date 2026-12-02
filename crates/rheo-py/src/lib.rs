@@ -109,10 +109,13 @@ fn defs(source: &str) -> Vec<Def> {
             decorators.clear();
             continue;
         }
-        let (rest, keyword) = match text.strip_prefix("async def ") {
-            Some(rest) => (rest, 6),
+        // The range starts at the keyword, so `async ` is inside the text the
+        // reader compares and the writer must reproduce; a range starting at
+        // `def` would report a body exact after dropping `async`.
+        let rest = match text.strip_prefix("async def ") {
+            Some(rest) => rest,
             None => match text.strip_prefix("def ") {
-                Some(rest) => (rest, 0),
+                Some(rest) => rest,
                 None => {
                     decorators.clear();
                     continue;
@@ -140,7 +143,7 @@ fn defs(source: &str) -> Vec<Def> {
         }
         classes.retain(|(outer, _)| *outer < indent);
         let class = classes.last().map(|(_, name)| name.clone());
-        let start = line_start + (text_line.len() - text.len()) + keyword;
+        let start = line_start + (text_line.len() - text.len());
         out.push(Def {
             name,
             class,
@@ -1727,6 +1730,11 @@ pub struct GeneratedPy {
 
 /// The declared parameter list of the function a printed name resolves to:
 /// the source's own spelling, between the balanced parentheses.
+/// Whether the function's own header spells `async`.
+pub fn is_async(source: &str, name: &str) -> bool {
+    function_range(source, name).is_some_and(|(start, _)| source[start..].starts_with("async "))
+}
+
 pub fn function_params(source: &str, name: &str) -> Option<String> {
     let (start, _) = function_range(source, name)?;
     let rest = &source[start..];
@@ -1756,7 +1764,7 @@ pub fn synthesize_spec(
     params: &str,
     spec: &rheo_reason::adapter::Spec,
 ) -> Result<GeneratedPy, String> {
-    synthesize_spec_with(name, params, None, spec)
+    synthesize_spec_with(name, params, None, false, spec)
 }
 
 /// The writer with the function's declared annotation. A source body keeps
@@ -1765,10 +1773,11 @@ pub fn synthesize_spec_with(
     name: &str,
     params: &str,
     ret: Option<&str>,
+    is_async: bool,
     spec: &rheo_reason::adapter::Spec,
 ) -> Result<GeneratedPy, String> {
     let body = rheo_reason::adapter::from_spec(spec)?;
-    let (source, body) = py_source(name, params, ret, &body)?;
+    let (source, body) = py_source(name, params, ret, is_async, &body)?;
     Ok(GeneratedPy {
         source,
         name: name.to_string(),
@@ -1884,7 +1893,7 @@ pub fn synthesize(request: &str) -> Result<GeneratedPy, String> {
         .map(|(param, _)| param.as_str())
         .collect::<Vec<_>>()
         .join(", ");
-    let (source, expression) = py_source(&name, &params, None, &body)?;
+    let (source, expression) = py_source(&name, &params, None, false, &body)?;
     Ok(GeneratedPy {
         source,
         name,
@@ -1936,12 +1945,16 @@ fn py_source(
     name: &str,
     params: &str,
     ret: Option<&str>,
+    is_async: bool,
     body: &rheo_reason::adapter::Body,
 ) -> Result<(String, String), String> {
     use rheo_reason::adapter::{Body, Reduction};
+    // `async` is the source's own header keyword, not decoration: a writer that
+    // dropped it would turn a coroutine into a function that returns one.
+    let keyword = if is_async { "async " } else { "" };
     let head = match ret {
-        Some(ret) => format!("def {name}({params}) -> {ret}:"),
-        None => format!("def {name}({params}):"),
+        Some(ret) => format!("{keyword}def {name}({params}) -> {ret}:"),
+        None => format!("{keyword}def {name}({params}):"),
     };
     match body {
         rheo_reason::adapter::Body::ValueDispatch { .. } => {
@@ -2002,7 +2015,7 @@ fn py_source(
                 }
                 _ => {
                     let _ = init;
-                    Ok((py_function(name, params, ret, &expression), expression))
+                    Ok((format!("{head}\n    return {expression}\n"), expression))
                 }
             }
         }
@@ -2015,11 +2028,11 @@ fn py_source(
         Body::Render { .. } => Err("a render is not declared for Python".to_string()),
         Body::Compute { left, op, right } => {
             let expression = format!("{left} {op} {right}");
-            Ok((py_function(name, params, ret, &expression), expression))
+            Ok((format!("{head}\n    return {expression}\n"), expression))
         }
         Body::Transform(transform) => {
             let expression = py_comprehension(transform);
-            Ok((py_function(name, params, ret, &expression), expression))
+            Ok((format!("{head}\n    return {expression}\n"), expression))
         }
         Body::Restate { steps, tail } => {
             let mut out = format!("{head}\n");
@@ -2149,7 +2162,7 @@ fn py_source(
                     comp = py_comprehension(transform)
                 ),
             };
-            Ok((py_function(name, params, ret, &expression), expression))
+            Ok((format!("{head}\n    return {expression}\n"), expression))
         }
         Body::Sequence { stmts, tail } => {
             let mut out = format!("{head}\n");
@@ -2453,14 +2466,6 @@ fn py_reindent(value: &str, pad: &str) -> String {
         ));
     }
     out
-}
-
-fn py_function(name: &str, params: &str, ret: Option<&str>, expression: &str) -> String {
-    let head = match ret {
-        Some(ret) => format!("def {name}({params}) -> {ret}:"),
-        None => format!("def {name}({params}):"),
-    };
-    format!("{head}\n    return {expression}\n")
 }
 
 fn py_comprehension(transform: &rheo_reason::adapter::Transform) -> String {
@@ -2965,7 +2970,7 @@ mod tests {
         let spec =
             rheo_reason::adapter::project_prose("p", &explain_function(source, "f").unwrap())
                 .expect("spec");
-        let made = synthesize_spec_with("f", &params, None, &spec).expect("synth");
+        let made = synthesize_spec_with("f", &params, None, false, &spec).expect("synth");
         assert_eq!(made.source, source);
         // A run of `elif`s nests, at any depth.
         let three = "def g(a, b, c, d):\n    x = 0\n    if a:\n        if b:\n            x = 1\n    elif c:\n        x = 2\n    elif d:\n        x = 3\n    return x\n";
@@ -2976,7 +2981,7 @@ mod tests {
         let params = function_params(three, "g").expect("params");
         let spec = rheo_reason::adapter::project_prose("p", &explain_function(three, "g").unwrap())
             .expect("spec");
-        let made = synthesize_spec_with("g", &params, None, &spec).expect("synth");
+        let made = synthesize_spec_with("g", &params, None, false, &spec).expect("synth");
         assert_eq!(made.source, three);
     }
 
@@ -3300,8 +3305,8 @@ def sign(x):
         let source = "def classify(score: int) -> str:\n    if score >= 90:\n        return \"A\"\n    if score >= 80:\n        return \"B\"\n    return \"C\"\n";
         let text = explain_function(source, "classify").expect("explain");
         let spec = rheo_reason::adapter::project_prose("p", &text).expect("spec");
-        let made =
-            synthesize_spec_with("classify", "score: int", Some("str"), &spec).expect("emit");
+        let made = synthesize_spec_with("classify", "score: int", Some("str"), false, &spec)
+            .expect("emit");
         assert_eq!(normalize_source(&made.source), normalize_source(source));
     }
 
@@ -3312,7 +3317,8 @@ def sign(x):
         let text = explain_function(source, "total").expect("explain");
         assert!(text.contains("returns the sum of them"), "{text}");
         let spec = rheo_reason::adapter::project_prose("p", &text).expect("spec");
-        let made = synthesize_spec_with("total", "self", Some("float"), &spec).expect("emit");
+        let made =
+            synthesize_spec_with("total", "self", Some("float"), false, &spec).expect("emit");
         assert_eq!(normalize_source(&made.source), normalize_source(source));
     }
 
@@ -3322,7 +3328,7 @@ def sign(x):
         let text = explain_function(source, "total").expect("explain");
         assert!(text.contains("binds `out: dict[str, int]`"), "{text}");
         let spec = rheo_reason::adapter::project_prose("p", &text).expect("spec");
-        let made = synthesize_spec_with("total", "self", Some("int"), &spec).expect("emit");
+        let made = synthesize_spec_with("total", "self", Some("int"), false, &spec).expect("emit");
         assert!(
             made.source.contains("out: dict[str, int] = {}"),
             "{}",
@@ -3411,7 +3417,8 @@ def sign(x):
         let (start, end) = function_range(source, "run").expect("range");
         let params = function_params(source, "run").expect("params");
         let ret = function_return(source, "run");
-        let made = synthesize_spec_with("run", &params, ret.as_deref(), &spec).expect("emit");
+        let made =
+            synthesize_spec_with("run", &params, ret.as_deref(), false, &spec).expect("emit");
         assert_eq!(
             normalize_source(&made.source),
             normalize_source(&source[start..end])
@@ -3443,8 +3450,8 @@ def sign(x):
         let params = function_params(source, "evens").expect("params");
         let prose = explain_function(source, "evens").expect("explain");
         let spec = rheo_reason::adapter::project_prose("p", &prose).expect("spec");
-        let made =
-            synthesize_spec_with("evens", &params, Some("list[int]"), &spec).expect("synthesize");
+        let made = synthesize_spec_with("evens", &params, Some("list[int]"), false, &spec)
+            .expect("synthesize");
         assert!(made.source.contains("-> list[int]:"), "{}", made.source);
         assert_eq!(normalize_source(&made.source), normalize_source(source));
     }
@@ -3488,7 +3495,7 @@ def sign(x):
             let params = function_params(source, name).expect("params");
             let sentence = explain_function(source, name).expect("explain");
             let spec = rheo_reason::adapter::project_prose("p", &sentence).expect("spec");
-            let made = synthesize_spec_with(name, &params, ret, &spec).expect("synthesize");
+            let made = synthesize_spec_with(name, &params, ret, false, &spec).expect("synthesize");
             let (start, end) = function_range(source, name).expect("range");
             assert_eq!(
                 normalize_source(&made.source),

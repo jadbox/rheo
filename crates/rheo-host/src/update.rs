@@ -448,7 +448,13 @@ fn check_py(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRepor
             let params = rheo_py::function_params(source, &name)
                 .ok_or_else(|| "the function has no parameter list".to_string())?;
             let ret = rheo_py::function_return(source, &name);
-            let made = rheo_py::synthesize_spec_with(&bare, &params, ret.as_deref(), &spec)?;
+            let made = rheo_py::synthesize_spec_with(
+                &bare,
+                &params,
+                ret.as_deref(),
+                rheo_py::is_async(source, &name),
+                &spec,
+            )?;
             Ok((spec, made))
         });
         match made {
@@ -1629,7 +1635,13 @@ fn optimize_py_with(
             let params = rheo_py::function_params(&source, &name)
                 .ok_or_else(|| "the function has no parameter list".to_string())?;
             let ret = rheo_py::function_return(&source, &name);
-            rheo_py::synthesize_spec_with(&bare, &params, ret.as_deref(), &spec)
+            rheo_py::synthesize_spec_with(
+                &bare,
+                &params,
+                ret.as_deref(),
+                rheo_py::is_async(&source, &name),
+                &spec,
+            )
         });
         match made {
             Ok(made) => {
@@ -2221,8 +2233,14 @@ pub fn write_py(file: &Path, name: &str, sentence: Option<&str>) -> Result<Write
     let spec = rheo_reason::spec::project_prose("write", sentence)
         .map_err(|reason| format!("{name}: {reason}"))?;
     let ret = rheo_py::function_return(&source, name);
-    let made = rheo_py::synthesize_spec_with(&bare, &params, ret.as_deref(), &spec)
-        .map_err(|reason| format!("{name}: {reason}"))?;
+    let made = rheo_py::synthesize_spec_with(
+        &bare,
+        &params,
+        ret.as_deref(),
+        rheo_py::is_async(&source, name),
+        &spec,
+    )
+    .map_err(|reason| format!("{name}: {reason}"))?;
     if let Err(mismatch) =
         states_the_sentence(rheo_py::explain_function(&made.source, &bare), &spec)
     {
