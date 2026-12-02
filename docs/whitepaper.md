@@ -1932,6 +1932,12 @@ the source wrote, and a blank line inside the span is the string's own paragraph
 break — content, not layout. Nothing else in a body carries a blank line, so
 preserving one never adds a step.
 
+**A self-rewrite is admitted by proof, not by score.** The admissible set is the
+laws' span diffs that keep every named computation, keep every comment, are
+named by a covering test, and re-read exact. The test is evidence about
+behaviour, the re-read about form; no scalar is a proof of better, and a
+rewrite with no measured win is a named refusal.
+
 **A name is a token, not a substring.** The proof obligation asks whether the
 rewrite still *uses* a binding, so it matches an identifier token: `owner_lower
 =` never keeps `lower` alive, and a name inside a quoted span is data, not a
