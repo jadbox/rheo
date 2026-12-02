@@ -1979,7 +1979,9 @@ block hands the writer a construct the source never wrote.
 grammar rejects the `<T>expr` assertion a `.ts` file may use. Reading tries the
 plain grammar, then TSX, then JavaScript, because a file only the TSX grammar
 accepts is JSX — no extension decides the language, the source does. And a file
-that spells a function but yields no name refuses; a silent zero is not a pass.
+that *declares* a function (`function f`, or `const f = … =>`) but yields no name
+refuses; a silent zero is not a pass, while a file with no declaration (`index.ts`,
+a `.d.ts`) passes as the empty read it is.
 
 **A scope may bind nothing.** `with `resource` [ … ]` states a manager whose
 lifetime the block owns without naming its value; `with `resource` as `name``

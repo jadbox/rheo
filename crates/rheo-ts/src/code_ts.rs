@@ -207,7 +207,27 @@ pub fn entry_point(source: &str, name: &str) -> bool {
 /// `function` or an arrow but yields no name is a refused read, not a quiet
 /// zero.
 pub fn declares_a_function(source: &str) -> bool {
-    source.contains("function ") || source.contains("=>")
+    source.lines().any(|line| {
+        let mut line = line.trim_start();
+        for keyword in ["export ", "default ", "async "] {
+            line = line.strip_prefix(keyword).unwrap_or(line);
+        }
+        if let Some(rest) = line.strip_prefix("function ") {
+            return rest
+                .trim_start()
+                .starts_with(|ch: char| ch.is_ascii_alphanumeric() || ch == '_' || ch == '$');
+        }
+        // A function held in a binding: `const f = (… ) =>`.
+        ["const ", "let ", "var "].iter().any(|word| {
+            line.strip_prefix(word).is_some_and(|rest| {
+                rest.contains("=>")
+                    && rest
+                        .split(['=', ':'])
+                        .next()
+                        .is_some_and(|name| !name.trim().is_empty())
+            })
+        })
+    })
 }
 
 pub fn function_names(source: &str) -> Vec<String> {
