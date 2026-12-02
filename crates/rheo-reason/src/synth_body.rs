@@ -1318,6 +1318,7 @@ enum Frame {
         body: Vec<crate::block::Stmt>,
     },
     With {
+        keyword: String,
         bindings: Vec<(String, String)>,
         body: Vec<crate::block::Stmt>,
     },
@@ -1551,10 +1552,13 @@ fn build_sequence(
                 }
                 _ => return Err("a loop `else` needs a loop".to_string()),
             },
-            "stmt" if effect.form == "with" => frames.push(Frame::With {
-                bindings: vec![(effect.subject.clone(), effect.relation.clone())],
-                body: Vec::new(),
-            }),
+            "stmt" if effect.form == "with" || effect.form == "async with" => {
+                frames.push(Frame::With {
+                    keyword: effect.form.clone(),
+                    bindings: vec![(effect.subject.clone(), effect.relation.clone())],
+                    body: Vec::new(),
+                })
+            }
             // A further binding of the scope just opened: one lifetime, a list
             // of managers. The body begins only after the whole header.
             "with" => match frames.last_mut() {
@@ -1564,9 +1568,15 @@ fn build_sequence(
                 _ => return Err("a `with` binding needs a scope".to_string()),
             },
             "endwith" => match frames.pop() {
-                Some(Frame::With { bindings, body }) => {
-                    open(&mut frames, &mut stmts)?.push(Stmt::With { bindings, body })
-                }
+                Some(Frame::With {
+                    keyword,
+                    bindings,
+                    body,
+                }) => open(&mut frames, &mut stmts)?.push(Stmt::With {
+                    keyword,
+                    bindings,
+                    body,
+                }),
                 _ => return Err("an `endwith` needs a `with`".to_string()),
             },
             "try" => frames.push(Frame::Try {

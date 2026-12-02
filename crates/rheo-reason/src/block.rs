@@ -50,6 +50,10 @@ pub enum Stmt {
     /// source's own spans, so the adapter emits the header verbatim and
     /// re-indents the body.
     With {
+        /// The source's spelling of the scope keyword: `with`, or `async with`
+        /// where the language has one. The writer emits it verbatim, so a
+        /// coroutine scope is never written as a plain one.
+        keyword: String,
         bindings: Vec<(String, String)>,
         body: Vec<Stmt>,
     },
@@ -610,10 +614,17 @@ impl Block {
                         return Err("a while loop needs a condition and a body".to_string());
                     }
                 }
-                Stmt::With { bindings, body } => {
+                Stmt::With {
+                    keyword,
+                    bindings,
+                    body,
+                } => {
                     // A scope's operands are code spans: each resource opens a
                     // lifetime and each binder names it. One scope opens a
                     // list; the body is a statement list, possibly empty.
+                    if keyword.trim().is_empty() {
+                        return Err("a scope needs its keyword".to_string());
+                    }
                     if bindings.is_empty() {
                         return Err("a scope needs a resource".to_string());
                     }
@@ -1115,6 +1126,7 @@ mod tests {
         // binder a name. The body may be empty.
         let block = Block {
             stmts: vec![Stmt::With {
+                keyword: "with".to_string(),
                 bindings: vec![
                     ("open(a)".to_string(), "left".to_string()),
                     ("open(b)".to_string(), "right".to_string()),
@@ -1128,6 +1140,7 @@ mod tests {
         assert!(matches!(body, Body::Sequence { .. }), "{body:?}");
         let broken = Block {
             stmts: vec![Stmt::With {
+                keyword: "with".to_string(),
                 bindings: vec![("open(a)".to_string(), "left, right".to_string())],
                 body: Vec::new(),
             }],

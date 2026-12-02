@@ -58,6 +58,7 @@ pub fn sequence_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
             // A loop is a body with no tail: a void function ends in one.
             || only.starts_with("for each ")
             || only.starts_with("with ")
+            || only.starts_with("async with ")
             || only.starts_with("while ")
             || only.starts_with("try [")
             || (only.starts_with("when ") && only.contains('['))
@@ -584,13 +585,21 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
         // the scope. The first binding opens the frame; each later binding
         // extends it. A top-level comma separates managers; a comma inside a
         // fence or a call is data.
-        if let Some(rest) = clause.strip_prefix("with ")
+        // A scope keyword is the source's own: `with`, or `async with` where
+        // the language spells a coroutine scope. The form carries it, so the
+        // writer cannot emit a plain `with` for an async one.
+        let scope_keyword = if let Some(rest) = clause.strip_prefix("async with ") {
+            Some(("async with", rest))
+        } else {
+            clause.strip_prefix("with ").map(|rest| ("with", rest))
+        };
+        if let Some((keyword, rest)) = scope_keyword
             && let Some((header, inner)) = bracket(rest)
         {
             for (index, (resource, binder)) in with_bindings(header)?.iter().enumerate() {
                 if index == 0 {
                     let mut scope = effect("stmt", resource, binder, "body", span);
-                    scope.form = "with".to_string();
+                    scope.form = keyword.to_string();
                     effects.push(scope);
                 } else {
                     let mut more = effect("with", resource, binder, "", span);

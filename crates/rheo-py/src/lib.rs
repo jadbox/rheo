@@ -1039,7 +1039,7 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
             at = end;
             continue;
         }
-        if header.starts_with("with ") {
+        if header.starts_with("with ") || header.starts_with("async with ") {
             let inner = body_clauses(&block[at + 1..end])?;
             out.push(with_clause(header, &inner)?);
             at = end;
@@ -1110,9 +1110,18 @@ fn python_clause(line: &str) -> String {
 /// the body is the grammar's block form. A manager that binds nothing states
 /// only its resource; a trailing comma refuses by name.
 fn with_clause(header: &str, inner: &[String]) -> Result<String, String> {
-    let rest = header
-        .strip_prefix("with ")
-        .ok_or_else(|| format!("a Python control statement is not the shape: {header}"))?;
+    // The scope keyword is the source's: `with`, or `async with`. A writer that
+    // dropped `async` would open the scope synchronously.
+    let (keyword, rest) = if let Some(rest) = header.strip_prefix("async with ") {
+        ("async with", rest)
+    } else {
+        (
+            "with",
+            header
+                .strip_prefix("with ")
+                .ok_or_else(|| format!("a Python control statement is not the shape: {header}"))?,
+        )
+    };
     let mut managers = Vec::new();
     for manager in split_with_managers(rest) {
         let manager = manager.trim();
@@ -1130,7 +1139,7 @@ fn with_clause(header: &str, inner: &[String]) -> Result<String, String> {
         });
     }
     Ok(format!(
-        "with {} [{}]",
+        "{keyword} {} [{}]",
         managers.join(", "),
         inner.join("; ")
     ))
@@ -2337,7 +2346,11 @@ fn py_stmt(stmt: &rheo_reason::adapter::Stmt, indent: usize) -> Result<String, S
             out.push_str(&py_sequence(body, indent + 1, None)?);
             Ok(out)
         }
-        Stmt::With { bindings, body } => {
+        Stmt::With {
+            keyword,
+            bindings,
+            body,
+        } => {
             // The header is the source's own scope: every manager on one line,
             // then the body re-indented one level.
             let header = bindings
@@ -2348,7 +2361,7 @@ fn py_stmt(stmt: &rheo_reason::adapter::Stmt, indent: usize) -> Result<String, S
                 })
                 .collect::<Vec<_>>()
                 .join(", ");
-            let mut out = format!("{pad}with {header}:\n");
+            let mut out = format!("{pad}{keyword} {header}:\n");
             out.push_str(&py_sequence(body, indent + 1, None)?);
             Ok(out)
         }

@@ -1,6 +1,6 @@
 # 0171 — A header keyword is part of the body
 
-**Status:** part 1 landed; part 2 (async control) proposed.
+**Status:** part 1 (`async def`) and part 2a (`async with`) landed; part 2b (`async for`) proposed.
 
 ## The law
 
@@ -50,10 +50,16 @@ check /tmp/opencode/a8.py          1 exact (1 byte-exact)   # async method in a 
 simplify a6.py and save            writes `async def`; py_compile passes
 ```
 
-## Part 2 — `async with` / `async for` (proposed)
+## Part 2 — `async with` (landed) / `async for` (proposed)
 
 60 refusals over 4 packages (31 `async with`, 29 `async for`). The same law
 applies at the clause: the keyword is stated, so it cannot be dropped.
+
+Landed for `async with`: `Stmt::With` gains `keyword`, the clause form carries it
+(`with` / `async with`), and the frame and the writer pass it through, so a plain
+`with` cannot be emitted for an async scope. Measured over 8 packages: exact
+**5578 -> 5603 (97.2%)**, refusals **164 -> 139**, not-exact unchanged at 23;
+corpus 4300 / 0 / 0 / 0; suite green; clippy 0.
 
 ```text
 sentence   `async with `lock` [..]`      `async for each `x` in `xs` [..]`
@@ -66,7 +72,9 @@ A spelling row, not a new law: the scope and loop laws are unchanged; only the
 keyword is added to the sentence and the statement. The writer must never
 silently emit plain `with`/`for`.
 
-Falsifier: the 8-package refused count falls by up to 60 with exact rising, no
+`async for` is the remaining 29: one more keyword on `Stmt::Loop`.
+
+Falsifier: the 8-package refused count falls by up to 29 more with exact rising, no
 new not-exact, and the clean gate stays at its recorded figure.
 
 ## Why not a per-phrase table
