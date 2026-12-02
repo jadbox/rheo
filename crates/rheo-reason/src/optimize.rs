@@ -416,6 +416,71 @@ pub fn inline_returns(text: &str) -> (String, usize) {
     (out.join("\n"), inlined)
 }
 
+/// A run of local bindings whose names are each read once on the following
+/// `return` line folds into it: a template tail, a call argument, a tuple. A
+/// computed value (a call or `?`) is not duplicated; a name read twice or
+/// elsewhere keeps its binding. The shape is the same in every adapter; only
+/// the terminator differs (ASI or `;`).
+pub fn fold_return_locals(text: &str) -> (String, usize) {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out: Vec<String> = Vec::new();
+    let mut folded = 0usize;
+    let mut at = 0usize;
+    while at < lines.len() {
+        let start = at;
+        while at < lines.len() && binding(lines[at]).is_some() {
+            at += 1;
+        }
+        if at > start
+            && let Some(ret) = lines.get(at)
+            && ret.trim_start().starts_with("return ")
+        {
+            let mut ret = ret.to_string();
+            let mut keep: Vec<usize> = Vec::new();
+            let mut folded_here = 0usize;
+            for index in start..at {
+                let b = binding(lines[index]).expect("binding");
+                let uses: usize = lines
+                    .iter()
+                    .enumerate()
+                    .filter(|(other, _)| *other != index)
+                    .map(|(_, line)| mention_count(line, &b.name))
+                    .sum();
+                let pure = literal_value(&b.value) && !b.value.contains(&b.name);
+                if uses == 1
+                    && mention_count(&ret, &b.name) == 1
+                    && pure
+                    && let Some(replaced) = replace_word(&ret, &b.name, &b.value)
+                {
+                    ret = replaced;
+                    folded_here += 1;
+                } else {
+                    keep.push(index);
+                }
+            }
+            if folded_here > 0 {
+                folded += folded_here;
+                for index in keep {
+                    out.push(lines[index].to_string());
+                }
+                out.push(ret);
+                // The return line was consumed with the run.
+                at += 1;
+                continue;
+            }
+        }
+        if at > start {
+            for line in &lines[start..at] {
+                out.push((*line).to_string());
+            }
+            continue;
+        }
+        out.push(lines[at].to_string());
+        at += 1;
+    }
+    (out.join("\n"), folded)
+}
+
 /// `let x = value;` immediately followed by a call that reads `x` once
 /// becomes the call with the value in its place. The value is evaluated once
 /// at the same point; a later read, a self-reference, a mutable borrow, or a
@@ -1209,7 +1274,10 @@ fn binding(line: &str) -> Option<Binding> {
         .map(|rest| (rest, "let"))
         .or_else(|| trimmed.strip_prefix("const ").map(|rest| (rest, "const")))
         .or_else(|| trimmed.strip_prefix("var ").map(|rest| (rest, "var")))?;
-    let rest = rest.trim_end().strip_suffix(';')?;
+    // A statement terminator is the adapter's: Rust requires `;`, while
+    // TypeScript's ASI omits it. The law reads the binding either way.
+    let rest = rest.trim_end();
+    let rest = rest.strip_suffix(';').unwrap_or(rest);
     let (left, value) = rest.split_once(" = ")?;
     let (name, annotation) = match left.split_once(':') {
         // An associated-type equality (`Ty<Item = T>`) puts an ` = ` before
@@ -1519,6 +1587,21 @@ mod proof_obligation_tests {
             ),
             Some("x".to_string())
         );
+    }
+
+    #[test]
+    fn a_run_of_pure_locals_folds_into_the_return() {
+        // ASI: no semicolons; the pure index values fold into the template,
+        // and the return line is consumed exactly once.
+        let source = "if (a) {\n  const first = xs[0]\n  const last = xs[xs.length - 1]\n  return `${first}-${last}`\n}";
+        let (out, folded) = fold_return_locals(source);
+        assert_eq!(folded, 2);
+        assert_eq!(out, "if (a) {\n  return `${xs[0]}-${xs[xs.length - 1]}`\n}");
+        assert_eq!(out.matches("return ").count(), 1);
+        // A call value is a step, not a duplicate.
+        let (out, folded) = fold_return_locals("const p = xs.slice(0, 1)\nreturn `${p}!`");
+        assert_eq!(folded, 0);
+        assert!(out.contains("const p"), "{out}");
     }
 
     #[test]

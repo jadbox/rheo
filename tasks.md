@@ -165,9 +165,10 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
    reverts and no constant disappears. Clean-checkout probe: **8 applied, 0
    reverted, 8 refused** (4 by the borrow law). External crates: **itoa 1.0.19
    → 3 rewritten, 4 unchanged, 3 refused, 0 failed** (`const SIG` preserved),
-   13/13 tests; **two real TS modules** (`redact.ts`, `secret-placeholder.ts`)
-   are canonical: **0 applied, 0 refused, 0 reverted**, 2/2 and 5/5 node tests
-   green — the TS laws did not fire on those shapes, a measured gap. (e) **Done:** the builder claims only what it types, and the literal wrapper
+   13/13 tests. External TS: the ASI binding and the pure-tail fold now fire —
+   **`secret-placeholder.ts` 1 applied** (`${first}***${last}` → `${secret[0]}***${secret[secret.length-1]}`),
+   `redact.ts` 0 (canonical), 0 refused, 0 reverted; 5/5 and 2/2 `node:test`
+   green. (e) **Done:** the builder claims only what it types, and the literal wrapper
    `returns a string that contains X` → `returns X` delegates to the adapter, so
    `Make a rust function named join_tags(tags: &[&str]) -> String that returns a
    string that contains the tags joined by commas` writes `tags.join(", ")`;

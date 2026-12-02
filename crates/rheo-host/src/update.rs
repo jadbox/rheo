@@ -1902,6 +1902,7 @@ fn optimize_file_with(
         // the whole pass: the body must explain and project before any law.
         let current = &source[open + 1..close];
         let (lawed, inlined) = rheo_reason::optimize::inline_returns(current);
+        let (lawed, tail_folded) = rheo_reason::optimize::fold_return_locals(&lawed);
         let (lawed, guarded) = rheo_reason::optimize::inline_condition_binding(&lawed);
         let (lawed, called) = rheo_reason::optimize::inline_call_argument(&lawed);
         let (lawed, built) = rheo_reason::optimize::inline_sole_field(&lawed, &rheo_rust::RUST);
@@ -1912,6 +1913,7 @@ fn optimize_file_with(
         let (lawed, folded) = rheo_reason::optimize::fold_loops(&lawed);
         let (lawed, searched) = rheo_reason::optimize::find_loops(&lawed);
         let lawed_changed = inlined
+            + tail_folded
             + guarded
             + called
             + built
@@ -2789,6 +2791,7 @@ fn optimize_ts_with(
         // The laws edit the source, not the print: a binding the source wrote
         // plainly is inlined where it stands, so comments and layout survive.
         let (source_lawed, source_inlined) = rheo_reason::optimize::inline_returns(slice);
+        let (source_lawed, source_tail) = rheo_reason::optimize::fold_return_locals(&source_lawed);
         let (source_lawed, source_guarded) =
             rheo_reason::optimize::inline_condition_binding(&source_lawed);
         let (source_lawed, source_called) =
@@ -2803,6 +2806,7 @@ fn optimize_ts_with(
         let (source_lawed, source_discarded) =
             rheo_reason::optimize::drop_dead_discards(&source_lawed, &classes);
         let source_laws = source_inlined
+            + source_tail
             + source_guarded
             + source_called
             + source_built
@@ -2812,6 +2816,8 @@ fn optimize_ts_with(
             + source_discarded;
         // The print is the canonical fallback for a body no source law fires on.
         let (generated_source, inlined) = rheo_reason::optimize::inline_returns(&generated.source);
+        let (generated_source, _tail_folded) =
+            rheo_reason::optimize::fold_return_locals(&generated_source);
         let (generated_source, called) =
             rheo_reason::optimize::inline_call_argument(&generated_source);
         let (generated_source, built) =

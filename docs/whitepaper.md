@@ -1441,6 +1441,13 @@ a borrow of a temporary into a longer-lived expression (`&(f(x)?)`); the
 borrow checker then refuses the candidate and the batch reverts — the compiler
 is the oracle for that class, not the law.
 
+**A run of pure locals is the tail.** A run of local bindings whose names are
+each read once on the following `return` line folds into it: a template tail, a
+call argument, a tuple. The initializer must be a pure value; a call or a `?`
+is a step and is never duplicated. A statement terminator is the adapter's —
+Rust requires `;`, TypeScript's ASI omits it — so the law reads the binding
+either way and writes the tail in the source's own style.
+
 **A named item is not a local.** The substitution law applies only to the
 adapter's *local* bindings: in Rust a `const` (or `static`) is a named item the
 sentence carries, so even a single-read constant keeps its name; in TypeScript a
