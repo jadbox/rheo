@@ -1830,11 +1830,8 @@ pub fn normalize_source(source: &str) -> String {
             }
             continue;
         }
-        if ch == '#' {
-            flush(&mut out, &mut word);
-            in_comment = true;
-            continue;
-        }
+        // A `#` opens a comment only outside a string: `"#"` is one character,
+        // not the start of one.
         if let Some(close) = quote {
             word.push(ch);
             if escaped {
@@ -1844,6 +1841,11 @@ pub fn normalize_source(source: &str) -> String {
             } else if ch == close {
                 quote = None;
             }
+            continue;
+        }
+        if ch == '#' {
+            flush(&mut out, &mut word);
+            in_comment = true;
             continue;
         }
         if matches!(ch, '"' | '\'') {
