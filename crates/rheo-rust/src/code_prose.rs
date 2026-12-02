@@ -2563,6 +2563,17 @@ fn block_then_tail(name: &str, prefix: &str, body: &str) -> Result<Option<String
             let otherwise_composed = steps(&after[open + 1..close]).is_err();
             let otherwise = block_otherwise(name, &after[open + 1..close])?;
             let then = bracket_guard_body(then, then_composed, &rest[open + 1..close]);
+            // 0175 probe: a composed arm at the `if/else` site (where `add`'s
+            // arm is built) is a block; the bracket states its extent.
+            let then = if !then.starts_with('[')
+                && then_composed
+                && then.starts_with("binds ")
+                && rheo_reason::adapter::split_outside_fences(&then, "; ").is_some()
+            {
+                format!("[{then}]")
+            } else {
+                then
+            };
             (
                 // A bracketed arm needs no comma: `when c [ … ]`.
                 match then.strip_prefix('[') {

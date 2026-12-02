@@ -1,6 +1,6 @@
 # 0175 — An arm's extent is an IR relation, not a bracket
 
-**Status:** proposed. Instrument first; the bracket is not adopted.
+**Status:** **adopted** — but as a site-scoped bracket, not an IR change. The first task below was run: the `if/else` site is exact.
 
 ## The question
 

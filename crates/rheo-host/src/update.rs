@@ -415,7 +415,22 @@ fn check_rust(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRep
                     report.exact.push(name);
                 } else {
                     if std::env::var_os("RHEO_CHECK_DETAIL").is_some() {
-                        eprintln!("{name}\n current: {current}\n emitted: {emitted}");
+                        // The first normalized divergence, as `check_py` prints
+                        // it: a pair whose heads look identical hides its cause
+                        // in the tail, and the index is what names the law.
+                        let at = current
+                            .bytes()
+                            .zip(emitted.bytes())
+                            .position(|(a, b)| a != b)
+                            .unwrap_or(current.len().min(emitted.len()));
+                        let low = at.saturating_sub(50);
+                        let high = (at + 60).min(current.len());
+                        let made_high = (at + 60).min(emitted.len());
+                        eprintln!(
+                            "DIAG {name}: norms differ at {at}\n  CUR {:?}\n  EMI {:?}",
+                            &current[low..high],
+                            &emitted[low..made_high]
+                        );
                     }
                     report.not_exact.push(name);
                 }
