@@ -664,6 +664,21 @@ fn chain_arms(arms: &[(String, String)]) -> String {
 /// leaf, and the splitter's form rules for a guard and a nested loop. The
 /// mechanism names are the shared grammar's; this function decides only the
 /// sentence form the source's block structure carries.
+/// A docstring's opening quote and its offset: an optional letter prefix
+/// (`r`, `b`, `rb`, `f`, `u`, …) then three quotes. A prefixed string is still
+/// one literal, and its prefix is part of the value the writer reproduces.
+fn docstring_quote(text: &str) -> Option<(&'static str, usize)> {
+    let rest = text.trim_start_matches(|ch: char| ch.is_ascii_alphabetic());
+    let at = text.len() - rest.len();
+    if rest.starts_with("\"\"\"") {
+        Some(("\"\"\"", at))
+    } else if rest.starts_with("'''") {
+        Some(("'''", at))
+    } else {
+        None
+    }
+}
+
 /// The comment run at an arm's own level, and the index of the line after it.
 ///
 /// A note written between an arm's body and the next arm header documents that
@@ -738,14 +753,9 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
         // the sentence carries the span on one line.
         // A bare string expression is a step wherever it stands: the body's
         // docstring, or an attribute docstring after the binding it documents.
-        if text.starts_with("\"\"\"") || text.starts_with("'''") {
-            let quote = if text.starts_with("\"\"\"") {
-                "\"\"\""
-            } else {
-                "'''"
-            };
+        if let Some((quote, quote_at)) = docstring_quote(text) {
             let mut cursor = at;
-            let mut closed = text[quote.len()..].contains(quote);
+            let mut closed = text[quote_at + quote.len()..].contains(quote);
             while !closed && cursor + 1 < block.len() {
                 cursor += 1;
                 closed = block[cursor].contains(quote);
