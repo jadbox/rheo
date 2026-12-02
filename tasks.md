@@ -54,7 +54,7 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 1. **The refusal tails, by class.** Each class is one law, never a name list.
    - Python (9 refused; **1** not-exact): an `elif` is an else arm whatever its
      body (a postfix guard made it a second `if`), so packaging is **492/502**.
-     Left: `pylock._get` (one DIAG run), and 9 refusals -- 4 a comment before an
+     Left: `pylock._get` (a comment inside a multi-line condition: the writer
      `else`, a `try` header, a `match`, a drop-with-value, a tuple target, a
      docstring span, the mechanism cue.
    - Rust (1 on `regex-syntax`): only `add` -- the arm bracket (losers 5-10). Its
