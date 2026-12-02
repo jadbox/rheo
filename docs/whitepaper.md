@@ -1488,7 +1488,10 @@ own output is not a law. A non-integer return still refuses by name.
 
 **A pre-existing failure keeps its identity.** A write or a rewrite runs the
 project's tests before and after, and a failure that was already there is not
-the candidate's defect. But a test is pre-existing only when it fails the same
+the candidate's defect. A TypeScript package names its failures in the runner's
+own spelling — a vitest/jest `FAIL` file, a TAP `not ok`, a jest `✕`, or a
+Bun `(fail)` name with its timing suffix stripped — and a suite that fails
+without a named failure refuses rather than accepting every failure. But a test is pre-existing only when it fails the same
 way: the signature is the test's name and its failure kind — Python's exception
 class with its message, TypeScript's TAP `code:` — so a body that turns an
 assertion into a missing name reverts. A test that fails differently after the

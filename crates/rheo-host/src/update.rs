@@ -3008,11 +3008,16 @@ fn optimize_ts_with(
     }
     let backup = backup_path(file);
     std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
-    std::fs::write(file, &spliced).map_err(|error| format!("{}: {error}", file.display()))?;
     let package = package
         .as_deref()
         .ok_or_else(|| "the write pass needs the package that runs its test".to_string())?;
-    match run_ts_tests(package) {
+    // A pre-existing failure keeps its identity: capture what failed before the
+    // rewrite; a rewrite that adds no new failure is still accepted.
+    let baseline = ts_suite(package)
+        .map(|(_, output)| failing_signatures(&output))
+        .unwrap_or_default();
+    std::fs::write(file, &spliced).map_err(|error| format!("{}: {error}", file.display()))?;
+    match run_ts_tests_against(package, &baseline) {
         Ok(()) => {
             report.rewritten = candidates
                 .iter()
@@ -3221,7 +3226,8 @@ fn package_root(file: &Path) -> Result<PathBuf, String> {
 /// The script is the package's oracle: a failure reverts the batch; a missing
 /// runner falls back to `node --test`, and when neither runs the refusal names
 /// the runner the package asked for.
-fn run_ts_tests(dir: &Path) -> Result<(), String> {
+/// Run the package's suite and return `(success, combined output)`.
+fn ts_suite(dir: &Path) -> Result<(bool, String), String> {
     if let Some(script) = test_script(dir) {
         let manager = package_manager(dir);
         match Command::new(manager)
@@ -3229,13 +3235,13 @@ fn run_ts_tests(dir: &Path) -> Result<(), String> {
             .current_dir(dir)
             .output()
         {
-            Ok(output) if output.status.success() => return Ok(()),
             Ok(output) => {
-                return Err(format!(
-                    "`{manager} run test` failed\n{}{}",
+                let text = format!(
+                    "{}{}",
                     String::from_utf8_lossy(&output.stdout),
                     String::from_utf8_lossy(&output.stderr)
-                ));
+                );
+                return Ok((output.status.success(), text));
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 let _ = script;
@@ -3243,9 +3249,89 @@ fn run_ts_tests(dir: &Path) -> Result<(), String> {
             Err(error) => return Err(format!("`{manager} run test`: {error}")),
         }
     }
-    run_node_test(dir)
+    let output = Command::new("node")
+        .arg("--test")
+        .current_dir(dir)
+        .output()
+        .map_err(|error| format!("node --test: {error}"))?;
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Ok((output.status.success(), text))
 }
 
+/// Failing-test identities in a runner's output: a `FAIL` file (vitest/jest),
+/// a TAP `not ok`, or a jest `✕`. A pre-existing failure keeps its identity
+/// when every failure after the rewrite was already failing before it.
+fn failing_signatures(output: &str) -> std::collections::BTreeSet<String> {
+    let mut out = std::collections::BTreeSet::new();
+    for line in output.lines() {
+        let line = line.trim();
+        if let Some(rest) = line.strip_prefix("FAIL ") {
+            let file = rest.split(" > ").next().unwrap_or(rest).trim();
+            let file = file.trim_start_matches("./");
+            if !file.is_empty() {
+                out.insert(file.to_string());
+            }
+        } else if let Some(rest) = line.strip_prefix("not ok ") {
+            let name = rest.split(" - ").nth(1).unwrap_or(rest).trim();
+            if !name.is_empty() {
+                out.insert(name.to_string());
+            }
+        } else if let Some(rest) = line.strip_prefix("✕ ") {
+            out.insert(rest.trim().to_string());
+        } else if let Some(rest) = line.strip_prefix("(fail) ") {
+            // Bun appends a timing suffix: `name [3.42ms]`. The identity is
+            // the name, not the duration.
+            let name = rest.trim();
+            let name = name
+                .rsplit_once(" [")
+                .filter(|(_, timing)| {
+                    let timing = timing.trim_end_matches(']');
+                    let number = timing
+                        .trim_end_matches("ms")
+                        .trim_end_matches('s')
+                        .parse::<f64>();
+                    number.is_ok()
+                })
+                .map(|(name, _)| name)
+                .unwrap_or(name);
+            out.insert(name.to_string());
+        }
+    }
+    out
+}
+
+/// Run the suite; a failure is acceptable only when its signatures were all
+/// failing before the rewrite (the pre-existing-failure identity).
+fn run_ts_tests_against(
+    dir: &Path,
+    baseline: &std::collections::BTreeSet<String>,
+) -> Result<(), String> {
+    let (ok, output) = ts_suite(dir)?;
+    if ok {
+        return Ok(());
+    }
+    let after = failing_signatures(&output);
+    if after.is_empty() {
+        // An unknown runner output is not an identity: refuse rather than
+        // accepting every failure.
+        return Err(format!(
+            "the package suite failed without a named failure\n{output}"
+        ));
+    }
+    if after.is_subset(baseline) {
+        return Ok(());
+    }
+    Err(format!("the package suite has new failures\n{output}"))
+}
+
+fn run_ts_tests(dir: &Path) -> Result<(), String> {
+    let empty = std::collections::BTreeSet::new();
+    run_ts_tests_against(dir, &empty)
+}
 /// The package's declared `scripts.test`, if any. A missing or unreadable
 /// manifest is no script; the caller falls back to `node --test`.
 fn test_script(package: &Path) -> Option<String> {
@@ -3320,22 +3406,6 @@ fn package_manager(package: &Path) -> &'static str {
         "npm"
     }
 }
-fn run_node_test(dir: &Path) -> Result<(), String> {
-    let output = Command::new("node")
-        .arg("--test")
-        .current_dir(dir)
-        .output()
-        .map_err(|error| format!("node --test: {error}"))?;
-    if output.status.success() {
-        return Ok(());
-    }
-    Err(format!(
-        "node --test failed\n{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    ))
-}
-
 /// The names of the failing tests under TAP, or the runner's message when no
 /// test could run at all.
 fn node_test_failures(dir: &Path) -> Result<std::collections::BTreeSet<String>, String> {
@@ -3827,6 +3897,23 @@ mod fold_gate_tests {
 #[cfg(test)]
 mod test_runner_tests {
     use super::*;
+
+    #[test]
+    fn failing_signatures_cover_the_runners() {
+        assert_eq!(
+            failing_signatures(" FAIL  src/a.test.ts > suite > x\n"),
+            ["src/a.test.ts".to_string()].into_iter().collect()
+        );
+        assert_eq!(
+            failing_signatures("not ok 2 - adds\n"),
+            ["adds".to_string()].into_iter().collect()
+        );
+        assert_eq!(
+            failing_signatures("(fail) provider > parses JSON [3.26ms]\n"),
+            ["provider > parses JSON".to_string()].into_iter().collect()
+        );
+        assert!(failing_signatures("all good\n").is_empty());
+    }
 
     #[test]
     fn a_declared_test_script_and_its_manager_are_read() {
