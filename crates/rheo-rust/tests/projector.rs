@@ -647,6 +647,7 @@ fn every_emitted_mechanism_sentence_projects() {
 fn a_body_and_a_value_law_cannot_claim_the_same_spec() {
     let effect = |kind: &'static str| Effect {
         form: String::new(),
+        binders: String::new(),
         declaration: String::new(),
         kind,
         subject: String::new(),
@@ -878,6 +879,7 @@ fn the_spec_round_trips_through_prose() {
         claim: String::new(),
         effects: vec![Effect {
             form: String::new(),
+            binders: String::new(),
             declaration: String::new(),
             kind: "action",
             subject: "x".to_string(),

@@ -67,6 +67,7 @@ fn a_backtick_outside_every_string_still_refuses() {
             object: "let".to_string(),
             declaration: String::new(),
             form: String::new(),
+            binders: String::new(),
             span: Span {
                 source: "leak".to_string(),
                 line: 1,

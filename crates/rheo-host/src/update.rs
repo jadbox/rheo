@@ -95,6 +95,7 @@ fn fold_rewritten(original: &rheo_reason::spec::Spec, reread: &rheo_reason::spec
             && left.subject == right.subject
             && code(&left.relation) == code(&right.relation)
             && code(&left.object) == code(&right.object)
+            && left.binders == right.binders
     }) {
         return false;
     }

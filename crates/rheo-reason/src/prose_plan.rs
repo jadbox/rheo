@@ -36,6 +36,7 @@ impl Plan {
         for (index, step) in steps.iter().enumerate() {
             effects.push(Effect {
                 form: String::new(),
+                binders: String::new(),
                 declaration: String::new(),
                 kind: "visit",
                 subject: format!("visit {index}"),
@@ -47,6 +48,7 @@ impl Plan {
         for (index, step) in steps.iter().enumerate().skip(1) {
             effects.push(Effect {
                 form: String::new(),
+                binders: String::new(),
                 declaration: String::new(),
                 kind: "before",
                 subject: format!("visit {}", index - 1),

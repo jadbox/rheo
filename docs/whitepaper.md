@@ -1404,6 +1404,16 @@ quoted string; the clauses before it are its statements. The TypeScript emitter
 spells the tail (`data.length`); Python and Rust refuse a reduction after
 statements by name rather than drop the prefix.
 
+**A reduction states its binders.** A language whose reduction is a closure
+names an accumulator and an element (`reduce((sum, x) => …)`); a language with a
+builtin (`sum`, `.sum()`) names none. The sentence states the names when the
+source did — `returns the sum of `xs` with binders `sum` and `x` — and the IR
+carries the pair (`Effect::binders`, `Transform::binders`). A writer that must
+name a closure uses the source's pair; the fallback `(a, b)` exists only for a
+body read from a builtin. The pair is two identifiers: a tail that is not that
+shape is part of the collection, never a guessed pair. This is rule 16 — a
+writer must not invent a form the sentence can state.
+
 **A value is parenthesized by its position, not its last byte.** A ternary or
 binary value in a member position is grouped: `a ? b : f()` ends in `)`, yet
 `a ? b : f().replace(…)` rebinds the access to the false branch. Inside a call

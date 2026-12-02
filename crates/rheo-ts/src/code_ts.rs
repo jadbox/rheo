@@ -2594,7 +2594,10 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
             name, &item, &base, &condition, "None",
         ));
     }
-    if let Some((base, op, init)) = reduction_parts(expr) {
+    if let Some((base, op, init, binders)) = reduction_parts(expr) {
+        let state = |sentence: String| {
+            rheo_reason::adapter::with_binders(sentence, Some((&binders.0, &binders.1)))
+        };
         let noun = match op {
             "+" if init == "0" => "sum",
             "*" if init == "1" => "product",
@@ -2605,7 +2608,7 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
         // literal name.
         if let Some(transform) = transforms(&base) {
             let set = flat(&transform.base);
-            return Ok(match transform.map {
+            return Ok(state(match transform.map {
                 Some((param, value)) => rheo_reason::adapter::filter_map_reduce_sentence(
                     name,
                     &set,
@@ -2621,19 +2624,21 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
                     &transform.predicate,
                     noun,
                 ),
-            });
+            }));
         }
         if let Some((set, param, value)) = map_only(&base) {
-            return Ok(rheo_reason::adapter::map_reduce_sentence(
+            return Ok(state(rheo_reason::adapter::map_reduce_sentence(
                 name,
                 &flat(&set),
                 &param,
                 &value,
                 noun,
-            ));
+            )));
         }
         if simple(&base) {
-            return Ok(rheo_reason::adapter::reduce_sentence(name, noun, &base));
+            return Ok(state(rheo_reason::adapter::reduce_sentence(
+                name, noun, &base,
+            )));
         }
     }
     if let Some(transform) = transforms(expr) {
@@ -2712,7 +2717,7 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
 }
 
 /// The `.reduce((a, b) => a + b, 0)` tail and whatever precedes it.
-fn reduction_parts(expr: &str) -> Option<(String, &'static str, String)> {
+fn reduction_parts(expr: &str) -> Option<(String, &'static str, String, (String, String))> {
     let at = expr.find(".reduce(")?;
     let base = expr[..at].trim().to_string();
     let inside = group_at(expr, at + ".reduce".len())?;
@@ -2741,7 +2746,14 @@ fn reduction_parts(expr: &str) -> Option<(String, &'static str, String)> {
         return None;
     }
     let op = if op == "+" { "+" } else { "*" };
-    Some((base, op, init.to_string()))
+    // The closure's own names are a source fact: the sentence states them so
+    // the writer does not rename `sum`/`x` to `a`/`b`.
+    Some((
+        base,
+        op,
+        init.to_string(),
+        (left.to_string(), right.to_string()),
+    ))
 }
 
 /// A filter, with an optional map, over one collection.
@@ -4251,12 +4263,23 @@ fn ts_expression(body: &rheo_reason::adapter::Body) -> Result<String, String> {
                 return Err("a fallible reduction is not declared for TypeScript".to_string());
             }
             let chain = ts_chain(transform)?;
+            // The closure's names are the source's when the sentence states
+            // them; `(a, b)` is only the fallback for a body read from a
+            // language with no closure (a `sum` builtin).
+            let (a, b) = match &transform.binders {
+                Some((accumulator, element)) => (accumulator.as_str(), element.as_str()),
+                None => ("a", "b"),
+            };
             match reduction {
-                Reduction::Sum => Ok(format!("{chain}.reduce((a, b) => a + b, {identity})")),
-                Reduction::Product => Ok(format!("{chain}.reduce((a, b) => a * b, {identity})")),
+                Reduction::Sum => {
+                    Ok(format!("{chain}.reduce(({a}, {b}) => {a} + {b}, {identity})"))
+                }
+                Reduction::Product => {
+                    Ok(format!("{chain}.reduce(({a}, {b}) => {a} * {b}, {identity})"))
+                }
                 Reduction::Count => Ok(format!("{chain}.length")),
                 Reduction::Average => Ok(format!(
-                    "{chain}.length === 0 ? {identity} : {chain}.reduce((a, b) => a + b, 0) / {chain}.length"
+                    "{chain}.length === 0 ? {identity} : {chain}.reduce(({a}, {b}) => {a} + {b}, 0) / {chain}.length"
                 )),
                 Reduction::Max | Reduction::Min => {
                     Err("a TypeScript max/min is not declared in this emitter".to_string())
@@ -5689,6 +5712,20 @@ mod loop_form_tests {
         assert!(assigned_here("state.globstar = true").is_empty());
         assert!(assigned_here("'a = b'").is_empty());
         assert_eq!(assigned_here("x = 1"), vec!["x"]);
+    }
+
+    #[test]
+    fn a_reduction_keeps_the_binders_the_source_named() {
+        // The sentence states the closure's own names, so the writer does not
+        // rename `sum`/`x` to its default `(a, b)`.
+        let source = "export function f(xs: number[]): number {\n  return xs.reduce((sum, x) => sum + x, 0);\n}\n";
+        let prose = explain_function(source, "f").expect("explain");
+        assert!(prose.contains("with binders `sum` and `x`"), "{prose}");
+        assert!(round_trip(source).contains(".reduce((sum, x) => sum + x, 0)"));
+        // The default pair is still the canonical spelling when the source has
+        // no binders (a builtin reduction).
+        let default = "export function f(xs: number[]): number {\n  return xs.reduce((a, b) => a + b, 0);\n}\n";
+        assert!(round_trip(default).contains(".reduce((a, b) => a + b, 0)"));
     }
 
     #[test]

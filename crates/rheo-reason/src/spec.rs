@@ -32,6 +32,12 @@ pub struct Effect {
     /// `else_if` for a chained arm. One field for one question, so no language
     /// has to invent a word for it.
     pub form: String,
+    /// A reduction's binder pair, `accumulator and element`, when the sentence
+    /// states one (`with binders `sum` and `x``). Empty for every other clause
+    /// and for a reduction whose language has no binders. The pair is a source
+    /// fact, so a writer that must name a closure uses it instead of inventing
+    /// a name (rule 16).
+    pub binders: String,
     pub span: Span,
 }
 
@@ -62,6 +68,7 @@ pub fn project_code(
         .iter()
         .map(|step| Effect {
             form: String::new(),
+            binders: String::new(),
             declaration: String::new(),
             kind: "assign",
             subject: step.name.clone(),
@@ -109,6 +116,7 @@ fn quantify_spec(text: &str, span: &Span) -> Option<Spec> {
         claim: text.to_string(),
         effects: vec![Effect {
             form: String::new(),
+            binders: String::new(),
             declaration: String::new(),
             kind: if any { "any" } else { "all" },
             subject: pattern,
@@ -176,6 +184,43 @@ fn rebind_declarations(effects: &mut [Effect]) {
 }
 
 pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
+    // A reduction states its binder pair as a suffix. It is stripped here, one
+    // place, so every reduction parser (whole body, map+reduce, filter+map+
+    // reduce, a sequence tail) reads a clean collection; the pair is attached
+    // to the reduce effect it produced.
+    let (text, binders) = match crate::prose::rsplit_outside_fences(text, " with binders ") {
+        Some((head, tail)) => match binder_pair(tail) {
+            Some(pair) => (head, Some(pair)),
+            None => (text, None),
+        },
+        None => (text, None),
+    };
+    let mut spec = project_sentence(label, text)?;
+    if let Some((accumulator, element)) = binders {
+        let pair = format!("{accumulator} and {element}");
+        for effect in &mut spec.effects {
+            if effect.kind == "reduce" {
+                effect.binders = pair.clone();
+            }
+        }
+    }
+    Ok(spec)
+}
+
+/// The two identifiers of a `with binders `A` and `B`` tail.
+fn binder_pair(tail: &str) -> Option<(String, String)> {
+    let (accumulator, rest) = tail.split_once("` and `")?;
+    let accumulator = accumulator.trim().trim_start_matches('`').trim();
+    let element = rest
+        .trim()
+        .trim_end_matches(['.', ',', ';'])
+        .trim_matches('`')
+        .trim();
+    (plain_ident(accumulator) && plain_ident(element))
+        .then(|| (accumulator.to_string(), element.to_string()))
+}
+
+fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
     let span = Span {
         source: label.to_string(),
         line: 1,
@@ -210,6 +255,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             claim: lowered.trim().to_string(),
             effects: vec![Effect {
                 form: String::new(),
+                binders: String::new(),
                 declaration: String::new(),
                 kind: "unit",
                 subject: String::new(),
@@ -226,6 +272,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             claim: lowered.trim().to_string(),
             effects: vec![Effect {
                 form: String::new(),
+                binders: String::new(),
                 declaration: String::new(),
                 kind: "reduce",
                 subject: collection,
@@ -243,6 +290,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             claim: lowered.trim().to_string(),
             effects: vec![Effect {
                 form: item,
+                binders: String::new(),
                 declaration: String::new(),
                 kind: "first",
                 subject: collection,
@@ -259,6 +307,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             claim: lowered.trim().to_string(),
             effects: vec![Effect {
                 form: item,
+                binders: String::new(),
                 declaration: String::new(),
                 kind: "first_index",
                 subject: collection,
@@ -407,6 +456,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             effects: vec![
                 Effect {
                     form: String::new(),
+                    binders: String::new(),
                     declaration: String::new(),
                     kind: "guard",
                     subject: ident(&thing),
@@ -416,6 +466,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                 },
                 Effect {
                     form: String::new(),
+                    binders: String::new(),
                     declaration: String::new(),
                     kind: "action",
                     subject: ident(&agent),
@@ -434,6 +485,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             effects: vec![
                 Effect {
                     form: String::new(),
+                    binders: String::new(),
                     declaration: String::new(),
                     kind: "map",
                     subject: collection_slot(&iter),
@@ -443,6 +495,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                 },
                 Effect {
                     form: String::new(),
+                    binders: String::new(),
                     declaration: String::new(),
                     kind: "reduce",
                     subject: collection_slot(&iter),
@@ -463,6 +516,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             effects: vec![
                 Effect {
                     form: String::new(),
+                    binders: String::new(),
                     declaration: String::new(),
                     kind: "map",
                     subject: collection_slot(&iter),
@@ -472,6 +526,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                 },
                 Effect {
                     form: String::new(),
+                    binders: String::new(),
                     declaration: String::new(),
                     kind: "join",
                     subject: collection_slot(&iter),
@@ -488,6 +543,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             claim: lowered.trim().to_string(),
             effects: vec![Effect {
                 form: String::new(),
+                binders: String::new(),
                 declaration: String::new(),
                 kind: "map",
                 subject: collection_slot(&iter),
@@ -505,6 +561,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             effects: vec![
                 Effect {
                     form: String::new(),
+                    binders: String::new(),
                     // The sentence names the filter's binder; dropping it here made
                     // the writer fall back to `x`, a loss the body could not recover.
                     declaration: binder_slot(&binder),
@@ -520,6 +577,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                 },
                 Effect {
                     form: String::new(),
+                    binders: String::new(),
                     declaration: String::new(),
                     kind: "map",
                     subject: collection_slot(&iter),
@@ -529,6 +587,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                 },
                 Effect {
                     form: String::new(),
+                    binders: String::new(),
                     declaration: String::new(),
                     kind: "reduce",
                     subject: collection_slot(&iter),
@@ -546,6 +605,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             effects: vec![
                 Effect {
                     form: String::new(),
+                    binders: String::new(),
                     declaration: String::new(),
                     kind: "filter",
                     subject: collection_slot(&iter),
@@ -559,6 +619,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                 },
                 Effect {
                     form: String::new(),
+                    binders: String::new(),
                     declaration: String::new(),
                     kind: "map",
                     subject: collection_slot(&iter),
@@ -578,6 +639,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             effects: vec![
                 Effect {
                     form: String::new(),
+                    binders: String::new(),
                     declaration: binder,
                     kind: "filter",
                     subject: collection_slot(&iter),
@@ -591,6 +653,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                 },
                 Effect {
                     form: String::new(),
+                    binders: String::new(),
                     declaration: String::new(),
                     kind: "reduce",
                     subject: collection_slot(&iter),
@@ -607,6 +670,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             claim: lowered.trim().to_string(),
             effects: vec![Effect {
                 form: copy.to_string(),
+                binders: String::new(),
                 // The binder the sentence introduced; empty for the legacy
                 // `keeps the xs when …` request, whose emitter derives it.
                 declaration: binder,
@@ -625,6 +689,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             claim: lowered.trim().to_string(),
             effects: vec![Effect {
                 form: copy.to_string(),
+                binders: String::new(),
                 declaration: binder,
                 kind: "filter",
                 subject: collection_slot(&iter),
@@ -643,6 +708,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                 let (keyword, name) = crate::code_source::declaration(&var);
                 Effect {
                     form: String::new(),
+                    binders: String::new(),
                     declaration: keyword.to_string(),
                     kind: "bind",
                     // The declaration label is data: `mut chars` and
@@ -658,6 +724,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         if let Some(value) = value {
             effects.push(Effect {
                 form: String::new(),
+                binders: String::new(),
                 declaration: String::new(),
                 kind: "return",
                 subject: ident(&name),
@@ -696,6 +763,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         let mut looped = false;
         let bind_of = |subject: String, relation: String, declaration: String| Effect {
             form: String::new(),
+            binders: String::new(),
             declaration,
             kind: "bind",
             subject,
@@ -715,6 +783,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         if identity {
             effects.push(Effect {
                 form: String::new(),
+                binders: String::new(),
                 declaration: String::new(),
                 kind: "fold",
                 subject: var.clone(),
@@ -729,6 +798,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             looped = true;
             effects.push(Effect {
                 form: String::new(),
+                binders: String::new(),
                 declaration: String::new(),
                 kind: if op == "sum" {
                     "loop_sum"
@@ -742,6 +812,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             });
             effects.push(Effect {
                 form: String::new(),
+                binders: String::new(),
                 declaration: String::new(),
                 kind: "return",
                 // The clause law's orientation: `then` is the relation and
@@ -756,6 +827,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             // owns the `?`.
             effects.push(Effect {
                 form: String::new(),
+                binders: String::new(),
                 declaration: String::new(),
                 kind: "map_ref",
                 subject: iter.clone(),
@@ -765,6 +837,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             });
             effects.push(Effect {
                 form: String::new(),
+                binders: String::new(),
                 declaration: String::new(),
                 kind: "reduce",
                 subject: iter,
@@ -779,6 +852,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         if !looped && tail != acc && !(fallible && tail == format!("Ok({acc})")) {
             effects.push(Effect {
                 form: String::new(),
+                binders: String::new(),
                 declaration: String::new(),
                 kind: "return",
                 subject: String::new(),
@@ -798,6 +872,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             claim: lowered.trim().to_string(),
             effects: vec![Effect {
                 form: String::new(),
+                binders: String::new(),
                 declaration: String::new(),
                 kind: "compute",
                 subject: operand(&left),
@@ -808,11 +883,14 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         });
     }
     // A reduction: `returns the product of xs`.
-    if let Some((_name, op, iter)) = reduction(text) {
+    if let Some((_name, op, iter, binders)) = reduction(text) {
         return Ok(Spec {
             claim: lowered.trim().to_string(),
             effects: vec![Effect {
                 form: String::new(),
+                binders: binders
+                    .map(|(accumulator, element)| format!("{accumulator} and {element}"))
+                    .unwrap_or_default(),
                 declaration: String::new(),
                 kind: "reduce",
                 subject: iter,
@@ -835,6 +913,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     {
         let mut effects = vec![Effect {
             form: String::new(),
+            binders: String::new(),
             declaration: String::new(),
             kind: "name",
             subject: dispatch.name,
@@ -845,6 +924,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         for (key, value) in dispatch.arms {
             effects.push(Effect {
                 form: String::new(),
+                binders: String::new(),
                 declaration: String::new(),
                 kind: "case",
                 subject: key,
@@ -855,6 +935,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         }
         effects.push(Effect {
             form: String::new(),
+            binders: String::new(),
             declaration: String::new(),
             kind: "default",
             subject: dispatch.scrutinee,
@@ -879,6 +960,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             effects: vec![
                 Effect {
                     form: String::new(),
+                    binders: String::new(),
                     declaration: String::new(),
                     kind: "if_value",
                     subject: predicate,
@@ -888,6 +970,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                 },
                 Effect {
                     form: String::new(),
+                    binders: String::new(),
                     declaration: String::new(),
                     kind: "if_default",
                     subject: String::new(),
@@ -922,6 +1005,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             .into_iter()
             .map(|(key, value, after, form)| Effect {
                 form,
+                binders: String::new(),
                 declaration: String::new(),
                 kind: if after.is_some() {
                     "if_value_block"
@@ -949,6 +1033,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                 } else {
                     String::new()
                 },
+                binders: String::new(),
                 object: value,
                 span,
             });
@@ -964,6 +1049,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             effects: vec![
                 Effect {
                     form: String::new(),
+                    binders: String::new(),
                     declaration: String::new(),
                     kind: "if_value",
                     subject: condition,
@@ -973,6 +1059,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                 },
                 Effect {
                     form: String::new(),
+                    binders: String::new(),
                     declaration: String::new(),
                     kind: "if_default",
                     subject: String::new(),
@@ -991,6 +1078,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             claim: text.trim().to_string(),
             effects: vec![Effect {
                 form: String::new(),
+                binders: String::new(),
                 declaration: String::new(),
                 kind: "quote",
                 subject: String::new(),
@@ -1014,6 +1102,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             absence_agent = Some(agent);
             effects.push(Effect {
                 form: String::new(),
+                binders: String::new(),
                 declaration: String::new(),
                 kind: "guard",
                 subject: ident(&thing),
@@ -1044,6 +1133,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             if let Some((subject, relation, surface, object)) = guard {
                 effects.push(Effect {
                     form: surface,
+                    binders: String::new(),
                     declaration: String::new(),
                     kind: "guard",
                     subject: ident(&subject),
@@ -1065,6 +1155,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         };
         effects.push(Effect {
             form: String::new(),
+            binders: String::new(),
             declaration: String::new(),
             kind: "action",
             subject: ident(&target),
@@ -1078,6 +1169,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     if let Some((from, to)) = transform_clause(&lowered) {
         effects.push(Effect {
             form: String::new(),
+            binders: String::new(),
             declaration: String::new(),
             kind: "transform",
             subject: ident(&from),
@@ -1096,6 +1188,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     {
         effects.push(Effect {
             form: String::new(),
+            binders: String::new(),
             declaration: String::new(),
             kind: "transform",
             subject: ident(&subject),
@@ -1116,6 +1209,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     {
         effects.push(Effect {
             form: String::new(),
+            binders: String::new(),
             declaration: String::new(),
             kind: "predicate",
             subject: ident(&subject),
@@ -1129,6 +1223,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     if let Some(period) = period(&lowered) {
         effects.push(Effect {
             form: String::new(),
+            binders: String::new(),
             declaration: String::new(),
             kind: "period",
             subject: effects
@@ -1151,6 +1246,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             claim: lowered.trim().to_string(),
             effects: vec![Effect {
                 form: String::new(),
+                binders: String::new(),
                 declaration: String::new(),
                 kind: "quote",
                 subject: String::new(),
@@ -1191,6 +1287,7 @@ pub fn project_claim(
             object,
             declaration: String::new(),
             form: String::new(),
+            binders: String::new(),
             span: Span {
                 source: label.to_string(),
                 line,
@@ -1227,6 +1324,7 @@ fn loop_then_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
     let mut effects = vec![
         Effect {
             form: String::new(),
+            binders: String::new(),
             declaration: String::new(),
             kind: "bind",
             subject: acc_name.clone(),
@@ -1236,6 +1334,7 @@ fn loop_then_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
         },
         Effect {
             form: String::new(),
+            binders: String::new(),
             declaration: String::new(),
             kind,
             subject: fenced(pattern)?,
@@ -1249,6 +1348,7 @@ fn loop_then_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
         let (value, after) = after.split_once("; ")?;
         effects.push(Effect {
             form: String::new(),
+            binders: String::new(),
             declaration: String::new(),
             kind: "bind",
             subject: fenced(decl)?,
@@ -1266,6 +1366,7 @@ fn loop_then_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
     let tail = rest.strip_prefix("returns ")?;
     effects.push(Effect {
         form: String::new(),
+        binders: String::new(),
         declaration: String::new(),
         kind: "return",
         subject: String::new(),
@@ -1315,6 +1416,7 @@ fn loop_block_spec(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
     let mut effects = vec![
         Effect {
             form: String::new(),
+            binders: String::new(),
             declaration: String::new(),
             kind: "bind",
             subject: acc,
@@ -1324,6 +1426,7 @@ fn loop_block_spec(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
         },
         Effect {
             form: String::new(),
+            binders: String::new(),
             declaration: String::new(),
             kind: "loop",
             subject: pattern,
@@ -1338,6 +1441,7 @@ fn loop_block_spec(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
             let (decl, value) = binding.split_once(" to ")?;
             effects.push(Effect {
                 form: String::new(),
+                binders: String::new(),
                 declaration: String::new(),
                 kind: "bind",
                 subject: fenced(decl)?,
@@ -1358,6 +1462,7 @@ fn loop_block_spec(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
         if let Some(guard) = guard {
             effects.push(Effect {
                 form: String::new(),
+                binders: String::new(),
                 declaration: String::new(),
                 kind: "guard",
                 subject: guard,
@@ -1368,6 +1473,7 @@ fn loop_block_spec(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
         }
         effects.push(Effect {
             form: String::new(),
+            binders: String::new(),
             declaration: String::new(),
             kind: "state",
             subject: fenced(target)?,
@@ -1378,6 +1484,7 @@ fn loop_block_spec(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
     }
     effects.push(Effect {
         form: String::new(),
+        binders: String::new(),
         declaration: String::new(),
         kind: "endloop",
         subject: String::new(),
@@ -1387,6 +1494,7 @@ fn loop_block_spec(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
     });
     effects.push(Effect {
         form: String::new(),
+        binders: String::new(),
         declaration: String::new(),
         kind: "return",
         subject: String::new(),
@@ -1445,6 +1553,7 @@ fn guard_arm_effects(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
         }
         effects.push(Effect {
             form: String::new(),
+            binders: String::new(),
             declaration: String::new(),
             kind: "arm",
             subject: condition,
@@ -1458,6 +1567,7 @@ fn guard_arm_effects(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
     }
     effects.push(Effect {
         form: String::new(),
+        binders: String::new(),
         declaration: String::new(),
         kind: "otherwise",
         subject: String::new(),
@@ -1547,6 +1657,7 @@ fn state_effects(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
             let (subject, relation) = guard_effect(condition)?;
             effects.push(Effect {
                 form: String::new(),
+                binders: String::new(),
                 declaration: String::new(),
                 kind: "guard",
                 subject,
@@ -1557,6 +1668,7 @@ fn state_effects(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
         }
         effects.push(Effect {
             form: String::new(),
+            binders: String::new(),
             declaration: String::new(),
             kind: "state",
             subject: collection,
@@ -2455,6 +2567,7 @@ fn recover_effects(text: &str, span: &Span) -> Option<Vec<Effect>> {
     }
     Some(vec![Effect {
         form: attempt.trim().to_string(),
+        binders: String::new(),
         declaration: String::new(),
         kind: "recover",
         subject: String::new(),
@@ -2856,6 +2969,7 @@ fn value_return_spec(
 ) -> Option<Spec> {
     let guard = |subject: String, relation: String, surface: &str, object: String| Effect {
         form: surface.to_string(),
+        binders: String::new(),
         declaration: String::new(),
         kind: "guard",
         subject,
@@ -2867,6 +2981,7 @@ fn value_return_spec(
         vec![
             Effect {
                 form: String::new(),
+                binders: String::new(),
                 declaration: String::new(),
                 kind: "return",
                 subject: subject.clone(),
@@ -2876,6 +2991,7 @@ fn value_return_spec(
             },
             Effect {
                 form: String::new(),
+                binders: String::new(),
                 declaration: String::new(),
                 kind: "return",
                 subject,
@@ -3203,7 +3319,11 @@ fn binary_return(text: &str) -> Option<(String, String, String)> {
 /// smallest|count|number> of <collection>`. A clause of a sequence passes an
 /// empty name; the whole-sentence law passes its own. One grammar, so the
 /// tail clause and the mechanism clause cannot drift.
-pub(crate) fn reduction(text: &str) -> Option<(String, String, String)> {
+/// A reduction clause: the owner name, the operation, the collection, and the
+/// binder pair the sentence states (`with binders `A` and `B``).
+pub(crate) type ReductionClause = (String, String, String, Option<(String, String)>);
+
+pub(crate) fn reduction(text: &str) -> Option<ReductionClause> {
     let lower = text.to_lowercase();
     let cue = "returns the ";
     let at = lower.find(cue)?;
@@ -3233,7 +3353,10 @@ pub(crate) fn reduction(text: &str) -> Option<(String, String, String)> {
         "count" | "number" => "count",
         _ => return None,
     };
-    let iter = clean(&rest[of_at + " of ".len()..]);
+    // The binder clause is split from the raw span, before `clean` trims the
+    // fence that delimits the collection.
+    let (collection, binders) = reduction_binders(&rest[of_at + " of ".len()..]);
+    let iter = clean(&collection);
     // A request ends with the target file.
     let iter = iter
         .split(" to ")
@@ -3241,7 +3364,30 @@ pub(crate) fn reduction(text: &str) -> Option<(String, String, String)> {
         .unwrap_or(&iter)
         .trim()
         .to_string();
-    Some((name, op.to_string(), iter))
+    Some((name, op.to_string(), iter, binders))
+}
+
+/// A reduction's binder clause: `with binders `sum` and `x``. The names are
+/// two fenced identifiers; a tail that is not that shape leaves the collection
+/// whole (so a value that merely contains the words is not misread).
+fn reduction_binders(text: &str) -> (String, Option<(String, String)>) {
+    let Some((collection, tail)) = crate::prose::rsplit_outside_fences(text, " with binders ")
+    else {
+        return (text.to_string(), None);
+    };
+    let (accumulator, rest) = match tail.split_once("` and `") {
+        Some((accumulator, rest)) => (accumulator, rest),
+        None => return (text.to_string(), None),
+    };
+    let accumulator = accumulator.trim().trim_start_matches('`').trim();
+    let element = rest.trim().trim_end_matches(['.', ',', ';']).trim_matches('`').trim();
+    if !crate::spec::plain_ident(accumulator) || !crate::spec::plain_ident(element) {
+        return (text.to_string(), None);
+    }
+    (
+        collection.trim().to_string(),
+        Some((accumulator.to_string(), element.to_string())),
+    )
 }
 
 /// The accumulating-loop form: `binds sum to 0; for each x in xs, adds x to
@@ -4999,6 +5145,7 @@ pub fn project_code_source(label: &str, source: &str) -> Result<Spec, String> {
         if let Some((subject, error)) = conditional_report(body) {
             effects.push(Effect {
                 form: String::new(),
+                binders: String::new(),
                 declaration: String::new(),
                 kind: "guard",
                 subject,
@@ -5008,6 +5155,7 @@ pub fn project_code_source(label: &str, source: &str) -> Result<Spec, String> {
             });
             effects.push(Effect {
                 form: String::new(),
+                binders: String::new(),
                 declaration: String::new(),
                 kind: "action",
                 subject: target.to_string(),
@@ -5023,6 +5171,7 @@ pub fn project_code_source(label: &str, source: &str) -> Result<Spec, String> {
         if let Some((subject, object, guard_relation)) = comparison(body) {
             effects.push(Effect {
                 form: String::new(),
+                binders: String::new(),
                 declaration: String::new(),
                 kind: "guard",
                 subject,
@@ -5033,6 +5182,7 @@ pub fn project_code_source(label: &str, source: &str) -> Result<Spec, String> {
         }
         effects.push(Effect {
             form: String::new(),
+            binders: String::new(),
             declaration: String::new(),
             kind: "action",
             subject: target.to_string(),
@@ -5053,6 +5203,7 @@ pub fn project_code_source(label: &str, source: &str) -> Result<Spec, String> {
             claim: format!("fn {name}"),
             effects: vec![Effect {
                 form: String::new(),
+                binders: String::new(),
                 declaration: String::new(),
                 kind: "transform",
                 subject: from.to_string(),
@@ -5083,6 +5234,7 @@ pub fn project_code_source(label: &str, source: &str) -> Result<Spec, String> {
     } else if let Some(subject) = body.strip_prefix('!') {
         effects.push(Effect {
             form: String::new(),
+            binders: String::new(),
             declaration: String::new(),
             kind: "guard",
             subject: subject.trim().to_string(),
@@ -5098,6 +5250,7 @@ pub fn project_code_source(label: &str, source: &str) -> Result<Spec, String> {
     {
         effects.push(Effect {
             form: String::new(),
+            binders: String::new(),
             declaration: String::new(),
             kind: "guard",
             subject: body.to_string(),
@@ -5108,6 +5261,7 @@ pub fn project_code_source(label: &str, source: &str) -> Result<Spec, String> {
     } else if let Some((subject, object, guard_relation)) = comparison(body) {
         effects.push(Effect {
             form: String::new(),
+            binders: String::new(),
             declaration: String::new(),
             kind: "guard",
             subject,
@@ -5120,6 +5274,7 @@ pub fn project_code_source(label: &str, source: &str) -> Result<Spec, String> {
     }
     effects.push(Effect {
         form: String::new(),
+        binders: String::new(),
         declaration: String::new(),
         kind: "action",
         subject: target.to_string(),
@@ -5130,6 +5285,7 @@ pub fn project_code_source(label: &str, source: &str) -> Result<Spec, String> {
     if let Some(number) = period_source(source, name) {
         effects.push(Effect {
             form: String::new(),
+            binders: String::new(),
             declaration: String::new(),
             kind: "period",
             subject: target.to_string(),
@@ -5514,6 +5670,28 @@ mod returned_control_tests {
             returned_control_value("`f` returns `match x { 0 => a, _ => b }`.").as_deref(),
             Some("match x { 0 => a, _ => b }")
         );
+    }
+}
+
+#[cfg(test)]
+mod reduction_binder_tests {
+    use super::project_prose;
+
+    #[test]
+    fn a_reduction_states_its_binders() {
+        let sentence = "`f` returns the sum of `xs` with binders `sum` and `x`.";
+        let spec = project_prose("t", sentence).expect("spec");
+        assert_eq!(spec.effects[0].kind, "reduce");
+        assert_eq!(spec.effects[0].subject, "xs");
+        assert_eq!(spec.effects[0].binders, "sum and x");
+        // Without the clause the collection is whole and there are no binders.
+        let plain = project_prose("t", "`f` returns the sum of `xs`.").expect("plain");
+        assert_eq!(plain.effects[0].subject, "xs");
+        assert_eq!(plain.effects[0].binders, "");
+        // A tail that is not a binder pair stays part of the span, not a guess.
+        let prose = "`f` returns the sum of `xs` with binders `not a name` and `x`.";
+        let spec = project_prose("t", prose).expect("prose");
+        assert_eq!(spec.effects[0].binders, "");
     }
 }
 

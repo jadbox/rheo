@@ -224,7 +224,9 @@ pub enum Expr {
         right: String,
     },
     Pipeline {
-        transform: Transform,
+        /// Boxed: a transform is much larger than any other expression, and a
+        /// tail carries one by value in every block.
+        transform: Box<Transform>,
         reduction: Option<Reduction>,
         /// The reduction's identity as the sentence states it.
         identity: String,
@@ -358,7 +360,7 @@ impl Block {
             Body::Transform(transform) => Block {
                 stmts: Vec::new(),
                 tail: Some(Tail::Value(Expr::Pipeline {
-                    transform: transform.clone(),
+                    transform: Box::new(transform.clone()),
                     reduction: None,
                     identity: "0".to_string(),
                 })),
@@ -373,7 +375,7 @@ impl Block {
                 // the reduction is its value tail.
                 stmts: transform.prefix.clone(),
                 tail: Some(Tail::Value(Expr::Pipeline {
-                    transform: transform.clone(),
+                    transform: Box::new(transform.clone()),
                     reduction: Some(*reduction),
                     identity: identity.clone(),
                 })),
@@ -516,7 +518,7 @@ impl Block {
                 identity,
             })) = self.tail.as_ref()
             {
-                let mut transform = transform.clone();
+                let mut transform = transform.as_ref().clone();
                 transform.prefix = self.stmts.clone();
                 return Ok(Body::Reduce {
                     collection: transform.collection.clone(),
@@ -577,10 +579,10 @@ impl Block {
                 Some(reduction) => Ok(Body::Reduce {
                     collection: transform.collection.clone(),
                     reduction: *reduction,
-                    transform: transform.clone(),
+                    transform: transform.as_ref().clone(),
                     identity: identity.clone(),
                 }),
-                None => Ok(Body::Transform(transform.clone())),
+                None => Ok(Body::Transform(transform.as_ref().clone())),
             },
             Tail::Value(Expr::Text(text) | Expr::Code(text)) => Ok(Body::Quote {
                 value: text.clone(),

@@ -39,13 +39,13 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 
 | surface | figure | note |
 | --- | --- | --- |
-| Rust corpus **†** | **4361 clean · 0 wrong · 0 refused_synth/spec/explain · 0 lossy · 0 differs** | gate 402 at `ff17524f` measured **4361 / 0** clean |
+| Rust corpus **†** | **4376 / 0 wrong · 0 refused_synth/spec/explain · 0 lossy · 0 differs** | the corpus is this workspace's own functions; tree at the gate 404 HEAD |
 | Reading the workspace **†** | **4146/4146 explained, 0 refused** (every crate's `src`) | `audit crates/*/src`; a per-crate spot check agrees |
 | Prose claims | 40 docs / **2258 claims render-exact**, binding-on-line; **0 contradictions over 252 documents** | `audit`, claim gold; contrast **15/15 recall, wrong 0** (446 claims) |
 | TypeScript | 21/21 · nanoid 20/20 · tinyglobby 20/20 · daily-ts2 24/24; **real TSX 290/299** (`picoclaw` 240/249, `medeligo-web` 50/50), 0 refused; `pathe` 48/48 | TSX is the same language as TS (one grammar fallback); a silent zero refuses by name |
-| Python **†** | 8 installed packages **5754/5766 exact (99.8%), 2763 byte-exact, 10 refused, 2 not-exact**; **`packaging` 502/502 exact, 0 refused**; `filelock` 467/468 | a comment is a step; a note above a `case` arm belongs to the arm; a local `def`/`class` is a declaration step; a nested docstring keeps its blank lines and indent; `match` reads 12/12 statements; multiline docstrings, `try/except/else/finally`, `elif` at depth, binderless `with`, loop `else`, one-line bodies, destructuring targets |
+| Python **†** | 8 installed packages **5725/5727 exact (99.96%), 2730 byte-exact, 0 refused, 2 not-exact** (canonical `else: if` → `elif`); **`packaging` 502/502 exact, 0 refused** | a comment is a step; a note above a `case` arm belongs to the arm; a local `def`/`class` is a declaration step; a nested docstring keeps its blank lines and indent; `match` reads 12/12 statements; multiline docstrings, `try/except/else/finally`, `elif` at depth, binderless `with`, loop `else`, one-line bodies, destructuring targets |
 | Probability | **25 unit + 7 gold tests; the two HIGH audit defects fixed** | exact rational spaces, seeded SplitMix64; a range is one predicate (`between 2 and 4` on a d6 = 1/2, not 0); a narrative is not a roll; a malformed space or an unparsed event refuses by name |
-| Dogfood `tmpagent` **†** | **1769/1773 exact, 1712 byte-exact, 1 not-exact, 5 refused** (292 dirs, 502 files) | real agent-written code; decision 0178 names 433 callables at their binding sites (`test("label")`, `bench.add('x')`), with 12 `describe` groups; the 5 remaining are the named tail: 2 bodyless `.d.ts`, 2 tail-`if` bodies, and the pre-existing Rust `arm_loop`; the 1 not-exact is a TS fold's `(sum, x)` binders (a loss blocked at the sentence layer; the Rust `else if` is fixed); 12 `.go` files error by name; **25/502 files print 0 functions, 0 yield no body** |
+| Dogfood `tmpagent` **†** | **1769/1773 exact, 1712 byte-exact, 1 not-exact, 5 refused** (292 dirs, 502 files) | real agent-written code; decision 0178 names 433 callables at their binding sites (`test("label")`, `bench.add('x')`), with 12 `describe` groups; the 5 remaining are the named tail: 2 bodyless `.d.ts`, 2 tail-`if` bodies, and the pre-existing Rust `arm_loop`; the TS fold's `(sum, x)` binders are exact now (decision 0181, the sentence states the pair): a fresh TypeScript sweep reads **966/966 exact, 954 byte-exact, 0 not-exact, 0 body refusals**; 12 `.go` files error by name; **25/502 files print 0 functions, 0 yield no body** |
 | Registry | 20 published crates **3113/3113**; 5 JS packages **78/78** | measured sweep; causes closed in `log.md` |
 | Optimizer **†** | 9 crates: **79+ proposals, 170+ refusals, 0 failed**; every rewrite proves it erases no step; self-run on `rheo-rust/src`: **3 proposed, 152 unchanged, 15 refused (each names the binding it would erase), 0 failed** | Rust and TypeScript; a rewrite needs a covering test, a backup, and a closed round trip |
 | Gate **†** | workspace **exit 0** (gate 403, `965dfd10` clean) | 258 binaries; 13-thread cap |
@@ -83,9 +83,10 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
      repeat), a `describe` nests, and a callback with no literal label is not a
      body; the writer re-emits the call. The 56 file-level refusals are gone;
      the remaining 24 are body shapes (14 benchmark loops with an indexed
-     assignment, 7 assert statements, 2 tail-`if` runs, 1 group). The one
-     not-exact is a loss blocked at the sentence layer: a TS fold's `(sum, x)`
-     binders; the Rust `else if` was fixed (`9860c7f2`).
+     assignment, 7 assert statements, 2 tail-`if` runs, 1 group). The last
+     not-exact, a TS fold's `(sum, x)` binders, is closed: the sentence states
+     the pair (decision 0181), and a fresh TypeScript sweep is **966/966 exact**.
+     The Rust `else if` was fixed earlier (`9860c7f2`).
    - Construction: routing is sound, recognition is 19/20; the **slot readers**
      are the bottleneck (3 misread artifacts, 7 frame refusals). Decision 0177
      replaces the frames with a goal catalogue and slot readers. The effects
@@ -200,14 +201,6 @@ contracts this file tracks:
   is one `return dedent(f"""…""")` (the tail-value writer) is not exact because
   its continuation lines are not padded. Both are the same span law, not a new
   one.
-- **A fold drops its binder names.** A TS `reduce((sum, x) => sum + x, 0)`
-  re-emits as `reduce((a, b) => a + b, 0)`. The loss is before `Body::Fold`: the
-  reader's `reduction_parts` verifies `left op right` and discards the names;
-  `reduce_sentence` has no binder argument; the spec `Fold` is a 9-tuple with no
-  binder; the writers hard-code `(a, b)`. The honest design is a `binders` field
-  the TS reader sets (language surface stays out of the shared sentence), and a
-  non-identifier binder refuses; six files, four crates. Measured: one tmpagent
-  body.
 - **A `let` with a braced struct-literal value loses its terminator.** `let
   page = Page { parts };` followed by a statement is read as one quoted step and
   re-emits without the `;`, so the next statement is absorbed. `parse_page` now

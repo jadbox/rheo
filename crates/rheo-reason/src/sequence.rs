@@ -978,7 +978,7 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
     // A reduction is the value tail of a clause sequence, read through the
     // mechanism law's own clause grammar: `returns the count of `data``. The
     // sequence supplies the statements; the reduction supplies the value.
-    if let Some((name, op, iter)) = crate::spec::reduction(clause)
+    if let Some((name, op, iter, binders)) = crate::spec::reduction(clause)
         && name.is_empty()
         && !iter.is_empty()
     {
@@ -986,6 +986,9 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
         // the collection, relation is the operation, and the object is the
         // stated-value marker (the identity is the reduction's own).
         let mut reduce = effect("reduce", &iter, &op, "value", span);
+        reduce.binders = binders
+            .map(|(accumulator, element)| format!("{accumulator} and {element}"))
+            .unwrap_or_default();
         // The tail form: a reduction that is the sequence's value, not the
         // whole body's mechanism.
         reduce.form = "tail".to_string();
@@ -1583,6 +1586,7 @@ fn effect_with(
 ) -> Effect {
     Effect {
         form: String::new(),
+        binders: String::new(),
         kind,
         subject: subject.to_string(),
         relation: relation.to_string(),

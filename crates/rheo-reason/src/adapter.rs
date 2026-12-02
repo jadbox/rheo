@@ -20,6 +20,7 @@ pub use crate::prose::{
     first_index_sentence, first_sentence, flatten, guard_block_sentence, guard_sentence,
     guard_sentence_in, harmonize, loop_clause, loop_sentence, map_reduce_sentence, map_sentence,
     reduce_sentence, render_sentence, rsplit_outside_fences, split_outside_fences,
+    with_binders,
     split_statements, state_clause, threshold_sentence,
 };
 pub use crate::sequence::compound_place_clause;

@@ -212,6 +212,7 @@ fn anonymous(mut spec: rheo_reason::spec::Spec) -> rheo_reason::spec::Spec {
     {
         spec.effects = vec![rheo_reason::spec::Effect {
             form: String::new(),
+            binders: String::new(),
             declaration: String::new(),
             kind: "reduce",
             subject: fold.relation,

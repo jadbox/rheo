@@ -247,6 +247,21 @@ pub fn guard_sentence_in(
     )
 }
 
+/// A reduction's binder clause: `with binders `sum` and `x``. It is a source
+/// fact (the closure the source wrote), so a writer that must name a closure
+/// uses it instead of inventing `(a, b)`.
+pub fn with_binders(sentence: String, binders: Option<(&str, &str)>) -> String {
+    let Some((accumulator, element)) = binders else {
+        return sentence;
+    };
+    let body = sentence.trim_end_matches('.');
+    format!(
+        "{body} with binders {} and {}.",
+        fence(accumulator),
+        fence(element)
+    )
+}
+
 pub fn reduce_sentence(name: &str, noun: &str, collection: &str) -> String {
     // The reader's internal op is `max`/`min`; the projector's noun is
     // `largest`/`smallest`. One spelling, so the sentence reads back.

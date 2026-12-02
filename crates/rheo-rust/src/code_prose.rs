@@ -48,6 +48,7 @@ pub fn guard_chain_effects(slice: &str, label: &str) -> Option<Vec<rheo_reason::
             object: object.to_string(),
             declaration: String::new(),
             form: String::new(),
+            binders: String::new(),
             span: span.clone(),
         }
     };

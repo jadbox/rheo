@@ -155,6 +155,11 @@ pub struct Transform {
     /// …; returns the count of `data``). The reduction is the body's value;
     /// this prefix is the block before it, in the sentence's order.
     pub prefix: Vec<crate::block::Stmt>,
+    /// The reduction's binder pair when the sentence states one
+    /// (`with binders `sum` and `x``). It is the closure the source wrote, so
+    /// a writer that must name one uses it instead of inventing `(a, b)`; an
+    /// emitter with a builtin (`sum`, `.sum()`) ignores it.
+    pub binders: Option<(String, String)>,
 }
 
 impl Transform {
@@ -741,6 +746,22 @@ fn reduce_body(spec: &Spec) -> Result<Body, String> {
             Ok((param.to_string(), value.to_string()))
         })
         .transpose()?;
+    // A stated binder pair is two identifiers. The parser already refuses a
+    // malformed pair, so a hand-built spec is the only way here.
+    let binders = match reduce.map(|reduce| reduce.binders.as_str()) {
+        Some("") | None => None,
+        Some(pair) => match pair.split_once(" and ") {
+            Some((accumulator, element))
+                if identifier(accumulator.trim()) && identifier(element.trim()) =>
+            {
+                Some((
+                    accumulator.trim().to_string(),
+                    element.trim().to_string(),
+                ))
+            }
+            _ => return Err("a reduction binder is not a name".to_string()),
+        },
+    };
     let transform = Transform {
         collection: collection.to_string(),
         filter,
@@ -750,6 +771,7 @@ fn reduce_body(spec: &Spec) -> Result<Body, String> {
         copied: filter_copied,
         cloned: filter_cloned,
         prefix: Vec::new(),
+        binders,
     };
     if std::env::var_os("RHEO_SPEC_DEBUG").is_some() {
         eprintln!("transform: {transform:?}");
@@ -2233,6 +2255,7 @@ mod tests {
                     copied: false,
                     cloned: false,
                     prefix: Vec::new(),
+                    binders: None,
                 },
                 identity: "0".to_string(),
             }
