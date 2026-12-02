@@ -77,12 +77,15 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
      are the bottleneck (3 misread artifacts, 7 frame refusals). Decision 0177
      replaces the frames with a goal catalogue and slot readers. The effects
      seam landed (E1a/E2a): a page effect is a catalog row.
-2. **A4, one envelope (landing).** The page/effect/roll stream landed at
-   `b35494ef`, so the CLI files are clean. `check --json` is one envelope
+2. **A4, one envelope (landing).** `check --json` is one envelope
    (`446538d2`): status/target/source/reason/rows, with a refused body as
    `status: refused` and a canonical difference as `ok` + `reason_code:
-   not_exact`. Remaining: the library answer path, construction (still a plan),
-   and the serve wrapper. Notes and the schema are in `tasks-erg.md` A4.
+   not_exact`. The answer body is decided (0179: the answer is `rows[0]`, the
+   witnesses are later rows). The next surface has a carrier question: the
+   library answer's JSON is built by the reader binary with `serde_json`, while
+   the envelope is `plugin_api::Json`. Decide the carrier — convert at the CLI
+   boundary, or migrate the reader's output — before wiring it. Then
+   construction (still a plan) and the serve wrapper.
 3. **Composable effects: E1b → E5.** E1a landed (`18272e26`): an effect is a
    catalog key and typed args (`PageEffect`), the `chance` row is data, and the
    renderer looks it up with no kind `match`; the roll server's source is
