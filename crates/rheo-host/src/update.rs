@@ -583,6 +583,19 @@ fn check_py(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRepor
     Ok(report)
 }
 
+/// Whether two slices explain to the same sentence. The explanation is the
+/// claim; a brace, an optional terminator, or another spelling it does not
+/// carry is form, not a second body.
+fn same_claim(source: &str, made: &str, name: &str) -> bool {
+    let Ok(before) = rheo_ts::explain_slice(source, name) else {
+        return false;
+    };
+    let Ok(after) = rheo_ts::explain_slice(made, name) else {
+        return false;
+    };
+    before == after
+}
+
 fn check_ts(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckReport, String> {
     let mut report = CheckReport::default();
     let names = rheo_ts::function_names(source);
@@ -664,6 +677,12 @@ fn check_ts(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRepor
                 {
                     // A loop the projector reads as a reduction: the writer's
                     // canonical body is the fold; one body, two spellings.
+                    report.canonical += 1;
+                    report.exact.push(name);
+                } else if same_claim(slice, &made.source, &name) {
+                    // Two spellings say the same thing: the sentence is the
+                    // claim, so a brace the writer adds around a single arm is
+                    // form, not a different body.
                     report.canonical += 1;
                     report.exact.push(name);
                 } else {

@@ -17,7 +17,7 @@ Archives: [`2026-11-29`](./docs/archive/tasks-2026-11-29.md), [`2026-11-30`](./d
 | surface | figure | note |
 | --- | --- | --- |
 | Rust corpus, 7-way | **4376 / 0 wrong · 0 refused_synth/spec/explain · 0 lossy · 1 differs · 1 inconclusive** | tree at gate 406 `34dbbb02`; later exact-only sweeps: **4433 / 0 wrong** at gate 421 `dcd01286`; no later 7-way run |
-| Reading the workspace | **4146/4146 explained, 0 refused** over every crate's `src` | tree, gate 406; a per-crate spot check agrees |
+| Reading the workspace | **4146/4146 explained, 0 refused** over every crate's `src`; four real trees **859 bodies, 856 exact (854 byte), 0 not exact, 3 refused, 4 named unread** (webui 707/704, favorfind 95/95, ryu 47/47, itoa 10/10) | tree at gate 406; four-tree sweep at `585bed08`; a localized parse error no longer erases a file |
 | Prose claims | 40 docs / **2258 claims render-exact**, binding-on-line; **0 contradictions over 252 documents**; contrast **15/15 recall, wrong 0** (446 claims) | tree not recorded by the log — re-measure and stamp before quoting |
 | TypeScript | real TS **962/971 exact** (189 files, 971 bodies, `dd83ee9f`); TSX **290/299** (`picoclaw` 240/249, `medeligo-web` 50/50); tmpagent **1813/1813 exact, 0 body refusals** (315 dirs) | `a statement` summaries 47.4% → 1.0% (465 → 10 of 980) at `88ba03d8`; namespace objects bind `Utils.show`; tree for the 1813 sweep not recorded |
 | Python | 8 packages **5725/5727 exact (99.96%), 0 refused, 2 not-exact** (canonical `else: if` → `elif`); `packaging` **502/502** | tree; `match` reads 12/12 statements |

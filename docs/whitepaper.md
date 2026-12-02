@@ -1499,6 +1499,21 @@ edit is a new failure. Rust's own gate names the test only (`cargo test`'s
 `failures:` block); a changed panic message under the same name is a named
 limit, partly covered because a body that does not compile is refused outright.
 
+**A localized syntax gap does not erase the file.** A parser's error is a fact
+about one span, not about the file: the body whose span holds the error refuses
+by name with its line, column and excerpt, and its clean siblings still read.
+The adapter's tree need not be error-free for a body outside the error to be
+sound; the refusal is the error body's, and a file that still yields no name
+keeps the file-level refusal. One inline `import('…').T` parameter type once
+made a 1690-line store unreadable; the recovery reads 74 bodies, its clean 73
+byte-exact and the one body holding the gap named at `653:16`.
+
+**A spelling that says the same thing is the same body.** `check` compares the
+source's explanation with the emission's; when they are the same sentence, a
+brace the writer adds around a single arm, an optional terminator, or another
+spelling the sentence does not carry is canonical form, not a second body. The
+claim is the explanation; the code is one projection of it.
+
 **An operand is code, and a reduction is a value.** A clause operand written
 bare is data, not prose: `expense.amount` keeps its dot, and a bare predicate
 is a predicate when it carries a comparison or logical operator — the fence is

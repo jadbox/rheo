@@ -359,6 +359,11 @@ pub fn function_names(source: &str) -> Vec<String> {
         if out.contains(&binding.name) {
             continue;
         }
+        // A body that holds the file's syntax error is refused by name and
+        // does not stop its clean siblings from being read.
+        if syntax_error_at(binding.node, source).is_some() {
+            continue;
+        }
         // A name printed twice is a name the tool would not resolve as one
         // body; it belongs in `unread_names`, not here. A repeated declaration
         // keeps the older first-body rule; a repeated callable does not.
@@ -419,6 +424,16 @@ pub fn unread_names(source: &str) -> Vec<(String, String)> {
             out.push((
                 format!("{class}.{}", &source[name.byte_range()]),
                 "a field that holds a function is a property, not a declaration".to_string(),
+            ));
+        }
+    }
+    // A body holding the file's syntax error is named with its site, so the
+    // gap is a refusal with a line, not a silent omission.
+    for binding in module_bindings(&tree, source) {
+        if let Some((line, column, text)) = syntax_error_at(binding.node, source) {
+            out.push((
+                binding.name.clone(),
+                format!("the body contains a syntax error at {line}:{column}: `{text}`"),
             ));
         }
     }
@@ -1621,12 +1636,46 @@ fn ts_tree(source: &str) -> Option<tree_sitter::Tree> {
         tree_sitter_typescript::LANGUAGE_TSX,
         tree_sitter_javascript::LANGUAGE,
     ];
-    grammars.into_iter().find_map(|grammar| {
+    // One syntax gap must not erase the whole file: a clean tree is preferred,
+    // and a parsed tree with a localized error is the fallback. A body that
+    // holds the error refuses by name; its clean siblings still read.
+    let mut fallback = None;
+    for grammar in grammars {
         parser.set_language(&grammar.into()).ok()?;
-        parser
-            .parse(source, None)
-            .filter(|tree| !tree.root_node().has_error())
-    })
+        let Some(tree) = parser.parse(source, None) else {
+            continue;
+        };
+        if !tree.root_node().has_error() {
+            return Some(tree);
+        }
+        fallback.get_or_insert(tree);
+    }
+    fallback
+}
+
+/// The first syntax error or missing token under `node`, as a 1-based line and
+/// column and a short excerpt. `None` means the node is clean.
+fn syntax_error_at(node: tree_sitter::Node<'_>, source: &str) -> Option<(usize, usize, String)> {
+    if !node.has_error() {
+        return None;
+    }
+    let mut cursor = node.walk();
+    let mut stack = vec![node];
+    while let Some(node) = stack.pop() {
+        if node.is_error() || node.is_missing() {
+            let start = node.start_position();
+            let end = node.end_byte().min(source.len());
+            let text = source[node.start_byte()..end]
+                .chars()
+                .take(48)
+                .collect::<String>()
+                .replace('\n', " ");
+            return Some((start.row + 1, start.column + 1, text));
+        }
+        let children: Vec<_> = node.children(&mut cursor).collect();
+        stack.extend(children.into_iter().rev());
+    }
+    None
 }
 
 /// A registered function: the printable name, the node that holds its body,
@@ -2007,6 +2056,11 @@ fn binding_for_slice<'t>(
 /// The body a binding holds: a declaration's block, an arrow's expression, or
 /// a callback's block/expression. A generator callback is not this law's shape.
 fn binding_body(source: &str, binding: &Binding<'_>, name: &str) -> Result<String, String> {
+    if let Some((line, column, text)) = syntax_error_at(binding.node, source) {
+        return Err(format!(
+            "`{name}` contains a syntax error at {line}:{column}: `{text}`"
+        ));
+    }
     if binding.call.is_some()
         && matches!(
             binding.node.kind(),
@@ -3901,7 +3955,21 @@ fn ts_case(pattern: &str) -> bool {
     }
     let quoted = (text.starts_with('"') && text.ends_with('"'))
         || (text.starts_with('\'') && text.ends_with('\''));
-    quoted && !text.contains(['(', '{'])
+    if quoted && !text.contains(['(', '{']) {
+        return true;
+    }
+    // A JavaScript case label is an expression, not a pattern: an enum member
+    // (`MCPLogLevel.ERROR`) is admissible exactly as the source spells it.
+    // The adapter judges the spelling; whether the name resolves is the
+    // compiler's business, and a generated label is covered by the test gate.
+    !text.is_empty() && text.split('.').all(js_identifier)
+}
+
+/// A JavaScript identifier: a letter, `_` or `$`, then the same or a digit.
+fn js_identifier(part: &str) -> bool {
+    let mut chars = part.chars();
+    matches!(chars.next(), Some(c) if c.is_alphabetic() || c == '_' || c == '$')
+        && chars.all(|c| c.is_alphanumeric() || c == '_' || c == '$')
 }
 
 /// A range as a counted loop: 1..=15 becomes let i = 1; i <= 15; i++. A Rust
@@ -5208,7 +5276,24 @@ export class Cart {
         let made =
             synthesize_spec(&spec, "export function tag(kind: string): string").expect("emit");
         assert_eq!(made.source, source);
-        // A Rust pattern is not a JavaScript value and refuses by name.
+        // An enum member is a JavaScript expression, so it round-trips as the
+        // source spells it (a real package reads `case MCPLogLevel.ERROR:`).
+        let source = r#"export function level(kind: Level): number {
+  switch (kind) {
+    case Level.ERROR:
+      return 1;
+    default:
+      return 2;
+  }
+}
+"#;
+        let explanation = explain_function(source, "level").expect("explain");
+        assert!(explanation.contains("Level.ERROR"), "{explanation}");
+        let spec = rheo_reason::adapter::project_prose("t", &explanation).expect("project");
+        let made =
+            synthesize_spec(&spec, "export function level(kind: Level): number").expect("emit");
+        assert_eq!(made.source, source);
+        // A Rust path is not a JavaScript value and refuses by name.
         let spec = rheo_reason::adapter::project_prose(
             "t",
             "`tag` returns `1` when `x` is `Self::A`; otherwise `2`.",
@@ -6503,6 +6588,32 @@ mod comparison_surface_tests {
         assert!(call_site(source, "xs.map").is_none());
     }
 
+    #[test]
+    fn a_localized_syntax_gap_does_not_erase_the_clean_bodies() {
+        // A real package's store file put an inline import type in one
+        // parameter; the whole 1690-line class was unread. The gap is named,
+        // and its clean siblings still read.
+        let source = r#"export function broken(x: number): number {
+  return (;
+}
+export function clean(x: number): number {
+  return x + 1;
+}
+"#;
+        let names = function_names(source);
+        assert_eq!(names, ["clean"]);
+        let reason = explain_function(source, "broken").expect_err("syntax gap");
+        assert!(reason.contains("syntax error at 2:"), "{reason}");
+        let unread = crate::unread_names(source);
+        assert!(
+            unread
+                .iter()
+                .any(|(name, why)| name == "broken" && why.contains("syntax error")),
+            "{unread:?}"
+        );
+        let text = explain_function(source, "clean").expect("clean sibling");
+        assert!(text.contains("x + 1"), "{text}");
+    }
     #[test]
     fn a_callables_label_keeps_the_sources_quotes() {
         let source = "bench.add('rndm', () => {\n  return rndm();\n});\n";
