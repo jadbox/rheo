@@ -463,6 +463,29 @@ mod tests {
     }
 
     #[test]
+    fn a_short_word_in_a_string_is_not_a_lifetime() {
+        // The next quote decides: a string closes itself, while a lifetime's
+        // neighbour is a char literal or another lifetime.
+        let opens = |text: &str| opens_single_quote(text, text.find('\'').expect("a quote"));
+        for value in [
+            "assert.equal(f('L:/'), 'L:/')",
+            "assert.equal(f('L:'), 'L:/')",
+            "assert.strictEqual(f('hi+(@(!())))'), 'x')",
+            "assert.strictEqual(f('a: b'), 'a: b')",
+            "'font-style: italic;'",
+        ] {
+            assert!(opens(value), "{value}");
+        }
+        // Rust keeps its lifetimes: a short name in a type position whose
+        // neighbour is a char literal or a second lifetime is not a string.
+        for value in ["&'a str", "'a, 'b", "&'a str = 'x'", "for<'a: 'b>"] {
+            assert!(!opens(value), "{value}");
+        }
+        // A lifetime at the end of its text has no closing quote.
+        assert!(!opens("&'a"));
+    }
+
+    #[test]
     fn mentions_is_the_one_dependency_test() {
         // The optimizer's shape: a statement names a binding.
         assert!(mentions("let x = 1;", "x"));
@@ -901,10 +924,13 @@ pub fn is_expression(text: &str) -> bool {
 ///
 /// A char literal closes at once (`'a'`). A lifetime is `'ident` followed by
 /// a type continuation (space, `>`, `,`, `)`, `]`, `}`, `:`, `+`) or the end;
-/// it never scans across code to a later quote (`&'a str` is followed by a
-/// space). A closed run whose identifier is followed by anything else (`-`,
-/// `.`, `(`, `[`, `{`, `!/?`, `=`, `;`) is a string (`'font-style: italic;'`),
-/// provided it closes on the line.
+/// it never scans across code to a later quote. The next quote on the line is
+/// the discriminator: in Rust it can only be another lifetime or a char
+/// literal; in a value language it is the string's own close. So `'a` in
+/// `&'a str = 'x'` is a lifetime and `'a` in `f('a: b')` is a string. A closed
+/// run whose identifier is followed by anything else (`-`, `.`, `(`, `[`,
+/// `{`, `!/?`, `=`, `;`) is a string (`'font-style: italic;'`), provided it
+/// closes on the line.
 pub fn opens_single_quote(text: &str, at: usize) -> bool {
     if closes_char(text, at) {
         return true;
@@ -924,14 +950,41 @@ pub fn opens_single_quote(text: &str, at: usize) -> bool {
     // a long run followed by a space is prose in a string
     // (`'unexpected value; …'`), not a lifetime.
     let name = &rest[..end];
-    let lifetime = end > 0
+    let shape = end > 0
         && (end <= 2 || name == "static")
         && matches!(
             after,
             None | Some(' ' | '\t' | '\n' | '\r' | '>' | ',' | ')' | ']' | '}' | ':' | '+')
         );
-    if lifetime {
-        return false;
+    if shape {
+        let Some(close) = rest.find('\'') else {
+            return false;
+        };
+        if rest[..close].contains(['\n', '\r']) {
+            return false;
+        }
+        // The next quote continues Rust, not this run's string: a char
+        // literal, or another lifetime's short identifier in a type position.
+        let neighbour = &rest[close + 1..];
+        let mut next = 0usize;
+        for (index, ch) in neighbour.char_indices() {
+            if ch.is_ascii_alphanumeric() || ch == '_' {
+                next = index + ch.len_utf8();
+            } else {
+                break;
+            }
+        }
+        let next_after = neighbour[next..].chars().next();
+        let continues = closes_char(rest, close)
+            || (next > 0
+                && (next <= 2 || &neighbour[..next] == "static")
+                && matches!(
+                    next_after,
+                    None | Some(' ' | '\t' | '\n' | '\r' | '>' | ',' | ')' | ']' | '}' | ':' | '+')
+                ));
+        if continues {
+            return false;
+        }
     }
     rest.find('\'')
         .is_some_and(|close| !rest[..close].contains(['\n', '\r']))
