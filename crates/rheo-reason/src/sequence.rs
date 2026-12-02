@@ -146,7 +146,7 @@ fn tail_chain(clauses: &[String], span: &Span) -> Option<Vec<Effect>> {
             return None;
         }
         let condition = crate::spec::unfence_code(condition);
-        if let Some((subject, key)) = condition.split_once(" is ") {
+        if let Some((subject, key)) = crate::prose::split_outside_fences(&condition, " is ") {
             let subject = subject.trim();
             let key = key.trim();
             if crate::spec::pattern_shaped(subject, key) {
@@ -459,7 +459,7 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
         // text after the bracket escapes it. A bracketless `otherwise X` keeps
         // its later law.
         if let Some(tail) = clause.strip_prefix("otherwise ")
-            && tail.contains('[')
+            && crate::prose::contains_outside_fences(tail, '[')
         {
             // An else-if arm: `otherwise [when c2 [B]]` followed by
             // `otherwise [C]` is one if/elif/else. The inner when must absorb
@@ -893,7 +893,7 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
     {
         // A pattern condition (`S is `P``) is the value chain's, not an early
         // return: the chain law owns the shape and its default.
-        if let Some((slot, pattern)) = condition.split_once(" is ")
+        if let Some((slot, pattern)) = crate::prose::split_outside_fences(condition, " is ")
             && fenced(slot).is_some()
             && fenced(pattern).is_some()
         {

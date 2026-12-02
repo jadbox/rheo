@@ -512,6 +512,34 @@ pub fn split_outside_fences<'a>(text: &'a str, needle: &str) -> Option<(&'a str,
     None
 }
 
+/// Whether `needle` occurs outside every code span. A `[` inside a fenced
+/// value is data, not a block delimiter, and a ` is ` inside one is not a
+/// pattern cue.
+pub fn contains_outside_fences(text: &str, needle: char) -> bool {
+    let mut at = 0usize;
+    let mut fence = 0usize;
+    while at < text.len() {
+        let Some(ch) = text[at..].chars().next() else {
+            break;
+        };
+        if ch == '`' {
+            let run = text[at..].bytes().take_while(|byte| *byte == b'`').count();
+            if fence == 0 {
+                fence = run;
+            } else if run == fence {
+                fence = 0;
+            }
+            at += run;
+            continue;
+        }
+        if fence == 0 && ch == needle {
+            return true;
+        }
+        at += ch.len_utf8();
+    }
+    false
+}
+
 /// The last `needle` outside a code span. A returned value may quote
 /// ` when ` (`contains(" when ")`); that is data, not a postfix guard.
 pub fn rsplit_outside_fences<'a>(text: &'a str, needle: &str) -> Option<(&'a str, &'a str)> {

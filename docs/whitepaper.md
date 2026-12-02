@@ -1938,6 +1938,12 @@ rest of the value. A line ending in `<` opens a type argument and a line
 starting with `>` closes one, so both continue the statement. `>` stays a
 value start for the one case that needs it (`=> /re/`).
 
+**A fenced value is data to every clause test.** A `[` inside a code span is
+not a block delimiter, and a ` is ` inside one is not a pattern cue: a
+predicate that quotes `x is not None`, or a value that holds `[0; 4]`, must
+not be split by the grammar. Every structural test runs outside the fences;
+only a test that reads the value itself may look inside one.
+
 **A statement is a statement by its head.** `raise E(x)`, `assert c`, `yield from`,
 `del d`, `throw e`, `break` are statement heads, not values: the sentence carries
 the source's keyword in a span and the writer emits it. An adapter whose own

@@ -2131,7 +2131,7 @@ fn expression_chain(text: &str) -> Option<ExpressionChain> {
         // A chained arm is a predicate, never a pattern: the reader's cue says
         // `if`, and a `match` arm has no `else`.
         if form != "else_if"
-            && let Some((subject, key)) = rest.split_once(" is ")
+            && let Some((subject, key)) = crate::prose::split_outside_fences(rest, " is ")
         {
             if pattern == Some(false) {
                 return None;

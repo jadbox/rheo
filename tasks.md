@@ -43,7 +43,7 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 | Reading the workspace **†** | **4146/4146 explained, 0 refused** (every crate's `src`) | `audit crates/*/src`; a per-crate spot check agrees |
 | Prose claims | 40 docs / **2258 claims render-exact**, binding-on-line; **0 contradictions over 252 documents** | `audit`, claim gold; contrast **15/15 recall, wrong 0** (446 claims) |
 | TypeScript | 21/21 · nanoid 20/20 · tinyglobby 20/20 · daily-ts2 24/24; **real TSX 290/299** (`picoclaw` 240/249, `medeligo-web` 50/50), 0 refused; `pathe` 48/48 | TSX is the same language as TS (one grammar fallback); a silent zero refuses by name |
-| Python | own package **17/17**; **`packaging` 330/502 exact (193 byte-exact), 18 refused**; `filelock` 231/468, `httpcore` 267/429, `platformdirs` 344/413, `distro` 47/57 | multiline docstrings, `try/except/else/finally`, `elif` at depth, binderless `with`, loop `else`, one-line bodies, destructuring targets |
+| Python | own package **17/17**; **`packaging` 330/502 exact (193 byte-exact), 17 refused**; `filelock` 231/468, `httpcore` 267/429, `platformdirs` 344/413, `distro` 47/57 | multiline docstrings, `try/except/else/finally`, `elif` at depth, binderless `with`, loop `else`, one-line bodies, destructuring targets |
 | Registry | 20 published crates **3113/3113**; 5 JS packages **78/78** | measured sweep; causes closed in `log.md` |
 | Optimizer **†** | 9 crates: **79 proposals, 174 refusals, 0 failed**; every rewrite proves it erases no step | Rust and TypeScript; a rewrite needs a covering test, a backup, and a closed round trip |
 | Gate **†** | workspace **exit 0** (gate 307, `65b089cd` clean) | 254 binaries; 13-thread cap |
@@ -52,12 +52,14 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 ## Next work (value order)
 
 1. **The refusal tails, by class.** Each class is one law, never a name list.
-   - Python (18 on `packaging`): a docstring after a statement; two value
+   - Python (17 on `packaging`): a docstring after a statement; two value
      shapes (`version is not None and inclusive`, `value or 0`); the mechanism
      summary.
-   - Rust (5 on `regex-syntax`): "no declared mechanism cue" — the body is read
-     and explained; the one-line mechanism summary has no vocabulary for
-     conditional mutation or a match dispatch. Shared layer, not Rust.
+   - Rust (3 on `regex-syntax`): a composed arm printed without its bracket
+     (a reader/writer delimiter mismatch), a lone flat guard whose arm is a
+     plain step, and a statement `match` read as one step. Three defects, not a
+     vocabulary gap: the summary is the projection of the effects the reader
+     attested, so it may not refuse what the reader accepted.
 2. **The wiring: E1 → A4 → 0167 §3.** HEAD carries `page: String`; the
    `Page`/`Effect` seed is another agent's uncommitted tree. When it commits:
    move the type, wire `ask`/`rheo-serve`, then decision 0167's authority step.
