@@ -775,6 +775,68 @@ fn reader_answers_a_normal_prompt() {
 }
 
 #[test]
+fn a_json_request_passes_the_reader_envelope_through() {
+    // The reader is the one writer of the envelope: with `response_format:
+    // json_object`, the service asks for `--json` and returns the reader's
+    // bytes as the message content, not a `{"answer": text}` wrap.
+    let script = root()
+        .join("tmpagent")
+        .join(format!("fake-rheo-read-envelope-{}", std::process::id()));
+    fs::create_dir_all(script.parent().expect("script parent")).expect("script dir");
+    let envelope = r#"{"status":"ok","target":"notes.txt","source":{"kind":"explicit","target":"notes.txt"},"reason_code":"answered","reason":"","next":[],"rows":[{"label":"answer","detail":"three deaths","count":3},{"label":"witness","detail":"Stilgar killed.","page":1}]}"#;
+    fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\ncase \"$*\" in *--json*) printf '%s\\n' '{envelope}' ;; *) printf 'reader answer\\n' ;; esac\n"
+        ),
+    )
+    .expect("script");
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("executable");
+    let lexicons = root().join("training/lexicons");
+    let service = Service::start_args_env(
+        "reader",
+        &["--reader", "notes.txt"],
+        &[
+            ("RHEO_READ_BIN", script.to_str().expect("script path")),
+            ("RHEO_LEXICONS", lexicons.to_str().expect("lexicons")),
+        ],
+    );
+    wait_for_health(&service);
+
+    let (status, answer) = service.request(
+        "POST",
+        "/v1/chat/completions",
+        Some(json!({
+            "model":"rheo-llm",
+            "response_format":{"type":"json_object"},
+            "messages":[{"role":"user","content":"who was possessed?"}]
+        })),
+    );
+    assert_eq!(status, 200);
+    let content = answer["choices"][0]["message"]["content"]
+        .as_str()
+        .expect("content");
+    let value: Value = serde_json::from_str(content).expect("one envelope");
+    for key in [
+        "status",
+        "target",
+        "source",
+        "reason_code",
+        "reason",
+        "next",
+        "rows",
+    ] {
+        assert!(value.get(key).is_some(), "missing {key}: {content}");
+    }
+    assert_eq!(value["status"], "ok", "{content}");
+    assert_eq!(value["rows"][0]["label"], "answer", "{content}");
+    assert_eq!(value["rows"][0]["detail"], "three deaths", "{content}");
+    assert_eq!(value["rows"][1]["label"], "witness", "{content}");
+
+    let _ = fs::remove_file(&script);
+}
+
+#[test]
 fn attached_pdf_uses_a_layout_region() {
     let dir = root()
         .join("tmpagent")

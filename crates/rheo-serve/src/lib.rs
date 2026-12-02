@@ -1039,6 +1039,13 @@ impl Server {
             );
         }
         let tool_choice = body.get("tool_choice").cloned().unwrap_or(json!("auto"));
+        let user = last_user_content(messages).unwrap_or_default();
+        let json_answer = rheo_host::reflect::wants_json(&user)
+            || body
+                .get("response_format")
+                .and_then(|format| format.get("type"))
+                .and_then(Value::as_str)
+                == Some("json_object");
         let mut intent = if fact_only {
             let recorded = soft
                 .iter()
@@ -1049,18 +1056,11 @@ impl Server {
                 .join(", ");
             Intent::Final(format!("soft fact recorded: {recorded}"))
         } else {
-            match self.intent(messages, &tools, &tool_choice, &documents) {
+            match self.intent(messages, &tools, &tool_choice, &documents, json_answer) {
                 Ok(intent) => intent,
                 Err(error) => return json_error(400, &error),
             }
         };
-        let user = last_user_content(messages).unwrap_or_default();
-        let json_answer = rheo_host::reflect::wants_json(&user)
-            || body
-                .get("response_format")
-                .and_then(|format| format.get("type"))
-                .and_then(Value::as_str)
-                == Some("json_object");
         if !fact_only
             && let Some(fact) = rheo_host::soft::match_assertion(&user, &assertions)
             && !documents
@@ -1122,6 +1122,7 @@ impl Server {
         tools: &[String],
         tool_choice: &Value,
         documents: &[Document],
+        json: bool,
     ) -> Result<Intent, String> {
         if let Some(content) = last_tool_content(messages) {
             if last_tool_call_name(messages)
@@ -1415,7 +1416,7 @@ impl Server {
             )));
         }
         if let Some(reader) = self.reader.as_deref() {
-            return Ok(match self.reader_answer(reader, &user, documents) {
+            return Ok(match self.reader_answer(reader, &user, documents, json) {
                 Ok(answer) => Intent::Observed(answer),
                 Err(error) => Intent::Refuse(format!("reader: {error}")),
             });
@@ -2123,6 +2124,7 @@ impl Server {
         source: &str,
         question: &str,
         documents: &[Document],
+        json: bool,
     ) -> Result<String, String> {
         let question = question.trim();
         if question.is_empty() {
@@ -2145,6 +2147,11 @@ impl Server {
             .map_err(|_| "reader lock poisoned".to_string())?;
         let mut command = Command::new(reader);
         command.arg("--ask");
+        // The reader is the one writer of the answer envelope; JSON mode asks
+        // for it and passes it through instead of wrapping the text.
+        if json {
+            command.arg("--json");
+        }
         if paths.len() == 1 {
             command.arg("--text").arg(&paths[0]);
         } else {
@@ -2167,9 +2174,11 @@ impl Server {
         drop(_guard);
         let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
         if !stdout.is_empty() {
-            if (stdout.starts_with("unknown:")
-                || stdout.starts_with("no:")
-                || stdout.starts_with("refused:"))
+            // The term fallback is a text view; a JSON envelope is the answer.
+            if !json
+                && (stdout.starts_with("unknown:")
+                    || stdout.starts_with("no:")
+                    || stdout.starts_with("refused:"))
                 && !documents.is_empty()
             {
                 for document in documents {
