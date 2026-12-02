@@ -326,10 +326,44 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
             effects,
         });
     }
+    // A loop continuation: the loop accumulates, then bindings and a return.
+    // `` `f` binds `total` to `0`; for each `token` in `tokens`, adds
+    // `token.length` to `total`; binds `range` to …; returns `{ … }` ``
+    if let Some(effects) = loop_then_spec(text, &span) {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects,
+        });
+    }
+    // The fold law is more specific than the clause sequence: a binding, a
+    // flat accumulating loop and a tail are one reduction, not a statement
+    // loop with a return. Resolve it first, so the sequence law cannot take
+    // the sentence its own binder names.
+    let fold = split_fold_prefix(text)
+        .and_then(|(prefix, folded)| {
+            let allowed: Vec<String> = prefix
+                .iter()
+                .map(|(decl, _)| {
+                    let (_, name) = crate::code_source::declaration(decl);
+                    name.split(':').next().unwrap_or(&name).trim().to_string()
+                })
+                .collect();
+            fold_spec(&folded, &allowed).map(|fold| (prefix, fold))
+        })
+        .or_else(|| fold_spec(text, &[]).map(|fold| (Vec::new(), fold)));
+
     // A run of clauses: bindings, restated statements, guarded statements,
     // loops with a body. It must carry a statement or a loop; a bind and a
     // return alone is the older restatement law.
-    if let Some(mut effects) = crate::sequence::sequence_spec(text, &span) {
+    // A fold's shape is the fold law's to judge. When that law declines it (an
+    // inclusive range, a wrong identity, a fallible element with no `Ok` tail),
+    // the sentence refuses; it must not become a loop whose meaning differs.
+    if fold.is_none() && fold_shaped(text) {
+        return Err("a fold sentence is outside the reduction law".to_string());
+    }
+    if fold.is_none()
+        && let Some(mut effects) = crate::sequence::sequence_spec(text, &span)
+    {
         rebind_declarations(&mut effects);
         let carries = effects
             .iter()
@@ -406,15 +440,6 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
         return Err(format!(
             "the clause sequence is outside the declared grammar: `{clause}`"
         ));
-    }
-    // A loop continuation: the loop accumulates, then bindings and a return.
-    // `` `f` binds `total` to `0`; for each `token` in `tokens`, adds
-    // `token.length` to `total`; binds `range` to …; returns `{ … }` ``
-    if let Some(effects) = loop_then_spec(text, &span) {
-        return Ok(Spec {
-            claim: lowered.trim().to_string(),
-            effects,
-        });
     }
     // A loop body block, the delimited form:
     // `` `f` binds `acc` to `0`; for each `i` in `1..=15` [appends `x` to
@@ -744,18 +769,6 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
     // A fold may follow unrelated bindings: `binds factor to 2; binds total
     // to 0; for each …`. The seed is stated first (the writer reads the first
     // bind as the reduction's identity); the other binds keep their order.
-    let fold = split_fold_prefix(text)
-        .and_then(|(prefix, folded)| {
-            let allowed: Vec<String> = prefix
-                .iter()
-                .map(|(decl, _)| {
-                    let (_, name) = crate::code_source::declaration(decl);
-                    name.split(':').next().unwrap_or(&name).trim().to_string()
-                })
-                .collect();
-            fold_spec(&folded, &allowed).map(|fold| (prefix, fold))
-        })
-        .or_else(|| fold_spec(text, &[]).map(|fold| (Vec::new(), fold)));
     // The owner name is no longer stated in the return effect; the claim carries it.
     if let Some((prefix, (_name, acc, iter, var, value, op, tail, fallible, identity_text))) = fold
     {
@@ -3453,6 +3466,26 @@ type Fold = (
 /// `fold_spec` unchanged. The seed is the binding whose name the loop
 /// accumulates into and must be stated first; a prefix bind that precedes it
 /// would reorder the declarations, so that shape declines.
+/// The fold's shape, whatever its numbers: a seed binding, a flat
+/// accumulating loop, and a return. A declined fold of this shape refuses; it
+/// is never reinterpreted as a loop.
+fn fold_shaped(text: &str) -> bool {
+    let body = text.trim().trim_end_matches('.');
+    let Some((head, rest)) = body.split_once("; for each ") else {
+        return false;
+    };
+    if !head.contains(" binds ") {
+        return false;
+    }
+    let Some((loop_clause, tail)) = rest.split_once("; ") else {
+        return false;
+    };
+    let accumulates = ["adds ", "multiplies ", "subtracts ", "divides "]
+        .iter()
+        .any(|cue| loop_clause.contains(&format!(", {cue}")));
+    accumulates && tail.trim_start().starts_with("returns ")
+}
+
 fn split_fold_prefix(text: &str) -> Option<(Vec<(String, String)>, String)> {
     let body = text.trim().trim_end_matches('.');
     let parts: Vec<&str> = body.split("; ").collect();

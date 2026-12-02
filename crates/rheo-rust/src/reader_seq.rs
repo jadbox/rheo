@@ -404,7 +404,7 @@ fn is_control(statement: &str) -> bool {
 }
 
 /// A loop label is syntax: `'outer: while …`, `'outer: for …`, `'outer: loop`.
-fn labelled_control(statement: &str) -> bool {
+pub(crate) fn labelled_control(statement: &str) -> bool {
     let Some(rest) = statement.trim_start().strip_prefix('\'') else {
         return false;
     };
@@ -1210,7 +1210,7 @@ fn dedent_by(text: &str, base: usize) -> String {
     out
 }
 
-fn statements(body: &str) -> Vec<(String, bool)> {
+pub(crate) fn statements(body: &str) -> Vec<(String, bool)> {
     let body = body.trim();
     let mut out = Vec::new();
     let mut start = 0usize;

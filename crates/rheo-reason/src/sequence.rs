@@ -1055,19 +1055,19 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
             // An empty loop body is a loop, not nothing: the frame closes and
             // the writer spells the empty block.
         } else {
-            // The flat form is one append; an accumulator (`adds x to sum`)
-            // belongs to the fold law.
-            let appended = body.strip_prefix("appends ")?;
-            // The target is a place; the value is opaque, so the separator is
-            // the last ` to `, not the first.
-            let (value, target) = appended.rsplit_once(" to ")?;
-            effects.push(effect(
-                "state",
-                &fenced(target)?,
-                "append",
-                &quoted(value)?,
-                span,
-            ));
+            // The flat form is a loop whose body is one clause: `appends x to
+            // xs`, `adds v to sum`, or a guarded step. It is the same body
+            // law as the bracketed form, one clause deep — a nested arm that
+            // carries a loop is not a second grammar. (An accumulating *loop
+            // with a returned tail* is the fold law's, and it claims that
+            // sentence before this one.) A comma-separated run (`then a, then
+            // b`) is not one clause: it has no delimiter between the loop's
+            // scope and the run, so the reader brackets it and this form must
+            // refuse it rather than read one step whose text holds a comma.
+            if crate::prose::split_outside_fences(body, ", ").is_some() {
+                return None;
+            }
+            block_effects(&split_clauses(body), span, effects)?;
         }
         if let Some(inner) = completion {
             effects.push(effect("completed", "", "", "body", span));

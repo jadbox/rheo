@@ -2407,11 +2407,8 @@ pub(crate) fn if_chain_clause(body: &str) -> Option<Result<String, String>> {
             None
         };
         // An arm that is a run of statements is a block, not one clause: the
-        // flat form would put two `then`s inside one arm and the projector
-        // cannot state its scope.
-        if arms.iter().any(|arm| arm.multi) || otherwise.as_ref().is_some_and(|arm| arm.multi) {
-            return None;
-        }
+        // flat form would put two `then`s inside one arm. A statement chain
+        // brackets it; a value chain cannot state it.
         if arms.iter().all(ChainArm::is_statement)
             && otherwise.as_ref().is_none_or(ChainArm::is_statement)
         {
@@ -2436,7 +2433,10 @@ pub(crate) fn if_chain_clause(body: &str) -> Option<Result<String, String>> {
                 return Some(Ok(clause));
             };
             let mut parts: Vec<String> = arms.iter().map(step).collect();
-            parts.push(if otherwise.statements {
+            parts.push(if otherwise.multi {
+                // A run of statements is one bracketed block.
+                format!("otherwise {}", otherwise.value)
+            } else if otherwise.statements {
                 otherwise.value.clone()
             } else {
                 format!("otherwise `{}`", otherwise.value)
@@ -2444,7 +2444,11 @@ pub(crate) fn if_chain_clause(body: &str) -> Option<Result<String, String>> {
             return Some(Ok(parts.join("; ")));
         }
         // A value chain: every arm is one expression, with statements before
-        // it written as `after`. A chain with no default is not a value.
+        // it written as `after`. A multi-statement arm is a block, not a
+        // value, so a value chain cannot carry one.
+        if arms.iter().any(|arm| arm.multi) || otherwise.as_ref().is_some_and(|arm| arm.multi) {
+            return None;
+        }
         let otherwise = otherwise?;
         if arms.iter().any(|arm| arm.statements) || otherwise.statements {
             return None;
@@ -2630,7 +2634,9 @@ fn block_then_tail(name: &str, prefix: &str, body: &str) -> Result<Option<String
         let in_at = rest.find(" in ").ok_or("a for loop needs ` in `")?;
         let pattern = flat(&rest[..in_at]);
         let iter_and = &rest[in_at + " in ".len()..];
-        let open = iter_and.find('{').ok_or("no loop body")?;
+        // A `{` inside the iterator's own string (`format!("n{mid}")`) is data:
+        // the body opens at the first brace outside a string.
+        let open = crate::reader_seq::block_open(iter_and).ok_or("no loop body")?;
         let iter = flat(&iter_and[..open]);
         let close = matching(iter_and, open)?;
         let inner = &iter_and[open + 1..close];
@@ -2704,29 +2710,55 @@ fn block_then_tail(name: &str, prefix: &str, body: &str) -> Result<Option<String
     explain_with_tail(name, prefix, head, &tail).map(Some)
 }
 
+/// A `{` at bracket depth zero: a block or a statement-level struct literal.
+/// A brace inside a call (`Err(X { .. })`, `json!({ .. })`) is data.
+fn top_brace(text: &str) -> bool {
+    let mask = rheo_reason::adapter::code_mask(text);
+    let mut depth = 0usize;
+    for (at, ch) in text.char_indices() {
+        if !mask.get(at).copied().unwrap_or(true) {
+            continue;
+        }
+        match ch {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth = depth.saturating_sub(1),
+            '{' => {
+                if depth == 0 {
+                    return true;
+                }
+                depth += 1;
+            }
+            '}' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    false
+}
+
 /// A block body as a flat list of verbatim statements. A trailing segment
 /// without `;` is a value, not a step: a macro token tree's brace is data only
 /// in a real statement (`println!(json!({ … }));`), never in the tail value.
 fn steps(text: &str) -> Result<Vec<String>, String> {
-    let terminated = text.trim_end().ends_with(';');
     let segments = split_top(text, ';');
-    let count = segments.len();
     let mut out = Vec::new();
-    for (index, statement) in segments.iter().enumerate() {
+    for statement in &segments {
         let statement = statement.trim();
         if statement.is_empty() {
             continue;
         }
-        let brace = if terminated || index + 1 < count {
-            rheo_reason::adapter::has_block_brace(statement)
-        } else {
-            has_code_brace(statement)
-        };
-        if brace
-            || ["if ", "for ", "while ", "match ", "let "]
+        // A statement is a statement by its head and by a brace at bracket
+        // depth zero, not by any brace: `return Err(SpecError::InvalidInterval
+        // { lo, hi })` carries a struct literal inside a call, which is data;
+        // `return if c { … }` opens a block at depth zero, which the flat step
+        // cannot state.
+        let block = top_brace(statement)
+            || statement.starts_with('{')
+            || statement.starts_with("unsafe {")
+            || ["if ", "for ", "while ", "match ", "loop ", "let "]
                 .iter()
                 .any(|cue| statement.starts_with(cue))
-        {
+            || crate::reader_seq::labelled_control(statement);
+        if block {
             return Err("a nested block or binding is not the shape".to_string());
         }
         out.push(flat(statement));
@@ -2920,22 +2952,21 @@ fn has_code_brace(text: &str) -> bool {
 /// emits `returns V when C after S`, and `if_value_block` carries `S`.
 fn outcome_parts(text: &str) -> Result<(String, Vec<String>), String> {
     let text = text.trim();
-    let terminated = text.trim_end().ends_with(';');
-    let parts: Vec<&str> = split_top(text, ';')
-        .into_iter()
-        .map(str::trim)
-        .filter(|part| !part.is_empty())
-        .collect();
+    // The statement scanner decides where a statement ends: a `;` inside a
+    // block is not the end, and a control block ends at its `}` even without
+    // one. Splitting on `;` glued `for … { … } tail` into one part, so a tail
+    // after a loop could not be stated.
+    let parts = crate::reader_seq::statements(text);
     let Some((last, leading)) = parts.split_last() else {
         return Err("not one outcome expression".to_string());
     };
     // A single statement is one outcome (the old law's reading); a tail after
     // statements is a value only when the block does not end in `;`.
-    if !leading.is_empty() && terminated {
+    if !leading.is_empty() && last.1 {
         return Err("not one outcome expression".to_string());
     }
-    let leading: Vec<String> = leading.iter().map(|part| part.to_string()).collect();
-    let value = last.trim_end_matches(';').trim();
+    let leading: Vec<String> = leading.iter().map(|(part, _)| part.clone()).collect();
+    let value = last.0.trim_end_matches(';').trim();
     // A nested delimiter is part of the value: a struct literal, a call with
     // an `unsafe { … }`, a closure. A bare block or a control expression is
     // not an arm value and keeps refusing.
