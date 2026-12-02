@@ -1265,11 +1265,17 @@ fn python_clause(line: &str) -> String {
         }
     }
     if let Some((target, value)) = line.split_once(" = ") {
-        return format!(
-            "sets {} to {}",
-            rheo_reason::adapter::fence(target.trim()),
-            rheo_reason::adapter::fence(value.trim())
-        );
+        // A target the grammar can place is a state. One it cannot (an
+        // assignment through a call's result) is a restated statement: the
+        // source wrote it, the writer reproduces it, and the sentence does not
+        // pretend to know a place it cannot name.
+        if rheo_reason::adapter::place(target.trim()) {
+            return format!(
+                "sets {} to {}",
+                rheo_reason::adapter::fence(target.trim()),
+                rheo_reason::adapter::fence(value.trim())
+            );
+        }
     }
     format!("then {}", rheo_reason::adapter::fence(line))
 }
