@@ -16,7 +16,9 @@ use plugin_api::Json;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PagePart {
     Text(String),
-    Effect(PageEffect),
+    /// An effect part carries its row's basis: a page is not one source, so a
+    /// mixed page names every part (A4's artifact lists the deduped join).
+    Effect { effect: PageEffect, basis: Basis },
 }
 
 /// One typed argument to a page effect.
@@ -90,6 +92,9 @@ pub enum ArgKind {
 pub struct EffectDefinition {
     pub kind: &'static str,
     pub class: RenderClass,
+    /// The row's own provenance: a built-in row is declared; a learned row
+    /// carries its book span (E8). A part copies it, never invents one.
+    pub basis: Basis,
     /// The lowercase spellings a placeholder may use for this kind
     /// (`[roll …]`, `[dice …]`). A cue is syntax; the kind is identity.
     pub cues: &'static [&'static str],
@@ -215,7 +220,27 @@ impl Page {
     pub fn has_effects(&self) -> bool {
         self.parts
             .iter()
-            .any(|part| matches!(part, PagePart::Effect(_)))
+            .any(|part| matches!(part, PagePart::Effect { .. }))
+    }
+
+    /// The bases of the page's non-text parts, deduplicated in part order. A
+    /// page with no effects is self-contained (`None`); a page whose parts
+    /// share one source states it once.
+    pub fn bases(&self) -> Vec<Basis> {
+        let mut out: Vec<Basis> = Vec::new();
+        for part in &self.parts {
+            let PagePart::Effect { basis, .. } = part else {
+                continue;
+            };
+            if !out.contains(basis) {
+                out.push(basis.clone());
+            }
+        }
+        if out.is_empty() {
+            vec![Basis::None]
+        } else {
+            out
+        }
     }
 }
 
@@ -303,6 +328,8 @@ pub fn row(label: impl Into<String>, detail: impl Into<String>) -> Json {
 pub struct Artifact {
     pub spec: String,
     pub rendered: String,
+    /// The deduped bases of the page's parts, in part order (A4).
+    pub basis: Vec<Basis>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -337,7 +364,13 @@ impl Envelope {
         }
     }
 
-    pub fn artifact(target: Option<String>, source: Basis, spec: String, rendered: String) -> Self {
+    pub fn artifact(
+        target: Option<String>,
+        source: Basis,
+        spec: String,
+        rendered: String,
+        basis: Vec<Basis>,
+    ) -> Self {
         Self {
             status: Status::Ok,
             target,
@@ -345,7 +378,11 @@ impl Envelope {
             reason_code: "rendered".to_string(),
             reason: String::new(),
             next: Vec::new(),
-            body: Body::Artifact(Artifact { spec, rendered }),
+            body: Body::Artifact(Artifact {
+                spec,
+                rendered,
+                basis,
+            }),
         }
     }
 
@@ -398,6 +435,10 @@ impl Envelope {
                 Json::object(vec![
                     ("spec", Json::string(&artifact.spec)),
                     ("rendered", Json::string(&artifact.rendered)),
+                    (
+                        "basis",
+                        Json::array(artifact.basis.iter().map(Basis::json).collect()),
+                    ),
                 ]),
             )),
         }
@@ -499,6 +540,7 @@ mod tests {
         EffectCatalog::new(vec![EffectDefinition {
             kind: "chance",
             class: RenderClass::Value,
+            basis: Basis::Declared,
             cues: &["roll", "dice", "chance"],
             args: &[("dice", ArgKind::Number), ("sides", ArgKind::Number)],
             row: "roll(__DICE__, __SIDES__)",
@@ -570,11 +612,59 @@ mod tests {
         );
     }
 
+    fn page_with(parts: Vec<PagePart>) -> Page {
+        Page { parts }
+    }
+
+    fn chance_part(basis: Basis) -> PagePart {
+        PagePart::Effect {
+            effect: PageEffect::new(
+                "chance",
+                Args::new([("dice", 2), ("sides", 6)]),
+            ),
+            basis,
+        }
+    }
+
+    #[test]
+    fn a_mixed_page_names_both_bases() {
+        let book = Basis::Book {
+            name: "effects".to_string(),
+            page: 12,
+            region: "row 3".to_string(),
+        };
+        let page = page_with(vec![
+            chance_part(Basis::Declared),
+            PagePart::Text(" and ".to_string()),
+            chance_part(book.clone()),
+        ]);
+        assert_eq!(page.bases(), vec![Basis::Declared, book]);
+        // One source states one basis; text alone is self-contained.
+        assert_eq!(
+            page_with(vec![chance_part(Basis::Declared)]).bases(),
+            vec![Basis::Declared]
+        );
+        assert_eq!(
+            page_with(vec![PagePart::Text("hello".to_string())]).bases(),
+            vec![Basis::None]
+        );
+    }
+
+    #[test]
+    fn a_duplicate_basis_is_deduplicated() {
+        let page = page_with(vec![
+            chance_part(Basis::Declared),
+            chance_part(Basis::Declared),
+        ]);
+        assert_eq!(page.bases(), vec![Basis::Declared]);
+    }
+
     #[test]
     fn two_rows_for_one_kind_refuse_at_load() {
         let row = EffectDefinition {
             kind: "chance",
             class: RenderClass::Value,
+            basis: Basis::Declared,
             cues: &["roll"],
             args: &[],
             row: "",

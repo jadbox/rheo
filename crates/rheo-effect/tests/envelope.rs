@@ -64,6 +64,9 @@ fn rows_and_an_artifact_have_one_shape() {
         },
         "clock(seconds)".to_string(),
         "std::time::Instant::now()".to_string(),
+        vec![Basis::Library {
+            entry: "roll server".to_string(),
+        }],
     )
     .json();
     for key in ["status", "target", "source", "artifact"] {
@@ -74,10 +77,32 @@ fn rows_and_an_artifact_have_one_shape() {
     }
     assert!(has_key(&artifact, "spec"), "{artifact:?}");
     assert!(has_key(&artifact, "rendered"), "{artifact:?}");
-    match Envelope::artifact(None, Basis::None, "x".into(), "y".into()).body {
+    match Envelope::artifact(None, Basis::None, "x".into(), "y".into(), Vec::new()).body {
         Body::Artifact { .. } => {}
         Body::Rows(_) => panic!("an artifact is not a row"),
     }
+}
+
+#[test]
+fn an_artifact_lists_every_part_basis() {
+    let mixed = Envelope::artifact(
+        None,
+        Basis::None,
+        "page".to_string(),
+        "hello".to_string(),
+        vec![
+            Basis::Declared,
+            Basis::Book {
+                name: "effects".to_string(),
+                page: 12,
+                region: "row 3".to_string(),
+            },
+        ],
+    )
+    .render();
+    assert!(mixed.contains("\"declared\""), "{mixed}");
+    assert!(mixed.contains("\"book\""), "{mixed}");
+    assert!(mixed.contains("\"basis\""), "{mixed}");
 }
 
 #[test]
@@ -90,6 +115,10 @@ fn a_clock_artifact_carries_its_spec_not_a_timestamp() {
         },
         "clock(seconds)".to_string(),
         "std::time::Instant::now()".to_string(),
+        vec![Basis::Attested {
+            source: "docs/effects.md".to_string(),
+            line: 7,
+        }],
     )
     .json();
     assert!(string_value(&clock).contains("clock(seconds)"), "{clock:?}");

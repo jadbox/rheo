@@ -3352,14 +3352,16 @@ source, never a rendered value.
 requires `--code`/`--prose` rather than a silent guess. The intent is
 `Ask | Code(Verb) | Construct | Action`; both surfaces build one `Request` and
 return one envelope — `status`, `target`, `source: Basis`, `reason_code`,
-`reason`, `next`, and either `rows` or one `artifact { spec, rendered }`. The
+`reason`, `next`, and either `rows` or one `artifact { spec, rendered, basis }`. The
 status is `ok`, `refused`, or `unknown`; there is no fourth, partial answer. A
 refusal is that same envelope with an empty body and a named reason code: it is
 an answer about the request, not an error channel beside it, and it is never an
 empty success. The body is rows or one artifact, never both. The envelope lives
 with the artifact IR, not with the CLI: a surface that shapes its own provenance
-drifts from the other. The artifact slot carries the typed spec and its rendered
-source; a volatile effect is never frozen into it — a clock artifact states
+drifts from the other. The artifact slot carries the typed spec, its rendered
+source, and the deduped `basis` of its parts: a page is not one source, so a
+mixed page names each part's row rather than over-attributing one label. A
+volatile effect is never frozen into it — a clock artifact states
 `now`, not a timestamp.
 
 **Two registries, one catalog.** A prompt capability is a predicate over text,

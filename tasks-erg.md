@@ -22,8 +22,10 @@ with the envelope join, the page's env as the union of its parts (derived
 signature, not a template ladder), the placeholder (`[...]`, the existing
 single bracket) as the prompt composition surface, one bounds table shared with
 `rheo-probability`, and a rename away from the program-analysis `Effect` (0159).
-Landed: E1a (`18272e26`) and the E2a surface (`cbb58e9f`) — a placeholder's cue
-and parser are catalog rows.
+Landed: E1a (`18272e26`), the E2a surface (`cbb58e9f`) — a placeholder's cue
+and parser are catalog rows — and **E1b**: an effect part carries its row's
+`Basis`, `Page::bases()` is the deduped list (a text-only page is `None`), and
+the envelope's artifact lists `basis` per part.
 Tracks: **A** request model (W1 + W4), **E** artifact/effect seam (W5),
 **B** daily verbs (W2), **C** bounded source sessions (W3), **R** source edits
 and logical removal.

@@ -1004,6 +1004,7 @@ fn catalog() -> &'static EffectCatalog {
         EffectCatalog::new(vec![EffectDefinition {
             kind: "chance",
             class: RenderClass::Value,
+            basis: rheo_effect::Basis::Declared,
             cues: &["roll", "dice", "chance"],
             args: &[("dice", ArgKind::Number), ("sides", ArgKind::Number)],
             row: CHANCE_ROW,
@@ -1033,7 +1034,7 @@ fn render_effect_server(route: &str, page: &Page) -> Result<String, String> {
             }
             // A part kind, not an effect kind: the effect's spelling is the
             // catalog row's, so this match never grows with a new effect.
-            PagePart::Effect(effect) => body.push_str(&catalog().render(effect)?),
+            PagePart::Effect { effect, .. } => body.push_str(&catalog().render(effect)?),
         }
     }
     Ok(EFFECT_SERVER_TEMPLATE
@@ -1737,10 +1738,16 @@ fn parse_page(page: &str) -> Result<Page, String> {
             return Err("an effect placeholder needs a closing `]`".to_string());
         };
         let effect = catalog().parse(&rest[at + 1..close])?;
+        // The part carries the row's basis; `parse` already proved the row
+        // exists, so a missing one is an internal inconsistency, not a guess.
+        let basis = catalog()
+            .lookup(&effect.kind)
+            .map(|row| row.basis.clone())
+            .ok_or_else(|| format!("no catalog row for `{}`", effect.kind))?;
         if at > 0 {
             parts.push(PagePart::Text(rest[..at].to_string()));
         }
-        parts.push(PagePart::Effect(effect));
+        parts.push(PagePart::Effect { effect, basis });
         rest = &rest[close + 1..];
     }
     if parts.is_empty() {
@@ -2182,10 +2189,13 @@ fn escape_rust(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     fn chance(dice: u64, sides: u64) -> crate::PagePart {
-        crate::PagePart::Effect(crate::PageEffect::new(
-            "chance",
-            crate::Args::new([("dice", dice), ("sides", sides)]),
-        ))
+        crate::PagePart::Effect {
+            effect: crate::PageEffect::new(
+                "chance",
+                crate::Args::new([("dice", dice), ("sides", sides)]),
+            ),
+            basis: rheo_effect::Basis::Declared,
+        }
     }
 
     #[test]
@@ -2255,6 +2265,17 @@ mod tests {
         assert!(source.contains("roll(&mut rng, 2, 6)"), "{source}");
         assert!(source.contains("0x9E37_79B9_7F4A_7C15"), "{source}");
         assert!(source.contains("fn page(seed"), "{source}");
+    }
+
+    #[test]
+    fn a_parsed_effect_carries_its_rows_basis() {
+        let page = super::parse_page("hello [Roll 2d6]").expect("page");
+        match &page.parts[1] {
+            crate::PagePart::Effect { basis, .. } => {
+                assert_eq!(*basis, rheo_effect::Basis::Declared);
+            }
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]
