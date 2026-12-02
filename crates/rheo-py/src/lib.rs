@@ -997,11 +997,14 @@ fn body_clauses_in(block: &[&str], nested: bool) -> Result<Vec<String>, String> 
             // One element mutation is the postfix guard -- unless an `else`
             // follows: then the guard selects between two statements and the
             // branch form is the one that states both.
+            // A following arm (`else:` or `elif …:`) means this guard selects
+            // between statements: a postfix guard has no frame for the arm to
+            // nest in, so the pair must be bracketed.
             let has_else = block.get(end).is_some_and(|line| {
                 let text = line.trim();
                 !text.is_empty()
                     && indent_of(line) == indent
-                    && text.strip_suffix(':') == Some("else")
+                    && (text.strip_suffix(':') == Some("else") || text.starts_with("elif "))
             });
             if let [only] = inner_clauses.as_slice()
                 && state_clause_text(only)
