@@ -809,7 +809,10 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
                 .map(|line| line.trim())
                 .filter(|line| !line.is_empty())
                 .collect();
+            // A chain rebuilt from the bare lines would drop a note written
+            // above an arm; with a note pending the bracket form states the arm.
             if let (false, [only]) = (arms.is_empty(), tail.as_slice())
+                && pending_notes.is_empty()
                 && let Some(value) = only.strip_prefix("return ")
             {
                 // The chain spelling (`returns v when c; otherwise t`) is the
