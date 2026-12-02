@@ -37,24 +37,11 @@ pub fn erased_binding(before: &str, after: &str, declarations: &[&str]) -> Optio
         if name.is_empty() {
             continue;
         }
-        let kept = after.lines().any(|other| {
-            let other = other.trim();
-            other.starts_with(&format!("let {name}"))
-                || other.starts_with(&format!("let mut {name}"))
-                || other.starts_with(&format!("const {name}"))
-                || other.starts_with(&format!("var {name}"))
-                || other.starts_with(&format!("{name} ="))
-                || other.starts_with(&format!("{name},"))
-                || other.starts_with(&format!("{name} ::"))
-                || other.contains(&format!("let {name} "))
-                || other.contains(&format!("{name} = "))
-                // A sole-field inline keeps the name as the field label
-                // (`{ n: count(xs) }`, `Buf { bytes: [0; 4] }`), and any other
-                // reference means the binding is still used.
-                || other.contains(&format!("{name}:"))
-                || other.contains(&format!("{name},"))
-                || other.contains(&format!("{name};"))
-        });
+        // Any identifier token in the rewrite counts as a reference -- a
+        // field label, an argument, a lone name. The match is by token, not
+        // by substring: `owner_lower =` never keeps `lower` alive, and a name
+        // inside a quoted span is data, not a use.
+        let kept = after.lines().any(|other| mentions(other, &name));
         if !kept {
             return Some(name);
         }
@@ -85,6 +72,34 @@ fn declared_binding<'a>(line: &'a str, declarations: &[&str]) -> Option<(&'a str
         return None;
     }
     Some((pattern, value))
+}
+
+/// Whether `name` occurs as an identifier token, outside a quoted span.
+fn mentions(line: &str, name: &str) -> bool {
+    let mut token = String::new();
+    let mut quote: Option<char> = None;
+    for ch in line.chars().chain(std::iter::once(' ')) {
+        if let Some(close) = quote {
+            if ch == close {
+                quote = None;
+            }
+            continue;
+        }
+        if matches!(ch, '"' | '\'') {
+            quote = Some(ch);
+            token.clear();
+            continue;
+        }
+        if ch.is_ascii_alphanumeric() || ch == '_' {
+            token.push(ch);
+            continue;
+        }
+        if token == name {
+            return true;
+        }
+        token.clear();
+    }
+    false
 }
 
 /// A value that carries no computation.
@@ -1187,6 +1202,17 @@ mod proof_obligation_tests {
         assert_eq!(
             erased_binding(before, "paint(parse(&read(path)?)?);", &["let ", "const "]),
             Some("input".to_string())
+        );
+        // A name is a token, not a substring: `owner_lower =` does not keep
+        // `lower` alive, and a name inside a string is data, not a use.
+        let lower = "let lower = text.to_lowercase();\nlet owner_lower = lower.trim();";
+        assert_eq!(
+            erased_binding(lower, "let owner_lower = text.trim();", &["let "]),
+            Some("lower".to_string())
+        );
+        assert_eq!(
+            erased_binding(lower, "println!(\"lower\");", &["let "]),
+            Some("lower".to_string())
         );
         // A bare-name alias may inline: the name was the only thing it added.
         assert_eq!(

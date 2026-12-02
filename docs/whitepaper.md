@@ -1932,6 +1932,13 @@ the source wrote, and a blank line inside the span is the string's own paragraph
 break — content, not layout. Nothing else in a body carries a blank line, so
 preserving one never adds a step.
 
+**A name is a token, not a substring.** The proof obligation asks whether the
+rewrite still *uses* a binding, so it matches an identifier token: `owner_lower
+=` never keeps `lower` alive, and a name inside a quoted span is data, not a
+use. A substring match let a rewrite erase `let lower = text.to_lowercase();`
+while the text merely contained `owner_lower =`, which the covering test did
+not catch.
+
 **`<` is never a value start.** A `/` after `<` is not a regex literal: in
 JSX, `</div>` closes a tag, and a lexer that reads it as a regex swallows the
 rest of the value. A line ending in `<` opens a type argument and a line
