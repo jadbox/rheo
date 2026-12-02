@@ -4217,7 +4217,10 @@ mod tests {
         let text = reply["choices"][0]["message"]["content"]
             .as_str()
             .expect("content");
-        assert!(text.contains("static page"), "{text}");
+        // The builder's refusal names the missing state; a dynamic page with a
+        // counter needs a declared template the service does not have. The
+        // point of the test is that no static Rust is emitted in its place.
+        assert!(text.contains("needs state"), "{text}");
         assert!(!text.contains("```rust"), "{text}");
         let _ = fs::remove_dir_all(dir);
     }
