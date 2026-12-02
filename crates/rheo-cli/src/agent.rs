@@ -150,17 +150,20 @@ pub(crate) fn maybe_run_with_root(
                 )?;
                 return Ok(Some(ExitCode::SUCCESS));
             }
-            let clean = crate::plugin_host::clean_action_prompt(&request.prompt);
-            if crate::plugin_host::authors_code(&clean) {
-                return Err(format!(
-                    "refused: `{}` names no constructible goal. I build: {}.",
-                    request.prompt,
-                    rheo_build::GOAL_BOUNDARY
-                ));
-            }
             return Err(format!(
                 "refused: no attested code plan for `{}`; name a file and an attested source",
                 request.prompt
+            ));
+        }
+        // A construction the grammar does not recognize names its goal
+        // boundary. `ask` answers the same sentence in the one envelope before
+        // this driver runs; a bare `-p` keeps the readable sentence.
+        Intent::Construct
+            if !rheo_build::recognizes(&crate::plugin_host::clean_action_prompt(&request.prompt)) =>
+        {
+            return Err(format!(
+                "refused: {}",
+                rheo_build::refusal(&request.prompt)
             ));
         }
         Intent::Action | Intent::Construct => {}

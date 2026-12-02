@@ -35,7 +35,7 @@ enum Query {
     Relation(RelationQuery),
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 struct Options {
     document: String,
     questions: Vec<String>,
@@ -1128,6 +1128,29 @@ fn multiple_questions(args: &[String]) -> bool {
         > 1
 }
 
+/// A construction the grammar does not recognize is answered by the goal
+/// boundary in `ask_one`, before any source is resolved. A recognized goal is
+/// still the build plugin's plan and refuses nothing here.
+fn maybe_construct(args: &[String]) -> Result<Option<ExitCode>, String> {
+    let Some(common) = crate::route::parse_common(args)? else {
+        return Ok(None);
+    };
+    let crate::route::Request::Construct { prompt } = crate::route::classify(&common.prompt) else {
+        return Ok(None);
+    };
+    if rheo_build::recognizes(&crate::plugin_host::clean_action_prompt(&prompt)) {
+        return Ok(None);
+    }
+    let json = common.json || rheo_host::reflect::wants_json(&prompt);
+    let options = Options {
+        document: String::new(),
+        questions: vec![prompt],
+        json,
+        ..Options::default()
+    };
+    Ok(Some(ExitCode::from(ask_one(&options)?)))
+}
+
 pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
     if args.iter().any(|arg| arg == "-h" || arg == "--help") {
         print_help();
@@ -1149,6 +1172,9 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
         return Ok(ExitCode::from(ask_discover(args)?));
     }
     if let Some(code) = pre_resolve(args)? {
+        return Ok(code);
+    }
+    if let Some(code) = maybe_construct(args)? {
         return Ok(code);
     }
     if let Some(code) = crate::agent::maybe_run(args)? {
@@ -1476,6 +1502,13 @@ fn ask_join(options: &Options) -> Result<u8, String> {
 }
 
 fn ask_one(options: &Options) -> Result<u8, String> {
+    // A construction outside the grammar's goal set names the boundary; it is
+    // never read as a document question, so no missing source can shadow it.
+    if let crate::route::Request::Construct { prompt } = crate::route::classify(options.question())
+        && !rheo_build::recognizes(&crate::plugin_host::clean_action_prompt(&prompt))
+    {
+        return Ok(refuse(options, &rheo_build::refusal(&prompt)));
+    }
     // A pre-ledger answer is exact and self-contained. The first question
     // already passed `pre_resolve`; later questions in a multi-question
     // invocation need the same capability so a session seed can reach a roll.

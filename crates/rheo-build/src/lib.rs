@@ -337,6 +337,15 @@ pub fn code_request(prompt: &str) -> bool {
 /// The construction grammar's closed goal set, named in a refusal.
 pub const GOAL_BOUNDARY: &str = "HTML list/element, Markdown list/table/heading, a Rust function over a text/HTML/Markdown body, a Rust web server over one text/effect page (optionally one route), or text";
 
+/// The refusal a construction outside the closed goal set names. One writer:
+/// the CLI's answer envelope and a bare `-p` run say the same sentence.
+pub fn refusal(prompt: &str) -> String {
+    format!(
+        "`{}` names no constructible goal. I build: {GOAL_BOUNDARY}.",
+        prompt.trim()
+    )
+}
+
 pub fn recognizes(prompt: &str) -> bool {
     let text = prompt.trim();
     canonical_recognizes(&text.to_ascii_lowercase())

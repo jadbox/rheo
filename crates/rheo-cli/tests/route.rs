@@ -37,6 +37,31 @@ fn run(args: &[&str]) -> Output {
 }
 
 #[test]
+fn a_build_request_the_grammar_does_not_know_refuses_in_one_envelope() {
+    let json = run(&["ask", "--json", "build a react login form"]);
+    let stdout = String::from_utf8_lossy(&json.stdout);
+    let stderr = String::from_utf8_lossy(&json.stderr);
+    assert_eq!(json.status.code(), Some(1), "{stdout}{stderr}");
+    assert!(stderr.is_empty(), "{stderr}");
+    assert!(stdout.contains("\"status\":\"refused\""), "{stdout}");
+    assert!(
+        stdout.contains("\"reason_code\":\"unsupported_request\""),
+        "{stdout}"
+    );
+    // Decision 0179: a refusal's body is empty; the text is the reason.
+    assert!(stdout.contains("\"rows\":[]"), "{stdout}");
+    assert!(stdout.contains("names no constructible goal"), "{stdout}");
+
+    // Text mode keeps the same sentence and writes nothing to stderr.
+    let text = run(&["ask", "build a react login form"]);
+    let stdout = String::from_utf8_lossy(&text.stdout);
+    let stderr = String::from_utf8_lossy(&text.stderr);
+    assert_eq!(text.status.code(), Some(1), "{stdout}{stderr}");
+    assert!(stderr.is_empty(), "{stderr}");
+    assert!(stdout.contains("names no constructible goal"), "{stdout}");
+}
+
+#[test]
 fn golden_entry_point_routes() {
     let dir = temp("entry");
     let root_arg = dir.to_str().expect("path");

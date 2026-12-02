@@ -597,10 +597,11 @@ pub(crate) fn classify(prompt: &str) -> Request {
         return Request::Action { prompt };
     }
     // An authoring verb owns its sentence even when no goal matches: the
-    // refusal must name the goal boundary, never a shell command or a grep
-    // (a TS sum request once became an executed Bun hello-world).
+    // construction grammar must refuse by name, never fall to the library or
+    // to a shell command (a TS sum request once became an executed Bun
+    // hello-world). `ask` answers the named refusal in the one envelope.
     if authors_code(&routed) {
-        return Request::Unsupported { prompt };
+        return Request::Construct { prompt };
     }
     if plugin_bash::recognizes(&routed) || plugin_lsp::detects(&routed) {
         return Request::Action { prompt };
@@ -701,6 +702,7 @@ mod tests {
                 "Import Bevy crate in a new rust project that creates a window",
                 Intent::Unsupported,
             ),
+            ("build a react login form", Intent::Construct),
             ("rename add to sum in src/lib.rs", Intent::Action),
         ];
         for (prompt, expected) in cases {
