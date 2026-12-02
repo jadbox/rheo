@@ -516,7 +516,10 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
         });
     }
     if let Some(quote) = spec.effects.iter().find(|effect| effect.kind == "quote") {
-        if !crate::code_source::is_expression(&quote.object) {
+        // A product is one value: `return a, b` is the tuple the source wrote.
+        if !crate::code_source::is_expression(&quote.object)
+            && !crate::spec::is_value_product(&quote.object)
+        {
             return Err(format!("`{}` is not an expression", quote.object));
         }
         return Ok(Body::Quote {

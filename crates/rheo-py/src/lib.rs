@@ -1813,6 +1813,11 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
     if rheo_reason::adapter::is_expression(expr) {
         return Ok(rheo_reason::adapter::arithmetic_sentence_right(name, expr));
     }
+    // A product is one value: `return a, b` is the tuple the source wrote, and
+    // the shared law accepts it wherever a returned value is accepted.
+    if rheo_reason::adapter::is_value_product(expr) {
+        return Ok(rheo_reason::adapter::arithmetic_sentence_right(name, expr));
+    }
     Err("a Python expression is outside the declared mechanisms".to_string())
 }
 

@@ -3575,7 +3575,9 @@ fn quoted_return(text: &str) -> Option<String> {
     if value.contains("\\ ") || value.ends_with('\\') {
         return None;
     }
-    if !crate::code_source::is_expression(&value) {
+    // A product is one value wherever a value is accepted: `return a, b` is
+    // the tuple the source wrote.
+    if !crate::code_source::is_expression(&value) && !is_value_product(&value) {
         return None;
     }
     // A cue inside a string literal is data: a match whose arms say when is
