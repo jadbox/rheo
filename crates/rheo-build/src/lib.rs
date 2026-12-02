@@ -1701,6 +1701,9 @@ fn parse_rust_server(body: &str) -> Result<Goal, String> {
 /// A page is text and runtime effects. `hello [Roll 2d6]` is one text part and
 /// one `chance` effect; a page with no placeholder is one text part. The effect
 /// is a catalog key with typed arguments, validated before the page is built.
+/// A bracket the scanner did not consume is not text: `[server UTC NOW]` in a
+/// constructed page is a wrong artifact, so it refuses by name until the
+/// placeholder surface hands its inside to the catalog (E2a).
 fn parse_page(page: &str) -> Result<Page, String> {
     let mut parts = Vec::new();
     let mut rest = page;
@@ -1715,13 +1718,7 @@ fn parse_page(page: &str) -> Result<Page, String> {
         let Some(close) = lower[at..].find(']').map(|close| at + close) else {
             return Err("a roll placeholder needs a closing `]`".to_string());
         };
-        let inside = rest[at + "[roll ".len()..close].trim();
-        let (dice, sides) =
-            parse_dice(inside).ok_or_else(|| "a roll placeholder needs `NdM`".to_string())?;
-        // One bounds law: the builder admits exactly the spaces a roll admits.
-        if !rheo_probability::valid_space(dice, sides) {
-            return Err("a roll placeholder needs 1-64 dice and 2-1000000 sides".to_string());
-        }
+        let (dice, sides) = roll_space(rest[at + "[roll ".len()..close].trim())?;
         if at > 0 {
             parts.push(PagePart::Text(rest[..at].to_string()));
         }
@@ -1734,12 +1731,7 @@ fn parse_page(page: &str) -> Result<Page, String> {
     if parts.is_empty() {
         parts.push(PagePart::Text(String::new()));
     }
-    let page = Page { parts };
-    // A bracket that is not the roll placeholder is not text in a constructed
-    // page: answering `[server UTC NOW]` as literal text is a wrong artifact.
-    // The placeholder surface will hand it to the catalog (E2a); until then it
-    // refuses by name rather than passing silently.
-    for part in &page.parts {
+    for part in &parts {
         if let PagePart::Text(text) = part
             && let Some(at) = text.find('[')
             && let Some(close) = text[at..].find(']')
@@ -1750,13 +1742,23 @@ fn parse_page(page: &str) -> Result<Page, String> {
             ));
         }
     }
-    // A page is valid only if every part's kind and args are in the catalog.
-    for part in &page.parts {
+    for part in &parts {
         if let PagePart::Effect(effect) = part {
             catalog().validate(effect)?;
         }
     }
-    Ok(page)
+    Ok(Page { parts })
+}
+
+/// One roll placeholder's space: `NdM`, inside the engine's bounds. One bounds
+/// law for the page and the CLI roll.
+fn roll_space(inside: &str) -> Result<(u32, u32), String> {
+    let (dice, sides) =
+        parse_dice(inside).ok_or_else(|| "a roll placeholder needs `NdM`".to_string())?;
+    if !rheo_probability::valid_space(dice, sides) {
+        return Err("a roll placeholder needs 1-64 dice and 2-1000000 sides".to_string());
+    }
+    Ok((dice, sides))
 }
 
 /// The first simple path after `endpoint`/`route`/`handler`.
