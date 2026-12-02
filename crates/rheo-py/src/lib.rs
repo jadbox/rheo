@@ -1070,10 +1070,21 @@ fn body_clauses_in(block: &[&str], nested: bool) -> Result<Vec<String>, String> 
             // the clause grammar's block, so a nested statement nests the same.
             let mut arms = Vec::new();
             let mut cursor = at + 1;
+            // A note written above an arm documents that arm: it is the arm's
+            // leading step, never a `case` header. Reading every line at arm
+            // level as a header refused a real filelock function whose first
+            // arm carried a note.
+            let mut pending: Vec<String> = Vec::new();
             while cursor < end {
                 let line = block[cursor];
                 if line.trim().is_empty() {
                     cursor += 1;
+                    continue;
+                }
+                if line.trim().starts_with('#') {
+                    let (notes, ahead) = arm_notes(block, cursor, indent_of(line));
+                    pending.extend(notes);
+                    cursor = ahead;
                     continue;
                 }
                 let case_indent = indent_of(line);
@@ -1087,7 +1098,15 @@ fn body_clauses_in(block: &[&str], nested: bool) -> Result<Vec<String>, String> 
                     ));
                 };
                 let case_end = indented_end(block, cursor, case_indent);
-                let body = body_clauses(&block[cursor + 1..case_end])?;
+                let mut body = body_clauses(&block[cursor + 1..case_end])?;
+                if !pending.is_empty() {
+                    let mut lead: Vec<String> = std::mem::take(&mut pending)
+                        .iter()
+                        .map(|note| format!("then {}", rheo_reason::adapter::fence(note)))
+                        .collect();
+                    lead.extend(body);
+                    body = lead;
+                }
                 if body.is_empty() {
                     return Err("a Python `case` has no body".to_string());
                 }
@@ -4117,6 +4136,29 @@ class NotAHeader:
         assert_eq!(
             explain_function(SAMPLE, "kept").expect("composition"),
             "`kept` maps each `value` in `values` to `value * 2` when `value > 0`."
+        );
+    }
+
+    #[test]
+    fn a_note_above_a_case_is_the_arms_first_step() {
+        // A whole-line note at arm level documents the arm. Reading it as a
+        // `case` header refused a real filelock function; dropping it would
+        // erase a source span.
+        let source = r#"
+        def grouped(errors):
+            match errors:
+                # The marker is only set on a pair.
+                case (ValueError() as failure, backend):
+                    _raise(failure, backend)
+        "#;
+        let text = explain_function(source, "grouped").expect("note above an arm");
+        assert!(
+            text.contains("# The marker is only set on a pair."),
+            "{text}"
+        );
+        assert!(
+            text.contains("case `(ValueError() as failure, backend)`"),
+            "{text}"
         );
     }
 }
