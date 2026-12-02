@@ -1749,12 +1749,55 @@ pub fn is_async(source: &str, name: &str) -> bool {
     function_range(source, name).is_some_and(|(start, _)| source[start..].starts_with("async "))
 }
 
+/// A code span with every comment removed: a comment inside a signature is
+/// documentation, and a comment kept in a one-line head would eat the rest of
+/// it (`b: int = 1,  # why` swallows `) -> int:`).
+fn without_comments(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    let mut in_comment = false;
+    for ch in text.chars() {
+        if in_comment {
+            if ch == '\n' {
+                in_comment = false;
+                out.push(ch);
+            }
+            continue;
+        }
+        if let Some(close) = quote {
+            out.push(ch);
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == close {
+                quote = None;
+            }
+            continue;
+        }
+        if ch == '#' {
+            in_comment = true;
+            continue;
+        }
+        if matches!(ch, '"' | '\'') {
+            quote = Some(ch);
+        }
+        out.push(ch);
+    }
+    out
+}
+
 pub fn function_params(source: &str, name: &str) -> Option<String> {
     let (start, _) = function_range(source, name)?;
     let rest = &source[start..];
     let at = rest.find('(')?;
     let close = close_paren(&rest[at..])?;
-    Some(rest[at + 1..at + close].trim().to_string())
+    Some(
+        without_comments(&rest[at + 1..at + close])
+            .trim()
+            .to_string(),
+    )
 }
 
 /// The declared return annotation of `name`, without the `->` or the colon.
@@ -1766,8 +1809,8 @@ pub fn function_return(source: &str, name: &str) -> Option<String> {
     let after = rest[at + close + 1..].trim_start();
     let ret = after.strip_prefix("->")?.trim_start();
     let end = ret.find(':')?;
-    let ret = ret[..end].trim();
-    (!ret.is_empty()).then(|| ret.to_string())
+    let ret = without_comments(&ret[..end]).trim().to_string();
+    (!ret.is_empty()).then_some(ret)
 }
 
 /// The body's syntax for a shared `Spec`: the same `synth_body::from_spec`
@@ -1840,52 +1883,89 @@ pub fn normalize_source(source: &str) -> String {
     }
     let mut out: Vec<String> = Vec::new();
     let mut word = String::new();
+    // A quoted run is one token: its interior is whitespace-sensitive, so the
+    // comparison must know where it ends. Python has single and triple quotes;
+    // treating a triple quote as three single ones leaves the scanner inside the
+    // string for the whole body, and then comments and layout compare verbatim.
     let mut quote: Option<char> = None;
+    let mut triple = false;
     let mut escaped = false;
-    // A comment is documentation, not code: its text cannot open a quoted
-    // span, or a comment with one quote would flip the parity of every string
-    // after it (`# like "glibc 2.17".`).
     let mut in_comment = false;
-    for ch in source.chars() {
+    let chars: Vec<char> = source.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let ch = chars[i];
         if in_comment {
             if ch == '\n' {
                 in_comment = false;
             }
+            i += 1;
             continue;
         }
-        // A `#` opens a comment only outside a string: `"#"` is one character,
-        // not the start of one.
         if let Some(close) = quote {
             word.push(ch);
+            let closes = !escaped && ch == close;
+            let triples = closes
+                && triple
+                && i + 2 < chars.len()
+                && chars[i + 1] == close
+                && chars[i + 2] == close;
             if escaped {
                 escaped = false;
             } else if ch == '\\' {
                 escaped = true;
-            } else if ch == close {
+            }
+            if triples {
+                word.push(close);
+                word.push(close);
+                quote = None;
+                triple = false;
+                i += 3;
+                continue;
+            }
+            if closes && !triple {
                 quote = None;
             }
+            i += 1;
             continue;
         }
+        // A `#` opens a comment only outside a string: `"#"` is one character,
+        // not the start of one.
         if ch == '#' {
             flush(&mut out, &mut word);
             in_comment = true;
+            i += 1;
             continue;
         }
         if matches!(ch, '"' | '\'') {
             quote = Some(ch);
+            let opens_triple = i + 2 < chars.len() && chars[i + 1] == ch && chars[i + 2] == ch;
+            triple = opens_triple;
+            if opens_triple {
+                word.push(ch);
+                word.push(ch);
+                word.push(ch);
+                i += 3;
+                continue;
+            }
+            escaped = false;
             word.push(ch);
+            i += 1;
             continue;
         }
         if ch.is_whitespace() {
             flush(&mut out, &mut word);
+            i += 1;
             continue;
         }
         if matches!(ch, '(' | ')' | '[' | ']' | '{' | '}' | ',' | ':') {
             flush(&mut out, &mut word);
             out.push(ch.to_string());
+            i += 1;
             continue;
         }
         word.push(ch);
+        i += 1;
     }
     flush(&mut out, &mut word);
     out.join(" ")
