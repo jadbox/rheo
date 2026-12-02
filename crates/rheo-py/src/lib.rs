@@ -631,7 +631,9 @@ fn body_clauses(block: &[&str], top_level: bool) -> Result<Vec<String>, String> 
         // effect on the mechanism. It stays as one quoted step so `explain`
         // states the body it read; `check` marks the body unverifiable, because
         // the sentence carries the span on one line.
-        if out.is_empty() && (text.starts_with("\"\"\"") || text.starts_with("'''")) {
+        // A bare string expression is a step wherever it stands: the body's
+        // docstring, or an attribute docstring after the binding it documents.
+        if text.starts_with("\"\"\"") || text.starts_with("'''") {
             let quote = if text.starts_with("\"\"\"") {
                 "\"\"\""
             } else {
@@ -3340,6 +3342,21 @@ def sign(x):
             "def f(x):\n    try:\n        y = int(x)\n    except:\n        y = 0\n    return y\n";
         let error = explain_function(bare, "f").expect_err("must refuse");
         assert!(error.contains("bare `except:`"), "{error}");
+    }
+
+    #[test]
+    fn an_attribute_docstring_is_a_step_after_its_binding() {
+        // A bare string expression documents the binding above it; it is a
+        // step wherever it stands, not only as the body's first statement.
+        let source = "def parse(text):\n    source = text.strip()\n    \"\"\"The text that failed to parse.\"\"\"\n    return source\n";
+        let text = explain_function(source, "parse").expect("attribute docstring");
+        assert!(
+            text.contains("then `\"\"\"The text that failed to parse.\"\"\"`"),
+            "{text}"
+        );
+        let spec = rheo_reason::adapter::project_prose("p", &text).expect("project");
+        let made = synthesize_spec("parse", "text", &spec).expect("emit");
+        assert_eq!(made.source, source);
     }
 
     #[test]
