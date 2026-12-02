@@ -827,6 +827,9 @@ fn binding_pattern(text: &str) -> bool {
         // destructuring binding. It is a surface, not an identifier; the
         // adapter spells it and the other writers refuse it by name.
         || crate::spec::is_binder_pattern(text)
+        // A product of places (`self.a, self.b`) is Python's; the shared writer
+        // states it, and an adapter without the pattern refuses it by name.
+        || crate::spec::is_target_pattern(text)
 }
 
 /// A bare tuple value: a comma outside every bracket or quote. `a, b` is a
@@ -2037,9 +2040,14 @@ mod tests {
     fn a_comma_binding_is_a_pattern_not_a_place() {
         assert!(binding_pattern("items, errors"));
         assert!(binding_pattern("old, new"));
-        // An index or a field is a place, not a pattern.
-        assert!(!binding_pattern("items[0], errors"));
-        assert!(!binding_pattern("self.items, errors"));
+        // A product of places is a destructuring target too: Python unpacks
+        // into fields and indexes. The shared writer states it; an adapter
+        // whose pattern grammar takes names only refuses it by name.
+        assert!(binding_pattern("items[0], errors"));
+        assert!(binding_pattern("self.items, errors"));
+        // A lone place is a store, not a pattern.
+        assert!(!binding_pattern("items[0]"));
+        assert!(!binding_pattern("self.items"));
         // A bare tuple value has no single-expression spelling this pass; the
         // writer must not invent parentheses.
         let spec = crate::spec::project_prose(

@@ -2922,7 +2922,11 @@ fn ts_statements(body: &rheo_reason::adapter::Body) -> Result<Option<String>, St
                 let (word, name) = declaration_word(name, false);
                 // A bare comma list is Python's pattern; TypeScript spells a
                 // destructuring declaration `[a, b]` or `{ a, b }`.
-                if rheo_reason::adapter::is_binder_pattern(name) && name.contains(',') {
+                // TypeScript destructures names and nested patterns
+                // (`const [a, { b }] = v`). A bare comma list has no declaration
+                // spelling here, and a place (`self.a`) is Python's.
+                let bare = rheo_reason::adapter::is_binder_pattern(name) && name.contains(',');
+                if bare || rheo_reason::adapter::has_place_element(name) {
                     return Err(
                         "a destructuring binding is not declared for TypeScript".to_string()
                     );

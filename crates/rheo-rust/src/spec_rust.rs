@@ -242,7 +242,12 @@ pub(crate) fn synth_rust_body(
             for (binding, value) in steps {
                 // A bare comma list is Python's pattern; Rust spells a tuple
                 // `(a, b)`, which the sentence carries in its brackets.
-                if rheo_reason::adapter::is_binder_pattern(binding) && binding.contains(',') {
+                // Rust destructures names and nested patterns (`let (a, Some(b))
+                // = v;`). A bare comma list has no `let` spelling here, and a
+                // place (`self.a`) is Python's: the writer must invent neither.
+                let bare =
+                    rheo_reason::adapter::is_binder_pattern(binding) && binding.contains(',');
+                if bare || rheo_reason::adapter::has_place_element(binding) {
                     return Err("a destructuring binding is not declared for Rust".to_string());
                 }
                 body.push_str(&format!("let {binding} = {value};\n"));

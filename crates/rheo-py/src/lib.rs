@@ -474,7 +474,7 @@ fn explain_body(name: &str, body: &str) -> Result<String, String> {
 /// brackets its steps; everything after it is a step of the same sequence.
 fn statement_sequence(name: &str, prefix: &str, rest: &str) -> Result<String, String> {
     let block: Vec<&str> = rest.lines().collect();
-    let clauses = body_clauses(&block)?;
+    let clauses = body_clauses(&block, true)?;
     if clauses.is_empty() {
         return Err("a Python body is outside the declared shapes".to_string());
     }
@@ -606,7 +606,7 @@ fn chain_arms(arms: &[(String, String)]) -> String {
 /// leaf, and the splitter's form rules for a guard and a nested loop. The
 /// mechanism names are the shared grammar's; this function decides only the
 /// sentence form the source's block structure carries.
-fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
+fn body_clauses(block: &[&str], top_level: bool) -> Result<Vec<String>, String> {
     let mut out = Vec::new();
     // A bracketed `elif` chain: the index of its `otherwise` clause and the
     // arms stated so far. A later `elif` or `else` nests inside the last one.
@@ -672,13 +672,19 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
         };
         if header == "try" {
             let split = try_split(block, at, indent)?;
-            let attempt = body_clauses(split.attempt)?;
+            let attempt = body_clauses(split.attempt, false)?;
             let handler = split
                 .handler
-                .map(|(error, fallback)| body_clauses(fallback).map(|f| (error, f)))
+                .map(|(error, fallback)| body_clauses(fallback, false).map(|f| (error, f)))
                 .transpose()?;
-            let success = split.success.map(body_clauses).transpose()?;
-            let finally = split.finally.map(body_clauses).transpose()?;
+            let success = split
+                .success
+                .map(|body| body_clauses(body, false))
+                .transpose()?;
+            let finally = split
+                .finally
+                .map(|body| body_clauses(body, false))
+                .transpose()?;
             out.push(try_clause(
                 &attempt,
                 handler.as_ref().map(|(error, f)| (*error, f.as_slice())),
@@ -766,7 +772,7 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
                         "returns {}",
                         rheo_reason::adapter::fence(value.trim())
                     ));
-                } else if out.is_empty() {
+                } else if top_level && out.is_empty() {
                     for (condition, value) in &arms {
                         out.push(format!(
                             "returns {} when {}",
@@ -798,7 +804,7 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
                 .map(|line| line.trim())
                 .filter(|line| !line.is_empty())
                 .collect();
-            let inner_clauses = body_clauses(&block[at + 1..end])?;
+            let inner_clauses = body_clauses(&block[at + 1..end], false)?;
             // One exit guard followed by statements is the flat form. A
             // return is quoted here rather than bracketed: the pair
             // `otherwise [when …]; otherwise …` (else-if then else) has no
@@ -863,7 +869,7 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
             let (pattern, iter) = loop_header
                 .split_once(" in ")
                 .ok_or("a for loop needs ` in `")?;
-            let inner = body_clauses(&block[at + 1..end])?;
+            let inner = body_clauses(&block[at + 1..end], false)?;
             out.push(format!(
                 "for each {} in {} [{}]",
                 rheo_reason::adapter::fence(pattern.trim()),
@@ -876,7 +882,7 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
         if let Some(condition) = header.strip_prefix("while ") {
             // A conditional loop is the shared grammar's `while c [ … ]`; the
             // adapter supplies its spelling and the body's clauses.
-            let inner = body_clauses(&block[at + 1..end])?;
+            let inner = body_clauses(&block[at + 1..end], false)?;
             out.push(format!(
                 "while {} [{}]",
                 rheo_reason::adapter::fence(condition.trim()),
@@ -905,7 +911,7 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
             continue;
         }
         if header == "else" {
-            let inner = body_clauses(&block[at + 1..end])?;
+            let inner = body_clauses(&block[at + 1..end], false)?;
             let body = inner.join("; ");
             // An `else` closes the nearest chain: inside the last `elif`'s
             // otherwise, not beside it.
@@ -919,7 +925,7 @@ fn body_clauses(block: &[&str]) -> Result<Vec<String>, String> {
             continue;
         }
         if header.starts_with("with ") {
-            let inner = body_clauses(&block[at + 1..end])?;
+            let inner = body_clauses(&block[at + 1..end], false)?;
             out.push(with_clause(header, &inner)?);
             at = end;
             continue;
@@ -941,7 +947,8 @@ fn python_clause(line: &str) -> String {
     // name, an index, or a field stays a place.
     if let Some((target, value)) = line.split_once(" = ")
         && target.contains(',')
-        && rheo_reason::adapter::is_binder_pattern(target)
+        && (rheo_reason::adapter::is_binder_pattern(target)
+            || rheo_reason::adapter::is_target_pattern(target))
     {
         return format!(
             "binds {} to {}",

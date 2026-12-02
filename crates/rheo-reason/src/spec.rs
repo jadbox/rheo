@@ -5220,6 +5220,131 @@ pub fn is_binder_pattern(text: &str) -> bool {
     !text.is_empty() && text.split(',').all(|part| plain_ident(part.trim()))
 }
 
+/// Whether a destructuring target has an element that is a *place* and not a
+/// name: `self.a`, `items[0]`. Python unpacks into fields and indexes; a
+/// pattern grammar that spells names only (`let (a, b)`, `const [a, b]`) cannot.
+pub fn has_place_element(text: &str) -> bool {
+    let text = text.trim();
+    let inner = outer_group(text).map(str::trim).unwrap_or(text);
+    target_parts(inner)
+        .iter()
+        .any(|part| crate::block::place(part) && !plain_ident(part))
+}
+
+/// A product of names only: `a, b`, `(a, b)`, `((a, b), _)`. Rust and
+/// TypeScript destructure names; a field or an index in the product is a place
+/// their pattern grammar cannot spell.
+pub fn is_name_product(text: &str) -> bool {
+    let text = text.trim();
+    let inner = outer_group(text).map(str::trim).unwrap_or(text);
+    inner
+        .split(',')
+        .all(|part| part.trim().is_empty() || plain_ident(part.trim()))
+}
+
+/// A destructuring target: a product of places. `(a, b)`, `a, b`,
+/// `(self.x, _)`, a nested `((a, b), c)` and a trailing comma are one relation:
+/// each element is a place, or a nested product, and an omitted element is a
+/// hole. A lone `self.x` is a place, not a product.
+pub fn is_target_pattern(text: &str) -> bool {
+    let text = text.trim();
+    match outer_group(text) {
+        Some(inner) => {
+            let parts = target_parts(inner);
+            !parts.is_empty()
+                && parts
+                    .iter()
+                    .all(|part| is_target_pattern(part) || crate::block::place(part))
+        }
+        None => {
+            // A top-level comma is what makes a bare list a product; a comma
+            // inside a bracket is data, and unbalanced text has no product.
+            let parts = target_parts(text);
+            parts.len() > 1
+                && parts
+                    .iter()
+                    .all(|part| is_target_pattern(part) || crate::block::place(part))
+        }
+    }
+}
+
+/// The text inside one pair of brackets that wraps the whole target, or nothing
+/// when they do not enclose it (`(a)(b)`). Python writes a tuple target with
+/// either kind: `(a, b) = v` and `[a, b] = v` are the same product.
+fn outer_group(text: &str) -> Option<&str> {
+    let (open, close) = match text.chars().next()? {
+        '(' => ('(', ')'),
+        '[' => ('[', ']'),
+        _ => return None,
+    };
+    let rest = text.strip_prefix(open)?;
+    let mut depth = 1i32;
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    for (at, ch) in rest.char_indices() {
+        if let Some(close) = quote {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == close {
+                quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '"' | '\'' => quote = Some(ch),
+            ch if ch == open => depth += 1,
+            ch if ch == close => {
+                depth -= 1;
+                if depth == 0 {
+                    return rest[at + 1..].trim().is_empty().then(|| &rest[..at]);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// A target's elements at top-level commas. A comma inside a bracket or a quote
+/// is data; a trailing comma leaves no empty element.
+fn target_parts(text: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut depth = 0i32;
+    let mut start = 0usize;
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    for (at, ch) in text.char_indices() {
+        if let Some(close) = quote {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == close {
+                quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '"' | '\'' => quote = Some(ch),
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            ',' if depth == 0 => {
+                parts.push(text[start..at].trim());
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    let tail = text[start..].trim();
+    if !tail.is_empty() {
+        parts.push(tail);
+    }
+    parts.retain(|part| !part.is_empty());
+    parts
+}
+
 /// A map's binder slot: the source's own pattern when it is a binder, else the
 /// canonical name.
 fn binder_slot(text: &str) -> String {
@@ -5416,6 +5541,28 @@ mod comparison_surface_tests {
             .find(|effect| effect.kind == "guard")
             .unwrap_or_else(|| panic!("no guard in {sentence}: {spec:?}"));
         (guard.relation.clone(), guard.form.clone())
+    }
+
+    #[test]
+    fn a_target_is_a_product_of_places() {
+        for target in [
+            "(name, version, _, _)",
+            "(literal,)",
+            "((lower, upper),)",
+            "self.a, self.b",
+            "(self.a, self.b)",
+            "items[0], items[1]",
+        ] {
+            assert!(super::is_target_pattern(target), "{target}");
+        }
+        // A single place is a place, not a product; unbalanced text is neither.
+        for lone in ["self.label", "items[0]", "(a, b", "", "f(a, b)"] {
+            assert!(!super::is_target_pattern(lone), "{lone}");
+        }
+        // Rust and TypeScript destructure names, never places.
+        assert!(super::is_name_product("(a, b)"));
+        assert!(super::is_name_product("a, _, b"));
+        assert!(!super::is_name_product("self.a, self.b"));
     }
 
     #[test]

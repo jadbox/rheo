@@ -1950,6 +1950,20 @@ every nested body is unverifiable while the *emitted* code is correct.
 branch, which changes the program. A run of `elif`s nests, one `otherwise`
 inside the previous, at any depth, and the writer spells `elif` at that depth.
 
+**A destructuring target is a product of places.** `(a, b)`, `[a, b]`, a
+trailing comma, nesting, and an element that is a field or an index
+(`self.a, self.b`) are one relation: the target names each place the value
+fills. Python writes all of them; a pattern grammar that spells names only
+(`let (a, b)`, `const [a, b]`) refuses a product of places by name rather than
+invent a spelling. A lone place (`self.a`) is a store, not a product.
+
+**The expression form belongs to the body.** `returns A when C; otherwise B` is
+a value chain: it is sound only when the chain *is* the function's value. As the
+first clause of a nested block it was never an expression — Python has no
+expression blocks — so a nested block states each branch as a statement
+(`when C [returns A]; returns B`). A reader that applies the value form inside a
+block hands the writer a construct the source never wrote.
+
 **TypeScript and TSX are one language.** The plain grammar rejects JSX; the TSX
 grammar rejects the `<T>expr` assertion a `.ts` file may use. Reading tries the
 plain grammar, then TSX, then JavaScript, because a file only the TSX grammar
