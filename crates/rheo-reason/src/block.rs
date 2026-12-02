@@ -587,13 +587,14 @@ impl Block {
                     // lifetime and each binder names it. One scope opens a
                     // list; the body is a statement list, possibly empty.
                     if bindings.is_empty() {
-                        return Err("a scope needs a resource and a binding".to_string());
+                        return Err("a scope needs a resource".to_string());
                     }
                     for (resource, binder) in bindings {
                         if !crate::code_source::is_expression(resource) {
                             return Err(format!("`{resource}` is not a scoped resource"));
                         }
-                        if !identifier(binder) {
+                        // A scope may name its lifetime or only open it.
+                        if !binder.is_empty() && !identifier(binder) {
                             return Err(format!("`{binder}` is not a scoped binding"));
                         }
                     }

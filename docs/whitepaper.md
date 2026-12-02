@@ -1950,6 +1950,12 @@ every nested body is unverifiable while the *emitted* code is correct.
 branch, which changes the program. A run of `elif`s nests, one `otherwise`
 inside the previous, at any depth, and the writer spells `elif` at that depth.
 
+**A scope may bind nothing.** `with `resource` [ … ]` states a manager whose
+lifetime the block owns without naming its value; `with `resource` as `name``
+states the same scope with a binding. The relation is one (resource, binder);
+the binder is empty when the source named none. A trailing comma refuses, because
+it names a manager the source did not finish stating.
+
 **A caught type is a span, not a name.** `except (A, B):` is one relation: the
 handler's type is a code span the adapter emits verbatim, so a tuple is the same
 clause as one name. A bare `except:` is still refused, because the type it

@@ -983,10 +983,10 @@ fn python_clause(line: &str) -> String {
     format!("then {}", rheo_reason::adapter::fence(line))
 }
 
-/// A `with` header and its body clauses: `with `<r1>` as `b1`, `<r2>` as `b2`
-/// [ … ]`. One scope opens a binding list, so every manager's lifetime is the
-/// block; the body is the grammar's block form. A manager with no ` as ` or a
-/// trailing comma refuses by name rather than guess a binding.
+/// A `with` header and its body clauses: `with `<r1>` as `b1`, `<r2>` [ … ]`.
+/// One scope opens a binding list, so every manager's lifetime is the block;
+/// the body is the grammar's block form. A manager that binds nothing states
+/// only its resource; a trailing comma refuses by name.
 fn with_clause(header: &str, inner: &[String]) -> Result<String, String> {
     let rest = header
         .strip_prefix("with ")
@@ -997,19 +997,15 @@ fn with_clause(header: &str, inner: &[String]) -> Result<String, String> {
         if manager.is_empty() {
             return Err("a Python `with` header ends with a comma".to_string());
         }
-        let (resource, binder) = manager.rsplit_once(" as ").ok_or_else(|| {
-            format!("a Python `with` manager `{manager}` needs ` as ` to name its binding")
-        })?;
-        if binder.trim().is_empty() {
-            return Err(format!(
-                "a Python `with` manager `{manager}` needs ` as ` to name its binding"
-            ));
-        }
-        managers.push(format!(
-            "{} as {}",
-            rheo_reason::adapter::fence(resource.trim()),
-            rheo_reason::adapter::fence(binder.trim())
-        ));
+        managers.push(match manager.rsplit_once(" as ") {
+            Some((resource, binder)) if !binder.trim().is_empty() => format!(
+                "{} as {}",
+                rheo_reason::adapter::fence(resource.trim()),
+                rheo_reason::adapter::fence(binder.trim())
+            ),
+            // A manager that names no binding states only its resource.
+            _ => rheo_reason::adapter::fence(manager),
+        });
     }
     Ok(format!(
         "with {} [{}]",
@@ -2092,7 +2088,10 @@ fn py_stmt(stmt: &rheo_reason::adapter::Stmt, indent: usize) -> Result<String, S
             // then the body re-indented one level.
             let header = bindings
                 .iter()
-                .map(|(resource, binder)| format!("{resource} as {binder}"))
+                .map(|(resource, binder)| match binder.is_empty() {
+                    true => resource.clone(),
+                    false => format!("{resource} as {binder}"),
+                })
                 .collect::<Vec<_>>()
                 .join(", ");
             let mut out = format!("{pad}with {header}:\n");
@@ -2879,9 +2878,25 @@ def sign(x):
         let made = synthesize_spec("trio", &params, &spec).expect("emit");
         assert_eq!(made.source, three);
 
+        // A manager may bind nothing: the scope still opens and closes.
         let bare = "def loose(path):\n    with open(path):\n        return path\n";
-        let reason = explain_function(bare, "loose").expect_err("no binder");
-        assert!(reason.contains("` as `"), "{reason}");
+        let prose = explain_function(bare, "loose").expect("no binder");
+        assert_eq!(prose, "`loose` with `open(path)` [returns `path`].");
+        let spec = rheo_reason::adapter::project_prose("x", &prose).expect("project");
+        let params = function_params(bare, "loose").expect("params");
+        let made = synthesize_spec("loose", &params, &spec).expect("emit");
+        assert_eq!(made.source, bare);
+        // One bound and one unbound manager in the same header.
+        let mixed = "def mixed(path, lock):\n    with open(path) as handle, lock:\n        handle.write(\"x\")\n    return None\n";
+        let prose = explain_function(mixed, "mixed").expect("mixed");
+        assert_eq!(
+            prose,
+            "`mixed` with `open(path)` as `handle`, `lock` [then `handle.write(\"x\")`]; returns `None`."
+        );
+        let spec = rheo_reason::adapter::project_prose("x", &prose).expect("project");
+        let params = function_params(mixed, "mixed").expect("params");
+        let made = synthesize_spec("mixed", &params, &spec).expect("emit");
+        assert_eq!(made.source, mixed);
         let trailing = "def torn(path):\n    with open(path) as handle,:\n        return path\n";
         let reason = explain_function(trailing, "torn").expect_err("trailing comma");
         assert!(reason.contains("ends with a comma"), "{reason}");

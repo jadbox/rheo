@@ -1257,8 +1257,12 @@ fn with_bindings(header: &str) -> Option<Vec<(String, String)>> {
         .into_iter()
         .map(|part| {
             let part = part.trim();
-            let (resource, binder) = crate::prose::rsplit_outside_fences(part, " as ")?;
-            Some((fenced(resource)?, fenced(binder)?))
+            // A manager that names no binding states only its resource: the
+            // scope still opens and closes, it just has no name for the value.
+            match crate::prose::rsplit_outside_fences(part, " as ") {
+                Some((resource, binder)) => Some((fenced(resource)?, fenced(binder)?)),
+                None => Some((fenced(part)?, String::new())),
+            }
         })
         .collect()
 }
@@ -1586,8 +1590,11 @@ mod tests {
         // The comma inside the call is data, not a manager separator.
         assert_eq!(effects[1].subject, "open(b, mode)");
         assert_eq!(effects[1].relation, "right");
-        // A manager without ` as ` or a trailing comma is outside the grammar.
-        assert!(with_bindings("`open(a)`, `open(b)`").is_none());
+        // A manager may name no binding: only its resource is stated. A
+        // trailing comma is still outside the grammar.
+        let bare = with_bindings("`open(a)`, `open(b)`").expect("no binders");
+        assert_eq!(bare[0], ("open(a)".to_string(), String::new()));
+        assert_eq!(bare[1], ("open(b)".to_string(), String::new()));
         assert!(with_bindings("`open(a)` as `x`,").is_none());
         assert_eq!(
             split_managers("`open(a, b)` as `x`, `open(c)` as `y`").len(),
