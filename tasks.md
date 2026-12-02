@@ -55,11 +55,12 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
    - Python (6 on `packaging`): one tuple target, a control statement the reader
      cannot shape, an `otherwise` with no `when`, a drop that carries a value, a
      docstring whose span is the whole body, the mechanism summary.
-   - Rust (3 on `regex-syntax`): the per-statement span base landed (corpus
-     4293 -> 4295). The arm bracket is **loser 6**: on top of the base it costs
-     two bodies (`print_json`, `run_scope_branch`) for one (`add`), so it stays
-     out and those two need their own attribution. Also: a lone flat guard whose
-     arm is a plain step; a statement `match`.
+   - Rust (3 on `regex-syntax`): the arm bracket is **loser 7, attributed**: its
+     path composes the arm from an already-flat clause, so a multi-line span is
+     emitted on one line and the patch loses the bytes (print_json: 57 source
+     lines, 34 emitted). Fix direction: compose a bracketed arm from the source so
+     the span survives. Also: a lone flat guard whose arm is a plain step; a
+     statement `match`.
 2. **The wiring: E1 → A4 → 0167 §3.** HEAD carries `page: String`; the
    `Page`/`Effect` seed is another agent's uncommitted tree. When it commits:
    move the type, wire `ask`/`rheo-serve`, then decision 0167's authority step.
