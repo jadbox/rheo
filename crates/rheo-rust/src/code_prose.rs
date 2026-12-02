@@ -3573,6 +3573,26 @@ mod tests {
     }
 
     #[test]
+    fn a_multiline_call_in_an_arm_flattens_to_one_clause() {
+        // The sentence is one line per clause: a multi-line call is flattened
+        // at read time, and the write path is a patch that keeps the source's
+        // layout. A future arm law must preserve both halves of that pair.
+        let source = "fn guard(ok: bool) {\n    if !ok {\n        println!(\n            \"{}\",\n            Json::object(vec![\n                (\"status\", \"refused\"),\n            ])\n        );\n        return;\n    }\n    touch();\n}\n";
+        let text = explain_function(source).expect("multi-line call");
+        assert!(!text.contains('\n'), "the sentence is one line: {text}");
+        assert!(
+            text.contains(
+                "then `println!( \"{}\", Json::object(vec![ (\"status\", \"refused\"),]))`"
+            ),
+            "{text}"
+        );
+        assert!(
+            rheo_reason::adapter::project_prose("f", &text).is_ok(),
+            "{text}"
+        );
+    }
+
+    #[test]
     fn a_guarded_block_then_tail_explains() {
         let text =
             explain_function("fn f(x: i64) -> i64 { if x > 0 { a(); b(); } else { c(); } d() }")
