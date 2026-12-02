@@ -1379,6 +1379,13 @@ is the collection a map reads, exactly as `values` is; a call chain whose own
 and the writer share the shape, so a generated `split(…).map(…).collect()`
 re-projects to the spec that emitted it.
 
+**The body is after the return type.** A return type may carry braces, including
+inside generics (`Array<{ a: string }>`); those braces are type data, never the
+body. The body is the first `{` at depth zero after the type, and a declaration
+with no such brace has **no body** — a signature-only print refuses instead of
+being read as code. A test-from-sentence may never bless a writer that dropped
+the body; the reader is the first guard.
+
 **A filter is a join's element law.** `keeps each x in xs when cond, then joins
 the results with sep` is one body: the predicate filters, the collect owns the
 elements, and the join consumes them. The copy form (`cloned`) is the

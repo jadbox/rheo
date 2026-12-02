@@ -517,13 +517,18 @@ fn body_open(text: &str) -> Option<usize> {
     let close = matching(text, params, '(', ')')?;
     let mut first = None;
     let mut depth = 0i32;
+    // A generic return type may carry a brace inside its angle brackets
+    // (`Array<{ a: string }>`); that brace is type data, not the body.
+    let mut angle = 0i32;
     let mut index = close + 1;
     let bytes = text.as_bytes();
     while index < bytes.len() {
         match bytes[index] {
             b'(' | b'[' => depth += 1,
             b')' | b']' => depth -= 1,
-            b'{' if depth == 0 => {
+            b'<' => angle += 1,
+            b'>' if index == 0 || bytes[index - 1] != b'=' => angle = (angle - 1).max(0),
+            b'{' if depth == 0 && angle == 0 => {
                 // A brace followed by its `}` and then another `{` opens a
                 // return type, not the body: `): { a: number } {`. The body is
                 // the brace after the type.
@@ -4919,6 +4924,16 @@ mod tests {
         );
         let made = synthesize_spec(&spec, "export function render(parts: string[])").expect("emit");
         assert!(made.body.contains(".join("), "{}", made.body);
+    }
+
+    #[test]
+    fn a_generic_return_type_is_not_the_body() {
+        let source =
+            "getServerInstructions(): Array<{\n  serverName: string;\n}> {\n  return [];\n}\n";
+        assert_eq!(slice_body(source).expect("body"), "return [];");
+        // A signature-only print has no body at all: the writer's output must
+        // not be read as if the return type were one.
+        assert!(slice_body("getServerInstructions(): Array<{\n  serverName: string;\n}").is_err());
     }
 
     #[test]
