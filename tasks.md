@@ -61,7 +61,7 @@ named in `log.md` and are not re-measured here.
 | Names **†** | a printed name resolves for `explain`/`write`/`check`, including a generic owner (`find<'a>` → `find`); a bare duplicate hints its qualified forms | repeated names print `Item.label`; `Item.label` resolves |
 | Dogfood crates | `storefront`, `session-store`, `rate-limit(-ts)`, `unit(-ts)`, `opt-real`, `daily-*`, `breadth`, `adler2` 16/16, `itoa` 11/11, `stockroom` 26/26, `real-ts` 17/17, `pathe` 48/48; 20 registry crates **3113/3113** (measured sweep), 5 JS packages **78/78**. | each with its own tests; findings and losers in the log |
 | Construct path | one sentence → Rust/TS/Python, each verified in the target's crate; a rejected body is reverted | `crates/rheo-cli/tests/revert.rs` |
-| Gate **†** | workspace, **exit 0** (gate 302, `975d4ac4` clean checkout) | 253 binaries, 0 failures |
+| Gate **†** | workspace, **exit 0** (gate 303, `ad3dbc1b` clean checkout) | 253 binaries, 0 failures |
 | Warnings **†** | clippy **0** · build **0** (working tree) | `--workspace --all-targets`; 42 → 0 in `2be5765` |
 
 ## Next work (value order)
