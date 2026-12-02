@@ -40,14 +40,14 @@ named in `log.md` and are not re-measured here.
 
 | surface | figure | note |
 | --- | --- | --- |
-| Rust corpus **†** | **4287 working tree · refused_synth 0 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; gate 301 at `5e623bd9` measures **4149 / 0** clean |
+| Rust corpus **†** | **4287 working tree · refused_synth 0 · refused_spec 0 · refused_explain 0 · lossy 0 · differs 0 · wrong 0** | working tree; gate 302 at `975d4ac4` measures **4149 / 0** clean |
 | Reading the workspace **†** | **3926/3926 explained, 0 refused** (24 crates, working tree) | `audit crates/*/src`; 142 duplicate bodies were silently collapsed before 2026-11-30 |
 | Prose claims **†** | README **15** · philosophy 5 · **0 contradictions over 252 documents** | claim gold **40 docs / 1795 render-exact**, subject-on-line 1795 |
 | Prose golds | holdout 46/46 · judgment **11/11, false_answers 0** · register **12/12** | strict under `RHEO_REQUIRE_INPUTS` |
 | Prose contrast **†** | **15/15 recall · wrong 0** · 446 claims · 298 skipped | 15 seeded + 15 consistent docs; each finding cites both lines |
-| TS reading | **21/21 explained, 21/21 identical**; nanoid 20/20, tinyglobby 20/20; daily-ts2 **24/24** | class methods, async, generics, destructuring loops; a reduction tail after statements is byte-exact |
+| TS reading | **21/21 explained, 21/21 identical**; nanoid 20/20, tinyglobby 20/20; daily-ts2 **24/24**; real TSX **248/299** (`picoclaw` 207/249, `medeligo-web` 41/50) | class methods, async, generics, destructuring loops; a reduction tail after statements is byte-exact; TSX is the same language as TS (one grammar fallback) |
 | Cross-language breadth **†** | **Rust 3/3, TypeScript 5/5, Python 17/17 exact, 0 refused**; comparison surfaces `===`/`!==`/`>=`/`<=` exact | `tmpagent/breadth`; `eaten * 10` is one canonical term; a Python loop is one fold |
-| Python reading **†** | **17/17 explained**; **check 17/17 exact (7 byte-exact, 1 canonical), 0 refused**; **write** and **optimize** are behaviour-gated; **explain states a signature** | `async def`; annotations survive check/write; `A.plain`/`A.x.setter` resolve; binder patterns; guard chains, multi-manager `with`, and `try`/`except`/`finally` are byte-exact |
+| Python reading **†** | own package **17/17 exact**; real `packaging` **326/502 exact (190 byte-exact), 34 refused**; `filelock` 231/468, `httpcore` 267/429, `platformdirs` 344/413, `distro` 47/57 | `async def`; annotations survive; binder patterns; guard chains, multi-manager and binderless `with`, `try`/`except`/`else`/`finally`, `elif` at any depth, multi-line docstrings and one-line bodies are byte-exact; the refusals left are named shapes |
 | Python docstrings **†** | **claims with absolute lines; a claim-free docstring refuses by name** | `audit <file.py> --docstring`; `"""`/`'''`, one-line, prefixed `r`; bytes/f-strings and exotic headers are named limits |
 | Documented contract **†** | `explain` prints holds / violated / refused for `# Safety`/`# Panics`/`# Errors` | Rust first (`62d8b08`); the body's own requirements are the next gap |
 | Body contract **†** | `explain` states an uncaught loop failure; the body does not undo earlier iterations | Rust: the `?`/`try!` expression (`2ee9822`); TS: any call, an exception is untyped; Python absent |
@@ -61,7 +61,7 @@ named in `log.md` and are not re-measured here.
 | Names **†** | a printed name resolves for `explain`/`write`/`check`, including a generic owner (`find<'a>` → `find`); a bare duplicate hints its qualified forms | repeated names print `Item.label`; `Item.label` resolves |
 | Dogfood crates | `storefront`, `session-store`, `rate-limit(-ts)`, `unit(-ts)`, `opt-real`, `daily-*`, `breadth`, `adler2` 16/16, `itoa` 11/11, `stockroom` 26/26, `real-ts` 17/17, `pathe` 48/48; 20 registry crates **3113/3113** (measured sweep), 5 JS packages **78/78**. | each with its own tests; findings and losers in the log |
 | Construct path | one sentence → Rust/TS/Python, each verified in the target's crate; a rejected body is reverted | `crates/rheo-cli/tests/revert.rs` |
-| Gate **†** | workspace, **exit 0** (gate 301, `5e623bd9` clean checkout) | 253 binaries, 0 failures |
+| Gate **†** | workspace, **exit 0** (gate 302, `975d4ac4` clean checkout) | 253 binaries, 0 failures |
 | Warnings **†** | clippy **0** · build **0** (working tree) | `--workspace --all-targets`; 42 → 0 in `2be5765` |
 
 ## Next work (value order)
