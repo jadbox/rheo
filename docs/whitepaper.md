@@ -1523,6 +1523,15 @@ quoted string; the clauses before it are its statements. The TypeScript emitter
 spells the tail (`data.length`); Python and Rust refuse a reduction after
 statements by name rather than drop the prefix.
 
+**A clause is read whole.** A reduction cue is the clause or follows one owner
+name; a multi-word prefix is unread text, not an owner. A binary return's words
+after the right operand are a destination (`to src/lib.rs`) or a refusal, never
+a discarded second value. Measured: `returns value / 100 and value % 100`
+refused instead of writing half a body, and `keeps the digits … and returns the
+count of them` no longer reads only its tail. The certificate compares the
+sentence with the emission, so a truncated reading is a wrong program no matter
+how well it compiles.
+
 **A value mechanism may be a sequence's tail.** A body that binds a local and
 returns a filter or a map states the mechanism as its last clause — `binds
 `term` to …; keeps each `option` in `options` when …`. The clauses before it

@@ -3428,9 +3428,9 @@ fn binary_return(text: &str) -> Option<(String, String, String)> {
     if operators != 1 {
         return None;
     }
-    let (left, op, right) = match tokens.as_slice() {
-        [left, "divided", "by", right, ..] => (*left, "/", *right),
-        [left, op, right, ..] => {
+    let (left, op, right, tail) = match tokens.as_slice() {
+        [left, "divided", "by", right, tail @ ..] => (*left, "/", *right, tail),
+        [left, op, right, tail @ ..] => {
             let op = match *op {
                 "+" | "plus" => "+",
                 "-" | "minus" => "-",
@@ -3438,10 +3438,27 @@ fn binary_return(text: &str) -> Option<(String, String, String)> {
                 "/" => "/",
                 _ => return None,
             };
-            (*left, op, *right)
+            (*left, op, *right, tail)
         }
         _ => return None,
     };
+    // Words after the right operand are a destination only when they name a
+    // path (`to src/lib.rs`). Any other trailing words are a clause this law
+    // did not read: dropping them once wrote half of a two-value request and
+    // reported success, so the sentence refuses by name instead.
+    if !tail.is_empty() {
+        let destination = match tail {
+            ["to" | "in", path] => {
+                let path = path.trim_end_matches(['.', ',']);
+                !path.contains('(')
+                    && (path.contains('.') || path.contains('/') || path.contains('\\'))
+            }
+            _ => false,
+        };
+        if !destination {
+            return None;
+        }
+    }
     let slot = |text: &str| {
         let text = text.trim_matches(['`', '"', '\'', ',', '.']);
         let identifier = !text.is_empty()
@@ -3489,6 +3506,13 @@ pub(crate) fn reduction(text: &str) -> Option<ReductionClause> {
             .to_string()
     };
     let name = clean(&text[..at]);
+    // The text before the cue is an owner name, not an unread clause. A
+    // multi-word prefix means the sentence carries clauses this law did not
+    // parse (`keeps the digits … and returns the count of them`), and reading
+    // only its tail once wrote a body that dropped the filter and the map.
+    if name.split_whitespace().count() > 1 {
+        return None;
+    }
     let rest = &text[at + cue.len()..];
     let rest_lower = &lower[at + cue.len()..];
     let of_at = rest_lower.find(" of ")?;
@@ -5870,6 +5894,29 @@ mod returned_control_tests {
 #[cfg(test)]
 mod reduction_binder_tests {
     use super::project_prose;
+
+    #[test]
+    fn a_reduction_prefix_is_an_owner_not_a_clause() {
+        // The cue may be the whole clause or follow an owner name. A
+        // multi-word prefix is unread text: reading only the tail once wrote a
+        // body that dropped the filter and the map before the reduction.
+        assert!(crate::spec::reduction("`Store.load` returns the count of `data`.").is_some());
+        assert!(crate::spec::reduction("returns the count of `data`.").is_some());
+        assert!(
+            crate::spec::reduction(
+                "keeps the digits when output is 10000 or more and returns the count of them"
+            )
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn a_binary_return_does_not_drop_trailing_words() {
+        assert!(crate::spec::binary_return("returns value / 100").is_some());
+        assert!(crate::spec::binary_return("returns value / 100 to src/lib.rs").is_some());
+        // Two values are a tuple, not a first value and a discarded rest.
+        assert!(crate::spec::binary_return("returns value / 100 and value % 100").is_none());
+    }
 
     #[test]
     fn a_reduction_states_its_binders() {
