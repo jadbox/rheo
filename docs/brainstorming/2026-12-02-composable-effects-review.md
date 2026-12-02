@@ -154,10 +154,10 @@ above is their precondition, not their implementation.
 
 ## Tasks
 
-- [ ] **E1a.** `PageEffect { kind, args }`, `Args`/`ArgValue`, `RenderClass`; the
+- [x] **E1a.** `PageEffect { kind, args }`, `Args`/`ArgValue`, `RenderClass`; the
       `chance` row; renderer table lookup. Gate: the existing roll server's
       generated source is byte-identical; `rheo-build` has no kind `match`; an
-      unknown kind refuses by name.
+      unknown kind refuses by name. **Landed `18272e26`.**
 - [ ] **E1b.** Per-part basis; the envelope join rule. Gate: a mixed page names
       both bases; a single-source page still names one.
 - [ ] **E1c.** `PagePart::Fragment` + a resolver stub with a basis. Gate: a

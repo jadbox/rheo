@@ -193,11 +193,10 @@ rows.
       `Value | State` (non-exhaustive). `counter`, `clock`, and `chance` are
       catalog entries, not Rust variants; `CounterSpec`/`ClockSpec` are schemas,
       not types. `RustServer { route: Option<String>, page: Page }`; no
-      `RustRollServer`. Landed: `Page`, `PagePart`, `Effect::UniformDice`,
-      route/page. First move the seed `Page`/`PagePart`/`Effect` from
-      `rheo-build` to `rheo-effect` (one commit, corpus unchanged) so plugins
-      depend on `rheo-effect` alone. Remaining: the class/catalog split, the
-      `Fragment` part, and the clock/chance/counter definitions. **Amended
+      `RustRollServer`. Landed: `Page`, `PagePart`, `PageEffect { kind, args }`,
+      the closed `EffectCatalog`, the `chance` row, and route/page; the renderer
+      looks the row up (no kind `match`). Remaining: the `Fragment` part, the
+      per-part basis, the clock/counter rows, and the `State` class. **Amended
       2026-12-02**: the seed enum is the loser; E1a/E1b/E1c and E2a/E4a in the
       review carry the type, the per-part basis, the env union, and the
       placeholder surface.
