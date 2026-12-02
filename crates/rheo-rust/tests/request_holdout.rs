@@ -23,6 +23,7 @@ const BUILT: &[&str] = &[
     // it: one body each, and the source's separator.
     "add a function named join_tags(parts: &[&str]) -> String that returns the `parts` joined by comma",
     "add a function named parse_tags(text: &str) -> String that maps each part in text.split(\",\") to part.trim() then joins the results with comma",
+    "add a function named join_tags(tags: &[&str]) -> String that returns the tags joined by comma",
 ];
 
 const REFUSED: &[(&str, &str)] = &[

@@ -2592,7 +2592,7 @@ fn join_separator(text: &str) -> Option<String> {
         .trim();
     let value = match phrase {
         "line break" | "newline" | "new line" => "newline",
-        "comma" => "comma",
+        "comma" | "commas" => "comma",
         "space" => "space",
         "empty string" | "nothing" => "empty",
         _ => return None,

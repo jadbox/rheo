@@ -2370,6 +2370,56 @@ fn code_a_rust_join_function_writes_a_compiling_file() {
     let _ = fs::remove_dir_all(&dir);
 }
 #[test]
+fn a_literal_join_request_delegates_and_refuses_without_a_signature() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("agent-code-literal-join-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).expect("construct root");
+    fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"literal_join\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n",
+    )
+    .expect("Cargo.toml");
+    fs::write(dir.join("src/lib.rs"), "").expect("lib.rs");
+    // The builder's own literal wrapper is spelling: the join law builds it.
+    let output = Command::new(binary())
+        .args([
+            "-p",
+            "Make a rust function named join_tags(tags: &[&str]) -> String that returns a string that contains the tags joined by commas in src/join_literal.rs",
+            "--root",
+            dir.to_str().expect("path"),
+        ])
+        .output()
+        .expect("construct");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    let source = fs::read_to_string(dir.join("src/join_literal.rs")).expect("written");
+    assert!(source.contains("tags.join(\", \")"), "{source}");
+    // An unbound collection is a named refusal, not a guessed split.
+    let refused = Command::new(binary())
+        .args([
+            "-p",
+            "Make a rust function named parse_tags that returns a string that contains the tags joined by commas",
+            "--root",
+            dir.to_str().expect("path"),
+        ])
+        .output()
+        .expect("construct");
+    let message = format!(
+        "{}{}",
+        String::from_utf8_lossy(&refused.stdout),
+        String::from_utf8_lossy(&refused.stderr)
+    );
+    assert_ne!(refused.status.code(), Some(0), "{message}");
+    assert!(
+        message.contains("join needs the declared signature"),
+        "{message}"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+#[test]
 fn ask_fix_imports_a_local_typescript_name_when_the_server_is_available() {
     let Ok(tsc) = Command::new("tsc").arg("--version").output() else {
         eprintln!("skip: tsc not installed");

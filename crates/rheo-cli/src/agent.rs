@@ -122,9 +122,7 @@ fn run_request(mut request: Request) -> Result<Option<ExitCode>, String> {
         // boundary. `ask` answers the same sentence in the one envelope before
         // this driver runs; a bare `-p` keeps the readable sentence.
         Intent::Construct
-            if !rheo_build::recognizes(&crate::plugin_host::clean_action_prompt(
-                &request.prompt,
-            )) =>
+            if !rheo_build::claims(&crate::plugin_host::clean_action_prompt(&request.prompt)) =>
         {
             // An authoring verb owns a sentence the build grammar does not
             // recognize; the language adapters get the first attempt, and the
@@ -1616,9 +1614,33 @@ fn adapter_construct(request: &Request) -> Result<Option<ExitCode>, String> {
             return Ok(Some(ExitCode::SUCCESS));
         }
     }
-    let prompt = codify(&without_destination(&request.prompt, target.as_deref()));
-    if let Ok((generated, _, explanation)) = rheo_rust::request_loop(&prompt) {
-        verify_rust_in_crate(&generated.source, target.as_deref().map(Path::new))?;
+    // The builder's literal wrapper is spelling, not a mechanism: `returns a
+    // string that contains X` is `returns X`, and `rust function` is
+    // `function`. The mechanism itself still comes from the clause grammar.
+    let prompt = codify(&without_destination(&request.prompt, target.as_deref()))
+        .replace("Rust function", "function")
+        .replace("rust function", "function")
+        .replace("returns a string that contains ", "returns ");
+    let rust = rheo_rust::request_loop(&prompt);
+    if let Err(reason) = &rust
+        && prompt.to_ascii_lowercase().contains("function named")
+    {
+        // The builder declined a function sentence it could not type; the
+        // adapter's named refusal is the useful answer, not the goal catalogue.
+        return Err(reason.clone());
+    }
+    if let Ok((generated, _, explanation)) = rust {
+        // A relative destination is the root's, not the process directory's:
+        // verification must read the crate the request names.
+        let path = target.as_ref().map(|target| {
+            let path = Path::new(target);
+            if path.is_absolute() {
+                path.to_path_buf()
+            } else {
+                root.join(path)
+            }
+        });
+        verify_rust_in_crate(&generated.source, path.as_deref())?;
         write_construct(
             &root,
             "rs",

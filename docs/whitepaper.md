@@ -1363,7 +1363,15 @@ verb: the object is a document to judge. The destination
 is a path-shaped tail (`in <path>` or `to <path>`), never an expression:
 `to part.trim()` is the clause's value, and a method call is never the file.
 A relative destination resolves against the request root, and the crate root is
-the process directory (`.`), never the empty path.
+the process directory (`.`), never the empty path. A builder claims a sentence
+only when its grammar **types** it; a target-prefixed sentence it cannot type is
+the language adapter's, which answers with its own named refusal. The builder's
+literal wrapper (`returns a string that contains X` → `returns X`) and the
+language noun (`rust function` → `function`) are spelling, not a second
+grammar: the mechanism still comes from the clause law. A join whose collection
+is not bound by the declared signature refuses by name
+(`a join needs the declared signature of the function`), never as a guessed
+`text.split(',')`.
 
 **A transform's receiver is an expression, not only a name.** `text.split(',')`
 is the collection a map reads, exactly as `values` is; a call chain whose own
@@ -1422,8 +1430,16 @@ evaluated once at the same point in the sequence. A second read, an intervening
 statement between the declaration and the use, a use inside a closure that may
 run later, or a non-adjacent use keeps the binding. A rewrite that removes the
 name without substituting its initializer at the covered use is an erasure and
-still refuses; the guard is use-coverage, never name-presence. The covering
-test remains the oracle.
+still refuses; the guard is use-coverage, never name-presence.
+
+**A line law is its own witness.** A rewrite the line laws state carries the
+law's own proof (the exact splice or substitution), so it does not need a test
+to be *proposed* or applied; the crate suite is the oracle, and a failing
+compile or test reverts the file. A sentence-writer rewrite has no such witness
+and still needs a covering test that names the function. A substitution can move
+a borrow of a temporary into a longer-lived expression (`&(f(x)?)`); the
+borrow checker then refuses the candidate and the batch reverts — the compiler
+is the oracle for that class, not the law.
 
 **A reduction's integer type is the declaration.** A sum, product, minimum, or
 maximum emits the integer type the signature returns; `i64` is only the

@@ -123,9 +123,9 @@ fn a_canonical_file_says_so() {
 }
 
 #[test]
-fn an_uncovered_rewrite_is_shown_and_marked() {
-    // A preview does not need a test to show the proposal; it says which mode
-    // would refuse it.
+fn a_law_witnessed_rewrite_is_shown_and_eligible() {
+    // A line law witnesses its own splice, so the proposal is apply-eligible
+    // without a test that names the body; the crate suite is the oracle.
     let (root, file) = rust_case("rust-uncovered", RUST_LIB);
 
     let (ok, stdout, _) = run(&format!("simplify {}", file.display()));
@@ -134,7 +134,7 @@ fn an_uncovered_rewrite_is_shown_and_marked() {
         stdout.contains("+     values.iter().copied().sum()"),
         "{stdout}"
     );
-    assert!(stdout.contains("no covering test"), "{stdout}");
+    assert!(!stdout.contains("no covering test"), "{stdout}");
     assert_eq!(fs::read_to_string(&file).unwrap(), RUST_LIB);
     let _ = fs::remove_dir_all(&root);
 }

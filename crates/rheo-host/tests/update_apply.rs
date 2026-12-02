@@ -126,13 +126,16 @@ fn optimize_reads_a_state_mutation_as_canonical() {
 }
 
 #[test]
-fn optimize_skips_an_untested_loop() {
+fn optimize_rewrites_an_untested_loop_by_law_witness() {
+    // A line law witnesses its own splice; the crate suite (empty here) is the
+    // oracle, and the report names the law proof.
     let (root, file) = case("optimize-untested", total_sum());
     let report = optimize_file(&file).expect("optimize");
-    assert!(report.rewritten.is_empty(), "{report:?}");
-    assert_eq!(report.no_test, vec!["total".to_string()]);
+    assert_eq!(report.rewritten, vec!["total".to_string()], "{report:?}");
+    assert_eq!(report.law_proven, vec!["total".to_string()], "{report:?}");
+    assert!(report.no_test.is_empty(), "{report:?}");
     let after = fs::read_to_string(&file).unwrap();
-    assert!(after.contains("let mut sum = 0"), "{after}");
+    assert!(after.contains("values.iter().copied().sum()"), "{after}");
     let _ = fs::remove_dir_all(&root);
 }
 

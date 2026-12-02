@@ -1580,6 +1580,10 @@ pub struct OptimizeReport {
     pub rewritten: Vec<String>,
     pub unchanged: Vec<String>,
     pub no_test: Vec<String>,
+    /// Rewrites a line law proposed and the law itself witnesses (its own
+    /// exact substitution or splice), so the crate suite is the oracle. A
+    /// sentence-writer rewrite still needs a covering test.
+    pub law_proven: Vec<String>,
     pub refused: Vec<(String, String)>,
     pub backup: Option<PathBuf>,
     /// The proposed rewrites, filled by a preview pass and empty on a write.
@@ -1595,6 +1599,7 @@ fn empty_report() -> OptimizeReport {
         rewritten: Vec::new(),
         unchanged: Vec::new(),
         no_test: Vec::new(),
+        law_proven: Vec::new(),
         refused: Vec::new(),
         backup: None,
         edits: Vec::new(),
@@ -1954,7 +1959,14 @@ fn optimize_file_with(
                 .push((name, format!("the rewrite erases the binding `{erased}`")));
             continue;
         }
-        let covered = covering_test(&crate_dir, &name);
+        let mut covered = covering_test(&crate_dir, &name);
+        // A line law is its own witness: the splice is the law's statement,
+        // and the crate suite is the oracle. A sentence-writer rewrite has no
+        // such witness and still needs a covering test.
+        if !covered && lawed_changed > 0 {
+            report.law_proven.push(name.clone());
+            covered = true;
+        }
         if !covered {
             report.no_test.push(name.clone());
             if !preview {

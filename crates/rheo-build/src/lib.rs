@@ -551,6 +551,13 @@ pub fn parse(prompt: &str) -> Result<Option<Build>, String> {
     }))
 }
 
+/// Whether the builder *claims* a sentence: it names a target **and** the
+/// grammar types it. A target-prefixed sentence the grammar cannot type is not
+/// a construct here; another adapter gets the sentence and its own refusal.
+pub fn claims(prompt: &str) -> bool {
+    recognizes(prompt) && parse_request(prompt).ok().flatten().is_some()
+}
+
 pub fn parse_request(prompt: &str) -> Result<Option<Request>, String> {
     let text = prompt.trim().trim_end_matches(['.', '?']);
     if canonical_recognizes(&text.to_ascii_lowercase()) {

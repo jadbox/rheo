@@ -848,6 +848,9 @@ fn print_optimize_report(file: &Path, report: &rheo_host::update::OptimizeReport
     for name in &report.no_test {
         println!("  {name:<24} skipped: no test names it");
     }
+    for name in &report.law_proven {
+        println!("  {name:<24} by law witness (the crate suite is the oracle)");
+    }
     for (name, reason) in &report.refused {
         println!("  {name:<24} refused: {reason}");
     }

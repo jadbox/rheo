@@ -160,11 +160,15 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
    name that is a prefix of a longer token still refuses. End-to-end, an
    agent-written `first_word` in `tmpagent/opt-probe` was rewritten by the law
    with its covering test, tests green, and re-optimised to canonical. (c)
-   **Done:** a reduction's integer type is the declaration's. (d) General
-   function synthesis beyond literal templates still refuses by name
-   (`parse_tags` from prose), and a `Code a typescript function … in x.ts`
-   prompt is claimed by a similarly named book before the builder — both named
-   targets.
+   **Done:** a reduction's integer type is the declaration's. (d) **Done:** a line law is its own witness, so the 12 no-test proposals are
+   apply-eligible; on a clean checkout the probe applied **8**, reverted **4**
+   in one batch (a substituted `&(expr?)` borrow the compiler refuses) and left
+   **4** refused. A sentence-writer rewrite still needs a covering test. (e) **Done:** the builder claims only what it types, and the literal wrapper
+   `returns a string that contains X` → `returns X` delegates to the adapter, so
+   `Make a rust function named join_tags(tags: &[&str]) -> String that returns a
+   string that contains the tags joined by commas` writes `tags.join(", ")`;
+   without a signature it refuses by name (`a join needs the declared
+   signature`), never a guessed split.
 6. **Item 9 (tooling).** Needs item 8's F1–F3, C1–C3, R1–R3; only the A road is
    done. Re-read `docs/plantools.md` against the measured state before starting.
 7. **`Body` is a second tree.** Extract `synth_body::from_spec_block`, re-point
