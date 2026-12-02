@@ -48,7 +48,7 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 | Dogfood `tmpagent` **†** | **1769/1773 exact, 1712 byte-exact, 1 not-exact, 5 refused** (292 dirs, 502 files) | real agent-written code; decision 0178 names 433 callables at their binding sites (`test("label")`, `bench.add('x')`), with 12 `describe` groups; the 5 remaining are the named tail: 2 bodyless `.d.ts`, 2 tail-`if` bodies, and the pre-existing Rust `arm_loop`; the 1 not-exact is a TS fold's `(sum, x)` binders (a loss blocked at the sentence layer; the Rust `else if` is fixed); 12 `.go` files error by name; **25/502 files print 0 functions, 0 yield no body** |
 | Registry | 20 published crates **3113/3113**; 5 JS packages **78/78** | measured sweep; causes closed in `log.md` |
 | Optimizer **†** | 9 crates: **79+ proposals, 170+ refusals, 0 failed**; every rewrite proves it erases no step; self-run on `rheo-rust/src`: **3 proposed, 152 unchanged, 15 refused (each names the binding it would erase), 0 failed** | Rust and TypeScript; a rewrite needs a covering test, a backup, and a closed round trip |
-| Gate **†** | workspace **exit 0** (gate 402, `ff17524f` clean) | 258 binaries; 13-thread cap |
+| Gate **†** | workspace **exit 0** (gate 403, `965dfd10` clean) | 258 binaries; 13-thread cap |
 | Warnings **†** | clippy **0** · build **0** | `--workspace --all-targets` |
 | Construction (prose→code) | **demoed**: `build … into <dir>` writes a CLI, runs its tests and a demo; `add a function … to <file> --yes` appends the function and its test, `cargo check`/`cargo test` green, layout kept; **recognition 19/20 · 9 accepted · 3 misread · 7 slot-frame refusals** | decision 0177: slots, not phrase frames |
 
