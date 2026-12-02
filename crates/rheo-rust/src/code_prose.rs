@@ -1471,7 +1471,10 @@ fn guard_chain(name: &str, body: &str) -> Option<Result<String, String>> {
         if index == 0 {
             clauses.push(arm);
         } else {
-            clauses.push(format!("otherwise [{arm}]"));
+            // An `else if` is a chained arm, not a nested block: the cue sits
+            // outside the arm's own sentence, so the writer collapses it back
+            // to `else if` instead of `else { if … }`.
+            clauses.push(format!("else {arm}"));
         }
     }
     if let Some((value, is_return)) = otherwise {
