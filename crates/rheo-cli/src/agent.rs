@@ -186,12 +186,11 @@ fn run_request(mut request: Request) -> Result<Option<ExitCode>, String> {
         // boundary. `ask` answers the same sentence in the one envelope before
         // this driver runs; a bare `-p` keeps the readable sentence.
         Intent::Construct
-            if !rheo_build::recognizes(&crate::plugin_host::clean_action_prompt(&request.prompt)) =>
+            if !rheo_build::recognizes(&crate::plugin_host::clean_action_prompt(
+                &request.prompt,
+            )) =>
         {
-            return Err(format!(
-                "refused: {}",
-                rheo_build::refusal(&request.prompt)
-            ));
+            return Err(format!("refused: {}", rheo_build::refusal(&request.prompt)));
         }
         Intent::Action | Intent::Construct => {}
     }
@@ -539,12 +538,15 @@ fn run_plan(
             let mut rows: Vec<Json> = Vec::new();
             for (index, step) in steps.iter().enumerate() {
                 let value = api_json(step.json());
-                let title = json_detail(&value, "title")
-                    .unwrap_or_else(|| format!("step {}", index + 1));
+                let title =
+                    json_detail(&value, "title").unwrap_or_else(|| format!("step {}", index + 1));
                 let label = if index == 0 { "answer" } else { "witness" };
-                // A report's answer is the artifact itself, not its label.
+                // A report's answer is the artifact's own bytes, never the
+                // notes about it; an older report step falls back to its lines.
                 let detail = if index == 0 {
-                    json_lines(&value).unwrap_or(title)
+                    json_detail(&value, "artifact")
+                        .or_else(|| json_lines(&value))
+                        .unwrap_or(title)
                 } else {
                     title
                 };
@@ -558,11 +560,8 @@ fn run_plan(
             // A construction is a declared goal, not an observed page: the
             // basis is declared, and there is no file target until it is
             // written.
-            let mut envelope = rheo_effect::Envelope::rows(
-                None,
-                rheo_effect::Basis::Declared,
-                rows,
-            );
+            let mut envelope =
+                rheo_effect::Envelope::rows(None, rheo_effect::Basis::Declared, rows);
             envelope.reason_code = "reported".to_string();
             println!("{}", envelope.render());
         } else {
@@ -578,8 +577,8 @@ fn run_plan(
         let mut rows: Vec<Json> = Vec::new();
         for (index, step) in steps.iter().enumerate() {
             let value = api_json(step.json());
-            let title = json_detail(&value, "title")
-                .unwrap_or_else(|| format!("step {}", index + 1));
+            let title =
+                json_detail(&value, "title").unwrap_or_else(|| format!("step {}", index + 1));
             let label = if index == 0 { "answer" } else { "witness" };
             rows.push(Json::object(vec![
                 ("label", Json::string(label)),
@@ -588,8 +587,7 @@ fn run_plan(
             ]));
         }
         let rows: Vec<plugin_api::Json> = rows.iter().map(ask::plugin_json).collect();
-        let mut envelope =
-            rheo_effect::Envelope::rows(None, rheo_effect::Basis::None, rows);
+        let mut envelope = rheo_effect::Envelope::rows(None, rheo_effect::Basis::None, rows);
         envelope.reason_code = "confirmation_required".to_string();
         envelope.next = vec!["--yes".to_string()];
         println!("{}", envelope.render());
@@ -820,8 +818,8 @@ fn run_plan(
             rows.push(answer);
             for (index, step) in steps.iter().enumerate() {
                 let value = api_json(step.json());
-                let title = json_detail(&value, "title")
-                    .unwrap_or_else(|| format!("step {}", index + 1));
+                let title =
+                    json_detail(&value, "title").unwrap_or_else(|| format!("step {}", index + 1));
                 rows.push(Json::object(vec![
                     ("label", Json::string("witness")),
                     ("detail", Json::string(&title)),
@@ -845,8 +843,12 @@ fn run_plan(
         // uses.
         let rows: Vec<plugin_api::Json> = rows.iter().map(ask::plugin_json).collect();
         let mut envelope = rheo_effect::Envelope::rows(first, source, rows);
-        envelope.reason_code =
-            if execution.verified { "applied" } else { "not_applied" }.to_string();
+        envelope.reason_code = if execution.verified {
+            "applied"
+        } else {
+            "not_applied"
+        }
+        .to_string();
         if !execution.verified {
             envelope.status = rheo_effect::Status::Refused;
             envelope.reason = detail.clone();

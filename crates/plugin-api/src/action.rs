@@ -104,10 +104,45 @@ pub fn split_clauses(prompt: &str, starts_clause: &dyn Fn(&str) -> bool) -> Vec<
 }
 
 /// A step that only reports an observation. It never changes the workspace.
+/// The artifact is its own bytes — the thing a caller may write or compile —
+/// so notes about it are separate fields, never lines appended to it.
 #[derive(Debug, Clone)]
 pub struct ReportStep {
     pub title: String,
-    pub lines: Vec<String>,
+    /// Lines that introduce the artifact (a source attribution).
+    pub preamble: Vec<String>,
+    pub artifact: String,
+    /// Observations about the artifact: never part of it.
+    pub notes: Vec<String>,
+}
+
+impl ReportStep {
+    pub fn new(title: impl Into<String>, artifact: impl Into<String>) -> Self {
+        Self {
+            title: title.into(),
+            preamble: Vec::new(),
+            artifact: artifact.into(),
+            notes: Vec::new(),
+        }
+    }
+
+    pub fn preamble(mut self, line: impl Into<String>) -> Self {
+        self.preamble.push(line.into());
+        self
+    }
+
+    pub fn note(mut self, line: impl Into<String>) -> Self {
+        self.notes.push(line.into());
+        self
+    }
+
+    /// The artifact with its preamble and notes, for a human reader.
+    pub fn lines(&self) -> Vec<String> {
+        let mut lines = self.preamble.clone();
+        lines.extend(self.artifact.lines().map(str::to_string));
+        lines.extend(self.notes.iter().cloned());
+        lines
+    }
 }
 
 impl StepKind for ReportStep {
@@ -121,18 +156,19 @@ impl StepKind for ReportStep {
 
     fn preview(&self) -> Vec<String> {
         let mut lines = vec![self.title.clone()];
-        lines.extend(self.lines.iter().take(20).cloned());
+        lines.extend(self.lines().into_iter().take(20));
         lines
     }
 
     fn json(&self) -> Json {
+        let strings = |lines: &[String]| Json::array(lines.iter().map(Json::string).collect());
         Json::object(vec![
             ("kind", Json::string("report")),
             ("title", Json::string(&self.title)),
-            (
-                "lines",
-                Json::array(self.lines.iter().map(Json::string).collect()),
-            ),
+            ("artifact", Json::string(&self.artifact)),
+            ("preamble", strings(&self.preamble)),
+            ("notes", strings(&self.notes)),
+            ("lines", strings(&self.lines())),
         ])
     }
 
@@ -184,6 +220,23 @@ mod tests {
             basis: None,
         };
         assert_eq!(edit_plan(step).len(), 1);
+    }
+
+    #[test]
+    fn a_report_artifact_is_its_own_bytes() {
+        // A note about an artifact never enters the artifact a caller compiles.
+        let step = ReportStep::new("constructed artifact", "fn main() {}\n")
+            .preamble("source: a.rs (explicit)")
+            .note("note: constructed, not observed");
+        assert_eq!(step.artifact, "fn main() {}\n");
+        assert_eq!(
+            step.lines(),
+            vec![
+                "source: a.rs (explicit)".to_string(),
+                "fn main() {}".to_string(),
+                "note: constructed, not observed".to_string(),
+            ]
+        );
     }
 
     #[test]

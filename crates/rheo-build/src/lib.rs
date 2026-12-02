@@ -12,7 +12,7 @@ use profile::Target;
 use std::path::PathBuf;
 
 pub use rheo_effect::{
-    ArgKind, Args, EffectDefinition, Page, PageCatalog, PageEffect, PagePart, RenderClass,
+    ArgKind, Args, EffectDefinition, Page, PageCatalog, PageEffect, PagePart, RenderClass, Row,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -999,15 +999,27 @@ mod format_utc;
 /// embedded verbatim, so the generated program runs one implementation.
 const CLOCK_HELPERS: &str = include_str!("rows/format_utc.rs");
 
+/// The builder's target: the Rust effect server. A second target is a second
+/// row per kind, never a renderer branch.
+const RUST: &str = "rust";
+
 /// The builder's one catalog row: a chance draw on the Rust server target. A
 /// row is data; the renderer looks it up, so a second kind adds a row, never a
 /// `match` arm.
-const CHANCE_ROW: &str = "    {\n        let (faces, total) = roll(&mut rng, __DICE__, __SIDES__);\n        out.push_str(&total.to_string());\n        notes.push_str(&format!(\"<!-- __DICE__d__SIDES__: {} = {}; seed {} -->\\n\", detail(&faces), total, seed));\n    }\n";
+const CHANCE_ROWS: &[Row] = &[Row {
+    target: RUST,
+    template: "    {\n        let (faces, total) = roll(&mut rng, __DICE__, __SIDES__);\n        out.push_str(&total.to_string());\n        notes.push_str(&format!(\"<!-- __DICE__d__SIDES__: {} = {}; seed {} -->\\n\", detail(&faces), total, seed));\n    }\n",
+    helpers: "",
+}];
 
 /// The clock row: the fixed instant the page was given, ISO 8601. The row
 /// formats the passed `now`, never the build-time clock, so a fixed-instance
 /// page is byte-identical across renders.
-const CLOCK_ROW: &str = "    out.push_str(&format_utc(now));\n";
+const CLOCK_ROWS: &[Row] = &[Row {
+    target: RUST,
+    template: "    out.push_str(&format_utc(now));\n",
+    helpers: CLOCK_HELPERS,
+}];
 
 /// The closed artifact catalog. One row today (`chance`); the chance law and its
 /// bounds live in `rheo-probability`, the Rust spelling lives here.
@@ -1023,8 +1035,7 @@ fn catalog() -> &'static PageCatalog {
                     env: rheo_effect::Env::SEED,
                     cues: &["roll", "dice", "chance"],
                     args: &[("dice", ArgKind::Number), ("sides", ArgKind::Number)],
-                    row: CHANCE_ROW,
-                    helpers: "",
+                    rows: CHANCE_ROWS,
                     parse: parse_chance,
                 },
                 EffectDefinition {
@@ -1039,8 +1050,7 @@ fn catalog() -> &'static PageCatalog {
                         ("instant", ArgKind::Choice(&["now"])),
                         ("format", ArgKind::Choice(&["iso8601"])),
                     ],
-                    row: CLOCK_ROW,
-                    helpers: CLOCK_HELPERS,
+                    rows: CLOCK_ROWS,
                     parse: parse_clock,
                 },
             ],
@@ -1117,13 +1127,9 @@ fn render_effect_server_with(
         });
     }
     let seed = env.contains(rheo_effect::Env::SEED);
-    let prologue = if seed {
-        "    let mut rng = Rng(seed);\n    let mut out = String::new();\n    let mut notes = String::new();\n"
-    } else {
-        "    let mut out = String::new();\n    let mut notes = String::new();\n"
-    };
     let mut body = String::new();
     let mut helpers: Vec<&str> = Vec::new();
+    let mut writes_notes = false;
     for part in &page.parts {
         match part {
             PagePart::Text(text) => {
@@ -1132,12 +1138,12 @@ fn render_effect_server_with(
             // A part kind, not an effect kind: the effect's spelling is the
             // catalog row's, so this match never grows with a new effect.
             PagePart::Effect { effect, .. } => {
-                body.push_str(&catalog.render(effect)?);
-                let row = catalog
-                    .lookup(&effect.kind)
-                    .ok_or_else(|| format!("unknown effect kind {}", effect.kind))?;
-                if !row.helpers.is_empty() && !helpers.contains(&row.helpers) {
-                    helpers.push(row.helpers);
+                let rendered = catalog.render(RUST, effect)?;
+                writes_notes |= rendered.contains("notes.");
+                body.push_str(&rendered);
+                let helper = catalog.row_helpers(RUST, effect)?;
+                if !helper.is_empty() && !helpers.contains(&helper) {
+                    helpers.push(helper);
                 }
             }
             // A fragment is resolved data, never runtime code; the rust server
@@ -1151,6 +1157,24 @@ fn render_effect_server_with(
             }
         }
     }
+    // The buffer's mutability follows the rows: a page whose parts write no
+    // notes declares a shared empty one, so the emitted program compiles
+    // without an unused-mut warning.
+    let notes = if writes_notes {
+        "    let mut notes = String::new();\n"
+    } else {
+        "    let notes = String::new();\n"
+    };
+    let prologue: String = [
+        if seed {
+            "    let mut rng = Rng(seed);\n"
+        } else {
+            ""
+        },
+        "    let mut out = String::new();\n",
+        notes,
+    ]
+    .concat();
     let helper_text = if helpers.is_empty() {
         String::new()
     } else {
@@ -1162,6 +1186,7 @@ fn render_effect_server_with(
     } else {
         ""
     };
+    let dice = if seed { DICE } else { "" };
     let seed_fn = if seed { SEED_FN } else { "" };
     let now_fn = if env.contains(rheo_effect::Env::NOW) {
         NOW_FN
@@ -1171,31 +1196,22 @@ fn render_effect_server_with(
     Ok(EFFECT_SERVER_TEMPLATE
         .replace("__ROUTE__", &escape_rust(route))
         .replace("__TIME_IMPORT__", time_import)
+        .replace("__DICE__", dice)
         .replace("__HELPERS__", &helper_text)
         .replace(
             "__SIGNATURE__",
             &format!("fn page({}) -> String {{", signature.join(", ")),
         )
-        .replace("__PROLOGUE__", prologue)
+        .replace("__PROLOGUE__", &prologue)
         .replace("__CALL_ARGS__", &call.join(", "))
         .replace("__SEED_FN__", seed_fn)
         .replace("__NOW_FN__", now_fn)
         .replace("__PAGE_BODY__", &body))
 }
 
-/// The seed caller, emitted only when a part needs the RNG.
-const SEED_FN: &str = "fn seed() -> u64 {\n    SystemTime::now()\n        .duration_since(UNIX_EPOCH)\n        .map(|duration| duration.as_nanos() as u64)\n        .unwrap_or(0)\n}\n\n";
-
-/// The now caller, emitted only when a part needs the clock.
-const NOW_FN: &str = "fn now() -> u64 {\n    SystemTime::now()\n        .duration_since(UNIX_EPOCH)\n        .map(|duration| duration.as_secs())\n        .unwrap_or(0)\n}\n\n";
-
-const EFFECT_SERVER_TEMPLATE: &str = r#"use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
-__TIME_IMPORT__
-
-const ROUTE: &str = "__ROUTE__";
-
-struct Rng(u64);
+/// The dice machinery, emitted only when a part needs the RNG: a clock-only
+/// page's program does not carry a dead dice module.
+const DICE: &str = r#"struct Rng(u64);
 
 impl Rng {
     fn next(&mut self) -> u64 {
@@ -1239,7 +1255,21 @@ fn detail(faces: &[u32]) -> String {
         .join(" + ")
 }
 
-__HELPERS____SIGNATURE__
+"#;
+
+/// The seed caller, emitted only when a part needs the RNG.
+const SEED_FN: &str = "fn seed() -> u64 {\n    SystemTime::now()\n        .duration_since(UNIX_EPOCH)\n        .map(|duration| duration.as_nanos() as u64)\n        .unwrap_or(0)\n}\n\n";
+
+/// The now caller, emitted only when a part needs the clock.
+const NOW_FN: &str = "fn now() -> u64 {\n    SystemTime::now()\n        .duration_since(UNIX_EPOCH)\n        .map(|duration| duration.as_secs())\n        .unwrap_or(0)\n}\n\n";
+
+const EFFECT_SERVER_TEMPLATE: &str = r#"use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+__TIME_IMPORT__
+
+const ROUTE: &str = "__ROUTE__";
+
+__DICE____HELPERS____SIGNATURE__
 __PROLOGUE____PAGE_BODY__
     format!("<html>\n<body>\n<p>{out}</p>\n{notes}</body>\n</html>")
 }
@@ -2479,6 +2509,12 @@ mod tests {
         assert!(source.contains("format_utc(now)"), "{source}");
         assert!(source.contains("fn now() -> u64"), "{source}");
         assert!(!source.contains("let mut rng = Rng(seed)"), "{source}");
+        // No part writes a note, so the buffer is not declared mutable.
+        assert!(source.contains("let notes = String::new();"), "{source}");
+        assert!(!source.contains("let mut notes"), "{source}");
+        // No part needs the RNG, so the dice module is not carried at all.
+        assert!(!source.contains("struct Rng"), "{source}");
+        assert!(!source.contains("fn roll("), "{source}");
         assert!(!source.contains("fn seed()"), "{source}");
     }
 

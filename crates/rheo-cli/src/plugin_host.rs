@@ -643,22 +643,20 @@ impl ClausePlanner for BuildPlanner<'_> {
                 })
             }
             None => {
-                let mut lines: Vec<String> = Vec::new();
+                // The artifact is the rendered bytes, exactly; the source line
+                // and the hints are notes about it, never part of it.
+                let mut step = plugin_api::ReportStep::new("constructed artifact", rendered)
+                    .note("note: constructed, not observed")
+                    .note("add `in <file>` to write this artifact");
                 if let Some(source) = &source {
                     let basis = match basis {
                         rheo_build::SourceBasis::Explicit => "explicit",
                         rheo_build::SourceBasis::Scope => "scope",
                         rheo_build::SourceBasis::None => "none",
                     };
-                    lines.push(format!("source: {source} ({basis})"));
+                    step = step.preamble(format!("source: {source} ({basis})"));
                 }
-                lines.extend(rendered.lines().map(str::to_string));
-                lines.push("note: constructed, not observed".to_string());
-                lines.push("add `in <file>` to write this artifact".to_string());
-                Box::new(plugin_api::ReportStep {
-                    title: "constructed artifact".to_string(),
-                    lines,
-                })
+                Box::new(step)
             }
         };
         Claim::Plan(vec![step])

@@ -250,14 +250,19 @@ rows.
       so the builder has no per-cue scan; an unknown cue refuses with the
       catalog's vocabulary. The clock row (E5) is the mixed-page falsifier.
 
-- [ ] **E3. Declarative renderer table.**
+- [x] **E3. Declarative renderer table.**
       Rows keyed by typed target/effect/node; templates carry validated holes;
       rows carry `helpers`, `env`, and `conformance`. Validate at load: an
       unknown effect/node/hole is a refusal, not a runtime miss.
       Files: `crates/rheo-effect` (loader/validator), `crates/rheo-build`
       (recursive renderer).
       Gate: a missing row refuses before code emission; a hole typo fails at
-      load; a target row compiles; no stringly runtime lookup.
+      load; a target row compiles; no stringly runtime lookup. **Landed:**
+      `Row { target, template, helpers }`, `EffectDefinition.rows`, a joint
+      kind namespace at load (unique kinds, unique targets, holes checked
+      against the schema), `PageCatalog::render(target, effect)` refusing a
+      target with no row, helpers per row, and the dice module emitted only when
+      a part needs the RNG — a clock page compiles with `-D warnings`.
 
 - [ ] **E4. Value vs state and the environment contract.**
       Value effects are page templates; state effects contribute a server

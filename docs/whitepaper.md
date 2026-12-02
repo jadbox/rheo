@@ -3362,7 +3362,9 @@ drifts from the other. The artifact slot carries the typed spec, its rendered
 source, and the deduped `basis` of its parts: a page is not one source, so a
 mixed page names each part's row rather than over-attributing one label. A
 volatile effect is never frozen into it — a clock artifact states
-`now`, not a timestamp.
+`now`, not a timestamp. A report's artifact is its own bytes: a source
+attribution or a write hint is a note beside it, never a line appended to the
+artifact a caller may compile.
 
 **Two registries, one catalog.** A prompt capability is a predicate over text,
 dispatched in registration order with first-wins precedence: a probability
@@ -3400,8 +3402,10 @@ resolvers; an unknown kind, an unknown argument, or a wrong type refuses before
 anything renders. A part with no basis refuses: an unattributed value is a
 refusal, never a silence to render. Arguments are typed (`ArgValue`). The renderer is a table
 lookup: a part resolves to its kind's per-target row with the row's holes filled,
-and a target with no row for that kind refuses before code is emitted. A
-per-effect branch in a renderer is a law that failed to become a row.
+and a target with no row for that kind refuses before code is emitted. A row's
+holes are checked at load against the kind's schema, so an unknown hole is a
+refusal before any request is served. A per-effect branch in a renderer is a law
+that failed to become a row.
 
 The prompt's only composition surface is the placeholder: one scanner hands the
 inside text to the catalog, and the cue and the argument grammar are rows. A

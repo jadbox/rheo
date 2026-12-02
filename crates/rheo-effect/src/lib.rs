@@ -174,10 +174,42 @@ pub const ENV_AXES: [(&str, Env); 3] = [
     ("state", Env::STATE),
 ];
 
+/// One target's row: the target it spells (a language or runtime name), the
+/// template with `__NAME__` holes, and the helpers that template needs. A
+/// target with no row refuses before code is emitted; the row is data, so a
+/// second target is a second row, not a renderer branch.
+#[derive(Debug, Clone, Copy)]
+pub struct Row {
+    pub target: &'static str,
+    pub template: &'static str,
+    pub helpers: &'static str,
+}
+
+impl Row {
+    /// The template's hole names, in first-appearance order. A scan consumes
+    /// both delimiters, so a repeated hole is one name and a closing delimiter
+    /// never starts the next hole.
+    fn holes(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut rest = self.template;
+        while let Some(at) = rest.find("__") {
+            let after = &rest[at + 2..];
+            let Some(close) = after.find("__") else {
+                break;
+            };
+            let name = after[..close].to_ascii_lowercase();
+            if !out.contains(&name) {
+                out.push(name);
+            }
+            rest = &after[close + 2..];
+        }
+        out
+    }
+}
+
 /// One effect kind the catalog admits: the class, the cues that name it in a
 /// placeholder, the argument schema, the parser that reads a cue's arguments,
-/// and the target row that spells it. `row` is a template with `__NAME__`
-/// holes.
+/// and one row per target that spells it.
 #[derive(Debug, Clone)]
 pub struct EffectDefinition {
     pub kind: &'static str,
@@ -192,10 +224,9 @@ pub struct EffectDefinition {
     /// (`[roll …]`, `[dice …]`). A cue is syntax; the kind is identity.
     pub cues: &'static [&'static str],
     pub args: &'static [(&'static str, ArgKind)],
-    pub row: &'static str,
-    /// Row-specific helper functions, emitted once per page when a part needs
-    /// them (a clock's ISO formatter). Empty for a self-contained row.
-    pub helpers: &'static str,
+    /// The targets this kind can be spelled for. Empty is a load error: a kind
+    /// with no row can never render.
+    pub rows: &'static [Row],
     /// Read the cue and the text after it into the row's typed arguments.
     /// The cue is passed because two cues may name one kind with a different
     /// declared scope (`[server …]` vs `[client …]`).
@@ -242,6 +273,30 @@ impl PageCatalog {
                     "`{}` is both an effect and a fragment",
                     definition.kind
                 ));
+            }
+            if definition.rows.is_empty() {
+                return Err(format!("`{}` has no rows", definition.kind));
+            }
+            for (at, row) in definition.rows.iter().enumerate() {
+                if definition.rows[..at]
+                    .iter()
+                    .any(|prior| prior.target == row.target)
+                {
+                    return Err(format!(
+                        "`{}` has two rows for target `{}`",
+                        definition.kind, row.target
+                    ));
+                }
+                for hole in row.holes() {
+                    if !definition.args.iter().any(|(name, _)| *name == hole) {
+                        return Err(format!(
+                            "the `{}` row for `{}` has an unknown hole `__{}__`",
+                            row.target,
+                            definition.kind,
+                            hole.to_ascii_uppercase()
+                        ));
+                    }
+                }
             }
         }
         for (at, definition) in fragments.iter().enumerate() {
@@ -396,14 +451,33 @@ impl PageCatalog {
         Ok(())
     }
 
-    /// The row with its holes filled. Validation is the parse-time duty; a miss
-    /// here is a programming error, not user input.
-    pub fn render(&self, effect: &PageEffect) -> Result<String, String> {
+    /// The row a target spells for a kind, or a refusal naming both. A target
+    /// with no row refuses before code is emitted.
+    pub fn row(&self, target: &str, kind: &str) -> Result<&Row, String> {
+        let definition = self
+            .lookup(kind)
+            .ok_or_else(|| format!("unknown effect kind `{kind}`"))?;
+        definition
+            .rows
+            .iter()
+            .find(|row| row.target == target)
+            .ok_or_else(|| format!("`{kind}` has no row for target `{target}`"))
+    }
+
+    /// The helpers the target's row needs; empty for a self-contained row.
+    pub fn row_helpers(&self, target: &str, effect: &PageEffect) -> Result<&'static str, String> {
+        Ok(self.row(target, &effect.kind)?.helpers)
+    }
+
+    /// The target's row with its holes filled. Validation is the parse-time
+    /// duty, so a miss here is a programming error, not user input.
+    pub fn render(&self, target: &str, effect: &PageEffect) -> Result<String, String> {
         self.validate_effect(effect)?;
         let definition = self
             .lookup(&effect.kind)
             .ok_or_else(|| format!("unknown effect kind `{}`", effect.kind))?;
-        let mut row = definition.row.to_string();
+        let row = self.row(target, &effect.kind)?;
+        let mut text = row.template.to_string();
         for (name, _) in definition.args {
             let value = effect
                 .args
@@ -412,9 +486,9 @@ impl PageCatalog {
                 .find(|(declared, _)| declared == name)
                 .map(|(_, value)| value.text())
                 .ok_or_else(|| format!("`{}` needs `{name}`", definition.kind))?;
-            row = row.replace(&format!("__{}__", name.to_ascii_uppercase()), &value);
+            text = text.replace(&format!("__{}__", name.to_ascii_uppercase()), &value);
         }
-        Ok(row)
+        Ok(text)
     }
 }
 
@@ -782,8 +856,11 @@ mod tests {
                 env: Env::SEED,
                 cues: &["roll", "dice", "chance"],
                 args: &[("dice", ArgKind::Number), ("sides", ArgKind::Number)],
-                row: "roll(__DICE__, __SIDES__)",
-                helpers: "",
+                rows: &[Row {
+                    target: "rust",
+                    template: "roll(__DICE__, __SIDES__)",
+                    helpers: "",
+                }],
                 parse: |_cue, text| {
                     let (dice, sides) = text.split_once('d').ok_or("a roll needs `NdM`")?;
                     Ok(Args::new([
@@ -829,7 +906,7 @@ mod tests {
     fn a_catalog_renders_a_declared_row_and_refuses_an_unknown_one() {
         let catalog = one_row_catalog();
         let effect = PageEffect::new("chance", Args::new([("dice", 2), ("sides", 6)]));
-        assert_eq!(catalog.render(&effect).expect("row"), "roll(2, 6)");
+        assert_eq!(catalog.render("rust", &effect).expect("row"), "roll(2, 6)");
         assert!(
             catalog
                 .validate_effect(&PageEffect::new("clock", Args::default()))
@@ -980,8 +1057,11 @@ mod tests {
             env: Env::empty(),
             cues: &["author"],
             args: &[],
-            row: "",
-            helpers: "",
+            rows: &[Row {
+                target: "rust",
+                template: "",
+                helpers: "",
+            }],
             parse: |_cue, _text| Ok(Args::default()),
         };
         let error = PageCatalog::new(
@@ -998,6 +1078,72 @@ mod tests {
         assert!(error.contains("both an effect and a fragment"), "{error}");
     }
 
+    fn row_catalog(rows: &'static [Row]) -> Result<PageCatalog, String> {
+        PageCatalog::new(
+            vec![EffectDefinition {
+                kind: "chance",
+                class: RenderClass::Value,
+                basis: Basis::Declared,
+                env: Env::empty(),
+                cues: &["roll"],
+                args: &[("dice", ArgKind::Number)],
+                rows,
+                parse: |_cue, _text| Ok(Args::default()),
+            }],
+            vec![],
+        )
+    }
+
+    #[test]
+    fn a_hole_typo_refuses_at_load() {
+        let error = row_catalog(&[Row {
+            target: "rust",
+            template: "roll(__DICE__, __SIDE__)",
+            helpers: "",
+        }])
+        .expect_err("unknown hole")
+        .to_string();
+        assert!(error.contains("unknown hole `__SIDE__`"), "{error}");
+    }
+
+    #[test]
+    fn a_missing_target_row_refuses_before_rendering() {
+        let catalog = row_catalog(&[Row {
+            target: "rust",
+            template: "roll(__DICE__)",
+            helpers: "",
+        }])
+        .expect("one row");
+        let effect = PageEffect::new("chance", Args::new([("dice", 2)]));
+        assert_eq!(catalog.render("rust", &effect).expect("row"), "roll(2)");
+        let error = catalog
+            .render("ts", &effect)
+            .expect_err("no ts row")
+            .to_string();
+        assert!(error.contains("no row for target `ts`"), "{error}");
+    }
+
+    #[test]
+    fn one_target_has_one_row_and_a_kind_has_a_row() {
+        let two = row_catalog(&[
+            Row {
+                target: "rust",
+                template: "",
+                helpers: "",
+            },
+            Row {
+                target: "rust",
+                template: "",
+                helpers: "",
+            },
+        ])
+        .expect_err("two rows")
+        .to_string();
+        assert!(two.contains("two rows for target `rust`"), "{two}");
+        let none = row_catalog(&[]).expect_err("no rows").to_string();
+        assert!(none.contains("has no rows"), "{none}");
+    }
+
     #[test]
     fn two_rows_for_one_kind_refuse_at_load() {
         let row = EffectDefinition {
@@ -1007,8 +1153,11 @@ mod tests {
             env: Env::empty(),
             cues: &["roll"],
             args: &[],
-            row: "",
-            helpers: "",
+            rows: &[Row {
+                target: "rust",
+                template: "",
+                helpers: "",
+            }],
             parse: |_cue, _text| Ok(Args::default()),
         };
         let error = PageCatalog::new(vec![row.clone(), row], vec![])
