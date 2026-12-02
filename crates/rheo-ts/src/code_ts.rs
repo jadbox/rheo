@@ -202,6 +202,14 @@ pub fn entry_point(source: &str, name: &str) -> bool {
     })
 }
 
+/// Whether the text spells a function at all: the floor a reader must meet
+/// before an empty list may count as a clean pass (law 19). A file that spells
+/// `function` or an arrow but yields no name is a refused read, not a quiet
+/// zero.
+pub fn declares_a_function(source: &str) -> bool {
+    source.contains("function ") || source.contains("=>")
+}
+
 pub fn function_names(source: &str) -> Vec<String> {
     // The parse tree is authoritative, and the string scan is a floor: a
     // grammar that cannot read a dialect must not hide a function the older
@@ -1426,29 +1434,27 @@ fn block_clauses(block: &str) -> Result<Vec<String>, String> {
     Ok(clauses)
 }
 
-/// The parse tree for a JavaScript source, or nothing when the grammar cannot
-/// read it (TypeScript annotations, for now: those keep the string reader).
+/// The parse tree for a TypeScript source, or nothing when no grammar reads it.
+///
+/// TypeScript and TSX are one language with two spellings of the same syntax:
+/// the plain grammar rejects JSX, and the TSX grammar rejects the `<T>expr`
+/// type assertion that a `.ts` file may use. Trying TSX first would refuse a
+/// legal assertion; trying it second refuses nothing, because a file only the
+/// TSX grammar reads is JSX. JavaScript is the third spelling, for a file with
+/// no annotations at all.
 fn ts_tree(source: &str) -> Option<tree_sitter::Tree> {
     let mut parser = tree_sitter::Parser::new();
-    // The TypeScript grammar reads JavaScript too; the JavaScript grammar is a
-    // fallback for a file the TS grammar rejects.
-    let parsed = parser
-        .set_language(&tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into())
-        .ok()
-        .and_then(|()| parser.parse(source, None))
-        .filter(|tree| !tree.root_node().has_error())
-        .or_else(|| {
-            parser
-                .set_language(&tree_sitter_javascript::LANGUAGE.into())
-                .ok()
-                .and_then(|()| parser.parse(source, None))
-                .filter(|tree| !tree.root_node().has_error())
-        })?;
-    let tree = parsed;
-    if tree.root_node().has_error() {
-        return None;
-    }
-    Some(tree)
+    let grammars = [
+        tree_sitter_typescript::LANGUAGE_TYPESCRIPT,
+        tree_sitter_typescript::LANGUAGE_TSX,
+        tree_sitter_javascript::LANGUAGE,
+    ];
+    grammars.into_iter().find_map(|grammar| {
+        parser.set_language(&grammar.into()).ok()?;
+        parser
+            .parse(source, None)
+            .filter(|tree| !tree.root_node().has_error())
+    })
 }
 
 /// Every function binding at module level: a declaration, or a variable whose

@@ -1950,6 +1950,12 @@ every nested body is unverifiable while the *emitted* code is correct.
 branch, which changes the program. A run of `elif`s nests, one `otherwise`
 inside the previous, at any depth, and the writer spells `elif` at that depth.
 
+**TypeScript and TSX are one language.** The plain grammar rejects JSX; the TSX
+grammar rejects the `<T>expr` assertion a `.ts` file may use. Reading tries the
+plain grammar, then TSX, then JavaScript, because a file only the TSX grammar
+accepts is JSX — no extension decides the language, the source does. And a file
+that spells a function but yields no name refuses; a silent zero is not a pass.
+
 **A scope may bind nothing.** `with `resource` [ … ]` states a manager whose
 lifetime the block owns without naming its value; `with `resource` as `name``
 states the same scope with a binding. The relation is one (resource, binder);

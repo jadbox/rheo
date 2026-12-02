@@ -491,7 +491,17 @@ fn check_py(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRepor
 
 fn check_ts(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckReport, String> {
     let mut report = CheckReport::default();
-    for name in rheo_ts::function_names(source) {
+    let names = rheo_ts::function_names(source);
+    // A file that spells functions but yields no body is a refusal, not a
+    // clean pass: a scan that reads nothing is not a pass (law 19).
+    if names.is_empty() && rheo_ts::declares_a_function(source) {
+        report.refused.push((
+            "<file>".to_string(),
+            "the file names functions but none was read".to_string(),
+        ));
+        return Ok(report);
+    }
+    for name in names {
         let Some((start, end)) = rheo_ts::function_range(source, &name) else {
             continue;
         };
