@@ -1389,6 +1389,22 @@ an `if`/`while` condition keeps the binding. The law is line-local and its
 oracle is the crate's own test suite; a candidate without a covering test is
 refused, not rewritten.
 
+**A single-read local is its value.** `let x = e;` immediately followed by the
+statement that reads `x` exactly once may be replaced by that statement with
+`e` at the read: the name disappears because every use did, and the value is
+evaluated once at the same point in the sequence. A second read, an intervening
+statement between the declaration and the use, a use inside a closure that may
+run later, or a non-adjacent use keeps the binding. A rewrite that removes the
+name without substituting its initializer at the covered use is an erasure and
+still refuses; the guard is use-coverage, never name-presence. The covering
+test remains the oracle.
+
+**A reduction's integer type is the declaration.** A sum, product, minimum, or
+maximum emits the integer type the signature returns; `i64` is only the
+unannotated default. Assuming `i64` made the optimizer refuse its own applied
+rewrite (`-> i32` against an assumed `i64`), so a law that cannot re-read its
+own output is not a law. A non-integer return still refuses by name.
+
 **A pre-existing failure keeps its identity.** A write or a rewrite runs the
 project's tests before and after, and a failure that was already there is not
 the candidate's defect. But a test is pre-existing only when it fails the same

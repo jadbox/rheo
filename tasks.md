@@ -50,6 +50,7 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 | Optimizer **†** | 9 crates: **79+ proposals, 170+ refusals, 0 failed**; every rewrite proves it erases no step; self-run on `rheo-rust/src`: **3 proposed, 152 unchanged, 15 refused (each names the binding it would erase), 0 failed** | Rust and TypeScript; a rewrite needs a covering test, a backup, and a closed round trip |
 | Gate **†** | workspace **exit 0** (gate 417, `88ba03d8` clean) | 260 binaries; 13-thread cap |
 | Warnings **†** | clippy **0** · build **0** | `--workspace --all-targets` |
+| Daily dogfood **†** | Rust function **generated, compiled, test green**; TS function **generated, `tsc --strict` exit 0**; optimizer on an agent-written probe **1 rewritten, 1 unchanged, 0 refused** (loop → `iter().sum()`, backup + covering test) | `tmpagent/daily-probe`, `tmpagent/opt-probe` (git-ignored); targets: `in <file>` accepts only `.rs/.html/.md/.json/.txt`; `erased_binding` is name-presence, not use-coverage; the function grammar is a literal seed |
 | Construction (prose→code) | **demoed**: `build … into <dir>` writes a CLI, runs its tests and a demo; `add a function … to <file> --yes` appends the function and its test, `cargo check`/`cargo test` green, layout kept; **recognition 19/20 · 9 accepted · 3 misread · 7 slot-frame refusals** | decision 0177: slots, not phrase frames |
 
 ## Next work (value order)
@@ -145,8 +146,19 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
    place with the result and the reopen condition. The L7 lift law stays as a
    design option, not work. The next effort is the clause/mechanism tables and
    binding-preserving rewrites.
-5. **The optimizer's remaining churn.** 11 proposals are still re-indent churn
-   (no law yet); the LSP index budget is wall-clock (open defect).
+5. **The optimizer's remaining churn, named by the 2026-12-02 dogfood.**
+   (a) `in <file>` splits only `.rs/.html/.md/.json/.txt`, so a TypeScript
+   prompt cannot name its file — replace the literal list with the adapter
+   registry's extension set. (b) `erased_binding` refuses on name-presence; the
+   whitepaper now states the single-read substitution law (a name that vanishes
+   because its one adjacent use was replaced by its initializer is not an
+   erasure), waiting for its gated implementation; measured 15 refusals in
+   `rheo-rust/src` and 5 in `spec_rust.rs`. (c) A reduction's integer type is
+   now the declaration's (fixed: the emitter no longer refuses `-> i32`), so
+   the optimizer is idempotent on its own loop→sum rewrite. (d) General
+   function synthesis beyond literal templates refuses by name
+   (`parse_tags` from prose). Recorded in
+   `docs/brainstorming/2026-12-02-daily-dogfood.md`.
 6. **Item 9 (tooling).** Needs item 8's F1–F3, C1–C3, R1–R3; only the A road is
    done. Re-read `docs/plantools.md` against the measured state before starting.
 7. **`Body` is a second tree.** Extract `synth_body::from_spec_block`, re-point

@@ -830,10 +830,39 @@ pub(crate) fn synth_rust_body(
             if !transform.prefix.is_empty() {
                 return Err("a reduction after statements is not declared for Rust".to_string());
             }
-            let expected = match reduction {
-                Reduction::Count => "usize",
-                Reduction::Average => "f64",
-                _ => "i64",
+            // The declaration states an integer reduction's type: `i64` is the
+            // unannotated default, not a fact that overrides `-> i32`. The
+            // iterator's `.sum()` infers the declared type from the return.
+            let declared_integer = |ty: &str| {
+                matches!(
+                    ty,
+                    "i8" | "i16"
+                        | "i32"
+                        | "i64"
+                        | "i128"
+                        | "isize"
+                        | "u8"
+                        | "u16"
+                        | "u32"
+                        | "u64"
+                        | "u128"
+                        | "usize"
+                )
+            };
+            let expected: String = match reduction {
+                Reduction::Count => "usize".to_string(),
+                Reduction::Average => "f64".to_string(),
+                _ => signature
+                    .and_then(signature_parts)
+                    .map(|(_, _, ret)| {
+                        if transform.fallible {
+                            result_ok(&ret).unwrap_or(ret)
+                        } else {
+                            ret
+                        }
+                    })
+                    .filter(|ty| declared_integer(ty))
+                    .unwrap_or_else(|| "i64".to_string()),
             };
             let (signature_text, name, iter) = match signature {
                 Some(signature) => {

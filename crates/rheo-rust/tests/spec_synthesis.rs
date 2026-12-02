@@ -455,6 +455,17 @@ fn a_predicate_filter_binds_its_element() {
 }
 
 #[test]
+fn an_integer_reduction_takes_the_declared_type() {
+    // `-> i32` is the declaration, not a refusal against an assumed `i64`:
+    // the iterator's `sum()` infers the annotated type.
+    let spec = project_prose("body", "returns the sum of `values`.").expect("spec");
+    let made = synth_with(&spec, Some("pub fn total(values: &[i32]) -> i32")).expect("synth");
+    assert!(made.body.contains(".sum()"), "{}", made.body);
+    // A non-integer return is still a named refusal.
+    assert!(synth_with(&spec, Some("pub fn total(values: &[i32]) -> String")).is_err());
+}
+
+#[test]
 fn a_cloned_filter_states_its_own_form() {
     // The sentence states the clone; the writer does not derive it from the
     // element type.
