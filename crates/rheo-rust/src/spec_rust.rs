@@ -1130,10 +1130,21 @@ fn rust_chain(
                 .parse::<i64>()
                 .map_err(|_| "a filter threshold must be a literal".to_string())?;
             let binder = filter.binder().unwrap_or("x");
-            out.push_str(&format!(
-                ".filter(|{binder}| *{binder} {} {threshold})",
-                filter.operator()
-            ));
+            if is_identifier(binder) {
+                out.push_str(&format!(
+                    ".filter(|{binder}| *{binder} {} {threshold})",
+                    filter.operator()
+                ));
+            } else {
+                // A pattern binder (`&x`) already destructures: the source's
+                // predicate names the inner binding, and a `*` would deref a
+                // reference the pattern removed (`|&x| *&x > 0` is E0614).
+                let inner = binder.trim_start_matches(['&', '*']);
+                out.push_str(&format!(
+                    ".filter(|{binder}| {inner} {} {threshold})",
+                    filter.operator()
+                ));
+            }
         }
     }
     if let Some((param, value)) = &transform.map {
