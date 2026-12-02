@@ -1948,7 +1948,11 @@ step whose text holds its newlines, and a writer re-indents every line by the
 statement's own pad. A reader that joins the span with spaces rewrites a string
 the source wrote, and a blank line inside the span is the string's own paragraph
 break — content, not layout. Nothing else in a body carries a blank line, so
-preserving one never adds a step.
+preserving one never adds a step. A span's lines are also not the body's own:
+the block ends at the first *statement* line at the head's indent, and a
+header-looking line inside the span (`def example():` in a docstring) is the
+string's text, not a function of the module — the measured failure counted 39
+phantom functions across eight packages.
 
 **A self-rewrite is admitted by proof, not by score.** The admissible set is the
 laws' span diffs that keep every named computation, keep every comment, are
@@ -1986,8 +1990,21 @@ states the block that runs when the loop ended without a `break`. The arm is the
 loop's own clause, parsed after the loop's closing bracket, never a sibling
 `otherwise`: a sibling has no owner, so it attaches to whatever `when` is open
 (the measured failure: `an `endwhen` needs a `when``). `else` is the grammar's
-word, as in `try … else …`; an adapter with no such arm refuses it by name, and a
-`while` completion arm is a named gap, not a silent reattachment.
+word, as in `try … else …`; an adapter with no such arm refuses it by name. A
+`while` states the same arm (`while c [ … ] else [ … ]`): one law, two loop
+headers. A reader states the arm on the loop it closes at any depth: a `for …
+else` inside another loop's body is not a sibling conditional (the measured
+failure: a loop body's `otherwise` orphaned the enclosing `when`).
+
+**A quoted value is code by provenance.** The prose/code marker on an operand
+(`and`, `or`, `is` need a code marker on one side) tells an *unquoted* phrase
+from an expression. It cannot tell `cls or model` from `a binding and tail`,
+which is a provenance question, not a shape question: the sentence says which
+by quoting. A value written as a quoted span is code, carried into the IR
+(`Expr::Code`); the block asks it only the structural scan (balanced brackets, no
+top-level `;`), never the marker. The quote is display and provenance at once;
+the writer emits the inner text verbatim. An unquoted phrase keeps the marker
+rule, so prose never becomes a value by being fenced only halfway.
 
 **A recovery may catch more than one type.** `try [attempt] except `E1` [B1]
 except `E2` [B2] ...` states one handler per caught type, in source order; each is
