@@ -11,7 +11,9 @@ mod rewrite;
 use profile::Target;
 use std::path::PathBuf;
 
-pub use rheo_effect::{Effect, Page, PagePart};
+pub use rheo_effect::{
+    ArgKind, Args, EffectCatalog, EffectDefinition, Page, PageEffect, PagePart, RenderClass,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Goal {
@@ -980,7 +982,27 @@ fn render_render_counter(page: &str, multiplier: u32) -> String {
         .replace("__SECOND__", &(2 * multiplier as u64).to_string())
 }
 
-fn render_effect_server(route: &str, page: &Page) -> String {
+/// The builder's one catalog row: a chance draw on the Rust server target. A
+/// row is data; the renderer looks it up, so a second kind adds a row, never a
+/// `match` arm.
+const CHANCE_ROW: &str = "    {\n        let (faces, total) = roll(&mut rng, __DICE__, __SIDES__);\n        out.push_str(&total.to_string());\n        notes.push_str(&format!(\"<!-- __DICE__d__SIDES__: {} = {}; seed {} -->\\n\", detail(&faces), total, seed));\n    }\n";
+
+/// The closed artifact catalog. One row today (`chance`); the chance law and its
+/// bounds live in `rheo-probability`, the Rust spelling lives here.
+fn catalog() -> &'static EffectCatalog {
+    static CATALOG: std::sync::OnceLock<EffectCatalog> = std::sync::OnceLock::new();
+    CATALOG.get_or_init(|| {
+        EffectCatalog::new(vec![EffectDefinition {
+            kind: "chance",
+            class: RenderClass::Value,
+            args: &[("dice", ArgKind::Number), ("sides", ArgKind::Number)],
+            row: CHANCE_ROW,
+        }])
+        .expect("one chance row")
+    })
+}
+
+fn render_effect_server(route: &str, page: &Page) -> Result<String, String> {
     let mut body = String::from(
         "    let mut rng = Rng(seed);\n    let mut out = String::new();\n    let mut notes = String::new();\n",
     );
@@ -989,16 +1011,14 @@ fn render_effect_server(route: &str, page: &Page) -> String {
             PagePart::Text(text) => {
                 body.push_str(&format!("    out.push_str(\"{}\");\n", escape_rust(text)));
             }
-            PagePart::Effect(Effect::UniformDice { dice, sides }) => {
-                body.push_str(&format!(
-                    "    {{\n        let (faces, total) = roll(&mut rng, {dice}, {sides});\n        out.push_str(&total.to_string());\n        notes.push_str(&format!(\"<!-- {dice}d{sides}: {{}} = {{}}; seed {{}} -->\\n\", detail(&faces), total, seed));\n    }}\n"
-                ));
-            }
+            // A part kind, not an effect kind: the effect's spelling is the
+            // catalog row's, so this match never grows with a new effect.
+            PagePart::Effect(effect) => body.push_str(&catalog().render(effect)?),
         }
     }
-    EFFECT_SERVER_TEMPLATE
+    Ok(EFFECT_SERVER_TEMPLATE
         .replace("__ROUTE__", &escape_rust(route))
-        .replace("__PAGE_BODY__", &body)
+        .replace("__PAGE_BODY__", &body))
 }
 
 const EFFECT_SERVER_TEMPLATE: &str = r#"use std::io::{Read, Write};
@@ -1409,7 +1429,7 @@ fn render_rust(rust: &Rust) -> Result<String, String> {
     match rust {
         Rust::StringLiteral(text) => Ok(format!("\"{}\"", escape_rust(text))),
         Rust::Server { route, page } => match route {
-            Some(route) => Ok(render_effect_server(route, page)),
+            Some(route) => render_effect_server(route, page),
             None => Ok(render_server(&page.single_text().unwrap_or_default())),
         },
         Rust::CounterServer { page, label } => Ok(render_counter_server(page, label)),
@@ -1679,7 +1699,8 @@ fn parse_rust_server(body: &str) -> Result<Goal, String> {
 }
 
 /// A page is text and runtime effects. `hello [Roll 2d6]` is one text part and
-/// one `UniformDice` effect; a page with no placeholder is one text part.
+/// one `chance` effect; a page with no placeholder is one text part. The effect
+/// is a catalog key with typed arguments, validated before the page is built.
 fn parse_page(page: &str) -> Result<Page, String> {
     let mut parts = Vec::new();
     let mut rest = page;
@@ -1697,21 +1718,30 @@ fn parse_page(page: &str) -> Result<Page, String> {
         let inside = rest[at + "[roll ".len()..close].trim();
         let (dice, sides) =
             parse_dice(inside).ok_or_else(|| "a roll placeholder needs `NdM`".to_string())?;
-        if !(1..=100).contains(&dice) || !(2..=100).contains(&sides) {
-            return Err(
-                "a roll placeholder needs one to 100 dice and two to 100 sides".to_string(),
-            );
+        // One bounds law: the builder admits exactly the spaces a roll admits.
+        if !rheo_probability::valid_space(dice, sides) {
+            return Err("a roll placeholder needs 1-64 dice and 2-1000000 sides".to_string());
         }
         if at > 0 {
             parts.push(PagePart::Text(rest[..at].to_string()));
         }
-        parts.push(PagePart::Effect(Effect::UniformDice { dice, sides }));
+        parts.push(PagePart::Effect(PageEffect::new(
+            "chance",
+            Args::new([("dice", u64::from(dice)), ("sides", u64::from(sides))]),
+        )));
         rest = &rest[close + 1..];
     }
     if parts.is_empty() {
         parts.push(PagePart::Text(String::new()));
     }
-    Ok(Page { parts })
+    let page = Page { parts };
+    // A page is valid only if every part's kind and args are in the catalog.
+    for part in &page.parts {
+        if let PagePart::Effect(effect) = part {
+            catalog().validate(effect)?;
+        }
+    }
+    Ok(page)
 }
 
 /// The first simple path after `endpoint`/`route`/`handler`.
@@ -2135,6 +2165,13 @@ fn escape_rust(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    fn chance(dice: u64, sides: u64) -> crate::PagePart {
+        crate::PagePart::Effect(crate::PageEffect::new(
+            "chance",
+            crate::Args::new([("dice", dice), ("sides", sides)]),
+        ))
+    }
+
     #[test]
     fn a_static_web_server_is_a_goal() {
         let prompt = "Code a rust web server that returns a static hello world page";
@@ -2163,10 +2200,7 @@ mod tests {
                 assert_eq!(route.as_deref(), Some("/roll"));
                 assert_eq!(
                     page.parts,
-                    vec![
-                        crate::PagePart::Text("hello ".to_string()),
-                        crate::PagePart::Effect(crate::Effect::UniformDice { dice: 2, sides: 6 }),
-                    ]
+                    vec![crate::PagePart::Text("hello ".to_string()), chance(2, 6),]
                 );
             }
             other => panic!("{other:?}"),
@@ -2196,18 +2230,12 @@ mod tests {
                     page.parts[0],
                     crate::PagePart::Text(ref text) if text == "hello "
                 ));
-                assert!(matches!(
-                    page.parts[1],
-                    crate::PagePart::Effect(crate::Effect::UniformDice { dice: 1, sides: 6 })
-                ));
+                assert_eq!(page.parts[1], chance(1, 6));
                 assert!(matches!(
                     page.parts[2],
                     crate::PagePart::Text(ref text) if text == " and "
                 ));
-                assert!(matches!(
-                    page.parts[3],
-                    crate::PagePart::Effect(crate::Effect::UniformDice { dice: 2, sides: 8 })
-                ));
+                assert_eq!(page.parts[3], chance(2, 8));
             }
             other => panic!("{other:?}"),
         }

@@ -299,6 +299,12 @@ fn is_trial_start(token: &str) -> bool {
     matches!(token, "coin" | "coins" | "die" | "dice") || notation(token).is_some()
 }
 
+/// Whether a space is inside the engine's bounds. One law for the CLI's roll
+/// and the builder's page: a page cannot carry a space a roll refuses.
+pub(crate) fn valid(kind: Kind, count: u32, sides: u32) -> bool {
+    uniform(kind, count, sides).is_some()
+}
+
 /// Whether the token *names* a roll space, even when the space is malformed
 /// (`0d6`, `2d`, `1d1`). A named-but-invalid space must refuse by name; it must
 /// not fall through to the document reader and be answered as prose.

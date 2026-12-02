@@ -111,6 +111,12 @@ pub fn recognizes(question: &str) -> bool {
     !matches!(classify(question), Request::NotMine)
 }
 
+/// Whether `dice` d `sides` is a space the engine admits. The builder and the
+/// CLI share one bounds law: a page cannot carry a space a roll refuses.
+pub fn valid_space(dice: u32, sides: u32) -> bool {
+    space::valid(space::Kind::Die, dice, sides)
+}
+
 enum Request {
     Probability {
         space: Space,
@@ -253,8 +259,7 @@ fn imperative_roll(question: &str, tokens: &[String]) -> bool {
     tokens
         .iter()
         .map(String::as_str)
-        .skip_while(|token| LEAD.contains(token))
-        .next()
+        .find(|token| !LEAD.contains(token))
         .is_some_and(verb)
 }
 

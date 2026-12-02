@@ -584,6 +584,7 @@ name = "rheo-build"
 version = "0.1.0"
 dependencies = [
  "rheo-effect",
+ "rheo-probability",
  "rheo-read",
 ]
 

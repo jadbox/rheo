@@ -417,9 +417,7 @@ impl<'a> Parser<'a> {
                 // A range cue owns its `and`: `between 2 and 4` is one
                 // predicate, not a conjunction of two faces. Splitting it made
                 // the face path answer `0` for a range it could not read.
-                let range = self.words[start..self.pos]
-                    .iter()
-                    .any(|word| *word == "between");
+                let range = self.words[start..self.pos].contains(&"between");
                 if self.suffix_continues(self.pos + 1)
                     || (range && self.list_continues(self.pos + 1))
                 {

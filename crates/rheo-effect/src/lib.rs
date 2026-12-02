@@ -1,6 +1,8 @@
-//! One answer envelope for the CLI and the service.
+//! The typed page IR and the one answer envelope for the CLI and the service.
 //!
-//! The same request returns the same shape on `--json` and
+//! A page is a list of parts; a runtime effect is a catalog key with typed
+//! arguments, never a Rust variant, so a kind can be data (and, later, a row
+//! the book gate promoted). The envelope is the same shape on `--json` and
 //! `/v1/chat/completions`: a status, the target, the source basis, a refusal
 //! code and reason, the next commands, and either rows or one typed artifact.
 //! A volatile effect is carried as its spec and rendered source, never frozen
@@ -8,18 +10,151 @@
 
 use plugin_api::Json;
 
-/// One part of a page: literal text or a runtime effect.
+/// One part of a page: literal text, a runtime effect, or a resolved fragment.
+/// `Fragment` lands with E1c; the two roles are distinct (a fragment is resolved
+/// at construction time and carries its basis).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PagePart {
     Text(String),
-    Effect(Effect),
+    Effect(PageEffect),
 }
 
-/// A runtime effect a page may carry. The builder owns the datum; a renderer
-/// owns its spelling.
+/// One typed argument to a page effect.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Effect {
-    UniformDice { dice: u32, sides: u32 },
+pub enum ArgValue {
+    Number(u64),
+}
+
+/// A page effect's arguments, in the order the source stated them. The
+/// catalog's schema names the arguments a kind accepts; a name the schema does
+/// not know is a refusal, never an ignored slot.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Args(pub Vec<(String, ArgValue)>);
+
+impl Args {
+    pub fn new(numbers: impl IntoIterator<Item = (&'static str, u64)>) -> Self {
+        Self(
+            numbers
+                .into_iter()
+                .map(|(name, value)| (name.to_string(), ArgValue::Number(value)))
+                .collect(),
+        )
+    }
+
+    pub fn number(&self, name: &str) -> Option<u64> {
+        self.0.iter().find_map(|(declared, value)| match value {
+            ArgValue::Number(number) if declared == name => Some(*number),
+            _ => None,
+        })
+    }
+}
+
+/// A runtime effect a page may carry: a catalog key and its typed arguments.
+/// The key is the catalog's vocabulary, never a Rust variant, so a learned row
+/// is data.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PageEffect {
+    pub kind: String,
+    pub args: Args,
+}
+
+impl PageEffect {
+    pub fn new(kind: impl Into<String>, args: Args) -> Self {
+        Self {
+            kind: kind.into(),
+            args,
+        }
+    }
+}
+
+/// The render class: a value effect is a page template; a state effect
+/// contributes a server skeleton, a handler, and a page fragment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RenderClass {
+    Value,
+    State,
+}
+
+/// The argument kinds a row may declare. `Number` is the only one a page
+/// effect needs today; the enum keeps the schema typed and extensible.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArgKind {
+    Number,
+}
+
+/// One effect kind the catalog admits: the class, the argument schema, and the
+/// target row that spells it. `row` is a template with `__NAME__` holes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EffectDefinition {
+    pub kind: &'static str,
+    pub class: RenderClass,
+    pub args: &'static [(&'static str, ArgKind)],
+    pub row: &'static str,
+}
+
+/// A closed catalog: unique kinds at load, a lookup by key, and a validation of
+/// one effect against its kind's schema.
+#[derive(Debug, Clone, Default)]
+pub struct EffectCatalog {
+    definitions: Vec<EffectDefinition>,
+}
+
+impl EffectCatalog {
+    pub fn new(definitions: Vec<EffectDefinition>) -> Result<Self, String> {
+        for (at, definition) in definitions.iter().enumerate() {
+            if definitions[..at]
+                .iter()
+                .any(|prior| prior.kind == definition.kind)
+            {
+                return Err(format!("two effect rows for `{}`", definition.kind));
+            }
+        }
+        Ok(Self { definitions })
+    }
+
+    pub fn lookup(&self, kind: &str) -> Option<&EffectDefinition> {
+        self.definitions.iter().find(|row| row.kind == kind)
+    }
+
+    /// A kind is admitted, every declared argument is present, and no argument
+    /// the schema does not name is carried.
+    pub fn validate(&self, effect: &PageEffect) -> Result<(), String> {
+        let definition = self
+            .lookup(&effect.kind)
+            .ok_or_else(|| format!("unknown effect kind `{}`", effect.kind))?;
+        for (name, _) in definition.args {
+            if effect.args.number(name).is_none() {
+                return Err(format!("`{}` needs the argument `{name}`", definition.kind));
+            }
+        }
+        for (name, _) in &effect.args.0 {
+            if !definition.args.iter().any(|(declared, _)| declared == name) {
+                return Err(format!("`{}` has no argument `{name}`", definition.kind));
+            }
+        }
+        Ok(())
+    }
+
+    /// The row with its holes filled. Validation is the parse-time duty; a miss
+    /// here is a programming error, not user input.
+    pub fn render(&self, effect: &PageEffect) -> Result<String, String> {
+        self.validate(effect)?;
+        let definition = self
+            .lookup(&effect.kind)
+            .ok_or_else(|| format!("unknown effect kind `{}`", effect.kind))?;
+        let mut row = definition.row.to_string();
+        for (name, _) in definition.args {
+            let value = effect
+                .args
+                .number(name)
+                .ok_or_else(|| format!("`{}` needs `{name}`", definition.kind))?;
+            row = row.replace(
+                &format!("__{}__", name.to_ascii_uppercase()),
+                &value.to_string(),
+            );
+        }
+        Ok(row)
+    }
 }
 
 /// A typed page: the parts an artifact renders.
@@ -332,5 +467,62 @@ mod tests {
             r#"{"kind":"attested","source":"a.md","line":7}"#
         );
         assert_eq!(render_json(&Basis::None.json()), r#"{"kind":"none"}"#);
+    }
+
+    fn one_row_catalog() -> EffectCatalog {
+        EffectCatalog::new(vec![EffectDefinition {
+            kind: "chance",
+            class: RenderClass::Value,
+            args: &[("dice", ArgKind::Number), ("sides", ArgKind::Number)],
+            row: "roll(__DICE__, __SIDES__)",
+        }])
+        .expect("one row")
+    }
+
+    #[test]
+    fn a_catalog_renders_a_declared_row_and_refuses_an_unknown_one() {
+        let catalog = one_row_catalog();
+        let effect = PageEffect::new("chance", Args::new([("dice", 2), ("sides", 6)]));
+        assert_eq!(catalog.render(&effect).expect("row"), "roll(2, 6)");
+        assert!(
+            catalog
+                .validate(&PageEffect::new("clock", Args::default()))
+                .expect_err("unknown kind")
+                .contains("unknown effect kind")
+        );
+    }
+
+    #[test]
+    fn a_schema_is_exact_about_its_arguments() {
+        let catalog = one_row_catalog();
+        assert!(
+            catalog
+                .validate(&PageEffect::new("chance", Args::new([("dice", 2)])))
+                .expect_err("missing sides")
+                .contains("needs the argument `sides`")
+        );
+        assert!(
+            catalog
+                .validate(&PageEffect::new(
+                    "chance",
+                    Args::new([("dice", 2), ("sides", 6), ("faces", 1)]),
+                ))
+                .expect_err("undeclared faces")
+                .contains("has no argument `faces`")
+        );
+    }
+
+    #[test]
+    fn two_rows_for_one_kind_refuse_at_load() {
+        let row = EffectDefinition {
+            kind: "chance",
+            class: RenderClass::Value,
+            args: &[],
+            row: "",
+        };
+        let error = EffectCatalog::new(vec![row.clone(), row])
+            .expect_err("duplicate kind")
+            .to_string();
+        assert!(error.contains("two effect rows"), "{error}");
     }
 }
