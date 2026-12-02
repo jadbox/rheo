@@ -695,6 +695,7 @@ dependencies = [
  "plugin-formalities",
  "plugin-lp",
  "plugin-lsp",
+ "rheo-effect",
  "rheo-math",
  "rheo-reason",
  "serde_json",

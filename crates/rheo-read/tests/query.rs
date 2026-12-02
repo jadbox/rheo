@@ -229,18 +229,21 @@ fn a_chapter_scope_limits_the_ledger() {
 
     let (all, code) = run(&[]);
     assert_eq!(code, Some(0), "{all}");
-    assert_eq!(all["count"], 3, "{all}");
-    assert_eq!(all["scope"]["label"], "whole document", "{all}");
+    assert_eq!(all["status"], "ok", "{all}");
+    assert_eq!(all["rows"][0]["label"], "answer", "{all}");
+    assert_eq!(all["rows"][0]["count"], 3, "{all}");
+    assert_eq!(all["rows"][0]["scope"]["label"], "whole document", "{all}");
 
     let (second, code) = run(&["--chapter", "2"]);
     assert_eq!(code, Some(0), "{second}");
-    assert_eq!(second["count"], 1, "{second}");
-    assert_eq!(second["scope"]["start"], 2, "{second}");
-    assert_eq!(second["rows"][0]["page"], 2, "{second}");
+    assert_eq!(second["rows"][0]["count"], 1, "{second}");
+    assert_eq!(second["rows"][0]["scope"]["start"], 2, "{second}");
+    assert_eq!(second["rows"][1]["label"], "witness", "{second}");
+    assert_eq!(second["rows"][1]["page"], 2, "{second}");
 
     let (range, code) = run(&["--pages", "2-3"]);
     assert_eq!(code, Some(0), "{range}");
-    assert_eq!(range["count"], 2, "{range}");
+    assert_eq!(range["rows"][0]["count"], 2, "{range}");
 
     let (missing, code) = run(&["--chapter", "9"]);
     assert_eq!(code, Some(1), "{missing}");
@@ -288,18 +291,18 @@ fn scope_cues_in_the_question_and_a_comparison() {
 
     let (scoped, code) = run("how many kill events in chapter 2");
     assert_eq!(code, Some(0), "{scoped}");
-    assert_eq!(scoped["count"], 1, "{scoped}");
-    assert_eq!(scoped["scope"]["label"], "chapter 2", "{scoped}");
+    assert_eq!(scoped["rows"][0]["count"], 1, "{scoped}");
+    assert_eq!(scoped["rows"][0]["scope"]["label"], "chapter 2", "{scoped}");
 
     let (diff, code) = run("do the kill events in chapter 1 remain the same in chapter 3");
     assert_eq!(code, Some(0), "{diff}");
-    assert_eq!(diff["comparison"]["same"], false, "{diff}");
-    assert_eq!(diff["comparison"]["shared"], 0, "{diff}");
+    assert_eq!(diff["rows"][0]["comparison"]["same"], false, "{diff}");
+    assert_eq!(diff["rows"][0]["comparison"]["shared"], 0, "{diff}");
 
     let (same, code) = run("do the kill events in chapter 1 remain the same in chapter 1");
     assert_eq!(code, Some(0), "{same}");
-    assert_eq!(same["comparison"]["same"], true, "{same}");
-    assert_eq!(same["comparison"]["shared"], 1, "{same}");
+    assert_eq!(same["rows"][0]["comparison"]["same"], true, "{same}");
+    assert_eq!(same["rows"][0]["comparison"]["shared"], 1, "{same}");
 
     let (missing, code) = run("how many kill events in chapter 9");
     assert_eq!(code, Some(1), "{missing}");
@@ -377,31 +380,138 @@ fn json_rows_are_structural() {
     };
 
     let answer = run("how many kill events");
-    assert_eq!(answer["status"], "answer", "{answer}");
-    let rows = answer["rows"].as_array().expect("rows");
-    assert_eq!(rows.len(), 3, "{answer}");
-    assert!(rows[0]["page"].as_u64().is_some_and(|page| page >= 1));
-    assert!(!rows[0]["quote"].as_str().unwrap_or_default().is_empty());
+    assert_eq!(answer["status"], "ok", "{answer}");
+    assert_eq!(answer["rows"][0]["label"], "answer", "{answer}");
     assert!(
-        rows[0]["id"]
+        !answer["rows"][0]["detail"]
             .as_str()
-            .is_some_and(|id| id.starts_with("e_"))
+            .unwrap_or_default()
+            .is_empty(),
+        "{answer}"
     );
-    assert!(
-        rows[0]["support"]["status"].is_string(),
-        "row has no support status: {}",
-        rows[0]
-    );
+    let rows = answer["rows"].as_array().expect("rows");
+    assert_eq!(rows.len(), 4, "{answer}");
+    let witnesses = &rows[1..];
+    assert_eq!(witnesses.len(), 3, "{answer}");
+    for witness in witnesses {
+        assert_eq!(witness["label"], "witness", "{witness}");
+        assert!(
+            !witness["detail"].as_str().unwrap_or_default().is_empty(),
+            "{witness}"
+        );
+        assert!(witness["page"].as_u64().is_some_and(|page| page >= 1));
+        assert!(
+            witness["id"]
+                .as_str()
+                .is_some_and(|id| id.starts_with("e_")),
+            "{witness}"
+        );
+        assert!(
+            witness["support"]["status"].is_string(),
+            "row has no support status: {witness}"
+        );
+    }
 
     // A refusal is a field, not a sentence to parse.
+    let refused = run("how many kill events divided by zero");
+    assert_eq!(refused["status"], "refused", "{refused}");
+    assert_eq!(refused["reason_code"], "unsupported_request", "{refused}");
+    assert!(
+        refused["rows"].as_array().is_some_and(Vec::is_empty),
+        "{refused}"
+    );
+    assert!(
+        refused["reason"]
+            .as_str()
+            .is_some_and(|reason| !reason.is_empty()),
+        "{refused}"
+    );
+    assert!(refused.get("answer").is_none(), "{refused}");
+    assert!(refused.get("question").is_none(), "{refused}");
+
     let unknown = run("how many fly events");
     assert_eq!(unknown["status"], "unknown", "{unknown}");
-    assert_eq!(unknown["rows"].as_array().map(Vec::len), Some(0));
+    assert_eq!(unknown["rows"][0]["label"], "answer", "{unknown}");
+    assert_eq!(unknown["rows"][0]["outcome"], "unknown", "{unknown}");
+    assert!(unknown.get("answer").is_none(), "{unknown}");
+    assert!(unknown.get("question").is_none(), "{unknown}");
     assert!(
         unknown["reason"]
             .as_str()
             .is_some_and(|reason| reason.contains("fly")),
         "{unknown}"
+    );
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn library_answer_json_is_one_envelope() {
+    let Some(wordnet_dir) = wordnet_dir() else {
+        eprintln!("skip: WordNet not found");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("rheo-envelope-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("temp");
+    fs::write(dir.join("book.txt"), COUNT_TEXT).expect("text");
+    fs::write(dir.join("characters.tsv"), COUNT_ROSTER).expect("roster");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_rheo-read"))
+        .arg("--ask")
+        .arg("--text")
+        .arg(dir.join("book.txt"))
+        .arg("--question")
+        .arg("how many kill events")
+        .arg("--roster")
+        .arg(dir.join("characters.tsv"))
+        .arg("--wordnet")
+        .arg(&wordnet_dir)
+        .arg("--cache")
+        .arg(dir.join("cache"))
+        .arg("--json")
+        .output()
+        .expect("ask");
+    let json: serde_json::Value =
+        serde_json::from_slice(&output.stdout).expect("one envelope of JSON");
+    let mut keys = json
+        .as_object()
+        .expect("object")
+        .keys()
+        .map(String::as_str)
+        .collect::<Vec<_>>();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        [
+            "next",
+            "reason",
+            "reason_code",
+            "rows",
+            "source",
+            "status",
+            "target"
+        ],
+        "{json}"
+    );
+    assert_eq!(json["status"], "ok", "{json}");
+    assert!(
+        json["target"]
+            .as_str()
+            .is_some_and(|target| target.ends_with("book.txt")),
+        "{json}"
+    );
+    assert_eq!(json["source"]["kind"], "explicit", "{json}");
+    let rows = json["rows"].as_array().expect("rows");
+    assert_eq!(rows[0]["label"], "answer", "{json}");
+    assert!(
+        !rows[0]["detail"].as_str().unwrap_or_default().is_empty(),
+        "{json}"
+    );
+    assert_eq!(rows[0]["count"], 3, "{json}");
+    let witnesses = &rows[1..];
+    assert_eq!(witnesses.len(), 3, "{json}");
+    assert!(
+        witnesses.iter().all(|row| row["label"] == "witness"),
+        "{json}"
     );
     let _ = fs::remove_dir_all(dir);
 }

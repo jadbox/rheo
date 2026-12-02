@@ -3953,7 +3953,12 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
             Err(error) => return Err(format!("discovery JSON: {error}")),
         };
         if let Some(path) = answer_cert {
-            write_discovery_cert(&value, &document, Path::new(&path))?;
+            write_discovery_cert(
+                &value,
+                question.as_deref().unwrap_or_default(),
+                &document,
+                Path::new(&path),
+            )?;
         }
         if support_test {
             match support_gate_json(&stdout) {
@@ -4084,6 +4089,9 @@ fn support_gate_json(stdout: &str) -> Result<(usize, usize), String> {
     for key in ["rows", "witnesses"] {
         if let Some(rows) = value.get(key).and_then(|rows| rows.as_array()) {
             for row in rows {
+                if !is_witness_row(row) {
+                    continue;
+                }
                 check_support_row(row, &mut checked, &mut provenance)?;
             }
         }
@@ -4095,11 +4103,22 @@ fn support_gate_json(stdout: &str) -> Result<(usize, usize), String> {
             .and_then(|rows| rows.as_array())
         {
             for row in rows {
+                if !is_witness_row(row) {
+                    continue;
+                }
                 check_support_row(row, &mut checked, &mut provenance)?;
             }
         }
     }
     Ok((checked, provenance))
+}
+
+/// An envelope carries the answer as `rows[0]`; only its witnesses have a
+/// span to gate. A row from the older flat shapes has no label and is checked.
+fn is_witness_row(row: &serde_json::Value) -> bool {
+    row.get("label")
+        .and_then(|label| label.as_str())
+        .is_none_or(|label| label == "witness")
 }
 
 fn check_support_row(
@@ -5958,20 +5977,44 @@ fn write_answer_cert(answer: &Answer<'_>, text: &str, path: &Path) -> Result<(),
 
 fn write_discovery_cert(
     value: &serde_json::Value,
+    question: &str,
     source: &str,
     path: &Path,
 ) -> Result<(), String> {
     let source_text = fs::read_to_string(source).map_err(|error| format!("{source}: {error}"))?;
     let source_hash = format!("{:016x}", fnv1a64(source_text.as_bytes()));
+    // An envelope keeps the answer at `rows[0]`; its witnesses are the rows a
+    // certificate seals. The older flat shapes carried the rows directly.
+    let rows = value.get("rows").and_then(|rows| rows.as_array());
+    let labelled = rows.is_some_and(|rows| rows.iter().any(|row| row.get("label").is_some()));
+    let answer = rows
+        .and_then(|rows| rows.first())
+        .filter(|row| row.get("label").and_then(|label| label.as_str()) == Some("answer"));
+    let witnesses = rows
+        .map(|rows| {
+            rows.iter()
+                .filter(|row| row.get("label").and_then(|label| label.as_str()) == Some("witness"))
+                .cloned()
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
     let mut cert = serde_json::json!({
         "version": 1,
         "kind": "discovery",
         "source": source,
         "source_hash": source_hash,
         "status": value.get("status").cloned().unwrap_or(serde_json::json!("unknown")),
-        "question": value.get("question").cloned().unwrap_or(serde_json::json!("")),
-        "rows": value.get("rows").cloned().unwrap_or(serde_json::json!([])),
-        "retries": value.get("retries").cloned().unwrap_or(serde_json::json!([])),
+        "question": question,
+        "rows": if labelled {
+            serde_json::json!(witnesses)
+        } else {
+            value.get("rows").cloned().unwrap_or(serde_json::json!([]))
+        },
+        "retries": answer
+            .and_then(|row| row.get("retries"))
+            .or_else(|| value.get("retries"))
+            .cloned()
+            .unwrap_or(serde_json::json!([])),
         "absence": value.get("absence").cloned().unwrap_or(serde_json::json!([])),
         "support_profile": value.get("support_profile").cloned().unwrap_or(serde_json::json!("english")),
     });

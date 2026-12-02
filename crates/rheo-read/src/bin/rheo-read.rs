@@ -1323,6 +1323,9 @@ fn run_ask(args: Box<AskArgs>) -> Result<ExitCode, String> {
             options.why,
         );
     }
+    // The envelope names the document the answer came from; the content is
+    // moved into `AskDocument`, so the path is captured first.
+    let target = text.clone();
     let AskDocument {
         report,
         graph,
@@ -1509,101 +1512,136 @@ fn run_ask(args: Box<AskArgs>) -> Result<ExitCode, String> {
         eprintln!("explain: plan/proof is in the answer");
     }
     if options.json_mode {
-        // Rows are fields, not prose: an agent must never parse `answer` to
-        // find a page. `rows` is empty unless the status is `answer`.
-        let rows = reply
+        // A4: the answer is the first row and its witnesses follow. A witness
+        // is a row too, so an agent never parses `detail` to find a page. The
+        // question is the request: it names the target, never a body field.
+        let witnesses = reply
             .rows()
             .into_iter()
             .map(|row| {
-                serde_json::json!({
-                    "page": row.page,
-                    "quote": row.quote,
-                    "id": row.id,
-                    "proof": row.proof,
-                    "support": {
-                        "status": row.support.status.label(),
-                        "detail": row.support.detail,
-                    },
-                })
+                let mut pairs = vec![
+                    ("label".to_string(), plugin_api::Json::string("witness")),
+                    ("detail".to_string(), plugin_api::Json::string(&row.quote)),
+                    ("page".to_string(), plugin_api::Json::number(row.page)),
+                ];
+                if let Some(id) = row.id {
+                    pairs.push(("id".to_string(), plugin_api::Json::string(id)));
+                }
+                if let Some(proof) = row.proof {
+                    pairs.push(("proof".to_string(), plugin_api::Json::string(proof)));
+                }
+                pairs.push((
+                    "support".to_string(),
+                    plugin_api::Json::object(vec![
+                        (
+                            "status",
+                            plugin_api::Json::string(row.support.status.label()),
+                        ),
+                        ("detail", plugin_api::Json::string(row.support.detail)),
+                    ]),
+                ));
+                plugin_api::Json::Object(pairs)
             })
             .collect::<Vec<_>>();
-        let mut fields = serde_json::json!({
-            "question": question,
-            "status": reply.verdict.status(),
-            "outcome": reply.outcome().label(),
-            "reason_code": reply.reason_code(),
-            "reason": reply.reason(),
-            "answer": answer,
-            "count": reply.verdict.count(),
-            "rows": rows,
-            "retries": reply.retries,
-            "scope": reply.scope.as_ref().map(|scope| {
+        let mut fields = serde_json::Map::new();
+        fields.insert(
+            "outcome".to_string(),
+            serde_json::json!(reply.outcome().label()),
+        );
+        if let Some(count) = reply.verdict.count() {
+            fields.insert("count".to_string(), serde_json::json!(count));
+        }
+        fields.insert(
+            "scope".to_string(),
+            serde_json::json!(reply.scope.as_ref().map(|scope| {
                 serde_json::json!({
                     "start": scope.start,
                     "end": scope.end,
                     "label": scope.label,
                 })
-            }),
-            "hint": reply.hint,
-            "notes": reply.notes,
-            "document_hash": format!("{:016x}", document_hash),
-            "roster": roster_hash != 0,
-        });
+            })),
+        );
+        fields.insert("retries".to_string(), serde_json::json!(reply.retries));
+        fields.insert("notes".to_string(), serde_json::json!(reply.notes));
+        fields.insert("hint".to_string(), serde_json::json!(reply.hint));
+        fields.insert(
+            "document_hash".to_string(),
+            serde_json::json!(format!("{:016x}", document_hash)),
+        );
+        fields.insert("roster".to_string(), serde_json::json!(roster_hash != 0));
         if let Some(opt) = reply.optimized() {
             let values: serde_json::Map<String, serde_json::Value> = opt
                 .values
                 .iter()
                 .map(|(name, value, _)| (name.clone(), serde_json::json!(value)))
                 .collect();
-            fields["optimization"] = serde_json::json!({
-                "sense": opt.sense,
-                "objective_label": opt.objective_label,
-                "objective_unit": opt.objective_unit,
-                "objective": opt.objective,
-                "values": values,
-                "integer": opt.integer,
-                "robust": opt.robust,
-                "tolerance": opt.tolerance,
-                "conversions": opt.conversions,
-                "certificate": opt.certificate,
-            });
+            fields.insert(
+                "optimization".to_string(),
+                serde_json::json!({
+                    "sense": opt.sense,
+                    "objective_label": opt.objective_label,
+                    "objective_unit": opt.objective_unit,
+                    "objective": opt.objective,
+                    "values": values,
+                    "integer": opt.integer,
+                    "robust": opt.robust,
+                    "tolerance": opt.tolerance,
+                    "conversions": opt.conversions,
+                    "certificate": opt.certificate,
+                }),
+            );
         }
         if let Some((value, unit, page, sentence)) = reply.measured() {
-            fields["measurement"] = serde_json::json!({
-                "value": value,
-                "unit": unit,
-                "page": page,
-                "sentence": sentence,
-            });
+            fields.insert(
+                "measurement".to_string(),
+                serde_json::json!({
+                    "value": value,
+                    "unit": unit,
+                    "page": page,
+                    "sentence": sentence,
+                }),
+            );
         }
         if let Some((expression, exact, proof)) = reply.calculated() {
-            fields["calculation"] = serde_json::json!({
-                "expression": expression,
-                "exact": exact,
-                "proof": proof,
-            });
+            fields.insert(
+                "calculation".to_string(),
+                serde_json::json!({
+                    "expression": expression,
+                    "exact": exact,
+                    "proof": proof,
+                }),
+            );
         }
         if let Some(value) = reply.value() {
-            fields["value"] = serde_json::json!({
-                "expression": value.expression,
-                "num": value.fraction.num(),
-                "den": value.fraction.den(),
-            });
+            fields.insert(
+                "value".to_string(),
+                serde_json::json!({
+                    "expression": value.expression,
+                    "num": value.fraction.num(),
+                    "den": value.fraction.den(),
+                }),
+            );
         }
         if let Some((left, right, shared, same)) = reply.comparison() {
-            fields["comparison"] = serde_json::json!({
-                "left": {"start": left.start, "end": left.end, "label": left.label},
-                "right": {"start": right.start, "end": right.end, "label": right.label},
-                "shared": shared,
-                "same": same,
-            });
+            fields.insert(
+                "comparison".to_string(),
+                serde_json::json!({
+                    "left": {"start": left.start, "end": left.end, "label": left.label},
+                    "right": {"start": right.start, "end": right.end, "label": right.label},
+                    "shared": shared,
+                    "same": same,
+                }),
+            );
         }
         if let Some((compare, limit, attested)) = reply.threshold() {
-            fields["threshold"] = serde_json::json!({
-                "compare": compare.to_string(),
-                "limit": limit,
-                "holds": compare.holds(attested, limit),
-            });
+            fields.insert(
+                "threshold".to_string(),
+                serde_json::json!({
+                    "compare": compare.to_string(),
+                    "limit": limit,
+                    "holds": compare.holds(attested, limit),
+                }),
+            );
         }
         if options.suggest_mode {
             let suggestions = query::suggest::for_reply(
@@ -1615,9 +1653,42 @@ fn run_ask(args: Box<AskArgs>) -> Result<ExitCode, String> {
                 &text,
                 options.suggest_limit,
             );
-            fields["suggestions"] = serde_json::json!(suggestions_json(&suggestions));
+            fields.insert(
+                "suggestions".to_string(),
+                serde_json::json!(suggestions_json(&suggestions)),
+            );
         }
-        println!("{fields}");
+        let mut answer_row = vec![
+            ("label".to_string(), plugin_api::Json::string("answer")),
+            ("detail".to_string(), plugin_api::Json::string(&answer)),
+        ];
+        answer_row.extend(
+            fields
+                .into_iter()
+                .map(|(key, value)| (key, plugin_json(&value))),
+        );
+        let mut rows = vec![plugin_api::Json::Object(answer_row)];
+        rows.extend(witnesses);
+        let target = target.unwrap_or_else(|| format!("document:{document_hash:016x}"));
+        let source = rheo_effect::Basis::Explicit {
+            target: target.clone(),
+        };
+        let status = match reply.outcome() {
+            query::Outcome::Answered => rheo_effect::Status::Ok,
+            query::Outcome::Unknown => rheo_effect::Status::Unknown,
+            query::Outcome::Refused => rheo_effect::Status::Refused,
+        };
+        // A refusal is named by `reason`, not carried as a body: the envelope
+        // contract is a refusal with an empty body, so the same text is not
+        // stated twice.
+        if status == rheo_effect::Status::Refused {
+            rows.clear();
+        }
+        let mut envelope = rheo_effect::Envelope::rows(Some(target), source, rows);
+        envelope.status = status;
+        envelope.reason_code = reply.reason_code().to_string();
+        envelope.reason = reply.reason().unwrap_or_default().to_string();
+        println!("{}", envelope.render());
     } else {
         print!("{answer}");
         if options.suggest_mode {
@@ -2533,6 +2604,24 @@ fn print_help() {
          [--json] [--wordnet <dir>] [--roster <characters.tsv>]\n\
          prints candidate recall or writes cues, patterns, and review ledgers"
     );
+}
+
+fn plugin_json(value: &serde_json::Value) -> plugin_api::Json {
+    match value {
+        serde_json::Value::Null => plugin_api::Json::Null,
+        serde_json::Value::Bool(value) => plugin_api::Json::Bool(*value),
+        serde_json::Value::Number(value) => plugin_api::Json::Number(value.to_string()),
+        serde_json::Value::String(value) => plugin_api::Json::String(value.clone()),
+        serde_json::Value::Array(values) => {
+            plugin_api::Json::Array(values.iter().map(plugin_json).collect())
+        }
+        serde_json::Value::Object(fields) => plugin_api::Json::Object(
+            fields
+                .iter()
+                .map(|(key, value)| (key.clone(), plugin_json(value)))
+                .collect(),
+        ),
+    }
 }
 
 fn suggestions_json(suggestions: &[query::suggest::Suggestion]) -> Vec<serde_json::Value> {
