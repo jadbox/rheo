@@ -174,6 +174,24 @@ pub fn borrowed_initializer(before: &str, after: &str, declarations: &[&str]) ->
 
 /// Whether the line takes a reference to the token `name` (`&name`, `&mut name`).
 fn referenced_token(line: &str, name: &str) -> bool {
+    // A conversion method borrows its receiver: `name.as_str()` is a
+    // reference into the temporary a substitution would create.
+    const CONVERSIONS: [&str; 4] = [".as_str(", ".as_ref(", ".borrow(", ".to_str("];
+    for method in CONVERSIONS {
+        let mut search = line;
+        while let Some(at) = search.find(method) {
+            let before = search[..at].trim_end();
+            if let Some(prefix) = before.strip_suffix(name)
+                && prefix
+                    .chars()
+                    .next_back()
+                    .is_none_or(|ch| !(ch.is_alphanumeric() || ch == '_'))
+            {
+                return true;
+            }
+            search = &search[at + method.len()..];
+        }
+    }
     let chars: Vec<char> = line.chars().collect();
     let mut at = 0usize;
     while at < chars.len() {
@@ -1602,6 +1620,18 @@ mod proof_obligation_tests {
         let (out, folded) = fold_return_locals("const p = xs.slice(0, 1)\nreturn `${p}!`");
         assert_eq!(folded, 0);
         assert!(out.contains("const p"), "{out}");
+    }
+
+    #[test]
+    fn a_conversion_borrow_keeps_its_owner() {
+        assert_eq!(
+            borrowed_initializer(
+                "let attributes = format!(\"{above} {slice}\");\n    let mut rest = attributes.as_str();",
+                "let mut rest = (format!(\"{above} {slice}\")).as_str();",
+                &["let "]
+            ),
+            Some("attributes".to_string())
+        );
     }
 
     #[test]
