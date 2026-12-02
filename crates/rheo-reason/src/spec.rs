@@ -2978,6 +2978,41 @@ fn predicate_filter_clause(lowered: &str) -> Option<(String, String, String, Str
     ))
 }
 
+/// A clause that is a value mechanism, for a sequence's value tail: the same
+/// sentence a whole-body mechanism projects (`keeps each x in xs when …`).
+/// A statement clause, or a clause carrying a statement, is not a value.
+pub(crate) fn clause_value(text: &str, span: &Span) -> Option<Vec<Effect>> {
+    thread_local! {
+        /// A clause is a value only when it is not itself being parsed as one:
+        /// the sequence parser re-enters this check on its own clause, so the
+        /// latch is the recursion boundary.
+        static IN_VALUE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+    // A value mechanism is one clause. A semicolon outside a fence means the
+    // text is a run of statements, which the sequence law owns.
+    if crate::prose::contains_outside_fences(text, ';') {
+        return None;
+    }
+    if IN_VALUE.with(|inside| inside.replace(true)) {
+        return None;
+    }
+    let parsed = project_sentence("clause", text);
+    IN_VALUE.with(|inside| inside.set(false));
+    let spec = parsed.ok()?;
+    // A reduction or a join tail already has its own clause law, which states
+    // the mechanism (and, for a reduction, marks the tail). This hook is for a
+    // transform with no reduce: a filter or a map at the end of a clause run.
+    let value = |kind: &str| matches!(kind, "filter" | "map" | "map_ref");
+    if spec.effects.is_empty() || !spec.effects.iter().all(|effect| value(effect.kind)) {
+        return None;
+    }
+    let mut effects = spec.effects;
+    for effect in &mut effects {
+        effect.span = span.clone();
+    }
+    Some(effects)
+}
+
 /// `keeps each copied x in xs when cond, then joins the results with sep`.
 fn filter_join_clause(lowered: &str) -> Option<(String, String, String, String)> {
     let lowered = strip_owner(lowered).trim_end_matches('.').trim();

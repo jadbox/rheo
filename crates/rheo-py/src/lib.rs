@@ -2661,7 +2661,14 @@ fn py_source(
         }
         Body::Transform(transform) => {
             let expression = py_comprehension(transform);
-            Ok((format!("{head}\n    return {expression}\n"), expression))
+            if transform.prefix.is_empty() {
+                return Ok((format!("{head}\n    return {expression}\n"), expression));
+            }
+            // The clauses before the mechanism are the body: a Python writer
+            // that spelled only the return would drop them.
+            let mut source = py_sequence(&transform.prefix, 1, None)?;
+            source.push_str(&format!("    return {expression}\n"));
+            Ok((source, expression))
         }
         Body::Restate { steps, tail } => {
             let mut out = format!("{head}\n");

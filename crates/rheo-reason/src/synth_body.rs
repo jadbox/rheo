@@ -482,6 +482,27 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
     } else {
         spec
     };
+    // A value mechanism may be the tail of a clause sequence: the body binds
+    // a local and returns a filter or a map (`binds term to …; keeps each …`).
+    // The prefix is part of the body; an emitter that spells the mechanism must
+    // spell the clauses before it, or it would drop them.
+    if let Some(at) = spec
+        .effects
+        .iter()
+        .position(|effect| matches!(effect.kind, "filter" | "map" | "map_ref"))
+        && at > 0
+        && !spec.effects.iter().any(|effect| effect.kind == "reduce")
+        && spec.effects[at..]
+            .iter()
+            .all(|effect| matches!(effect.kind, "filter" | "map" | "map_ref"))
+        && let Ok((stmts, None)) = build_sequence(&spec.effects[..at])
+    {
+        let mut body = reduce_body(spec)?;
+        if let Body::Transform(transform) = &mut body {
+            transform.prefix = stmts;
+        }
+        return Ok(body);
+    }
     if let Some(effect) = spec.effects.iter().find(|effect| effect.kind == "recover") {
         return Ok(Body::Recover {
             attempt: effect.form.clone(),
@@ -2165,6 +2186,38 @@ mod tests {
             }]
         );
         assert_eq!(tail.as_deref(), Some("1.5"));
+    }
+
+    #[test]
+    fn a_value_tail_carries_the_clauses_before_it() {
+        // A body that binds a local and returns a filter states the filter as
+        // its value tail. The prefix belongs to the body: an emitter that
+        // spelled only the filter would drop the binding and the guard.
+        let spec = crate::spec::project_prose(
+            "body",
+            "`f` binds `term` to `searchTerm.trim()`; when `!term`, then `return options`; keeps each `option` in `options` when `option.includes(term) || option.length > 0`.",
+        )
+        .expect("spec");
+        let body = body_from_spec(&spec).expect("body");
+        let Body::Transform(transform) = &body else {
+            panic!("a filter tail is a transform, not {body:?}");
+        };
+        assert_eq!(transform.collection, "options");
+        assert_eq!(transform.prefix.len(), 2);
+        let block = crate::block::Block::from_body(&body).expect("block");
+        assert_eq!(block.stmts.len(), 2);
+        assert!(matches!(
+            block.tail.as_ref(),
+            Some(crate::block::Tail::Value(crate::block::Expr::Pipeline {
+                reduction: None,
+                ..
+            }))
+        ));
+        let back = crate::block::Block::from_body(&body).and_then(|block| block.to_body());
+        let Ok(Body::Transform(again)) = back else {
+            panic!("the block inverse is a transform");
+        };
+        assert_eq!(again.prefix.len(), 2);
     }
 
     #[test]

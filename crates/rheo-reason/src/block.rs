@@ -358,7 +358,9 @@ impl Block {
                 })),
             },
             Body::Transform(transform) => Block {
-                stmts: Vec::new(),
+                // The clauses before the mechanism are its prefix, exactly as
+                // a reduction's are: the mechanism is the block's value.
+                stmts: transform.prefix.clone(),
                 tail: Some(Tail::Value(Expr::Pipeline {
                     transform: Box::new(transform.clone()),
                     reduction: None,
@@ -508,6 +510,19 @@ impl Block {
                 steps,
                 tail,
             });
+        }
+        if !self.stmts.is_empty()
+            && let Some(Tail::Value(Expr::Pipeline {
+                transform,
+                reduction: None,
+                ..
+            })) = self.tail.as_ref()
+        {
+            // Statements and a plain pipeline tail: the clauses before the
+            // mechanism. The inverse of `Body::Transform` with a prefix.
+            let mut transform = transform.as_ref().clone();
+            transform.prefix = self.stmts.clone();
+            return Ok(Body::Transform(transform));
         }
         if !self.stmts.is_empty() {
             // Statements and a collection pipeline tail: the clauses before a

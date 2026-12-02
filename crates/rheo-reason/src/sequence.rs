@@ -754,6 +754,16 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
                 continue;
             }
         }
+        // A value mechanism may be the block's value tail: the body binds a
+        // local and returns a filter or a map. Only the last clause is a value;
+        // a mechanism in the middle would be a value with no consumer.
+        if at + 1 == clauses.len()
+            && let Some(tail) = crate::spec::clause_value(clause, span)
+        {
+            effects.extend(tail);
+            at += 1;
+            continue;
+        }
         clause_effects(clause, span, effects)?;
         at += 1;
     }

@@ -1523,6 +1523,17 @@ quoted string; the clauses before it are its statements. The TypeScript emitter
 spells the tail (`data.length`); Python and Rust refuse a reduction after
 statements by name rather than drop the prefix.
 
+**A value mechanism may be a sequence's tail.** A body that binds a local and
+returns a filter or a map states the mechanism as its last clause — `binds
+`term` to …; keeps each `option` in `options` when …`. The clauses before it
+are the body's statements, not the mechanism's inputs: the transform carries
+them as its prefix, the block carries them as statements before a pipeline
+tail, and every emitter that spells the mechanism spells the prefix first. A
+semicolon outside a fence means the tail is a statement run, so the sequence
+law owns it; a reduction and a join keep their own tail clauses. Measured: a
+webui filter body and a map body are byte-exact; the four-tree refusal count
+falls 3 → 1, and the one left is a map whose element is a block.
+
 **A reduction states its binders.** A language whose reduction is a closure
 names an accumulator and an element (`reduce((sum, x) => …)`); a language with a
 builtin (`sum`, `.sum()`) names none. The sentence states the names when the

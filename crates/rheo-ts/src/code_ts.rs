@@ -3457,6 +3457,13 @@ fn ts_statements(body: &rheo_reason::adapter::Body) -> Result<Option<String>, St
             out.push_str(&format!("  return {otherwise};\n"));
             Ok(Some(out))
         }
+        // A transform with a statement prefix: the clauses before the
+        // mechanism are the body, then the mechanism is its value.
+        Body::Transform(transform) if !transform.prefix.is_empty() => {
+            let mut out = ts_sequence_with_tail(&transform.prefix, 1, None)?;
+            out.push_str(&format!("  return {};\n", ts_chain(transform)?));
+            Ok(Some(out))
+        }
         Body::Sequence { stmts, tail } => {
             // One early return and a tail is a conditional expression:
             // if (c) return a; return b;  ==  return c ? a : b;
@@ -5302,6 +5309,27 @@ export class Cart {
         let reason = synthesize_spec(&spec, "export function tag(x: unknown): number")
             .expect_err("no pattern");
         assert!(reason.contains("no pattern"), "{reason}");
+    }
+
+    #[test]
+    fn a_filter_value_tail_round_trips_with_its_prefix() {
+        // The body binds a local, returns early, then returns a filter. The
+        // writer must spell the two clauses before the filter, or the emitted
+        // body is one the source never had.
+        let source = r#"export function keepAbove(options: string[], searchTerm: string): string[] {
+  const term = searchTerm.trim();
+  if (!term) return options;
+  return options.filter((option) => option.includes(term) || option.length > 0);
+}
+"#;
+        let explanation = explain_function(source, "keepAbove").expect("explain");
+        let spec = rheo_reason::adapter::project_prose("t", &explanation).expect("project");
+        let made = synthesize_spec(
+            &spec,
+            "export function keepAbove(options: string[], searchTerm: string): string[]",
+        )
+        .expect("emit");
+        assert_eq!(made.source, source);
     }
 
     #[test]
