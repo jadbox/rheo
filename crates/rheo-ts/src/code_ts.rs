@@ -3887,7 +3887,7 @@ fn ts_sequence_with_tail(
     let mut out = String::new();
     let value = |value: &Option<Expr>| -> Result<String, String> {
         match value {
-            Some(Expr::Text(text)) => Ok(text.clone()),
+            Some(Expr::Text(text) | Expr::Code(text)) => Ok(text.clone()),
             _ => Err("a mutation needs one value".to_string()),
         }
     };
@@ -3895,7 +3895,7 @@ fn ts_sequence_with_tail(
         match stmt {
             Stmt::Let {
                 decl,
-                value: Expr::Text(text),
+                value: Expr::Text(text) | Expr::Code(text),
             } => {
                 let decl = decl.trim_start_matches("mut ").trim();
                 let binding = decl.split(':').next().unwrap_or(decl).trim();

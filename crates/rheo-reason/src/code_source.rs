@@ -740,6 +740,17 @@ fn conditional_expression(text: &str) -> bool {
 }
 
 pub fn is_expression(text: &str) -> bool {
+    expression(text, true)
+}
+
+/// The same scan without the prose/code marker. A span the sentence quoted is
+/// code by provenance (decision 0180): the marker rule exists only to tell an
+/// unquoted phrase from an expression, and it is not asked of a quoted span.
+pub fn is_code_expression(text: &str) -> bool {
+    expression(text, false)
+}
+
+fn expression(text: &str, marker_required: bool) -> bool {
     let text = text.trim();
     if text.is_empty() {
         return false;
@@ -912,7 +923,7 @@ pub fn is_expression(text: &str) -> bool {
             text.split_once(operator).is_some_and(|(left, right)| {
                 !left.trim().is_empty()
                     && !right.trim().is_empty()
-                    && (marker(left) || marker(right))
+                    && (!marker_required || marker(left) || marker(right))
             })
         });
     depth == 0

@@ -300,6 +300,8 @@ pub struct StateStep {
     pub collection: String,
     pub relation: StateRelation,
     pub value: String,
+    /// The value came from a quoted span, so it is code (decision 0180).
+    pub code: bool,
     pub guard: Option<StateGuard>,
 }
 
@@ -845,6 +847,32 @@ fn declared(effect: &crate::spec::Effect) -> String {
     }
 }
 
+/// A value span with its provenance: a quoted span is code (decision 0180),
+/// an unquoted span is prose that still needs the marker rule.
+fn value_expr(text: &str) -> crate::block::Expr {
+    match crate::sequence::span_content(text.trim()) {
+        Some(inner) => crate::block::Expr::Code(inner.trim().to_string()),
+        None => crate::block::Expr::Text(text.trim().to_string()),
+    }
+}
+
+/// A value's text with its quote removed: the `Body` view carries text, not
+/// provenance, and a writer emits the text verbatim.
+fn value_text(text: &str) -> String {
+    crate::spec::unfence_code(text.trim())
+}
+
+/// Whether a value span is one value, by its own provenance. A quoted span
+/// asks only the structural scan; an unquoted one must also pass the marker.
+fn value_ok(text: &str) -> bool {
+    match crate::sequence::span_content(text.trim()) {
+        Some(inner) => {
+            crate::code_source::is_code_expression(inner) || crate::spec::is_value_product(inner)
+        }
+        None => crate::code_source::is_expression(text) || crate::spec::is_value_product(text),
+    }
+}
+
 fn restate_body(spec: &Spec) -> Result<Body, String> {
     let mut steps = Vec::new();
     let mut tail = None;
@@ -859,12 +887,10 @@ fn restate_body(spec: &Spec) -> Result<Body, String> {
                 // A product target may take a product value: the adapter
                 // spells it (`a, b = f(), g()`) or refuses it by name. An
                 // implicit tuple is one value, exactly as `return a, b` is.
-                if !crate::code_source::is_expression(value)
-                    && !crate::spec::is_value_product(value)
-                {
+                if !value_ok(value) {
                     return Err(format!("`{value}` is not an expression"));
                 }
-                steps.push((declared(effect), value.to_string()));
+                steps.push((declared(effect), value_text(value)));
             }
             "return" => {
                 let value = return_value(effect);
@@ -1086,7 +1112,7 @@ fn value_dispatch_body(spec: &Spec) -> Result<Body, String> {
             "bind" => {
                 prefix.push(crate::block::Stmt::Let {
                     decl: effect.subject.clone(),
-                    value: crate::block::Expr::Text(effect.relation.clone()),
+                    value: value_expr(&effect.relation),
                 });
                 continue;
             }
@@ -1445,7 +1471,7 @@ fn declaration_effect(effect: &crate::spec::Effect) -> bool {
 fn build_sequence(
     effects: &[crate::spec::Effect],
 ) -> Result<(Vec<crate::block::Stmt>, Option<String>), String> {
-    use crate::block::{Cond, Expr, Stmt};
+    use crate::block::{Cond, Stmt};
     let mut stmts: Vec<Stmt> = Vec::new();
     let mut frames: Vec<Frame> = Vec::new();
     let mut tail = None;
@@ -1464,7 +1490,7 @@ fn build_sequence(
                 // state relation writes the object the sentence stated.
                 let value = match op {
                     StateRelation::DropLast | StateRelation::DropFirst => None,
-                    _ => Some(Expr::Text(effect.object.clone())),
+                    _ => Some(value_expr(&effect.object)),
                 };
                 Ok(Stmt::Mutate {
                     collection: effect.subject.clone(),
@@ -1500,7 +1526,7 @@ fn build_sequence(
             "bind" => {
                 let made = Stmt::Let {
                     decl: declared(effect),
-                    value: Expr::Text(effect.relation.clone()),
+                    value: value_expr(&effect.relation),
                 };
                 open(&mut frames, &mut stmts)?.push(scoped(made, &mut guard));
             }
@@ -1828,12 +1854,13 @@ fn state_body(spec: &Spec) -> Result<Body, String> {
                     // sentence carries the place, and the writer spells it.
                     return Err("the collection is not a place".to_string());
                 }
-                let value = effect.object.trim().to_string();
+                let code = crate::sequence::span_content(effect.object.trim()).is_some();
+                let value = value_text(&effect.object);
                 match relation {
                     StateRelation::InsertFront | StateRelation::Append => {
                         // The inserted value is an expression, not a name:
                         // `byte as char`, a call, a literal.
-                        if !crate::code_source::is_expression(&value) {
+                        if !value_ok(&effect.object) {
                             return Err("an insert needs one value".to_string());
                         }
                     }
@@ -1847,12 +1874,12 @@ fn state_body(spec: &Spec) -> Result<Body, String> {
                     | StateRelation::Subtract
                     | StateRelation::Multiply
                     | StateRelation::Divide => {
-                        if !crate::code_source::is_expression(&value) {
+                        if !value_ok(&effect.object) {
                             return Err("an assignment needs one value".to_string());
                         }
                     }
                     StateRelation::AppendText => {
-                        if !crate::code_source::is_expression(&value) {
+                        if !value_ok(&effect.object) {
                             return Err("a text append needs one value".to_string());
                         }
                     }
@@ -1861,6 +1888,7 @@ fn state_body(spec: &Spec) -> Result<Body, String> {
                     collection: effect.subject.clone(),
                     relation,
                     value,
+                    code,
                     guard: guard.take(),
                 });
             }

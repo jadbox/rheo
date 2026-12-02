@@ -28,7 +28,7 @@ fn relation_name(op: &crate::synth_body::StateRelation) -> &'static str {
 
 fn expr(value: &Expr) -> Option<String> {
     match value {
-        Expr::Text(text) => Some(text.clone()),
+        Expr::Text(text) | Expr::Code(text) => Some(text.clone()),
         Expr::Binary { left, op, right } => Some(format!("{left} {op} {right}")),
         Expr::Pipeline { .. } => None,
     }

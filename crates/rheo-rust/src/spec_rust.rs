@@ -1209,7 +1209,7 @@ fn rust_state_call(
 ) -> Result<String, String> {
     use rheo_reason::adapter::{Expr, StateRelation};
     let rendered = match value {
-        Some(Expr::Text(text)) => Some(text.clone()),
+        Some(Expr::Text(text) | Expr::Code(text)) => Some(text.clone()),
         _ => None,
     };
     let needs_value = || {
@@ -1265,7 +1265,7 @@ fn rust_sequence(
         match stmt {
             Stmt::Let {
                 decl,
-                value: Expr::Text(text),
+                value: Expr::Text(text) | Expr::Code(text),
             } => out.push_str(&format!("{pad}let {decl} = {};\n", reindent(text, &pad))),
             Stmt::Let { .. } => return Err("a sequence binding is a quoted value".to_string()),
             Stmt::Store { value } => {

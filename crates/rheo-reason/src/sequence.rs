@@ -885,7 +885,7 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
             effects.push(effect_with(
                 "bind",
                 &name,
-                &fenced(value)?,
+                &quoted(value)?,
                 "let",
                 keyword,
                 span,
@@ -895,7 +895,7 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
             effects.push(effect_with(
                 "bind",
                 &name,
-                &fenced(rest)?,
+                &quoted(rest)?,
                 "let",
                 keyword,
                 span,
@@ -1062,7 +1062,7 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
                 "state",
                 &fenced(target)?,
                 "append",
-                &fenced(value)?,
+                &quoted(value)?,
                 span,
             ));
         }
@@ -1089,7 +1089,7 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
                 "state",
                 &fenced(target)?,
                 relation,
-                &fenced(value)?,
+                &quoted(value)?,
                 span,
             ));
             return Some(());
@@ -1102,7 +1102,7 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
                 "state",
                 &fenced(target)?,
                 relation,
-                &fenced(value)?,
+                &quoted(value)?,
                 span,
             ));
             return Some(());
@@ -1115,7 +1115,7 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
             "state",
             &fenced(target)?,
             "set",
-            &fenced(value)?,
+            &quoted(value)?,
             span,
         ));
         return Some(());
@@ -1128,7 +1128,7 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
             "state",
             &fenced(target)?,
             "append_text",
-            &fenced(value)?,
+            &quoted(value)?,
             span,
         ));
         return Some(());
@@ -1155,7 +1155,7 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
             "state",
             &fenced(target)?,
             "insert_front",
-            &fenced(value)?,
+            &quoted(value)?,
             span,
         ));
         return Some(());
@@ -1179,7 +1179,7 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
             "state",
             &fenced(target)?,
             "append",
-            &fenced(value)?,
+            &quoted(value)?,
             span,
         ));
         return Some(());
@@ -1598,6 +1598,21 @@ fn effect_with(
 /// The inverse of `fence`: one delimited span denotes its content, and only a
 /// run of the same length closes it. Stripping every backtick at both ends is
 /// not the inverse: a trailing run may belong to a span inside the text.
+/// A value span as the sentence stated it: the quote is kept when the source
+/// wrote one, because it is the code provenance `build_sequence` reads
+/// (decision 0180). An unquoted phrase stays unquoted and must pass the
+/// prose/code marker at validation.
+fn quoted(text: &str) -> Option<String> {
+    let text = text.trim().trim_end_matches(['.', ',', ';']).trim();
+    match span_content(text) {
+        Some(inner) => {
+            let inner = inner.trim();
+            (!inner.is_empty()).then(|| crate::prose::fence(inner))
+        }
+        None => fenced(text),
+    }
+}
+
 fn fenced(text: &str) -> Option<String> {
     let text = text.trim();
     // Clause punctuation after the closing fence is not part of the span;
@@ -1608,7 +1623,7 @@ fn fenced(text: &str) -> Option<String> {
 }
 
 /// The content of a fully fenced span, when the whole text is one span.
-fn span_content(text: &str) -> Option<&str> {
+pub(crate) fn span_content(text: &str) -> Option<&str> {
     let open = text.chars().take_while(|ch| *ch == '`').count();
     if open == 0 {
         return None;
@@ -1793,7 +1808,8 @@ mod tests {
         assert_eq!(kinds, vec!["bind", "state", "return"]);
         assert_eq!(effects[1].relation, "set");
         assert_eq!(effects[1].subject, "hash");
-        assert_eq!(effects[1].object, "hash.wrapping_mul(31)");
+        // A value keeps its quote: that is the code provenance (0180).
+        assert_eq!(effects[1].object, "`hash.wrapping_mul(31)`");
     }
 
     #[test]
@@ -1829,7 +1845,7 @@ mod tests {
         let effects = sequence_spec("`f` binds `x` to `\"a; b\"`; returns `x`.", &span())
             .expect("fenced semicolon");
         assert_eq!(effects.len(), 2);
-        assert_eq!(effects[0].relation, "\"a; b\"");
+        assert_eq!(effects[0].relation, "`\"a; b\"`");
         // No keyword was declared, so the effect carries none; the object
         // slot stays the bind key it has always been.
         assert_eq!(effects[0].object, "let");

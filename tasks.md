@@ -55,13 +55,14 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 ## Next work (value order)
 
 1. **The refusal tails, by class.** Each class is one law, never a name list.
-   - Python **†**: 8 installed packages **5756/5766 = 99.8%**, **8 refused**;
+   - Python **†**: 8 installed packages **5758/5766 = 99.9%**, **6 refused**;
      `packaging` **502/502 exact**, 0 refused. Closed this session: the
      `=`-in-string pair, the triple-quote return/call forms, the `with`
      binder/resource family, the single-quote/lifetime pair, the note before a
-     later `except`, and the `while … else` completion arm (one law, shared
-     with `for`). Remaining 8: bare-name word operators (2), spec `when` runs
-     (2), mechanism cue (2), a nested `for … else` (1), an assigned triple
+     later `except`, the `while … else` completion arm (one law, shared with
+     `for`), and the bare word-operator value (decision 0180: a quoted span is
+     code by provenance, so the marker rule is not asked of it).
+     Remaining 6: mechanism cue (2), spec `when` runs (3), an assigned triple
      value (1). The 2 not-exacts are canonical `else: if` → `elif`, not losses.
    - Probability **†**: the two HIGH defects from the audit are fixed — a range
      (`between 2 and 4` on a d6) answered `0` with a proof and now answers
@@ -187,11 +188,6 @@ contracts this file tracks:
 
 ## Open defects (open only; fixed records are in the log)
 
-- **A bare word-operator value is refused.** `cls or model` and `guessed is
-  not ty` are code, but the shared `is_expression` marker rule cannot tell them
-  from prose (`a binding and tail`); loosening it would admit prose. The fix is
-  a code-value provenance in the IR — the adapter knows the span is code — not a
-  looser word rule.
 - **An assigned triple-quoted value refuses; a tail return is not exact.** The
   try/else-return and call forms now read and re-explain. `x = f"""…"""` in a
   nested assignment is still cut at the string, and a function whose whole body

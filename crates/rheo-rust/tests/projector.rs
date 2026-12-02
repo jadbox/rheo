@@ -1006,12 +1006,14 @@ fn a_state_mutation_projects_to_state_effects() {
                 collection: "snake".to_string(),
                 relation: rheo_reason::synth_body::StateRelation::InsertFront,
                 value: "head".to_string(),
+                code: false,
                 guard: None,
             },
             rheo_reason::synth_body::StateStep {
                 collection: "snake".to_string(),
                 relation: rheo_reason::synth_body::StateRelation::DropLast,
                 value: String::new(),
+                code: false,
                 guard: Some(rheo_reason::synth_body::StateGuard {
                     subject: "grow".to_string(),
                     negated: true,

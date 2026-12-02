@@ -230,6 +230,37 @@ pub enum Expr {
         identity: String,
     },
     Text(String),
+    /// A value the sentence stated as a code span. The provenance is carried,
+    /// not guessed (decision 0180): the writer emits it verbatim, and the
+    /// block accepts it when its syntax is one expression, without asking the
+    /// prose/code marker an unquoted phrase must pass.
+    Code(String),
+}
+
+impl Expr {
+    /// The value's text, when it has one: a quoted or plain span. A
+    /// structured expression has no single text.
+    pub fn text(&self) -> &str {
+        match self {
+            Expr::Text(text) | Expr::Code(text) => text,
+            _ => "",
+        }
+    }
+
+    /// Whether the value is one expression. A quoted span is code by
+    /// provenance and asks only the structural scan; an unquoted span must
+    /// also pass the prose/code marker, and an implicit tuple is one value.
+    fn is_value(&self) -> bool {
+        match self {
+            Expr::Text(text) => {
+                crate::code_source::is_expression(text) || crate::spec::is_value_product(text)
+            }
+            Expr::Code(text) => {
+                crate::code_source::is_code_expression(text) || crate::spec::is_value_product(text)
+            }
+            _ => true,
+        }
+    }
 }
 
 /// A guard condition: an identifier for a state guard, a closed comparison
@@ -452,7 +483,7 @@ impl Block {
         }) = self.stmts.first()
         {
             let tail = match self.tail.as_ref() {
-                Some(Tail::Value(Expr::Text(text))) => text.clone(),
+                Some(Tail::Value(Expr::Text(text) | Expr::Code(text))) => text.clone(),
                 _ => return Err("a loop continuation returns a quoted tail".to_string()),
             };
             let steps = self.stmts[1..]
@@ -460,7 +491,7 @@ impl Block {
                 .map(|stmt| match stmt {
                     Stmt::Let {
                         decl,
-                        value: Expr::Text(value),
+                        value: Expr::Text(value) | Expr::Code(value),
                     } => Ok((decl.clone(), value.clone())),
                     _ => Err("a loop continuation carries bindings".to_string()),
                 })
@@ -505,13 +536,13 @@ impl Block {
                     .map(|stmt| match stmt {
                         Stmt::Let {
                             decl,
-                            value: Expr::Text(text),
+                            value: Expr::Text(text) | Expr::Code(text),
                         } => Ok((decl.clone(), text.clone())),
                         _ => Err("a binding body carries quoted values".to_string()),
                     })
                     .collect::<Result<Vec<_>, String>>()?;
                 let tail = match self.tail.as_ref().expect("checked above") {
-                    Tail::Value(Expr::Text(text)) => text.clone(),
+                    Tail::Value(Expr::Text(text) | Expr::Code(text)) => text.clone(),
                     other => {
                         return Err(format!(
                             "a binding body returns a quoted tail, not {other:?}"
@@ -521,7 +552,7 @@ impl Block {
                 return Ok(Body::Restate { steps, tail });
             }
             let tail = match self.tail.as_ref() {
-                Some(Tail::Value(Expr::Text(text))) => Some(text.clone()),
+                Some(Tail::Value(Expr::Text(text) | Expr::Code(text))) => Some(text.clone()),
                 None => None,
                 Some(other) => {
                     return Err(format!("a sequence returns a quoted tail, not {other:?}"));
@@ -551,7 +582,7 @@ impl Block {
                 }),
                 None => Ok(Body::Transform(transform.clone())),
             },
-            Tail::Value(Expr::Text(text)) => Ok(Body::Quote {
+            Tail::Value(Expr::Text(text) | Expr::Code(text)) => Ok(Body::Quote {
                 value: text.clone(),
             }),
             Tail::Branch { arms, otherwise } => {
@@ -578,11 +609,8 @@ impl Block {
                     if decl.trim().is_empty() {
                         return Err("a binding needs a declaration".to_string());
                     }
-                    if let Expr::Text(text) = value
-                        && !crate::code_source::is_expression(text)
-                        && !crate::spec::is_value_product(text)
-                    {
-                        return Err(format!("`{text}` is not an expression"));
+                    if !value.is_value() {
+                        return Err(format!("`{}` is not an expression", value.text()));
                     }
                 }
                 Stmt::Loop {
@@ -860,9 +888,9 @@ impl Block {
                     match (op, value) {
                         (
                             StateRelation::InsertFront | StateRelation::Append,
-                            Some(Expr::Text(text)),
-                        ) if !crate::code_source::is_expression(text) => {
-                            return Err(format!("`{text}` is not one inserted value"));
+                            Some(value),
+                        ) if !value.is_value() => {
+                            return Err(format!("`{}` is not one inserted value", value.text()));
                         }
                         (StateRelation::InsertFront | StateRelation::Append, Some(_)) => {}
                         (StateRelation::InsertFront | StateRelation::Append, None) => {
@@ -878,14 +906,15 @@ impl Block {
                             | StateRelation::Subtract
                             | StateRelation::Multiply
                             | StateRelation::Divide,
-                            Some(Expr::Text(text)),
-                        ) if !crate::code_source::is_expression(text)
-                            && !crate::spec::is_value_product(text) =>
-                        {
+                            Some(value),
+                        ) if !value.is_value() => {
                             // An implicit tuple is one value: `a = b, c` is the
                             // assignment twin of `return b, c`, which the return
                             // law already accepts.
-                            return Err(format!("`{text}` is not one assigned value"));
+                            return Err(format!(
+                                "`{}` is not one assigned value",
+                                value.text()
+                            ));
                         }
                         (
                             StateRelation::Set
@@ -905,10 +934,8 @@ impl Block {
                         ) => {
                             return Err("an assignment needs a value".to_string());
                         }
-                        (StateRelation::AppendText, Some(Expr::Text(text)))
-                            if !crate::code_source::is_expression(text) =>
-                        {
-                            return Err(format!("`{text}` is not one appended value"));
+                        (StateRelation::AppendText, Some(value)) if !value.is_value() => {
+                            return Err(format!("`{}` is not one appended value", value.text()));
                         }
                         (StateRelation::AppendText, Some(_)) => {}
                         (StateRelation::AppendText, None) => {
@@ -955,7 +982,7 @@ fn value_block(outcome: &str) -> Block {
 
 fn block_text(block: &Block) -> Result<String, String> {
     match &block.tail {
-        Some(Tail::Value(Expr::Text(text))) => Ok(text.clone()),
+        Some(Tail::Value(Expr::Text(text) | Expr::Code(text))) => Ok(text.clone()),
         _ => Err("a branch arm is a quoted value".to_string()),
     }
 }
@@ -964,7 +991,13 @@ fn stmt_of_step(step: &StateStep) -> Stmt {
     Stmt::Mutate {
         collection: step.collection.clone(),
         op: step.relation,
-        value: (!step.value.is_empty()).then(|| Expr::Text(step.value.clone())),
+        value: (!step.value.is_empty()).then(|| {
+            if step.code {
+                Expr::Code(step.value.clone())
+            } else {
+                Expr::Text(step.value.clone())
+            }
+        }),
         guard: step.guard.as_ref().map(|guard| Cond {
             text: guard.subject.clone(),
             negated: guard.negated,
@@ -984,9 +1017,10 @@ fn step_of_stmt(stmt: &Stmt) -> Result<StateStep, String> {
             collection: collection.clone(),
             relation: *op,
             value: match value {
-                Some(Expr::Text(text)) => text.clone(),
+                Some(Expr::Text(text) | Expr::Code(text)) => text.clone(),
                 _ => String::new(),
             },
+            code: matches!(value, Some(Expr::Code(_))),
             guard: guard.as_ref().map(|guard| StateGuard {
                 subject: guard.text.clone(),
                 negated: guard.negated,
@@ -1136,6 +1170,37 @@ mod tests {
             block.validate().expect("valid");
             assert_eq!(block.to_body().expect("inverse"), old, "{prose}");
         }
+    }
+
+    #[test]
+    fn a_quoted_word_operator_is_one_value() {
+        // A value the sentence quoted is code by provenance: the marker rule
+        // (`and`/`or` need a code marker on an operand) is not asked of it.
+        let prose = "`f` sets `cls_` to `cls or model`; returns `cls_`.";
+        let spec = project_prose("t", prose).expect("spec");
+        let block = Block::from_spec(&spec).expect("quoted value");
+        let value = block
+            .stmts
+            .iter()
+            .find_map(|stmt| match stmt {
+                Stmt::Mutate {
+                    op: StateRelation::Set,
+                    value,
+                    ..
+                } => Some(value.clone().expect("one value")),
+                _ => None,
+            })
+            .expect("a set");
+        assert_eq!(value, Expr::Code("cls or model".to_string()));
+        block.to_body().expect("body");
+        // A prose phrase an author left unquoted is still not a value.
+        let prose = project_prose("t", "`f` binds `x` to a binding and tail.").expect("spec");
+        let err = Block::from_spec(&prose).unwrap_err();
+        assert!(err.contains("not an expression"), "{err}");
+        // A quoted span is one expression, not a licence: a statement refuses.
+        let prose = project_prose("t", "`f` binds `x` to `a; b`; returns `x`.").expect("spec");
+        let err = Block::from_spec(&prose).unwrap_err();
+        assert!(err.contains("not an expression"), "{err}");
     }
 
     #[test]

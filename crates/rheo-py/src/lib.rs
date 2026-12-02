@@ -2998,7 +2998,7 @@ fn py_state_call(
 fn py_expr(expr: &rheo_reason::adapter::Expr) -> Result<String, String> {
     use rheo_reason::adapter::Expr;
     match expr {
-        Expr::Text(text) => Ok(text.clone()),
+        Expr::Text(text) | Expr::Code(text) => Ok(text.clone()),
         Expr::Binary { left, op, right } => Ok(format!("{left} {op} {right}")),
         Expr::Pipeline { .. } => {
             Err("a pipeline value in a statement is not declared for Python".to_string())
