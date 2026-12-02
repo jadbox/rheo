@@ -62,7 +62,8 @@ fn a_backtick_outside_every_string_still_refuses() {
         effects: vec![Effect {
             kind: "bind",
             subject: "x".to_string(),
-            relation: "`x`".to_string(),
+            // Not one whole span: a fence among code is a leaked sentence.
+            relation: "`x` + y".to_string(),
             object: "let".to_string(),
             declaration: String::new(),
             form: String::new(),

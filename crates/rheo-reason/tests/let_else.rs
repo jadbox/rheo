@@ -9,11 +9,10 @@ fn a_let_else_binding_stays_one_bind() {
     let kinds: Vec<&str> = spec.effects.iter().map(|effect| effect.kind).collect();
     assert_eq!(kinds, ["bind", "return"], "{spec:?}");
     assert_eq!(spec.effects[0].subject, "Some(position)");
-    assert!(
-        spec.effects[0].relation.ends_with("else { return false; }"),
-        "{:?}",
-        spec.effects[0]
-    );
+    // The value carries the sentence's quote as provenance (0180); its text is
+    // the code.
+    let value = rheo_reason::spec::unfence_code(&spec.effects[0].relation);
+    assert!(value.ends_with("else { return false; }"), "{value:?}");
     // The quoted ` when ` is data: the return keeps it, no guard.
     assert_eq!(spec.effects[1].object, "window.contains(\" when \")");
 }

@@ -857,9 +857,15 @@ fn value_expr(text: &str) -> crate::block::Expr {
 }
 
 /// A value's text with its quote removed: the `Body` view carries text, not
-/// provenance, and a writer emits the text verbatim.
+/// provenance, and a writer emits the text verbatim. Only a *whole-span* quote
+/// comes off; a fence among code is a leaked sentence and stays, so the writer
+/// refuses it.
 fn value_text(text: &str) -> String {
-    crate::spec::unfence_code(text.trim())
+    let text = text.trim();
+    match crate::sequence::span_content(text) {
+        Some(inner) => inner.trim().to_string(),
+        None => text.to_string(),
+    }
 }
 
 /// Whether a value span is one value, by its own provenance. A quoted span
