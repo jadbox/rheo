@@ -452,12 +452,12 @@ pub fn declaration_contract(
         if language == Language::Rust {
             // Rust's absent annotation is `()`.
             "returns nothing".to_string()
-        } else if language == Language::Python {
-            // An unannotated Python return is the language's own unknown, not
-            // a refusal: the declaration truly says nothing.
-            "no declared return".to_string()
         } else {
-            return Err(format!("`{name}` declares no return type"));
+            // An unannotated Python or TypeScript return is the language's own
+            // unknown, not a refusal: the declaration truly says nothing (TS
+            // infers it, the source does not state it). The mechanism prose is
+            // still stated; only the return clause is unknown.
+            "no declared return".to_string()
         }
     } else if found.ret_text.trim() == "()" {
         "returns nothing".to_string()
@@ -897,12 +897,12 @@ mod tests {
 
     #[test]
     fn an_undeclared_return_and_an_empty_body_are_named() {
-        // TypeScript infers an unannotated return: the line refuses the
-        // signature by name instead of guessing a kind.
+        // TypeScript infers an unannotated return, so the declaration states
+        // nothing: the line says so instead of refusing the whole contract.
         let source = "export function f(x) {\n  return x;\n}\n";
         assert_eq!(
             audit(Language::TypeScript, source)[0].outcome.as_deref(),
-            Ok("signature refused: `f` declares no return type; mechanism: a value")
+            Ok("takes 1 argument; no declared return; mechanism: a value")
         );
         // A projector-declared mechanism is not called undeclared.
         let source = "pub fn empty() {}\n";

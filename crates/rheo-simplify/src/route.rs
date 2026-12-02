@@ -85,11 +85,15 @@ fn explain_target(prompt: &str) -> Option<String> {
     // The question is lowercased to find the cue, but an identifier is
     // case-sensitive: `sumOf` is not `sumof`.
     let source = prompt.trim().trim_end_matches('?').trim();
+    // A name the audit prints is a name this accepts: a method is qualified by
+    // its owner with one separator style (`Class.method`, `Type::method`).
     let valid = |name: &str| {
         !name.is_empty()
+            && !name.starts_with(['.', ':'])
+            && !name.ends_with(['.', ':'])
             && name
                 .chars()
-                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.' | ':'))
             && !name.chars().next().is_some_and(|ch| ch.is_ascii_digit())
     };
     for prefix in ["what does fn ", "what does function ", "what does "] {
@@ -760,6 +764,33 @@ pub fn execute(
             }
             Ok(Some(ExitCode::from(code.max(weed_exit))))
         }
+    }
+}
+
+#[cfg(test)]
+mod explain_target_tests {
+    use super::explain_target;
+
+    #[test]
+    fn a_qualified_name_is_an_explain_target() {
+        assert_eq!(
+            explain_target("explain RoomManager.connect").as_deref(),
+            Some("RoomManager.connect")
+        );
+        assert_eq!(
+            explain_target("what does Vec::insert do").as_deref(),
+            Some("Vec::insert")
+        );
+        assert_eq!(
+            explain_target("explain connect").as_deref(),
+            Some("connect")
+        );
+    }
+
+    #[test]
+    fn a_sentence_is_not_an_explain_target() {
+        assert_eq!(explain_target("explain how the cache works"), None);
+        assert_eq!(explain_target("explain ."), None);
     }
 }
 
