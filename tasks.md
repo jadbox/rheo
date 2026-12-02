@@ -57,7 +57,9 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
      boolean equalities; the mechanism summary.
    - Rust (3 on `regex-syntax`): a composed arm that must be bracketed -- its
      measured cause is a span's absolute indentation (a 4-space shift when the arm
-     moves one block deeper), so it needs a span-relative-to-statement rule;
+     moves one block deeper); flattening the span was a second measured loser
+     (differs 1, lossy 1), so it needs a span-relative-to-statement dedent and a
+     writer re-indent, not a flatten;
      a lone flat guard whose arm is a plain step; a statement `match` read as
      one step. The summary is the projection of the effects the reader attested.
 2. **The wiring: E1 → A4 → 0167 §3.** HEAD carries `page: String`; the
