@@ -56,10 +56,13 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
      an arm is the arm's leading step, in `if`/`elif`/`else` and above a `try`'s
      handled. Left: a tuple target, a `match`, a drop-with-value, a docstring span,
      the mechanism cue.
-   - Rust (1 on `regex-syntax`): only `add` -- the arm bracket (losers 5-10). Its
-     emitter is found by grepping the unique marker across `Generated {` sites,
-     not by trace order. `from_name` reads now (a statement before a dispatch is
-     a prefix step); `len` reads (a chain states each arm's form).
+   - Rust (1 on `regex-syntax`): only `add`, and it is **refused at projection**,
+     not mis-emitted -- `bracket_guard_body` refuses to bracket a composed arm that
+     ends in a plain step, and the flat `when c, binds ...` is outside the clause
+     grammar. Bracketing it is loser 13: exact 4300 -> 4298, lossy 2
+     (`print_json`, `run_scope_branch`), while `add` goes 11/11 byte-exact. The
+     next step is a grammar rule for a guard whose branch is a run, not a wider
+     bracket.
 2. **The wiring: E1 → A4 → 0167 §3.** HEAD carries `page: String`; the
    `Page`/`Effect` seed is another agent's uncommitted tree. When it commits:
    move the type, wire `ask`/`rheo-serve`, then decision 0167's authority step.
