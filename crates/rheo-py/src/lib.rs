@@ -999,8 +999,18 @@ fn body_clauses_in(block: &[&str], nested: bool) -> Result<Vec<String>, String> 
             // branch form is the one that states both.
             // A following arm (`else:` or `elif …:`) means this guard selects
             // between statements: a postfix guard has no frame for the arm to
-            // nest in, so the pair must be bracketed.
-            let has_else = block.get(end).is_some_and(|line| {
+            // nest in, so the pair must be bracketed. A comment run between the
+            // arm and its header belongs to the arm, so the lookahead skips it.
+            let mut ahead = end;
+            while ahead < block.len() {
+                let text = block[ahead].trim();
+                if text.is_empty() || text.starts_with('#') {
+                    ahead += 1;
+                    continue;
+                }
+                break;
+            }
+            let has_else = block.get(ahead).is_some_and(|line| {
                 let text = line.trim();
                 !text.is_empty()
                     && indent_of(line) == indent
@@ -1012,6 +1022,11 @@ fn body_clauses_in(block: &[&str], nested: bool) -> Result<Vec<String>, String> 
                 // An `elif` is an else arm: a postfix guard would state a second
                 // independent `if`, which runs after the first arm ran.
                 && !header.starts_with("elif ")
+                // A clause that already carries a postfix guard cannot take a
+                // second one: `X when A when B` puts both conditions in one
+                // postfix, and the mutation law reads the first as the target.
+                // The bracket keeps the nesting the source wrote.
+                && rheo_reason::adapter::split_outside_fences(only, " when ").is_none()
             {
                 let condition = match condition.trim().strip_prefix("not ") {
                     Some(negated) => {
