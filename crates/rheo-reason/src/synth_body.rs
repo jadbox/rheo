@@ -852,15 +852,20 @@ fn restate_body(spec: &Spec) -> Result<Body, String> {
                     return Err(format!("`{name}` is not a binding name"));
                 }
                 // A product target may take a product value: the adapter
-                // spells it (`a, b = f(), g()`) or refuses it by name.
-                if !crate::code_source::is_expression(value) {
+                // spells it (`a, b = f(), g()`) or refuses it by name. An
+                // implicit tuple is one value, exactly as `return a, b` is.
+                if !crate::code_source::is_expression(value)
+                    && !crate::spec::is_value_product(value)
+                {
                     return Err(format!("`{value}` is not an expression"));
                 }
                 steps.push((declared(effect), value.to_string()));
             }
             "return" => {
                 let value = return_value(effect);
-                if !crate::code_source::is_expression(value) {
+                if !crate::code_source::is_expression(value)
+                    && !crate::spec::is_value_product(value)
+                {
                     return Err(format!("`{value}` is not an expression"));
                 }
                 tail = Some(value.to_string());

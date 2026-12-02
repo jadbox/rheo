@@ -750,7 +750,12 @@ impl Block {
                             | StateRelation::Multiply
                             | StateRelation::Divide,
                             Some(Expr::Text(text)),
-                        ) if !crate::code_source::is_expression(text) => {
+                        ) if !crate::code_source::is_expression(text)
+                            && !crate::spec::is_value_product(text) =>
+                        {
+                            // An implicit tuple is one value: `a = b, c` is the
+                            // assignment twin of `return b, c`, which the return
+                            // law already accepts.
                             return Err(format!("`{text}` is not one assigned value"));
                         }
                         (
