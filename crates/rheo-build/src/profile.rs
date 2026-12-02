@@ -24,7 +24,9 @@ pub(crate) const TARGETS: &[(&str, Target)] = &[
     ("a html ", Target::Html),
     ("a rust function", Target::RustFunction),
     ("a rust web server", Target::RustServer),
+    ("a rust webserver", Target::RustServer),
     ("a rust http server", Target::RustServer),
+    ("a rust server", Target::RustServer),
     ("a markdown ", Target::Markdown),
 ];
 

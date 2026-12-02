@@ -573,16 +573,18 @@ pub(crate) fn resolve_for_basis(question: &str, top: usize) -> Result<String, St
 ///
 /// New or stale PDFs in linked folders are converted first, so a document
 /// dropped into a folder after it was added is searchable without a re-add.
-/// Prints the ranked candidates to stderr and returns the winner's absolute
-/// path. `top` limits how many candidates are shown (never the winner).
+/// Prints the winner to stderr; the ranked list is diagnostic and only shown
+/// when `verbose` (`--explain`/`--why`). `top` limits how many candidates are
+/// shown (never the winner).
 pub(crate) fn resolve_for_question(
     question: &str,
     top: usize,
     cache_dir: Option<&str>,
+    verbose: bool,
 ) -> Result<String, String> {
     convert_missing_folder_pdfs(cache_dir);
     let outcome = lib::resolve_question(question, top)?;
-    print_candidates(&outcome);
+    print_candidates(&outcome, verbose);
     Ok(outcome.winner_path.display().to_string())
 }
 
@@ -606,7 +608,7 @@ pub(crate) fn resolve_folder(
         );
     }
     let outcome = lib::resolve_in_folder(folder, question, top)?;
-    print_candidates(&outcome);
+    print_candidates(&outcome, true);
     Ok(outcome.winner_path.display().to_string())
 }
 
@@ -627,10 +629,13 @@ fn convert_missing_folder_pdfs(cache_dir: Option<&str>) {
     }
 }
 
-fn print_candidates(outcome: &lib::AskOutcome) {
+fn print_candidates(outcome: &lib::AskOutcome, verbose: bool) {
     eprintln!("library: {}", outcome.winner_relpath);
     if outcome.full_reindex {
         eprintln!("  (ledger reindexed)");
+    }
+    if !verbose {
+        return;
     }
     for (rank, (name, score)) in outcome.candidates.iter().enumerate() {
         eprintln!("  {}. {name}  ({score:.3})", rank + 1);

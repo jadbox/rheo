@@ -20,6 +20,20 @@ pub struct SoftAssertion {
     pub sentence: String,
 }
 
+/// A seed asserted for the conversation. It is a session identity, not an
+/// observation: the next roll may infer it, and it is never persisted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SoftSeed {
+    pub seed: u64,
+    pub sentence: String,
+}
+
+impl fmt::Display for SoftSeed {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "seed {}", self.seed)
+    }
+}
+
 impl fmt::Display for SoftAssertion {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(formatter, "{} is {}", self.subject, self.predicate)
@@ -56,6 +70,119 @@ pub fn extract_all(text: &str) -> (String, Vec<SoftFact>, Vec<SoftAssertion>) {
     (remaining.join(" "), facts, assertions)
 }
 
+/// Remove a seed assertion (`Seed 42.`, `the seed is 42`, `roll 2d6 with seed
+/// 42`) from `text` and return the number. The assertion is a session identity,
+/// not a source fact.
+pub fn extract_seed(text: &str) -> (String, Option<SoftSeed>) {
+    let lower = text.to_lowercase();
+    let Some(at) = word_position(&lower, "seed") else {
+        return (text.to_string(), None);
+    };
+    let after = at + "seed".len();
+    let Some((seed, used)) = seed_number(&text[after..]) else {
+        return (text.to_string(), None);
+    };
+    let end = after + used;
+    let sentence = text[at..end].trim().to_string();
+    let remaining = clean_seed_remnant(&format!("{}{}", &text[..at], &text[end..]));
+    (remaining, Some(SoftSeed { seed, sentence }))
+}
+
+fn word_position(text: &str, word: &str) -> Option<usize> {
+    let mut start = 0usize;
+    while let Some(found) = text[start..].find(word) {
+        let at = start + found;
+        let end = at + word.len();
+        let left = text[..at].chars().next_back();
+        let right = text[end..].chars().next();
+        if left.is_none_or(|ch| !ch.is_alphanumeric())
+            && right.is_none_or(|ch| !ch.is_alphanumeric())
+        {
+            return Some(at);
+        }
+        start = end;
+    }
+    None
+}
+
+/// In the text after `seed`, skip separators and words like `is`/`to`/`value`,
+/// then read a `u64`. Return the value and the offset just past the digits.
+fn seed_number(tail: &str) -> Option<(u64, usize)> {
+    let bytes = tail.as_bytes();
+    let mut at = 0usize;
+    for _ in 0..4 {
+        while at < bytes.len()
+            && matches!(
+                bytes[at],
+                b' ' | b'\t' | b'\n' | b'\r' | b'=' | b':' | b'.' | b',' | b'!' | b'?'
+            )
+        {
+            at += 1;
+        }
+        let mut matched = false;
+        for word in [
+            "is", "to", "of", "the", "a", "an", "set", "use", "using", "with", "value",
+        ] {
+            let Some(candidate) = tail[at..].get(..word.len()) else {
+                continue;
+            };
+            if candidate.eq_ignore_ascii_case(word)
+                && tail[at + word.len()..]
+                    .chars()
+                    .next()
+                    .is_none_or(|ch| !ch.is_alphanumeric())
+            {
+                at += word.len();
+                matched = true;
+                break;
+            }
+        }
+        if !matched {
+            break;
+        }
+    }
+    while at < bytes.len()
+        && matches!(
+            bytes[at],
+            b' ' | b'\t' | b'\n' | b'\r' | b'=' | b':' | b'.' | b',' | b'!' | b'?'
+        )
+    {
+        at += 1;
+    }
+    let start = at;
+    while at < bytes.len() && bytes[at].is_ascii_digit() {
+        at += 1;
+    }
+    if at == start {
+        return None;
+    }
+    Some((tail[start..at].parse().ok()?, at))
+}
+
+fn clean_seed_remnant(text: &str) -> String {
+    let trimmed = text.trim_matches(|ch: char| {
+        ch.is_whitespace() || matches!(ch, '.' | ',' | ';' | ':' | '!' | '?')
+    });
+    let mut words: Vec<&str> = trimmed.split_whitespace().collect();
+    while words.first().is_some_and(|word| {
+        matches!(
+            word.to_ascii_lowercase().as_str(),
+            "the" | "set" | "use" | "using" | "with" | "a" | "an"
+        )
+    }) {
+        words.remove(0);
+    }
+    while words.last().is_some_and(|word| {
+        matches!(
+            word.to_ascii_lowercase().as_str(),
+            "the" | "with" | "using" | "set" | "to" | "and" | "a" | "an"
+        )
+    }) {
+        words.pop();
+    }
+    words.join(" ")
+}
+
 /// Match a yes/no question against a soft assertion. This is a surface match,
 /// not inference: `Is Germany a fun place?` matches `Germany is a fun place`.
 pub fn match_assertion<'a>(
@@ -70,10 +197,13 @@ pub fn match_assertion<'a>(
             continue;
         }
         for prefix in ["is ", "are ", "was ", "were "] {
-            if let Some(rest) = question.strip_prefix(prefix)
-                && let Some(rest) = rest.strip_prefix(&format!("{subject} "))
-                && normalize_fact(rest) == predicate
-            {
+            let Some(rest) = question.strip_prefix(prefix) else {
+                continue;
+            };
+            let Some(rest) = strip_subject(rest, &subject) else {
+                continue;
+            };
+            if same_phrase(rest, &predicate) || related_phrase(rest, &predicate) {
                 return Some(assertion);
             }
         }
@@ -114,6 +244,7 @@ fn normalize_question(question: &str) -> String {
         .trim()
         .to_lowercase()
         .split_whitespace()
+        .filter(|word| !matches!(*word, "a" | "an" | "the"))
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -135,6 +266,77 @@ fn normalize_fact(text: &str) -> String {
         .collect();
     words.retain(|word| !matches!(word.as_str(), "a" | "an" | "the"));
     words.join(" ")
+}
+
+/// Consume `phrase` from the head of `text`, comparing words by their singular
+/// form. Articles are already gone.
+fn strip_subject<'a>(text: &'a str, phrase: &str) -> Option<&'a str> {
+    let mut rest = text.trim();
+    for want in phrase.split_whitespace() {
+        let (got, tail) = rest.split_once(' ')?;
+        if singular(got) != singular(want) {
+            return None;
+        }
+        rest = tail;
+    }
+    Some(rest.trim())
+}
+
+fn same_phrase(left: &str, right: &str) -> bool {
+    let left: Vec<&str> = left.split_whitespace().collect();
+    let right: Vec<&str> = right.split_whitespace().collect();
+    left.len() == right.len()
+        && left
+            .iter()
+            .zip(&right)
+            .all(|(a, b)| singular(a) == singular(b))
+}
+
+/// A definition `X is a kind of Y` answers `is X a Y?`, `is X related to Y?`,
+/// and `are Xs Ys?` by the class it names. This is lexical containment, not a
+/// second reasoner; the assertion is still labelled `user_asserted`.
+fn related_phrase(rest: &str, predicate: &str) -> bool {
+    let query: Vec<&str> = rest.split_whitespace().collect();
+    let class = match query.as_slice() {
+        ["related", "to", tail @ ..] => tail,
+        ["kind", "of", tail @ ..] => tail,
+        other => other,
+    };
+    if class.is_empty() {
+        return false;
+    }
+    let predicate: Vec<&str> = predicate.split_whitespace().collect();
+    let predicate_class = match predicate.as_slice() {
+        ["kind", "of", tail @ ..] => tail,
+        other => other,
+    };
+    contains_phrase(predicate_class, class)
+}
+
+fn contains_phrase(haystack: &[&str], needle: &[&str]) -> bool {
+    needle.len() <= haystack.len()
+        && haystack.windows(needle.len()).any(|window| {
+            window
+                .iter()
+                .zip(needle)
+                .all(|(a, b)| singular(a) == singular(b))
+        })
+}
+
+fn singular(word: &str) -> String {
+    let word = word.to_lowercase();
+    if let Some(stem) = word.strip_suffix("ies")
+        && !stem.is_empty()
+    {
+        return format!("{stem}y");
+    }
+    if let Some(stem) = word.strip_suffix('s')
+        && !stem.is_empty()
+        && !stem.ends_with('s')
+    {
+        return stem.to_string();
+    }
+    word
 }
 
 fn parse_assertion(sentence: &str) -> Option<SoftAssertion> {
@@ -357,10 +559,46 @@ mod tests {
     }
 
     #[test]
+    fn a_definition_answers_article_and_plural_questions() {
+        let (_, _, assertions) = extract_all("A FLIPFLIP is a kind of yellow horse.");
+        assert_eq!(assertions.len(), 1);
+        for question in [
+            "Is a flipflip a kind of yellow horse?",
+            "Are flipflips related to horses?",
+            "Are flipflips horses?",
+        ] {
+            assert!(
+                match_assertion(question, &assertions).is_some(),
+                "{question}"
+            );
+        }
+        assert!(match_assertion("Are flipflips related to cats?", &assertions).is_none());
+    }
+
+    #[test]
     fn plain_identity_is_conservative() {
         let (_, facts) = extract("Germ is Germany.");
         assert_eq!(facts.len(), 1);
         assert!(extract("Paul is dead.").1.is_empty());
         assert!(extract("Germany is a country.").1.is_empty());
+    }
+
+    #[test]
+    fn extracts_a_seed_and_leaves_the_roll() {
+        for (text, remaining, seed) in [
+            ("roll 2d6. Seed 42.", "roll 2d6", 42),
+            ("Seed 42. Roll 2d6", "Roll 2d6", 42),
+            ("the seed is 42", "", 42),
+            ("roll 2d6 with seed = 7", "roll 2d6", 7),
+            ("set the seed to 99", "", 99),
+        ] {
+            let (left, found) = extract_seed(text);
+            assert_eq!(left, remaining, "{text}");
+            assert_eq!(found.map(|seed| seed.seed), Some(seed), "{text}");
+        }
+        // The seed of a plant is not a session seed.
+        let (left, found) = extract_seed("the seed of the plant is 42");
+        assert_eq!(left, "the seed of the plant is 42");
+        assert!(found.is_none());
     }
 }

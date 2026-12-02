@@ -8,7 +8,24 @@ use crate::profile;
 
 /// The first rewrite that matches, or `None`.
 pub(crate) fn canonical(text: &str) -> Option<String> {
-    word_order(text).or_else(|| frame(text))
+    word_order(text)
+        .or_else(|| indirect_object(text))
+        .or_else(|| frame(text))
+}
+
+/// `code me a server` -> `code a server`. The indirect object names the
+/// reader, not the artifact; every construction verb accepts it. A rewrite
+/// only moves the word, so an unknown verb refuses as before.
+fn indirect_object(text: &str) -> Option<String> {
+    let (verb, rest) = text.split_once(' ')?;
+    if !profile::VERBS
+        .iter()
+        .any(|known| verb.eq_ignore_ascii_case(known))
+    {
+        return None;
+    }
+    let rest = strip_ci(rest, "me ")?;
+    Some(format!("{verb} {rest}"))
 }
 
 fn frame(text: &str) -> Option<String> {
@@ -211,13 +228,13 @@ fn split_verb(text: &str) -> Option<(&str, &str)> {
         .then_some((verb, rest))
 }
 
-fn strip_ci<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
+pub(crate) fn strip_ci<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
     text.get(..prefix.len())
         .filter(|head| head.eq_ignore_ascii_case(prefix))
         .map(|_| &text[prefix.len()..])
 }
 
-fn split_ci<'a>(text: &'a str, separator: &str) -> Option<(&'a str, &'a str)> {
+pub(crate) fn split_ci<'a>(text: &'a str, separator: &str) -> Option<(&'a str, &'a str)> {
     let mut quote = None;
     for (index, ch) in text.char_indices() {
         if let Some(open) = quote {

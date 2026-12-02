@@ -615,6 +615,7 @@ crates/plugin-bash/  agent bash grammar, executor, attested command catalog
 crates/plugin-lsp/   rust-analyzer symbols, hover docs, workspace rename/format
 crates/plugin-calc/  basic math plugin
 crates/plugin-lp/    LP plugin
+crates/rheo-probability/  exact probability spaces and seeded rolls
 rheo, rheo-llm       checkout wrappers for the CLI
 examples/            small .rhl programs
 crates/rheo-reason/tests/  engine integration tests and gold/held-out fixtures

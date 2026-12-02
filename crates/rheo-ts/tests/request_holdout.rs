@@ -34,7 +34,8 @@ fn a_declared_ts_signature_types_the_body() {
     )
     .expect("declared signature");
     assert!(
-        made.source.contains("export function is_empty(text: string): boolean"),
+        made.source
+            .contains("export function is_empty(text: string): boolean"),
         "{}",
         made.source
     );

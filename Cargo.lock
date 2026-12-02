@@ -583,8 +583,13 @@ dependencies = [
 name = "rheo-build"
 version = "0.1.0"
 dependencies = [
+ "rheo-effect",
  "rheo-read",
 ]
+
+[[package]]
+name = "rheo-catalog"
+version = "0.1.0"
 
 [[package]]
 name = "rheo-cli"
@@ -599,8 +604,10 @@ dependencies = [
  "plugin-lsp",
  "rheo-build",
  "rheo-code",
+ "rheo-effect",
  "rheo-host",
  "rheo-library",
+ "rheo-probability",
  "rheo-py",
  "rheo-read",
  "rheo-reason",
@@ -661,6 +668,14 @@ dependencies = [
  "num-bigint",
  "num-rational",
  "num-traits",
+]
+
+[[package]]
+name = "rheo-probability"
+version = "0.1.0"
+dependencies = [
+ "plugin-api",
+ "rheo-math",
 ]
 
 [[package]]
@@ -735,6 +750,7 @@ dependencies = [
  "rheo-code",
  "rheo-host",
  "rheo-library",
+ "rheo-probability",
  "rheo-reason",
  "rheo-rust",
  "rheo-simplify",

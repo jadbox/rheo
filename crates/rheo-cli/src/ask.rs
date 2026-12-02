@@ -1046,14 +1046,28 @@ fn collapse_whitespace(text: &str) -> String {
 
 /// Run pre-ledger plugins (math first) before any document resolution.
 pub(crate) fn pre_resolve(args: &[String]) -> Result<Option<ExitCode>, String> {
-    let Some(prompt) = crate::agent::prompt(args) else {
+    // A multi-question invocation answers each question in `ask_command`, so
+    // one question's pre answer cannot swallow the rest.
+    if multiple_questions(args) {
+        return Ok(None);
+    }
+    let (args, seed) = extract_seed(args)?;
+    let Some(mut prompt) = crate::agent::prompt(&args) else {
         return Ok(None);
     };
+    if let Some(seed) = seed {
+        prompt.push_str(&format!(" seed {seed}"));
+    }
     if let Some(code) = crate::code_prompts::maybe_build(&prompt)? {
         return Ok(Some(code));
     }
     if let Some(code) = crate::code_prompts::maybe_program_plan(&prompt)? {
         return Ok(Some(code));
+    }
+    // A typed construction request owns the sentence, even when its page names
+    // a roll: `make a rust web server ... [Roll 2d6]` is a server, not a roll.
+    if rheo_build::recognizes(&prompt) {
+        return Ok(None);
     }
     let registry = crate::plugin_host::CliRegistry::load();
     let Some(output) = registry.resolve_pre(&crate::plugin_host::PreContext {
@@ -1063,13 +1077,55 @@ pub(crate) fn pre_resolve(args: &[String]) -> Result<Option<ExitCode>, String> {
         return Ok(None);
     };
     if args.iter().any(|arg| arg == "--json")
-        || crate::agent::prompt(args).is_some_and(|prompt| rheo_host::reflect::wants_json(&prompt))
+        || crate::agent::prompt(&args).is_some_and(|prompt| rheo_host::reflect::wants_json(&prompt))
     {
         println!("{}", output.json);
     } else {
         println!("{}", output.text);
     }
     Ok(Some(ExitCode::from(output.exit)))
+}
+
+/// A `--seed N` flag is a reproducible sample, not part of the sentence. The
+/// plugin sees it as a trailing `seed N`, so the prose form remains an alias.
+fn extract_seed(args: &[String]) -> Result<(Vec<String>, Option<u64>), String> {
+    let mut out = Vec::with_capacity(args.len());
+    let mut seed = None;
+    let mut at = 0usize;
+    while at < args.len() {
+        let arg = &args[at];
+        if arg == "--seed" {
+            let value = args
+                .get(at + 1)
+                .ok_or_else(|| "`--seed` requires a number".to_string())?;
+            seed = Some(
+                value
+                    .parse()
+                    .map_err(|_| "`--seed` requires a number".to_string())?,
+            );
+            at += 2;
+            continue;
+        }
+        if let Some(value) = arg.strip_prefix("--seed=") {
+            seed = Some(
+                value
+                    .parse()
+                    .map_err(|_| "`--seed` requires a number".to_string())?,
+            );
+            at += 1;
+            continue;
+        }
+        out.push(arg.clone());
+        at += 1;
+    }
+    Ok((out, seed))
+}
+
+fn multiple_questions(args: &[String]) -> bool {
+    args.iter()
+        .filter(|arg| matches!(arg.as_str(), "-p" | "--question") || arg.starts_with("--question="))
+        .count()
+        > 1
 }
 
 pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
@@ -1115,8 +1171,14 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
     }
     let mut soft = Vec::new();
     let mut assertions = Vec::new();
+    let mut session_seed: Option<u64> = None;
     for question in &mut options.questions {
-        let (remaining, facts, asserted) = rheo_host::soft::extract_all(question);
+        let (remaining, found_seed) = rheo_host::soft::extract_seed(question);
+        if let Some(found) = found_seed {
+            eprintln!("soft fact: {found}");
+            session_seed = Some(found.seed);
+        }
+        let (remaining, facts, asserted) = rheo_host::soft::extract_all(&remaining);
         for fact in &facts {
             eprintln!("soft fact: {fact}");
         }
@@ -1126,6 +1188,12 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
         soft.extend(facts);
         assertions.extend(asserted);
         *question = remaining;
+        if let Some(seed) = session_seed
+            && rheo_probability::recognizes(question)
+            && !question.to_lowercase().contains("seed")
+        {
+            question.push_str(&format!(" seed {seed}"));
+        }
     }
     for question in &mut options.questions {
         *question = rheo_host::soft::apply(question, &soft);
@@ -1408,6 +1476,21 @@ fn ask_join(options: &Options) -> Result<u8, String> {
 }
 
 fn ask_one(options: &Options) -> Result<u8, String> {
+    // A pre-ledger answer is exact and self-contained. The first question
+    // already passed `pre_resolve`; later questions in a multi-question
+    // invocation need the same capability so a session seed can reach a roll.
+    let registry = crate::plugin_host::CliRegistry::load();
+    if let Some(output) = registry.resolve_pre(&crate::plugin_host::PreContext {
+        question: options.question(),
+        document: None,
+    }) {
+        if options.json {
+            println!("{}", output.json);
+        } else {
+            println!("{}", output.text);
+        }
+        return Ok(output.exit);
+    }
     if options.retract.is_some() || options.query_atom.is_some() {
         return ask_discover(&discovery_args(options));
     }
@@ -2419,9 +2502,17 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
                     hint_q,
                     top.unwrap_or(5),
                     cache_dir.as_deref(),
+                    explain || why,
                 )?
             }
-            None => return Err("`ask` requires a document; see --help".to_string()),
+            None => {
+                return Err("no source named. Point at one:\n  \
+                     rheo ask <file|folder> \"<question>\"\n  \
+                     rheo ask \"audit <path>\"\n  \
+                     rheo ask \"2+2\"\n\
+                     Add a document with `rheo add <file>` to search a library."
+                    .to_string());
+            }
         }
     };
     // Smart source defaults: a glob or a library entry is a scope; a folder is
@@ -3775,7 +3866,7 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
     let cache = rest_cache(args);
     let (document, question) = if positionals.is_empty() && suggest && crate::library::has_books() {
         (
-            crate::library::resolve_for_question("", 5, cache.as_deref())?,
+            crate::library::resolve_for_question("", 5, cache.as_deref(), false)?,
             None,
         )
     } else {

@@ -31,5 +31,6 @@ rheo-read = { path = "../rheo-read" }
 rheo-simplify = { path = "../rheo-simplify" }
 plugin-calc = { path = "../plugin-calc" }
 plugin-lp = { path = "../plugin-lp" }
+rheo-probability = { path = "../rheo-probability" }
 personality-plugin = { path = "../personality-plugin" }
 world-plugin = { path = "../world-plugin" }

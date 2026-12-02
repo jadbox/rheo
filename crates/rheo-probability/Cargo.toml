@@ -1,0 +1,11 @@
+[package]
+name = "rheo-probability"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Exact probability over small declared spaces, plus seeded dice rolls."
+
+[dependencies]
+plugin-api = { path = "../plugin-api" }
+rheo-math = { path = "../rheo-math" }

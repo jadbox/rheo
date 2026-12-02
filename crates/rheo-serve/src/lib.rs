@@ -11,7 +11,7 @@
 //! resources; the one document reader remains `rheo-read`.
 
 use rheo_host::soft::{
-    SoftAssertion, SoftFact, apply as apply_soft, extract_all as extract_soft_all,
+    SoftAssertion, SoftFact, SoftSeed, apply as apply_soft, extract_all as extract_soft_all,
 };
 use rheo_host::{Document, Host, HostOptions};
 use rheo_reason::parse_atom;
@@ -32,6 +32,19 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 const DEFAULT_BIND: &str = "127.0.0.1:8787";
 const MAX_BODY: usize = 8 * 1024 * 1024;
 const MAX_HEADER: usize = 64 * 1024;
+/// A chat turn may carry at most this many extracted documents and this many
+/// bytes of their text. The body cap bounds the request; these bound the
+/// persistent attachment cache and the per-turn clone.
+const MAX_CHAT_DOCUMENTS: usize = 8;
+const MAX_CHAT_DOCUMENT_BYTES: usize = 8 * 1024 * 1024;
+/// Follow-up revisions replay only the last 24 user turns: `it` refers to the
+/// artifact in the recent working set, not to a construction from an hour ago.
+const MAX_FOLLOWUP_TURNS: usize = 24;
+/// Soft facts are conversation memory, not a cache with an expiry: every user
+/// turn the client sends is scanned. 1024 definitions is roughly 1 MiB of
+/// small strings and far beyond any human conversation; the 8 MiB body cap is
+/// the real ceiling.
+const MAX_SOFT_FACTS: usize = 1024;
 const TOOL_QUERY: &str = "rheo_query";
 const TOOL_CHECK: &str = "rheo_check";
 const TOOL_READ: &str = "rheo_read_resource";
@@ -56,13 +69,14 @@ fn dispatch(args: &[String], prefix: &[&str]) -> Result<ExitCode, String> {
         Some("restart") => restart(&args[1..], prefix),
         Some("stop") => stop(&args[1..]),
         Some("status") => status(&args[1..]),
+        Some("clear") => clear(&args[1..]),
         Some("run") => run(&args[1..]),
         None | Some("-h") | Some("--help") => {
             print_help();
             Ok(ExitCode::SUCCESS)
         }
         Some(other) => Err(format!(
-            "unknown `serve` command `{other}`; use start, stop, status, or run"
+            "unknown `serve` command `{other}`; use start, stop, status, clear, or run"
         )),
     }
 }
@@ -70,14 +84,21 @@ fn dispatch(args: &[String], prefix: &[&str]) -> Result<ExitCode, String> {
 fn print_help() {
     println!(
         "\
-Usage: rheo-serve <start|restart|stop|status|run> [options]
-       rheo-llm serve <start|restart|stop|status|run> [options]
+Usage: rheo-serve <start|restart|stop|status|clear|run> [options]
+       rheo-llm serve <start|restart|stop|status|clear|run> [options]
 
   start    start a background service
   restart  stop the service, then start it again with the same flags
   stop     stop the service recorded for the bind address
   status   report whether it is running
+  clear    debug: reset the document cache (and live memory)
   run      run in the foreground
+
+Clear targets:
+  documents (default)  drop the attached-document cache
+  cache                documents + the reader's on-disk index
+  facts | history      same reset; facts/history live in the client's messages
+  all                  documents + reader cache
 
 Options:
   --bind ADDR       listen address (default: {DEFAULT_BIND})
@@ -524,6 +545,93 @@ fn status(args: &[String]) -> Result<ExitCode, String> {
     }
 }
 
+/// `serve clear [documents|cache|facts|history|all]`: a debug reset. The
+/// document cache is the service's only conversation state; facts and revision
+/// history are reconstructed from the client's messages each turn.
+fn clear(args: &[String]) -> Result<ExitCode, String> {
+    let (target, rest) = match args.first() {
+        Some(target) if !target.starts_with('-') => (target.as_str(), &args[1..]),
+        _ => ("documents", args),
+    };
+    let options = match parse_options(rest, false) {
+        Ok(options) => options,
+        Err(error) if error == "help" => {
+            print_help();
+            return Ok(ExitCode::SUCCESS);
+        }
+        Err(error) => return Err(error),
+    };
+    let (reader, note) = match target {
+        "documents" | "document" | "docs" => (false, None),
+        "cache" | "all" => (true, None),
+        "facts" | "soft-facts" | "soft" => (
+            false,
+            Some("soft facts are per request; clear the client's message history to forget them"),
+        ),
+        "history" => (
+            false,
+            Some("revision history is the client's messages array; clear it there"),
+        ),
+        other => {
+            return Err(format!(
+                "unknown `clear` target `{other}`; use documents, cache, facts, history, or all"
+            ));
+        }
+    };
+    let cache = options.state_dir.join("cache");
+    let removed = fs::remove_file(cache.join(LAST_DOCUMENTS)).is_ok();
+    let reader_removed = reader && fs::remove_dir_all(cache.join("reader")).is_ok();
+    let live = clear_live(&options.bind, reader);
+    println!(
+        "cleared document cache ({}){}",
+        if removed {
+            "last-documents.json removed"
+        } else {
+            "no cached file"
+        },
+        if reader_removed {
+            "; reader cache removed"
+        } else {
+            ""
+        }
+    );
+    if live {
+        println!("live service on {}: memory cleared", options.bind);
+    } else {
+        println!("service not running; disk cleared, memory starts empty on next start");
+    }
+    if let Some(note) = note {
+        println!("note: {note}");
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Ask the running service to drop its in-memory attachment cache. A service
+/// that is not running needs only the disk clear.
+fn clear_live(bind: &str, reader: bool) -> bool {
+    let Ok(mut addrs) = bind.to_socket_addrs() else {
+        return false;
+    };
+    let Some(addr) = addrs.next() else {
+        return false;
+    };
+    let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(250)) else {
+        return false;
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+    let body = json!({"reader": reader}).to_string();
+    let request = format!(
+        "POST /debug/clear HTTP/1.1\r\nHost: {bind}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    if stream.write_all(request.as_bytes()).is_err() {
+        return false;
+    }
+    let mut response = Vec::new();
+    let _ = stream.read_to_end(&mut response);
+    String::from_utf8_lossy(&response).starts_with("HTTP/1.1 200")
+}
+
 /// The process listening on the bind address, independent of the PID file.
 /// A stale PID file must not make `stop` or `restart` miss a live service.
 fn pid_on_port(bind: &str) -> Option<u32> {
@@ -667,13 +775,19 @@ const LAST_DOCUMENTS: &str = "last-documents.json";
 
 fn load_last_documents(host: &Host) -> Vec<Document> {
     let path = host.cache_dir().join(LAST_DOCUMENTS);
+    let Ok(metadata) = fs::metadata(&path) else {
+        return Vec::new();
+    };
+    if metadata.len() > (MAX_CHAT_DOCUMENT_BYTES as u64) * 2 {
+        return Vec::new();
+    }
     let Ok(text) = fs::read_to_string(&path) else {
         return Vec::new();
     };
     let Ok(Value::Array(items)) = serde_json::from_str::<Value>(&text) else {
         return Vec::new();
     };
-    items
+    let documents: Vec<Document> = items
         .iter()
         .filter_map(|item| {
             let name = item.get("name")?.as_str()?.to_string();
@@ -689,7 +803,11 @@ fn load_last_documents(host: &Host) -> Vec<Document> {
                 mime,
             })
         })
-        .collect()
+        .collect();
+    if document_bounds(&documents).is_err() {
+        return Vec::new();
+    }
+    documents
 }
 
 fn save_last_documents(host: &Host, documents: &[Document]) {
@@ -710,6 +828,19 @@ fn save_last_documents(host: &Host, documents: &[Document]) {
             .collect(),
     );
     let _ = fs::write(path, value.to_string());
+}
+
+/// The attachment bound: count and total extracted text. A turn that exceeds
+/// it is refused by name; a stale cache that exceeds it is dropped.
+fn document_bounds(documents: &[Document]) -> Result<(), String> {
+    let bytes: usize = documents.iter().map(|document| document.text.len()).sum();
+    if documents.len() > MAX_CHAT_DOCUMENTS || bytes > MAX_CHAT_DOCUMENT_BYTES {
+        return Err(format!(
+            "a chat turn carries at most {MAX_CHAT_DOCUMENTS} documents and {} MiB of text",
+            MAX_CHAT_DOCUMENT_BYTES / (1024 * 1024)
+        ));
+    }
+    Ok(())
 }
 
 struct Server {
@@ -741,6 +872,18 @@ impl Server {
         let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
         let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
         let request = read_request(&mut stream)?;
+        // A cache reset is destructive; a service bound beyond loopback must
+        // not expose it to the network.
+        let local = stream
+            .peer_addr()
+            .map(|addr| addr.ip().is_loopback())
+            .unwrap_or(false);
+        if request.path.starts_with("/debug/") && !local {
+            return write_reply(
+                &mut stream,
+                json_error(403, "debug endpoints are loopback-only"),
+            );
+        }
         let reply = self.route(&request);
         write_reply(&mut stream, reply)
     }
@@ -778,9 +921,35 @@ impl Server {
                 }),
             ),
             ("POST", "/v1/chat/completions") => self.chat(request),
+            ("POST", "/debug/clear") | ("POST", "/v1/debug/clear") => self.clear(request),
             ("POST", "/mcp") | ("POST", "/v1/mcp") => self.mcp(request),
             _ => json_error(404, "not found"),
         }
+    }
+
+    /// Debug cache reset. The document cache is the only conversation state the
+    /// service keeps; facts and revision history live in the client's messages.
+    fn clear(&self, request: &Request) -> Reply {
+        let body: Value = serde_json::from_slice(&request.body).unwrap_or(Value::Null);
+        let reader = body.get("reader").and_then(Value::as_bool).unwrap_or(false);
+        if let Ok(mut last) = self.last_documents.lock() {
+            last.clear();
+        }
+        let cache = self.host.cache_dir();
+        let _ = fs::remove_file(cache.join(LAST_DOCUMENTS));
+        if reader {
+            // Do not delete the reader index under an in-flight reader.
+            let _guard = self.reader_lock.lock();
+            let _ = fs::remove_dir_all(cache.join("reader"));
+        }
+        Reply::Json(
+            200,
+            json!({
+                "status": "cleared",
+                "documents": true,
+                "reader": reader,
+            }),
+        )
     }
 
     fn chat(&self, request: &Request) -> Reply {
@@ -841,7 +1010,11 @@ impl Server {
         // that carries none. A new attachment replaces the cached one.
         if documents.is_empty() {
             let prompt = last_user_content(raw_messages).unwrap_or_default();
-            if let Ok(last) = self.last_documents.lock()
+            // A clear command is a barrier: a cached attachment from before
+            // it must not be inherited into the cleared chat.
+            let cleared = session_start(raw_messages) > 0;
+            if !cleared
+                && let Ok(last) = self.last_documents.lock()
                 && names_a_document(&prompt, &last)
             {
                 documents = last.clone();
@@ -850,7 +1023,7 @@ impl Server {
             *last = documents.clone();
             save_last_documents(&self.host, &documents);
         }
-        let (messages, soft, assertions, fact_only) = apply_soft_facts(raw_messages);
+        let (messages, soft, assertions, seed, fact_only) = apply_soft_facts(raw_messages);
         let messages = messages.as_slice();
         let tools = declared_tools(body.get("tools"));
         if std::env::var_os("RHEO_SERVE_DEBUG").is_some() {
@@ -871,6 +1044,7 @@ impl Server {
                 .iter()
                 .map(ToString::to_string)
                 .chain(assertions.iter().map(ToString::to_string))
+                .chain(seed.iter().map(ToString::to_string))
                 .collect::<Vec<_>>()
                 .join(", ");
             Intent::Final(format!("soft fact recorded: {recorded}"))
@@ -965,7 +1139,23 @@ impl Server {
             }
             return Ok(Intent::Observed(content));
         }
-        let user = last_user_content(messages).unwrap_or_default();
+        let mut user = last_user_content(messages).unwrap_or_default();
+        if session_command(&user) {
+            return Ok(Intent::Final(
+                "cleared: this chat's documents, soft facts, and revision history before this message are ignored."
+                    .to_string(),
+            ));
+        }
+        // A referential follow-up resolves against the client's own history:
+        // the previous construction request plus each intervening revision.
+        if let Some(index) = messages
+            .iter()
+            .rposition(|message| message.get("role").and_then(Value::as_str) == Some("user"))
+            && let Some(previous) = prior_construction(&messages[..index])
+            && let Some(rewritten) = rheo_build::apply_followup(&previous, &user)
+        {
+            user = rewritten;
+        }
         // An update request is a proposal: read the named file under the root,
         // synthesize the replacement, and return the function with its derived
         // test. The service does not write; the client applies the splice.
@@ -1243,11 +1433,29 @@ impl Server {
     /// path under the workspace answers with the same audit report. Anything
     /// else returns `None`, so the exact-only boundary still owns the rest.
     fn pragmatic(&self, user: &str) -> Option<Result<String, String>> {
+        // A typed construction request owns the sentence, even when its page
+        // names a roll: `make a rust web server ... [Roll 2d6]` is a server.
+        if rheo_build::recognizes(user) {
+            return None;
+        }
         // A profile question about Rheo is answered before any document or
         // calculation, as the CLI's personality pre-plugin does. Without this
         // the reader treats `what is your name?` as a definition lookup.
         if let Some(answer) = profile_answer(user) {
             return Some(Ok(answer));
+        }
+        // A dice or coin prompt is an exact probability or a seeded sample, as
+        // the CLI's probability pre-plugin answers it.
+        match rheo_probability::answer(user) {
+            rheo_probability::Outcome::Probability(probability) => {
+                return Some(Ok(probability.render()));
+            }
+            rheo_probability::Outcome::Roll(roll) => return Some(Ok(roll.render())),
+            rheo_probability::Outcome::Rolls(rolls) => return Some(Ok(rolls.render())),
+            rheo_probability::Outcome::Refused(reason) => {
+                return Some(Err(format!("refused: {reason}")));
+            }
+            rheo_probability::Outcome::NotMine => {}
         }
         match plugin_calc::parse(user) {
             Ok(Some(calc)) => return Some(Ok(format!("= {}\n{}", calc.exact, calc.proof))),
@@ -1598,9 +1806,11 @@ impl Server {
     fn documents(&self, messages: &[Value]) -> Result<Vec<Document>, String> {
         // Attachments stay in scope for the whole conversation. Identical
         // resends (same extracted text) collapse to one document, so three
-        // historical copies of one resume are still one resume.
+        // historical copies of one resume are still one resume. A clear
+        // command is a barrier: attachments before it are out of scope.
+        let start = session_start(messages);
         let mut documents = Vec::new();
-        for message in messages {
+        for message in &messages[start..] {
             let user = message.get("role").and_then(Value::as_str) == Some("user");
             if let Some(content) = message.get("content") {
                 self.collect_content(content, user, &mut documents)?;
@@ -1613,6 +1823,7 @@ impl Server {
             document.text.hash(&mut hasher);
             uris.insert(document.uri.clone()) && texts.insert(hasher.finish())
         });
+        document_bounds(&documents)?;
         Ok(documents)
     }
 
@@ -2584,29 +2795,57 @@ fn tool_definitions() -> Value {
     ])
 }
 
-fn apply_soft_facts(messages: &[Value]) -> (Vec<Value>, Vec<SoftFact>, Vec<SoftAssertion>, bool) {
+fn apply_soft_facts(
+    messages: &[Value],
+) -> (
+    Vec<Value>,
+    Vec<SoftFact>,
+    Vec<SoftAssertion>,
+    Option<SoftSeed>,
+    bool,
+) {
     let mut out = messages.to_vec();
     let last_user = messages
         .iter()
         .rposition(|message| message.get("role").and_then(Value::as_str) == Some("user"));
     let mut facts = Vec::new();
     let mut assertions = Vec::new();
+    let mut seed: Option<SoftSeed> = None;
     let mut fact_only = false;
-    for (index, message) in messages.iter().enumerate() {
-        if message.get("role").and_then(Value::as_str) != Some("user") {
-            continue;
-        }
+    let user_indices: Vec<usize> = messages
+        .iter()
+        .enumerate()
+        .filter(|(_, message)| message.get("role").and_then(Value::as_str) == Some("user"))
+        .map(|(index, _)| index)
+        .collect();
+    let start = session_start(messages);
+    for &index in user_indices.iter().filter(|index| **index >= start) {
+        let message = &messages[index];
         let Some(content) = message.get("content").and_then(Value::as_str) else {
             continue;
         };
         // Soft facts belong to the prompt, never to an attached document.
         let prompt_head = prompt_text(content);
-        let (remaining, found, asserted) = extract_soft_all(&prompt_head);
-        facts.extend(found);
-        assertions.extend(asserted);
+        let (remaining, found_seed) = rheo_host::soft::extract_seed(&prompt_head);
+        if let Some(found) = found_seed {
+            seed = Some(found);
+        }
+        let (remaining, found, asserted) = extract_soft_all(&remaining);
+        let room = MAX_SOFT_FACTS.saturating_sub(facts.len());
+        facts.extend(found.into_iter().take(room));
+        let room = MAX_SOFT_FACTS.saturating_sub(assertions.len());
+        assertions.extend(asserted.into_iter().take(room));
         if Some(index) == last_user {
-            fact_only =
-                remaining.trim().is_empty() && (!facts.is_empty() || !assertions.is_empty());
+            let mut remaining = remaining;
+            fact_only = remaining.trim().is_empty()
+                && (!facts.is_empty() || !assertions.is_empty() || seed.is_some());
+            if !fact_only
+                && let Some(seed) = &seed
+                && rheo_probability::recognizes(&remaining)
+                && !remaining.to_lowercase().contains("seed")
+            {
+                remaining.push_str(&format!(" seed {}", seed.seed));
+            }
             out[index]["content"] = json!(remaining);
         }
     }
@@ -2616,7 +2855,7 @@ fn apply_soft_facts(messages: &[Value]) -> (Vec<Value>, Vec<SoftFact>, Vec<SoftA
     {
         out[index]["content"] = json!(apply_soft(content, &facts));
     }
-    (out, facts, assertions, fact_only)
+    (out, facts, assertions, seed, fact_only)
 }
 
 fn last_user_content(messages: &[Value]) -> Option<String> {
@@ -2625,6 +2864,85 @@ fn last_user_content(messages: &[Value]) -> Option<String> {
         .rev()
         .find(|message| message.get("role").and_then(Value::as_str) == Some("user"))
         .and_then(content_text)
+}
+
+fn is_user_message(message: &Value) -> bool {
+    message.get("role").and_then(Value::as_str) == Some("user")
+}
+
+/// A whole-message session command. `clear cache` is a command; `clear the
+/// cache in nginx` is a sentence and stays a question.
+fn session_command(text: &str) -> bool {
+    let lower = text
+        .trim()
+        .trim_end_matches(['.', '!'])
+        .trim()
+        .to_ascii_lowercase();
+    let mut lower = lower.as_str();
+    for cue in ["please ", "can you ", "could you ", "would you "] {
+        lower = lower.strip_prefix(cue).unwrap_or(lower).trim();
+    }
+    lower = lower.strip_suffix(" please").unwrap_or(lower).trim();
+    matches!(
+        lower,
+        "clear cache"
+            | "clear the cache"
+            | "clear facts"
+            | "clear the facts"
+            | "clear soft facts"
+            | "clear the soft facts"
+            | "clear history"
+            | "clear the history"
+            | "clear memory"
+            | "clear the memory"
+            | "reset chat"
+            | "reset the chat"
+            | "reset conversation"
+            | "reset the conversation"
+            | "forget everything"
+            | "forget all facts"
+    )
+}
+
+/// The message index after the last clear command. Facts and constructions
+/// before it are in the past of this chat; the command is the tombstone, so
+/// no server-side session id is needed.
+fn session_start(messages: &[Value]) -> usize {
+    messages
+        .iter()
+        .rposition(|message| {
+            is_user_message(message)
+                && content_text(message).is_some_and(|text| session_command(&text))
+        })
+        .map_or(0, |index| index + 1)
+}
+
+/// The effective construction request from the turns before the current one.
+/// Each follow-up is applied to the previous effective request, so a chain
+/// resolves without server state: the client's own history is the memory.
+fn prior_construction(messages: &[Value]) -> Option<String> {
+    let session = session_start(messages);
+    let users: Vec<&Value> = messages[session..]
+        .iter()
+        .filter(|message| is_user_message(message))
+        .collect();
+    let start = users.len().saturating_sub(MAX_FOLLOWUP_TURNS);
+    let mut effective: Option<String> = None;
+    for message in &users[start..] {
+        let Some(text) = content_text(message) else {
+            continue;
+        };
+        if let Some(previous) = effective.as_deref()
+            && let Some(next) = rheo_build::apply_followup(previous, &text)
+        {
+            effective = Some(next);
+            continue;
+        }
+        if rheo_build::recognizes(&text) {
+            effective = Some(text);
+        }
+    }
+    effective
 }
 
 fn last_tool_content(messages: &[Value]) -> Option<String> {
@@ -3097,7 +3415,7 @@ fn names_a_document(prompt: &str, documents: &[Document]) -> bool {
     documents.iter().any(|document| {
         let name = document.name.to_ascii_lowercase();
         let stem = name.split('.').next().unwrap_or(&name);
-        stem.chars().count() >= 3 && words.iter().any(|word| *word == stem)
+        stem.chars().count() >= 3 && words.contains(&stem)
     })
 }
 
@@ -3684,6 +4002,17 @@ mod tests {
                 .to_string()
         };
         assert_eq!(chat("what is 2+2?"), "= 4\n2+2 = 4");
+        let roll = chat("roll 2d6 seed 42");
+        assert!(roll.starts_with("rolled 2d6:"), "{roll}");
+        assert!(roll.contains("seed: 42 (explicit)"), "{roll}");
+        let batch = chat("roll 3d6 5 times seed 42");
+        assert!(batch.contains("×5"), "{batch}");
+        assert!(batch.contains("  5:"), "{batch}");
+        let probability = chat("What is the chance a six sided die roles a 1 or 2");
+        assert!(
+            probability.starts_with("probability: 1/3 (33.33%)"),
+            "{probability}"
+        );
         let audit = chat("explain a.rs");
         assert!(
             audit.contains("1 functions, 1 explained, 0 refused"),
@@ -3698,6 +4027,106 @@ mod tests {
         assert!(
             chat("what is the capital of France").contains("exact engine"),
             "a general question must not become an answer"
+        );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_chat_followup_revises_the_previous_construction() {
+        let dir = std::env::temp_dir().join(format!("rheo-serve-followup-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let service = Server {
+            host: Host::new(HostOptions {
+                root: dir.clone(),
+                cache_dir: dir.join("cache"),
+                pdf_script: dir.join("pdf.sh"),
+                library: false,
+            }),
+            reader: None,
+            plain: false,
+            reader_lock: Mutex::new(()),
+            last_documents: Mutex::new(Vec::new()),
+            counter: AtomicU64::new(1),
+        };
+        let messages = json!([
+            {"role": "user", "content": "Code me a Rust server that root api call returns html with the text hello world"},
+            {"role": "assistant", "content": "```rust\n...\n```"},
+            {"role": "user", "content": "Now make it say hello cat instead of hello world."}
+        ]);
+        let req = Request {
+            method: "POST".to_string(),
+            path: "/v1/chat/completions".to_string(),
+            body: serde_json::to_vec(&json!({"model": "rheo", "messages": messages})).unwrap(),
+        };
+        let Reply::Json(200, reply) = service.chat(&req) else {
+            panic!("expected 200 json");
+        };
+        let content = reply["choices"][0]["message"]["content"]
+            .as_str()
+            .expect("content");
+        assert!(content.contains("Hello Cat"), "{content}");
+        assert!(!content.contains("Hello, world!"), "{content}");
+
+        let messages = json!([
+            {"role": "user", "content": "Code me a Rust server that root api call returns html with the text hello world"},
+            {"role": "assistant", "content": "```rust\n...\n```"},
+            {"role": "user", "content": "Now add a view counter."}
+        ]);
+        let req = Request {
+            method: "POST".to_string(),
+            path: "/v1/chat/completions".to_string(),
+            body: serde_json::to_vec(&json!({"model": "rheo", "messages": messages})).unwrap(),
+        };
+        let Reply::Json(200, reply) = service.chat(&req) else {
+            panic!("expected 200 json");
+        };
+        let content = reply["choices"][0]["message"]["content"]
+            .as_str()
+            .expect("content");
+        assert!(content.contains("static VIEWS"), "{content}");
+        assert!(content.contains("Page rendered"), "{content}");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_soft_assertion_survives_turns_and_answers_a_related_question() {
+        let dir = std::env::temp_dir().join(format!("rheo-serve-soft-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let service = Server {
+            host: Host::new(HostOptions {
+                root: dir.clone(),
+                cache_dir: dir.join("cache"),
+                pdf_script: dir.join("pdf.sh"),
+                library: false,
+            }),
+            reader: None,
+            plain: true,
+            reader_lock: Mutex::new(()),
+            last_documents: Mutex::new(Vec::new()),
+            counter: AtomicU64::new(1),
+        };
+        let messages = json!([
+            {"role": "user", "content": "A FLIPFLIP is a kind of yellow horse."},
+            {"role": "assistant", "content": "soft fact recorded"},
+            {"role": "user", "content": "Are flipflips related to horses?"}
+        ]);
+        let req = Request {
+            method: "POST".to_string(),
+            path: "/v1/chat/completions".to_string(),
+            body: serde_json::to_vec(&json!({"model": "rheo", "messages": messages})).unwrap(),
+        };
+        let Reply::Json(200, reply) = service.chat(&req) else {
+            panic!("expected 200 json");
+        };
+        let content = reply["choices"][0]["message"]["content"]
+            .as_str()
+            .expect("content");
+        assert!(content.contains("answer: yes — user asserted"), "{content}");
+        assert!(
+            content.contains("A FLIPFLIP is a kind of yellow horse"),
+            "{content}"
         );
         let _ = fs::remove_dir_all(dir);
     }
@@ -4058,12 +4487,240 @@ mod tests {
         );
         let text = format!("{body}\nWhat is Rheo?");
         let messages = vec![json!({"role": "user", "content": text})];
-        let (out, _, _, _) = apply_soft_facts(&messages);
+        let (out, _, _, _, _) = apply_soft_facts(&messages);
         assert_eq!(
             content_text(&out[0]).as_deref(),
             Some("What is Rheo?"),
             "the question survives the soft-fact pass"
         );
+    }
+
+    #[test]
+    fn a_seed_is_a_session_soft_fact() {
+        for (text, remaining) in [
+            ("roll 2d6. Seed 42.", "roll 2d6 seed 42"),
+            ("Seed 42. Roll 2d6", "Roll 2d6 seed 42"),
+        ] {
+            let messages = vec![json!({"role": "user", "content": text})];
+            let (out, _, _, seed, fact_only) = apply_soft_facts(&messages);
+            assert_eq!(seed.map(|seed| seed.seed), Some(42), "{text}");
+            assert!(!fact_only, "{text}");
+            assert_eq!(content_text(&out[0]).as_deref(), Some(remaining), "{text}");
+        }
+
+        let messages = vec![
+            json!({"role": "user", "content": "Seed 42."}),
+            json!({"role": "assistant", "content": "soft fact recorded: seed 42"}),
+            json!({"role": "user", "content": "roll 2d6"}),
+        ];
+        let (out, _, _, seed, fact_only) = apply_soft_facts(&messages);
+        assert_eq!(seed.map(|seed| seed.seed), Some(42));
+        assert!(!fact_only);
+        assert_eq!(
+            content_text(&out[2]).as_deref(),
+            Some("roll 2d6 seed 42"),
+            "a later roll infers the session seed"
+        );
+    }
+
+    #[test]
+    fn document_bounds_refuse_an_unbounded_turn() {
+        let document = |index: usize| Document {
+            uri: format!("upload://{index}"),
+            name: format!("{index}.md"),
+            text: "x".to_string(),
+            mime: "text/markdown",
+        };
+        let many: Vec<Document> = (0..MAX_CHAT_DOCUMENTS + 1).map(document).collect();
+        assert!(document_bounds(&many).is_err());
+        let ok: Vec<Document> = (0..MAX_CHAT_DOCUMENTS).map(document).collect();
+        assert!(document_bounds(&ok).is_ok());
+    }
+
+    #[test]
+    fn soft_facts_cover_all_turns_and_are_capped() {
+        let mut messages = Vec::new();
+        messages.push(json!({"role": "user", "content": "Old is a fact."}));
+        for index in 0..MAX_SOFT_FACTS + 1 {
+            messages.push(json!({
+                "role": "user",
+                "content": format!("Fact{index} is a thing.")
+            }));
+        }
+        let (_, facts, assertions, _, _) = apply_soft_facts(&messages);
+        assert!(facts.len() <= MAX_SOFT_FACTS, "{}", facts.len());
+        assert_eq!(assertions.len(), MAX_SOFT_FACTS, "the list is capped");
+        assert!(
+            assertions
+                .iter()
+                .any(|assertion| assertion.subject == "Old"),
+            "a fact from the first turn survives"
+        );
+    }
+
+    #[test]
+    fn the_debug_clear_endpoint_drops_the_document_cache() {
+        let dir = std::env::temp_dir().join(format!("rheo-serve-clear-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let cache = dir.join("cache");
+        fs::create_dir_all(cache.join("reader")).unwrap();
+        fs::write(cache.join(LAST_DOCUMENTS), "[]").unwrap();
+        fs::write(cache.join("reader").join("index"), "x").unwrap();
+        let service = Server {
+            host: Host::new(HostOptions {
+                root: dir.clone(),
+                cache_dir: cache.clone(),
+                pdf_script: dir.join("pdf.sh"),
+                library: false,
+            }),
+            reader: None,
+            plain: false,
+            reader_lock: Mutex::new(()),
+            last_documents: Mutex::new(vec![Document {
+                uri: "upload://a.md".to_string(),
+                name: "a.md".to_string(),
+                text: "hello".to_string(),
+                mime: "text/markdown",
+            }]),
+            counter: AtomicU64::new(1),
+        };
+        let request = Request {
+            method: "POST".to_string(),
+            path: "/debug/clear".to_string(),
+            body: br#"{"reader":true}"#.to_vec(),
+        };
+        let Reply::Json(200, reply) = service.route(&request) else {
+            panic!("expected 200 json");
+        };
+        assert_eq!(reply["status"], "cleared");
+        assert_eq!(reply["reader"], true);
+        assert!(service.last_documents.lock().unwrap().is_empty());
+        assert!(!cache.join(LAST_DOCUMENTS).exists());
+        assert!(!cache.join("reader").exists());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_clear_command_is_a_tombstone() {
+        assert!(session_command("clear facts"));
+        assert!(session_command("Please clear the cache."));
+        assert!(session_command("Can you clear facts please"));
+        assert!(!session_command("clear the cache in nginx"));
+        let messages = vec![
+            json!({"role": "user", "content": "A FLIPFLIP is a kind of yellow horse."}),
+            json!({"role": "assistant", "content": "soft fact recorded"}),
+            json!({"role": "user", "content": "clear facts"}),
+            json!({"role": "assistant", "content": "cleared"}),
+            json!({"role": "user", "content": "Are flipflips related to horses?"}),
+        ];
+        let (_, _, assertions, _, _) = apply_soft_facts(&messages);
+        assert!(assertions.is_empty(), "{assertions:?}");
+        assert_eq!(session_start(&messages), 3);
+        let prior = [
+            json!({"role": "user", "content": "Code me a Rust server that root api call returns html with the text hello world"}),
+            json!({"role": "user", "content": "clear cache"}),
+            json!({"role": "user", "content": "Now make it say hello cat instead of hello world."}),
+        ];
+        assert!(prior_construction(&prior[..2]).is_none());
+    }
+
+    #[test]
+    fn a_chat_clear_command_drops_earlier_facts() {
+        let dir =
+            std::env::temp_dir().join(format!("rheo-serve-clear-chat-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let service = Server {
+            host: Host::new(HostOptions {
+                root: dir.clone(),
+                cache_dir: dir.join("cache"),
+                pdf_script: dir.join("pdf.sh"),
+                library: false,
+            }),
+            reader: None,
+            plain: true,
+            reader_lock: Mutex::new(()),
+            last_documents: Mutex::new(Vec::new()),
+            counter: AtomicU64::new(1),
+        };
+        let chat = |messages: Value| -> String {
+            let req = Request {
+                method: "POST".to_string(),
+                path: "/v1/chat/completions".to_string(),
+                body: serde_json::to_vec(&json!({"model": "rheo", "messages": messages})).unwrap(),
+            };
+            let Reply::Json(200, reply) = service.chat(&req) else {
+                panic!("expected 200 json");
+            };
+            reply["choices"][0]["message"]["content"]
+                .as_str()
+                .expect("content")
+                .to_string()
+        };
+        assert!(
+            chat(json!([{"role": "user", "content": "clear facts"}])).contains("cleared"),
+            "the command is acknowledged"
+        );
+        let stale = chat(json!([
+            {"role": "user", "content": "A FLIPFLIP is a kind of yellow horse."},
+            {"role": "assistant", "content": "soft fact recorded"},
+            {"role": "user", "content": "clear facts"},
+            {"role": "assistant", "content": "cleared"},
+            {"role": "user", "content": "Are flipflips related to horses?"}
+        ]));
+        assert!(!stale.contains("user asserted"), "{stale}");
+        let fresh = chat(json!([
+            {"role": "user", "content": "A FLIPFLIP is a kind of yellow horse."},
+            {"role": "assistant", "content": "soft fact recorded"},
+            {"role": "user", "content": "clear facts"},
+            {"role": "assistant", "content": "cleared"},
+            {"role": "user", "content": "A GRUMP is a kind of green frog."},
+            {"role": "assistant", "content": "soft fact recorded"},
+            {"role": "user", "content": "Are grumps related to frogs?"}
+        ]));
+        assert!(fresh.contains("answer: yes"), "{fresh}");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_clear_command_drops_earlier_attachments() {
+        let dir = std::env::temp_dir().join(format!("rheo-serve-clear-doc-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let service = Server {
+            host: Host::new(HostOptions {
+                root: dir.clone(),
+                cache_dir: dir.join("cache"),
+                pdf_script: dir.join("pdf.sh"),
+                library: false,
+            }),
+            reader: None,
+            plain: true,
+            reader_lock: Mutex::new(()),
+            last_documents: Mutex::new(Vec::new()),
+            counter: AtomicU64::new(1),
+        };
+        let body = format!(
+            "--- page 1 ---\n# Rheo\n\n{}\nWhat is Rheo?",
+            "Rheo is a marble statue. The statue is blue. ".repeat(20)
+        );
+        let attached = json!({"role": "user", "content": body});
+        assert_eq!(
+            service
+                .documents(std::slice::from_ref(&attached))
+                .unwrap()
+                .len(),
+            1,
+            "the inline document is in scope"
+        );
+        assert!(
+            service
+                .documents(&[attached, json!({"role": "user", "content": "clear cache"}),])
+                .unwrap()
+                .is_empty(),
+            "the clear command is a barrier"
+        );
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! The rendered-collection sentence has an explicit and a condensed form.
 
-use rheo_ts::synthesize_spec;
 use rheo_reason::spec::project_prose;
+use rheo_ts::synthesize_spec;
 
 const HEADER: &str = "function rules(m: readonly string[]): string";
 

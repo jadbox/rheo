@@ -1230,7 +1230,14 @@ fn global_library_folder_add_ask_and_rm_keeps_contents() {
 
     // 3. `ask` ranks the folder's documents and loads the matching one.
     let ask = Command::new(binary())
-        .args(["ask", "-p", "What is ownership in Rust?", "--top", "3"])
+        .args([
+            "ask",
+            "-p",
+            "What is ownership in Rust?",
+            "--top",
+            "3",
+            "--explain",
+        ])
         .env("RHEO_LIBRARY_DIR", &lib)
         .env("RHEO_READ_BIN", "/bin/true")
         .output()

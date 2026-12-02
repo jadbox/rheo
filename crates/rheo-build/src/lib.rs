@@ -11,6 +11,8 @@ mod rewrite;
 use profile::Target;
 use std::path::PathBuf;
 
+pub use rheo_effect::{Effect, Page, PagePart};
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Goal {
     HtmlList {
@@ -37,9 +39,10 @@ pub enum Goal {
         name: String,
         body: Box<Goal>,
     },
-    /// A static HTTP server over one page.
+    /// An HTTP server over one page, optionally at one route.
     RustServer {
-        page: String,
+        route: Option<String>,
+        page: Page,
     },
     /// A stateful counter page: GET renders the count, POST increments it.
     RustCounterServer {
@@ -220,7 +223,7 @@ pub enum Markdown {
 pub enum Rust {
     Function { name: String, body: Box<Rust> },
     StringLiteral(String),
-    Server { page: String },
+    Server { route: Option<String>, page: Page },
     CounterServer { page: String, label: String },
     RenderCounter { page: String, multiplier: u32 },
 }
@@ -330,7 +333,7 @@ pub fn code_request(prompt: &str) -> bool {
 }
 
 /// The construction grammar's closed goal set, named in a refusal.
-pub const GOAL_BOUNDARY: &str = "HTML list/element, Markdown list/table/heading, a Rust function over a text/HTML/Markdown body, a Rust web server over one static page, or text";
+pub const GOAL_BOUNDARY: &str = "HTML list/element, Markdown list/table/heading, a Rust function over a text/HTML/Markdown body, a Rust web server over one text/effect page (optionally one route), or text";
 
 pub fn recognizes(prompt: &str) -> bool {
     let text = prompt.trim();
@@ -347,6 +350,184 @@ fn canonical_recognizes(lower: &str) -> bool {
             && profile::SOURCE_TAILS
                 .iter()
                 .any(|tail| lower.contains(tail)))
+}
+
+/// Apply a chat follow-up to the previous construction request. Only an
+/// explicit substitution (`make it say <new> instead of <old>`) is accepted;
+/// a bare pronoun has no antecedent the engine can resolve.
+/// Verbs that revise an existing artifact. One closed class; the object after
+/// the verb decides whether this is a pronoun frame (`make it say …`) or an
+/// explicit `change <old> to <new>`. The verb list is not crossed with
+/// particles: `to` and `say` are stripped as optional slots.
+const REVISE_VERBS: &[&str] = &["make", "change", "remake", "update", "set", "edit", "have"];
+
+/// A follow-up edit on the previous construction request.
+enum Revision {
+    /// Replace the value slot.
+    Value {
+        new: String,
+        expected: Option<String>,
+        said: bool,
+    },
+    /// Add a declared feature to the artifact.
+    ViewCounter,
+}
+
+/// Apply a chat follow-up to the previous construction request.
+///
+/// A revision either replaces the typed value slot or adds a declared feature.
+/// When the old value is omitted (`make it say hello cat`) it is read from the
+/// previous request's goal, so the surface never has to guess which phrase to
+/// replace. An explicit `instead of <old>` is a guard: it must match the typed
+/// slot or the revision refuses.
+pub fn apply_followup(previous: &str, followup: &str) -> Option<String> {
+    match revision(followup)? {
+        Revision::Value {
+            new,
+            expected,
+            said,
+        } => {
+            let slot = value_slot(previous)?;
+            let old = match expected {
+                Some(old) => old,
+                None if said => slot.clone(),
+                None => return None,
+            };
+            if !same_value(&old, &slot) {
+                return None;
+            }
+            replace_ci(previous, &old, &new)
+        }
+        Revision::ViewCounter => {
+            let page = value_slot(previous)?;
+            // The render-counter grammar is the one declared counter: every
+            // GET increments and the page shows the count. Synthesize its
+            // canonical sentence from the typed page, not from the surface.
+            Some(format!(
+                "Code a rust web server that returns {page} with a number that is the number of times the page is rendered"
+            ))
+        }
+    }
+}
+
+/// Parse a follow-up edit. `said` is true for `make it say …`; without an
+/// expected old value, the frame must say it in order to be a value revision
+/// rather than an instruction (`make it write to a file`).
+fn revision(text: &str) -> Option<Revision> {
+    let mut tail = text.trim().trim_end_matches(['.', '?', '!']).trim();
+    for cue in ["now ", "and ", "then ", "ok ", "okay "] {
+        if let Some(rest) = rewrite::strip_ci(tail, cue) {
+            tail = rest.trim();
+        }
+    }
+    if is_view_counter(tail) {
+        return Some(Revision::ViewCounter);
+    }
+    if let Some(rest) = rewrite::strip_ci(tail, "replace ") {
+        let (old, new) = rewrite::split_ci(rest, " with ")?;
+        let (old, new) = (clean_value(old), clean_value(new));
+        return (!old.is_empty() && !new.is_empty()).then_some(Revision::Value {
+            new,
+            expected: Some(old),
+            said: false,
+        });
+    }
+    let (verb, rest) = tail.split_once(' ')?;
+    if !REVISE_VERBS
+        .iter()
+        .any(|known| verb.eq_ignore_ascii_case(known))
+    {
+        return None;
+    }
+    let rest = rest.trim();
+    if let Some((object, after)) = rest.split_once(' ')
+        && is_pronoun(object)
+    {
+        let mut after = rewrite::strip_ci(after, "to ").unwrap_or(after).trim();
+        let said = rewrite::strip_ci(after, "say ").is_some();
+        if let Some(rest) = rewrite::strip_ci(after, "say ") {
+            after = rest.trim();
+        }
+        let (new, expected) = substitution(after)?;
+        return Some(Revision::Value {
+            new,
+            expected,
+            said,
+        });
+    }
+    // `change hello world to hello cat`
+    let (old, new) = rewrite::split_ci(rest, " to ")?;
+    let (old, new) = (clean_value(old), clean_value(new));
+    (!old.is_empty() && !new.is_empty()).then_some(Revision::Value {
+        new,
+        expected: Some(old),
+        said: false,
+    })
+}
+
+/// One declared feature: a view counter. A generic counter is a different
+/// artifact (a form/button), so only view/visit wording is accepted.
+fn is_view_counter(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    (lower.contains("counter") && (lower.contains("view") || lower.contains("visit")))
+        || lower.contains("view count")
+        || lower.contains("visit count")
+}
+
+/// Split the value from its optional guard: `hello cat instead of hello world`.
+fn substitution(text: &str) -> Option<(String, Option<String>)> {
+    let (new, old) = rewrite::split_ci(text, " instead of ")
+        .or_else(|| rewrite::split_ci(text, " rather than "))
+        .map_or((text, None), |(new, old)| (new, Some(old)));
+    let new = clean_value(new);
+    if new.is_empty() {
+        return None;
+    }
+    Some((new, old.map(clean_value).filter(|old| !old.is_empty())))
+}
+
+fn is_pronoun(word: &str) -> bool {
+    matches!(
+        word.to_ascii_lowercase().as_str(),
+        "it" | "that" | "this" | "them"
+    )
+}
+
+fn clean_value(text: &str) -> String {
+    text.trim()
+        .trim_matches(['"', '\'', '“', '”', '‘', '’'])
+        .trim()
+        .to_string()
+}
+
+fn same_value(left: &str, right: &str) -> bool {
+    left.trim().eq_ignore_ascii_case(right.trim())
+}
+
+/// The value slot of the previous request. A new artifact family adds one arm
+/// here, not a new verb list.
+fn value_slot(previous: &str) -> Option<String> {
+    match parse_request(previous).ok()??.goal {
+        Goal::RustServer { page, .. } => page.single_text(),
+        Goal::RustCounterServer { page, .. } | Goal::RustRenderCounterServer { page, .. } => {
+            Some(page)
+        }
+        _ => None,
+    }
+}
+
+/// Replace the first whole-word occurrence of `from`, preserving the case of
+/// everything around it.
+fn replace_ci(text: &str, from: &str, to: &str) -> Option<String> {
+    let lower = text.to_ascii_lowercase();
+    let at = lower.find(&from.to_ascii_lowercase())?;
+    let before = text[..at].chars().next_back();
+    let after = text[at + from.len()..].chars().next();
+    if before.is_some_and(|ch| ch.is_alphanumeric()) || after.is_some_and(|ch| ch.is_alphanumeric())
+    {
+        return None;
+    }
+    Some(format!("{}{}{}", &text[..at], to, &text[at + from.len()..]))
 }
 
 pub fn parse(prompt: &str) -> Result<Option<Build>, String> {
@@ -671,7 +852,7 @@ pub fn solve(goal: Goal) -> Result<Artifact, String> {
             Ok(Artifact::Markdown(Markdown::Heading { level, text }))
         }
         Goal::Text => Ok(Artifact::Text(String::new())),
-        Goal::RustServer { page } => Ok(Artifact::Rust(Rust::Server { page })),
+        Goal::RustServer { route, page } => Ok(Artifact::Rust(Rust::Server { route, page })),
         Goal::RustCounterServer { page, label } => {
             Ok(Artifact::Rust(Rust::CounterServer { page, label }))
         }
@@ -798,6 +979,174 @@ fn render_render_counter(page: &str, multiplier: u32) -> String {
         .replace("__FIRST__", &(multiplier as u64).to_string())
         .replace("__SECOND__", &(2 * multiplier as u64).to_string())
 }
+
+fn render_effect_server(route: &str, page: &Page) -> String {
+    let mut body = String::from(
+        "    let mut rng = Rng(seed);\n    let mut out = String::new();\n    let mut notes = String::new();\n",
+    );
+    for part in &page.parts {
+        match part {
+            PagePart::Text(text) => {
+                body.push_str(&format!("    out.push_str(\"{}\");\n", escape_rust(text)));
+            }
+            PagePart::Effect(Effect::UniformDice { dice, sides }) => {
+                body.push_str(&format!(
+                    "    {{\n        let (faces, total) = roll(&mut rng, {dice}, {sides});\n        out.push_str(&total.to_string());\n        notes.push_str(&format!(\"<!-- {dice}d{sides}: {{}} = {{}}; seed {{}} -->\\n\", detail(&faces), total, seed));\n    }}\n"
+                ));
+            }
+        }
+    }
+    EFFECT_SERVER_TEMPLATE
+        .replace("__ROUTE__", &escape_rust(route))
+        .replace("__PAGE_BODY__", &body)
+}
+
+const EFFECT_SERVER_TEMPLATE: &str = r#"use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+const ROUTE: &str = "__ROUTE__";
+
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut value = self.0;
+        value = (value ^ (value >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        value = (value ^ (value >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        value ^ (value >> 31)
+    }
+
+    fn below(&mut self, bound: u64) -> u64 {
+        if bound <= 1 {
+            return 0;
+        }
+        let limit = u64::MAX - (u64::MAX % bound);
+        loop {
+            let value = self.next();
+            if value < limit {
+                return value % bound;
+            }
+        }
+    }
+}
+
+fn roll(rng: &mut Rng, dice: usize, sides: u64) -> (Vec<u32>, u32) {
+    let mut faces = Vec::with_capacity(dice);
+    let mut total = 0;
+    for _ in 0..dice {
+        let face = (rng.below(sides) + 1) as u32;
+        faces.push(face);
+        total += face;
+    }
+    (faces, total)
+}
+
+fn detail(faces: &[u32]) -> String {
+    faces
+        .iter()
+        .map(u32::to_string)
+        .collect::<Vec<_>>()
+        .join(" + ")
+}
+
+fn page(seed: u64) -> String {
+__PAGE_BODY__
+    format!("<html>\n<body>\n<p>{out}</p>\n{notes}</body>\n</html>")
+}
+
+fn response(status: &str, body: &str) -> String {
+    format!(
+        "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        body.len(),
+        body
+    )
+}
+
+fn serve(stream: &mut TcpStream) -> std::io::Result<()> {
+    let mut request = [0u8; 2048];
+    let read = stream.read(&mut request)?;
+    let request = String::from_utf8_lossy(&request[..read]);
+    let path = request.split_whitespace().nth(1).unwrap_or("/");
+    let path = path.split('?').next().unwrap_or(path);
+    let (status, body) = if path == ROUTE {
+        ("200 OK", page(seed()))
+    } else {
+        (
+            "404 Not Found",
+            "<html>\n<body>\n<p>not found</p>\n</body>\n</html>".to_string(),
+        )
+    };
+    stream.write_all(response(status, &body).as_bytes())
+}
+
+fn seed() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos() as u64)
+        .unwrap_or(0)
+}
+
+fn main() -> std::io::Result<()> {
+    let listener = TcpListener::bind("127.0.0.1:8080")?;
+    for stream in listener.incoming() {
+        if let Ok(mut stream) = stream {
+            serve(&mut stream)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::SocketAddr;
+    use std::thread;
+
+    #[test]
+    fn a_seed_rolls_the_declared_dice() {
+        let mut rng = Rng(42);
+        let (faces, total) = roll(&mut rng, 2, 6);
+        assert_eq!(faces.len(), 2);
+        assert!(faces.iter().all(|face| (1..=6).contains(face)));
+        assert_eq!(total, faces.iter().sum());
+    }
+
+    #[test]
+    fn the_page_is_deterministic_for_a_seed() {
+        assert_eq!(page(42), page(42));
+        assert!(page(42).contains("seed 42"));
+    }
+
+    #[test]
+    fn the_route_serves_and_other_paths_do_not() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let address: SocketAddr = listener.local_addr().expect("address");
+        let server = thread::spawn(move || {
+            for _ in 0..2 {
+                if let Ok((mut stream, _)) = listener.accept() {
+                    serve(&mut stream).expect("serve");
+                }
+            }
+        });
+        let get = |path: &str| {
+            let mut client = TcpStream::connect(address).expect("connect");
+            client
+                .write_all(format!("GET {path} HTTP/1.1\r\nHost: localhost\r\n\r\n").as_bytes())
+                .expect("request");
+            let mut reply = String::new();
+            client.read_to_string(&mut reply).expect("reply");
+            reply
+        };
+        assert!(get(ROUTE).contains("200 OK"));
+        if ROUTE != "/" {
+            assert!(get("/").contains("404 Not Found"));
+        }
+        server.join().expect("join");
+    }
+}
+"#;
 
 const RENDER_COUNTER_TEMPLATE: &str = r#"use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -1059,7 +1408,10 @@ mod tests {
 fn render_rust(rust: &Rust) -> Result<String, String> {
     match rust {
         Rust::StringLiteral(text) => Ok(format!("\"{}\"", escape_rust(text))),
-        Rust::Server { page } => Ok(render_server(page)),
+        Rust::Server { route, page } => match route {
+            Some(route) => Ok(render_effect_server(route, page)),
+            None => Ok(render_server(&page.single_text().unwrap_or_default())),
+        },
         Rust::CounterServer { page, label } => Ok(render_counter_server(page, label)),
         Rust::RenderCounter { page, multiplier } => Ok(render_render_counter(page, *multiplier)),
         Rust::Function { name, body } => {
@@ -1196,6 +1548,53 @@ fn parse_heading_level(rest: &str) -> (u8, &str) {
     (2, rest)
 }
 
+/// The clause that names the returned page. A bare `that returns …` is the
+/// declared form; a request subject (`that the root api call returns …`) names
+/// the request, not the page, so only the tail after `returns` is kept.
+fn server_clause(body: &str) -> Option<&str> {
+    let lower = body.to_ascii_lowercase();
+    for cue in [
+        "that returns ",
+        "returning ",
+        "that serves ",
+        "that serves up ",
+    ] {
+        if lower.starts_with(cue) {
+            return Some(&body[cue.len()..]);
+        }
+    }
+    let rest = lower.strip_prefix("that ")?;
+    let at = rest.find(" returns ")?;
+    if rest[..at].trim().is_empty() {
+        return None;
+    }
+    Some(&body["that ".len() + at + " returns ".len()..])
+}
+
+/// `html with the text hello world` names the page `hello world`; `the text`
+/// and `an html page that says` are the same slot in different clothing.
+fn page_content(rest: &str) -> &str {
+    let lower = rest.to_ascii_lowercase();
+    for cue in [
+        "html page with the text ",
+        "html page with text ",
+        "html with the text ",
+        "html with text ",
+        "html page that says ",
+        "html that says ",
+        "html page saying ",
+        "html saying ",
+        "html page containing ",
+        "html containing ",
+        "the text ",
+    ] {
+        if lower.starts_with(cue) {
+            return &rest[cue.len()..];
+        }
+    }
+    rest
+}
+
 fn parse_rust_server(body: &str) -> Result<Goal, String> {
     let body = body.trim_start_matches([' ', ',']);
     let lower = body.to_ascii_lowercase();
@@ -1207,20 +1606,32 @@ fn parse_rust_server(body: &str) -> Result<Goal, String> {
     if let Some(goal) = parse_render_counter(body)? {
         return Ok(goal);
     }
-    // The declared template serves one static page. State, a form, or a route
-    // is a different artifact and refuses by name.
+    // State the declared templates do not carry refuses by name.
     if let Some(cue) = dynamic_cue(&lower) {
         return Err(format!(
-            "`{cue}` needs state or a route; the declared template is one static page"
+            "`{cue}` needs state the declared template does not carry"
         ));
     }
-    let rest = ["that returns ", "returning ", "that serves "]
-        .iter()
-        .find_map(|cue| lower.strip_prefix(cue).map(|_| &body[cue.len()..]))
-        .ok_or("a web server needs `that returns a static <page> page`")?;
+    // An optional route precedes the page clause: `endpoint /roll that returns
+    // html saying …`. Without a route the page is served at the root.
+    let route = route_path(body);
+    let rest = match &route {
+        Some(route) => {
+            let at = body
+                .find(route)
+                .ok_or_else(|| "a route needs a simple path".to_string())?;
+            body[at + route.len()..]
+                .trim_start_matches([',', ' '])
+                .trim()
+        }
+        None => body,
+    };
+    // The clause may name the request (`that the root api call returns …`) or
+    // the page directly (`that returns …`). The subject is not the page.
+    let rest = server_clause(rest).ok_or("a web server needs `that returns a <page> page`")?;
     let rest = rest.trim();
     let rest_lower = rest.to_ascii_lowercase();
-    let rest = ["a static ", "static ", "a "]
+    let rest = ["a static ", "static ", "an ", "a "]
         .iter()
         .find_map(|prefix| {
             rest_lower
@@ -1229,6 +1640,7 @@ fn parse_rust_server(body: &str) -> Result<Goal, String> {
         })
         .unwrap_or(rest)
         .trim();
+    let rest = page_content(rest).trim();
     let stripped = [" html page", " web page", " page"]
         .iter()
         .find_map(|suffix| {
@@ -1239,20 +1651,101 @@ fn parse_rust_server(body: &str) -> Result<Goal, String> {
     // The suffix is the page's type marker only when the remainder is a phrase
     // that can head one: `hello cats on the` ends in a determiner, so `page`
     // closes the content instead (`hello cats on the page`).
-    let page = match stripped {
+    let page_text = match stripped {
         Some(content) if !ends_in_function_word(content) => content,
         _ => rest,
-    }
-    .trim();
-    if page.is_empty() {
+    };
+    let page_text = clean_value(page_text);
+    if page_text.is_empty() {
         return Err("a web server needs a page phrase".to_string());
     }
-    if page.contains(['{', '}', '<', '>']) {
+    if page_text.contains(['{', '}', '<', '>']) {
         return Err("a page phrase is text, not code".to_string());
     }
-    Ok(Goal::RustServer {
-        page: page.to_string(),
-    })
+    let page = parse_page(&page_text)?;
+    match (route, page.has_effects()) {
+        (Some(route), true) => Ok(Goal::RustServer {
+            route: Some(route),
+            page,
+        }),
+        (Some(_), false) => {
+            Err("a route needs an effect; a static page is served at the root".to_string())
+        }
+        (None, true) => {
+            Err("a roll placeholder needs an endpoint; say `endpoint /roll`".to_string())
+        }
+        (None, false) => Ok(Goal::RustServer { route: None, page }),
+    }
+}
+
+/// A page is text and runtime effects. `hello [Roll 2d6]` is one text part and
+/// one `UniformDice` effect; a page with no placeholder is one text part.
+fn parse_page(page: &str) -> Result<Page, String> {
+    let mut parts = Vec::new();
+    let mut rest = page;
+    loop {
+        let lower = rest.to_ascii_lowercase();
+        let Some(at) = lower.find("[roll ") else {
+            if !rest.is_empty() {
+                parts.push(PagePart::Text(rest.to_string()));
+            }
+            break;
+        };
+        let Some(close) = lower[at..].find(']').map(|close| at + close) else {
+            return Err("a roll placeholder needs a closing `]`".to_string());
+        };
+        let inside = rest[at + "[roll ".len()..close].trim();
+        let (dice, sides) =
+            parse_dice(inside).ok_or_else(|| "a roll placeholder needs `NdM`".to_string())?;
+        if !(1..=100).contains(&dice) || !(2..=100).contains(&sides) {
+            return Err(
+                "a roll placeholder needs one to 100 dice and two to 100 sides".to_string(),
+            );
+        }
+        if at > 0 {
+            parts.push(PagePart::Text(rest[..at].to_string()));
+        }
+        parts.push(PagePart::Effect(Effect::UniformDice { dice, sides }));
+        rest = &rest[close + 1..];
+    }
+    if parts.is_empty() {
+        parts.push(PagePart::Text(String::new()));
+    }
+    Ok(Page { parts })
+}
+
+/// The first simple path after `endpoint`/`route`/`handler`.
+fn route_path(body: &str) -> Option<String> {
+    let lower = body.to_ascii_lowercase();
+    for cue in ["endpoint ", "route ", "handler "] {
+        let Some(at) = lower.find(cue) else {
+            continue;
+        };
+        let rest = body[at + cue.len()..].trim_start();
+        let path = rest
+            .split_whitespace()
+            .next()?
+            .trim_matches(['"', '\'', '`', ',']);
+        if path.starts_with('/')
+            && path
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '/' | '_' | '-'))
+        {
+            return Some(path.to_string());
+        }
+    }
+    None
+}
+
+fn parse_dice(text: &str) -> Option<(u32, u32)> {
+    let (left, right) = text.split_once('d')?;
+    let sides: u32 = right.parse().ok()?;
+    let dice = if left.is_empty() {
+        1
+    } else {
+        left.parse().ok()?
+    };
+    Some((dice, sides))
 }
 
 /// A page with a placeholder and a submit button that increments it. The page
@@ -1296,9 +1789,9 @@ fn parse_render_counter(body: &str) -> Result<Option<Goal>, String> {
     let rest = rest.trim();
     let rest = rest.strip_prefix("a ").unwrap_or(rest);
     let page = rest
-        .split(" on the page with ")
-        .next()
-        .or_else(|| rest.split(" with a number").next())
+        .split_once(" on the page with ")
+        .map(|(page, _)| page)
+        .or_else(|| rest.split_once(" with a number").map(|(page, _)| page))
         .unwrap_or(rest)
         .trim()
         .trim_matches('"')
@@ -1343,7 +1836,7 @@ fn parse_render_counter(body: &str) -> Result<Option<Goal>, String> {
 
 /// A word that needs state, a route, or a submit handler.
 fn dynamic_cue(lower: &str) -> Option<&'static str> {
-    const CUES: [&str; 11] = [
+    const CUES: [&str; 8] = [
         "dynamic",
         "counter",
         "increment",
@@ -1351,9 +1844,6 @@ fn dynamic_cue(lower: &str) -> Option<&'static str> {
         "button",
         "submit",
         "post",
-        "route",
-        "endpoint",
-        "handler",
         "session",
     ];
     let words: Vec<&str> = lower
@@ -1660,7 +2150,181 @@ mod tests {
         assert!(source.contains("fn a_request_gets_the_page"), "{source}");
     }
 
+    #[test]
+    fn a_roll_web_server_composes_the_probability_page() {
+        let prompt =
+            "Code a rust web server endpoint /roll that returns html saying \"hello [Roll 2d6]\"";
+        assert!(crate::recognizes(prompt));
+        let request = crate::parse_request(prompt)
+            .expect("parse")
+            .expect("request");
+        match &request.goal {
+            crate::Goal::RustServer { route, page } => {
+                assert_eq!(route.as_deref(), Some("/roll"));
+                assert_eq!(
+                    page.parts,
+                    vec![
+                        crate::PagePart::Text("hello ".to_string()),
+                        crate::PagePart::Effect(crate::Effect::UniformDice { dice: 2, sides: 6 }),
+                    ]
+                );
+            }
+            other => panic!("{other:?}"),
+        }
+        let build = crate::solve_request(request, &crate::SourceData::default()).expect("solve");
+        let source = crate::render(&build.artifact).expect("render");
+        assert!(
+            source.contains("const ROUTE: &str = \"/roll\";"),
+            "{source}"
+        );
+        assert!(source.contains("roll(&mut rng, 2, 6)"), "{source}");
+        assert!(source.contains("0x9E37_79B9_7F4A_7C15"), "{source}");
+        assert!(source.contains("fn page(seed"), "{source}");
+    }
+
+    #[test]
+    fn a_page_may_carry_more_than_one_effect() {
+        let prompt = "Code a rust web server endpoint /roll that returns html saying \"hello [Roll 1d6] and [Roll 2d8]\"";
+        let request = crate::parse_request(prompt)
+            .expect("parse")
+            .expect("request");
+        match &request.goal {
+            crate::Goal::RustServer { route, page } => {
+                assert_eq!(route.as_deref(), Some("/roll"));
+                assert_eq!(page.parts.len(), 4);
+                assert!(matches!(
+                    page.parts[0],
+                    crate::PagePart::Text(ref text) if text == "hello "
+                ));
+                assert!(matches!(
+                    page.parts[1],
+                    crate::PagePart::Effect(crate::Effect::UniformDice { dice: 1, sides: 6 })
+                ));
+                assert!(matches!(
+                    page.parts[2],
+                    crate::PagePart::Text(ref text) if text == " and "
+                ));
+                assert!(matches!(
+                    page.parts[3],
+                    crate::PagePart::Effect(crate::Effect::UniformDice { dice: 2, sides: 8 })
+                ));
+            }
+            other => panic!("{other:?}"),
+        }
+        let build = crate::solve_request(request, &crate::SourceData::default()).expect("solve");
+        let source = crate::render(&build.artifact).expect("render");
+        assert!(source.contains("roll(&mut rng, 1, 6)"), "{source}");
+        assert!(source.contains("roll(&mut rng, 2, 8)"), "{source}");
+    }
+
+    #[test]
+    fn a_roll_placeholder_needs_an_endpoint() {
+        let prompt = "Code a rust web server that returns hello [Roll 2d6]";
+        let error = crate::parse_request(prompt).unwrap_err();
+        assert!(error.contains("endpoint"), "{error}");
+    }
+
+    #[test]
+    fn a_route_without_a_roll_still_refuses() {
+        let prompt = "Code a rust web server endpoint /roll that returns hello world";
+        let error = crate::parse_request(prompt).unwrap_err();
+        assert!(
+            error.contains("static page") || error.contains("route"),
+            "{error}"
+        );
+    }
+
     use super::*;
+
+    #[test]
+    fn a_render_counter_page_stops_at_the_count_clause() {
+        let prompt = "Code a rust web server that returns hello world with a number that is the number of times the page is rendered";
+        let build = crate::parse(prompt).expect("parse").expect("request");
+        match build.artifact {
+            crate::Artifact::Rust(crate::Rust::RenderCounter { page, multiplier }) => {
+                assert_eq!(page, "hello world");
+                assert_eq!(multiplier, 1);
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_followup_revises_the_typed_page_slot() {
+        let previous =
+            "Code me a Rust server that root api call returns html with the text hello world";
+        for followup in [
+            "Now make it say hello cat instead of hello world.",
+            "Now make it say hello cat.",
+            "Change hello world to hello cat.",
+            "Replace hello world with hello cat.",
+        ] {
+            let rewritten = crate::apply_followup(previous, followup).expect(followup);
+            assert!(rewritten.contains("hello cat"), "{followup}: {rewritten}");
+            assert!(
+                !rewritten.contains("hello world"),
+                "{followup}: {rewritten}"
+            );
+            assert!(crate::recognizes(&rewritten), "{followup}: {rewritten}");
+        }
+        assert!(
+            crate::apply_followup(previous, "Now make it say hello cat instead of goodbye.")
+                .is_none(),
+            "a guard that names a different old value refuses"
+        );
+        assert!(
+            crate::apply_followup(previous, "Now make it write to a file.").is_none(),
+            "an instruction is not a value revision"
+        );
+        let once = crate::apply_followup(previous, "Now make it say hello cat.").expect("once");
+        let twice = crate::apply_followup(&once, "Now make it say hello dog instead of hello cat.")
+            .expect("chain");
+        assert!(twice.contains("hello dog"), "{twice}");
+        assert!(!twice.contains("hello cat"), "{twice}");
+
+        let counter = crate::apply_followup(previous, "Now add a view counter").expect("counter");
+        assert!(crate::recognizes(&counter), "{counter}");
+        let build = crate::parse(&counter).expect("parse").expect("request");
+        match build.artifact {
+            crate::Artifact::Rust(crate::Rust::RenderCounter { page, multiplier }) => {
+                assert_eq!(page, "hello world");
+                assert_eq!(multiplier, 1);
+            }
+            other => panic!("{other:?}"),
+        }
+        let renamed = crate::apply_followup(
+            &counter,
+            "Now make it say hello cat instead of hello world.",
+        )
+        .expect("counter rename");
+        let build = crate::parse(&renamed).expect("parse").expect("request");
+        match build.artifact {
+            crate::Artifact::Rust(crate::Rust::RenderCounter { page, .. }) => {
+                assert_eq!(page, "hello cat");
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_indirect_object_and_a_request_subject_name_the_same_page() {
+        let prompt =
+            "Code me a Rust server that root api call returns html with the text hello world";
+        assert!(crate::recognizes(prompt), "the server target is declared");
+        let request = crate::parse_request(prompt)
+            .expect("parse")
+            .expect("request");
+        match &request.goal {
+            crate::Goal::RustServer { route, page } => {
+                assert!(route.is_none());
+                assert_eq!(page.single_text().as_deref(), Some("hello world"));
+            }
+            other => panic!("{other:?}"),
+        }
+        let build = crate::solve_request(request, &crate::SourceData::default()).expect("solve");
+        let source = crate::render(&build.artifact).expect("render");
+        assert!(source.contains("Hello, world!"), "{source}");
+    }
 
     #[test]
     fn a_page_marker_is_content_when_it_closes_the_phrase() {
@@ -1669,7 +2333,13 @@ mod tests {
             .expect("parse")
             .expect("request");
         match &request.goal {
-            crate::Goal::RustServer { page } => assert_eq!(page, "hello cats on the page"),
+            crate::Goal::RustServer { route, page } => {
+                assert!(route.is_none());
+                assert_eq!(
+                    page.single_text().as_deref(),
+                    Some("hello cats on the page")
+                );
+            }
             other => panic!("{other:?}"),
         }
         let build = crate::solve_request(request, &crate::SourceData::default()).expect("solve");
@@ -1859,7 +2529,7 @@ mod tests {
     fn a_dynamic_page_refuses_the_static_template() {
         let prompt = "Code a rust web server that returns a dynamic page with has a counter and a form with a button to increment counter on submit.";
         let error = crate::parse_request(prompt).expect_err("the dynamic page refuses");
-        assert!(error.contains("static page"), "{error}");
+        assert!(error.contains("needs state"), "{error}");
     }
 
     #[test]

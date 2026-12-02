@@ -946,7 +946,7 @@ Library:
   rheo ledger [add <name>|reindex]
 
 Service and recovery:
-  rheo serve <start|stop|status|run> [--bind ADDR] [--root DIR]
+  rheo serve <start|stop|status|clear|run> [--bind ADDR] [--root DIR]
   rheo undo [--root DIR] [--session ID] [--json]
 
 Other:
@@ -964,6 +964,7 @@ Ask options (debugging essentials):
       --constants FILE   Rust source for a cross-domain join
       --map FILE         `term<TAB>SYMBOL` map for the join
       --json             Machine-readable answer: status, reason, rows
+      --seed N           Fix the seed for a roll (dice or coin prompts)
       --explain          Show profile, method, gate counts, refused candidates
       --why              Show why the first witness won
   -p, --question Q       Ask another question in the same invocation
@@ -972,6 +973,14 @@ Ask options (debugging essentials):
 A source is a document, folder, path glob, or library entry. The document
 profile defines relations, cues, roles, entities, and labels; the CLI
 hard-codes none of them. The answer is proven rows with citations, or unknown.
+
+Probability and rolls (exact spaces):
+  rheo ask 2d6
+  rheo ask "2d6: sum 7"
+  rheo ask "1d6 + 1d8: sum 7"
+  rheo ask "3 coins: exactly 2 heads"
+  rheo ask "roll 3d6 5 times"
+  rheo ask "roll 2d6" --seed 42
 "#
     );
 }
