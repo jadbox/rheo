@@ -27,9 +27,10 @@ pub fn sequence_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
                 .iter()
                 .any(|cue| trimmed.starts_with(cue))
             || trimmed.starts_with("appends ");
-        // A lone flat guard is a unit body when its arm is a mutation: the
-        // shape only the TypeScript reader emits, so Rust is untouched.
-        let flat_mutation = crate::prose::split_outside_fences(trimmed, ", then ")
+        // A lone flat guard is a unit body when its arm is a statement: a
+        // mutation, an early return, or any clause that is not a value (the
+        // clause law then validates it, so a bad arm refuses one layer in).
+        let flat_arm = crate::prose::split_outside_fences(trimmed, ", then ")
             .map(|(_, arm)| arm.trim())
             .is_some_and(|arm| {
                 // A mutation is a cue clause or an increment: `counts.files++`
@@ -53,6 +54,12 @@ pub fn sequence_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
                     .any(|cue| bare.starts_with(cue))
                     || bare.ends_with("++")
                     || bare.ends_with("--")
+                    // A statement arm (`then `raise …``) is a step the guard
+                    // scopes; the clause law refuses it if it is not one.
+                    || ["raise ", "throw ", "assert ", "yield ", "del ", "break", "continue"]
+                        .iter()
+                        .any(|cue| bare.starts_with(cue))
+                    || !crate::code_source::is_expression(&bare)
             });
         if !(only.starts_with("loop [")
             // A loop is a body with no tail: a void function ends in one.
@@ -64,7 +71,7 @@ pub fn sequence_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
             || only.starts_with("while ")
             || only.starts_with("try [")
             || (only.starts_with("when ") && only.contains('['))
-            || (only.starts_with("when ") && flat_mutation)
+            || (only.starts_with("when ") && flat_arm)
             || lone_statement)
         {
             return None;
