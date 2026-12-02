@@ -193,7 +193,14 @@ fn header_end(source: &str, at: usize) -> usize {
     let mut depth = 0usize;
     let mut quote: Option<char> = None;
     let mut escaped = false;
+    let mut in_comment = false;
     for (index, ch) in source[at..].char_indices() {
+        if in_comment {
+            if ch == '\n' {
+                in_comment = false;
+            }
+            continue;
+        }
         if let Some(open) = quote {
             if escaped {
                 escaped = false;
@@ -205,6 +212,9 @@ fn header_end(source: &str, at: usize) -> usize {
             continue;
         }
         match ch {
+            // A comment is not syntax: an apostrophe in a comment is not a
+            // string, and a colon in it is not the header's colon.
+            '#' => in_comment = true,
             '"' | '\'' => quote = Some(ch),
             '(' | '[' | '{' => depth += 1,
             ')' | ']' | '}' => depth = depth.saturating_sub(1),
