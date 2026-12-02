@@ -1965,9 +1965,12 @@ fn optimize_file_with(
         // The proof obligation: a rewrite may not erase a binding that names a
         // computation. `let x = 1;` is a literal and may go; `let program =
         // parse(&input)?;` is a step the source named.
-        if let Some(erased) =
-            rheo_reason::optimize::erased_binding(current, &rewritten_body, &["let ", "const "])
-        {
+        if let Some(erased) = rheo_reason::optimize::erased_binding_with_locals(
+            current,
+            &rewritten_body,
+            &["let ", "const "],
+            &["let "],
+        ) {
             report
                 .refused
                 .push((name, format!("the rewrite erases the binding `{erased}`")));

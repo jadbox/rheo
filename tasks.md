@@ -161,10 +161,13 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
    agent-written `first_word` in `tmpagent/opt-probe` was rewritten by the law
    with its covering test, tests green, and re-optimised to canonical. (c)
    **Done:** a reduction's integer type is the declaration's. (d) **Done:** a line law is its own witness; a borrowed computed initializer
-   keeps its owner, so no batch reverts. Clean-checkout probe: **8 applied, 0
-   reverted, 8 refused** (4 by the borrow law), and an external crate (**itoa
-   1.0.19**, tests in the crate) is **4 rewritten, 4 unchanged, 2 refused, 0
-   failed**, 13/13 tests green. (e) **Done:** the builder claims only what it types, and the literal wrapper
+   keeps its owner, and a Rust `const` is a named item (not a local), so no batch
+   reverts and no constant disappears. Clean-checkout probe: **8 applied, 0
+   reverted, 8 refused** (4 by the borrow law). External crates: **itoa 1.0.19
+   → 3 rewritten, 4 unchanged, 3 refused, 0 failed** (`const SIG` preserved),
+   13/13 tests; **two real TS modules** (`redact.ts`, `secret-placeholder.ts`)
+   are canonical: **0 applied, 0 refused, 0 reverted**, 2/2 and 5/5 node tests
+   green — the TS laws did not fire on those shapes, a measured gap. (e) **Done:** the builder claims only what it types, and the literal wrapper
    `returns a string that contains X` → `returns X` delegates to the adapter, so
    `Make a rust function named join_tags(tags: &[&str]) -> String that returns a
    string that contains the tags joined by commas` writes `tags.join(", ")`;

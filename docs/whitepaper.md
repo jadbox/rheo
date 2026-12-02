@@ -1441,6 +1441,12 @@ a borrow of a temporary into a longer-lived expression (`&(f(x)?)`); the
 borrow checker then refuses the candidate and the batch reverts — the compiler
 is the oracle for that class, not the law.
 
+**A named item is not a local.** The substitution law applies only to the
+adapter's *local* bindings: in Rust a `const` (or `static`) is a named item the
+sentence carries, so even a single-read constant keeps its name; in TypeScript a
+`const` is an ordinary local and may inline. The declaration table says which
+keywords are local; the reader never infers it from the name.
+
 **A borrowed temporary keeps its owner.** A computed initializer whose single
 use takes a reference (`strip_lead(name, &value_text)`) does not inline:
 substituting it writes `&(expr?)`, a temporary the returned reference may

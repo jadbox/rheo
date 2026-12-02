@@ -19,6 +19,19 @@
 /// in Rust, the same plus `var ` in TypeScript, and an empty slice for Python's
 /// bare `name = value`. The law is one; only the spelling is the adapter's.
 pub fn erased_binding(before: &str, after: &str, declarations: &[&str]) -> Option<String> {
+    erased_binding_with_locals(before, after, declarations, declarations)
+}
+
+/// The same guard, with the declarations that are **locals**: only a local can
+/// be replaced by its single value. A `const` in Rust is a named item the
+/// sentence carries, so it may not be substituted away; in TypeScript a
+/// `const` is an ordinary local and stays in the substitutable set.
+pub fn erased_binding_with_locals(
+    before: &str,
+    after: &str,
+    declarations: &[&str],
+    locals: &[&str],
+) -> Option<String> {
     // The caller's body may begin or end with the brace's newline; the
     // rewrite is trimmed. Both sides read the same lines.
     let lines: Vec<&str> = before.trim_matches('\n').lines().collect();
@@ -27,6 +40,7 @@ pub fn erased_binding(before: &str, after: &str, declarations: &[&str]) -> Optio
         let Some((pattern, value)) = declared_binding(line, declarations) else {
             continue;
         };
+        let keyword = declared_keyword(line, declarations).unwrap_or_default();
         if literal_value(value) {
             continue;
         }
@@ -52,6 +66,11 @@ pub fn erased_binding(before: &str, after: &str, declarations: &[&str]) -> Optio
         let kept = after.lines().any(|other| mentions(other, &name));
         if kept {
             continue;
+        }
+        // A named item is not a local: a const the sentence carries keeps its
+        // name even when a rewrite would substitute its value.
+        if !locals.contains(&keyword) {
+            return Some(name);
         }
         // The single-read substitution: a binding used exactly once, on the
         // immediately following line, is inlined when the rewrite carries the
@@ -180,6 +199,17 @@ fn referenced_token(line: &str, name: &str) -> bool {
         at = next;
     }
     false
+}
+
+/// The declaration keyword the line matched (`let `, `const `, …).
+fn declared_keyword<'a>(line: &'a str, declarations: &[&'a str]) -> Option<&'a str> {
+    if declarations.is_empty() {
+        return Some("");
+    }
+    declarations.iter().copied().find(|declaration| {
+        line.strip_prefix(declaration.trim_end())
+            .is_some_and(|rest| rest.starts_with(char::is_whitespace))
+    })
 }
 
 /// One binding's `(pattern, value)` in the adapter's spelling.
@@ -1488,6 +1518,22 @@ mod proof_obligation_tests {
                 &["let "]
             ),
             Some("x".to_string())
+        );
+    }
+
+    #[test]
+    fn a_const_is_a_named_item_not_a_local() {
+        let before = "const SIG: u32 = (1 << 19) / 100 + 1;\nlet div = (value * SIG) >> 19;";
+        let after = "let div = (value * ((1 << 19) / 100 + 1)) >> 19;";
+        // Rust: only `let` is a local, so the const's name stays.
+        assert_eq!(
+            erased_binding_with_locals(before, after, &["let ", "const "], &["let "]),
+            Some("SIG".to_string())
+        );
+        // TypeScript: a `const` is an ordinary local.
+        assert_eq!(
+            erased_binding_with_locals(before, after, &["let ", "const "], &["let ", "const "]),
+            None
         );
     }
 
