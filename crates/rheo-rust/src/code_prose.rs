@@ -3573,6 +3573,22 @@ mod tests {
     }
 
     #[test]
+    fn a_braced_else_keeps_its_nested_block_one_pad_deeper() {
+        // A request may state a braced else whose arm is a guard: the writer
+        // must emit the nested `if` one level deeper than the `else`, not at
+        // the else's own pad.
+        let sentence = "`f` for each `x` in `xs` [when `a` [then `touch()`]; otherwise [when `b` [then `touch()`]; otherwise [then `touch()`]]].";
+        let spec = rheo_reason::adapter::project_prose("f", sentence).expect("spec");
+        let made =
+            crate::synth_with(&spec, Some("fn f(a: bool, b: bool, xs: &[u8])")).expect("synth");
+        assert!(
+            made.body.contains("} else {\n        if b {"),
+            "the nested guard is one pad deeper:\n{}",
+            made.body
+        );
+    }
+
+    #[test]
     fn a_multiline_call_in_an_arm_flattens_to_one_clause() {
         // The sentence is one line per clause: a multi-line call is flattened
         // at read time, and the write path is a patch that keeps the source's
