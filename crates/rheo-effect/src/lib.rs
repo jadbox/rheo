@@ -82,14 +82,21 @@ pub enum ArgKind {
     Number,
 }
 
-/// One effect kind the catalog admits: the class, the argument schema, and the
-/// target row that spells it. `row` is a template with `__NAME__` holes.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// One effect kind the catalog admits: the class, the cues that name it in a
+/// placeholder, the argument schema, the parser that reads a cue's arguments,
+/// and the target row that spells it. `row` is a template with `__NAME__`
+/// holes.
+#[derive(Debug, Clone)]
 pub struct EffectDefinition {
     pub kind: &'static str,
     pub class: RenderClass,
+    /// The lowercase spellings a placeholder may use for this kind
+    /// (`[roll …]`, `[dice …]`). A cue is syntax; the kind is identity.
+    pub cues: &'static [&'static str],
     pub args: &'static [(&'static str, ArgKind)],
     pub row: &'static str,
+    /// Read the text after the cue into the row's typed arguments.
+    pub parse: fn(&str) -> Result<Args, String>,
 }
 
 /// A closed catalog: unique kinds at load, a lookup by key, and a validation of
@@ -114,6 +121,34 @@ impl EffectCatalog {
 
     pub fn lookup(&self, kind: &str) -> Option<&EffectDefinition> {
         self.definitions.iter().find(|row| row.kind == kind)
+    }
+
+    /// Parse a placeholder's inside text: the cue, then the row's arguments.
+    /// One surface for every kind; an unknown cue refuses with the catalog's
+    /// vocabulary instead of becoming page text.
+    pub fn parse(&self, inside: &str) -> Result<PageEffect, String> {
+        let inside = inside.trim();
+        let (cue, rest) = match inside.split_once(char::is_whitespace) {
+            Some((cue, rest)) => (cue, rest.trim()),
+            None => (inside, ""),
+        };
+        let cue = cue.to_ascii_lowercase();
+        let definition = self
+            .definitions
+            .iter()
+            .find(|row| row.cues.iter().any(|known| *known == cue))
+            .ok_or_else(|| {
+                let known: Vec<String> = self
+                    .definitions
+                    .iter()
+                    .flat_map(|row| row.cues.iter().map(|cue| format!("`[{cue} …]`")))
+                    .collect();
+                format!("unknown effect `{cue}`; I know {}", known.join(", "))
+            })?;
+        let args = (definition.parse)(rest)?;
+        let effect = PageEffect::new(definition.kind, args);
+        self.validate(&effect)?;
+        Ok(effect)
     }
 
     /// A kind is admitted, every declared argument is present, and no argument
@@ -473,10 +508,42 @@ mod tests {
         EffectCatalog::new(vec![EffectDefinition {
             kind: "chance",
             class: RenderClass::Value,
+            cues: &["roll", "dice", "chance"],
             args: &[("dice", ArgKind::Number), ("sides", ArgKind::Number)],
             row: "roll(__DICE__, __SIDES__)",
+            parse: |text| {
+                let (dice, sides) = text.split_once('d').ok_or("a roll needs `NdM`")?;
+                Ok(Args::new([
+                    (
+                        "dice",
+                        dice.parse().map_err(|_| "a roll needs `NdM`".to_string())?,
+                    ),
+                    (
+                        "sides",
+                        sides
+                            .parse()
+                            .map_err(|_| "a roll needs `NdM`".to_string())?,
+                    ),
+                ]))
+            },
         }])
         .expect("one row")
+    }
+
+    #[test]
+    fn a_placeholder_is_a_cue_and_a_row_parser() {
+        let catalog = one_row_catalog();
+        let effect = catalog.parse("Roll 2d6").expect("cue");
+        assert_eq!(effect.kind, "chance");
+        assert_eq!(effect.args.number("dice"), Some(2));
+        let effect = catalog.parse("dice 1d6").expect("alias");
+        assert_eq!(effect.args.number("sides"), Some(6));
+        assert!(
+            catalog
+                .parse("server UTC NOW")
+                .expect_err("unknown cue")
+                .contains("unknown effect `server`")
+        );
     }
 
     #[test]
@@ -517,8 +584,10 @@ mod tests {
         let row = EffectDefinition {
             kind: "chance",
             class: RenderClass::Value,
+            cues: &["roll"],
             args: &[],
             row: "",
+            parse: |_| Ok(Args::default()),
         };
         let error = EffectCatalog::new(vec![row.clone(), row])
             .expect_err("duplicate kind")

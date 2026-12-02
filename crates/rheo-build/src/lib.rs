@@ -995,11 +995,22 @@ fn catalog() -> &'static EffectCatalog {
         EffectCatalog::new(vec![EffectDefinition {
             kind: "chance",
             class: RenderClass::Value,
+            cues: &["roll", "dice", "chance"],
             args: &[("dice", ArgKind::Number), ("sides", ArgKind::Number)],
             row: CHANCE_ROW,
+            parse: parse_chance,
         }])
         .expect("one chance row")
     })
+}
+
+/// The `chance` row's parser: `NdM` inside the engine's bounds.
+fn parse_chance(rest: &str) -> Result<Args, String> {
+    let (dice, sides) = roll_space(rest)?;
+    Ok(Args::new([
+        ("dice", u64::from(dice)),
+        ("sides", u64::from(sides)),
+    ]))
 }
 
 fn render_effect_server(route: &str, page: &Page) -> Result<String, String> {
@@ -1698,54 +1709,33 @@ fn parse_rust_server(body: &str) -> Result<Goal, String> {
     }
 }
 
-/// A page is text and runtime effects. `hello [Roll 2d6]` is one text part and
-/// one `chance` effect; a page with no placeholder is one text part. The effect
-/// is a catalog key with typed arguments, validated before the page is built.
-/// A bracket the scanner did not consume is not text: `[server UTC NOW]` in a
-/// constructed page is a wrong artifact, so it refuses by name until the
-/// placeholder surface hands its inside to the catalog (E2a).
+/// A page is text and effect placeholders. `hello [Roll 2d6]` is one text part
+/// and one `chance` effect; `[dice 1d6]` is the same kind by another cue; a page
+/// with no placeholder is one text part. The catalog owns the cue and the
+/// argument parser, so a new kind is a row, not a second scan. A bracket the
+/// catalog does not know refuses by name; it never becomes page text.
 fn parse_page(page: &str) -> Result<Page, String> {
     let mut parts = Vec::new();
     let mut rest = page;
     loop {
-        let lower = rest.to_ascii_lowercase();
-        let Some(at) = lower.find("[roll ") else {
+        let Some(at) = rest.find('[') else {
             if !rest.is_empty() {
                 parts.push(PagePart::Text(rest.to_string()));
             }
             break;
         };
-        let Some(close) = lower[at..].find(']').map(|close| at + close) else {
-            return Err("a roll placeholder needs a closing `]`".to_string());
+        let Some(close) = rest[at..].find(']').map(|close| at + close) else {
+            return Err("an effect placeholder needs a closing `]`".to_string());
         };
-        let (dice, sides) = roll_space(rest[at + "[roll ".len()..close].trim())?;
+        let effect = catalog().parse(&rest[at + 1..close])?;
         if at > 0 {
             parts.push(PagePart::Text(rest[..at].to_string()));
         }
-        parts.push(PagePart::Effect(PageEffect::new(
-            "chance",
-            Args::new([("dice", u64::from(dice)), ("sides", u64::from(sides))]),
-        )));
+        parts.push(PagePart::Effect(effect));
         rest = &rest[close + 1..];
     }
     if parts.is_empty() {
         parts.push(PagePart::Text(String::new()));
-    }
-    for part in &parts {
-        if let PagePart::Text(text) = part
-            && let Some(at) = text.find('[')
-            && let Some(close) = text[at..].find(']')
-        {
-            let inside = text[at + 1..at + close].trim();
-            return Err(format!(
-                "unknown effect placeholder `[{inside}]`; I know `[Roll NdM]`"
-            ));
-        }
-    }
-    for part in &parts {
-        if let PagePart::Effect(effect) = part {
-            catalog().validate(effect)?;
-        }
     }
     Ok(Page { parts })
 }
@@ -2191,11 +2181,27 @@ mod tests {
 
     #[test]
     fn an_unknown_placeholder_refuses_instead_of_becoming_text() {
-        // A bracket that is not `[Roll NdM]` is an effect the builder does not
-        // know; answering it as literal text is a wrong artifact.
+        // A bracket whose cue is not in the catalog is an effect the builder
+        // does not know; answering it as literal text is a wrong artifact.
         let prompt = "Code a rust web server endpoint /roll that returns html saying \"hello [server UTC NOW]\"";
         let error = crate::parse_request(prompt).expect_err("unknown placeholder");
-        assert!(error.contains("unknown effect placeholder"), "{error}");
+        assert!(error.contains("unknown effect `server`"), "{error}");
+    }
+
+    #[test]
+    fn a_placeholder_cue_belongs_to_the_catalog() {
+        // `Dice` is the chance row's cue; the builder has no per-cue scan.
+        let prompt =
+            "Code a rust web server endpoint /roll that returns html saying \"hello [Dice 1d6]\"";
+        let request = crate::parse_request(prompt)
+            .expect("parse")
+            .expect("request");
+        match &request.goal {
+            crate::Goal::RustServer { page, .. } => {
+                assert_eq!(page.parts[1], chance(1, 6));
+            }
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]
