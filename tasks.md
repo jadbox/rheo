@@ -40,7 +40,7 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 | surface | figure | note |
 | --- | --- | --- |
 | Rust corpus **†** | **4288 tree · 0 wrong · 0 refused_synth/spec/explain · 0 lossy · 0 differs** | gate 305 at `2f3a6cbf` measured **4150 / 0** clean |
-| Reading the workspace **†** | **3926/3926 explained, 0 refused** (24 crates) | spot checks today: `rheo-reason` 1135/1135, `rheo-rust` 166/166 |
+| Reading the workspace **†** | **4146/4146 explained, 0 refused** (every crate's `src`) | `audit crates/*/src`; a per-crate spot check agrees |
 | Prose claims | 40 docs / **2258 claims render-exact**, binding-on-line; **0 contradictions over 252 documents** | `audit`, claim gold; contrast **15/15 recall, wrong 0** (446 claims) |
 | TypeScript | 21/21 · nanoid 20/20 · tinyglobby 20/20 · daily-ts2 24/24; **real TSX 248/299** (`picoclaw` 207/249, `medeligo-web` 41/50); `pathe` 48/48 | TSX is the same language as TS (one grammar fallback); a silent zero refuses by name |
 | Python | own package **17/17**; **`packaging` 329/502 exact (192 byte-exact), 21 refused**; `filelock` 231/468, `httpcore` 267/429, `platformdirs` 344/413, `distro` 47/57 | multiline docstrings, `try/except/else/finally`, `elif` at depth, binderless `with`, loop `else`, one-line bodies, destructuring targets |
