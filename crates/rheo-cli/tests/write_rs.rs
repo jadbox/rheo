@@ -133,3 +133,31 @@ fn a_function_added_to_an_existing_file_keeps_its_lines() {
     );
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_json_construct_prints_one_value() {
+    // `--json` is machine output: the claim is prose and must not precede the
+    // plan result, or the caller cannot parse one value.
+    let dir = fixture("json");
+    let lib = dir.join("src/lib.rs");
+    let prompt = format!(
+        "add a function named negatives that keeps the values when value < 0 to {}",
+        lib.display()
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .arg("-y")
+        .arg("--json")
+        .arg("--root")
+        .arg(&dir)
+        .arg("-p")
+        .arg(prompt)
+        .output()
+        .expect("run");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{stdout}");
+    assert!(stdout.trim_start().starts_with('{'), "{stdout}");
+    let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("one json value");
+    assert_eq!(value["status"], "ok");
+    assert!(value["edits"][0]["path"].as_str().is_some(), "{stdout}");
+    let _ = fs::remove_dir_all(&dir);
+}

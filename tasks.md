@@ -206,6 +206,7 @@ contracts this file tracks:
   re-emits without the `;`, so the next statement is absorbed. `parse_page` now
   returns `Ok(Page { parts })` directly; the law is still open (the same family
   as "a statement's terminator is not in the IR").
+- **A mutating construct answers with the plan, not the answer envelope.** `rheo ask --json --yes "add a function …"` now prints exactly one JSON value (the plan result: `status/edits/checks/verification`), not the one `Envelope` (`rows[0]` + witnesses) that every other answer uses. The plan is a transaction log, not an answer, so the fold is a design decision (wrap it, or name the plan schema), not a bug.
 - **The LSP index budget is wall-clock.** `RHEO_LSP_READY_MS` (20 s) bounds the
   wait for `cachePriming`; a cold graph on a loaded machine exceeds it. The
   refusal names the knob.

@@ -71,7 +71,11 @@ pub(crate) fn maybe_run_with_root(
             if construct_target_exists(&request.prompt, request.root.as_deref()) =>
         {
             request.prompt = rewritten;
-            if let Some(explanation) = explanation {
+            // A machine answer is one JSON value: the plan result carries the
+            // claim, so no prose may precede it.
+            if let Some(explanation) = explanation
+                && !request.json
+            {
                 println!("claim: {explanation}");
             }
         }
@@ -133,6 +137,7 @@ pub(crate) fn maybe_run_with_root(
                         &source,
                         &explanation,
                         construct_target(&request.prompt).as_deref(),
+                        request.json,
                     )?;
                     return Ok(Some(ExitCode::SUCCESS));
                 }
@@ -147,6 +152,7 @@ pub(crate) fn maybe_run_with_root(
                     &generated.source,
                     &explanation,
                     construct_target(&request.prompt).as_deref(),
+                    request.json,
                 )?;
                 return Ok(Some(ExitCode::SUCCESS));
             }
@@ -1141,6 +1147,7 @@ fn write_construct(
     source: &str,
     explanation: &str,
     target: Option<&str>,
+    json: bool,
 ) -> Result<PathBuf, String> {
     // The sentence's target wins; a construct writes a new file and never
     // silently lands somewhere else.
@@ -1197,17 +1204,23 @@ fn write_construct(
             text.push('\n');
         }
         std::fs::write(&path, text).map_err(|error| format!("{}: {error}", path.display()))?;
-        println!("claim: {explanation}");
-        println!(
-            "appended to {} (backup {})",
-            path.display(),
-            backup.display()
-        );
+        // A machine answer is one JSON value: the plan result carries the path
+        // and the claim, so no prose may precede it.
+        if !json {
+            println!("claim: {explanation}");
+            println!(
+                "appended to {} (backup {})",
+                path.display(),
+                backup.display()
+            );
+        }
         return Ok(path);
     }
     std::fs::write(&path, source).map_err(|error| format!("{}: {error}", path.display()))?;
-    println!("claim: {explanation}");
-    println!("wrote {}", path.display());
+    if !json {
+        println!("claim: {explanation}");
+        println!("wrote {}", path.display());
+    }
     Ok(path)
 }
 
