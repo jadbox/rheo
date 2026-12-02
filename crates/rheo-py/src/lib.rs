@@ -885,16 +885,43 @@ fn body_clauses(block: &[&str], top_level: bool) -> Result<Vec<String>, String> 
                 .split_once(" in ")
                 .ok_or("a for loop needs ` in `")?;
             let inner = body_clauses(&block[at + 1..end], false)?;
+            // A loop may state what runs when it finished without `break`:
+            // `for … else:`. The arm belongs to the loop, so it is stated on
+            // the loop's own clause.
+            let mut completion = String::new();
+            let mut next = end;
+            if let Some(line) = block.get(end)
+                && indent_of(line) == indent
+                && line.trim().strip_suffix(':') == Some("else")
+            {
+                let else_end = indented_end(block, end, indent);
+                let arm = body_clauses(&block[end + 1..else_end], false)?;
+                if arm.is_empty() {
+                    return Err("a Python `else` has no body".to_string());
+                }
+                completion = format!(" else [{}]", arm.join("; "));
+                next = else_end;
+            }
             out.push(format!(
-                "for each {} in {} [{}]",
+                "for each {} in {} [{}]{}",
                 rheo_reason::adapter::fence(pattern.trim()),
                 rheo_reason::adapter::fence(iter.trim()),
-                inner.join("; ")
+                inner.join("; "),
+                completion
             ));
-            at = end;
+            at = next;
             continue;
         }
         if let Some(condition) = header.strip_prefix("while ") {
+            // A `while … else:` names the arm that runs when the loop ended
+            // without `break`; a for-loop states it, a while does not yet, so
+            // the shape is a named refusal rather than an `otherwise` that
+            // attaches to an enclosing branch.
+            if block.get(end).is_some_and(|line| {
+                indent_of(line) == indent && line.trim().strip_suffix(':') == Some("else")
+            }) {
+                return Err("a Python `while` completion arm is not declared".to_string());
+            }
             // A conditional loop is the shared grammar's `while c [ … ]`; the
             // adapter supplies its spelling and the body's clauses.
             let inner = body_clauses(&block[at + 1..end], false)?;
@@ -2149,9 +2176,14 @@ fn py_stmt(stmt: &rheo_reason::adapter::Stmt, indent: usize) -> Result<String, S
             pattern,
             iter,
             body,
+            completion,
         } => {
             let mut out = format!("{pad}for {pattern} in {iter}:\n");
             out.push_str(&py_sequence(body, indent + 1, None)?);
+            if let Some(arm) = completion {
+                out.push_str(&format!("{pad}else:\n"));
+                out.push_str(&py_sequence(arm, indent + 1, None)?);
+            }
             Ok(out)
         }
         Stmt::Fold {
@@ -2755,6 +2787,26 @@ mod tests {
             .expect("spec");
         let made = synthesize_spec_with("g", &params, None, &spec).expect("synth");
         assert_eq!(made.source, three);
+    }
+
+    #[test]
+    fn a_loop_completion_arm_round_trips() {
+        // `for … else:` states the block that runs when the loop ended without
+        // a `break`; the arm is the loop's own clause.
+        let source = "def check(xs):\n    for x in xs:\n        if x < 0:\n            break\n    else:\n        return True\n    return False\n";
+        assert_eq!(
+            explain_function(source, "check").expect("loop else"),
+            "`check` for each `x` in `xs` [when `x < 0` [then `break`]] else [returns `True`]; returns `False`."
+        );
+        let spec =
+            rheo_reason::adapter::project_prose("p", &explain_function(source, "check").unwrap())
+                .expect("project");
+        let made = synthesize_spec("check", "xs", &spec).expect("emit");
+        assert_eq!(made.source, source);
+        // A while-loop's completion arm is a named gap, not an `otherwise`.
+        let spin = "def spin(n):\n    while n:\n        n -= 1\n    else:\n        return 0\n    return 1\n";
+        let reason = explain_function(spin, "spin").expect_err("while else");
+        assert!(reason.contains("completion arm"), "{reason}");
     }
 
     #[test]

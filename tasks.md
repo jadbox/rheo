@@ -168,11 +168,11 @@ earlier one; the numbers are stable identifiers.
    Acceptance: each phase green under its own gate, with a fixture, a p95 and a
    falsifier; a phase without all three is not green. Falsifier: a verb that
    needs a second parser, or a target the one `Request` cannot name.
-   **Status: A1/A2 parser; A3 complete; A4 envelope type and the `where
-   --json` consumer**; ask/serve wiring blocked. The page/effect seed is in; the
-   provider interface, renderer table,
-   `clock`/`counter`, environment injection, source sessions, and the shared
-   `Basis` are not.
+   **Status: A1/A2 parser; A3 complete; A4 envelope type, the `where --json`
+   consumer, and the six-variant `Basis`**; ask/serve wiring blocked — HEAD still
+   carries `page: String`, and the `Page`/`Effect` seed is another agent's
+   uncommitted tree. The provider interface, renderer table, `clock`/`counter`,
+   environment injection, and source sessions are not started.
 
 9. **Tooling.** Implement the tooling proposal in `docs/plantools.md`.
    **Prerequisite:** item 8 — at minimum A1–A4, F1–F3, C1–C3, R1–R3. Plantools

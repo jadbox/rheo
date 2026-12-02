@@ -1308,6 +1308,10 @@ enum Frame {
         pattern: String,
         iter: String,
         body: Vec<crate::block::Stmt>,
+        /// The completion arm, when the sentence states one.
+        completion: Option<Vec<crate::block::Stmt>>,
+        /// The `else` marker was seen; the next statements fill the completion.
+        in_completion: bool,
     },
     While {
         cond: String,
@@ -1355,9 +1359,17 @@ impl Frame {
                 in_else,
                 ..
             } => Ok(if *in_else { otherwise } else { then }),
-            Frame::Loop { body, .. } | Frame::While { body, .. } | Frame::Arm { body, .. } => {
-                Ok(body)
-            }
+            Frame::Loop {
+                body,
+                completion,
+                in_completion,
+                ..
+            } => Ok(if *in_completion {
+                completion.get_or_insert_with(Vec::new)
+            } else {
+                body
+            }),
+            Frame::While { body, .. } | Frame::Arm { body, .. } => Ok(body),
             Frame::With { body, .. } => Ok(body),
             Frame::Try {
                 attempt,
@@ -1525,7 +1537,21 @@ fn build_sequence(
                 pattern: effect.subject.clone(),
                 iter: effect.relation.clone(),
                 body: Vec::new(),
+                completion: None,
+                in_completion: false,
             }),
+            // The loop's completion arm: what runs when no `break` fired.
+            "completed" => match frames.last_mut() {
+                Some(Frame::Loop {
+                    completion,
+                    in_completion,
+                    ..
+                }) => {
+                    *completion = Some(Vec::new());
+                    *in_completion = true;
+                }
+                _ => return Err("a loop `else` needs a loop".to_string()),
+            },
             "stmt" if effect.form == "with" => frames.push(Frame::With {
                 bindings: vec![(effect.subject.clone(), effect.relation.clone())],
                 body: Vec::new(),
@@ -1607,10 +1633,13 @@ fn build_sequence(
                     pattern,
                     iter,
                     body,
+                    completion,
+                    ..
                 }) => open(&mut frames, &mut stmts)?.push(Stmt::Loop {
                     pattern,
                     iter,
                     body,
+                    completion,
                 }),
                 _ => return Err("an unbalanced loop body".to_string()),
             },

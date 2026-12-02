@@ -950,6 +950,10 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
         return Some(());
     }
     if let Some(loop_text) = clause.strip_prefix("for each ") {
+        // A loop may state what runs when it finished without `break`:
+        // `for each x in xs [ … ] else [ … ]`. The arm is the loop's, not a
+        // guard's, so it is a distinct keyword resolved by the frame stack.
+        let (loop_text, completion) = loop_completion(loop_text);
         let (pattern, rest) = loop_text.split_once(" in ")?;
         // The body bracket is the first one outside a fence: an iter may be a
         // list literal (`["a", "b"]`), whose brackets are data.
@@ -974,11 +978,9 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
         ));
         if blocked {
             block_effects(&split_clauses(body), span, effects)?;
-            effects.push(effect("endloop", "", "", "", span));
         } else if body == "does nothing" {
             // An empty loop body is a loop, not nothing: the frame closes and
             // the writer spells the empty block.
-            effects.push(effect("endloop", "", "", "", span));
         } else {
             // The flat form is one append; an accumulator (`adds x to sum`)
             // belongs to the fold law.
@@ -993,9 +995,13 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
                 &fenced(value)?,
                 span,
             ));
-            // The flat form is still a loop: its frame closes here.
-            effects.push(effect("endloop", "", "", "", span));
         }
+        if let Some(inner) = completion {
+            effects.push(effect("completed", "", "", "body", span));
+            block_effects(&split_clauses(inner), span, effects)?;
+        }
+        // The flat form is still a loop: its frame closes here.
+        effects.push(effect("endloop", "", "", "", span));
         return Some(());
     }
     // A compound place update is its own sentence: `adds v to t`,
@@ -1242,6 +1248,50 @@ fn bracket(text: &str) -> Option<(&str, &str)> {
     let head = text[..at].trim();
     let inner = text[at + 1..].strip_suffix(']')?.trim();
     (!inner.is_empty()).then_some((head, inner))
+}
+
+/// A loop clause split at its completion arm: the loop text and the arm's
+/// clauses. A ` else ` inside a fence or a bracket is data (an `if` inside the
+/// body belongs to the body's own clause list, which is fenced by `[ … ]`).
+fn loop_completion(text: &str) -> (&str, Option<&str>) {
+    let bytes = text.as_bytes();
+    let mut depth = 0i32;
+    let mut index = 0usize;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'`' => {
+                let run = bytes[index..].iter().take_while(|b| **b == b'`').count();
+                let mut end = index + run;
+                while end < bytes.len() {
+                    if bytes[end] == b'`' {
+                        let close = bytes[end..].iter().take_while(|b| **b == b'`').count();
+                        end += close;
+                        if close == run {
+                            break;
+                        }
+                        continue;
+                    }
+                    end += 1;
+                }
+                index = end;
+            }
+            b'[' => {
+                depth += 1;
+                index += 1;
+            }
+            b']' => {
+                depth -= 1;
+                index += 1;
+            }
+            b' ' if depth == 0 && text[index..].starts_with(" else [") => {
+                let head = text[..index].trim_end();
+                let arm = text[index + " else ".len()..].trim();
+                return (head, bracketed(arm));
+            }
+            _ => index += 1,
+        }
+    }
+    (text, None)
 }
 
 /// A scope header as its `(resource, binder)` pairs: `with `<r1>` as `b1`,

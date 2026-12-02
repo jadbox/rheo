@@ -38,6 +38,9 @@ pub enum Stmt {
         pattern: String,
         iter: String,
         body: Vec<Stmt>,
+        /// The arm that runs when the loop finished without `break`. A writer
+        /// whose language has no such arm refuses it by name.
+        completion: Option<Vec<Stmt>>,
     },
     /// A conditional loop: `while cond { … }`. The condition is a span; the
     /// body is a block of statements.
@@ -468,6 +471,7 @@ impl Block {
                     pattern,
                     iter,
                     body,
+                    completion,
                 } => {
                     // An empty header is the eternal loop (`loop { … }`).
                     // The pattern is quoted, not required to be a name: a
@@ -479,7 +483,10 @@ impl Block {
                     if !eternal && (!patterned || iter.trim().is_empty()) {
                         return Err("a loop needs a pattern and a range".to_string());
                     }
-                    for stmt in body {
+                    if completion.as_ref().is_some_and(Vec::is_empty) {
+                        return Err("a loop's completion arm needs a statement".to_string());
+                    }
+                    for stmt in body.iter().chain(completion.iter().flatten()) {
                         Block {
                             stmts: vec![stmt.clone()],
                             tail: None,
@@ -979,6 +986,7 @@ mod tests {
                     pattern,
                     iter,
                     body,
+                    completion: None,
                 } => Some((pattern, iter, body)),
                 _ => None,
             })

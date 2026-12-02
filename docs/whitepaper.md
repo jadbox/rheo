@@ -1932,6 +1932,14 @@ the source wrote, and a blank line inside the span is the string's own paragraph
 break — content, not layout. Nothing else in a body carries a blank line, so
 preserving one never adds a step.
 
+**A loop's completion arm is the loop's.** `for each x in R [ … ] else [ … ]`
+states the block that runs when the loop ended without a `break`. The arm is the
+loop's own clause, parsed after the loop's closing bracket, never a sibling
+`otherwise`: a sibling has no owner, so it attaches to whatever `when` is open
+(the measured failure: `an `endwhen` needs a `when``). `else` is the grammar's
+word, as in `try … else …`; an adapter with no such arm refuses it by name, and a
+`while` completion arm is a named gap, not a silent reattachment.
+
 **A recovery has a success arm.** `try [attempt] except `E` [fallback] else
 [success] finally [closing]` states all four positions, because "the attempt
 raised nothing" is a branch every language has: Python spells it `else:`, a

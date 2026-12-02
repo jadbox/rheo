@@ -5,6 +5,12 @@
 # and `!` shell aliases are not supported (the `!` becomes part of the command
 # name). A subcommand alias that runs `cargo run … serve restart` is supported
 # and does exactly "build, then restart on success".
+# Leave the desktop room: an ad-hoc `cargo test` runs one binary at a time, and
+# this is its test-thread cap (40% of a 32-thread workstation). The gate sets its
+# own per-suite cap, so this never slows a gate run.
+[env]
+RUST_TEST_THREADS = { value = "13", force = false }
+
 [alias]
 serve = "run --quiet -p rheo-cli --bin rheo -- serve restart --reader books"
 

@@ -15,7 +15,8 @@ suites that have not started are reported skipped and the gate fails, so a
 wedged test cannot hang the terminal.
 
 Environment:
-  GATE_THREADS       thread ceiling (default 16)
+  GATE_THREADS       thread ceiling (default 13: 40% of a 32-thread
+                     workstation, so the desktop keeps breathing room)
   GATE_TEST_THREADS  test threads for a heavy suite (default 2)
   GATE_SUITE_TIMEOUT seconds per suite (default 120)
   GATE_WALL_LIMIT    seconds for the test phase (default 170)
@@ -32,7 +33,7 @@ import time
 from pathlib import Path
 
 root = Path(__file__).resolve().parent.parent
-budget = max(1, int(os.environ.get("GATE_THREADS", "16")))
+budget = max(1, int(os.environ.get("GATE_THREADS", "13")))
 threads = max(1, min(int(os.environ.get("GATE_TEST_THREADS", "2")), budget))
 suite_limit = float(os.environ.get("GATE_SUITE_TIMEOUT", "120"))
 wall_limit = float(os.environ.get("GATE_WALL_LIMIT", "170"))

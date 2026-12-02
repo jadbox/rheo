@@ -3472,7 +3472,12 @@ fn ts_sequence_with_tail(
                     | rheo_reason::adapter::StateRelation::AppendText,
                 ..
             } => mutated.push(collection.clone()),
-            rheo_reason::adapter::Stmt::Loop { body, .. } => stack.extend(body.iter()),
+            rheo_reason::adapter::Stmt::Loop {
+                body, completion, ..
+            } => {
+                stack.extend(body.iter());
+                stack.extend(completion.iter().flatten());
+            }
             rheo_reason::adapter::Stmt::While { cond, body } => {
                 // `while (i--)` mutates `i` in the condition: the binding needs
                 // `let`, and the condition is not a statement the scan sees.
@@ -3671,7 +3676,13 @@ fn ts_sequence_with_tail(
                 pattern,
                 iter,
                 body,
+                completion,
             } => {
+                if completion.is_some() {
+                    return Err(
+                        "a loop's completion arm is not declared for TypeScript".to_string()
+                    );
+                }
                 if pattern.trim().is_empty() && iter.trim().is_empty() {
                     out.push_str(&format!("{pad}for (;;) {{\n"));
                 } else {

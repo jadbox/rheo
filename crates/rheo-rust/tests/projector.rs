@@ -307,9 +307,8 @@ fn a_computed_fold_is_the_loop_it_states() {
 
 #[test]
 fn an_empty_body_does_nothing() {
-    let sentence =
-        rheo_rust::code_prose::explain_function("pub fn noop() {\n    // nothing\n}\n")
-            .expect("empty body");
+    let sentence = rheo_rust::code_prose::explain_function("pub fn noop() {\n    // nothing\n}\n")
+        .expect("empty body");
     assert_eq!(sentence, "`noop` does nothing.");
     let spec = project_prose("t", &sentence).expect("spec");
     assert_eq!(spec.effects.len(), 1);
@@ -1169,6 +1168,18 @@ fn a_code_trace_and_a_prose_mechanism_share_the_effect_shape() {
             .iter()
             .all(|effect| effect.span.source == "pump")
     );
+}
+
+#[test]
+fn a_loop_completion_arm_refuses_by_name_for_rust() {
+    let spec = project_prose(
+        "p",
+        "`check` for each `x` in `xs` [when `x < 0` [then `break`]] else [returns `true`]; returns `false`.",
+    )
+    .expect("loop else spec");
+    assert!(body_shaped(&spec), "{spec:?}");
+    let error = synth_with(&spec, Some("fn check(xs: &[i64]) -> bool")).expect_err("refusal");
+    assert_eq!(error, "a loop's completion arm is not declared for Rust");
 }
 
 #[test]

@@ -1347,7 +1347,11 @@ fn rust_sequence(
                 pattern,
                 iter,
                 body,
+                completion,
             } => {
+                if completion.is_some() {
+                    return Err("a loop's completion arm is not declared for Rust".to_string());
+                }
                 // No header is the eternal loop.
                 if pattern.trim().is_empty() && iter.trim().is_empty() {
                     out.push_str(&format!("{pad}loop {{\n"));
@@ -1907,6 +1911,7 @@ pub(crate) const BODY_KINDS: &[&str] = &[
     "enddispatch",
     "fold",
     "if_value",
+    "completed",
     "if_value_block",
     "if_default",
     "first",
