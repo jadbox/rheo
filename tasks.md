@@ -43,9 +43,9 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 | Reading the workspace **†** | **4146/4146 explained, 0 refused** (every crate's `src`) | `audit crates/*/src`; a per-crate spot check agrees |
 | Prose claims | 40 docs / **2258 claims render-exact**, binding-on-line; **0 contradictions over 252 documents** | `audit`, claim gold; contrast **15/15 recall, wrong 0** (446 claims) |
 | TypeScript | 21/21 · nanoid 20/20 · tinyglobby 20/20 · daily-ts2 24/24; **real TSX 290/299** (`picoclaw` 240/249, `medeligo-web` 50/50), 0 refused; `pathe` 48/48 | TSX is the same language as TS (one grammar fallback); a silent zero refuses by name |
-| Python **†** | 8 installed packages **5739/5766 exact (99.5%), 2726 byte-exact, 24 refused, 3 not-exact**; **`packaging` 502/502 exact, 0 refused**; `filelock` 467/468 | a comment is a step; a note above a `case` arm belongs to the arm; a local `def`/`class` is a declaration step; a nested docstring keeps its blank lines and indent; `match` reads 12/12 statements |
-| Probability | exact rational spaces, seeded SplitMix64, 25 unit + 7 gold tests | a range is one predicate (`between 2 and 4` on a d6 = 1/2, not 0); a narrative is not a roll; a malformed space or an unparsed event refuses by name | multiline docstrings, `try/except/else/finally`, `elif` at depth, binderless `with`, loop `else`, one-line bodies, destructuring targets |
-| Dogfood `tmpagent` **†** | **1335/1398 exact, 1278 byte-exact, 2 not-exact, 61 refused** (292 dirs, 502 files) | real agent-written code; Rust 12 fn 11 exact, TS `nanoid` 23 fn 20 exact, **no Python package exists** (17 `.py`, 0 `__init__.py`); 74/502 files read 0 functions |
+| Python **†** | 8 installed packages **5739/5766 exact (99.5%), 2726 byte-exact, 24 refused, 3 not-exact**; **`packaging` 502/502 exact, 0 refused**; `filelock` 467/468 | a comment is a step; a note above a `case` arm belongs to the arm; a local `def`/`class` is a declaration step; a nested docstring keeps its blank lines and indent; `match` reads 12/12 statements; multiline docstrings, `try/except/else/finally`, `elif` at depth, binderless `with`, loop `else`, one-line bodies, destructuring targets |
+| Probability | **25 unit + 7 gold tests; the two HIGH audit defects fixed** | exact rational spaces, seeded SplitMix64; a range is one predicate (`between 2 and 4` on a d6 = 1/2, not 0); a narrative is not a roll; a malformed space or an unparsed event refuses by name |
+| Dogfood `tmpagent` **†** | **1335/1398 exact, 1278 byte-exact, 2 not-exact, 61 refused** (292 dirs, 502 files) | real agent-written code; the 61 are **4 shapes**: 56 files of named callables (decision 0178; up to 357 bodies), 2 bodyless `.d.ts`, 2 tail-`if` runs, 1 range fold; the 2 not-exacts are a TS fold's binders and a Rust `else if` (both losses, under repair); 12 `.go` files error by name; **23/502 files print 0 functions, 79 yield no body** (the old 74/502 figure does not reproduce) |
 | Registry | 20 published crates **3113/3113**; 5 JS packages **78/78** | measured sweep; causes closed in `log.md` |
 | Optimizer **†** | 9 crates: **79+ proposals, 170+ refusals, 0 failed**; every rewrite proves it erases no step; self-run on `rheo-rust/src`: **3 proposed, 152 unchanged, 15 refused (each names the binding it would erase), 0 failed** | Rust and TypeScript; a rewrite needs a covering test, a backup, and a closed round trip |
 | Gate **†** | workspace **exit 0** (gate 392, `eaf8c363` clean) | 258 binaries; 13-thread cap |
@@ -69,11 +69,14 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
      (`roll 2d6 banana`) refuses instead of answering without it.
    - Rust: `regex-syntax` `error.rs` **11/11 byte-exact**; `add` is closed by the
      site-scoped bracket (0175).
+   - TS/JS **†**: 56 of the 61 tmpagent refusals are callables with no declared
+     name (test/bench callbacks); the name is the binding site (0178). The two
+     not-exacts are losses under repair: a TS fold's `(sum, x)` binders and a
+     Rust `else if` re-emitted as `else { if }`.
    - Construction: routing is sound, recognition is 19/20; the **slot readers**
      are the bottleneck (3 misread artifacts, 7 frame refusals). Decision 0177
-     replaces the frames with a goal catalogue and slot readers. Blocked on
-     `rheo-build/src/lib.rs` (another agent's uncommitted tree); land or isolate
-     before starting.
+     replaces the frames with a goal catalogue and slot readers. The effects
+     seam landed (E1a/E2a): a page effect is a catalog row.
 2. **A4, one envelope (landing).** The page/effect/roll stream landed at
    `b35494ef`, so the CLI files are clean. `check --json` is one envelope
    (`446538d2`): status/target/source/reason/rows, with a refused body as

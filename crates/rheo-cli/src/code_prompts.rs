@@ -71,7 +71,15 @@ fn check_file(
 /// The envelope rows for one file: the summary, then each body that differs,
 /// was refused, or is visible but unread.
 fn check_rows(label: &str, report: &rheo_host::update::CheckReport) -> Vec<plugin_api::Json> {
-    let total = report.exact.len() + report.not_exact.len() + report.refused.len();
+    // A file-level refusal is not a function: printing it in the count made a
+    // file with no body report `1 functions` and inflated every census that
+    // summed the column. The refusal stays a row; the count is bodies.
+    let file_level = report
+        .refused
+        .iter()
+        .filter(|(name, _)| name == "<file>")
+        .count();
+    let total = report.exact.len() + report.not_exact.len() + report.refused.len() - file_level;
     let mut rows = vec![rheo_effect::row(
         label,
         format!(
@@ -148,7 +156,15 @@ fn check_exit(report: &rheo_host::update::CheckReport) -> ExitCode {
 }
 
 fn print_check(label: &str, report: &rheo_host::update::CheckReport) {
-    let total = report.exact.len() + report.not_exact.len() + report.refused.len();
+    // A file-level refusal is not a function: printing it in the count made a
+    // file with no body report `1 functions` and inflated every census that
+    // summed the column. The refusal stays a row; the count is bodies.
+    let file_level = report
+        .refused
+        .iter()
+        .filter(|(name, _)| name == "<file>")
+        .count();
+    let total = report.exact.len() + report.not_exact.len() + report.refused.len() - file_level;
     println!(
         "{label}: {total} functions, {} exact ({} byte-exact), {} not exact, {} refused",
         report.exact.len(),

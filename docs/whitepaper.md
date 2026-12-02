@@ -443,9 +443,10 @@ and Boolean composition — so an unmapped phrase falls through and an ambiguous
 face (`two dice show a 1 or 2` without a scope) refuses with lawful rewrites. The
 plugin runs before `calc`, and the service's pragmatic path calls the same
 `answer`, because a dice prompt is not arithmetic. One code projection composes
-the law: a typed page is text and `Effect` parts, and a Rust server carries one
-page plus an optional route. The `UniformDice` effect renders a std-only server
-that rolls per request and carries the seed in an HTML comment. Decision
+the law: a typed page is text, effect, and fragment parts, and a Rust server
+carries one page plus an optional route. The chance row renders a std-only server
+that rolls per request and carries the seed in an HTML comment; the page's space
+and the prompt's roll are one space. Decision
 [`0161`](./decisions/0161-probability-and-rolls.md).
 
 ## 8. Translator
@@ -3285,10 +3286,9 @@ Three buses carry a request; one junction joins them to the host. The
 construction grammar above is the surface; this subsection is the foundation it
 rests on. Decisions [`0159`](./decisions/0159-effect-classes.md),
 [`0163`](./decisions/0163-one-adaptation-fold.md), and
-[`0167`](./decisions/0167-artifact-foundation.md). The request envelope and
-`Basis` exist; the page IR is in the tree and its move to `rheo-effect` is
-pending; the catalog, checked promotion, and the constructed/detached split are
-the design (0167), stated here as law.
+[`0167`](./decisions/0167-artifact-foundation.md). The envelope, `Basis`, the
+page IR, the closed catalog, checked promotion, and the constructed/detached
+split are one design, stated here as law.
 
 | Bus | Question | Law | Writes? |
 |---|---|---|---|
@@ -3309,17 +3309,24 @@ requires `--code`/`--prose` rather than a silent guess. The intent is
 `Ask | Code(Verb) | Construct | Action`; both surfaces build one `Request` and
 return one envelope — `status`, `target`, `source: Basis`, `reason_code`,
 `reason`, `next`, and either `rows` or one `artifact { spec, rendered }`. The
-envelope lives with the artifact IR, not with the CLI: a surface that shapes its
-own provenance drifts from the other. The artifact slot carries the typed spec
-and its rendered source; a volatile effect is never frozen into it.
+status is `ok`, `refused`, or `unknown`; there is no fourth, partial answer. A
+refusal is that same envelope with an empty body and a named reason code: it is
+an answer about the request, not an error channel beside it, and it is never an
+empty success. The body is rows or one artifact, never both. The envelope lives
+with the artifact IR, not with the CLI: a surface that shapes its own provenance
+drifts from the other. The artifact slot carries the typed spec and its rendered
+source; a volatile effect is never frozen into it — a clock artifact states
+`now`, not a timestamp.
 
 **Two registries, one catalog.** A prompt capability is a predicate over text,
 dispatched in registration order with first-wins precedence: a probability
 question is answered before `calc`, and the LSP planner is asked before the
 agent. An artifact kind is a key in an unordered catalog: every provider runs,
-and two matches for one placeholder refuse. One type cannot hold both policies,
-so the registries stay separate (0163: distinct predicates are not folded to win
-a line count). One composition root registers a domain crate into both; the
+and two matches for one placeholder refuse. The distinction is a law, not an
+implementation choice: ordered dispatch answers who answers first; unordered
+lookup answers what a placeholder means. One type cannot hold both policies, so
+the registries stay separate (0163: distinct predicates are not folded to win a
+line count). One composition root registers a domain crate into both; the
 domain owns its law once and exports both projections. `world-plugin` owns
 `civil_from_days`; `rheo-probability` owns `SplitMix64`. A plugin registers
 definitions, parsers, resolvers, and rows; it never registers an engine branch.
@@ -3327,8 +3334,11 @@ The falsifier is mechanical: the composition root carries no per-effect branch,
 and both projections call one implementation.
 
 **The catalog is closed at load.** A page is `Text`, `Effect`, and `Fragment`
-parts, and the catalog binds every non-text kind to rows or a resolver. One kind
-namespace holds two definition bodies:
+parts, and the catalog binds every non-text kind to rows or a resolver. A text
+part is literal bytes. An effect part is a runtime part: a catalog key and typed
+arguments, never a Rust variant, so a learned row is data and a second kind is a
+row, not an arm. A fragment part is resolved at construction time and carries its
+basis. One kind namespace holds two definition bodies:
 
 ```text
 EffectDefinition    { kind, class: RenderClass, args schema, parser,
@@ -3339,10 +3349,17 @@ FragmentDefinition  { kind, args schema, resolver, policy, conformance }
 One namespace, because a `Fragment` and an `Effect` must not shadow one
 placeholder. The load is closed: unique kinds, schemas, classes, rows, and
 resolvers; an unknown kind, an unknown argument, or a wrong type refuses before
-anything renders. Arguments are typed (`ArgValue`). A placeholder is atomic: a
-parser receives the whole inner text and consumes it or refuses; it never
-matches a prefix and leaves a tail. A book supplies rows and proposals; it never
-adds a live kind.
+anything renders. Arguments are typed (`ArgValue`). The renderer is a table
+lookup: a part resolves to its kind's per-target row with the row's holes filled,
+and a target with no row for that kind refuses before code is emitted. A
+per-effect branch in a renderer is a law that failed to become a row.
+
+The prompt's only composition surface is the placeholder: one scanner hands the
+inside text to the catalog, and the cue and the argument grammar are rows. A
+placeholder is atomic: a parser receives the whole inner text and consumes it or
+refuses; it never matches a prefix and leaves a tail. An unknown cue refuses with
+the catalog's vocabulary; it never becomes page text. A book supplies rows and
+proposals; it never adds a live kind.
 
 Hashes are pinned where the artifact references them. The closed catalog hash is
 an audit fact; the artifact pins the per-kind definition and row hashes it used,
@@ -3360,12 +3377,21 @@ world. Two classes judge the artifact effect, and neither is the other:
 | behavioural class | 0159: pure, idempotent, observable, fallible, `Unknown` | may this call be repeated, collapsed, or removed? |
 
 A `Value` effect is a page template. A `State` effect contributes a server
-skeleton, a handler, and a page fragment; the environment is declared (`now`,
-`seed`, `state`) and the render is `page_at(seed, now, state)`, so no test reads
-an ambient clock. `RenderClass` as the catalog's `class` is proposed (0167); the
-behavioural class (0159) governs a rewrite, and the render class governs which
-slot an artifact occupies. An effect carries both; neither is inferred from the
-other.
+skeleton, a handler, and a page fragment. Each part declares the environment
+axes it reads (`now`, `seed`, `state`); the page's environment is the union of
+its parts' declarations, and the writer derives the page's signature from that
+union — `page()`, `page(seed)`, `page(seed, now)`, … — rather than choosing a
+fixed template or a ladder of signatures. A page with no effects keeps its
+argument-free signature, and no test reads an ambient clock or seed.
+
+The render class and the behavioural class answer different questions about one
+effect; an effect carries both, and neither is inferred from the other.
+
+**One bounds law.** A page's effect space and a roll's space are one space, read
+from one bounds table: the page's argument parser asks the engine whether the
+space is admissible, so a page cannot carry a space the engine refuses, and the
+engine cannot refuse a space the page admits. A second bounds table is a second
+answer to one question.
 
 **Fragments are resolved, not run.** A `PagePart::Fragment` resolves at
 construction time and carries its `Basis`. A resolver returns
@@ -3394,6 +3420,12 @@ the artifact's own declaration (the persona's name, a row the catalog declares);
 entry, a target the request named, and one source span; `None` is a
 self-contained computation or a refusal before reading.
 
+Provenance is per part, not one label for the page: an effect part carries its
+row's basis and a fragment part its own. The artifact's basis is the deduplicated
+join of its parts' bases; when the parts disagree, the envelope names each part's
+basis, because a page with a declared roll and a book-attested clock is not one
+source. A single-source page still names one basis.
+
 Basis is the provenance of an attestation, not its maturity. A promoted
 candidate keeps `Basis::Book`; its state lives in the catalog record, with the
 identity and hashes, never in a basis variant. A basis that encoded a promotion
@@ -3403,10 +3435,7 @@ Names collide; laws do not. The translator candidate's `Basis` (§8) is evidence
 that a clause may be admitted, and `plugin-api`'s `(source, quote)` is a plan's
 citation. This `Basis` is a source, and only it is in the envelope.
 
-`Declared` and `Book` are in the type — the first 0167 step; the fold of
-construction's second enum is still pending, and the design folds it into the
-request's targets before an effect row or a fragment carries a basis. A multi-document scope is a request target list, not a basis variant:
-construction's `SourceBasis::Scope` folds into the request's targets, and each
+A multi-document scope is a request target list, not a basis variant: each
 answer row carries the basis of the one source it cites — a comparison is
 several rows with several bases, not a seventh `Basis`.
 
