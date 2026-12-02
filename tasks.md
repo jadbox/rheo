@@ -24,7 +24,7 @@ Archives: [`2026-11-29`](./docs/archive/tasks-2026-11-29.md), [`2026-11-30`](./d
 | Probability | **25 unit + 7 gold tests; both HIGH audit defects fixed** | tree; exact rational spaces, seeded SplitMix64 |
 | Registry | 20 crates **3113/3113**; 5 JS packages **78/78** | measured sweep, tree |
 | Optimizer | self-run on `rheo-rust/src` **8 applied, 0 reverted, 8 refused** (4 borrow, 4 multi-use/closure); external **itoa 1.0.19: 3 rewritten, 4 unchanged, 3 refused, 0 failed, 13/13 tests**; 9-crate sweep **79+ proposals, 170+ refusals, 0 failed** | clean probe at gate 423 `dfa9a694`; a line law is its own witness (`law_proven`), the crate suite is the oracle |
-| Gate | **431, exit 0**, 260 binaries | clean `5addf586` |
+| Gate | **432, exit 0**, 260 binaries | clean `4a8ae9ed` |
 | Warnings | clippy **0** · build **0** | `--workspace --all-targets`, tree |
 | Daily dogfood | Rust function generated/compiled/tested; TS construct **`tsc --strict` exit 0**; **real webui package** (660 deps, unit suite 188/188) `optimize src and overwrite` → **14 rewritten in 13 files, 610 unchanged, 0 no test, 9 refused, 0 failed**, suite **188/188** after; external TS sweep **60 files: 11 law-eligible rewrites, 0 no-test**; Rust probe **8 applied, 0 reverted, 8 refused** | `/mnt/storage/opencode/opt-webui` (git-ignored copy); a TS write runs the package's declared test script (4.3); the scale run exposed and fixed a range/splice panic (nested candidates) |
 | Construction | **19/20 recognised · 9 accepted · 3 misread · 7 slot-frame refusals**; `build … into <dir>` writes a CLI and runs its tests | tree not recorded; decision 0177 (slots, not phrase frames) |
