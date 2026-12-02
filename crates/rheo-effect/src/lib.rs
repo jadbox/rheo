@@ -8,6 +8,47 @@
 
 use plugin_api::Json;
 
+/// One part of a page: literal text or a runtime effect.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PagePart {
+    Text(String),
+    Effect(Effect),
+}
+
+/// A runtime effect a page may carry. The builder owns the datum; a renderer
+/// owns its spelling.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Effect {
+    UniformDice { dice: u32, sides: u32 },
+}
+
+/// A typed page: the parts an artifact renders.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Page {
+    pub parts: Vec<PagePart>,
+}
+
+impl Page {
+    pub fn text(text: impl Into<String>) -> Self {
+        Self {
+            parts: vec![PagePart::Text(text.into())],
+        }
+    }
+
+    pub fn single_text(&self) -> Option<String> {
+        match self.parts.as_slice() {
+            [PagePart::Text(text)] => Some(text.clone()),
+            _ => None,
+        }
+    }
+
+    pub fn has_effects(&self) -> bool {
+        self.parts
+            .iter()
+            .any(|part| matches!(part, PagePart::Effect(_)))
+    }
+}
+
 /// The three answers the engine gives: a result, a named refusal, or
 /// `Unknown` with the missing link. There is no fourth "partial".
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
