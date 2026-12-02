@@ -39,14 +39,14 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 
 | surface | figure | note |
 | --- | --- | --- |
-| Rust corpus **†** | **4300 tree · 0 wrong · 0 refused_synth/spec/explain · 0 lossy · 0 differs** | gate 360 at `f0e43cb9` measured **4163 / 0** clean |
+| Rust corpus **†** | **4300 tree · 0 wrong · 0 refused_synth/spec/explain · 0 lossy · 0 differs** | gate 361 at `6752c471` measured **4163 / 0** clean |
 | Reading the workspace **†** | **4146/4146 explained, 0 refused** (every crate's `src`) | `audit crates/*/src`; a per-crate spot check agrees |
 | Prose claims | 40 docs / **2258 claims render-exact**, binding-on-line; **0 contradictions over 252 documents** | `audit`, claim gold; contrast **15/15 recall, wrong 0** (446 claims) |
 | TypeScript | 21/21 · nanoid 20/20 · tinyglobby 20/20 · daily-ts2 24/24; **real TSX 290/299** (`picoclaw` 240/249, `medeligo-web` 50/50), 0 refused; `pathe` 48/48 | TSX is the same language as TS (one grammar fallback); a silent zero refuses by name |
 | Python | own package **17/17**; **`packaging` 497/502 exact (218 byte-exact), 5 refused**; a comment is a step and comments no longer flip the comparison; `filelock` 231/468, `httpcore` 267/429, `platformdirs` 344/413, `distro` 47/57 | multiline docstrings, `try/except/else/finally`, `elif` at depth, binderless `with`, loop `else`, one-line bodies, destructuring targets |
 | Registry | 20 published crates **3113/3113**; 5 JS packages **78/78** | measured sweep; causes closed in `log.md` |
 | Optimizer **†** | 9 crates: **79+ proposals, 170+ refusals, 0 failed**; every rewrite proves it erases no step | Rust and TypeScript; a rewrite needs a covering test, a backup, and a closed round trip |
-| Gate **†** | workspace **exit 0** (gate 360, `f0e43cb9` clean) | 254 binaries; 13-thread cap |
+| Gate **†** | workspace **exit 0** (gate 361, `6752c471` clean) | 254 binaries; 13-thread cap |
 | Warnings **†** | clippy **0** · build **0** | `--workspace --all-targets` |
 
 ## Next work (value order)
@@ -54,12 +54,12 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 1. **The refusal tails, by class.** Each class is one law, never a name list.
    - Python (5 refused; **3** not-exact after 0172 canonical spellings;
      packaging **497/502**, 8 installed packages
-     **5659/5765 = 98.2%**): import/scope declarations are steps (`from`, `global`,
+     **5670/5765 = 98.4%**): import/scope declarations are steps (`from`, `global`,
      `nonlocal`), which took the 8-package refusals 217 -> 164. `async` is stated at all three levels
      (0171): `async def`, `async with`, `async for each`; the writer re-emits the
      keyword and refuses one it cannot spell. 8-package refusals 164 -> 109. Smaller: tuple target 7,
      `match` 12, docstring span 7, mechanism cue 20. A census of the 103 refuses ranked:
-     mechanism cue 20, implicit tuple value 13 (one condition in the assignment check),
+     mechanism cue 20, implicit tuple value 13 (landed: 11 bodies),
      `match` 12, nested `def` 6, unbalanced parameters 5 (fixed), docstring span 7.
    - Rust (1 on `regex-syntax`): only `add`, and it is **refused at projection**,
      not mis-emitted -- `bracket_guard_body` refuses to bracket a composed arm that
