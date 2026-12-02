@@ -370,7 +370,7 @@ fn check_rust(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRep
                     .map(|made| (made, explanation, spec))
             });
         match made {
-            Ok((made, _, spec)) => {
+            Ok((made, explanation, spec)) => {
                 let current = normalize_body(body);
                 let emitted = normalize_body(&made.body);
                 if current == emitted {
@@ -402,6 +402,15 @@ fn check_rust(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRep
                 {
                     // A loop the projector reads as a reduction: the writer's
                     // canonical body is the fold, one body in two spellings.
+                    report.canonical += 1;
+                    report.exact.push(name);
+                } else if rheo_rust::code_prose::explain_function(&made.source).is_ok_and(|again| {
+                    // 0172's law, projected to Rust: a rewrite whose sentence
+                    // round-trips is a spelling of it (`collect::<T>()` versus
+                    // the return type's `collect()`).
+                    !sentence_body(&explanation).is_empty()
+                        && sentence_body(&explanation) == sentence_body(&again)
+                }) {
                     report.canonical += 1;
                     report.exact.push(name);
                 } else {
