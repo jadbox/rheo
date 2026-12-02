@@ -455,13 +455,38 @@ fn check_py(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRepor
             Ok((spec, made)) => {
                 // A comment on the `def` line is the signature's own note: the
                 // sentence does not carry it, so the writer keeps the source's.
+                let current = rheo_py::own_text(source, start, end);
                 let made = rheo_py::with_header_comment(
                     &made.source,
-                    rheo_py::header_comment(&rheo_py::own_text(source, start, end)).as_deref(),
+                    rheo_py::header_comment(&current).as_deref(),
                 );
-                if rheo_py::normalize_source(&made)
-                    == rheo_py::normalize_source(&rheo_py::own_text(source, start, end))
-                {
+                let current_norm = rheo_py::normalize_source(&current);
+                let made_norm = rheo_py::normalize_source(&made);
+                if std::env::var_os("RHEO_CHECK_DETAIL").is_some() {
+                    if current_norm == made_norm {
+                        eprintln!(
+                            "DIAG {name}: norms equal, {} vs {} bytes",
+                            current.len(),
+                            made.len()
+                        );
+                    } else {
+                        let at = current_norm
+                            .bytes()
+                            .zip(made_norm.bytes())
+                            .position(|(a, b)| a != b)
+                            .unwrap_or(current_norm.len().min(made_norm.len()));
+                        let low = at.saturating_sub(50);
+                        let high = (at + 60).min(current_norm.len());
+                        let made_high = (at + 60).min(made_norm.len());
+                        eprintln!(
+                            "DIAG {name}: norms differ at {at}\n  CUR {:?}\n  EMI {:?}\n  TAIL {:?}",
+                            &current_norm[low..high],
+                            &made_norm[low..made_high],
+                            &made[made.len().saturating_sub(90)..]
+                        );
+                    }
+                }
+                if made_norm == current_norm {
                     if made.trim() == rheo_py::own_text(source, start, end).trim() {
                         report.byte_exact += 1;
                     } else {

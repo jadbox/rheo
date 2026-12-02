@@ -1742,7 +1742,22 @@ pub fn normalize_source(source: &str) -> String {
     let mut word = String::new();
     let mut quote: Option<char> = None;
     let mut escaped = false;
+    // A comment is documentation, not code: its text cannot open a quoted
+    // span, or a comment with one quote would flip the parity of every string
+    // after it (`# like "glibc 2.17".`).
+    let mut in_comment = false;
     for ch in source.chars() {
+        if in_comment {
+            if ch == '\n' {
+                in_comment = false;
+            }
+            continue;
+        }
+        if ch == '#' {
+            flush(&mut out, &mut word);
+            in_comment = true;
+            continue;
+        }
         if let Some(close) = quote {
             word.push(ch);
             if escaped {
