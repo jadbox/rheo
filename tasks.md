@@ -52,10 +52,11 @@ named in `log.md`. "clean" is a clean checkout, "tree" the shared working tree.
 ## Next work (value order)
 
 1. **The refusal tails, by class.** Each class is one law, never a name list.
-   - Python (10 refused; 61 not-exact): a comment is a step, so the largest class
-     landed (336 -> 431 exact). Two named gaps: a comment between an arm and its
-     `else` refuses 4 (the arm would have to own it), and a comment after code
-     (a suffix) is still dropped.
+   - Python (10 refused; 61 not-exact), classified 21/21/19 by reading the
+     sources: **21 suffix comments** (`x = 1  # note`; needs a `note` relation on
+     the statement), **21 own-line comments that still differ** (after a docstring;
+     a writer layout rule), **19 no-comment form gaps**. No dominant class, so the
+     next pass is a design (the suffix relation), not a tail patch.
    - Rust (1 on `regex-syntax`): only `add` -- the arm bracket (losers 5-10). Its
      emitter is found by grepping the unique marker across `Generated {` sites,
      not by trace order. `from_name` reads now (a statement before a dispatch is
