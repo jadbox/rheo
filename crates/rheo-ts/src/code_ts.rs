@@ -1450,11 +1450,10 @@ fn block_open(text: &str) -> Option<usize> {
     None
 }
 
-/// The end of one statement's own syntax: a braced run to its `}`, or a
-/// brace-less one to its `;`.
-/// Whether a control statement's body starts with `{`. `None` when the text
-/// is not an `if`/`for`/`while` statement.
-fn control_body_is_braced(text: &str) -> Option<bool> {
+/// A control statement's body: the byte after its header `)`, and whether the
+/// body starts with `{`. `None` when the text is not an `if`/`for`/`while`.
+fn control_body(text: &str) -> Option<(usize, bool)> {
+    let lead = text.len() - text.trim_start().len();
     let text = text.trim_start();
     let head = ["for ", "while ", "if "]
         .iter()
@@ -1462,17 +1461,26 @@ fn control_body_is_braced(text: &str) -> Option<bool> {
     let after = &text[head.len()..];
     let open = after.find('(')?;
     let close = matching(after, open, '(', ')')?;
-    Some(after[close + 1..].trim_start().starts_with('{'))
+    let after_close = &after[close + 1..];
+    let skip = after_close.len() - after_close.trim_start().len();
+    Some((
+        lead + head.len() + close + 1 + skip,
+        after_close.trim_start().starts_with('{'),
+    ))
 }
 
+/// The end of one statement's own syntax: a braced run to its `}`, or a
+/// brace-less body to its `;`.
 fn own_end(text: &str) -> Option<usize> {
     // A brace-less body is not the first `{` in the statement: in
     // `for (…) pipeline(…, { end: false }).then(…);` the object literal is
-    // an argument, not the loop body. The body ends at its top-level `;`.
-    if control_body_is_braced(text) == Some(false)
-        && let Some(semi) = top_level(text, ';')
-    {
-        return Some(semi + 1);
+    // an argument, not the loop body. A brace-less body is one statement, so
+    // its end is that statement's own end: a top-level `;`, a newline that
+    // does not continue, or the end of the text. The header's `;` separators
+    // sit inside the parentheses, so they are not the body's terminator.
+    if let Some((body, false)) = control_body(text) {
+        let (_, next) = statement_end(&text[body..])?;
+        return Some(body + next);
     }
     let open = block_open(text);
     let semi = top_level(text, ';');
@@ -5833,6 +5841,37 @@ mod loop_form_tests {
         let source = "export function f(xs: string[]): void {\n  for (const x of xs) {\n    use(x);\n  }\n}\n";
         let made = round_trip(source);
         assert!(made.contains("for (const x of xs)"), "{made}");
+    }
+
+    #[test]
+    fn a_brace_less_indexed_assignment_body_is_the_loop() {
+        // The body is one statement, not a brace block: an indexed write with
+        // no `;` closes the callback. Its own end is the statement's end.
+        let source = "export function f(xs: string[], out: string[]): void {\n  for (let i = 0; i < xs.length; i++) out[i] = xs[i]\n}\n";
+        let prose = explain_function(source, "f").expect("explain");
+        assert!(
+            prose.contains("for (let i = 0; i < xs.length; i++) out[i] = xs[i]"),
+            "{prose}"
+        );
+        let made = round_trip(source);
+        assert!(
+            made.contains("for (let i = 0; i < xs.length; i++) out[i] = xs[i];"),
+            "{made}"
+        );
+    }
+
+    #[test]
+    fn an_assert_statement_is_a_value_call_even_with_a_short_word() {
+        // `'L:'` and `'hi+…'` are strings whose first short word ends in `:`
+        // or `+`; the next quote on the line is their own close, not a char
+        // literal or a lifetime.
+        let source = "export function f(path: string): void {\n  assert.equal(path, 'L:');\n  assert.strictEqual(path, 'hi+(@(!())))');\n}\n";
+        let prose = explain_function(source, "f").expect("explain");
+        assert!(prose.contains("assert.equal(path, 'L:')"), "{prose}");
+        assert!(
+            prose.contains("assert.strictEqual(path, 'hi+(@(!())))')"),
+            "{prose}"
+        );
     }
 }
 
