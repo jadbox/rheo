@@ -874,22 +874,20 @@ fn body_clauses_in(block: &[&str], nested: bool) -> Result<Vec<String>, String> 
         if header == "try" {
             let split = try_split(block, at, indent)?;
             let attempt = body_clauses_in(split.attempt, true)?;
-            let mut handlers = split
+            let handlers = split
                 .handlers
                 .iter()
-                .map(|(error, fallback)| {
-                    body_clauses_in(fallback, true).map(|f| ((*error).to_string(), f))
+                .map(|(error, fallback, notes)| {
+                    body_clauses_in(fallback, true).map(|body| {
+                        let mut lead: Vec<String> = notes
+                            .iter()
+                            .map(|note| format!("then {}", rheo_reason::adapter::fence(note)))
+                            .collect();
+                        lead.extend(body);
+                        ((*error).to_string(), lead)
+                    })
                 })
                 .collect::<Result<Vec<_>, _>>()?;
-            if let Some(first) = handlers.first_mut() {
-                let mut lead: Vec<String> = split
-                    .notes
-                    .iter()
-                    .map(|note| format!("then {}", rheo_reason::adapter::fence(note)))
-                    .collect();
-                lead.extend(std::mem::take(&mut first.1));
-                first.1 = lead;
-            }
             let success = split
                 .success
                 .map(|body| body_clauses_in(body, true))
@@ -1563,10 +1561,9 @@ fn parenthesised_group(text: &str) -> Option<&str> {
 /// typed handler refuses by name rather than guess a body.
 struct TrySplit<'a> {
     attempt: &'a [&'a str],
-    /// Comments written above the first handler: the handler's leading steps.
-    notes: Vec<String>,
-    /// The handlers, in source order: a caught type and its block.
-    handlers: Vec<(&'a str, &'a [&'a str])>,
+    /// The handlers, in source order: a caught type, its block, and a note
+    /// written above the arm.
+    handlers: Vec<(&'a str, &'a [&'a str], Vec<String>)>,
     success: Option<&'a [&'a str]>,
     finally: Option<&'a [&'a str]>,
     next: usize,
@@ -1613,7 +1610,7 @@ fn try_split<'a>(block: &'a [&'a str], at: usize, indent: usize) -> Result<TrySp
     let attempt_end = indented_end(block, at, indent);
     // A comment written above the handler documents the handler, exactly as a
     // comment above `else:` documents the else arm.
-    let (notes, handler_at) = arm_notes(block, attempt_end, indent);
+    let (mut notes, handler_at) = arm_notes(block, attempt_end, indent);
     let handler = block.get(handler_at).map(|line| line.trim()).unwrap_or("");
     if handler.is_empty() {
         return Err("a Python `try` needs an `except` or a `finally`".to_string());
@@ -1628,7 +1625,6 @@ fn try_split<'a>(block: &'a [&'a str], at: usize, indent: usize) -> Result<TrySp
         let finally_end = indented_end(block, handler_at, indent);
         return Ok(TrySplit {
             attempt: &block[at + 1..attempt_end],
-            notes,
             handlers: Vec::new(),
             success: None,
             finally: Some(&block[handler_at + 1..finally_end]),
@@ -1645,14 +1641,24 @@ fn try_split<'a>(block: &'a [&'a str], at: usize, indent: usize) -> Result<TrySp
     };
     // One recovery may catch several types: each `except` line opens a
     // handler whose body is the indented block under it.
-    let mut handlers: Vec<(&str, &[&str])> = Vec::new();
+    let mut handlers: Vec<(&str, &[&str], Vec<String>)> = Vec::new();
     let mut next = handler_at;
     let mut error = first;
     loop {
         let error_text = caught_type(error)?;
         let end = indented_end(block, next, indent);
-        handlers.push((error_text, &block[next + 1..end]));
+        handlers.push((
+            error_text,
+            &block[next + 1..end],
+            std::mem::take(&mut notes),
+        ));
         next = end;
+        // A note written above a later arm documents that arm, exactly as one
+        // above the first; skipping it here made the `except` a stray control
+        // statement and refused the body.
+        let (more, after) = arm_notes(block, next, indent);
+        notes = more;
+        next = after;
         let Some(line) = block.get(next) else { break };
         let text = line.trim();
         if text.is_empty() || indent_of(line) != indent {
@@ -1690,7 +1696,6 @@ fn try_split<'a>(block: &'a [&'a str], at: usize, indent: usize) -> Result<TrySp
     }
     Ok(TrySplit {
         attempt: &block[at + 1..attempt_end],
-        notes,
         handlers,
         success,
         finally,
@@ -1755,8 +1760,15 @@ fn block_clauses(block: &[&str], in_loop: bool) -> Result<Vec<String>, String> {
             let handlers = split
                 .handlers
                 .iter()
-                .map(|(error, fallback)| {
-                    block_clauses(fallback, in_loop).map(|f| ((*error).to_string(), f))
+                .map(|(error, fallback, notes)| {
+                    block_clauses(fallback, in_loop).map(|mut body| {
+                        let mut lead: Vec<String> = notes
+                            .iter()
+                            .map(|note| format!("then {}", rheo_reason::adapter::fence(note)))
+                            .collect();
+                        lead.append(&mut body);
+                        ((*error).to_string(), lead)
+                    })
                 })
                 .collect::<Result<Vec<_>, _>>()?;
             let success = split
@@ -3708,6 +3720,20 @@ def sign(x):
         let trailing = "def torn(path):\n    with open(path) as handle,:\n        return path\n";
         let reason = explain_function(trailing, "torn").expect_err("trailing comma");
         assert!(reason.contains("ends with a comma"), "{reason}");
+    }
+
+    #[test]
+    fn a_note_before_a_later_except_documents_that_handler() {
+        // The note sits at handler indent before the fourth `except`; the
+        // splitter must carry it past the earlier handlers instead of reading
+        // the `except` as a stray control statement.
+        let source = "def f(x):\n    try:\n        a = g(x)\n    except ValueError:\n        return 1\n    # TLS 1.3 post-handshake authentication\n    except TypeError:\n        return 2\n    else:\n        return a\n";
+        let text = explain_function(source, "f").expect("note before a handler");
+        assert!(
+            text.contains("# TLS 1.3 post-handshake authentication"),
+            "{text}"
+        );
+        assert!(text.contains("except `TypeError`"), "{text}");
     }
 
     #[test]
