@@ -1,7 +1,8 @@
 # 0174 — Should the reader mark a guard's arm extent?
 
-**Status:** **deferred**. The measurement below explains why it cannot be adopted
-yet, and names the instrument that would decide it.
+**Status:** **dropped**. The trigger was run: the arm that moves is a composed
+binding arm, so a text-guarded marker cannot exclude it. See "Trigger result" at
+the end. `add` needs the IR tail-marker alternative.
 
 ## The question
 
@@ -92,6 +93,33 @@ as the expensive path.
 - [ ] re-run loser 13's narrow rule with that trace, and read the named arm
 - [ ] if non-composed: propose the text-guarded marker here (this paper, amended)
 - [ ] if composed: record the drop and the IR alternative
+
+## Trigger result (measured)
+
+The instrument (`RHEO_DEBUG_BRACKET`) printed the arm `bracket_guard_body`
+brackets, before and after, for both bodies under loser 13's narrow rule:
+
+```text
+print_json (crates/rheo-cli/src/ask.rs)
+  composed=true
+  was=binds `status` to `if reason == "support failed" { "refused" } else { "unknown" }`;
+      then `println!( … )`
+  now=[binds `status` to …; then `println!( … )`]
+
+run_scope_branch (crates/rheo-read/src/bin/rheo-read.rs)
+  composed=true
+  was=binds `certificate` to `reply.certificate(&label)`; then `std::fs::write( … )`
+  now=[binds `certificate` to …; then `std::fs::write( … )`]
+```
+
+Both are **composed binding arms** — the same shape as `add`'s. Condition (1) of
+the falsifier fails: a marker gated on "a composed binding arm" cannot exclude
+them, so it cannot be exact for those bodies.
+
+**Dropped.** `add` now has one remaining path, and it is not a spelling: the
+sentence must carry the arm's *extent* independently of the arm's text — a
+per-arm tail marker in the IR (a block's statements versus its value), which is
+the relation 0173's sources already named as the expensive path.
 
 ## Sources
 
