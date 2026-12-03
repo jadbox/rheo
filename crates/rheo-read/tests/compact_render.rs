@@ -76,6 +76,8 @@ fn every_gold_document_renders_a_sound_compaction() {
     let mut rendered_docs = 0usize;
     let mut candidate_chars = 0usize;
     let mut candidate_sentences = 0usize;
+    let mut coverage: std::collections::BTreeMap<&'static str, (usize, usize)> =
+        std::collections::BTreeMap::new();
     let mut law: std::collections::BTreeMap<String, usize> = rheo_read::ops::PROSE_LAW_CLASSES
         .iter()
         .map(|class| ((*class).to_string(), 0))
@@ -120,6 +122,43 @@ fn every_gold_document_renders_a_sound_compaction() {
             "{}: a cut has no ledger row",
             path.display()
         );
+        let unparsed_sentences = report
+            .sentences
+            .iter()
+            .filter(|sentence| sentence.class == rheo_read::ops::SentenceClass::Unparsed)
+            .count();
+        let unparsed_chars: usize = report
+            .sentences
+            .iter()
+            .filter(|sentence| sentence.class == rheo_read::ops::SentenceClass::Unparsed)
+            .map(|sentence| sentence.sentence.chars().count())
+            .sum();
+        assert_eq!(
+            report
+                .coverage
+                .iter()
+                .map(|count| count.sentences)
+                .sum::<usize>(),
+            unparsed_sentences,
+            "{}: coverage does not partition unparsed sentences",
+            path.display()
+        );
+        assert_eq!(
+            report
+                .coverage
+                .iter()
+                .map(|count| count.chars)
+                .sum::<usize>(),
+            unparsed_chars,
+            "{}: coverage does not partition unparsed characters",
+            path.display()
+        );
+        assert_eq!(unparsed_sentences, report.unparsed_count);
+        for count in &report.coverage {
+            let entry = coverage.entry(count.cause.label()).or_default();
+            entry.0 += count.sentences;
+            entry.1 += count.chars;
+        }
         if !report.cuts.is_empty() {
             assert!(
                 rendered.contains("rheo cut ledger"),
@@ -154,6 +193,11 @@ fn every_gold_document_renders_a_sound_compaction() {
     assert_eq!(rendered_docs, 40);
     assert!(candidate_sentences > 0, "no candidate class in the 40 docs");
     println!("candidate: {candidate_sentences} sentence(s), {candidate_chars} chars");
+    println!("| coverage cause | sentences | chars |");
+    println!("| --- | ---: | ---: |");
+    for (cause, (sentences, chars)) in &coverage {
+        println!("| {cause} | {sentences} | {chars} |");
+    }
     println!("| connective | pairs | status |");
     println!("| --- | ---: | --- |");
     for class in rheo_read::ops::PROSE_LAW_CLASSES {

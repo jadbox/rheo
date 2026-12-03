@@ -12,6 +12,9 @@ use rheo_reason::spec::{Span, Spec, project_claim};
 pub struct Skip {
     pub span: Span,
     pub reason: String,
+    /// The sentence or line the reader refused; a coverage cause needs the
+    /// text, not only a line number.
+    pub sentence: String,
 }
 
 /// The claims a document projects, and the sentences it refused.
@@ -49,6 +52,7 @@ pub fn read_document_of(
             document.skipped.push(Skip {
                 span: span(label, line),
                 reason: "code fence".to_string(),
+                sentence: trimmed.to_string(),
             });
             if fence {
                 fenced = !fenced;
@@ -64,6 +68,7 @@ pub fn read_document_of(
             document.skipped.push(Skip {
                 span: span(label, line),
                 reason: "heading".to_string(),
+                sentence: trimmed.to_string(),
             });
             continue;
         }
@@ -72,6 +77,7 @@ pub fn read_document_of(
             document.skipped.push(Skip {
                 span: span(label, line),
                 reason: "table row".to_string(),
+                sentence: trimmed.to_string(),
             });
             continue;
         }
@@ -80,6 +86,7 @@ pub fn read_document_of(
             document.skipped.push(Skip {
                 span: span(label, line),
                 reason: "horizontal rule".to_string(),
+                sentence: trimmed.to_string(),
             });
             continue;
         }
@@ -201,6 +208,7 @@ fn flush(
             document.skipped.push(Skip {
                 span,
                 reason: reason.to_string(),
+                sentence: sentence.to_string(),
             });
             continue;
         }
@@ -223,6 +231,7 @@ fn flush(
                     document.skipped.push(Skip {
                         span,
                         reason: "the claim's frame is not in its sentence".to_string(),
+                        sentence: sentence.to_string(),
                     });
                     continue;
                 };
@@ -239,6 +248,7 @@ fn flush(
             None => document.skipped.push(Skip {
                 span,
                 reason: "no claim in the declared verb lexicon".to_string(),
+                sentence: sentence.to_string(),
             }),
         }
     }

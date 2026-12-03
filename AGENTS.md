@@ -284,6 +284,12 @@ review rules for every change.
     no-verb, no-terminal, not declarative, other), with characters. A cause
     with no reader law is a named gap; "other unparsed" is not a measurement.
 
+32. **A coverage cause must be actionable.** When the largest unparsed causes
+    are `claim_not_admitted` and `other`, the next move is admission or
+    mapping, not another reader law. Measured on the 40 docs: 769 sentences /
+    80,806 chars `claim_not_admitted`, 708 / 85,195 `other`, 148 / 9,463
+    `no_verb`.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

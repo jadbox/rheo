@@ -1307,6 +1307,88 @@ pub enum SentenceClass {
     Unparsed,
 }
 
+/// Why a compact sentence is unparsed. Structural causes stay data; a
+/// `NoVerb` or `NoTerminal` cause is a reader gap.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum CoverageCause {
+    Code,
+    Table,
+    Heading,
+    PageFurniture,
+    NoVerb,
+    NoTerminal,
+    NotDeclarative,
+    /// The reader projected a claim but the graph did not admit it.
+    ClaimNotAdmitted,
+    Other,
+}
+
+impl CoverageCause {
+    pub fn label(self) -> &'static str {
+        match self {
+            CoverageCause::Code => "code",
+            CoverageCause::Table => "table",
+            CoverageCause::Heading => "heading",
+            CoverageCause::PageFurniture => "page_furniture",
+            CoverageCause::NoVerb => "no_verb",
+            CoverageCause::NoTerminal => "no_terminal",
+            CoverageCause::NotDeclarative => "not_declarative",
+            CoverageCause::ClaimNotAdmitted => "claim_not_admitted",
+            CoverageCause::Other => "other",
+        }
+    }
+}
+
+pub const COVERAGE_CAUSES: &[CoverageCause] = &[
+    CoverageCause::Code,
+    CoverageCause::Table,
+    CoverageCause::Heading,
+    CoverageCause::PageFurniture,
+    CoverageCause::NoVerb,
+    CoverageCause::NoTerminal,
+    CoverageCause::NotDeclarative,
+    CoverageCause::ClaimNotAdmitted,
+    CoverageCause::Other,
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CoverageCount {
+    pub cause: CoverageCause,
+    pub sentences: usize,
+    pub chars: usize,
+}
+
+fn coverage_cause(reason: &str) -> CoverageCause {
+    match reason {
+        "code fence" => CoverageCause::Code,
+        "table row" => CoverageCause::Table,
+        "heading" | "horizontal rule" => CoverageCause::Heading,
+        "no claim in the declared verb lexicon" => CoverageCause::NoVerb,
+        "no terminal period" => CoverageCause::NoTerminal,
+        "not a declarative claim" => CoverageCause::NotDeclarative,
+        _ => CoverageCause::Other,
+    }
+}
+
+fn fallback_cause(sentence: &str) -> CoverageCause {
+    let text = sentence.trim();
+    if text.starts_with("```") || text.starts_with("~~~") {
+        CoverageCause::Code
+    } else if text.starts_with('#') {
+        CoverageCause::Heading
+    } else if text.starts_with('|') {
+        CoverageCause::Table
+    } else if is_page_furniture(text) {
+        CoverageCause::PageFurniture
+    } else if text.ends_with('?') || text.ends_with('!') {
+        CoverageCause::NotDeclarative
+    } else if !text.ends_with('.') {
+        CoverageCause::NoTerminal
+    } else {
+        CoverageCause::Other
+    }
+}
+
 /// The closed connective classes for the prose-law coverage table. A rule id
 /// that does not map here is a new class and must be added, not hidden.
 pub const PROSE_LAW_CLASSES: &[&str] = &[
@@ -1518,6 +1600,8 @@ pub struct CompactReport {
     pub entailed_count: usize,
     pub entailed_sentence_count: usize,
     pub candidate_count: usize,
+    /// Every unparsed sentence's coverage cause, with characters.
+    pub coverage: Vec<CoverageCount>,
     /// Review-only near-duplicate candidates (`suggested`, never a cut).
     pub near_duplicates: Vec<NearDuplicate>,
     pub prose_gap_count: usize,
@@ -1544,6 +1628,11 @@ impl CompactReport {
                 "scaffolding": self.scaffolding_count,
                 "candidate": self.candidate_count,
                 "unparsed": self.unparsed_count,
+                "coverage": self.coverage.iter().map(|count| json!({
+                    "cause": count.cause.label(),
+                    "sentences": count.sentences,
+                    "chars": count.chars,
+                })).collect::<Vec<_>>(),
                 "entailed": self.entailed_sentence_count,
             },
             "sentences": self.sentences.iter().map(|s| json!({
@@ -1638,6 +1727,14 @@ impl CompactReport {
             self.entailed_count, self.entailed_sentence_count
         ));
         out.push_str(&format!("  cuts: {}\n", self.cuts.len()));
+        for count in &self.coverage {
+            out.push_str(&format!(
+                "  coverage {}: {} sentence(s), {} chars\n",
+                count.cause.label(),
+                count.sentences,
+                count.chars
+            ));
+        }
         let coverage = self
             .law_coverage
             .iter()
@@ -2510,6 +2607,24 @@ pub fn compact_prose(
         .map(|c| sentence_key(&c.sentence))
         .collect();
 
+    let is_verb = |word: &str| wordnet.verb_forms().contains(word);
+    let reading = crate::query::prose::read_document("compact", &slice_text, &is_verb);
+    let mut causes: BTreeMap<String, CoverageCause> = BTreeMap::new();
+    for skip in &reading.skipped {
+        causes
+            .entry(sentence_key(&skip.sentence))
+            .or_insert_with(|| coverage_cause(&skip.reason));
+    }
+    let read_claims: BTreeSet<String> = reading
+        .specs
+        .iter()
+        .map(|spec| sentence_key(&spec.claim))
+        .collect();
+    let mut coverage: BTreeMap<CoverageCause, (usize, usize)> = COVERAGE_CAUSES
+        .iter()
+        .map(|cause| (*cause, (0usize, 0usize)))
+        .collect();
+
     let mut seen_claims: BTreeMap<CanonicalClaimKey, usize> = BTreeMap::new();
     let mut sentences = Vec::new();
     let mut essential_count = 0usize;
@@ -2678,6 +2793,17 @@ pub fn compact_prose(
                 });
             } else {
                 unparsed_count += 1;
+                let key = sentence_key(&sent);
+                let cause = causes.get(&key).copied().unwrap_or_else(|| {
+                    if read_claims.contains(&key) {
+                        CoverageCause::ClaimNotAdmitted
+                    } else {
+                        fallback_cause(&sent)
+                    }
+                });
+                let entry = coverage.entry(cause).or_default();
+                entry.0 += 1;
+                entry.1 += sent.chars().count();
                 kept_by_page
                     .entry(page.number)
                     .or_default()
@@ -2867,6 +2993,17 @@ pub fn compact_prose(
         }
     }
     let cuts = Cut::rows(&sentences);
+    let coverage: Vec<CoverageCount> = COVERAGE_CAUSES
+        .iter()
+        .map(|cause| {
+            let (sentences, chars) = coverage.get(cause).copied().unwrap_or((0, 0));
+            CoverageCount {
+                cause: *cause,
+                sentences,
+                chars,
+            }
+        })
+        .collect();
     let annotated_text = inv.sound.then(|| format!("{emitted}{}", cut_ledger(&cuts)));
     let compacted_text = if inv.sound { Some(emitted) } else { None };
     let invariance = inv;
@@ -2895,6 +3032,7 @@ pub fn compact_prose(
         entailed_count: entailments.len(),
         entailed_sentence_count,
         candidate_count,
+        coverage,
         entailments,
         near_duplicates,
         prose_gap_count,

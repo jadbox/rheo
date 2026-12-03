@@ -1153,15 +1153,25 @@ the prose `comma` and the code literal are the same operation. The comma
 filter-join and list-join pairs now match; the Rust table is **8 equal, 3 named
 gaps** (digit count, `divmod` quote, non-normalised `+` order).
 
-**C7.8 sentence-level coverage classifier (next, P0).** The compact
-`unparsed` class is still one bucket. Add a per-sentence coverage cause
-(`code`, `table`, `heading`, `page_furniture`, `no_verb`, `no_terminal`,
-`not_declarative`, `other`) with characters, and print the partition. The
-first test is the 40-doc partition: every unparsed sentence has exactly one
-cause, the counts sum to `unparsed_count`, and the no-verb/no-terminal classes
-are measured before another reader law. A structural cause stays data; a
-no-verb cause is a reader gap. This is the task that decides whether the next
-prose move is a reader law or a structural cut.
+**C7.8 sentence-level coverage classifier (landed 2026-12-03).** Every
+compact `unparsed` sentence now names one `CoverageCause` (`code`, `table`,
+`heading`, `page_furniture`, `no_verb`, `no_terminal`, `not_declarative`,
+`claim_not_admitted`, `other`) with characters; `coverage` is in the report
+and JSON, and the 40-doc gate asserts the sentence and character sums equal
+`unparsed_count`/the unparsed chars. **Partition (40 docs):**
+`claim_not_admitted` **769 / 80,806 chars**, `other` **708 / 85,195**,
+`no_verb` **148 / 9,463**, `no_terminal` **13 / 2,374**, `not_declarative`
+**34 / 4,711**, `heading` 342 / 7,015, `table` 12 / 3,129, `code` 0,
+`page_furniture` 0.
+
+The partition chooses the next move: **not another reader law**. 82% of
+unparsed characters are `claim_not_admitted` or `other`; the reader already
+projected many of those claims, and the graph or the sentence map did not
+carry them. **C7.9 admission census (next, P0):** for each
+`claim_not_admitted`, name the graph reason (candidate, speculative, negative,
+index miss) and either admit it or record the gap; for each `other`, map the
+source line to its skip/claim so the bucket shrinks. Only then is a no-verb
+reader law worth another turn.
 
 **C7.1 remaining (scheduled).** Digit count and `divmod` are not quote
 normalization: the digit count has no `Body` row and `divmod` is still a
