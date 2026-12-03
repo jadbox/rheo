@@ -2377,7 +2377,9 @@ fn argmin_at(window: &[&str]) -> Option<(usize, String)> {
     }
     // The key is evaluated once, in the map, so a side effect keeps its count
     // and order; an assignment or borrow in the key would still escape the law.
-    if !pure_argmin_key(key) {
+    // The map has no `accum`/`best` binding (both are removed or defined after
+    // the key), so a key that reads either would not mean the same thing.
+    if !pure_argmin_key(key) || mentions_word(key, accum) || mentions_word(key, best) {
         return None;
     }
     let facts = crate::refine::ArgMinFacts {
@@ -4139,6 +4141,14 @@ mod fold_tests {
         // An assignment inside the key is not a pure key.
         let keyed = "        let mut best = 0usize;\n        let mut distance = f64::INFINITY;\n        for (index, sample) in self.times.iter().enumerate() {\n            let d = {{ total = total + 1; sample.abs() }};\n            if d < distance {\n                distance = d;\n                best = index;\n            }\n        }\n        self.offsets[best]";
         assert_eq!(super::argmin_loop(keyed).1, 0);
+    }
+
+    #[test]
+    fn an_argmin_key_cannot_read_the_removed_sentinel() {
+        // `distance` is the running minimum; the rewrite removes the binding,
+        // so a key that reads it is a different body and refuses.
+        let source = "        let mut best = 0usize;\n        let mut distance = f64::INFINITY;\n        for (index, sample) in self.times.iter().enumerate() {\n            let d = (sample - distance).abs();\n            if d < distance {\n                distance = d;\n                best = index;\n            }\n        }\n        self.offsets[best]";
+        assert_eq!(super::argmin_loop(source).1, 0);
     }
 
     #[test]
