@@ -367,6 +367,17 @@ review rules for every change.
     manner adverb becomes a definition, or an adjective predicate is refused
     because the same surface is a noun.
 
+40. **A relative clause inside the subject is part of the subject span.** A
+    subject of the form `All that is clear about X is that ...` keeps the
+    relative clause and takes the matrix copula after it; a complementizer
+    `that` after a copula is not this shape. A coordinated subject keeps its
+    leading determiner (`a and b`, not `and b`). Measured: 40-doc essential
+    **1401**, copula miss **57/4,991**; Go ch2 **P=39/54 (72%), R=56/66 (85%),
+    F1=78%**; *The Undivided Universe* 2517 essential, copula miss
+    **518/60,045**, sound, `numbers 180 -> 180`; HTML5 634 essential, sound,
+    `numbers 12 -> 12`; prompt holdout 46/46. Falsifier: a relative clause is
+    read as the whole claim, or a coordinated subject loses a conjunct.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

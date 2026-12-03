@@ -1231,16 +1231,26 @@ copula miss **522 / 60,380**, sound, `numbers 180 -> 180`. The HTML5 holdout is
 sound, `numbers 12 -> 12`, 1842 sentences, 630 essential, 915 claims, and is a
 checked test (`the_html5_holdout_book_is_sound`).
 
-**C7.16 next law (P0).** The external book's remaining copula misses are long
-or relative subjects and clause complements, not adjective homographs. The next
-move is a bounded subject reader: a relative clause (`the view that ... is ...`)
-and a coordinated subject (`A and B are ...`) must be one claim with a named
-subject span, not a silent miss. Falsifier: a relative clause is read as the
-claim subject, or a coordinated subject loses a conjunct. A second prose corpus
-(HTML5) is now in the suite; the next external book must be named before the
-claim generalizes.
+**C7.16 bounded subjects (landed 2026-12-03).** A relative clause inside the
+subject (`All that is clear about X is that ...`) keeps the full subject span
+and takes the matrix copula after the relative clause; a complementizer `that`
+after a copula is not this shape. A coordinated subject keeps its leading
+determiner. Measured: 40-doc essential **1401**, copula miss **57 / 4,991**;
+Go ch2 **P=39/54 (72%), R=56/66 (85%), F1=78%**; *The Undivided Universe* 2517
+essential, copula miss **518 / 60,045**, sound, `numbers 180 -> 180`; HTML5
+holdout 634 essential, sound, `numbers 12 -> 12`; prompt holdout 46/46.
 
-**C7.10 (after C7.16).** A precision-gated relation admission **per clause**:
+**C7.17 next law (P0): the first end-to-end illogicality/rewrite receipt.**
+The ladder has reader coverage but no demonstrated super-compiler behavior. On
+one named real document, find one duplicate or positive/negative pair with two
+citations, emit a cut whose derivation is the retained premise (or the
+contradiction), and render a sound document; a clean document reports zero and
+is not called a success. The receipt must name the document, the two spans, the
+kind, and the surviving support. Falsifier: a cut with no derivation, a
+contradiction with one citation, a rewrite that changes an essential claim, or
+a "found" pair that is a spelling difference.
+
+**C7.10 (after C7.17).** A precision-gated relation admission **per clause**:
 admit one named relation class only when the extractor's gold precision stays
 at or above the 70% gate; otherwise the named refusal stands. The earlier
 sentence-level one-per-unclaimed-sentence gate was 61% and must be re-measured

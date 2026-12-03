@@ -756,6 +756,13 @@ addition`) is a comment, not a definition. A contrast apposition
 (`X <verb> Y, not Z`) reads the positive clause and adds one negative candidate
 with the same predicate.
 
+**A relative clause is part of its subject span.** In `All that is clear about X
+is that ...`, the relative clause belongs to the subject and the matrix copula
+is the one after it; a complementizer `that` after a copula (`The risk is that
+it is wrong`) is not a relative subject. A coordinated subject keeps its
+leading determiner (`a and b`, not `and b`). The subject is one named span, not
+a prefix of convenience.
+
 **A contradiction needs two claims.** One sentence that yields both a positive
 and a negative fact (a `no` subject and an affirmative clause) is not evidence
 against itself; the report would quote one span twice. The pair requires two
