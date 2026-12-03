@@ -462,6 +462,12 @@ fn run_plan(
     }
     // Edits from one snapshot apply together; line ranges stay consistent.
     let steps = plugin_api::coalesce(plan);
+    // A generated empty value whose type's `Default` calls the constructor
+    // would recurse (`new` -> `default` -> `new`). Refuse before any edit,
+    // whichever route built the plan.
+    if let Some(reason) = default_cycle_guard(&steps, root) {
+        return Err(reason);
+    }
     let plan_id = crate::undo::plan_id();
 
     let read_only = !steps.is_empty() && steps.iter().all(|step| step.is_read_only());
@@ -1728,6 +1734,49 @@ fn verify_python(source: &str) -> Result<(), String> {
             String::from_utf8_lossy(&output.stderr)
         ))
     }
+}
+
+/// Refuse a plan whose added function is `T::default()` when the type's
+/// `Default` calls the function. The new text is the plan's, the `Default` is
+/// the file's.
+fn default_cycle_guard(steps: &[Box<dyn plugin_api::StepKind>], root: &Path) -> Option<String> {
+    for step in steps {
+        let Some(edit) = step.as_edit() else {
+            continue;
+        };
+        for file in &edit.files {
+            let Ok(existing) = std::fs::read_to_string(&file.path)
+                .or_else(|_| std::fs::read_to_string(root.join(&file.path)))
+            else {
+                continue;
+            };
+            for text in &file.edits {
+                let new_text = &text.new_text;
+                let Some(at) = new_text.rfind("::default()") else {
+                    continue;
+                };
+                let before = new_text[..at].trim_end();
+                let ty = before
+                    .rsplit(|ch: char| !(ch.is_alphanumeric() || ch == '_' || ch == ':'))
+                    .next()
+                    .unwrap_or("")
+                    .trim_end_matches("::")
+                    .trim();
+                let name = new_text
+                    .find("fn ")
+                    .map(|at| &new_text[at + 3..])
+                    .and_then(|rest| rest.split('(').next())
+                    .map(str::trim)
+                    .unwrap_or("");
+                if !ty.is_empty() && !name.is_empty() && default_cycles(&existing, ty, name) {
+                    return Some(format!(
+                        "`{ty}::default()` calls `{name}`; the constructor would recurse"
+                    ));
+                }
+            }
+        }
+    }
+    None
 }
 
 /// Whether the type's `Default` implementation calls `name` (or `Self::name`),

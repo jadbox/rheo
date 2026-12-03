@@ -1726,7 +1726,8 @@ different shape or a missing string parameter refuses.
 **An empty value is the type's own.** `returns an empty `T`` is `T::default()`:
 the representation belongs to the type, not to the sentence. A constructor whose
 type's `Default` calls the constructor (`new` -> `default` -> `new`) would
-recurse, so the construct refuses by name. The idiom writes only when the type
+recurse, so the construct refuses by name; the guard runs on the plan before
+any edit, so the ambient route cannot attempt it either. The idiom writes only when the type
 is present in the crate and its `Default` is not a cycle; the compile check and
 the cycle guard are the oracles.
 
