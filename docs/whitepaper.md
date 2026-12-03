@@ -1757,6 +1757,9 @@ keeps its leading spaces, because they are part of the value. The comparison
 that decides "exact" collapses code whitespace only; literal whitespace is
 compared byte for byte. A fence's width is its own, so a value that contains a
 backtick is fenced wider (`` `` `x` `` ``) and one backtick does not close it.
+A language that spells no literal with a backtick (Rust) reads one as code
+unless a string, char literal, raw string, or comment holds it, so a char
+literal `` '`' `` survives where a prose fence does not.
 A declared parameter list is the request's own signature whether or not it
 states the return type: `f(...xs: number[])` keeps its rest marker instead of
 taking the body's inferred parameters.
