@@ -185,6 +185,51 @@ fn count_phrase(text: &str) -> Option<(&str, &str)> {
     rest.split_once(" in ")
 }
 
+/// A filter condition stated as emptiness or presence of the element's noun:
+/// `the key is not empty` over binder `pair` names `pair.key` and each
+/// language's own predicate (`pair.key.length > 0`, `!pair.key.is_empty()`,
+/// `pair.key`). One law, three spellings; a noun equal to the binder is the
+/// element itself, and any other noun is the element's field.
+pub fn element_predicate(language: Language, condition: &str, binder: &str) -> Option<String> {
+    let text = condition.trim().trim_end_matches('.').trim();
+    let (subject, empty, negated) = [
+        (" is not empty", true, true),
+        (" is empty", true, false),
+        (" is present", false, false),
+        (" is absent", false, true),
+    ]
+    .iter()
+    .find_map(|(suffix, empty, negated)| {
+        text.strip_suffix(suffix)
+            .map(|subject| (subject, *empty, *negated))
+    })?;
+    let subject = subject.trim().trim_start_matches("the ").trim();
+    if subject.is_empty()
+        || !subject
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '.' || ch == ' ')
+    {
+        return None;
+    }
+    let subject = subject.replace(' ', "_");
+    let value = if subject == binder {
+        binder.to_string()
+    } else {
+        format!("{binder}.{subject}")
+    };
+    Some(match (language, empty, negated) {
+        (Language::TypeScript, true, false) => format!("{value}.length === 0"),
+        (Language::TypeScript, true, true) => format!("{value}.length > 0"),
+        (Language::TypeScript, false, false) => format!("{value} != null"),
+        (Language::TypeScript, false, true) => format!("{value} == null"),
+        (Language::Rust, true, false) => format!("{value}.is_empty()"),
+        (Language::Rust, true, true) => format!("!{value}.is_empty()"),
+        (Language::Rust, false, false) => format!("{value}.is_some()"),
+        (Language::Rust, false, true) => format!("{value}.is_none()"),
+        // Python joins the law when its adapter declares the language.
+    })
+}
+
 /// A declared property of a value: the phrase and the expression it names.
 /// One table, one law: the phrase names an expression over the owner, not a
 /// case. A property outside the table refuses by name.

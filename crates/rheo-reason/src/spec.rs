@@ -3204,7 +3204,18 @@ fn filter_map_join_clause(
     let binder = unfence(binder);
     let condition = unfence_span(condition.trim());
     let map_binder = unfence(map_binder.trim());
-    let value = unfence_span(value.trim());
+    let mut value = unfence_span(value.trim());
+    // `maps each pair to the value`: a noun in the value slot is the element's
+    // field, not an expression. The same projection the filter condition uses.
+    if !crate::code_source::is_expression(&value)
+        && !value.is_empty()
+        && value
+            .chars()
+            .all(|ch| ch.is_alphanumeric() || ch == ' ' || ch == '_')
+    {
+        let noun = value.trim_start_matches("the ").trim();
+        value = format!("{map_binder}.{}", ident(noun));
+    }
     let separator = join_separator(separator.trim())?;
     if iter.trim().is_empty() || binder.is_empty() || condition.is_empty() {
         return None;

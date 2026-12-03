@@ -1620,6 +1620,15 @@ arbitrary nullish chain still needs the declared quoted form. The idiom is
 named, with the falsifier above, so the engine's law is not widened by a web
 spelling.
 
+**A prose emptiness condition is a language predicate.** In a filter,
+`the key is not empty` over binder `pair` names `pair.key`; each adapter spells
+its own predicate (`pair.key.length > 0`, `!pair.key.is_empty()`). A noun in a
+map value (`the value`) is the element's field, `pair.value`. The TypeScript
+element type is inferred from the fields the body reads
+(`{ key: string; value: string }[]`); a field is text by default and the
+compiler checks the body. This is the shared predicate law; the TypeScript
+adapter is the first spelling wired.
+
 **A reduction states its binders.** A language whose reduction is a closure
 names an accumulator and an element (`reduce((sum, x) => …)`); a language with a
 builtin (`sum`, `.sum()`) names none. The sentence states the names when the

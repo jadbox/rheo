@@ -3478,28 +3478,83 @@ fn header_fallback(clause: &str) -> Option<String> {
     expression.push_str(&format!(" ?? \"{default}\""));
     Some(expression)
 }
+/// A filter condition stated as emptiness or presence of the element's noun:
+/// `the key is not empty` becomes `pair.key.length > 0` for the binder
+/// `pair`. The law is shared; this is its TypeScript spelling.
+fn rewrite_predicate_clause(clause: &str) -> String {
+    let Some(at) = clause.find(" when ") else {
+        return clause.to_string();
+    };
+    let head = &clause[..at];
+    let binder = head
+        .rsplit("each ")
+        .next()
+        .and_then(|rest| rest.split_once(" in ").map(|(binder, _)| binder.trim()))
+        .unwrap_or("");
+    if binder.is_empty() {
+        return clause.to_string();
+    }
+    let after = &clause[at + " when ".len()..];
+    let end = [
+        " and maps each ",
+        ", then joins",
+        " then joins",
+        " and joins",
+    ]
+    .iter()
+    .filter_map(|cue| after.find(cue))
+    .min()
+    .unwrap_or(after.len());
+    let (condition, rest) = after.split_at(end);
+    match rheo_reason::adapter::element_predicate(
+        rheo_reason::adapter::Language::TypeScript,
+        condition,
+        binder,
+    ) {
+        Some(predicate) => format!("{head} when {predicate}{rest}"),
+        None => clause.to_string(),
+    }
+}
+
 pub fn request_loop(
     request: &str,
 ) -> Result<(GeneratedTs, rheo_reason::adapter::Spec, String), String> {
     use rheo_reason::adapter::{Language, certify_body, translate};
     let (name, _, clause) = rheo_reason::adapter::request_clause(request)?;
-    let sentence = match translate(Language::TypeScript, &clause) {
-        Ok(sentence) => sentence,
-        Err(_) if rheo_reason::adapter::request_clause_declared(&clause) => clause,
-        Err(reason) => return Err(format!("the request is outside the lexicon: {reason}")),
+    let clause = rewrite_predicate_clause(&clause);
+    // The projector's own grammar is the sentence's; the phrase translator is
+    // the fallback for prose. Reading the projector first keeps a declared
+    // clause out of a phrase rule that would fence its tail wrongly.
+    let web_header = header_fallback(&clause);
+    // A projection is the sentence's only when it is a synthesizable body. A
+    // prose phrase can project to a predicate effect the writer does not own;
+    // the translator is then the stage that names the body.
+    let projected = if web_header.is_none() {
+        rheo_reason::adapter::project_prose("request", &clause)
+            .ok()
+            .filter(|spec| rheo_reason::adapter::from_spec(spec).is_ok())
+    } else {
+        None
     };
-    // A web header fallback is a declared idiom: the values are header names
-    // and the request is the declared `Request`. It is not the shared
-    // fallback law; a sentence whose values are not header names refuses.
-    let header_fallback = header_fallback(&sentence);
-    let sentence = match &header_fallback {
-        Some(expression) => format!("returns `{expression}`."),
-        None => sentence,
+    let spec = if let Some(expression) = &web_header {
+        rheo_reason::adapter::project_prose("request", &format!("returns `{expression}`."))?
+    } else if let Some(spec) = projected {
+        spec
+    } else {
+        let sentence = match translate(Language::TypeScript, &clause) {
+            Ok(sentence) => sentence,
+            Err(_) if rheo_reason::adapter::request_clause_declared(&clause) => clause.clone(),
+            Err(reason) => {
+                return Err(format!("the request is outside the lexicon: {reason}"));
+            }
+        };
+        rheo_reason::adapter::project_prose("request", &sentence)?
     };
-    let spec = rheo_reason::adapter::project_prose("request", &sentence)?;
+    // A web header fallback is a declared idiom: the request is the declared
+    // `Request`.
     let header = match ts_signature(request) {
         Some(tail) => format!("export function {name}{tail}"),
-        None if header_fallback.is_some() => {
+        None if web_header.is_some() => {
             format!("export function {name}(request: Request): string")
         }
         None => match inferred_quote_header(&name, &spec) {
@@ -3553,8 +3608,56 @@ fn paren_close_ts(text: &str, open: usize) -> Option<usize> {
 }
 
 /// The header from the shared signature row, when the request declares none.
+/// A collection whose element is read through fields: `pair.key` and
+/// `pair.value` in a filter/render body name an element type with those
+/// fields. The field type is the join/filter's text default; the compiler
+/// checks the body against it.
+fn structural_header(name: &str, body: &rheo_reason::adapter::Body) -> Option<String> {
+    let rheo_reason::adapter::Body::FilterJoin {
+        collection,
+        param,
+        condition,
+        map,
+        ..
+    } = body
+    else {
+        return None;
+    };
+    let mut fields: Vec<String> = Vec::new();
+    let mut texts = vec![condition.as_str()];
+    if let Some((binder, value)) = map {
+        texts.push(binder.as_str());
+        texts.push(value.as_str());
+    }
+    for text in texts {
+        for part in text.split(|ch: char| !(ch.is_alphanumeric() || ch == '_' || ch == '.')) {
+            if let Some(field) = part.strip_prefix(&format!("{param}."))
+                && let Some(field) = field.split('.').next()
+                && !field.is_empty()
+                && !fields.iter().any(|seen| seen == field)
+            {
+                fields.push(field.to_string());
+            }
+        }
+    }
+    if fields.is_empty() {
+        return None;
+    }
+    let fields = fields
+        .iter()
+        .map(|field| format!("{field}: string"))
+        .collect::<Vec<_>>()
+        .join("; ");
+    Some(format!(
+        "export function {name}({collection}: {{ {fields} }}[]): string"
+    ))
+}
+
 fn inferred_header(name: &str, spec: &rheo_reason::adapter::Spec) -> Result<String, String> {
     let body = rheo_reason::adapter::from_spec(spec)?;
+    if let Some(header) = structural_header(name, &body) {
+        return Ok(header);
+    }
     let signature = rheo_reason::adapter::signature(name, &body);
     let params = signature
         .params
@@ -5180,6 +5283,44 @@ mod tests {
         // A signature-only print has no body at all: the writer's output must
         // not be read as if the return type were one.
         assert!(slice_body("getServerInstructions(): Array<{\n  serverName: string;\n}").is_err());
+    }
+
+    #[test]
+    fn a_prose_emptiness_condition_is_the_language_predicate() {
+        let (made, _, _) = request_loop(
+            "add a function named serializeHeaders that keeps each pair in pairs when the key is not empty and maps each pair to the value and joins the results with a comma",
+        )
+        .expect("predicate");
+        assert!(
+            made.source
+                .contains("pairs: { key: string; value: string }[]"),
+            "{}",
+            made.source
+        );
+        assert!(
+            made.source.contains("pair.key.length > 0"),
+            "{}",
+            made.source
+        );
+        // The shared law spells the other language too.
+        assert_eq!(
+            rheo_reason::adapter::element_predicate(
+                rheo_reason::adapter::Language::Rust,
+                "the key is not empty",
+                "pair"
+            )
+            .as_deref(),
+            Some("!pair.key.is_empty()")
+        );
+        assert_eq!(
+            rheo_reason::adapter::element_predicate(
+                rheo_reason::adapter::Language::TypeScript,
+                "the value is empty",
+                "pair"
+            )
+            .as_deref(),
+            Some("pair.value.length === 0")
+        );
     }
 
     #[test]

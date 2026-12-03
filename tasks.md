@@ -81,6 +81,8 @@ Each law is a template row; a second emitter reproduces the row without touching
 
 - [x] **8-B10 A web header fallback (bounded).** The TypeScript adapter reads `returns the <a> when the request has that header; otherwise the <b> …; otherwise <z>` as a header chain (`request.headers.get("<a>") ?? … ?? "<z>"`), with the request declared `Request`; a non-header sentence refuses. **Measured:** the faithful `get_client_ip` spec writes (the second of the eight; `cf ip` → `cf-ip`, the sentence's own noun), its body is **1/1 byte-exact**, and the other six still refuse by name. Falsifier: an arbitrary `??` chain without the header form refuses, so this is a named web idiom, not the shared fallback law.
 
+- [x] **8-B11 A prose emptiness/presence predicate.** `the key is not empty` over the filter's binder names `pair.key`; the shared law spells each language's predicate (TS `pair.key.length > 0`, Rust `!pair.key.is_empty()`), and a noun in a map value (`the value`) is `pair.value`. The TypeScript element type is inferred from the fields read (`{ key: string; value: string }[]`), text by default, and the compiler checks the body. **Measured:** the faithful `serialize_headers` spec writes, its body is **1/1 byte-exact**, and the faithful set is **3/8** (with `generate_cache_key`, `get_client_ip`); the other five refuse by name.
+
 ### 9. Tooling — after item 8
 
 `docs/plantools.md` is **Proposed (2026-11-29), no implementation**; re-read it against the measured state before starting. It consumes item 8's A1–A4, F1–F3, C1–C3 and R1–R3. Phases are in order; a phase gate is green before the next.
