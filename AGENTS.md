@@ -307,6 +307,17 @@ review rules for every change.
     chars), not an admission. The next move is a precision-gated relation
     class, never the whole parsed set.
 
+35. **A claim is a clause; its sentence is provenance.** A multi-clause
+    sentence yields one clause parse per clause: the clause is the comparison
+    and certificate span, the sentence is the citation. A ledger carries both
+    (an older eight-column ledger reads its quote as the clause). A comma
+    before `and` is a clause boundary only when both sides carry a verb; noun
+    coordination stays one clause. Measured: clause identity plus the
+    verb-guarded split moves Go ch2 from **P=33/46, R=48/66, F1=72%** to
+    **P=36/49, R=50/66, F1=75%**, and the 40-doc relation refusal from
+    542/59,154 to **540/58,711**. A gate counts clause witnesses and uses the
+    parent sentence only as a recall fallback, never as a second witness.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

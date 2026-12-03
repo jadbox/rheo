@@ -113,11 +113,22 @@ fn go_ch2_claim_recall_and_precision_gate() {
     let idx = index::build(&slice, None);
     let report = graph::build(&slice, &idx, &wordnet);
 
-    let candidates: Vec<(usize, String)> = report
+    // A claim's identity is its clause; the sentence is the provenance parent.
+    // A gold row is witnessed by a clause that contains it. When no clause
+    // covers a sentence-spanning gold row, the parent sentence is the fallback
+    // for recall, but it does not create a second witness.
+    let candidates: Vec<(usize, String, String)> = report
         .claims
         .iter()
         .filter(|c| c.page >= min_page && c.page <= max_page)
-        .map(|c| (c.page, norm(&c.sentence)))
+        .map(|c| {
+            let clause = if c.clause.is_empty() {
+                c.sentence.as_str()
+            } else {
+                c.clause.as_str()
+            };
+            (c.page, norm(clause), norm(&c.sentence))
+        })
         .collect();
 
     let mut matched = 0usize;
@@ -126,10 +137,15 @@ fn go_ch2_claim_recall_and_precision_gate() {
         if let Some((i, _)) = candidates
             .iter()
             .enumerate()
-            .find(|(_, (p, s))| *p == row.page && s.contains(&row.quote_norm))
+            .find(|(_, (p, clause, _))| *p == row.page && clause.contains(&row.quote_norm))
         {
             matched += 1;
             used.insert(i);
+        } else if candidates
+            .iter()
+            .any(|(p, _, sentence)| *p == row.page && sentence.contains(&row.quote_norm))
+        {
+            matched += 1;
         }
     }
     let precision = if candidates.is_empty() {

@@ -1175,10 +1175,22 @@ partition (40 docs):** relation_refused 542 / 59,154, `claim_parse_miss` 244 /
 `claim_negative`, `claim_speculative`, `code`, and `page_furniture` are 0;
 `candidate` is **598 / 78,144** as its own class.
 
-**C7.10 next law (P0).** A precision-gated relation admission: admit one named
-relation class only when the extractor's gold precision stays at or above the
-70% gate; otherwise the named refusal stands. `claim_parse_miss` (244 / 18,065)
-is the following verb/lexicon gap, and a no-verb reader law stays last.
+**C7.11 clause identity (landed 2026-12-03).** A claim's identity is its
+clause; the sentence is provenance. Every `PatternParse` and `ClaimRow` carries
+both, `claims.tsv` writes a ninth clause column (an older eight-column ledger
+reads its quote as the clause), and the report exposes the per-sentence
+coverage cause. A comma before `and` is a clause boundary only when both sides
+carry a verb, so noun coordination stays whole. The Go chapter 2 gate measures
+**P=36/49 (73%), R=50/66 (76%), F1=75%** (was 33/46, 48/66, 72%); the 40-doc
+relation refusal is **540 / 58,711** chars, `claim_parse_miss` 243 / 17,472,
+`no_verb` 308 / 21,630.
+
+**C7.10 next law (P0).** A precision-gated relation admission **per clause**:
+admit one named relation class only when the extractor's gold precision stays
+at or above the 70% gate; otherwise the named refusal stands. The earlier
+sentence-level one-per-unclaimed-sentence gate was 61% and must be re-measured
+under clause identity. `claim_parse_miss` is the following verb/lexicon gap,
+and a no-verb reader law stays last.
 
 **C7.1 closure (landed 2026-12-03).** Digit count and `divmod` are structured
 rows, not quote normalization: `Body::DigitCount` and

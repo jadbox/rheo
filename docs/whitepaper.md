@@ -469,6 +469,14 @@ a paraphrase maps to the same predicate only when the definition matches,
 otherwise the translator refuses. There is no string similarity, stemming, or
 embedding fallback.
 
+**A claim's identity is its clause; its sentence is provenance.** A multi-clause
+sentence yields one clause parse per clause, each carrying both the clause and
+its parent sentence. The clause is the comparison and certificate span; the
+sentence is the citation. A ledger writes both, and an older ledger with only a
+quote reads that quote as the clause. This is what lets coordination
+(`..., and ...`) be read without conflating two claims: the clauses share a
+citation, not a truth value.
+
 The translator is also the gate between a natural phrase and a clause
 sentence. Its answer is **three-way**: a mapped sentence, `NotAPhrase` (no row
 matched, so another law may read the sentence as a clause), or a refusal for a

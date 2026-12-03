@@ -1509,6 +1509,9 @@ pub struct CompactSentence {
     pub class: SentenceClass,
     pub first_page: Option<usize>,
     pub reason: String,
+    /// Why the sentence is unparsed (or a candidate); `None` for admitted
+    /// classes. The aggregate is `coverage`; this is the per-sentence cause.
+    pub cause: Option<CoverageCause>,
 }
 
 /// One cut, with the derivation the renderer writes beside it. The sentence is
@@ -1716,6 +1719,7 @@ impl CompactReport {
                 "class": s.class.label(),
                 "first_page": s.first_page,
                 "reason": s.reason,
+                "cause": s.cause.map(|cause| cause.label()),
                 "sentence": s.sentence,
             })).collect::<Vec<_>>(),
             "cuts": self.cuts.iter().map(|cut| json!({
@@ -1746,6 +1750,7 @@ impl CompactReport {
                 "page": claim.page,
                 "status": claim.status,
                 "sentence": claim.sentence,
+                "clause": claim.clause,
             })).collect::<Vec<_>>(),
             "entails": {
                 "count": self.entailed_count,
@@ -2791,6 +2796,7 @@ pub fn compact_prose(
                     class: SentenceClass::Essential,
                     first_page: None,
                     reason,
+                    cause: None,
                 });
             } else if !span_claims.is_empty() {
                 // A sentence whose every claim is derived by a retained
@@ -2824,6 +2830,7 @@ pub fn compact_prose(
                                 .map(|(_, edge)| edge.witness.clone())
                                 .unwrap_or_default()
                         ),
+                        cause: None,
                     });
                     span_index.push((page.number, (start, end), SentenceClass::Entailed));
                     continue;
@@ -2857,6 +2864,7 @@ pub fn compact_prose(
                         class: SentenceClass::Essential,
                         first_page: None,
                         reason: format!("claim:{}", span_claims[0].pattern),
+                        cause: None,
                     });
                 } else {
                     duplicate_count += 1;
@@ -2871,6 +2879,7 @@ pub fn compact_prose(
                             first_dup_page.unwrap_or(page.number),
                             span_claims[0].pattern
                         ),
+                        cause: None,
                     });
                 }
             } else if !span_candidates.is_empty() {
@@ -2886,6 +2895,7 @@ pub fn compact_prose(
                     class: SentenceClass::Candidate,
                     first_page: None,
                     reason: format!("candidate:{}", span_candidates[0].pattern),
+                    cause: None,
                 });
             } else if is_page_furniture(&sent) {
                 scaffolding_count += 1;
@@ -2896,6 +2906,7 @@ pub fn compact_prose(
                     class: SentenceClass::Scaffolding,
                     first_page: None,
                     reason: "page_furniture".to_string(),
+                    cause: None,
                 });
             } else if is_meta_discourse(&sent) {
                 scaffolding_count += 1;
@@ -2906,6 +2917,7 @@ pub fn compact_prose(
                     class: SentenceClass::Scaffolding,
                     first_page: None,
                     reason: "meta_discourse".to_string(),
+                    cause: None,
                 });
             } else {
                 let key = sentence_key(&sent);
@@ -2953,6 +2965,7 @@ pub fn compact_prose(
                         class: SentenceClass::Candidate,
                         first_page: None,
                         reason: format!("candidate:{}", cause.label()),
+                        cause: Some(cause),
                     });
                 } else {
                     unparsed_count += 1;
@@ -2966,6 +2979,7 @@ pub fn compact_prose(
                         class: SentenceClass::Unparsed,
                         first_page: None,
                         reason: "outside extractor grammar; kept intact".to_string(),
+                        cause: Some(cause),
                     });
                 }
             }
@@ -3135,6 +3149,7 @@ pub fn compact_prose(
                 span_index[index].2 = SentenceClass::Unparsed;
                 s.first_page = None;
                 s.reason = "kept to preserve entity admission".to_string();
+                s.cause = Some(CoverageCause::Other);
                 unparsed_count += 1;
                 changed = true;
             }

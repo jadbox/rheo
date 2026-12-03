@@ -376,6 +376,7 @@ fn claim(
         object: object.to_string(),
         page,
         sentence: sentence.to_string(),
+        clause: sentence.to_string(),
         status: "admitted".to_string(),
     }
 }

@@ -9,7 +9,11 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct PatternParse {
     pub page: usize,
+    /// The source sentence, the clause's provenance parent.
     pub sentence: String,
+    /// The clause this parse reads; equal to `sentence` when the sentence is
+    /// one clause. A claim's identity is the clause, not its parent sentence.
+    pub clause: String,
     pub pattern: String,
     pub subject: String,
     pub verb: String,
@@ -29,7 +33,7 @@ pub fn parse_text(text: &str, verbs: &BTreeSet<String>) -> Vec<PatternParse> {
 }
 
 pub fn parse_sentence(sentence: &str, page: usize, verbs: &BTreeSet<String>) -> Vec<PatternParse> {
-    let clauses = split_clauses(sentence);
+    let clauses = split_clauses(sentence, verbs);
     if clauses.len() > 1 {
         let mut out = Vec::new();
         for clause in clauses {
@@ -56,28 +60,53 @@ fn parse_clause(
         if out.is_empty() {
             out.extend(negation_parse(sentence, page, &lower, verbs));
         }
+        for parse in &mut out {
+            parse.clause = clause.to_string();
+        }
         return out;
     }
     let mut out = definitions(sentence, page, &lower, verbs);
     out.extend(rules(sentence, page, &lower, verbs));
     out.extend(relations(sentence, page, &lower, verbs));
+    // The sentence is the provenance parent; the clause is the claim's span.
+    for parse in &mut out {
+        parse.clause = clause.to_string();
+    }
     out
 }
 
-fn split_clauses(sentence: &str) -> Vec<String> {
+fn split_clauses(sentence: &str, verbs: &BTreeSet<String>) -> Vec<String> {
+    let has_verb = |text: &str| {
+        tokenize(text)
+            .iter()
+            .any(|token| verbs.contains(&token.to_lowercase()))
+    };
     let mut parts = Vec::new();
     for segment in sentence.split(';') {
         let trimmed = segment.trim();
         if trimmed.is_empty() {
             continue;
         }
-        // Split on explicit coordinating clause boundaries `, whereas ` / `, but ` / `, so `
-        // when both sides have enough words to be independent clauses.
+        // Split on explicit coordinating clause boundaries `, whereas ` / `, but `
+        // / `, so ` / `, and ` when both sides have enough words to be
+        // independent clauses. A comma before `and` is a clause boundary only
+        // when both sides carry a verb; noun coordination (`a, b, and c`) does
+        // not.
         let mut rest = trimmed;
         loop {
-            let split_at = [", whereas ", ", but ", ", so "]
+            let split_at = [", whereas ", ", but ", ", so ", ", and "]
                 .iter()
-                .filter_map(|sep| rest.find(sep).map(|idx| (idx, sep.len())))
+                .filter_map(|sep| {
+                    rest.find(sep).and_then(|idx| {
+                        if *sep == ", and " {
+                            let left = &rest[..idx];
+                            let right = &rest[idx + sep.len()..];
+                            (has_verb(left) && has_verb(right)).then_some((idx, sep.len()))
+                        } else {
+                            Some((idx, sep.len()))
+                        }
+                    })
+                })
                 .min_by_key(|(idx, _)| *idx);
             let Some((idx, sep_len)) = split_at else {
                 parts.push(rest.trim().to_string());
@@ -144,6 +173,7 @@ fn negation_parse(
     Some(PatternParse {
         page,
         sentence: sentence.to_string(),
+        clause: String::new(),
         pattern: "negation".to_string(),
         subject,
         verb: verb.clone(),
@@ -367,6 +397,7 @@ fn rules(
             out.push(PatternParse {
                 page,
                 sentence: sentence.to_string(),
+                clause: String::new(),
                 pattern: "rule".to_string(),
                 subject: "there".to_string(),
                 verb: tokens[start + 1].clone(),
@@ -429,6 +460,7 @@ fn rules(
                         out.push(PatternParse {
                             page,
                             sentence: sentence.to_string(),
+                            clause: String::new(),
                             pattern: "rule".to_string(),
                             subject,
                             verb,
@@ -489,6 +521,7 @@ fn rules(
                 out.push(PatternParse {
                     page,
                     sentence: sentence.to_string(),
+                    clause: String::new(),
                     pattern: "rule".to_string(),
                     subject,
                     verb,
@@ -539,6 +572,7 @@ fn rules(
                 out.push(PatternParse {
                     page,
                     sentence: sentence.to_string(),
+                    clause: String::new(),
                     pattern: "rule".to_string(),
                     subject,
                     verb: format!("{} {}", tokens[index], words[0]),
@@ -586,6 +620,7 @@ fn conditional_rule(sentence: &str, page: usize, tokens: &[String]) -> Option<Pa
         return Some(PatternParse {
             page,
             sentence: sentence.to_string(),
+            clause: String::new(),
             pattern: "rule".to_string(),
             subject,
             verb: if tokens[0] == "unless" {
@@ -610,6 +645,7 @@ fn conditional_rule(sentence: &str, page: usize, tokens: &[String]) -> Option<Pa
     Some(PatternParse {
         page,
         sentence: sentence.to_string(),
+        clause: String::new(),
         pattern: "rule".to_string(),
         subject,
         verb: "if-then".to_string(),
@@ -634,6 +670,7 @@ fn push_definition(
     out.push(PatternParse {
         page,
         sentence: sentence.to_string(),
+        clause: String::new(),
         pattern: pattern.to_string(),
         subject,
         verb,
@@ -668,6 +705,7 @@ fn relations(
             out.push(PatternParse {
                 page,
                 sentence: sentence.to_string(),
+                clause: String::new(),
                 pattern: "relation_passive".to_string(),
                 subject: subject.clone(),
                 verb: verb.clone(),
@@ -705,6 +743,7 @@ fn relations(
                 out.push(PatternParse {
                     page,
                     sentence: sentence.to_string(),
+                    clause: String::new(),
                     pattern: "relation_reported".to_string(),
                     subject: subject.clone(),
                     verb: verb.clone(),
@@ -758,6 +797,7 @@ fn relations(
         out.push(PatternParse {
             page,
             sentence: sentence.to_string(),
+            clause: String::new(),
             pattern: "relation_active".to_string(),
             subject: subject.clone(),
             verb: verb.clone(),

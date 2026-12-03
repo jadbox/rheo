@@ -87,6 +87,7 @@ fn graph_round_trips_tabs_and_newlines() {
             object: "c\nd".to_string(),
             page: 1,
             sentence: "x\ty".to_string(),
+            clause: "x\ty".to_string(),
             status: "admitted".to_string(),
         }],
     };

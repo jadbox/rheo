@@ -32,7 +32,11 @@ pub struct ClaimRow {
     pub verb: String,
     pub object: String,
     pub page: usize,
+    /// The source sentence, the claim's provenance parent.
     pub sentence: String,
+    /// The clause the claim was read from; equal to `sentence` for a
+    /// single-clause sentence. A claim's identity is the clause.
+    pub clause: String,
     pub status: String,
 }
 
@@ -75,8 +79,8 @@ impl GraphReport {
         }
         let mut claims = Vec::new();
         for (index, line) in tsv(dir.join("claims.tsv"))?.into_iter().enumerate() {
-            if line.len() != 8 {
-                return Err(format!("claims.tsv:{}: expected 8 columns", index + 1));
+            if line.len() != 8 && line.len() != 9 {
+                return Err(format!("claims.tsv:{}: expected 8 or 9 columns", index + 1));
             }
             claims.push(ClaimRow {
                 id: line[0].clone(),
@@ -89,6 +93,9 @@ impl GraphReport {
                     .map_err(|_| format!("claims.tsv:{}: invalid page", index + 1))?,
                 status: line[6].clone(),
                 sentence: line[7].clone(),
+                // A pre-clause ledger has no ninth column; its sentence is the
+                // claim's only span.
+                clause: line.get(8).cloned().unwrap_or_else(|| line[7].clone()),
             });
         }
         Ok(Self {
@@ -164,10 +171,10 @@ impl GraphReport {
         fs::write(dir.join("roles.tsv"), roles).map_err(|error| error.to_string())?;
 
         let mut claims =
-            String::from("# id\tpattern\tsubject\tverb\tobject\tpage\tstatus\tquote\n");
+            String::from("# id\tpattern\tsubject\tverb\tobject\tpage\tstatus\tquote\tclause\n");
         for claim in &self.claims {
             claims.push_str(&format!(
-                "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+                "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
                 claim.id,
                 claim.pattern,
                 clean(&claim.subject),
@@ -175,7 +182,8 @@ impl GraphReport {
                 clean(&claim.object),
                 claim.page,
                 claim.status,
-                clean(&claim.sentence)
+                clean(&claim.sentence),
+                clean(&claim.clause)
             ));
         }
         fs::write(dir.join("claims.tsv"), claims).map_err(|error| error.to_string())?;
@@ -381,6 +389,7 @@ pub fn build(text: &str, index: &IndexReport, wordnet: &WordNet) -> GraphReport 
             object: parse.object.clone(),
             page: parse.page,
             sentence: parse.sentence.clone(),
+            clause: parse.clause.clone(),
             status: if speculative(&parse.sentence) {
                 "candidate"
             } else {
