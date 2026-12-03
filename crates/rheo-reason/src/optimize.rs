@@ -2444,7 +2444,7 @@ fn argmin_at(window: &[&str]) -> Option<(usize, String)> {
         no_capture: true,
         sentinel_dead: true,
     };
-    if !crate::refine::argmin_certificate(iter, key, facts).accepted_normalization() {
+    if !crate::refine::argmin_certificate(iter, sample, key, facts).accepted_normalization() {
         return None;
     }
     let indent = &window[0][..window[0].len() - window[0].trim_start().len()];

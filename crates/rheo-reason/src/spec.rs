@@ -447,6 +447,27 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
             }],
         });
     }
+    // A keyed minimum: the element or its index. The target and the key
+    // domain are the sentence's, not a per-site table.
+    if let Some((item, collection, key, default, index)) = argmin_clause(&lowered) {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects: vec![Effect {
+                form: item,
+                binders: String::new(),
+                declaration: String::new(),
+                kind: if index {
+                    "argmin_index"
+                } else {
+                    "argmin_element"
+                },
+                subject: collection,
+                relation: key,
+                object: default,
+                span,
+            }],
+        });
+    }
     // The first element satisfying a condition, with the stated default:
     // `returns the first `value` in `values` when `value < 0`, or `None` when
     // there is none`. One mechanism; each adapter spells the search.
@@ -588,7 +609,12 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
             // A collection quantifier is a value tail like the fallback.
             || effects
                 .iter()
-                .any(|effect| matches!(effect.kind, "any" | "all"));
+                .any(|effect| matches!(effect.kind, "any" | "all"))
+            // A keyed minimum is a value tail: the clauses before it are its
+            // statements.
+            || effects
+                .iter()
+                .any(|effect| matches!(effect.kind, "argmin_index" | "argmin_element"));
         if carries {
             return Ok(Spec {
                 claim: lowered.trim().to_string(),
@@ -2652,6 +2678,59 @@ fn first_index_clause(text: &str) -> Option<(String, String, String, String)> {
         return None;
     }
     Some((item, collection, condition, default))
+}
+
+/// `returns the `item` in `collection` with the smallest `key` or `None`
+/// (element, total order), or the index form `returns the index of the `item`
+/// in `collection` with the smallest `key` while ignoring a key that is not
+/// below positive infinity or `0`` (index, the exact `d < +INFINITY` domain of
+/// the seeded argmin loop). The trailing `when there is none` is optional.
+/// No comma: a comma is a clause separator in a sequence tail.
+/// Returns `(item, collection, key, default, is_index)`.
+pub(crate) fn argmin_clause(text: &str) -> Option<(String, String, String, String, bool)> {
+    // `normalize_prose` drops a comma and leaves two spaces; collapse runs so
+    // a comma form and a `while` form parse the same.
+    let squashed = strip_owner(text)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let lowered = squashed.as_str();
+    let (index, rest) = match lowered.strip_prefix("returns the index of the ") {
+        Some(rest) => (true, rest),
+        None => (false, lowered.strip_prefix("returns the ")?),
+    };
+    let (item, rest) = rest.split_once(" in ")?;
+    let (collection, rest) = rest.split_once(" with the smallest ")?;
+    let (key, rest) = rest.split_once(" or ")?;
+    let (key, below_inf) = if let Some(key) = key
+        .strip_suffix(" while ignoring a key that is not below positive infinity")
+        .or_else(|| key.strip_suffix(" ignoring a key that is not below positive infinity"))
+    {
+        (key, true)
+    } else {
+        (key, false)
+    };
+    let rest = rest.trim().trim_end_matches('.');
+    let default = rest
+        .strip_suffix(" when there is none")
+        .or_else(|| rest.strip_suffix(" when there is no match"))
+        .unwrap_or(rest)
+        .trim();
+    let item = unfence(item.trim());
+    let collection = unfence(collection.trim());
+    let key = unfence(key.trim());
+    let default = unfence(default);
+    if item.is_empty() || collection.is_empty() || !crate::code_source::is_expression(&key) {
+        return None;
+    }
+    if index {
+        if !below_inf || default != "0" {
+            return None;
+        }
+    } else if below_inf || !default.eq_ignore_ascii_case("none") {
+        return None;
+    }
+    Some((item, collection, key, default, index))
 }
 
 /// `x > 0` as (`gt`, `0`): the threshold the projector's filter law reads.

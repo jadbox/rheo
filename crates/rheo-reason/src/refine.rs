@@ -5,6 +5,50 @@
 //! partial order over a small cost ladder. No new IR: the profile is derived
 //! from the realization, and the receipt can recompute it.
 
+use crate::synth_body::{ArgTarget, Body, KeyDomain, KeyOrder, NoWinner, Tie, Transform};
+
+/// One canonical ArgMin body: the key is compared, never returned, and the
+/// empty guard/tail stay outside. It is the same object the prose path builds.
+fn argmin_body(
+    collection: &str,
+    param: &str,
+    key: &str,
+    target: ArgTarget,
+    order: KeyOrder,
+    no_winner: NoWinner,
+) -> Body {
+    Body::ArgMin {
+        transform: Transform {
+            collection: collection.to_string(),
+            filter: None,
+            map: None,
+            map_ref: false,
+            fallible: false,
+            copied: false,
+            cloned: false,
+            prefix: Vec::new(),
+            binders: None,
+        },
+        key: (param.to_string(), key.to_string()),
+        target,
+        tie: Tie::First,
+        order,
+        no_winner,
+    }
+}
+
+/// The closure's `(param, body)`: `|event| event.page` -> (`event`,
+/// `event.page`). A key that is not a closure keeps the empty param.
+fn closure_parts(key: &str) -> (&str, &str) {
+    let key = key.trim();
+    if let Some(rest) = key.strip_prefix('|')
+        && let Some((param, expression)) = rest.split_once('|')
+    {
+        return (param.trim(), expression.trim());
+    }
+    ("", key)
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Cost {
     Zero,
@@ -179,8 +223,17 @@ impl Refinement {
 
 /// The first certificate: a stable `sort_by_key` + `first` is one linear scan.
 pub fn sort_first_certificate(collection: &str, key: &str) -> Refinement {
+    let (param, expression) = closure_parts(key);
+    let body = argmin_body(
+        collection,
+        param,
+        expression,
+        ArgTarget::Element,
+        KeyOrder::Total,
+        NoWinner::Partial,
+    );
     Refinement {
-        op: format!("min_by_key({collection}, {key})"),
+        op: body.key(),
         from: RealizationForm::SortThenFirst,
         to: RealizationForm::SingleScanMin,
         before: profile(RealizationForm::SortThenFirst),
@@ -234,9 +287,22 @@ impl ArgMinFacts {
 
 /// The argmin loop is a single scan; the loop and `min_by` have equal
 /// profiles. It is an A4 normalization, not a strict Pareto refinement.
-pub fn argmin_certificate(collection: &str, key: &str, facts: ArgMinFacts) -> Refinement {
+pub fn argmin_certificate(
+    collection: &str,
+    param: &str,
+    key: &str,
+    facts: ArgMinFacts,
+) -> Refinement {
+    let body = argmin_body(
+        collection,
+        param,
+        key,
+        ArgTarget::Index,
+        KeyOrder::Partial(KeyDomain::BelowPosInf),
+        NoWinner::FirstIndex,
+    );
     Refinement {
-        op: format!("argmin({collection}, {key})"),
+        op: body.key(),
         from: RealizationForm::ImperativeArgMin,
         to: RealizationForm::SingleScanArgMin,
         before: profile(RealizationForm::ImperativeArgMin),
@@ -272,7 +338,7 @@ mod tests {
             no_capture: true,
             sentinel_dead: true,
         };
-        let certificate = argmin_certificate("times", "(sample - time).abs()", facts);
+        let certificate = argmin_certificate("times", "sample", "(sample - time).abs()", facts);
         assert!(
             !certificate.accepted(),
             "equal profile is not a strict Pareto"
@@ -284,7 +350,7 @@ mod tests {
             ..facts
         };
         assert!(
-            !argmin_certificate("times", "k", missed).accepted_normalization(),
+            !argmin_certificate("times", "sample", "k", missed).accepted_normalization(),
             "an unproved obligation must refuse"
         );
         // The reverse direction is refused: an A4 move is oriented.
@@ -296,6 +362,25 @@ mod tests {
             !reverse.accepted_normalization(),
             "a normalization must not run backward"
         );
+    }
+
+    #[test]
+    fn a_certificate_names_the_canonical_body() {
+        let sort = sort_first_certificate("events", "|event| event.page");
+        assert!(sort.op.contains("ArgMin"), "{}", sort.op);
+        assert!(sort.op.contains("target: Element"), "{}", sort.op);
+        assert!(sort.op.contains("order: Total"), "{}", sort.op);
+        let facts = ArgMinFacts {
+            domain_below_pos_inf: true,
+            first_tie: true,
+            single_key_eval: true,
+            no_capture: true,
+            sentinel_dead: true,
+        };
+        let arg = argmin_certificate("times", "sample", "(sample - time).abs()", facts);
+        assert!(arg.op.contains("target: Index"), "{}", arg.op);
+        assert!(arg.op.contains("BelowPosInf"), "{}", arg.op);
+        assert!(arg.op.contains("no_winner: FirstIndex"), "{}", arg.op);
     }
 
     #[test]

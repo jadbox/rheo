@@ -723,6 +723,8 @@ fn expression_shaped(spec: &Spec) -> bool {
                 | "all"
                 | "first"
                 | "first_index"
+                | "argmin_index"
+                | "argmin_element"
                 | "join"
                 | "list_join"
                 | "scan"
@@ -782,9 +784,11 @@ fn annotate_binds(spec: &Spec) -> Spec {
 /// One value mechanism that closes a spec: an expression effect, last, and the
 /// only effect of its kind. Such a mechanism is a sequence's value tail; a
 /// whole-body mechanism has no prefix and keeps its own row.
-pub(crate) const TAIL_VALUES: [&str; 12] = [
+pub(crate) const TAIL_VALUES: [&str; 14] = [
     "first",
     "first_index",
+    "argmin_index",
+    "argmin_element",
     "last_segment",
     "path_tail",
     "join",
@@ -891,6 +895,43 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
             attempt: effect.form.clone(),
             error: effect.relation.clone(),
             fallback: effect.object.clone(),
+        });
+    }
+    if let Some(effect) = spec
+        .effects
+        .iter()
+        .find(|effect| matches!(effect.kind, "argmin_index" | "argmin_element"))
+    {
+        let index = effect.kind == "argmin_index";
+        return Ok(Body::ArgMin {
+            transform: Transform {
+                collection: effect.subject.clone(),
+                filter: None,
+                map: None,
+                map_ref: false,
+                fallible: false,
+                copied: false,
+                cloned: false,
+                prefix: Vec::new(),
+                binders: None,
+            },
+            key: (effect.form.clone(), effect.relation.clone()),
+            target: if index {
+                ArgTarget::Index
+            } else {
+                ArgTarget::Element
+            },
+            tie: Tie::First,
+            order: if index {
+                KeyOrder::Partial(KeyDomain::BelowPosInf)
+            } else {
+                KeyOrder::Total
+            },
+            no_winner: if index {
+                NoWinner::FirstIndex
+            } else {
+                NoWinner::Partial
+            },
         });
     }
     if let Some(effect) = spec.effects.iter().find(|effect| effect.kind == "first") {
@@ -3222,6 +3263,69 @@ mod tests {
             transform.map = Some(("x".to_string(), "x.other".to_string()));
         }
         assert_ne!(make("x").key(), other.key());
+    }
+
+    #[test]
+    fn an_argmin_sentence_reads_to_one_body() {
+        let sentence = "returns the index of the `sample` in `times` with the smallest `(sample - time).abs()` while ignoring a key that is not below positive infinity or `0`";
+        let spec = crate::spec::project_prose("at", sentence).expect("spec");
+        let body = from_spec(&spec).expect("body");
+        let Body::ArgMin {
+            key,
+            target,
+            order,
+            no_winner,
+            ..
+        } = body
+        else {
+            panic!("{body:?}");
+        };
+        assert_eq!(
+            key,
+            ("sample".to_string(), "(sample - time).abs()".to_string())
+        );
+        assert_eq!(target, ArgTarget::Index);
+        assert_eq!(order, KeyOrder::Partial(KeyDomain::BelowPosInf));
+        assert_eq!(no_winner, NoWinner::FirstIndex);
+
+        let sentence = "returns the `event` in `events` with the smallest `event.page` or `None`";
+        let spec = crate::spec::project_prose("earliest", sentence).expect("spec");
+        let body = from_spec(&spec).expect("body");
+        let Body::ArgMin {
+            target,
+            order,
+            no_winner,
+            key,
+            ..
+        } = body
+        else {
+            panic!("{body:?}");
+        };
+        assert_eq!(target, ArgTarget::Element);
+        assert_eq!(order, KeyOrder::Total);
+        assert_eq!(no_winner, NoWinner::Partial);
+        assert_eq!(key, ("event".to_string(), "event.page".to_string()));
+    }
+
+    #[test]
+    fn an_argmin_is_a_sequence_value_tail() {
+        let sentence = "binds `time` to `start`; returns the index of the `sample` in `times` with the smallest `(sample - time).abs()` while ignoring a key that is not below positive infinity or `0`";
+        let spec = crate::spec::project_prose("at", sentence).expect("spec");
+        let body = from_spec(&spec).unwrap_or_else(|error| panic!("{error}: {spec:?}"));
+        let Body::SequenceBody { stmts, tail } = body else {
+            panic!("{body:?}");
+        };
+        assert_eq!(stmts.len(), 1, "{stmts:?}");
+        assert!(
+            matches!(
+                *tail,
+                Body::ArgMin {
+                    target: ArgTarget::Index,
+                    ..
+                }
+            ),
+            "{tail:?}"
+        );
     }
 
     #[test]

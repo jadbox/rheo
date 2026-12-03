@@ -880,8 +880,10 @@ Adapter proof predicates: `domain_preserved`, `tie_preserved`,
 `single_key_eval`/`pure_key`, `sentinel_dead`, `no_capture`. The types and the
 variant are landed; Rust/TS/Python emit the `Index, First, BelowPosInf,
 FirstIndex` row (Rust also `Element, Total, Partial`), and every other policy
-refuses by name. No reader produces the row yet, so it is inert until the
-`spec` rows land.
+refuses by name. The prose reader is landed: `argmin_clause` reads the
+comma-free index/element sentence, `spec`/`sequence` carry `argmin_index` /
+`argmin_element`, and a bind + argmin is a `SequenceBody` tail. The two
+certificates build a `Body::ArgMin`, so `Refinement.op` is `Body::key()`.
 
 **A4 orientation.** `accepted_normalization` requires
 `to.canonical_rank() > from.canonical_rank()` in addition to a no-worse profile
