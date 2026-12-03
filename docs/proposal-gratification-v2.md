@@ -1258,14 +1258,24 @@ derivation, checked soundness. The fixture is
 the doc says `energy >= 1.8`, the body says `energy >= 1.75`; both are printed.
 A doc atom outside the body is a named refusal with no citations.
 
-**C7.19 next law (P0): a verified rewrite receipt.** A finding is not a
-rewrite. Take one code duplicate operation or doc/body guard in a fixture copy,
-choose the authoritative side by a named oracle (the covering test), emit the
-edit, and prove the red-before/green-after live-test receipt. If no oracle
-chooses a side, refuse by name. Falsifier: an edit with no oracle, a red test
-that stays red, or a frozen path edited without a digest commitment.
+**C7.19 a verified rewrite receipt (landed 2026-12-03).** A finding is not a
+rewrite. A fixture copy of the doc/body guard (`doc energy >= 1.8`, `body
+energy >= 1.75`) fails its covering test, the edit changes the body to `1.8`,
+and the same test passes. The receipt carries the doc/body citations, the
+`guard` derivation, the cut, and soundness. Without a covering test the
+receipt is a named refusal: `no covering test names the authoritative side`.
+Tests: `a_contract_repair_has_a_red_then_green_live_test`,
+`a_contract_repair_without_an_oracle_refuses_by_name`.
 
-**C7.10 (after C7.19).** A precision-gated relation admission **per clause**:
+**C7.20 next law (P0): the same live-test receipt on a real repository file.**
+The fixture proves the mechanism; the next slice applies it to a named file in
+this repository, with the frozen-path digest, the red-before/green-after test,
+and the same two-citation receipt. If no oracle or no frozen-safe path exists,
+refuse by name. Falsifier: an edit with no oracle, a red test that stays red, a
+receipt that claims green without running the test, or a frozen path edited
+without a digest commitment.
+
+**C7.10 (after C7.20).** A precision-gated relation admission **per clause**:
 admit one named relation class only when the extractor's gold precision stays
 at or above the 70% gate; otherwise the named refusal stands. The earlier
 sentence-level one-per-unclaimed-sentence gate was 61% and must be re-measured

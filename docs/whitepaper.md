@@ -778,6 +778,12 @@ share one distinction, not two ledgers. A code guard finding (`the doc says
 energy >= 1.8`, `the body says energy >= 1.75`) is that receipt; a check that
 cannot read the doc atom is a named refusal with no citations, never a finding.
 
+**A finding is not a rewrite.** A rewrite needs an oracle that chooses the
+authoritative side and a red-before/green-after test: the covering test fails,
+the edit lands, the same test passes, and the receipt carries the two citations,
+the derivation, the cut, and the verdict. Without an oracle the answer is a
+named refusal, and a frozen path is a digest commitment, not a flag.
+
 **Held-out contradiction result.** The first frozen set of 20 cited pairs
 (12 positives, 5 scoped or quantified near-misses, 3 unprovable) measured
 precision 0.60, recall 0.25, refusal 0.33 before the guard and precision 1.0,

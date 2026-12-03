@@ -400,6 +400,16 @@ review rules for every change.
     prose-only field. Falsifier: the receipt cites one side, or a refused check
     is reported as a finding.
 
+43. **A finding is not a rewrite; a rewrite needs an oracle and a red→green
+    test.** A fixture copy of the doc/body guard (`doc energy >= 1.8`, `body
+    energy >= 1.75`) fails its covering test, the edit changes the body to
+    `1.8`, and the same test passes. The receipt carries the doc/body citations,
+    the derivation, the cut, and soundness. Without a covering test it is a
+    named refusal: `no covering test names the authoritative side`. A frozen
+    path is a digest commitment, not a flag. Falsifier: an edit with no oracle,
+    a red test that stays red, a receipt that claims green without running the
+    test, or a frozen path edited without a digest.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
