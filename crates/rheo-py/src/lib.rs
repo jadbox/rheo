@@ -2906,6 +2906,22 @@ fn py_source(
             out.push_str(&py_sequence(stmts, 1, tail.as_deref())?);
             Ok((out.clone(), out))
         }
+        Body::SequenceBody { stmts, tail } => {
+            // A value tail is the expression emitter's; a statement tail has
+            // no composition in this pass, and refuses by name.
+            if !matches!(
+                tail.as_ref(),
+                rheo_reason::adapter::Body::Fallback { .. }
+                    | rheo_reason::adapter::Body::Quote { .. }
+            ) {
+                return Err("a statement tail is not composed for Python".to_string());
+            }
+            let mut out = format!("{head}\n");
+            out.push_str(&py_sequence(stmts, 1, None)?);
+            let (_, expression) = py_source(name, params, ret, is_async, tail)?;
+            out.push_str(&format!("    return {expression}\n"));
+            Ok((out.clone(), out))
+        }
         Body::Quote { value } => {
             // A quoted value is the source's own expression: the reader
             // attributed it, so the emitter returns it as written.

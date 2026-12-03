@@ -441,6 +441,13 @@ impl Block {
                     .as_ref()
                     .map(|value| Tail::Value(Expr::Text(value.clone()))),
             },
+            Body::SequenceBody { stmts, tail } => {
+                let inner = Block::from_body(tail)?;
+                Block {
+                    stmts: stmts.iter().cloned().chain(inner.stmts).collect(),
+                    tail: inner.tail,
+                }
+            }
             Body::Quote { value } => Block {
                 stmts: Vec::new(),
                 tail: Some(Tail::Value(Expr::Text(value.clone()))),

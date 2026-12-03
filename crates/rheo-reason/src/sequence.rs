@@ -873,6 +873,18 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
         effects.push(effect("type_hint", &fenced(name)?, &fenced(ty)?, "", span));
         return Some(());
     }
+    // A collection quantifier is one value clause: its binder, collection and
+    // predicate are the fields the adapters spell.
+    if let Some((any, pattern, iter, condition)) = crate::spec::quantify_clause(clause) {
+        effects.push(effect(
+            if any { "any" } else { "all" },
+            &pattern,
+            &iter,
+            &condition,
+            span,
+        ));
+        return Some(());
+    }
     // A loop-control statement is a statement: `continue` and `break` have no
     // operand and no clause of their own, so they are restated verbatim.
     if matches!(clause.trim_end_matches(';'), "continue" | "break") {

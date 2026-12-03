@@ -91,13 +91,10 @@ pub fn project_code(
 /// Whether a sentence opens with a backticked name and a statement cue *and*
 /// is a long clause run. A short sentence may be a value in another law; a
 /// long run that the clause grammar declined must not be reinterpreted.
-/// A quantified sentence: the name, then "returns whether any/all <pattern>
-/// in <iter> satisfies <condition>". The same node is `all`; `any` and
-/// `all` differ only in the empty case.
-fn quantify_spec(text: &str, span: &Span) -> Option<Spec> {
-    let text = text.trim();
-    // The owner is the sentence's when it has one; a request states the
-    // clause alone, and the same law reads it.
+/// `returns whether any|all <p> in <xs> satisfies <c>`: the clause's own
+/// fields, with or without the sentence's owner. One law; the adapters spell
+/// the call.
+pub(crate) fn quantify_clause(text: &str) -> Option<(bool, String, String, String)> {
     let rest = strip_owner(text).trim_end_matches('.').trim();
     let rest = rest.strip_prefix("returns whether ")?;
     let (any, rest) = match rest.strip_prefix("any ") {
@@ -112,6 +109,15 @@ fn quantify_spec(text: &str, span: &Span) -> Option<Spec> {
     if !tail.trim().trim_end_matches('.').trim().is_empty() {
         return None;
     }
+    Some((any, pattern, iter, condition))
+}
+
+/// A quantified sentence: the name, then "returns whether any/all <pattern>
+/// in <iter> satisfies <condition>". The same node is `all`; `any` and
+/// `all` differ only in the empty case.
+fn quantify_spec(text: &str, span: &Span) -> Option<Spec> {
+    let text = text.trim();
+    let (any, pattern, iter, condition) = quantify_clause(text)?;
     Some(Spec {
         claim: text.to_string(),
         effects: vec![Effect {
@@ -451,7 +457,11 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
             // unattached binding.
             || effects
                 .iter()
-                .any(|effect| effect.kind == "fallback_default");
+                .any(|effect| effect.kind == "fallback_default")
+            // A collection quantifier is a value tail like the fallback.
+            || effects
+                .iter()
+                .any(|effect| matches!(effect.kind, "any" | "all"));
         if carries {
             return Ok(Spec {
                 claim: lowered.trim().to_string(),

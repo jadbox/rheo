@@ -957,14 +957,6 @@ fn explain_bound(
         };
         match statement {
             TsStatement::Tail(expr) => {
-                // A quantifier after statements has no composed tail node yet;
-                // quoting the expression keeps the round trip exact instead of
-                // claiming a mechanism the writer cannot place.
-                if quantifier_call(expr).is_some() {
-                    let text = format!("{} returns {}", fence(name), fence(expr));
-                    clauses.push(strip_lead(name, &text)?.trim_end_matches('.').to_string());
-                    break;
-                }
                 // A tail that denotes a value the laws do not name (a spread,
                 // an object literal) is still read: it is quoted, and its
                 // provenance stays the code span. Projection decides whether
@@ -3899,6 +3891,21 @@ fn ts_statements(body: &rheo_reason::adapter::Body) -> Result<Option<String>, St
             }
             Ok(Some(out))
         }
+        Body::SequenceBody { stmts, tail } => {
+            let mut out = ts_sequence_with_tail(stmts, 1, None)?;
+            match tail.as_ref() {
+                // A statement tail (a scan binds its own locals) already ends
+                // in its return; a value tail is spelled by the expression
+                // emitter.
+                Body::Scan { .. } => {
+                    if let Some(tail) = ts_statements(tail)? {
+                        out.push_str(&tail);
+                    }
+                }
+                _ => out.push_str(&format!("  return {};\n", ts_expression(tail)?)),
+            }
+            Ok(Some(out))
+        }
         Body::LoopThen {
             seed,
             init,
@@ -4939,7 +4946,8 @@ fn ts_expression(body: &rheo_reason::adapter::Body) -> Result<String, String> {
         | Body::Restate { .. }
         | Body::LoopThen { .. }
         | Body::Recover { .. }
-        | Body::Sequence { .. } => Err(
+        | Body::Sequence { .. }
+        | Body::SequenceBody { .. } => Err(
             "a statement body (state or guard chain) needs a statement emitter; \
              the TypeScript adapter emits expressions only"
                 .to_string(),
@@ -5488,7 +5496,7 @@ mod tests {
     }
 
     #[test]
-    fn a_quantifier_after_statements_stays_a_quoted_tail() {
+    fn a_quantifier_after_statements_is_named() {
         let source = "export function isTextFileByName(filename: string): boolean {\n  const textExtensions = Object.values(FileExtensionText);\n  return textExtensions.some((ext: FileExtensionText) => filename.toLowerCase().endsWith(ext));\n}\n";
         let explanation = explain_function(source, "isTextFileByName").expect("explain");
         assert!(
@@ -5496,7 +5504,9 @@ mod tests {
             "{explanation}"
         );
         assert!(
-            explanation.contains("returns `textExtensions.some((ext: FileExtensionText) =>"),
+            explanation.contains(
+                "returns whether any `ext: FileExtensionText` in `textExtensions` satisfies"
+            ),
             "{explanation}"
         );
         let spec = rheo_reason::adapter::project_prose("t", &explanation).expect("project");

@@ -17,6 +17,23 @@ fn case(tag: &str) -> PathBuf {
 }
 
 #[test]
+fn a_bound_fallback_reads_and_writes_in_python() {
+    // The shared builder once spelled \`??\` here, which is TypeScript's. The
+    // tail is now the mechanism body, so Python writes its own \`or\`.
+    let source = "def pick(a, b):\n    x = a\n    return x or b\n";
+    let explanation = rheo_py::explain_function(source, "pick").expect("explain");
+    assert!(
+        explanation.contains("binds `x` to `a`")
+            && explanation.contains("when present; otherwise `b`"),
+        "{explanation}"
+    );
+    let spec = rheo_reason::adapter::project_prose("pick", &explanation).expect("project");
+    let made = rheo_py::synthesize_spec("pick", "a, b", &spec).expect("emit");
+    assert!(!made.source.contains("??"), "{}", made.source);
+    assert_eq!(made.source, source);
+}
+
+#[test]
 fn a_fallback_reads_and_writes_as_one_value() {
     let made = synthesize(
         "add a function named pick that returns `a` when present; otherwise `b` when present; otherwise `\"none\"`",

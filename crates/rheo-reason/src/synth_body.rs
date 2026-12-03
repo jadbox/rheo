@@ -323,6 +323,13 @@ pub enum Body {
         stmts: Vec<crate::block::Stmt>,
         tail: Option<String>,
     },
+    /// A statement run whose value is a declared mechanism body. The tail is
+    /// the body itself, so each adapter spells its own syntax; a string tail
+    /// would put one language's spelling in the shared IR.
+    SequenceBody {
+        stmts: Vec<crate::block::Stmt>,
+        tail: Box<Body>,
+    },
     /// A loop that accumulates, then bindings and a returned tail.
     LoopThen {
         seed: String,
@@ -561,6 +568,16 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
         .iter()
         .find(|effect| matches!(effect.kind, "any" | "all"))
     {
+        // A quantifier that is the whole body is one expression. Beside other
+        // clauses it is the sequence's value tail, not a body that swallows
+        // them.
+        if !spec
+            .effects
+            .iter()
+            .all(|effect| matches!(effect.kind, "any" | "all"))
+        {
+            return sequence_body(spec);
+        }
         return Ok(Body::Quantify {
             any: effect.kind == "any",
             pattern: effect.subject.clone(),
@@ -1412,22 +1429,43 @@ fn sequence_body(spec: &Spec) -> Result<Body, String> {
         if values.is_empty() {
             return Err("a fallback needs one value".to_string());
         }
-        let mut expression = values.join(" ?? ");
-        expression.push_str(&format!(" ?? {default}"));
         effects.truncate(at);
+        let tail = Body::Fallback { values, default };
         if effects.is_empty() {
-            return Ok(Body::Sequence {
-                stmts: Vec::new(),
-                tail: Some(expression),
-            });
+            return Ok(tail);
         }
         let (stmts, body_tail) = build_sequence(&effects)?;
         if body_tail.is_some() {
             return Err("a fallback tail follows a returned value".to_string());
         }
-        return Ok(Body::Sequence {
+        return Ok(Body::SequenceBody {
             stmts,
-            tail: Some(expression),
+            tail: Box::new(tail),
+        });
+    }
+    // A quantifier at the end of a run is the value tail, too.
+    if let Some(at) = effects
+        .iter()
+        .position(|effect| matches!(effect.kind, "any" | "all"))
+    {
+        let effect = effects[at].clone();
+        effects.truncate(at);
+        let tail = Body::Quantify {
+            any: effect.kind == "any",
+            pattern: effect.subject,
+            iter: effect.relation,
+            condition: effect.object,
+        };
+        if effects.is_empty() {
+            return Ok(tail);
+        }
+        let (stmts, body_tail) = build_sequence(&effects)?;
+        if body_tail.is_some() {
+            return Err("a quantifier tail follows a returned value".to_string());
+        }
+        return Ok(Body::SequenceBody {
+            stmts,
+            tail: Box::new(tail),
         });
     }
     // A reduction that is the sequence's value tail: the clauses before it
@@ -2264,6 +2302,11 @@ pub fn signature(name: &str, body: &Body) -> Signature {
             } else {
                 Type::Unit
             },
+        },
+        Body::SequenceBody { tail, .. } => Signature {
+            name: name.to_string(),
+            params: Vec::new(),
+            ret: signature(name, tail).ret,
         },
         Body::Quote { .. } => Signature {
             name: name.to_string(),

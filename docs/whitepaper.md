@@ -1632,15 +1632,22 @@ refuses. The clause leads with its subject like every other clause, and a
 fallback after statements is the sequence's value tail, not a body that swallows
 them: the binding before it stays a statement.
 
+**A mechanism tail is a body, not a spelling.** When a mechanism is the value
+of a statement run, the tail is the body node itself; each adapter spells it
+in its own syntax. A shared string tail (`a ?? b`) would put one language's
+spelling in the IR and make the other writers emit it, so the reader composes a
+`SequenceBody` and the TypeScript writer emits `??`, Rust its `Option` form,
+Python `or`. This is the same composition for a bound quantifier.
+
 **A collection quantifier is one body.** `returns whether any|all <p> in <xs>
 satisfies <c>` carries the binder, the collection, and the predicate; `any` and
 `all` differ only in the empty case. TypeScript spells `xs.some((p) => c)` and
 `.every`, Rust `xs.iter().any(|p| c)` and `all`, and the TypeScript reader keeps
 the callback's own parameter text — a type annotation included — so the reprint
 is byte-exact. A bare `p => c` and a statement-bodied callback are different
-spellings the emitter does not write: they stay quotes. A quantifier that
-follows statements has no composed tail node yet, so it is quoted rather than
-named; the family stays attributable and exact.
+spellings the emitter does not write: they stay quotes. A quantifier after
+statements is the sequence's value tail, composed as the mechanism body, so it
+is named like a whole-body one.
 
 **A delimiter scan is one body.** `counts the <delimiter> in S and returns the
 index of the last occurrence when the count is odd; otherwise <default>`

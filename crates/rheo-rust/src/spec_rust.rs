@@ -258,6 +258,28 @@ pub(crate) fn synth_rust_body(
                 expected: false,
             })
         }
+        Body::SequenceBody { stmts, tail } => {
+            let signature = signature.ok_or(
+                "a sequence with a mechanism tail needs the declared signature of the function",
+            )?;
+            let name = signature
+                .split("fn ")
+                .nth(1)
+                .and_then(|rest| rest.split('(').next())
+                .map(|name| name.trim().to_string())
+                .ok_or("the signature has no function name")?;
+            let mut text = rust_sequence(stmts, 0, false)?;
+            let made = synth_rust_body(tail, Some(signature), claim)?;
+            text.push_str(&made.body);
+            Ok(Generated {
+                source: function_source(signature, &text),
+                name,
+                body: text,
+                params: made.params,
+                sample: Vec::new(),
+                expected: false,
+            })
+        }
         Body::LoopThen {
             seed,
             init,
@@ -3275,5 +3297,23 @@ mod binding_tail_tests {
             ),
             "{flat}"
         );
+    }
+
+    #[test]
+    fn a_bound_fallback_never_borrows_typescripts_spelling() {
+        let spec = rheo_reason::adapter::project_prose(
+            "t",
+            "`f` binds `x` to `a`; returns `x` when present; otherwise `None`",
+        )
+        .expect("spec");
+        let body = rheo_reason::adapter::from_spec(&spec).expect("body");
+        let made = crate::synth_rust_body(
+            &body,
+            Some("pub fn f(a: Option<i64>) -> Option<i64>"),
+            &spec.claim,
+        )
+        .expect("emit");
+        assert!(!made.body.contains("??"), "{}", made.body);
+        assert!(made.body.contains("unwrap_or"), "{}", made.body);
     }
 }
