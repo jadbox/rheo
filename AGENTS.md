@@ -261,6 +261,12 @@ review rules for every change.
     propose a cut` and the clause guard refused it; the surviving cut is one
     unique sentence with 0 other claim diff.
 
+28. **A compaction is bounded by its reader.** Measure characters by skip cause
+    before adding another fold law. Measured: 67.4% of 40-doc characters are
+    unparsed, the essential class is 28.8%, the render is only 2.3% shorter,
+    and the 1,758 read skips are led by no-verb 25,157 chars and no terminal
+    period 9,732.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

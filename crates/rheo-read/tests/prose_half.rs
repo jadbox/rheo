@@ -84,6 +84,8 @@ fn a_document_line_is_a_claim_effect_that_renders_itself() {
     let mut exact = 0usize;
     let mut binding_on_line = 0usize;
     let mut reasons: BTreeMap<String, usize> = BTreeMap::new();
+    let mut skip_chars: BTreeMap<String, usize> = BTreeMap::new();
+    let mut claim_chars = 0usize;
     for (id, path, _sha) in &rows {
         let text = fs::read_to_string(gold_dir().join(format!("{id}.md")))
             .unwrap_or_else(|error| panic!("{id}: {error}"));
@@ -127,8 +129,17 @@ fn a_document_line_is_a_claim_effect_that_renders_itself() {
             binding_on_line += 1;
         }
         skips += document.skipped.len();
+        for spec in &document.specs {
+            claim_chars += spec.claim.chars().count();
+        }
         for skip in &document.skipped {
-            *reasons.entry(skip.reason.clone()).or_default() += 1;
+            let count = reasons.entry(skip.reason.clone()).or_default();
+            *count += 1;
+            let line = lines[skip.span.line.saturating_sub(1)];
+            *skip_chars.entry(skip.reason.clone()).or_default() += line.chars().count();
+            if std::env::var_os("RHEO_PROSE_SKIP_SAMPLES").is_some() && *count <= 3 {
+                println!("skip sample [{}]: {}", skip.reason, line.trim());
+            }
         }
     }
     println!(
@@ -136,6 +147,8 @@ fn a_document_line_is_a_claim_effect_that_renders_itself() {
         rows.len()
     );
     println!("skips by reason: {reasons:?}");
+    println!("claim chars: {claim_chars}");
+    println!("skip chars by reason: {skip_chars:?}");
     assert_eq!(exact, claims);
     assert_eq!(binding_on_line, claims);
 }

@@ -1121,6 +1121,18 @@ number. Cross-document duplication is real: **10 duplicate claim keys** and
 **5 duplicate essential sentences** across the 40 docs. The next semantic law
 is therefore **document-set identity**, not another definitional variant.
 
+**Coverage census (2026-12-03).** The reader extracts **2,258** claims over the
+40 docs; the graph admits **772** and marks **309** candidate. The 1,758 read
+skips, in characters: code fence **20,125**, heading **8,586**, no verb in the
+declared lexicon **25,157** (391), no terminal period **9,732** (204), not a
+declarative claim **2,850** (37), table row **9,982** (150). The compact
+`essential` class is **91,627 / 317,946** characters (**28.8%**); **67.4%** is
+`other unparsed`. The 2.3% render shrink is therefore a coverage artifact: the
+fold acts on the admitted/essential quarter while the reader never sees the
+rest. The next test is a **reader law for the largest real class** (no-verb /
+auxiliary), plus a candidate-claim class in the compact; document-set identity
+(10 claim keys, 5 sentences) is real but secondary.
+
 **P1 items.** C7.5 document-set fold (the 40 docs are a set: same key across
 docs, cross-doc contradiction with two citations); C7.6 a counterexample
 corpus (one named fixture per measured wrong rewrite) plus an adapter-thinness
