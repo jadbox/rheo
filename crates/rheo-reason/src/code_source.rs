@@ -1147,13 +1147,12 @@ mod raw_mask_tests {
 
     #[test]
     fn a_raw_string_has_no_escapes() {
-        let text = r##"let a = r"c:\"; let `x` = 1;"##;
+        let text = r##"let a = r"c:\"; let z = `x`;"##;
         let mask = code_mask(text);
         let tick = text.find('`').expect("backtick");
-        assert!(
-            mask[tick],
-            "a backtick after the literal is masked:\n{text}"
-        );
+        assert!(!mask[tick], "a template's own backtick is data:\n{text}");
+        let z = text.find("let z").expect("code after");
+        assert!(mask[z], "the code after the literal is masked:\n{text}");
         let content = text.find("c:\\").expect("content");
         assert!(!mask[content], "the raw string content is code:\n{text}");
     }
@@ -1217,7 +1216,27 @@ mod slice_tests {
 
 #[cfg(test)]
 mod expression_tests {
-    use super::{is_expression, prose_between_spans};
+    use super::{code_mask, is_expression, normalize_code, prose_between_spans};
+
+    #[test]
+    fn normalization_keeps_literal_whitespace() {
+        assert_ne!(
+            normalize_code("const a = `x  y`;"),
+            normalize_code("const a = `x y`;")
+        );
+        assert_eq!(
+            normalize_code("const  a = 1;"),
+            normalize_code("const a = 1;")
+        );
+    }
+
+    #[test]
+    fn a_template_literal_is_data() {
+        let text = "returns `a\nwhen x\nb`.";
+        let mask = code_mask(text);
+        let at = text.find("when").expect("cue");
+        assert!(!mask[at], "a cue inside a template is data");
+    }
 
     #[test]
     fn prose_between_spans_is_not_one_value() {
@@ -1265,17 +1284,31 @@ mod expression_tests {
 /// language ignores: a newline before `.method()` and `a.method()` are the
 /// same program. Fold whitespace, then drop it beside punctuation.
 pub fn normalize_code(text: &str) -> String {
-    let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let mut out = String::with_capacity(collapsed.len());
-    let mut chars = collapsed.chars().peekable();
-    while let Some(ch) = chars.next() {
-        if ch == ' ' {
-            let previous = out.chars().last();
-            let next = chars.peek().copied();
-            let binds_left = matches!(next, Some('.' | ',' | ')' | ']' | '}' | ';' | '?' | ':'));
-            let opens = matches!(previous, Some('(' | '[' | '{' | '.' | '!' | '&' | '*'));
-            if binds_left || opens {
-                continue;
+    // Whitespace inside a string or template literal is data: two bodies that
+    // differ there are different programs, so only code whitespace collapses.
+    let mask = code_mask(text);
+    let chars: Vec<char> = text.chars().collect();
+    let offsets: Vec<usize> = text.char_indices().map(|(at, _)| at).collect();
+    let mut out = String::with_capacity(text.len());
+    let mut pending = false;
+    for (at, ch) in chars.iter().copied().enumerate() {
+        let code = mask.get(offsets[at]).copied().unwrap_or(true);
+        if code && ch.is_whitespace() {
+            pending = true;
+            continue;
+        }
+        if pending {
+            pending = false;
+            let keep = if code {
+                let previous = out.chars().last();
+                let binds_left = matches!(ch, '.' | ',' | ')' | ']' | '}' | ';' | '?' | ':');
+                let opens = matches!(previous, Some('(' | '[' | '{' | '.' | '!' | '&' | '*'));
+                !(binds_left || opens)
+            } else {
+                true
+            };
+            if keep && !out.is_empty() {
+                out.push(' ');
             }
         }
         out.push(ch);
@@ -1409,6 +1442,18 @@ pub fn has_block_brace(text: &str) -> bool {
 /// not a block delimiter. A raw string has no escapes and ends only at a `"`
 /// followed by its own `#` run, so a `"` in its content is data too.
 pub fn code_mask(text: &str) -> Vec<bool> {
+    code_mask_inner(text, true)
+}
+
+/// The mask for a language that does not spell a literal with a backtick: a
+/// backtick is code unless a string, char literal, raw string, or comment
+/// holds it. A prose fence stays code, so a fence can be stripped without
+/// touching a char literal (`` '`' ``) that is data.
+pub fn code_mask_without_templates(text: &str) -> Vec<bool> {
+    code_mask_inner(text, false)
+}
+
+fn code_mask_inner(text: &str, templates: bool) -> Vec<bool> {
     let bytes = text.as_bytes();
     let mut mask = vec![true; bytes.len()];
     let mut at = 0usize;
@@ -1457,6 +1502,8 @@ pub fn code_mask(text: &str) -> Vec<bool> {
                 }
                 at += 1;
             }
+        } else if templates && bytes[at] == b'`' {
+            at = mask_template(bytes, &mut mask, at);
         } else if bytes[at] == b'\'' && opens_single_quote(text, at) {
             mask[at] = false;
             at += 1;
@@ -1478,6 +1525,79 @@ pub fn code_mask(text: &str) -> Vec<bool> {
         }
     }
     mask
+}
+
+/// Mask a template literal: its text is data, its `${ … }` interpolations are
+/// code (a name inside `${…}` is a reference, not template text). Returns the
+/// index after the closing backtick.
+fn mask_template(bytes: &[u8], mask: &mut [bool], start: usize) -> usize {
+    let mut at = start;
+    mask[at] = false;
+    at += 1;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'\\' => {
+                mask[at] = false;
+                at += 1;
+                if at < bytes.len() {
+                    mask[at] = false;
+                    at += 1;
+                }
+            }
+            b'`' => {
+                mask[at] = false;
+                return at + 1;
+            }
+            b'$' if bytes.get(at + 1) == Some(&b'{') => {
+                mask[at] = true;
+                mask[at + 1] = true;
+                at += 2;
+                let mut depth = 1i32;
+                while at < bytes.len() && depth > 0 {
+                    match bytes[at] {
+                        b'{' => {
+                            depth += 1;
+                            mask[at] = true;
+                            at += 1;
+                        }
+                        b'}' => {
+                            depth -= 1;
+                            mask[at] = true;
+                            at += 1;
+                        }
+                        b'`' => at = mask_template(bytes, mask, at),
+                        b'"' | b'\'' => {
+                            let open = bytes[at];
+                            mask[at] = false;
+                            at += 1;
+                            while at < bytes.len() {
+                                mask[at] = false;
+                                if bytes[at] == b'\\' {
+                                    at += 1;
+                                    if at < bytes.len() {
+                                        mask[at] = false;
+                                    }
+                                } else if bytes[at] == open {
+                                    at += 1;
+                                    break;
+                                }
+                                at += 1;
+                            }
+                        }
+                        _ => {
+                            mask[at] = true;
+                            at += 1;
+                        }
+                    }
+                }
+            }
+            _ => {
+                mask[at] = false;
+                at += 1;
+            }
+        }
+    }
+    at
 }
 
 /// Whether the `'` at `at` opens a char literal rather than a lifetime.

@@ -10,8 +10,9 @@ pub use crate::block::{Expr, Stmt, block_statement, compound_update, expression_
 pub use crate::code_eval::{Value, evaluate};
 pub use crate::code_phrase::{Language, element_predicate, translate};
 pub use crate::code_source::{
-    closes_char, code_mask, declares_unit, function_slice, has_block_brace, is_expression,
-    library_function_names, normalize_code, opens_regex, skip_regex, strip_block_comments,
+    closes_char, code_mask, code_mask_without_templates, declares_unit, function_slice,
+    has_block_brace, is_expression, library_function_names, normalize_code, opens_regex,
+    skip_regex, strip_block_comments,
 };
 pub use crate::optimize::Lexicon;
 pub use crate::prose::{

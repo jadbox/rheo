@@ -2385,7 +2385,9 @@ fn threshold_binder(claim: &str) -> Option<String> {
 /// string, a char literal, a raw string, or a comment is data. Only one that
 /// survives as syntax is a leaked prose sentence.
 fn leaked_at(text: &str) -> Option<usize> {
-    let mask = rheo_reason::adapter::code_mask(text);
+    // Rust has no template literal: a backtick is code unless a string, char
+    // literal, raw string, or comment holds it.
+    let mask = rheo_reason::adapter::code_mask_without_templates(text);
     text.char_indices()
         .find(|(at, ch)| *ch == '`' && mask.get(*at).copied().unwrap_or(false))
         .map(|(at, _)| at)

@@ -1,7 +1,9 @@
 # Proposal — Gratification by Residue: the span is the unit of acceptance
 
-**Status:** proposed. No behaviour change yet. The whitepaper is unchanged until
-a gate passes; if the probe refuses the premise, this document is the loser.
+**Status:** rejected by Phase 0 (2026-12-02); **recorded loser**. Phases 1–6
+are not built. One measurement survives as a deferred trigger: line laws before
+the per-function gate (see *Refinement*). The whitepaper is unchanged; if the
+trigger fires, a new proposal starts from that body.
 
 **Target:** `tasks.md` item 1 (the refusal tails, by class), then item 4 (the
 optimizer's remaining churn). A companion decision paper is written only after
@@ -255,8 +257,8 @@ go/no-go.
   gate is expected to pass.
 - **Stop rule.** If `moved_with_frozen - moved_without_frozen = 0` for every
   body in every corpus, and the bucket shows the refusals are naming and
-  declaration laws, stop. Record the loser. Do not build Phases 1–5. The known
-  tmpagent result already warns this may happen: 56 of 61 refusals are unnamed
+  declaration laws, stop. Record the loser. Do not build Phases 1–6. The known
+  tmpagent result already warned this may happen: 56 of 61 refusals are unnamed
   callables, which a frozen span cannot fix.
 
 ## 5. The plan
@@ -524,3 +526,48 @@ needed here.
 body where freezing that span enables at least one proved move elsewhere
 (`partial_yield > 0`). Until then, effort belongs to the clause/mechanism
 tables and the binding-preserving rewrites, not to a residue mask.
+
+## Refinement (2026-12-02) — the operative split, and what survives
+
+The stop rule fired correctly, but its stated reason was a proxy. The operative
+distinction is not "names a span" but **reader-side unknown vs writer-side
+unsafe**:
+
+- A **reader-side** refusal is a span the reader cannot represent. That is the
+  mask's domain.
+- A **writer-side** refusal is a law that would erase a binding or break a
+  borrow. That is the guard's domain (`erased_binding`, `borrowed_initializer`,
+  the comment guard).
+
+Every current refusal is writer-side: 4 borrow, 4 multi-use/closure, 3 on
+`itoa`; the population shrank from 15 to 8 while this proposal was open.
+Freezing a binding declaration is locatable, but it contradicts the move that
+erases it (L1.2/L4), so the freeze enables nothing. The recent laws are not L7
+lifts: they delete the binding; a lift preserves the frozen bytes and adds a
+witness elsewhere. They refine L1.2's witness (use-coverage), not the mask.
+
+**What survives — one measurement, not a mask.** The gate reorder is still a
+real defect in principle. The trigger is a counter:
+
+`gate_blocked_moves` = bodies where the reader refuses ∧ a line-law splice
+passes `erased_binding`, `borrowed_initializer`, the comment guard, and the
+suite.
+
+If `gate_blocked_moves > 0` on a clean corpus, reorder the line laws before the
+per-function gate. **Falsifier:** a body where the unreadable span's free names
+or order decide a move's safety, so a plain splice is unsound and only a mask
+lets the rest move. That is the mask's true reopen condition; until it appears,
+the counter is the work, not the mask.
+
+**The guard is necessary, not sufficient.** The one unsafe partial rewrite was
+caught by the compiler (E0716), not by `free_names`. `free_names` is a lexical
+backstop; the compiler and the covering test remain the oracle. If the mask is
+ever built, this caveat is a law, not a note.
+
+**Lesson.** A proposal must name a *stable* refusal class, measured after the
+cheap laws have fired. The 15→8 shrink is the general lesson: the proposal was
+chasing a set that better laws were already dissolving.
+
+**L7 stays parked, not deleted.** It was never a response to writer-side
+refusals. Its trigger is a frozen span that survives the adapter table, or a
+refusal that names a span; with no frozen spans it has no consumer.

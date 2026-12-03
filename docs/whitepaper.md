@@ -1750,6 +1750,17 @@ loop tail refuse it by name rather than splice the sentence into the body. A
 fence is a run of backticks, so a template literal inside a triple-fenced span
 is data, and an unclosed run is not a fence.
 
+**A literal is data, not layout.** A template literal is masked like a string,
+so a prose cue inside it is data and a `${…}` is template text to the cue scan.
+Re-indentation changes only code lines: a line that starts inside a literal
+keeps its leading spaces, because they are part of the value. The comparison
+that decides "exact" collapses code whitespace only; literal whitespace is
+compared byte for byte. A fence's width is its own, so a value that contains a
+backtick is fenced wider (`` `` `x` `` ``) and one backtick does not close it.
+A declared parameter list is the request's own signature whether or not it
+states the return type: `f(...xs: number[])` keeps its rest marker instead of
+taking the body's inferred parameters.
+
 **A backwards digit write is a side effect, not a value.** `writes the decimal
 digits of `V` backwards into `O`` is `while V >= 10 { O = O.sub(1); *O = b'0' +
 (V % 10) as u8; V /= 10 }` then the final digit. It returns nothing: the caller

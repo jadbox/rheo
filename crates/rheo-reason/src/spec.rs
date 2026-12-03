@@ -3350,17 +3350,42 @@ fn recover_effects(text: &str, span: &Span) -> Option<Vec<Effect>> {
 /// its inner backticks; a backtick inside a string or comment is data.
 pub fn unfence_code(text: &str) -> String {
     let text = text.trim();
-    let ticks = text.chars().take_while(|ch| *ch == '`').count();
-    if ticks >= 2 && text.ends_with(&"`".repeat(ticks)) {
+    // A fence that encloses the whole text is quoting one span, and its width
+    // is the run's own: `` `` `x` `` `` is a template literal, `x` is a name.
+    if enclosing_fence(text).is_some() {
         return unfence_span(text);
     }
-    let mask = crate::code_source::code_mask(text);
+    // An inline span in prose is quoted text, not a literal: drop the marks.
+    // A backtick inside a char literal is data and stays.
+    let mask = crate::code_source::code_mask_without_templates(text);
     text.char_indices()
         .filter(|(at, ch)| !(*ch == '`' && mask.get(*at).copied().unwrap_or(true)))
         .map(|(_, ch)| ch)
         .collect::<String>()
         .trim()
         .to_string()
+}
+
+/// The width of a backtick fence enclosing the whole text, when no interior
+/// run of that width exists (the closing fence is unique).
+fn enclosing_fence(text: &str) -> Option<usize> {
+    let ticks = text.chars().take_while(|ch| *ch == '`').count();
+    if ticks == 0 || text.len() <= 2 * ticks || !text.ends_with(&"`".repeat(ticks)) {
+        return None;
+    }
+    let inner = &text[ticks..text.len() - ticks];
+    let mut run = 0usize;
+    for ch in inner.chars() {
+        if ch == '`' {
+            run += 1;
+            if run >= ticks {
+                return None;
+            }
+        } else {
+            run = 0;
+        }
+    }
+    Some(ticks)
 }
 
 /// A chain arm's condition: a code expression verbatim, or a prose
@@ -4622,12 +4647,25 @@ fn fold_spec(text: &str, allowed: &[String]) -> Option<Fold> {
 /// `` `name` binds `x` to `<expr>` and returns `<expr>` ``. The expressions are
 /// kept verbatim: the spec carries a call, it does not invent one.
 /// `returns ``X``.` with no clause cue: a single code-shaped value.
+/// Drop a leading fenced span and the space after it. A value that itself
+/// contains backticks is fenced wider (`` `` `x` `` ``), so the run's own width
+/// is the fence: one backtick does not end a two-backtick span.
+fn strip_leading_span(text: &str) -> &str {
+    let ticks = text.chars().take_while(|ch| *ch == '`').count();
+    if ticks == 0 {
+        return text;
+    }
+    let fence = "`".repeat(ticks);
+    let after = &text[ticks..];
+    match after.find(&fence) {
+        Some(at) => after[at + ticks..].trim_start(),
+        None => text,
+    }
+}
+
 fn quoted_return(text: &str) -> Option<String> {
     let text = text.trim();
-    let rest = text
-        .strip_prefix('`')
-        .and_then(|after| after.find('`').map(|close| after[close + 1..].trim_start()))
-        .unwrap_or(text);
+    let rest = strip_leading_span(text);
     // A one-letter owner is written bare (`f returns …`): the name is the
     // first token before ` returns `, fenced or not.
     let rest = match rest.strip_prefix("returns ") {

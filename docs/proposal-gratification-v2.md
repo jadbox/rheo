@@ -1,6 +1,7 @@
 # Proposal v2 — The Move Calculus: repair, fold, and prose under one witness
 
-**Status:** proposed. Phase 0 is measurement only; no code until a counter fires.
+**Status:** proposed. Phase 0 counters first; R1 ships only the slices a counter
+names. No code before G0.
 
 **Supersedes:** `docs/proposal-gratification.md` (recorded loser: the mask had
 no consumer; the current refusals are writer-side, not reader-side).
@@ -62,8 +63,8 @@ projections" claim applied to action.
   The most direct fold is the shortest law sequence, with a tie-break on
   residue — not the shortest byte string.
 - **M5 — ledger.** Every move is recorded in one `MoveLedger`; the final
-  artifact carries it. `check` verifies the ledger without re-running the
-  search.
+  artifact carries it. `rheo receipt` verifies the ledger without re-running
+  the search.
 - **M6 — lift (parked).** A frozen span that survives the adapter table may be
   lifted by an attested witness — a definition, contract, composition,
   reification, or alias. No frozen span, no lift. This is v1's L7, kept as a
@@ -200,6 +201,14 @@ Prose is the third projection, and the strongest test: a claim and an effect
 share one `Spec`; the same `Move` / `Frozen` / `Witness` / `Ledger` runs on
 both. The reader is the adapter; the ledger is the oracle.
 
+- [ ] **P5.0 the assess intent** — `report on <file>`, `analyze <file>`,
+  `assess <file>`, and `what does this say, and does it contradict itself?` are
+  one intent, `AskIntent::Assess`. The first three are aliases; the question is
+  the canonical spelling. The table is closed and exact: a phrase plus a prose
+  target. A code target routes to the code audit, never the prose table. An
+  unlisted phrasing falls through or refuses by name; it never becomes `Assess`
+  by similarity. The answer is the claim table, the contradiction pair, and
+  `Unknown` — not a summary.
 - [ ] **P5.1 claim graph** — a document projects to claims as nodes; supports,
   aliases, and contradiction pairs are edges. Each claim keeps its span.
 - [ ] **P5.2 claim fold** — `fold(doc) -> (claim laws, canonical claim set)`.
@@ -222,23 +231,29 @@ both. The reader is the adapter; the ledger is the oracle.
 **Gate G5:** a 200-claim document compacts to the same ledger under claim-order
 permutation; a paraphrase pair with the same ledger but different compaction
 names the missing law; `audit` still returns `Unknown` for an unparsable
-claim; a cut without a re-extract witness refuses.
+claim; a cut without a re-extract witness refuses; the three aliases and the
+canonical question return identical rows; `analyze <code-file>` routes to the
+code audit; a six-document public fixture (council report, news article, patient leaflet,
+product recall, charity report, terms of service) covers stated, conflicts,
+`Unknown`, and forecast, and its near-misses are not conflicts.
 
 **Falsifier:** a summary counted as compaction; a cut without a witness; a claim
-order that changes the verdict; a "most concise" claim that drops a span.
+order that changes the verdict; a "most concise" claim that drops a span;
+`report on` returns a paragraph; `analyze <code-file>` returns the prose
+table; an unlisted phrasing is silently mapped.
 
 ## 9. Phase 6 — the ledger and the oracle
 
 - [ ] **S6.1 one ledger** — a repair plan, a fold, and a prose compaction produce
   the same `MoveLedger` shape.
-- [ ] **S6.2 `check` verifies the ledger** — every witness, every frozen
-  constraint, every round-trip; a tampered move fails.
+- [ ] **S6.2 `rheo receipt` verifies the ledger** — every witness, every
+  frozen constraint, every round-trip; a tampered move fails.
 - [ ] **S6.3 M6 stays parked** — the lift activates only when a frozen span
   survives the adapter table, or a refusal names a span. No frozen span, no
   lift.
 
-**Gate G6:** one ledger shape; `check` rejects a tampered move; no model in the
-answer path; no second retrieval path.
+**Gate G6:** one ledger shape; `rheo receipt` rejects a tampered move; no model
+in the answer path; no second retrieval path.
 
 **Falsifier:** a second ledger type; a witness that is not a proof; a lift with
 no source span.
@@ -258,12 +273,19 @@ zeros; yields are measured, never targeted before G0.
 | `fold_contract_diff` | folds whose projection differs from the source contract | **0** |
 | `prose_cut_without_witness` | cuts not re-extracted to the same ledger | **0** |
 | `prose_order_drift` | documents whose ledger differs under claim permutation | **0** |
+| `assess_alias_drift` | the three assess aliases and the canonical question produce different rows | **0** |
 | `detour_needed` | failures that require a two-step deferred path | measured |
 | `repeat_blocked` | paths needing the same edit twice | measured |
 | `gate_blocked_moves` | bodies where the per-function gate blocks a proved law | measured |
 | `law_yield` | bodies a new law fires on | measured |
 | `fold_law_count` | laws in the canonical fold | measured |
 | `prose_gap` | paraphrase pairs with the same ledger but different forms | reported |
+| `public_claim_yield` | public claims extracted ÷ hand-labeled claims | measured |
+| `public_conflict_precision` | true conflicts ÷ all reported conflicts | **1.0** |
+| `public_conflict_recall` | true conflicts found ÷ all labeled conflicts | measured |
+| `public_unknown_recall` | `Unknown` rows that name the missing link ÷ all labeled unknowns | measured |
+| `public_summary_leak` | public answers that narrate instead of tabulate | **0** |
+| `public_genre_gap` | technical yield − public yield | reported |
 
 Baseline: `tasks.md` at the implementing commit — Rust 4347 / 0; Python
 5739/5766; TSX 290/299; tmpagent 1335/1398; prose 2258 claims over 40 docs,
@@ -304,39 +326,222 @@ The proposal is rejected if any of these holds:
   goal: a failing test, a borrow error, a broken API, a contract that must not
   change.
 - Not a summarizer. Prose compaction is a projection, not a new text.
+- Not a general public-prose claim. The public table is bounded to the measured
+  public genres; a document outside them is a named refusal.
+- Not one score across genres. The technical and public corpora are reported
+  separately; an average hides the gap.
+- Not a summary on failure. If the table cannot be produced, the view names what
+  it could not read; it does not narrate.
 - Not a new logic or a second algebra. The fragment is unchanged.
 - Not a scalar score. The frontier is a partial order on form.
 - Not a model in the answer path.
 - Not "most concise in bytes." The form is the law, not the length.
 - Not a ZX/quantum surface. The default is symbolic (`Q = 0`).
 
-## 14. Rollout and stop rules
+## 14. Rollout — the best-bang phases
 
-1. Run Phase 0. Record every counter and the bucket. **If a counter's class has
-   no reproduced body, close that slice.**
-2. Ship Phase 1. The clean corpus must be byte-identical.
-3. Ship Phase 2. `frozen_violation = 0` before Phase 3.
-4. Ship Phase 3 only if `detour_needed > 0`.
-5. Ship Phase 4. A law that never fires is a loser; a non-joinable pair is
-   named, not hidden.
-6. Ship Phase 5 only after Phase 1 and the prose counters. The re-extract
-   witness is the gate.
-7. Ship Phase 6 after Phases 2 and 4. One ledger, one `check`.
+The proposal's Phases 0–6 are the *capability* order. The rollout below is the
+*shipping* order: each R phase has one benefit, one gate, and one falsifier. The
+one-month receipt is R1, not the whole arc.
+
+### 14.1 The best-bang table
+
+| rollout | month | best-bang scope | benefit | gate |
+| --- | --- | --- | --- | --- |
+| **R1 Repair receipt** | M1 | counters, move types, frozen paths, state hash, local witness, `MoveLedger`, `rheo receipt`, plain receipt | “Fix this failing test and prove you didn't cheat.” | `frozen_violation = 0`; a seeded two-step detour greens; a tampered receipt fails; the plain receipt is readable. |
+| **R2 Frontier** | M2, **conditional** | partial order, state hash, adjacency | A repair that needs a temporary worsening finds the path, and explains it. | `detour_needed > 0`; the seeded detour greens; `detour_without_frozen = 0`. |
+| **R3 Fold and law graph** | M3 | Rust + TS/Python fixtures; full adapters P1: termination, local confluence, canonical law graph + extraction, `use_coverage` | “The most direct fold” and “why it stopped.” | `project(fold(body)) == project(body)`; law count decreases; every critical pair joins or is named; test green; the TS and Python fixtures return the same law graph; no language-specific branch. |
+| **R4 Prose claim graph** | M4 | 40-doc technical + 6-doc public fixture: claim graph, order independence, re-extract witness, plain document table (default), academic export | Claims with citations, contradiction pairs, and an honest `Unknown`. | `prose_order_drift = 0`; re-extract zero diff; a paraphrase pair names the missing law; the assess intent returns the cited table; public false-conflict precision is 1.0. |
+| **R5 Bounded Gödel step** | M5 | the engine's own `rheo-reason`/`rheo-host`: receipt, `better` predicate, held-out check | The agent reviews itself and proves the rewrite does not regress. | Contract preserved; no step erased; law count or residue improves; test green; a failed receipt reverts. |
+| **R6 One ledger, three readers** | M6 | machine `rheo receipt`; coder diff + law graph; academic claims; public kept / changed / unknown / why | The same proof serves all three audiences. | One `rheo receipt`; the three views agree; no public claim without a citation; the 20-doc held-out set. |
+| **R7 The last mile** | M7 | refusal `next`, safe by default, doctor, policy file, timeout | The tool is usable by a new user without reading the docs. | A new user can install, run `doctor`, preview a fix, and gate CI with `--strict`; every refusal has a `next`; no write without `--write`. |
+
+**Capability mapping.** R1 covers Phases 0–2; R2 = Phase 3; R3 = Phase 4; R4 = Phase 5; R5–R6 = Phase 6; R7 = the pragmatic surface. The R phases are the shipping order; Phases 0–6 are the capability order. One numbering is enough.
+
+**Sequencing note.** **Decision: R3 before R4.** The fold is the shared law
+and the code corpus is the exact first consumer; the prose table reuses its
+termination and confluence. If the public fixture fails, swap them. The
+law-discovery loop is in R3, so recursive improvement starts there; R5 is the
+engine rewrite, the capstone. If the year is tight, ship R6–R7 before R5.
+Dependencies: R1 → {R3, R4}; R6 needs R3 and R4; R7 needs R6; R5 needs R1 and
+R3.
+
+**R1 — Repair receipt.** The month slice. It turns the DFS into a
+proof-carrying repair: the test is frozen, the state is hashed, every edit has a
+witness, and `rheo receipt` verifies the ledger. The receipt has two renderings:
+the machine JSON and a plain **changed / frozen / tests / unknown** view. The
+plain view is part of R1's acceptance, not a later flag. Falsifier: a repair
+that greens by editing the test; a receipt that verifies after a tampered move.
+
+**Example.** A crate fails `cargo test` with a borrow error. `rheo fix --repro "cargo test -p foo" --preview` proposes a two-line patch; the receipt says `moved 2`, `frozen 1` (the test), `test green`, and `binding x preserved`. The reviewer sees the test hash unchanged and merges without re-reading the diff twice.
+
+**R2 — Frontier, only if measured.** Built only when `detour_needed > 0` on a
+clean corpus. If the counter is zero, skip to R3 and record the loser. The
+best-bang scope is the partial order and adjacency, not a general planner.
+Falsifier: a frontier that enters a frozen violation; a detour with no obstacle;
+a scalar weight.
+
+**Example.** Splitting a function fixes a borrow error but creates a missing import; a one-step tool refuses. The frontier takes the split (raw errors 1 → 2), then the import (2 → 0), and greens. The ledger records the dip and both steps' adjacency to the frozen test.
+
+**R3 — Fold and law graph.** The coder's highest-value slice: a body is a fold
+of laws, and the most direct fold is the shortest law sequence, not the shortest
+byte string. Termination and local confluence make “most direct” well-defined;
+the law graph is the explanation; `use_coverage` closes the writer-side refusal
+class. The **law-discovery loop** is the recursive lever: a new law is a row
+that must fire on ≥N real bodies, keep the clean corpus byte-identical, and
+pass the covering test; it can feed R4. Rust is the first adapter; TypeScript
+and Python adapters are **P1**, each a lexer + block splitter + statement table,
+not a second engine. The same law graph must hold in all three; a
+language-specific branch is a bug. Falsifier: a fold that changes the contract;
+a “concise” form that adds a law; a non-joinable pair not named; the TS or
+Python fixture needs a language branch.
+
+**Example.** A 40-line guarded accumulator becomes `guard → filter → fold(sum)` and a two-line iterator chain; `--why` says it stopped because no law reduces the law count. The reviewer edits the `fold` law, not forty lines.
+
+**R4 — Prose claim graph.** The academic's and the public's highest-value slice:
+claims are nodes, supports and contradictions are edges, and the ledger is the
+oracle. The smallest scope is the 40-doc technical corpus plus the 6-doc public
+fixture in §14.3, order independence, and the re-extract witness. No general paraphrase. The plain table is the default for
+the assess intent (`report on`, `analyze`, `assess`) on a document; `--json`
+opts into the machine envelope. A single question still gets its cited answer.
+The table is closed, and a code target still routes to the code audit. The
+public table is bounded to the six genres in §14.3; a document outside them is
+a named refusal. This is R4's acceptance, not a later flag. Falsifier: a summary counted as compaction; a
+cut without a witness; a claim order that changes the verdict.
+
+**Example.** A 30-page council report on a new bus lane. A resident asks, “Report on the bus-lane report” — one of the aliases for “what does this say, and does it contradict itself?” Rheo returns:
+
+| what it says | where | status |
+| --- | --- | --- |
+| “62% of residents supported the scheme” | p. 3 | stated |
+| “fewer than half of residents supported the scheme” | p. 19 | conflicts with p. 3 — same consultation |
+| “journey times will fall by 15%” | p. 7 | `Unknown`: no baseline or measurement period |
+| “emissions are expected to fall” | p. 12 | a forecast, not a result |
+
+The resident sees what the report says, where it says it, and what it does not
+settle — without reading 30 pages and without a summary that hides the conflict.
+
+**R5 — Bounded Gödel step.** The self-rewrite needs the receipt and the fold.
+The proved predicate is `contract_preserved ∧ no_step_erased ∧
+no_frozen_violation ∧ (law_count_after < law_count_before ∨
+residue_after < residue_before) ∧ test_green`. That is a bounded Gödel step,
+not a global utility proof. The law-discovery loop is R3; this is the engine
+rewrite, the capstone. Falsifier: a self-rewrite that passes the test but
+changes the contract.
+
+**Example.** The agent rewrites one of its own refused bodies from a 40-line loop to `fold(sum)`; the receipt proves the contract is unchanged, no step erased, the law count lower, the suite green, and the held-out corpus better. A second rewrite that would erase a binding is reverted with a named refusal.
+
+**R6 — One ledger, three readers.** The envelope is last because it depends on
+the fold and the prose graph. The coder gets the diff and the law graph; the
+academic gets claims and citations; the public gets kept / changed / unknown /
+why. One `rheo receipt`; no second engine, no summary, no claim without a
+citation. Falsifier: a public answer with no citation; a public answer that
+omits a refused row; a `check --receipt` that shadows the certificate verifier.
+
+**Example.** One repair yields one ledger: the coder sees the diff and law graph; the academic sees the claim and citation; the public sees “3 lines changed, tests untouched, build passes, one thing I couldn't check.” All three agree because they read one ledger.
+
+### 14.2 R7 — the last mile
+
+R7 is not a new capability. It is the trust and polish around R1–R6. The plain
+views are not here: they are acceptance tests of R1 (the repair receipt) and R4
+(the document table). The machine envelope is R6; R7 does not repeat it. R7 is
+what a person who has not read this document still needs.
+
+**Example.** A new user runs `rheo doctor` (missing `bwrap` → install command),
+then `rheo receipt --json --strict` in CI; a refusal says “test file frozen;
+run `rheo fix --preview` to see the patch.” No dead ends.
+
+- [ ] **P7.1 Refusal `next`.** Every refusal carries `reason_code`, a plain
+  `why`, and a `next` that is a command or a question, never “try again.” This
+  is the first item for both audiences. Gate: no refusal without a `next`.
+- [ ] **P7.2 Safe by default.** Every write verb requires `--write`; preview is
+  the default. `simplify` stays preview-first. Gate: no write without
+  `--write`.
+- [ ] **P7.3 `rheo doctor`.** Check only the declared tools; a missing optional
+  tool warns, a missing required tool fails; print the resolved policy and test
+  command. Gate: a missing tool is a named refusal, not a hang or a bare
+  “refused.”
+- [ ] **P7.4 Policy file (P1).** `rheo.toml`: `frozen`, `test`, `write`;
+  `--strict` makes a frozen violation or an unknown a non-zero exit.
+  `language` is derived; the policy overrides only an ambiguous glob. Optional;
+  defaults from `Cargo.toml` / `package.json`; hash it into the receipt. Gate: a
+  receipt needs no flag the policy declares.
+- [ ] **P7.5 Latency guard (P1).** `--timeout` on the external oracles only —
+  the LSP, the suite, the network — naming the phase, the elapsed time, and the
+  knob. No partial write. Gate: a cold LSP or a loaded machine returns a named
+  refusal.
+
+**Priority.** P7.1–P7.3 are P0; P7.4–P7.5 are P1 (ship after the first three).
+
+**Moved out of R7.** The academic export (`--claims --jsonl`,
+`--contradictions --report`) is R4/R6 work; the workspace summary
+(`check . --summary`) is an R3/R6 coder feature. Both are acceptance tests of
+the phase that produces the ledger, not last-mile flags.
+
+**Gate R7 (P0):** a new user can install, run `doctor`, preview a fix; every
+refusal has a `next`; no write happens without `--write`.
+**Gate R7 (P1):** `--strict` after the policy file; a frozen violation or an
+unknown is a non-zero exit.
+
+**Falsifier:** a refusal with no `next`; a write without `--write`; a hang; a
+receipt that needs a flag the policy file declares; a public answer with no
+citation.
+
+### 14.3 The public-genre boundary
+
+The 40-doc corpus is technical prose. The public table is a different genre.
+The public surface is bounded to the six genres below until a fresh set says
+otherwise.
+
+| document | what it must test | near-miss it must not flag |
+| --- | --- | --- |
+| council report | stated, conflict, `Unknown`, forecast | “capital cost” vs “total cost” |
+| news article | quoted vs direct claim; a date conflict | two different events |
+| patient leaflet | dose, warning; a real conflict (“take 2” vs “do not exceed 1”) | adult dose vs child dose |
+| product recall | model + date scope | two models, different dates |
+| charity report | a table row; a percentage | two denominators |
+| terms of service | “may” vs “must”; a conditional | a permission is not an obligation |
+
+**Gate.** A real public document yields one true conflict with both citations,
+one near-miss that is not a conflict, one `Unknown` that names the missing link,
+one forecast, one quoted claim, and one table row. **Decision rule:** conflict
+precision `1.0` and recall ≥ `0.5` → ship with a named coverage boundary;
+precision `< 1.0` → refuse the public view; recall `< 0.5` → ship the table and
+name the missing law. **Fallback:** if the table cannot be produced, the view
+names what it could not read (table, pronoun, baseline) and does not summarize.
+
+**Metrics are per genre.** The six `public_*` rows in §10 are reported beside
+the technical corpus, never averaged into one score.
+
+### 14.4 Stop rules
+
+1. **R1:** run Phase 0; record every counter and the bucket. **If a counter's
+   class has no reproduced body, close that slice.**
+2. **R2:** only if `detour_needed > 0`; otherwise record the loser and skip.
+3. **R3:** a law that never fires is a loser; a non-joinable pair is named, not
+   hidden.
+4. **R4:** the re-extract witness is the gate; a summary is not a compaction.
+5. **R5:** a self-rewrite is kept only with the receipt; a failed receipt
+   reverts.
+6. **R6:** one ledger, one `receipt`; the three views agree.
+7. **R7:** no new capability; if an R1–R6 phase slips, R7 waits. The last mile
+   is not a place to hide a missing capability.
 
 ## 15. Where this belongs in `tasks.md`
 
-Proposed placement, not applied:
+Placement (the manager has added item 11 and the cross-references; this section
+is the record):
 
-- Add a program row **11 — The move calculus (repair, fold, prose)** with state
+- Program row **11 — The move calculus (repair, fold, prose)** records state
   "proposed; Phase 0 counters first (`docs/proposal-gratification-v2.md`)";
   acceptance: "a repair plan, a fold, and a prose compaction produce one
-  `MoveLedger`; `check` verifies all three."
-- Under **Next work item 1** (the refusal tails), add: "The writer-side class
+  `MoveLedger`; `rheo receipt` verifies all three."
+- Next work item 1 (the refusal tails) records: "The writer-side class
   (borrow, multi-use, `itoa`) is the first consumer: Phase 0 R0.1–R0.3. No mask;
   the v1 mask is a recorded loser."
-- Under **item 4** (optimization), add: "C4.5–C4.8 (terminate, join, extract,
+- Item 4 (optimization) records: "C4.5–C4.8 (terminate, join, extract,
   name the gap) are the next optimization step."
-- Under **item 10** (the prose half), add: "P5.1–P5.6 run the same move calculus
+- Item 10 (the prose half) records: "P5.1–P5.6 run the same move calculus
   on the claim ledger; prose is the third projection."
 - Do not add a new top-level next-work number until Phase 0 names a consumer.
   The program row is enough for consideration.

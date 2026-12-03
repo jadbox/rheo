@@ -526,6 +526,8 @@ fn body_open(text: &str) -> Option<usize> {
         && !text[..arrow].contains('(')
     {
         let after = text[arrow + 2..].trim_start();
+        // An expression body has no brace; the parenthesis of a call inside it
+        // is not a parameter list, so the search ends here.
         return after.starts_with('{').then(|| text.len() - after.len());
     }
     let params = text.find('(')?;
@@ -537,8 +539,26 @@ fn body_open(text: &str) -> Option<usize> {
     let mut angle = 0i32;
     let mut index = close + 1;
     let bytes = text.as_bytes();
+    // A brace inside a string, template literal, or regex is data: the first
+    // `${` of a template is not a body. The template's interpolations are
+    // skipped with the span.
+    let mut quote: Option<u8> = None;
+    let mut escaped = false;
     while index < bytes.len() {
-        match bytes[index] {
+        let byte = bytes[index];
+        if let Some(open) = quote {
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == open {
+                quote = None;
+            }
+            index += 1;
+            continue;
+        }
+        match byte {
+            b'"' | b'\'' | b'`' => quote = Some(byte),
             b'(' | b'[' => depth += 1,
             b')' | b']' => depth -= 1,
             b'<' => angle += 1,
@@ -3628,13 +3648,27 @@ pub fn indent_unit(source: &str) -> &'static str {
 /// Replace leading runs of two spaces with `unit`. Only indentation is
 /// touched: a quoted span keeps whatever it carried.
 fn reindent_unit(text: &str, unit: &str) -> String {
-    text.lines()
-        .map(|line| {
-            let spaces = line.len() - line.trim_start_matches(' ').len();
-            format!("{}{}", unit.repeat(spaces / 2), &line[spaces..])
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
+    // A line that starts inside a string or template literal carries data, not
+    // layout: its leading spaces are part of the value and stay verbatim.
+    let mask = rheo_reason::adapter::code_mask(text);
+    let mut out = String::with_capacity(text.len());
+    let mut offset = 0usize;
+    for (index, line) in text.split('\n').enumerate() {
+        if index > 0 {
+            out.push('\n');
+        }
+        let spaces = line.len() - line.trim_start_matches(' ').len();
+        let blank = line.trim().is_empty();
+        let literal = !blank && !mask.get(offset + spaces).copied().unwrap_or(true);
+        if blank || literal {
+            out.push_str(line);
+        } else {
+            out.push_str(&unit.repeat(spaces / 2));
+            out.push_str(&line[spaces..]);
+        }
+        offset += line.len() + 1;
+    }
+    out
 }
 
 /// Synthesize a TypeScript function from a prose request. The mechanism parse
@@ -4029,14 +4063,21 @@ fn ts_signature(request: &str) -> Option<String> {
     let lower = request.to_lowercase();
     let at = lower.find("named ")? + "named ".len();
     let rest = &request[at..];
-    let open = rest.find('(')?;
-    let close = paren_close_ts(rest, open)?;
-    let params = &rest[open..=close];
-    let after = rest[close + 1..].trim_start();
-    let ret = after
-        .strip_prefix(':')
-        .or_else(|| after.strip_prefix("=>"))?
-        .trim();
+    // The signature is in the name's head, before ` that `. A `(` inside the
+    // mechanism clause belongs to a call (`filter((x) => …)`), not to the
+    // declaration.
+    let head = &rest[..rest.find(" that ")?];
+    let open = head.find('(')?;
+    let close = paren_close_ts(head, open)?;
+    let params = &head[open..=close];
+    let after = head[close + 1..].trim_start();
+    // A declared parameter list is the source's whether or not it states the
+    // return type: `f(...xs: number[])` keeps its rest marker, and the body's
+    // inferred return does not replace the request's own parameters.
+    let Some(after) = after.strip_prefix(':').or_else(|| after.strip_prefix("=>")) else {
+        return (!params.trim().is_empty() && params.trim() != "()").then(|| params.to_string());
+    };
+    let ret = after.trim();
     let ret = ret.split(" that ").next()?.trim();
     (!ret.is_empty()).then(|| format!("{params}: {ret}"))
 }
