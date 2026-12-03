@@ -34,7 +34,14 @@ pub fn erased_binding_with_locals(
 ) -> Option<String> {
     // The caller's body may begin or end with the brace's newline; the
     // rewrite is trimmed. Both sides read the same lines.
-    let lines: Vec<&str> = before.trim_matches('\n').lines().collect();
+    let mut lines: Vec<&str> = before.trim_matches('\n').lines().collect();
+    // A body may end with an indented blank line. It is layout, not a
+    // statement: the rewrite's trailing newline is already trimmed, so leaving
+    // it in makes the one-substitution proof fail on a line neither side
+    // changed.
+    while lines.last().is_some_and(|line| line.trim().is_empty()) {
+        lines.pop();
+    }
     for (at, line) in lines.iter().enumerate() {
         let line = line.trim();
         let Some((pattern, value)) = declared_binding(line, declarations) else {
@@ -91,7 +98,19 @@ pub fn erased_binding_with_locals(
         // A closure or lambda on the use line may run later, so moving the
         // initializer into it would change when the value is evaluated. The
         // law keeps the binding there.
-        let deferred = use_line.contains('|')
+        // A single pipe is a closure; a `||` whose operands precede the
+        // name is the boolean operator, not a deferred capture. A `||`
+        // before the name (or a name only after it) may run later.
+        let single_pipe = use_line.as_bytes().iter().enumerate().any(|(at, ch)| {
+            *ch == b'|'
+                && use_line.as_bytes().get(at.wrapping_sub(1)) != Some(&b'|')
+                && use_line.as_bytes().get(at + 1) != Some(&b'|')
+        });
+        let deferred_pipe = use_line
+            .find("||")
+            .is_some_and(|at| !use_line[..at].contains(&name));
+        let deferred = single_pipe
+            || deferred_pipe
             || use_line.contains("=>")
             || use_line.contains("lambda ")
             || use_line.contains("function ")
@@ -103,7 +122,11 @@ pub fn erased_binding_with_locals(
         // duplicates or reorders it: drop the declaration line, put the
         // initializer at the covered use, and leave every other line as it
         // was. The law may parenthesise the substituted expression.
-        let after_lines: Vec<String> = after.trim_matches('\n').lines().map(squeeze_line).collect();
+        let mut after_lines: Vec<String> =
+            after.trim_matches('\n').lines().map(squeeze_line).collect();
+        while after_lines.last().is_some_and(|line| line.is_empty()) {
+            after_lines.pop();
+        }
         let exact = [initializer.to_string(), format!("({initializer})")]
             .into_iter()
             .filter_map(|value| substitute_token(use_line, &name, &value))
@@ -1631,6 +1654,39 @@ mod proof_obligation_tests {
                 &["let "]
             ),
             Some("attributes".to_string())
+        );
+    }
+
+    #[test]
+    fn a_logical_or_does_not_defer_the_substitution() {
+        // `||` here is the boolean operator: the binding is its left operand,
+        // not a capture inside a closure. It was read as a closure pipe and the
+        // rewrite refused.
+        let before = "let last_removed_bit = (m2 >> (shift - 1)) & 1;\n    let round_up = last_removed_bit != 0 && (!trailing_zeros || ((m2 >> shift) & 1) != 0);";
+        let after = "let round_up = ((m2 >> (shift - 1)) & 1) != 0 && (!trailing_zeros || ((m2 >> shift) & 1) != 0);";
+        assert_eq!(
+            erased_binding_with_locals(before, after, &["let "], &["let "]),
+            None
+        );
+    }
+
+    #[test]
+    fn a_closure_pipe_still_defers() {
+        let before = "let value = f();\n    let g = |x| x + value;";
+        let after = "let g = |x| x + f();";
+        assert_eq!(
+            erased_binding_with_locals(before, after, &["let "], &["let "]),
+            Some("value".to_string())
+        );
+    }
+
+    #[test]
+    fn a_trailing_blank_line_is_layout_not_a_statement() {
+        let before = "let value = f();\n    let g = value + 1;\n    ";
+        let after = "let g = f() + 1;";
+        assert_eq!(
+            erased_binding_with_locals(before, after, &["let "], &["let "]),
+            None
         );
     }
 

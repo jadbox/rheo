@@ -1444,7 +1444,13 @@ evaluated once at the same point in the sequence. A second read, an intervening
 statement between the declaration and the use, a use inside a closure that may
 run later, or a non-adjacent use keeps the binding. A rewrite that removes the
 name without substituting its initializer at the covered use is an erasure and
-still refuses; the guard is use-coverage, never name-presence.
+still refuses; the guard is use-coverage, never name-presence. Two spellings are
+not a deferred capture: a logical `||` whose operands precede the read is the
+boolean operator (only a single pipe, or a `||` before the read, marks a
+closure), and an indented blank line at the end of a body is layout. The exact
+splice ignores both, so a one-read substitution is not refused on a line
+neither side changed. Measured: ryu 1.0.23 goes from 2 refusals to 0 with 3
+rewrites and 29 tests green.
 
 **A line law is its own witness.** A rewrite the line laws state carries the
 law's own proof (the exact splice or substitution), so it does not need a test
