@@ -1449,8 +1449,14 @@ not a deferred capture: a logical `||` whose operands precede the read is the
 boolean operator (only a single pipe, or a `||` before the read, marks a
 closure), and an indented blank line at the end of a body is layout. The exact
 splice ignores both, so a one-read substitution is not refused on a line
-neither side changed. Measured: ryu 1.0.23 goes from 2 refusals to 0 with 3
-rewrites and 29 tests green.
+neither side changed. Several such substitutions may be proved together when they are
+independent: each read survives as its own line, each declaration line goes,
+and one exact splice carries all the initializers. If one removal's read is
+another removal's declaration, the intermediate step disappears with it — that
+is a chain, and the source named it, so it refuses by name. Measured: ryu
+1.0.23 goes from 2 refusals to 0 with 3 rewrites and 29 tests green; itoa's
+`mulhi` folds two locals and its 13 tests stay green; favorfind's two cascades
+become rewrites and its suite keeps its one pre-existing failure.
 
 **A line law is its own witness.** A rewrite the line laws state carries the
 law's own proof (the exact splice or substitution), so it does not need a test

@@ -37,20 +37,20 @@ pub fn erased_binding_with_locals(
     let mut lines: Vec<&str> = before.trim_matches('\n').lines().collect();
     // A body may end with an indented blank line. It is layout, not a
     // statement: the rewrite's trailing newline is already trimmed, so leaving
-    // it in makes the one-substitution proof fail on a line neither side
-    // changed.
+    // it in makes the proof fail on a line neither side changed.
     while lines.last().is_some_and(|line| line.trim().is_empty()) {
         lines.pop();
     }
+    // Every declaration the rewrite removes, with its one read and its value.
+    let mut removals: Vec<(usize, String, Option<String>)> = Vec::new();
+    let mut has_step = false;
+    let mut invalid: Option<String> = None;
     for (at, line) in lines.iter().enumerate() {
         let line = line.trim();
         let Some((pattern, value)) = declared_binding(line, declarations) else {
             continue;
         };
         let keyword = declared_keyword(line, declarations).unwrap_or_default();
-        if literal_value(value) {
-            continue;
-        }
         let name = pattern
             .trim()
             .trim_start_matches("mut ")
@@ -70,8 +70,7 @@ pub fn erased_binding_with_locals(
         // field label, an argument, a lone name. The match is by token, not
         // by substring: `owner_lower =` never keeps `lower` alive, and a name
         // inside a quoted span is data, not a use.
-        let kept = after.lines().any(|other| mentions(other, &name));
-        if kept {
+        if after.lines().any(|other| mentions(other, &name)) {
             continue;
         }
         // A named item is not a local: a const the sentence carries keeps its
@@ -86,7 +85,16 @@ pub fn erased_binding_with_locals(
         // an intervening statement, or an initializer absent from the rewrite
         // is still an erasure.
         let Some(use_line) = lines.get(at + 1) else {
-            return Some(name);
+            // The last line has no read of its own; a chain's earlier binding
+            // is the better refusal, so record it and let the guard decide.
+            if !literal_value(value) {
+                has_step = true;
+            }
+            if invalid.is_none() {
+                invalid = Some(name.clone());
+            }
+            removals.push((at, name, None));
+            continue;
         };
         let uses: usize = lines
             .iter()
@@ -95,64 +103,148 @@ pub fn erased_binding_with_locals(
             .map(|(_, other)| mention_count(other, &name))
             .sum();
         let initializer = value.trim().trim_end_matches(';').trim();
-        // A closure or lambda on the use line may run later, so moving the
-        // initializer into it would change when the value is evaluated. The
-        // law keeps the binding there.
-        // A single pipe is a closure; a `||` whose operands precede the
-        // name is the boolean operator, not a deferred capture. A `||`
-        // before the name (or a name only after it) may run later.
-        let single_pipe = use_line.as_bytes().iter().enumerate().any(|(at, ch)| {
-            *ch == b'|'
-                && use_line.as_bytes().get(at.wrapping_sub(1)) != Some(&b'|')
-                && use_line.as_bytes().get(at + 1) != Some(&b'|')
-        });
-        let deferred_pipe = use_line
-            .find("||")
-            .is_some_and(|at| !use_line[..at].contains(&name));
-        let deferred = single_pipe
-            || deferred_pipe
-            || use_line.contains("=>")
-            || use_line.contains("lambda ")
-            || use_line.contains("function ")
-            || use_line.contains("def ");
-        // A receiver is not checked: a borrowing method (`s.split(…)`) and a
-        // mutating one (`v.push(…)`) are the same spelling without a type.
-        let receiver = false;
-        // The rewrite must be this substitution at this point, not one that
-        // duplicates or reorders it: drop the declaration line, put the
-        // initializer at the covered use, and leave every other line as it
-        // was. The law may parenthesise the substituted expression.
-        let mut after_lines: Vec<String> =
-            after.trim_matches('\n').lines().map(squeeze_line).collect();
-        while after_lines.last().is_some_and(|line| line.is_empty()) {
-            after_lines.pop();
+        let deferred = deferred_use(use_line);
+        // A literal or an alias (a cast, a field path) computes nothing:
+        // removing it is a deletion, or a one-read substitution when the
+        // rewrite carries it. The old law skipped such names entirely; when a
+        // rewrite also removes a step, the exact splice still accounts for
+        // these lines. A non-literal absent name must be the one-read
+        // substitution, or it is an erasure.
+        let literal = literal_value(value);
+        if !literal {
+            has_step = true;
         }
-        let exact = [initializer.to_string(), format!("({initializer})")]
-            .into_iter()
-            .filter_map(|value| substitute_token(use_line, &name, &value))
-            .any(|substituted| {
-                let expected: Vec<String> = lines
-                    .iter()
-                    .enumerate()
-                    .filter(|(index, _)| *index != at)
-                    .map(|(index, line)| {
-                        if index == at + 1 {
-                            squeeze_line(&substituted)
-                        } else {
-                            squeeze_line(line)
-                        }
-                    })
-                    .collect();
-                expected == after_lines
-            });
-        if uses == 1 && mention_count(use_line, &name) == 1 && !deferred && !receiver && exact {
-            continue;
+        if uses == 1 && mention_count(use_line, &name) == 1 && !deferred {
+            removals.push((at, name, Some(initializer.to_string())));
+        } else {
+            // A chain's later half has no read of its own (the earlier read
+            // line is this declaration); keep its index so the chain check
+            // names the earlier binding, then refuse the invalid one.
+            if !literal && invalid.is_none() {
+                invalid = Some(name.clone());
+            }
+            removals.push((at, name, None));
         }
+    }
+    // A rewrite whose every absent name is a literal or an alias is the old
+    // literal deletion: there is no step to prove.
+    if removals.is_empty() || !has_step {
+        return None;
+    }
+    // Two removals are independent when each read survives as its own line.
+    // If one removal's read is another removal's declaration, the intermediate
+    // step disappears with it: that is a chain, and the source named it.
+    if let Some((_, name, _)) = removals
+        .iter()
+        .find(|(at, _, _)| removals.iter().any(|(next, _, _)| *next == at + 1))
+    {
+        return Some(name.clone());
+    }
+    if let Some(name) = invalid {
         return Some(name);
     }
-    None
+    // The exact splice proves **all** the removals together: every declaration
+    // line goes, every read is replaced by its initializer, and no other line
+    // changes. A cascade (one removed initializer names another) is
+    // substituted to a fixed point, and a rewrite may parenthesise a value; a
+    // small mask enumerates those choices.
+    let after_lines = squeezed_lines(after);
+    let substituted: Vec<(usize, &str, &str)> = removals
+        .iter()
+        .enumerate()
+        .filter_map(|(position, (_, name, value))| {
+            value
+                .as_deref()
+                .map(|value| (position, name.as_str(), value))
+        })
+        .collect();
+    let limit = substituted.len().min(6);
+    for mask in 0..(1usize << limit) {
+        let chosen: Vec<(&str, String)> = substituted
+            .iter()
+            .enumerate()
+            .map(|(index, (_, name, value))| {
+                let paren = index < limit && mask & (1 << index) != 0;
+                (
+                    *name,
+                    if paren {
+                        format!("({value})")
+                    } else {
+                        value.to_string()
+                    },
+                )
+            })
+            .collect();
+        let mut work: Vec<String> = lines
+            .iter()
+            .enumerate()
+            .filter(|(at, _)| !removals.iter().any(|(remove, _, _)| remove == at))
+            .map(|(_, line)| line.to_string())
+            .collect();
+        // A chain: a removed initializer may name another removed binding.
+        for _ in 0..removals.len() {
+            let mut changed = false;
+            for line in &mut work {
+                for (name, value) in &chosen {
+                    if let Some(next) = substitute_token(line, name, value)
+                        && next != *line
+                    {
+                        *line = next;
+                        changed = true;
+                    }
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        let made: Vec<String> = work.iter().map(|line| squeeze_line(line)).collect();
+        if made == after_lines {
+            return None;
+        }
+    }
+    // A removal the splice does not account for is an erasure; name the first
+    // one, in source order.
+    removals.first().map(|(_, name, _)| name.clone())
 }
 
+/// A rewrite's lines, without terminators or whitespace-only lines.
+fn squeezed_lines(text: &str) -> Vec<String> {
+    let mut lines: Vec<String> = text.trim_matches('\n').lines().map(squeeze_line).collect();
+    while lines.last().is_some_and(|line| line.is_empty()) {
+        lines.pop();
+    }
+    lines
+}
+
+/// A read inside a closure or lambda may run later, so moving the initializer
+/// into it would change when the value is evaluated. A single pipe is a
+/// closure; a `||` whose operands precede the name is the boolean operator,
+/// not a deferred capture. A `||` before the name may run later.
+fn deferred_use(use_line: &str) -> bool {
+    let single_pipe = use_line.as_bytes().iter().enumerate().any(|(at, ch)| {
+        *ch == b'|'
+            && use_line.as_bytes().get(at.wrapping_sub(1)) != Some(&b'|')
+            && use_line.as_bytes().get(at + 1) != Some(&b'|')
+    });
+    // A `||` is a no-parameter closure only in a value position: after
+    // `=`, `(`, `,`, `{`, `;`, or a `move`/`async` keyword. After an operand
+    // (`x || y`, `f() || y`) it is the boolean operator, and the name on
+    // either side is a read, not a capture.
+    let deferred_pipe = use_line.match_indices("||").any(|(at, _)| {
+        let before = use_line[..at].trim_end();
+        before.is_empty()
+            || before.ends_with(['=', '(', ',', '{', ';', ':', '!', '&', '|', '?'])
+            || before.ends_with("move")
+            || before.ends_with("async")
+    });
+    single_pipe
+        || deferred_pipe
+        || use_line.contains("=>")
+        || use_line.contains("lambda ")
+        || use_line.contains("function ")
+        || use_line.contains("def ")
+}
 /// A binding whose single use takes a reference (`&name`): substituting a
 /// computed initializer there makes a temporary the result may outlive, so the
 /// binding keeps its owner. A place initializer (a name or field path) already
@@ -1667,6 +1759,47 @@ mod proof_obligation_tests {
         assert_eq!(
             erased_binding_with_locals(before, after, &["let "], &["let "]),
             None
+        );
+    }
+
+    #[test]
+    fn a_cascade_proves_all_substitutions_together() {
+        // Two removals in one splice: the non-literal step and the cast alias
+        // that reads it. Each is single-use and adjacent.
+        let before = "let carry = (a * b) >> 64;\n    let m = c + carry;\n    let m_lo = m as u64;\n    high2(m_lo)";
+        let after = "let m = c + ((a * b) >> 64);\n    high2(m as u64)";
+        assert_eq!(
+            erased_binding_with_locals(before, after, &["let "], &["let "]),
+            None
+        );
+        // A second read is still an erasure.
+        let before = "let carry = (a * b) >> 64;\n    let m = c + carry;\n    high2(carry)";
+        let after = "let m = c + ((a * b) >> 64);\n    high2((a * b) >> 64)";
+        assert_eq!(
+            erased_binding_with_locals(before, after, &["let "], &["let "]),
+            Some("carry".to_string())
+        );
+    }
+
+    #[test]
+    fn a_logical_or_right_operand_is_not_a_capture() {
+        // The name is the right operand of the boolean OR, not inside a
+        // closure: substituting it is the evaluated-once move the law proves.
+        let before = "let isNews = q.includes(\"news\");\n    let isLatest = q.includes(\"latest\") || isNews;";
+        let after = "let isLatest = q.includes(\"latest\") || q.includes(\"news\");";
+        assert_eq!(
+            erased_binding_with_locals(before, after, &["let "], &["let "]),
+            None
+        );
+    }
+
+    #[test]
+    fn a_move_closure_still_defers() {
+        let before = "let value = f();\n    let g = move || value;";
+        let after = "let g = move || f();";
+        assert_eq!(
+            erased_binding_with_locals(before, after, &["let "], &["let "]),
+            Some("value".to_string())
         );
     }
 
