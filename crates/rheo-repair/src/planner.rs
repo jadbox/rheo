@@ -2,10 +2,10 @@
 
 use crate::action::RepairAction;
 use crate::provider::Provider;
-use plugin_api::{apply, EditStep, SandboxPolicy};
-use rheo_reason::canonical::{fnv1a64, GroundAtom};
+use plugin_api::{EditStep, SandboxPolicy, apply};
+use rheo_reason::canonical::{GroundAtom, fnv1a64};
 use rheo_reason::complex::Tier;
-use rheo_reason::evidence::{observation, Ledger, Observation, RulePack, RuleVerifier, Step};
+use rheo_reason::evidence::{Ledger, Observation, RulePack, RuleVerifier, Step, observation};
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -23,6 +23,8 @@ pub struct Request<'a> {
     pub suite: Option<&'a str>,
     pub provider: &'a dyn Provider,
     pub sandbox: SandboxPolicy,
+    /// Paths the search may not edit, relative to the root or absolute.
+    pub frozen: &'a [PathBuf],
     pub max_depth: usize,
 }
 
@@ -30,6 +32,20 @@ pub fn search(request: &Request<'_>) -> Result<Option<Plan>, String> {
     let red = run(request)?;
     if red.status.success() {
         return Err("reproduction is already green".to_string());
+    }
+    // A frozen path is a constraint before the first step, not a post-hoc
+    // filter: a planner that can only propose a frozen edit refuses by name.
+    for action in request.provider.actions(request.root)? {
+        if let Some(edit) = action
+            .edits
+            .iter()
+            .find(|edit| frozen_match(&edit.path, request.root, request.frozen))
+        {
+            return Err(format!(
+                "refused: candidate edits frozen path `{}`",
+                edit.path.display()
+            ));
+        }
     }
     let mut steps = Vec::new();
     let mut seen = HashSet::new();
@@ -116,6 +132,13 @@ fn visit(
         if !seen.insert(action.id.clone()) {
             continue;
         }
+        if action
+            .edits
+            .iter()
+            .any(|edit| frozen_match(&edit.path, request.root, request.frozen))
+        {
+            continue;
+        }
         for edit in &action.edits {
             let path = if edit.path.is_absolute() {
                 edit.path.clone()
@@ -155,6 +178,14 @@ fn visit(
         restore(request.root, &originals)?;
     }
     Ok(None)
+}
+
+fn frozen_match(path: &Path, root: &Path, frozen: &[PathBuf]) -> bool {
+    let path = path.strip_prefix(root).unwrap_or(path);
+    frozen.iter().any(|frozen| {
+        let frozen = frozen.strip_prefix(root).unwrap_or(frozen);
+        path == frozen || path.starts_with(frozen)
+    })
 }
 
 fn step(action: &RepairAction) -> EditStep {
@@ -253,6 +284,24 @@ fn ledger(
             payload: Some("passed".to_string()),
         },
     ];
+    for (index, path) in request.frozen.iter().enumerate() {
+        let full = if path.is_absolute() {
+            path.clone()
+        } else {
+            request.root.join(path)
+        };
+        let bytes =
+            fs::read(&full).map_err(|error| format!("frozen `{}`: {error}", full.display()))?;
+        observations.push(Observation {
+            id: format!("frozen-{index}"),
+            scheme: "frozen".to_string(),
+            subject: path.display().to_string(),
+            span: None,
+            digest: Some(format!("{:016x}", fnv1a64(&bytes))),
+            tier: Tier::Observed,
+            payload: Some("frozen".to_string()),
+        });
+    }
     let mut proof = vec![Step {
         rule: "red_failed".to_string(),
         premises: Vec::new(),
@@ -285,7 +334,11 @@ fn ledger(
         rule: "green_passed".to_string(),
         premises: vec![proof.len() - 1],
         conclusion: GroundAtom::new("green", vec![request.repro.to_string()]),
-        observations: vec!["green".to_string()],
+        observations: {
+            let mut ids = vec!["green".to_string()];
+            ids.extend((0..request.frozen.len()).map(|index| format!("frozen-{index}")));
+            ids
+        },
         payload: None,
         tier: Tier::Observed,
     });
@@ -305,6 +358,7 @@ pub fn pack() -> Result<RulePack, String> {
     let mut pack = RulePack::new("repair-plan/v1");
     pack.allow_scheme("process");
     pack.allow_scheme("compiler");
+    pack.allow_scheme("frozen");
     pack.add(Red)?;
     pack.add(RepairStep)?;
     pack.add(Green)?;
@@ -407,6 +461,7 @@ mod tests {
             suite: None,
             provider: &provider,
             sandbox: SandboxPolicy::None,
+            frozen: &[],
             max_depth: 1,
         };
         let error = search(&request).expect_err("a green repro cannot be repaired");

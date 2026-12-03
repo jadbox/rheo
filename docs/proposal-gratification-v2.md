@@ -1141,15 +1141,33 @@ the `repair/v1` ledger records each frozen path with an FNV digest, and
 the audit's operation/contract line, the declared goal (`not run`), and the
 named refusal, and writes nothing. Tests: a frozen source edit refuses, the
 Go attested fix records `main_test.go`, a changed frozen file fails the
-receipt, and the assess receipt reads `area`. **Boundary:** the multi-step
-planner path is not yet frozen-guarded, and the frozen observation is in
-`repair/v1`, not `repair-plan/v1`.
+receipt, and the assess receipt reads `area`. **Planner (2026-12-03):** the multi-step search now guards and records frozen
+paths too. `rheo_repair::planner::Request` carries the frozen set; a planner
+whose only candidate edits one refuses by name; the `repair-plan/v1` ledger
+records frozen digests and cites them, and `rheo receipt` verifies both
+`repair/v1` and `repair-plan/v1`.
 
 **C7.1 separator slice (2026-12-03).** The punctuation word is a shared
 spelling: `separator_key` canonicalizes `comma` to `", "` in the body key, so
 the prose `comma` and the code literal are the same operation. The comma
 filter-join and list-join pairs now match; the Rust table is **8 equal, 3 named
 gaps** (digit count, `divmod` quote, non-normalised `+` order).
+
+**C7.8 sentence-level coverage classifier (next, P0).** The compact
+`unparsed` class is still one bucket. Add a per-sentence coverage cause
+(`code`, `table`, `heading`, `page_furniture`, `no_verb`, `no_terminal`,
+`not_declarative`, `other`) with characters, and print the partition. The
+first test is the 40-doc partition: every unparsed sentence has exactly one
+cause, the counts sum to `unparsed_count`, and the no-verb/no-terminal classes
+are measured before another reader law. A structural cause stays data; a
+no-verb cause is a reader gap. This is the task that decides whether the next
+prose move is a reader law or a structural cut.
+
+**C7.1 remaining (scheduled).** Digit count and `divmod` are not quote
+normalization: the digit count has no `Body` row and `divmod` is still a
+`Quote`. The honest closure is `Body::DigitCount` and a value-product row with
+their writers, never a quote-key erase. The `+` order gap stays a named
+refusal until a numeric commutativity law with types exists.
 
 **P1 items.** C7.5 document-set fold (the 40 docs are a set: same key across
 docs, cross-doc contradiction with two citations); C7.6 a counterexample

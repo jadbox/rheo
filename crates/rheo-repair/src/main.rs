@@ -1,7 +1,7 @@
 //! Oracle-backed repair planner command.
 
 use plugin_api::SandboxPolicy;
-use rheo_repair::planner::{search, Request};
+use rheo_repair::planner::{Request, search};
 use rheo_repair::provider::CompilerProvider;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -73,6 +73,7 @@ fn main() -> ExitCode {
         provider: &provider,
         suite: suite.as_deref(),
         sandbox,
+        frozen: &[],
         max_depth,
     };
     match search(&request) {

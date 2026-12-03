@@ -279,6 +279,11 @@ review rules for every change.
     attested fix records `main_test.go`, refuses a source edit, and fails the
     receipt when the frozen test changes.
 
+31. **A skipped sentence is a cause, not a bucket.** Every compact `unparsed`
+    sentence names its coverage cause (code, table, heading, page furniture,
+    no-verb, no-terminal, not declarative, other), with characters. A cause
+    with no reader law is a named gap; "other unparsed" is not a measurement.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

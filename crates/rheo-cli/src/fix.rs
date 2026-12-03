@@ -258,6 +258,7 @@ fn try_planner(root: &Path, request: &Request, session: &str) -> Result<Option<E
         suite: suite.as_deref(),
         provider: provider.as_ref(),
         sandbox: request.sandbox,
+        frozen: &request.frozen,
         max_depth: 6,
     };
     match rheo_repair::planner::search(&planner_request) {

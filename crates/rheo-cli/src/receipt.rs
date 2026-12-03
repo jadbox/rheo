@@ -62,23 +62,27 @@ pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
     }
     let path = ledger_path.ok_or("receipt: --ledger <path> is required")?;
     let ledger = ledger_io::read(Path::new(&path))?;
-    if ledger.semantics != "repair/v1" {
-        return Err(format!(
-            "receipt: `{}` is not a repair ledger (semantics `{}`)",
-            path, ledger.semantics
-        ));
-    }
-    crate::repair_ledger::pack()?.verify(&ledger)?;
+    let pack = match ledger.semantics.as_str() {
+        "repair/v1" => crate::repair_ledger::pack()?,
+        "repair-plan/v1" => rheo_repair::planner::pack()?,
+        other => {
+            return Err(format!(
+                "receipt: `{}` has unsupported ledger semantics `{other}`",
+                path
+            ));
+        }
+    };
+    pack.verify(&ledger)?;
 
     let changed = ledger
         .steps
         .iter()
-        .filter(|step| step.rule == "edit_applied")
+        .filter(|step| matches!(step.rule.as_str(), "edit_applied" | "repair_step"))
         .count();
     let changed_at = ledger
         .observations
         .iter()
-        .find(|observation| observation.id == "edit")
+        .find(|observation| observation.id == "edit" || observation.id == "action-0")
         .and_then(|observation| observation.span.as_ref())
         .map(|span| span.source.to_string())
         .unwrap_or_default();
