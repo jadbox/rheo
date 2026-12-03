@@ -609,6 +609,25 @@ pub fn render_sentence(
     )
 }
 
+/// `returns whether any <p> in <xs> satisfies <c>`: a collection quantifier.
+/// `all` is the same node with the empty case the other way.
+pub fn quantify_sentence(
+    name: &str,
+    any: bool,
+    pattern: &str,
+    iter: &str,
+    condition: &str,
+) -> String {
+    let verb = if any { "any" } else { "all" };
+    format!(
+        "{} returns whether {verb} {} in {} satisfies {}.",
+        fence(name),
+        fence(pattern),
+        fence(iter),
+        fence(condition)
+    )
+}
+
 /// A nullish fallback: `\`f\` returns A when present; otherwise B when
 /// present; otherwise C`. The subject leads every clause.
 pub fn fallback_sentence(name: &str, values: &[String], default: &str) -> String {

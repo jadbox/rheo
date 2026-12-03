@@ -96,9 +96,9 @@ pub fn project_code(
 /// `all` differ only in the empty case.
 fn quantify_spec(text: &str, span: &Span) -> Option<Spec> {
     let text = text.trim();
-    let after = text.strip_prefix('`')?;
-    let close = after.find('`')?;
-    let rest = after[close + 1..].trim_start();
+    // The owner is the sentence's when it has one; a request states the
+    // clause alone, and the same law reads it.
+    let rest = strip_owner(text).trim_end_matches('.').trim();
     let rest = rest.strip_prefix("returns whether ")?;
     let (any, rest) = match rest.strip_prefix("any ") {
         Some(rest) => (true, rest),
@@ -4949,6 +4949,32 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
             None => clause,
         });
     }
+    // A collection quantifier: the first present value of the predicate's two
+    // outcomes, over the whole collection.
+    if let Some(quantified) = spec
+        .effects
+        .iter()
+        .find(|effect| matches!(effect.kind, "any" | "all"))
+    {
+        let owner = spec
+            .claim
+            .split_once(" returns ")
+            .map(|(head, _)| head.trim())
+            .filter(|head| owner_only(head));
+        let verb = if quantified.kind == "any" {
+            "any"
+        } else {
+            "all"
+        };
+        let clause = format!(
+            "returns whether {verb} `{}` in `{}` satisfies `{}`.",
+            quantified.subject, quantified.relation, quantified.object
+        );
+        return Ok(match owner {
+            Some(owner) => format!("{owner} {clause}"),
+            None => clause,
+        });
+    }
     // A delimiter scan is its request sentence; the adapters own the spelling.
     if spec.effects.iter().any(|effect| effect.kind == "scan") {
         return Ok(format!(
@@ -6442,6 +6468,25 @@ mod returned_control_tests {
 #[cfg(test)]
 mod reduction_binder_tests {
     use super::project_prose;
+
+    #[test]
+    fn a_quantifier_clause_needs_no_owner() {
+        let spec = project_prose(
+            "t",
+            "returns whether any `issue` in `issues` satisfies `issue.startsWith(\"E\")`",
+        )
+        .expect("quantifier");
+        assert_eq!(spec.effects[0].kind, "any");
+        assert_eq!(spec.effects[0].subject, "issue");
+        assert_eq!(spec.effects[0].relation, "issues");
+        assert_eq!(spec.effects[0].object, "issue.startsWith(\"E\")");
+        let all = project_prose(
+            "t",
+            "`f` returns whether all `flag` in `flags` satisfies `flag === true`",
+        )
+        .expect("all");
+        assert_eq!(all.effects[0].kind, "all");
+    }
 
     #[test]
     fn a_fallback_after_a_binding_is_a_sequence_tail() {

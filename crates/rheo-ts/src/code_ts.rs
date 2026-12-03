@@ -957,6 +957,14 @@ fn explain_bound(
         };
         match statement {
             TsStatement::Tail(expr) => {
+                // A quantifier after statements has no composed tail node yet;
+                // quoting the expression keeps the round trip exact instead of
+                // claiming a mechanism the writer cannot place.
+                if quantifier_call(expr).is_some() {
+                    let text = format!("{} returns {}", fence(name), fence(expr));
+                    clauses.push(strip_lead(name, &text)?.trim_end_matches('.').to_string());
+                    break;
+                }
                 // A tail that denotes a value the laws do not name (a spread,
                 // an object literal) is still read: it is quoted, and its
                 // provenance stays the code span. Projection decides whether
@@ -2737,6 +2745,91 @@ fn guard(name: &str, body: &str) -> Result<String, String> {
 
 /// A returned expression: a conditional, reduction, filter, map, composition,
 /// or arithmetic.
+/// `X.some((p) => C)` / `X.every((p) => C)`: a collection quantifier. The
+/// callback is the canonical parenthesized arrow the emitter writes, so the
+/// reader keeps the source's parameter text (a type annotation included) and
+/// the reprint is byte-exact.
+fn quantifier_call(expr: &str) -> Option<(bool, String, String, String)> {
+    let expr = expr.trim();
+    let end = expr.len().checked_sub(1)?;
+    if !expr.ends_with(')') {
+        return None;
+    }
+    let bytes = expr.as_bytes();
+    let mut depth = 0i32;
+    let mut quote: Option<char> = None;
+    let mut at = 0usize;
+    while at < bytes.len() {
+        let ch = bytes[at] as char;
+        if let Some(open) = quote {
+            if ch == '\\' {
+                at += 2;
+                continue;
+            }
+            if ch == open {
+                quote = None;
+            }
+            at += 1;
+            continue;
+        }
+        match ch {
+            '"' | '\'' | '`' => quote = Some(ch),
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            '.' if depth == 0 => {
+                let rest = &expr[at..];
+                let (any, head) = if let Some(head) = rest.strip_prefix(".some") {
+                    (true, head)
+                } else if let Some(head) = rest.strip_prefix(".every") {
+                    (false, head)
+                } else {
+                    at += 1;
+                    continue;
+                };
+                let head = head.strip_prefix('(')?;
+                let open = expr.len() - head.len() - 1;
+                if matching(expr, open, '(', ')') != Some(end) {
+                    at += 1;
+                    continue;
+                }
+                let iter = expr[..at].trim();
+                let callback = &expr[open + 1..end];
+                let (pattern, condition) = arrow_parts(callback)?;
+                if iter.is_empty() || !rheo_reason::adapter::is_expression(iter) {
+                    return None;
+                }
+                return Some((any, pattern, iter.to_string(), condition));
+            }
+            _ => {}
+        }
+        at += 1;
+    }
+    None
+}
+
+/// `(p) => C`: the parameter text (without its parentheses) and the condition.
+/// A bare `p => C` is a different spelling the emitter does not write, so it
+/// stays a quote; a statement-bodied callback has no value law.
+fn arrow_parts(callback: &str) -> Option<(String, String)> {
+    let callback = callback.trim();
+    let inner = callback.strip_prefix('(')?;
+    let close = close_after(inner)?;
+    let pattern = inner[..close].trim();
+    if pattern.is_empty() {
+        return None;
+    }
+    let after = inner[close + 1..].trim_start();
+    let condition = after.strip_prefix("=>")?.trim();
+    if condition.is_empty()
+        || condition.starts_with('{')
+        || condition.contains('\n')
+        || !rheo_reason::adapter::is_expression(condition)
+    {
+        return None;
+    }
+    Some((pattern.to_string(), condition.to_string()))
+}
+
 fn expression(name: &str, expr: &str) -> Result<String, String> {
     // A conditional expression is a value, and it is stated as one: `c ? a : b`
     // as a quoted span. Reading it as a guard chain loses its form, and the
@@ -2754,6 +2847,11 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
         normalized = flat(expr);
         normalized.as_str()
     };
+    if let Some((any, pattern, iter, condition)) = quantifier_call(expr) {
+        return Ok(rheo_reason::adapter::quantify_sentence(
+            name, any, &pattern, &iter, &condition,
+        ));
+    }
     if let Some((base, item, condition)) = find_index_call(expr) {
         return Ok(rheo_reason::adapter::first_index_sentence(
             name, &item, &base, &condition, "-1",
@@ -5343,6 +5441,71 @@ mod tests {
         // A signature-only print has no body at all: the writer's output must
         // not be read as if the return type were one.
         assert!(slice_body("getServerInstructions(): Array<{\n  serverName: string;\n}").is_err());
+    }
+
+    #[test]
+    fn a_quantifier_request_writes_the_callback() {
+        let (made, _, _) = request_loop(
+            "add a function named hasIssue(issues: string[]): boolean that returns whether any `issue` in `issues` satisfies `issue.startsWith(\"E\")`",
+        )
+        .expect("construct");
+        assert!(
+            made.source
+                .contains("return issues.some((issue) => issue.startsWith(\"E\"));"),
+            "{}",
+            made.source
+        );
+    }
+
+    #[test]
+    fn a_collection_quantifier_round_trips() {
+        for (source, name, signature, named) in [
+            (
+                "export function hasIssue(issues: string[]): boolean {\n  return issues.some((issue) => issue.startsWith(\"E\"));\n}\n",
+                "hasIssue",
+                "export function hasIssue(issues: string[]): boolean",
+                "returns whether any `issue` in `issues` satisfies",
+            ),
+            (
+                "export function allReady(flags: boolean[]): boolean {\n  return flags.every((flag) => flag === true);\n}\n",
+                "allReady",
+                "export function allReady(flags: boolean[]): boolean",
+                "returns whether all `flag` in `flags` satisfies",
+            ),
+            (
+                "export function textFile(filename: string): boolean {\n  return extensions.some((ext: FileExtensionText) => filename.startsWith(ext));\n}\n",
+                "textFile",
+                "export function textFile(filename: string): boolean",
+                "returns whether any `ext: FileExtensionText` in `extensions` satisfies",
+            ),
+        ] {
+            let explanation = explain_function(source, name).expect("explain");
+            assert!(explanation.contains(named), "{explanation}");
+            let spec = rheo_reason::adapter::project_prose("t", &explanation).expect("project");
+            let made = synthesize_spec(&spec, signature).expect("emit");
+            assert_eq!(made.source, source);
+        }
+    }
+
+    #[test]
+    fn a_quantifier_after_statements_stays_a_quoted_tail() {
+        let source = "export function isTextFileByName(filename: string): boolean {\n  const textExtensions = Object.values(FileExtensionText);\n  return textExtensions.some((ext: FileExtensionText) => filename.toLowerCase().endsWith(ext));\n}\n";
+        let explanation = explain_function(source, "isTextFileByName").expect("explain");
+        assert!(
+            explanation.contains("binds `textExtensions`"),
+            "{explanation}"
+        );
+        assert!(
+            explanation.contains("returns `textExtensions.some((ext: FileExtensionText) =>"),
+            "{explanation}"
+        );
+        let spec = rheo_reason::adapter::project_prose("t", &explanation).expect("project");
+        let made = synthesize_spec(
+            &spec,
+            "export function isTextFileByName(filename: string): boolean",
+        )
+        .expect("emit");
+        assert_eq!(made.source, source);
     }
 
     #[test]

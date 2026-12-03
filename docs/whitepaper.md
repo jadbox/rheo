@@ -1632,6 +1632,16 @@ refuses. The clause leads with its subject like every other clause, and a
 fallback after statements is the sequence's value tail, not a body that swallows
 them: the binding before it stays a statement.
 
+**A collection quantifier is one body.** `returns whether any|all <p> in <xs>
+satisfies <c>` carries the binder, the collection, and the predicate; `any` and
+`all` differ only in the empty case. TypeScript spells `xs.some((p) => c)` and
+`.every`, Rust `xs.iter().any(|p| c)` and `all`, and the TypeScript reader keeps
+the callback's own parameter text — a type annotation included — so the reprint
+is byte-exact. A bare `p => c` and a statement-bodied callback are different
+spellings the emitter does not write: they stay quotes. A quantifier that
+follows statements has no composed tail node yet, so it is quoted rather than
+named; the family stays attributable and exact.
+
 **A delimiter scan is one body.** `counts the <delimiter> in S and returns the
 index of the last occurrence when the count is odd; otherwise <default>`
 carries `(source, delimiter, default)`. The delimiter is a quoted literal in
