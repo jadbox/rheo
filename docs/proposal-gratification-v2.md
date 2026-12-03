@@ -194,7 +194,9 @@ adjacent obstacle; a scalar weight smuggled into the order.
   the contract. **Operation laws:** each operation row carries its identity,
   associativity/commutativity, order/stability, empty case, overflow/NaN case,
   and duplicate case. `sort`/`unique` are lawed or refused; they are not
-  monoids.
+  monoids. **Tier 2 (A5):** an *algorithm* row carries a result grid, the
+  contract, the goal, and a **cost witness**; `cost_delta` is measured. The
+  operation row is tier 1; a faster algorithm is not the same row.
 - [ ] **C4.3 concision frontier** — order candidate folds by **operation
   count/depth**, then the operation laws. `law_count` and `residue` are reports,
   never the definition. A form shorter in bytes but not the operation is not
@@ -237,6 +239,8 @@ singleton, boundary, duplicate) and a mutant that must disagree; a law fires on
 ≥N real bodies; the 15→8 writer-side class closes or is named; the termination
 measure decreases on every step; every critical pair joins or is named; the
 covering test is green; no step erased; `law_count` is reported, not gated.
+For an algorithm row, add the result grid, the contract, the goal, and
+`cost_delta`; a cost claim without a measured corpus refuses.
 
 **Falsifier:** a fold that changes the contract; a "concise" form that adds a
 law; a law that fires only on its example; a non-terminating law; a
@@ -339,6 +343,9 @@ zeros; yields are measured, never targeted before G0.
 | `op_yield` | bodies a new operation law fires on | measured |
 | `op_refusal` | operation candidates refused for an equivalence/order/empty case | measured |
 | `entailed_claim_pairs` | claims removable only by a named derivation | measured |
+| `cost_delta` | an algorithm row's measured time/space change on its corpus | reported |
+| `contract_pair_findings` | two bodies whose `Spec`s disagree, with two citations | measured |
+| `repair_without_oracle` | contract repairs with no authoritative oracle | **0** |
 | `prose_gap` | paraphrase pairs with the same ledger but different forms | reported |
 | `public_claim_yield` | public claims extracted ÷ hand-labeled claims | measured |
 | `public_conflict_precision` | true conflicts ÷ all reported conflicts | **1.0** |
@@ -367,6 +374,9 @@ The proposal is rejected if any of these holds:
 10. A model is in the answer path.
 11. A second ledger type exists.
 12. A lift has no source span.
+13. A cost claim has no measured corpus, or a faster algorithm changes
+    overflow/NaN/order/effects.
+14. A contract repair has no authoritative oracle (test, goal, or doc priority).
 
 ## 12. Risks and mitigations
 
@@ -744,6 +754,42 @@ identical-arm dead guards in `eval_holon_field` and `systems.rs`; and a
 doc/body guard mismatch in `fracture.rs:50` (doc 1.8 versus body 1.75 plus a
 cohesion clause) that is a real gameplay bug. The first law is the boolean
 accumulator (tasks 4.17); the contract predicate is tasks 10.4.
+
+### 14.8 Amendment A5 — algorithmic concision is a cost layer (2026-12-03)
+
+**Decision.** A4's operation vocabulary is tier 1: a body is the library
+operation. Add tier 2: a **canonical algorithm** with a **cost witness**. A law
+may replace a body with an algorithm only when:
+
+1. the result is equal on the finite witness grid (empty, singleton, boundary,
+   duplicate, mutant) and the contract/goal is preserved;
+2. the **cost class** improves (time/space, or a measured constant on the
+   corpus) and the effects/order are preserved;
+3. the algorithm is named in the vocabulary (one pass, hash membership,
+   min-by, capacity), not a syntactic line.
+
+`cost_delta` is a metric; `law_count`/bytes are reports. The algorithm row is
+the answer to "optimize algorithms", not a second execution model.
+
+**Cross-body contradiction and witnessed repair.** A contract is not only
+doc-vs-body: two functions' `Spec`s can disagree (`f` returns `Result`, `g`
+assumes `T`; an invariant holds in one, not the other). Add a `contract_pair`
+audit with two citations. A contradiction is a finding. A repair of a contract
+finding is legal only when a named oracle (a test, a goal, a doc priority)
+chooses the authoritative side; otherwise report (`Unknown`), never guess.
+
+**Sequencing.** A line-level operation law with a real consumer (4.17) may land
+before R1; the fold search/`MoveLedger` waits. R1 remains the shipping trust
+slice.
+
+**Why.** A4 can say "this loop is `any`"; it cannot yet say "this repeated
+scan is one pass" or "this sort-then-first is `min`". The dream names
+algorithmic concision, not only library operations; a cost witness is the
+missing measure, and a cross-body audit is the missing illogicality.
+
+**Falsifier.** A faster algorithm that changes overflow/NaN/order/effects; a
+cost claim without a measured corpus; a contract repair with no oracle; two
+citations that are the same body.
 
 ## 15. Where this belongs in `tasks.md`
 
