@@ -2127,6 +2127,113 @@ fn identifier(name: &str) -> bool {
             .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
 }
 
+/// A stable sort followed by `first` is a minimum: `xs.sort_by_key(k);
+/// let Some(x) = xs.first().map(f) else …` is `xs.iter().min_by_key(k)`. The
+/// sort is not observed after the first when the only later use is a chain
+/// that filters on `x`; the stable sort's first minimum equals the first
+/// minimum in source order, and the filtered rows keep their relative order.
+/// A second use of the collection, an unstable sort, or a missing filter
+/// refuses.
+pub fn sort_then_first(text: &str) -> (String, usize) {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out: Vec<String> = Vec::new();
+    let mut rewritten = 0usize;
+    let mut at = 0usize;
+    while at < lines.len() {
+        let line = lines[at];
+        let Some(next) = lines.get(at + 1) else {
+            out.push(line.to_string());
+            at += 1;
+            continue;
+        };
+        let Some((coll, key)) = parse_sort_key(line) else {
+            out.push(line.to_string());
+            at += 1;
+            continue;
+        };
+        let trimmed = next.trim();
+        let Some(rest) = trimmed.strip_prefix("let Some(") else {
+            out.push(line.to_string());
+            at += 1;
+            continue;
+        };
+        let Some((pat, rest)) = rest.split_once(") = ") else {
+            out.push(line.to_string());
+            at += 1;
+            continue;
+        };
+        let Some(after) = rest.strip_prefix(&format!("{coll}.first()")) else {
+            out.push(line.to_string());
+            at += 1;
+            continue;
+        };
+        if !after.contains("else") || line.contains("//") || next.contains("//") {
+            out.push(line.to_string());
+            at += 1;
+            continue;
+        }
+        // The sort's order must not be observed after the first: one later
+        // use of the collection, a chain that filters on the extracted value.
+        let later = &lines[at + 2..];
+        let uses = later
+            .iter()
+            .filter(|other| mentions_word(other, &coll))
+            .count();
+        if uses != 1 {
+            out.push(line.to_string());
+            at += 1;
+            continue;
+        }
+        let Some(chain_at) = later.iter().position(|other| mentions_word(other, &coll)) else {
+            out.push(line.to_string());
+            at += 1;
+            continue;
+        };
+        let chain = later[chain_at..]
+            .iter()
+            .take(10)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(
+                "
+",
+            );
+        if !chain.contains("filter(") || !chain.contains(&format!("== {pat}")) {
+            out.push(line.to_string());
+            at += 1;
+            continue;
+        }
+        let replaced = next.replace(
+            &format!("{coll}.first()"),
+            &format!("{coll}.iter().min_by_key({key})"),
+        );
+        out.push(replaced);
+        rewritten += 1;
+        at += 2;
+    }
+    (
+        out.join(
+            "
+",
+        ),
+        rewritten,
+    )
+}
+
+/// The collection and key of a stable `sort_by_key` line. An unstable sort is
+/// not this law: its first element is not the first minimum in source order.
+fn parse_sort_key(line: &str) -> Option<(String, String)> {
+    let trimmed = line.trim();
+    let (coll, rest) = trimmed.split_once(".sort_by_key(")?;
+    let key = rest.strip_suffix(");")?;
+    let coll = coll.trim();
+    // A stable sort only; `sort_unstable_by_key` ends before the suffix.
+    if !identifier(coll) || key.trim().is_empty() {
+        return None;
+    }
+    Some((coll.to_string(), key.trim().to_string()))
+}
+
 /// A boolean accumulator is the quantifier it spells: `let mut found =
 /// false; for x in xs { if p(x) { found = true; break; } } found` is
 /// `xs.into_iter().any(|x| p(x))`. The source's `break` is the short-circuit;
@@ -3735,6 +3842,36 @@ mod fold_tests {
     fn a_seed_that_is_not_the_identity_is_not_a_fold() {
         let source = "    let mut sum = 1;\n    for item in items {\n        if item.cents > 0 {\n            sum += item.cents;\n        }\n    }\n    sum\n";
         assert_eq!(fold_loops(source).1, 0);
+    }
+
+    #[test]
+    fn a_stable_sort_then_first_is_a_minimum() {
+        let source = "    events.sort_by_key(|event| event.page);\n    let Some(min) = events.first().map(|event| event.page) else {\n        return;\n    };\n    let rows = events\n        .into_iter()\n        .filter(|event| event.page == min)\n        .collect();";
+        let (out, n) = super::sort_then_first(source);
+        assert_eq!(n, 1, "{out}");
+        assert!(
+            out.contains("events.iter().min_by_key(|event| event.page).map(|event| event.page)"),
+            "{out}"
+        );
+        assert!(!out.contains("sort_by_key"), "{out}");
+    }
+
+    #[test]
+    fn an_unstable_sort_is_not_a_minimum() {
+        let source = "    events.sort_unstable_by_key(|event| event.page);\n    let Some(min) = events.first().map(|event| event.page) else {\n        return;\n    };";
+        assert_eq!(super::sort_then_first(source).1, 0);
+    }
+
+    #[test]
+    fn a_sort_for_overlap_is_not_a_minimum() {
+        let source = "    spans.sort_by_key(|(start, end, _)| (*start, *end));\n    for pair in spans.windows(2) {";
+        assert_eq!(super::sort_then_first(source).1, 0);
+    }
+
+    #[test]
+    fn a_second_use_after_first_is_not_a_minimum() {
+        let source = "    events.sort_by_key(|event| event.page);\n    let Some(min) = events.first().map(|event| event.page) else {\n        return;\n    };\n    events.push(min);\n    let rows = events\n        .into_iter()\n        .filter(|event| event.page == min)\n        .collect();";
+        assert_eq!(super::sort_then_first(source).1, 0);
     }
 
     #[test]

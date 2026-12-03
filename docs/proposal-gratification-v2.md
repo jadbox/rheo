@@ -801,6 +801,17 @@ for `two_pass_same_collection`, `sort_then_first`, `nested_contains`, and
 strict-Pareto law first (`two_pass -> one_pass` or `sort_then_first ->
 min_by`), then the certificate end-to-end.
 
+**First strict-Pareto result (2026-12-03).** The verified
+`sort_then_first` site is `crates/rheo-read/src/query/mod.rs:1233 first`:
+`events.sort_by_key(|event| event.page); events.first()` →
+`events.iter().min_by_key(|event| event.page)`. The sort is stable, so its
+first minimum is the first minimum in source order; the only later use is a
+`filter(page == min)`, which keeps the same rows. `passes: n log n -> n`,
+no alloc/space change. The law `sort_then_first` checks stable sort and the
+one-later-use obligation; it refuses an unstable sort, a sort for
+overlap/dedup, and a second use after the first. This is the first
+`(CanonicalOp, Realization, ResourceProfile)` row, not a separate cost table.
+
 **Refuse.** `HashSet` as a default (space/alloc/API bounds); `with_capacity(
 xs.len())` on a filtered or non-`ExactSizeIterator` loop (OOM contract); float
 reassociation or a NaN-changing `argmin`/`mean`; a grid- or test-only proof; a
