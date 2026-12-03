@@ -723,8 +723,11 @@ delimiter is whole, and a `)` inside a string is data. Interpolation
 substitution now splices an `Ident` token (plain template/f-string
 interpolation included; a property, object key/shorthand, string, Rust format
 literal, format spec, or debug spelling refuses), and the `object_inside`
-`$`-peek is deleted. The `LineSyntax`/`mask` deletion remains (the mask field is
-now used only by `argument_is_deferred`).
+`$`-peek is deleted. `argument_is_deferred` now splits top-level commas from `Delim` tokens and
+`deferred` reads closure/lambda/arrow/comprehension/conditional/short-circuit/
+store tokens. `LineSyntax` loses `mask` and `comment`; the remaining row flags
+(`bare_binding`, `tail`, `return_terminators`, `template`) are the
+return/binding syntax, the next slice.
 
 ### 14.7 Amendment A3 — the goal is semantic, not a shorter line (2026-12-03)
 

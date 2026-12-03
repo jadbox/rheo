@@ -591,11 +591,6 @@ pub struct LineSyntax {
     pub tail: bool,
     /// The terminators an explicit `return x` may carry, in preference order.
     pub return_terminators: &'static [&'static str],
-    /// A line carrying this comment prefix is refused, never rewritten.
-    pub comment: &'static str,
-    /// The language's code mask: a quoted literal is data, an interpolation
-    /// inside a template or f-string is code.
-    pub mask: fn(&str) -> Vec<bool>,
     /// The row writes a single-interpolation template the return law may
     /// substitute into: a TypeScript backtick or a Python f-string.
     pub template: bool,
@@ -606,8 +601,6 @@ pub const RUST_LINE: LineSyntax = LineSyntax {
     bare_binding: false,
     tail: true,
     return_terminators: &[";"],
-    comment: "//",
-    mask: crate::line::rust_mask,
     template: false,
 };
 pub const TS_LINE: LineSyntax = LineSyntax {
@@ -615,8 +608,6 @@ pub const TS_LINE: LineSyntax = LineSyntax {
     bare_binding: false,
     tail: false,
     return_terminators: &[";", ""],
-    comment: "//",
-    mask: crate::line::ts_mask,
     template: true,
 };
 pub const PY_LINE: LineSyntax = LineSyntax {
@@ -624,8 +615,6 @@ pub const PY_LINE: LineSyntax = LineSyntax {
     bare_binding: true,
     tail: false,
     return_terminators: &[""],
-    comment: "#",
-    mask: crate::line::py_mask,
     template: true,
 };
 /// Go is the fourth-language seam test, not a wired adapter: `x := v` is a
@@ -635,8 +624,6 @@ pub const GO_LINE: LineSyntax = LineSyntax {
     bare_binding: false,
     tail: false,
     return_terminators: &[";", ""],
-    comment: "//",
-    mask: crate::line::go_mask,
     template: false,
 };
 
@@ -1025,50 +1012,113 @@ fn has_line_comment(line: &str, syntax: &LineSyntax) -> bool {
 }
 
 /// The argument that reads `name` is in a deferred or conditional position.
-/// The call's arguments are split at top-level commas with the adapter's mask,
+/// The call's arguments are split at top-level commas from the token stream,
 /// so a comma inside a literal, a comprehension, or a nested call does not
 /// split the list.
 fn argument_is_deferred(next: &str, name: &str, syntax: &LineSyntax) -> bool {
-    let Some(open) = next.find('(') else {
+    use crate::line::TokenKind;
+    let tokens = crate::line::lex(syntax.language, next);
+    let text = |token: &crate::line::Token| &next[token.start..token.end];
+    let Some(open) = tokens
+        .iter()
+        .position(|token| token.kind == TokenKind::Delim && text(token) == "(")
+    else {
         return false;
     };
-    let Some(close) = paren_close(next, open) else {
-        return false;
-    };
-    let args = &next[open + 1..close];
-    let code = (syntax.mask)(args);
     let mut depth = 0i32;
-    let mut start = 0usize;
-    for (at, ch) in args.char_indices() {
-        if !code.get(at).copied().unwrap_or(false) {
+    let mut close = None;
+    for (at, token) in tokens.iter().enumerate().skip(open) {
+        if token.kind != TokenKind::Delim {
             continue;
         }
-        match ch {
-            '(' | '[' | '{' => depth += 1,
-            ')' | ']' | '}' => depth -= 1,
-            ',' if depth == 0 => {
-                if mention_count_with(&args[start..at], name, syntax) > 0 {
-                    return deferred(&args[start..at]);
+        match text(token) {
+            "(" => depth += 1,
+            ")" => {
+                depth -= 1;
+                if depth == 0 {
+                    close = Some(at);
+                    break;
                 }
-                start = at + 1;
             }
             _ => {}
         }
     }
-    mention_count_with(&args[start..], name, syntax) > 0 && deferred(&args[start..])
+    let Some(close) = close else {
+        return false;
+    };
+    let mut depth = 0i32;
+    let mut start = tokens[open].end;
+    for token in &tokens[open + 1..close] {
+        if token.kind != TokenKind::Delim {
+            continue;
+        }
+        match text(token) {
+            "(" | "[" | "{" => depth += 1,
+            ")" | "]" | "}" => depth -= 1,
+            "," if depth == 0 => {
+                let argument = &next[start..token.start];
+                if mention_count_with(argument, name, syntax) > 0 {
+                    return deferred(argument, name, syntax);
+                }
+                start = token.end;
+            }
+            _ => {}
+        }
+    }
+    let argument = &next[start..tokens[close].start];
+    mention_count_with(argument, name, syntax) > 0 && deferred(argument, name, syntax)
 }
 
 /// A Rust closure, a Python lambda, a JS arrow, a comprehension/generator, a
-/// short-circuit, or a conditional arm is not evaluated exactly once at the
-/// call's own point.
-fn deferred(argument: &str) -> bool {
-    let argument = argument.trim_start();
-    argument.starts_with('|')
-        || argument.starts_with("move |")
-        || ["=>", "lambda", " for ", " if ", "&&", "||", "??", "yield "]
-            .iter()
-            .any(|cue| argument.contains(cue))
-        || (argument.contains('?') && argument.contains(':'))
+/// short-circuit, a conditional arm, or a store target is not evaluated
+/// exactly once at the call's own point.
+fn deferred(argument: &str, name: &str, syntax: &LineSyntax) -> bool {
+    use crate::line::TokenKind;
+    let tokens = crate::line::lex(syntax.language, argument);
+    let significant: Vec<&crate::line::Token> = tokens
+        .iter()
+        .filter(|token| token.kind != TokenKind::Comment)
+        .collect();
+    let text = |token: &crate::line::Token| &argument[token.start..token.end];
+    let leading_closure = significant.first().is_some_and(|token| {
+        (token.kind == TokenKind::Op && text(token) == "|")
+            || (token.kind == TokenKind::Ident
+                && text(token) == "move"
+                && significant
+                    .get(1)
+                    .is_some_and(|next| next.kind == TokenKind::Op && text(next) == "|"))
+    });
+    if leading_closure {
+        return true;
+    }
+    for (at, token) in significant.iter().enumerate() {
+        match token.kind {
+            TokenKind::Op if matches!(text(token), "=>" | "&&" | "||" | "??") => return true,
+            TokenKind::Ident
+                if matches!(
+                    text(token),
+                    "lambda" | "for" | "if" | "yield" | "or" | "and"
+                ) =>
+            {
+                return true;
+            }
+            TokenKind::Assign | TokenKind::DeclAssign | TokenKind::CompoundAssign
+                if significant[..at]
+                    .last()
+                    .is_some_and(|prev| prev.kind == TokenKind::Ident && text(prev) == name) =>
+            {
+                return true;
+            }
+            _ => {}
+        }
+    }
+    let question = significant
+        .iter()
+        .any(|token| token.kind == TokenKind::Op && text(token) == "?");
+    let colon = significant
+        .iter()
+        .any(|token| token.kind == TokenKind::Delim && text(token) == ":");
+    question && colon
 }
 
 /// A value that closes every bracket it opens and does not end mid-operator:
@@ -4305,6 +4355,21 @@ mod fold_tests {
         let (out, n) = super::argmin_loop(source);
         assert_eq!(n, 1, "{out}");
         assert!(out.contains("(sample - a).abs()"), "{out}");
+    }
+
+    #[test]
+    fn a_deferred_argument_is_a_token_not_a_substring() {
+        let deferred = |line, name, syntax| super::argument_is_deferred(line, name, syntax);
+        assert!(!deferred("g(n)", "n", &super::RUST_LINE));
+        assert!(deferred("g([n for _ in xs])", "n", &super::PY_LINE));
+        assert!(deferred("g(lambda: n)", "n", &super::PY_LINE));
+        assert!(deferred("g(a && n)", "n", &super::RUST_LINE));
+        assert!(deferred("g(a or n)", "n", &super::PY_LINE));
+        assert!(deferred("g(x if c else n)", "n", &super::PY_LINE));
+        assert!(deferred("g((n := read()))", "n", &super::PY_LINE));
+        assert!(!deferred("g(f(\"n\"))", "n", &super::RUST_LINE));
+        assert!(!deferred("g(obj.n)", "n", &super::RUST_LINE));
+        assert!(deferred("g(|x| n)", "n", &super::RUST_LINE));
     }
 
     #[test]
