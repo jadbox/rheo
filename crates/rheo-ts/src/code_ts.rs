@@ -3652,6 +3652,13 @@ pub fn request_loop(
     // The web's "code fences" is the adapter's vocabulary; the shared scan law
     // takes the delimiter as a quoted literal.
     let clause = clause.replace("counts the code fences in ", "counts the \"```\" in ");
+    // A declared signature is the source's own types. A digit count over a
+    // declared number is the length of its absolute value's text form; the
+    // string class is for text and must not be emitted for a number.
+    let declared = ts_signature(request);
+    let numeric_digit = declared
+        .as_deref()
+        .and_then(|signature| ts_integer_digit_count(&clause, signature));
     let web_header = header_fallback(&clause);
     // A projection is the sentence's only when it is a synthesizable body. A
     // prose phrase can project to a predicate effect the writer does not own;
@@ -3663,7 +3670,9 @@ pub fn request_loop(
     } else {
         None
     };
-    let spec = if let Some(expression) = &web_header {
+    let spec = if let Some(sentence) = &numeric_digit {
+        rheo_reason::adapter::project_prose("request", sentence)?
+    } else if let Some(expression) = &web_header {
         let mut parts: Vec<String> = expression
             .split(" ?? ")
             .map(|part| part.trim().to_string())
@@ -3707,6 +3716,33 @@ pub fn request_loop(
 
 /// `named f(x: number): boolean that …` -> `(x: number): boolean`.
 /// A TS return is `:` or `=>`; the shared signature parser only knows `->`.
+/// `returns how many digits `n` has` over a declared `number`: the length of
+/// the absolute value's text form. A non-number subject returns None and the
+/// clause goes to the string class (or refuses).
+fn ts_integer_digit_count(clause: &str, signature: &str) -> Option<String> {
+    let rest = clause.trim().strip_prefix("returns how many digits ")?;
+    let owner = rest
+        .trim()
+        .strip_suffix(" has")?
+        .trim()
+        .trim_matches('`')
+        .trim();
+    let inner = signature.strip_prefix('(')?;
+    let close = inner.find(')')?;
+    let mut declared = None;
+    for param in inner[..close].split(',') {
+        let (name, ty) = param.split_once(':')?;
+        if name.trim() == owner {
+            declared = Some(ty.trim().to_string());
+            break;
+        }
+    }
+    if declared.as_deref() != Some("number") {
+        return None;
+    }
+    Some(format!("returns the count of `String(Math.abs({owner}))`."))
+}
+
 fn ts_signature(request: &str) -> Option<String> {
     let lower = request.to_lowercase();
     let at = lower.find("named ")? + "named ".len();
@@ -5452,14 +5488,18 @@ mod tests {
     }
 
     #[test]
-    fn a_numeric_digit_count_refuses_before_synthesis() {
-        // The count-class translator's `.split("")` is for text; a number has
-        // no character form, and the refusal must come before synthesis.
-        let err = request_loop(
+    fn a_numeric_digit_count_writes_the_text_length() {
+        // A declared number's digit count is the length of its absolute value's
+        // text form, not the string class's `.split("")`.
+        let (made, _, _) = request_loop(
             "add a function named digits(n: number): number that returns how many digits `n` has",
         )
-        .unwrap_err();
-        assert!(!err.contains("syntax error"), "{err}");
+        .expect("digit count");
+        assert!(
+            made.source.contains("return String(Math.abs(n)).length;"),
+            "{}",
+            made.source
+        );
     }
 
     #[test]

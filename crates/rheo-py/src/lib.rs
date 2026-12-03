@@ -2548,6 +2548,16 @@ pub fn synthesize(request: &str) -> Result<GeneratedPy, String> {
     // The web's "code fences" is the adapter's vocabulary; the shared scan law
     // takes the delimiter as a quoted literal.
     let request = request.replace("counts the code fences in ", "counts the \"```\" in ");
+    // A declared signature is the source's own types: the mechanism does not
+    // re-infer them over the user's declaration. A digit count over a declared
+    // int is the base-10 length of its absolute value.
+    if let Ok((name, Some(signature), clause)) = rheo_reason::adapter::request_clause(&request)
+        && let Some((params, ret)) = py_declared_signature(&signature, &name)
+    {
+        let sentence = py_integer_digit_count(&clause, &params).unwrap_or(clause);
+        let spec = rheo_reason::adapter::project_prose("request", &sentence)?;
+        return synthesize_spec_with(&name, &params, ret.as_deref(), false, &spec);
+    }
     let (name, spec) = rheo_reason::adapter::request_spec(&request)?;
     let body = rheo_reason::adapter::from_spec(&spec)?;
     let signature = rheo_reason::adapter::signature(&name, &body);
@@ -2566,6 +2576,41 @@ pub fn synthesize(request: &str) -> Result<GeneratedPy, String> {
         name,
         body: expression,
     })
+}
+
+/// A declared Rust-shaped signature (`pub fn digits(n: int) -> int`) as
+/// Python's params and return annotation. None when the source is not one.
+fn py_declared_signature(signature: &str, name: &str) -> Option<(String, Option<String>)> {
+    let rest = signature.strip_prefix(&format!("pub fn {name}("))?;
+    let close = rest.find(')')?;
+    let params = rest[..close].trim().to_string();
+    let after = rest[close + 1..].trim();
+    let ret = after
+        .strip_prefix("->")
+        .map(|ret| ret.trim().to_string())
+        .filter(|ret| !ret.is_empty());
+    Some((params, ret))
+}
+
+/// `returns how many digits `n` has` over a declared `int`: the base-10 length
+/// of the absolute value, stated as the count of its text form. A non-int
+/// subject returns None and the clause refuses.
+fn py_integer_digit_count(clause: &str, params: &str) -> Option<String> {
+    let rest = clause.trim().strip_prefix("returns how many digits ")?;
+    let owner = rest
+        .trim()
+        .strip_suffix(" has")?
+        .trim()
+        .trim_matches('`')
+        .trim();
+    let declared = params.split(',').find_map(|param| {
+        let (name, ty) = param.split_once(':')?;
+        (name.trim() == owner).then(|| ty.trim().to_string())
+    })?;
+    if declared != "int" {
+        return None;
+    }
+    Some(format!("returns the count of `str(abs({owner}))`."))
 }
 
 /// The comment on a function's header line (`def f(x):  # noqa`), if any. It is

@@ -17,14 +17,42 @@ fn case(tag: &str) -> PathBuf {
 }
 
 #[test]
-fn a_numeric_digit_count_refuses_in_python() {
-    // A character count needs text; `int` has no character form.
+fn a_numeric_digit_count_reads_and_writes_in_python() {
+    let made = synthesize(
+        "add a function named digits(n: int) -> int that returns how many digits `n` has",
+    )
+    .expect("digit count");
     assert!(
-        synthesize(
-            "add a function named digits(n: int) -> int that returns how many digits `n` has"
-        )
-        .is_err()
+        made.source.contains("def digits(n: int) -> int:"),
+        "{}",
+        made.source
     );
+    let explanation = rheo_py::explain_function(&made.source, "digits").expect("explain");
+    assert!(
+        explanation.contains("returns the count of `str(abs(n))`"),
+        "{explanation}"
+    );
+    let spec = rheo_reason::adapter::project_prose("digits", &explanation).expect("project");
+    let back =
+        rheo_py::synthesize_spec_with("digits", "n: int", Some("int"), false, &spec).expect("emit");
+    assert_eq!(back.source, made.source);
+    if Command::new("python3").arg("--version").output().is_ok() {
+        let dir = case("digits");
+        let file = dir.join("digits.py");
+        fs::write(&file, &made.source).unwrap();
+        let out = Command::new("python3")
+            .args(["-m", "py_compile"])
+            .arg(&file)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
 
 #[test]

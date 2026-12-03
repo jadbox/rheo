@@ -1203,11 +1203,12 @@ the range, so the source's step survives.
 text and counts base-10 digits when X is an integer; the declared type decides,
 and the translator is never asked to spell a character method for a number.
 Rust writes the integer count `checked_ilog10().unwrap_or(0) + 1` (unsigned) or
-`unsigned_abs().checked_ilog10().unwrap_or(0) + 1` (signed); a text subject
-keeps the character class. TypeScript and Python refuse a numeric digit count
-until their count law declares it; they never emit the string form for a
-number. A quoted value is judged by its code mask too: prose with inline spans
-loses its backticks and is not a value.
+`unsigned_abs().checked_ilog10().unwrap_or(0) + 1` (signed), TypeScript
+`String(Math.abs(n)).length`, and Python `len(str(abs(n)))`; a text subject
+keeps the character class. A declared signature is the source's own types: the
+writer does not re-infer them over the user's declaration, so `digits(n: int)`
+stays `int`. A quoted value is judged by its code mask too: prose with inline
+spans loses its backticks and is not a value.
 
 **A condition is code, not prose with spans.** The condition of a value arm is
 a code predicate or a declared phrase. A sentence that embeds code spans inside
