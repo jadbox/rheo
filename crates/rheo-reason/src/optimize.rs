@@ -536,10 +536,16 @@ fn literal_value(value: &str) -> bool {
     })
 }
 
-/// `let x = e;` (or `const x = e;`) followed by `return x;` becomes/// `let x = e;` (or `const x = e;`) followed by `return x;` becomes
+/// `let x = e;` (or `const x = e;`) followed by `return x;` becomes
 /// `return e;`. A name used anywhere else in the body is left alone, so the
-/// rewrite cannot drop a use.
+/// rewrite cannot drop a use. The adapter's local table decides which
+/// declarations may disappear; a named item keeps its name.
 pub fn inline_returns(text: &str) -> (String, usize) {
+    inline_returns_with_locals(text, ALL_LOCAL_DECLARATIONS)
+}
+
+/// The same law over an adapter's local declarations only.
+pub fn inline_returns_with_locals(text: &str, locals: &[&str]) -> (String, usize) {
     let lines: Vec<&str> = text.lines().collect();
     let mut out: Vec<String> = Vec::new();
     let mut inlined = 0usize;
@@ -549,7 +555,7 @@ pub fn inline_returns(text: &str) -> (String, usize) {
         // The line's own leading whitespace: a tab-indented file keeps its
         // tabs, and rebuilding the indent as spaces would miss every binding.
         let indent = &line[..line.len() - line.trim_start().len()];
-        if let Some(b) = binding(line)
+        if let Some(b) = local_binding(line, locals)
             && let Some(next) = lines.get(at + 1)
             && !uses_elsewhere(&lines, &b.name, at)
             && form_allows(&lines, at, &b)
@@ -578,15 +584,21 @@ pub fn inline_returns(text: &str) -> (String, usize) {
 /// `return` line folds into it: a template tail, a call argument, a tuple. A
 /// computed value (a call or `?`) is not duplicated; a name read twice or
 /// elsewhere keeps its binding. The shape is the same in every adapter; only
-/// the terminator differs (ASI or `;`).
+/// the terminator differs (ASI or `;`). A named item is not a local: the
+/// adapter's table stops the run at it.
 pub fn fold_return_locals(text: &str) -> (String, usize) {
+    fold_return_locals_with_locals(text, ALL_LOCAL_DECLARATIONS)
+}
+
+/// The same law over an adapter's local declarations only.
+pub fn fold_return_locals_with_locals(text: &str, locals: &[&str]) -> (String, usize) {
     let lines: Vec<&str> = text.lines().collect();
     let mut out: Vec<String> = Vec::new();
     let mut folded = 0usize;
     let mut at = 0usize;
     while at < lines.len() {
         let start = at;
-        while at < lines.len() && binding(lines[at]).is_some() {
+        while at < lines.len() && local_binding(lines[at], locals).is_some() {
             at += 1;
         }
         if at > start
@@ -597,7 +609,7 @@ pub fn fold_return_locals(text: &str) -> (String, usize) {
             let mut keep: Vec<usize> = Vec::new();
             let mut folded_here = 0usize;
             for index in start..at {
-                let b = binding(lines[index]).expect("binding");
+                let b = local_binding(lines[index], locals).expect("binding");
                 let uses: usize = lines
                     .iter()
                     .enumerate()
@@ -642,14 +654,20 @@ pub fn fold_return_locals(text: &str) -> (String, usize) {
 /// `let x = value;` immediately followed by a call that reads `x` once
 /// becomes the call with the value in its place. The value is evaluated once
 /// at the same point; a later read, a self-reference, a mutable borrow, or a
-/// write to the name keeps the binding.
+/// write to the name keeps the binding. Only a local may move; a named item is
+/// the sentence's, not the call's.
 pub fn inline_call_argument(text: &str) -> (String, usize) {
+    inline_call_argument_with_locals(text, ALL_LOCAL_DECLARATIONS)
+}
+
+/// The same law over an adapter's local declarations only.
+pub fn inline_call_argument_with_locals(text: &str, locals: &[&str]) -> (String, usize) {
     let lines: Vec<&str> = text.lines().collect();
     let mut out: Vec<String> = Vec::new();
     let mut inlined = 0usize;
     let mut at = 0usize;
     while at < lines.len() {
-        if let Some(b) = binding(lines[at])
+        if let Some(b) = local_binding(lines[at], locals)
             && let Some(next) = lines.get(at + 1)
             && call_reads_once(next, &b.name)
             && effect_free_in_call(&b.value, next, &b.name)
@@ -738,14 +756,20 @@ pub trait Lexicon {
 
 /// `let x = value;` immediately followed by an `if`/`while` condition that
 /// reads `x` once becomes the condition with the value in its place. The value
-/// is evaluated once at the same point; a later read keeps the binding.
+/// is evaluated once at the same point; a later read keeps the binding. Only a
+/// local may move; a named item stays in the sentence.
 pub fn inline_condition_binding(text: &str) -> (String, usize) {
+    inline_condition_binding_with_locals(text, ALL_LOCAL_DECLARATIONS)
+}
+
+/// The same law over an adapter's local declarations only.
+pub fn inline_condition_binding_with_locals(text: &str, locals: &[&str]) -> (String, usize) {
     let lines: Vec<&str> = text.lines().collect();
     let mut out: Vec<String> = Vec::new();
     let mut inlined = 0usize;
     let mut at = 0usize;
     while at < lines.len() {
-        if let Some(b) = binding(lines[at])
+        if let Some(b) = local_binding(lines[at], locals)
             && let Some(next) = lines.get(at + 1)
             && condition_reads_once(next, &b.name)
             && (effect_free(&b.value)
@@ -1095,14 +1119,23 @@ fn is_word(ch: char) -> bool {
 /// becomes the slot holding `value`. The value is evaluated once, at the same
 /// point, and moved into the only slot, so no effect is reordered and no
 /// destructor is skipped. A second read, a second slot, or a value that names
-/// its own binding keeps the source.
+/// its own binding keeps the source. Only a local may move; a named item stays.
 pub fn inline_sole_field(text: &str, lex: &dyn Lexicon) -> (String, usize) {
+    inline_sole_field_with_locals(text, lex, ALL_LOCAL_DECLARATIONS)
+}
+
+/// The same law over an adapter's local declarations only.
+pub fn inline_sole_field_with_locals(
+    text: &str,
+    lex: &dyn Lexicon,
+    locals: &[&str],
+) -> (String, usize) {
     let lines: Vec<&str> = text.lines().collect();
     let mut out: Vec<String> = Vec::new();
     let mut inlined = 0usize;
     let mut at = 0usize;
     while at < lines.len() {
-        if let Some(b) = binding(lines[at])
+        if let Some(b) = local_binding(lines[at], locals)
             && let Some(next) = lines.get(at + 1)
             && let Some(slot) = lex.sole_slot(next, &b.name)
             && !uses_elsewhere(&lines, &b.name, at)
@@ -1459,6 +1492,19 @@ fn binding(line: &str) -> Option<Binding> {
         keyword,
         annotation,
     })
+}
+
+/// Every declaration the parser spells without an adapter table. The
+/// compatibility wrappers use it; the optimizer always passes its adapter's
+/// local set, where a Rust `const` is a named item, not a local.
+const ALL_LOCAL_DECLARATIONS: &[&str] = &["let", "const", "var"];
+
+/// A binding the adapter counts as a local. A named item (`const`, `static`,
+/// `type`, `fn`, `struct`) is not substitutable even when it is read once:
+/// the sentence carries its name.
+fn local_binding(line: &str, locals: &[&str]) -> Option<Binding> {
+    let binding = binding(line)?;
+    locals.contains(&binding.keyword).then_some(binding)
 }
 
 /// The declaration form's own obligations. `var` is function-scoped: a read
@@ -1881,6 +1927,53 @@ mod proof_obligation_tests {
         assert_eq!(
             erased_binding_with_locals(before, after, &["let ", "const "], &["let ", "const "]),
             None
+        );
+    }
+
+    #[test]
+    fn a_named_item_is_not_substituted_by_a_line_law() {
+        // The law that reads the next statement as a call must not move a
+        // Rust `const`, even though its value is pure and read once.
+        let before = "const SIG: u32 = (1 << 19) / 100 + 1;\nlet div = (value * SIG) >> 19;";
+        assert_eq!(
+            inline_call_argument_with_locals(before, &["let"]),
+            (before.to_string(), 0)
+        );
+        // A Rust local with the same shape still moves; only the keyword set
+        // is the adapter's.
+        let local = "let sig = (1 << 19) / 100 + 1;\nlet div = (value * sig) >> 19;";
+        assert_eq!(inline_call_argument_with_locals(local, &["let"]).1, 1);
+        // The return law reads the same table.
+        let ret = "const SIG = 4;\nreturn SIG;";
+        assert_eq!(
+            inline_returns_with_locals(ret, &["let"]),
+            (ret.to_string(), 0)
+        );
+        assert_eq!(
+            inline_returns_with_locals("let sig = 4;\nreturn sig;", &["let"]).1,
+            1
+        );
+        // The tail-fold and condition laws read the same table.
+        assert_eq!(
+            fold_return_locals_with_locals("const SIG = 4;\nreturn SIG", &["let"]).1,
+            0
+        );
+        assert_eq!(
+            fold_return_locals_with_locals("let sig = 4;\nreturn sig", &["let"]).1,
+            1
+        );
+        assert_eq!(
+            inline_condition_binding_with_locals("const SIG = 4;\nif SIG > 0 {", &["let"]).1,
+            0
+        );
+        assert_eq!(
+            inline_condition_binding_with_locals("let sig = 4;\nif sig > 0 {", &["let"]).1,
+            1
+        );
+        // TypeScript counts a const as a local.
+        assert_eq!(
+            inline_returns_with_locals("const SIG = 4\nreturn SIG;", &["let", "const", "var"]).1,
+            1
         );
     }
 

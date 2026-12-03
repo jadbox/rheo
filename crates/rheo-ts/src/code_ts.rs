@@ -2848,7 +2848,9 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
         return Ok(rheo_reason::adapter::join_sentence(name, &base, &separator));
     }
     if let Some((values, default)) = nullish_chain(expr) {
-        return Ok(rheo_reason::adapter::fallback_sentence(&values, &default));
+        return Ok(rheo_reason::adapter::fallback_sentence(
+            name, &values, &default,
+        ));
     }
     if let Some((values, separator)) = literal_list_join(expr) {
         return Ok(rheo_reason::adapter::list_join_sentence(
@@ -3577,7 +3579,7 @@ pub fn request_loop(
             .map(|part| part.trim().to_string())
             .collect();
         let default = parts.pop().unwrap_or_default();
-        let sentence = rheo_reason::adapter::fallback_sentence(&parts, &default);
+        let sentence = rheo_reason::adapter::fallback_sentence(&name, &parts, &default);
         rheo_reason::adapter::project_prose("request", &sentence)?
     } else if let Some(spec) = projected {
         spec
@@ -5341,6 +5343,26 @@ mod tests {
         // A signature-only print has no body at all: the writer's output must
         // not be read as if the return type were one.
         assert!(slice_body("getServerInstructions(): Array<{\n  serverName: string;\n}").is_err());
+    }
+
+    #[test]
+    fn a_fallback_after_a_binding_is_the_value_tail() {
+        // The fallback is one clause, not a guard chain: its `when present`
+        // is the presence test, and the binding before it is a statement.
+        let source = "export function status(model: { status: { value: string } } | undefined): string | null {\n  const found = model;\n  return found?.status.value ?? null;\n}\n";
+        let explanation = explain_function(source, "status").expect("explain");
+        assert!(
+            explanation.contains("binds `found` to `model`")
+                && explanation.contains("when present; otherwise `null`"),
+            "{explanation}"
+        );
+        let spec = rheo_reason::adapter::project_prose("t", &explanation).expect("project");
+        let made = synthesize_spec(
+            &spec,
+            "export function status(model: { status: { value: string } } | undefined): string | null",
+        )
+        .expect("emit");
+        assert_eq!(made.source, source);
     }
 
     #[test]

@@ -509,10 +509,21 @@ fn clauses_of(block: &str) -> Option<Vec<String>> {
         return None;
     }
     let mut clauses = Vec::new();
-    for (statement, _) in &statements {
-        clauses.push(clause_of(statement, true)?);
+    for (statement, terminated) in &statements {
+        clauses.push(run_clause(statement, *terminated)?);
     }
     Some(clauses)
+}
+
+/// A clause in a run. A terminated block expression statement (`unsafe { … };`)
+/// keeps its own terminator: the writer restates the span, so the `;` is part
+/// of it. Every other statement is the clause law's.
+fn run_clause(statement: &str, terminated: bool) -> Option<String> {
+    let bare = statement.trim_end_matches(';').trim();
+    if terminated && rheo_reason::adapter::expression_block(bare) {
+        return Some(format!("then `{bare};`"));
+    }
+    clause_of(statement, true)
 }
 
 /// The body of a `{ … }` block and the text after it.
@@ -743,8 +754,8 @@ fn loop_clause(statement: &str, nested: bool) -> Option<String> {
         return None;
     }
     let mut clauses = Vec::new();
-    for (statement, _) in &inner {
-        clauses.push(clause_of(statement, true)?);
+    for (statement, terminated) in &inner {
+        clauses.push(run_clause(statement, *terminated)?);
     }
     Some(format!(
         "for each {} in {} [{}]",
@@ -1043,7 +1054,16 @@ fn clause_of_uncached(statement: &str, nested: bool) -> Option<String> {
     if let Some((target, value)) = mutation_appended(statement) {
         return Some(append_clause(target, value));
     }
-    Some(format!("then {}", fence(statement.trim_end_matches(';'))))
+    // A block expression statement (`unsafe { … };`) keeps its own
+    // terminator: the writer restates the span, so the `;` is part of it.
+    let terminated = statement.trim_end().ends_with(';');
+    let bare = statement.trim_end_matches(';').trim();
+    let restated = if terminated && rheo_reason::adapter::expression_block(bare) {
+        format!("{bare};")
+    } else {
+        bare.to_string()
+    };
+    Some(format!("then {}", fence(&restated)))
 }
 
 /// A local declaration: an item scoped to the block, not an executable step.

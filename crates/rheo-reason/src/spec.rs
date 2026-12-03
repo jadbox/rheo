@@ -220,6 +220,38 @@ fn binder_pair(tail: &str) -> Option<(String, String)> {
         .then(|| (accumulator.to_string(), element.to_string()))
 }
 
+/// `returns A when present; otherwise B when present; otherwise C`: the first
+/// present value, or the default. The values are expressions; the default is a
+/// literal or a simple name.
+pub(crate) fn fallback_clause(text: &str) -> Option<(Vec<String>, String)> {
+    let rest = strip_owner(text).trim_end_matches('.').trim();
+    let rest = rest.strip_prefix("returns ")?;
+    let parts: Vec<&str> = rest.split("; otherwise ").collect();
+    if parts.len() < 2 {
+        return None;
+    }
+    let mut values = Vec::new();
+    let default = parts.last()?.trim().trim_start_matches("otherwise ").trim();
+    let default = unfence_span(default.strip_prefix("returns ").unwrap_or(default));
+    if default.is_empty() || !crate::code_source::is_expression(&default) {
+        return None;
+    }
+    for part in &parts[..parts.len() - 1] {
+        let part = part.trim();
+        let part = part.strip_prefix("returns ").unwrap_or(part).trim();
+        let value = part.strip_suffix(" when present")?;
+        let value = unfence_span(value.trim());
+        if value.is_empty() || !crate::code_source::is_expression(&value) {
+            return None;
+        }
+        values.push(value);
+    }
+    if values.is_empty() {
+        return None;
+    }
+    Some((values, default))
+}
+
 fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
     let span = Span {
         source: label.to_string(),
@@ -413,7 +445,13 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
             || (effects.iter().any(|effect| effect.kind == "bind")
                 && effects.last().is_some_and(|effect| {
                     matches!(effect.kind, "filter" | "map" | "map_ref")
-                }));
+                }))
+            // A nullish fallback is a value tail: a binding then the first
+            // present value is a body, not a value mechanism with an
+            // unattached binding.
+            || effects
+                .iter()
+                .any(|effect| effect.kind == "fallback_default");
         if carries {
             return Ok(Spec {
                 claim: lowered.trim().to_string(),
@@ -1006,38 +1044,6 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
             effects,
         });
     }
-    /// `returns A when present; otherwise B when present; otherwise C`: the first
-    /// present value, or the default. The values are expressions; the default is a
-    /// literal or a simple name.
-    fn fallback_clause(text: &str) -> Option<(Vec<String>, String)> {
-        let rest = strip_owner(text).trim_end_matches('.').trim();
-        let rest = rest.strip_prefix("returns ")?;
-        let parts: Vec<&str> = rest.split("; otherwise ").collect();
-        if parts.len() < 2 {
-            return None;
-        }
-        let mut values = Vec::new();
-        let default = parts.last()?.trim().trim_start_matches("otherwise ").trim();
-        let default = unfence_span(default.strip_prefix("returns ").unwrap_or(default));
-        if default.is_empty() || !crate::code_source::is_expression(&default) {
-            return None;
-        }
-        for part in &parts[..parts.len() - 1] {
-            let part = part.trim();
-            let part = part.strip_prefix("returns ").unwrap_or(part).trim();
-            let value = part.strip_suffix(" when present")?;
-            let value = unfence_span(value.trim());
-            if value.is_empty() || !crate::code_source::is_expression(&value) {
-                return None;
-            }
-            values.push(value);
-        }
-        if values.is_empty() {
-            return None;
-        }
-        Some((values, default))
-    }
-
     /// `counts the <delimiter> in <source> and returns the index of the last
     /// <noun> when the count is odd; otherwise <default>`: one delimiter scan.
     /// The delimiter is a quoted literal; the adapter owns its vocabulary.
@@ -4932,7 +4938,16 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
             .find(|effect| effect.kind == "fallback_default")
             .map(|effect| effect.object.as_str())
             .unwrap_or("");
-        return Ok(format!("{values}; otherwise `{default}`."));
+        let owner = spec
+            .claim
+            .split_once(" returns ")
+            .map(|(head, _)| head.trim())
+            .filter(|head| owner_only(head));
+        let clause = format!("{values}; otherwise `{default}`.");
+        return Ok(match owner {
+            Some(owner) => format!("{owner} {clause}"),
+            None => clause,
+        });
     }
     // A delimiter scan is its request sentence; the adapters own the spelling.
     if spec.effects.iter().any(|effect| effect.kind == "scan") {
@@ -6427,6 +6442,20 @@ mod returned_control_tests {
 #[cfg(test)]
 mod reduction_binder_tests {
     use super::project_prose;
+
+    #[test]
+    fn a_fallback_after_a_binding_is_a_sequence_tail() {
+        let spec = project_prose(
+            "t",
+            "`f` binds `found` to `model`; returns `found?.status.value` when present; otherwise `null`",
+        )
+        .expect("sequence");
+        assert!(spec.effects.iter().any(|effect| effect.kind == "bind"));
+        assert_eq!(
+            spec.effects.last().map(|effect| effect.kind),
+            Some("fallback_default")
+        );
+    }
 
     #[test]
     fn a_nullish_fallback_is_one_body() {

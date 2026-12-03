@@ -1162,6 +1162,27 @@ pub fn block_statement(text: &str) -> bool {
     (control_head(text) || text.starts_with('{')) && text.ends_with('}')
 }
 
+/// An expression block used as a statement: `unsafe { … };`, `const { … };`,
+/// `async { … };`, `async move { … };`. A control block (`if`, `for`, …) needs
+/// no terminator and the source usually omits it; an expression block's `;` is
+/// part of its spelling and is kept.
+pub fn expression_block(text: &str) -> bool {
+    let text = text.trim();
+    if !text.ends_with('}') {
+        return false;
+    }
+    let head = text.trim_start();
+    ["unsafe", "const", "async"].iter().any(|cue| {
+        head.strip_prefix(cue).is_some_and(|rest| {
+            let rest = rest.trim_start();
+            rest.starts_with('{')
+                || rest
+                    .strip_prefix("move")
+                    .is_some_and(|tail| tail.trim_start().starts_with('{'))
+        })
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

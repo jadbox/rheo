@@ -6,7 +6,7 @@
 //! place, so a second and third adapter cost the same as the first and the
 //! boundary is a compiler check rather than a convention.
 
-pub use crate::block::{Expr, Stmt, block_statement, compound_update, place};
+pub use crate::block::{Expr, Stmt, block_statement, compound_update, expression_block, place};
 pub use crate::code_eval::{Value, evaluate};
 pub use crate::code_phrase::{Language, element_predicate, translate};
 pub use crate::code_source::{

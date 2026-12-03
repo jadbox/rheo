@@ -1020,7 +1020,14 @@ fn statement_clause(name: &str, statement: &str) -> Result<String, String> {
     .iter()
     .any(|cue| statement.starts_with(cue))
     {
-        return Ok(format!("then {}", rheo_reason::adapter::fence(statement)));
+        // A block expression statement (`unsafe { … };`) keeps its own
+        // terminator: the writer restates the span, so the `;` is part of it.
+        let statement = if rheo_reason::adapter::expression_block(statement) {
+            format!("{statement};")
+        } else {
+            statement.to_string()
+        };
+        return Ok(format!("then {}", rheo_reason::adapter::fence(&statement)));
     }
     if let Some((collection, relation, value)) = state_mutation(statement) {
         return Ok(rheo_reason::adapter::state_clause(
@@ -2325,6 +2332,9 @@ fn bare_expression(name: &str, body: &str) -> Option<String> {
         ]
         .iter()
         .any(|cue| flat.starts_with(cue))
+        // A block expression is a statement, not a bare value: the
+        // restatement path keeps its terminator.
+        || rheo_reason::adapter::expression_block(flat)
         || top_level_proposition(flat)
     {
         return None;

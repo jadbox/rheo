@@ -1862,15 +1862,21 @@ fn gate_refused_with_law_ts(body: &str, classes: &rheo_reason::effect::Declared)
             .is_none()
         && (!has_comment(body) || has_comment(&lawed))
 }
+/// The declarations an adapter counts as locals. A Rust `const` is a named
+/// item the sentence carries; a TypeScript `const` is an ordinary local.
+const RUST_LOCALS: &[&str] = &["let"];
+const TS_LOCALS: &[&str] = &["let", "const", "var"];
+
 /// The source-law chain for a Rust body: the rewrite and how many laws fired.
 /// The normal path and the gate-refused probe read one chain, so the probe
 /// cannot drift from what a reorder would apply.
 fn rust_source_laws(slice: &str, classes: &rheo_reason::effect::Declared) -> (String, usize) {
-    let (text, a) = rheo_reason::optimize::inline_returns(slice);
-    let (text, b) = rheo_reason::optimize::fold_return_locals(&text);
-    let (text, c) = rheo_reason::optimize::inline_condition_binding(&text);
-    let (text, d) = rheo_reason::optimize::inline_call_argument(&text);
-    let (text, e) = rheo_reason::optimize::inline_sole_field(&text, &rheo_rust::RUST);
+    let (text, a) = rheo_reason::optimize::inline_returns_with_locals(slice, RUST_LOCALS);
+    let (text, b) = rheo_reason::optimize::fold_return_locals_with_locals(&text, RUST_LOCALS);
+    let (text, c) = rheo_reason::optimize::inline_condition_binding_with_locals(&text, RUST_LOCALS);
+    let (text, d) = rheo_reason::optimize::inline_call_argument_with_locals(&text, RUST_LOCALS);
+    let (text, e) =
+        rheo_reason::optimize::inline_sole_field_with_locals(&text, &rheo_rust::RUST, RUST_LOCALS);
     let (text, f) = rheo_reason::optimize::drop_dead_stores(&text);
     let (text, g) = rheo_reason::optimize::collapse_loops(&text, classes);
     let (text, h) = rheo_reason::optimize::drop_dead_calls(&text, classes);
@@ -1882,11 +1888,12 @@ fn rust_source_laws(slice: &str, classes: &rheo_reason::effect::Declared) -> (St
 
 /// The source-law chain for a TypeScript body.
 fn ts_source_laws(slice: &str, classes: &rheo_reason::effect::Declared) -> (String, usize) {
-    let (text, a) = rheo_reason::optimize::inline_returns(slice);
-    let (text, b) = rheo_reason::optimize::fold_return_locals(&text);
-    let (text, c) = rheo_reason::optimize::inline_condition_binding(&text);
-    let (text, d) = rheo_reason::optimize::inline_call_argument(&text);
-    let (text, e) = rheo_reason::optimize::inline_sole_field(&text, &rheo_ts::TS);
+    let (text, a) = rheo_reason::optimize::inline_returns_with_locals(slice, TS_LOCALS);
+    let (text, b) = rheo_reason::optimize::fold_return_locals_with_locals(&text, TS_LOCALS);
+    let (text, c) = rheo_reason::optimize::inline_condition_binding_with_locals(&text, TS_LOCALS);
+    let (text, d) = rheo_reason::optimize::inline_call_argument_with_locals(&text, TS_LOCALS);
+    let (text, e) =
+        rheo_reason::optimize::inline_sole_field_with_locals(&text, &rheo_ts::TS, TS_LOCALS);
     let (text, f) = rheo_reason::optimize::drop_dead_stores(&text);
     let (text, g) = rheo_reason::optimize::collapse_loops(&text, classes);
     let (text, h) = rheo_reason::optimize::drop_dead_calls(&text, classes);
@@ -2892,13 +2899,17 @@ fn optimize_ts_with(
         let (source_lawed, source_laws) = ts_source_laws(slice, &classes);
 
         // The print is the canonical fallback for a body no source law fires on.
-        let (generated_source, inlined) = rheo_reason::optimize::inline_returns(&generated.source);
+        let (generated_source, inlined) =
+            rheo_reason::optimize::inline_returns_with_locals(&generated.source, TS_LOCALS);
         let (generated_source, _tail_folded) =
-            rheo_reason::optimize::fold_return_locals(&generated_source);
+            rheo_reason::optimize::fold_return_locals_with_locals(&generated_source, TS_LOCALS);
         let (generated_source, called) =
-            rheo_reason::optimize::inline_call_argument(&generated_source);
-        let (generated_source, built) =
-            rheo_reason::optimize::inline_sole_field(&generated_source, &rheo_ts::TS);
+            rheo_reason::optimize::inline_call_argument_with_locals(&generated_source, TS_LOCALS);
+        let (generated_source, built) = rheo_reason::optimize::inline_sole_field_with_locals(
+            &generated_source,
+            &rheo_ts::TS,
+            TS_LOCALS,
+        );
         let (generated_source, dropped) =
             rheo_reason::optimize::drop_dead_stores(&generated_source);
         if std::env::var_os("RHEO_OPT_DEBUG").is_some() {
@@ -3885,6 +3896,88 @@ mod tests {
             .expect("a plain assignment is literal");
         assert_eq!(old, "sets `x` to `x + 1`");
         assert_eq!(new, "sets `x` to `x + 2`");
+    }
+
+    #[test]
+    fn a_rust_const_is_not_a_source_law_substitution() {
+        let dir = std::env::temp_dir().join(format!("rheo-host-const-law-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(
+            dir.join("Cargo.toml"),
+            r#"[package]
+name = "const-law-probe"
+version = "0.1.0"
+edition = "2021"
+"#,
+        )
+        .unwrap();
+        let source = "pub fn divmod100(value: u32) -> (u32, u32) {
+    debug_assert!(value < 10_000);
+    const EXP: u32 = 19;
+    const SIG: u32 = (1 << EXP) / 100 + 1;
+    let div = (value * SIG) >> EXP;
+    (div, value - div * 100)
+}
+
+pub fn divmod100_let(value: u32) -> (u32, u32) {
+    debug_assert!(value < 10_000);
+    let exp: u32 = 19;
+    let sig: u32 = (1 << exp) / 100 + 1;
+    let div = (value * sig) >> exp;
+    (div, value - div * 100)
+}
+";
+        let file = dir.join("src/lib.rs");
+        std::fs::write(&file, source).unwrap();
+        let report = crate::update::preview_file(&file).expect("preview");
+        // The const body is preserved: no law substitutes it, and the sentence
+        // writer has no candidate that carries the const's name.
+        assert!(
+            report.unchanged.iter().any(|name| name == "divmod100"),
+            "{report:?}"
+        );
+        assert!(
+            report.edits.iter().all(|edit| edit.name != "divmod100"),
+            "{report:?}"
+        );
+        // The same shape with a local still folds.
+        assert!(
+            report.edits.iter().any(|edit| edit.name == "divmod100_let"),
+            "{report:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_ts_const_is_still_a_local_for_the_source_laws() {
+        let dir = std::env::temp_dir().join(format!("rheo-host-const-ts-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        let file = dir.join("src/lib.ts");
+        std::fs::write(
+            &file,
+            "export function divmod100(value: number): number {
+  const SIG = 4;
+  const div = (value * SIG) / 2;
+  return div;
+}
+",
+        )
+        .unwrap();
+        let report = crate::update::preview_ts(&file).expect("preview");
+        assert!(
+            report.edits.iter().any(|edit| edit.name == "divmod100"),
+            "{report:?}"
+        );
+        assert!(
+            report
+                .refused
+                .iter()
+                .all(|(name, _reason)| name != "divmod100"),
+            "{report:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

@@ -913,6 +913,15 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
         }
         return Some(());
     }
+    // A nullish fallback is one value clause: its `when present` arms are the
+    // values, the last arm the default.
+    if let Some((values, default)) = crate::spec::fallback_clause(clause) {
+        for value in values {
+            effects.push(effect("fallback_item", "", "", &value, span));
+        }
+        effects.push(effect("fallback_default", "", "", &default, span));
+        return Some(());
+    }
     if let Some(statement) = clause.strip_prefix("then ") {
         let inner = fenced(statement)?;
         // A `return` span is control flow in statement position too: the
@@ -1541,7 +1550,7 @@ fn split_clauses(text: &str) -> Vec<String> {
     let mut fence = 0usize;
     let mut depth = 0i32;
     let mut chars = text.char_indices().peekable();
-    while let Some((_, ch)) = chars.next() {
+    while let Some((idx, ch)) = chars.next() {
         if ch == '`' {
             let mut run = 1usize;
             while chars.peek().is_some_and(|(_, next)| *next == '`') {
@@ -1563,6 +1572,16 @@ fn split_clauses(text: &str) -> Vec<String> {
                 '[' => depth += 1,
                 ']' => depth -= 1,
                 ';' if depth == 0 => {
+                    // A nullish fallback is one value clause: its `when
+                    // present` is the presence test, not a condition, so the
+                    // `; otherwise` that closes it stays in the clause.
+                    let rest = text[idx + 1..].trim_start();
+                    if rest.starts_with("otherwise ")
+                        && current.trim_end().ends_with(" when present")
+                    {
+                        current.push(';');
+                        continue;
+                    }
                     out.push(current.trim().to_string());
                     current.clear();
                     if chars.peek().is_some_and(|(_, next)| *next == ' ') {

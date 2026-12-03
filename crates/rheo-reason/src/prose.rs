@@ -609,14 +609,20 @@ pub fn render_sentence(
     )
 }
 
-/// `xs.join(S)`: the collection's elements joined by a separator. It is a
-/// render with no element law, not a special case of one.
-/// A nullish fallback: `returns A when present; otherwise B when present;
-/// otherwise C`.
-pub fn fallback_sentence(values: &[String], default: &str) -> String {
+/// A nullish fallback: `\`f\` returns A when present; otherwise B when
+/// present; otherwise C`. The subject leads every clause.
+pub fn fallback_sentence(name: &str, values: &[String], default: &str) -> String {
     let values = values
         .iter()
-        .map(|value| format!("returns {} when present", fence(value)))
+        .enumerate()
+        .map(|(at, value)| {
+            let lead = if at == 0 {
+                format!("{} ", fence(name))
+            } else {
+                String::new()
+            };
+            format!("{lead}returns {} when present", fence(value))
+        })
         .collect::<Vec<_>>()
         .join("; otherwise ");
     format!("{values}; otherwise {}.", fence(default))

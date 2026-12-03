@@ -607,6 +607,16 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
         .iter()
         .find(|effect| effect.kind == "fallback_default")
     {
+        // A fallback that is the whole body is one expression. Beside other
+        // clauses it is the sequence's value tail, not a body that swallows
+        // them.
+        if !spec
+            .effects
+            .iter()
+            .all(|effect| matches!(effect.kind, "fallback_item" | "fallback_default"))
+        {
+            return sequence_body(spec);
+        }
         let values: Vec<String> = spec
             .effects
             .iter()
@@ -1381,6 +1391,45 @@ fn chain_expression(effects: &[crate::spec::Effect]) -> String {
 }
 
 fn sequence_body(spec: &Spec) -> Result<Body, String> {
+    // A nullish fallback at the end of a run is the value tail: the clauses
+    // before it are statements. It is one expression, not a statement list
+    // with a quoted phrase for a tail.
+    let mut effects = spec.effects.clone();
+    if let Some(at) = effects
+        .iter()
+        .position(|effect| matches!(effect.kind, "fallback_item" | "fallback_default"))
+    {
+        let values: Vec<String> = effects[at..]
+            .iter()
+            .filter(|effect| effect.kind == "fallback_item")
+            .map(|effect| effect.object.clone())
+            .collect();
+        let default = effects[at..]
+            .iter()
+            .find(|effect| effect.kind == "fallback_default")
+            .map(|effect| effect.object.clone())
+            .ok_or("a fallback needs a default")?;
+        if values.is_empty() {
+            return Err("a fallback needs one value".to_string());
+        }
+        let mut expression = values.join(" ?? ");
+        expression.push_str(&format!(" ?? {default}"));
+        effects.truncate(at);
+        if effects.is_empty() {
+            return Ok(Body::Sequence {
+                stmts: Vec::new(),
+                tail: Some(expression),
+            });
+        }
+        let (stmts, body_tail) = build_sequence(&effects)?;
+        if body_tail.is_some() {
+            return Err("a fallback tail follows a returned value".to_string());
+        }
+        return Ok(Body::Sequence {
+            stmts,
+            tail: Some(expression),
+        });
+    }
     // A reduction that is the sequence's value tail: the clauses before it
     // are statements, the reduction is the body's value. One body, not a
     // statement list with a quoted phrase for a tail.
@@ -1392,7 +1441,6 @@ fn sequence_body(spec: &Spec) -> Result<Body, String> {
     {
         return reduce_sequence_body(spec, &reduce);
     }
-    let mut effects = spec.effects.clone();
     let mut tail = None;
     if let Some(at) = effects
         .iter()

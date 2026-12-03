@@ -1488,6 +1488,14 @@ sentence carries, so even a single-read constant keeps its name; in TypeScript a
 `const` is an ordinary local and may inline. The declaration table says which
 keywords are local; the reader never infers it from the name.
 
+**A block expression statement keeps its terminator.** `unsafe { … };` and
+`const { … };` in statement position are statements with a `;` that belongs to
+their spelling; a control block (`if`, `for`, `while`, `match`) normally omits
+one. A block expression is not a bare value: the reader restates it and the
+writer reprints the span, terminator included, so the code→prose→code round trip
+is byte-exact. This is the reprint path; the optimizer's equivalence class may
+still hold that `x()` and `x();` are one statement.
+
 **A borrowed temporary keeps its owner.** A computed initializer whose single
 use takes a reference (`strip_lead(name, &value_text)`) does not inline:
 substituting it writes `&(expr?)`, a temporary the returned reference may
@@ -1616,7 +1624,9 @@ The web header sentence is an **input normalisation** to this body — the heade
 keys and the declared `Request` are the front-end's, the fallback is the shared
 body — not a separate law. A general fallback over arbitrary expressions writes
 when the signature can be declared; an opaque expression without one still
-refuses.
+refuses. The clause leads with its subject like every other clause, and a
+fallback after statements is the sequence's value tail, not a body that swallows
+them: the binding before it stays a statement.
 
 **A delimiter scan is one body.** `counts the <delimiter> in S and returns the
 index of the last occurrence when the count is odd; otherwise <default>`
