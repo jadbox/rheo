@@ -397,7 +397,31 @@ fn explain_body(name: &str, body: &str) -> Result<String, String> {
     made
 }
 
+/// The canonical backwards decimal write: `while value >= 10 { … }` writing
+/// least-significant first, then the final digit. A bounded inverse of the
+/// writer; any other loop stays the generic sequence.
+fn write_backwards_body(name: &str, body: &str) -> Option<String> {
+    let flat: String = body.split_whitespace().collect();
+    let rest = flat.strip_prefix("while")?;
+    let (value, rest) = rest.split_once(">=10{")?;
+    let value = value.trim();
+    let (out, rest) = rest.split_once('=')?;
+    let out = out.trim();
+    let expected = format!(
+        "{out}.sub(1);*{out}=b'0'+({value}%10)asu8;{value}/=10;}}{out}={out}.sub(1);*{out}=b'0'+{value}asu8;"
+    );
+    if value.is_empty() || out.is_empty() || rest != expected {
+        return None;
+    }
+    Some(format!(
+        "`{name}` writes the decimal digits of `{value}` backwards into `{out}`."
+    ))
+}
+
 fn explain_body_inner(name: &str, entered: &str) -> Result<String, String> {
+    if let Some(sentence) = write_backwards_body(name, entered) {
+        return Ok(sentence);
+    }
     // One body, one dedent: a clause span is carried relative to its block.
     let body = crate::reader_seq::dedented(entered);
     let body = body.as_str();

@@ -66,6 +66,35 @@ pub(crate) fn synth_rust_body(
         }
         Body::PathTail { .. } => Err("a normalized path name is not declared for Rust".to_string()),
         Body::GuardedJoin { .. } => Err("a guarded list join is not declared for Rust".to_string()),
+        Body::WriteBackwards { value, out } => {
+            let signature = signature
+                .ok_or("a backwards write needs the declared signature of the function")?;
+            // The body dereferences a raw pointer: the function is unsafe.
+            let signature = if signature.starts_with("pub unsafe fn ") {
+                signature.to_string()
+            } else if let Some(rest) = signature.strip_prefix("pub fn ") {
+                format!("pub unsafe fn {rest}")
+            } else {
+                signature.to_string()
+            };
+            let name = signature
+                .split("fn ")
+                .nth(1)
+                .and_then(|rest| rest.split('(').next())
+                .map(|name| name.trim().to_string())
+                .ok_or("the signature has no function name")?;
+            let body = format!(
+                "while {value} >= 10 {{\n    {out} = {out}.sub(1);\n    *{out} = b'0' + ({value} % 10) as u8;\n    {value} /= 10;\n}}\n{out} = {out}.sub(1);\n*{out} = b'0' + {value} as u8;"
+            );
+            Ok(Generated {
+                source: function_source(&signature, &body),
+                name,
+                body,
+                params: Vec::new(),
+                sample: Vec::new(),
+                expected: false,
+            })
+        }
         Body::Utf8Slice { source } => {
             let signature =
                 signature.ok_or("a UTF-8 slice needs the declared signature of the function")?;
@@ -2372,6 +2401,14 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
     if spec
         .effects
         .iter()
+        .any(|effect| effect.kind == "write_backwards")
+    {
+        let body = rheo_reason::adapter::from_spec(spec)?;
+        return crate::synth_rust_body(&body, signature, &spec.claim);
+    }
+    if spec
+        .effects
+        .iter()
         .any(|effect| effect.kind == "utf8_slice")
     {
         let body = rheo_reason::adapter::from_spec(spec)?;
@@ -3603,5 +3640,19 @@ mod binding_tail_tests {
             "{}",
             made.body
         );
+    }
+
+    #[test]
+    fn a_backwards_write_writes_and_reads_back() {
+        let (made, _, _) = super::request_loop(
+            "add a function named write_mantissa(mut output: u32, mut result: *mut u8) that writes the decimal digits of `output` backwards into `result`",
+        )
+        .expect("backwards write");
+        assert!(
+            made.source.starts_with("pub unsafe fn write_mantissa("),
+            "{}",
+            made.source
+        );
+        assert!(made.body.contains("while output >= 10"), "{}", made.body);
     }
 }

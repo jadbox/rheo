@@ -330,6 +330,12 @@ pub enum Body {
     Utf8Slice {
         source: String,
     },
+    /// Write the decimal digits of `value` backwards into `out`, least
+    /// significant first. A side effect; the function returns nothing.
+    WriteBackwards {
+        value: String,
+        out: String,
+    },
     /// A nullish fallback: the first present value, or the default. Each value
     /// is an expression that may be absent; the default is a value.
     Fallback {
@@ -497,6 +503,7 @@ fn expression_shaped(spec: &Spec) -> bool {
                 | "json_pairs"
                 | "empty_default"
                 | "utf8_slice"
+                | "write_backwards"
                 | "fallback"
                 | "fallback_default"
                 | "fold"
@@ -682,6 +689,16 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
         return Ok(Body::Fallback {
             values,
             default: default.object.clone(),
+        });
+    }
+    if let Some(effect) = spec
+        .effects
+        .iter()
+        .find(|effect| effect.kind == "write_backwards")
+    {
+        return Ok(Body::WriteBackwards {
+            value: effect.subject.clone(),
+            out: effect.relation.clone(),
         });
     }
     if let Some(effect) = spec
@@ -2371,6 +2388,11 @@ pub fn signature(name: &str, body: &Body) -> Signature {
                 ret: Type::String,
             }
         }
+        Body::WriteBackwards { value, out } => Signature {
+            name: name.to_string(),
+            params: vec![(value.clone(), Type::Int), (out.clone(), Type::Int)],
+            ret: Type::Unit,
+        },
         Body::Utf8Slice { source } => Signature {
             name: name.to_string(),
             params: vec![(source.clone(), Type::String)],

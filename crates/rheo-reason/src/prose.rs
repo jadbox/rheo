@@ -628,6 +628,16 @@ pub fn quantify_sentence(
     )
 }
 
+/// A backwards decimal write: a side effect, no returned value.
+pub fn write_backwards_sentence(name: &str, value: &str, out: &str) -> String {
+    format!(
+        "{} writes the decimal digits of {} backwards into {}.",
+        fence(name),
+        fence(value),
+        fence(out)
+    )
+}
+
 /// The UTF-8 text of a byte slice, or its error.
 pub fn utf8_slice_sentence(name: &str, source: &str) -> String {
     format!(

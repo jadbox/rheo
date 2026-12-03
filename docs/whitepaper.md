@@ -1731,6 +1731,15 @@ any edit, so the ambient route cannot attempt it either. The idiom writes only w
 is present in the crate and its `Default` is not a cycle; the compile check and
 the cycle guard are the oracles.
 
+**A backwards digit write is a side effect, not a value.** `writes the decimal
+digits of `V` backwards into `O`` is `while V >= 10 { O = O.sub(1); *O = b'0' +
+(V % 10) as u8; V /= 10 }` then the final digit. It returns nothing: the caller
+owns the pointer and its capacity, and the source's signature says `()`.
+Dereferencing a raw pointer is `unsafe`, so the emitted function is `unsafe fn`
+whatever the request declared — the language law, not a name list. The reader's
+inverse is bounded: only the canonical loop shape maps back; any other loop
+stays the generic sequence.
+
 **A safe byte slice to text is one value.** `returns the string formed by the
 bytes of `X`, or the UTF-8 error` is `core::str::from_utf8(X)`: the error arm is
 the UTF-8 check, not a panic and not an unchecked cast. The unsafe

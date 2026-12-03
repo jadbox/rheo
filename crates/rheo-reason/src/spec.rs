@@ -242,6 +242,20 @@ fn path_tail_clause(text: &str) -> Option<String> {
     (!source.is_empty()).then_some(source)
 }
 
+/// `writes the decimal digits of `V` backwards into `O``: a side effect; the
+/// function returns nothing. The caller owns the pointer and its capacity.
+fn write_backwards_clause(text: &str) -> Option<(String, String)> {
+    let rest = strip_owner(text).trim_end_matches('.').trim();
+    let rest = rest.strip_prefix("writes the decimal digits of ")?;
+    let (value, rest) = rest.split_once(" backwards into ")?;
+    let value = unfence_span(value);
+    let out = unfence_span(rest);
+    if value.is_empty() || out.is_empty() {
+        return None;
+    }
+    Some((value, out))
+}
+
 /// `returns the string formed by the bytes of `X`, or the UTF-8 error`: a
 /// safe byte slice to text conversion. The UTF-8 check is the error arm.
 fn utf8_slice_clause(text: &str) -> Option<String> {
@@ -1315,6 +1329,21 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
                 kind: "path_tail",
                 subject: source,
                 relation: String::new(),
+                object: String::new(),
+                span,
+            }],
+        });
+    }
+    if let Some((value, out)) = write_backwards_clause(text) {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects: vec![Effect {
+                form: String::new(),
+                binders: String::new(),
+                declaration: String::new(),
+                kind: "write_backwards",
+                subject: value,
+                relation: out,
                 object: String::new(),
                 span,
             }],
@@ -3551,7 +3580,7 @@ fn strip_owner(text: &str) -> &str {
     // owner may carry syntax (`agreed<'a>`), so the name is not a bare
     // identifier.
     let rest = after[close + 1..].trim_start();
-    const CUES: [&str; 16] = [
+    const CUES: [&str; 17] = [
         "returns ",
         "keeps ",
         "keep ",
@@ -3568,6 +3597,7 @@ fn strip_owner(text: &str) -> &str {
         "when ",
         "otherwise ",
         "does nothing",
+        "writes ",
     ];
     if CUES.iter().any(|cue| rest.starts_with(cue)) {
         rest
@@ -5216,6 +5246,25 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
     if let Some(effect) = spec
         .effects
         .iter()
+        .find(|effect| effect.kind == "write_backwards")
+    {
+        let owner = spec
+            .claim
+            .split_once(" writes ")
+            .map(|(head, _)| head.trim())
+            .filter(|head| owner_only(head));
+        let clause = format!(
+            "writes the decimal digits of `{}` backwards into `{}`.",
+            effect.subject, effect.relation
+        );
+        return Ok(match owner {
+            Some(owner) => format!("{owner} {clause}"),
+            None => clause,
+        });
+    }
+    if let Some(effect) = spec
+        .effects
+        .iter()
         .find(|effect| effect.kind == "utf8_slice")
     {
         let owner = spec
@@ -6845,6 +6894,18 @@ mod reduction_binder_tests {
             let last = spec.effects.last().expect("return");
             assert_eq!(last.object, "x_hi * y_hi + high1 + high2", "{text}");
         }
+    }
+
+    #[test]
+    fn a_backwards_write_is_a_side_effect() {
+        let spec = project_prose(
+            "t",
+            "`write_mantissa` writes the decimal digits of `output` backwards into `result`",
+        )
+        .expect("backwards write");
+        assert_eq!(spec.effects[0].kind, "write_backwards");
+        assert_eq!(spec.effects[0].subject, "output");
+        assert_eq!(spec.effects[0].relation, "result");
     }
 
     #[test]
