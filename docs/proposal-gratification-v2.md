@@ -194,9 +194,10 @@ adjacent obstacle; a scalar weight smuggled into the order.
   the contract. **Operation laws:** each operation row carries its identity,
   associativity/commutativity, order/stability, empty case, overflow/NaN case,
   and duplicate case. `sort`/`unique` are lawed or refused; they are not
-  monoids. **Tier 2 (A5):** an *algorithm* row carries a result grid, the
-  contract, the goal, and a **cost witness**; `cost_delta` is measured. The
-  operation row is tier 1; a faster algorithm is not the same row.
+  monoids. **Realization (A5):** one object is `(CanonicalOp, Realization,
+  ResourceProfile)`; a refinement law maps two realizations of the same
+  `CanonicalOp` under proved obligations and a componentwise resource order.
+  There is no second tier or table.
 - [ ] **C4.3 concision frontier** — order candidate folds by **operation
   count/depth**, then the operation laws. `law_count` and `residue` are reports,
   never the definition. A form shorter in bytes but not the operation is not
@@ -239,8 +240,9 @@ singleton, boundary, duplicate) and a mutant that must disagree; a law fires on
 ≥N real bodies; the 15→8 writer-side class closes or is named; the termination
 measure decreases on every step; every critical pair joins or is named; the
 covering test is green; no step erased; `law_count` is reported, not gated.
-For an algorithm row, add the result grid, the contract, the goal, and
-`cost_delta`; a cost claim without a measured corpus refuses.
+For a realization refinement, add the obligation facts, the contract, the
+goal, and the componentwise `ResourceProfile`; the finite grid is a falsifier,
+not a proof; a raw benchmark never authorizes a semantic change.
 
 **Falsifier:** a fold that changes the contract; a "concise" form that adds a
 law; a law that fires only on its example; a non-terminating law; a
@@ -343,7 +345,10 @@ zeros; yields are measured, never targeted before G0.
 | `op_yield` | bodies a new operation law fires on | measured |
 | `op_refusal` | operation candidates refused for an equivalence/order/empty case | measured |
 | `entailed_claim_pairs` | claims removable only by a named derivation | measured |
-| `cost_delta` | an algorithm row's measured time/space change on its corpus | reported |
+| `cost_delta` | a realization's measured time/space change; Observed, never the proof | reported |
+| `resource_win` | refinements that strictly Pareto-dominate on the resource profile | measured |
+| `incomparable_tradeoff` | refinements refused (or goal-licensed + held-out) for a tradeoff | measured |
+| `obligation_unproved` | refinements admitted with an unproved obligation | **0** |
 | `contract_pair_findings` | two bodies whose `Spec`s disagree, with two citations | measured |
 | `repair_without_oracle` | contract repairs with no authoritative oracle | **0** |
 | `prose_gap` | paraphrase pairs with the same ledger but different forms | reported |
@@ -374,8 +379,8 @@ The proposal is rejected if any of these holds:
 10. A model is in the answer path.
 11. A second ledger type exists.
 12. A lift has no source span.
-13. A cost claim has no measured corpus, or a faster algorithm changes
-    overflow/NaN/order/effects.
+13. A refinement has an unproved obligation, a non-dominating resource
+    profile, or a faster algorithm that changes overflow/NaN/order/effects.
 14. A contract repair has no authoritative oracle (test, goal, or doc priority).
 
 ## 12. Risks and mitigations
@@ -755,41 +760,69 @@ doc/body guard mismatch in `fracture.rs:50` (doc 1.8 versus body 1.75 plus a
 cohesion clause) that is a real gameplay bug. The first law is the boolean
 accumulator (tasks 4.17); the contract predicate is tasks 10.4.
 
-### 14.8 Amendment A5 — algorithmic concision is a cost layer (2026-12-03)
+### 14.8 Amendment A5 — one refinement object, not a cost row (2026-12-03)
 
-**Decision.** A4's operation vocabulary is tier 1: a body is the library
-operation. Add tier 2: a **canonical algorithm** with a **cost witness**. A law
-may replace a body with an algorithm only when:
+**Decision (corrected after Neon).** A separate tier-2 "cost row" is a loser:
+it splits one relation into two vocabularies. Use **one** object:
 
-1. the result is equal on the finite witness grid (empty, singleton, boundary,
-   duplicate, mutant) and the contract/goal is preserved;
-2. the **cost class** improves (time/space, or a measured constant on the
-   corpus) and the effects/order are preserved;
-3. the algorithm is named in the vocabulary (one pass, hash membership,
-   min-by, capacity), not a syntactic line.
+`(CanonicalOp, Realization, ResourceProfile)`
 
-`cost_delta` is a metric; `law_count`/bytes are reports. The algorithm row is
-the answer to "optimize algorithms", not a second execution model.
+- `CanonicalOp` is the existing `Body`/`Spec` — **what** is computed
+  (`Quantify`, `Reduce(Sum/Average/ArgMin)`, `FilterJoin`, `Transform(Collect)`).
+- `Realization` is **how** (`ImperativeLoop`, `IteratorChain`, `TwoPass`,
+  `FusedOnePass`, `SortThenFirst`, `SingleScanMin`, …).
+- `RefinementLaw` maps `(Op, Realization_a) -> (Op, Realization_b)` under a
+  closed obligation catalog; A4 and A5 are the **same** `Move`/`Witness`/ledger.
+- `ResourceProfile = (passes, comparisons, allocs, extra_space)`, derived
+  deterministically from the IR, compared **componentwise** in a partial order;
+  never a scalar.
+
+**Soundness.** Admit a refinement only when:
+
+1. every obligation is **Proved** from adapter facts (`has_break ∨
+   pure_predicate`, `sorted_binding_dead`, `total_order_no_nan`,
+   `tie_break_preserved`, `pure_comparator`, …);
+2. the goal is **fail-closed**: numeric exact, source order, exact effects, API
+   exact; only explicit relaxations (`ties = AnyMin`, `order = Unordered`,
+   `alloc = Permitted(Linear)`) unlock a change;
+3. `ResourceProfile(after)` strictly Pareto-dominates `before` on every axis,
+   with at least one strict; an incomparable tradeoff refuses by default. It is
+   admitted only when the goal licenses the traded axes **and** a held-out p95
+   win plus a degenerate-regime guard pass; it is `Observed`, never a universal
+   proof. A corpus number never authorizes a semantic change;
+4. the finite grid (empty, singleton, boundary, NaN/overflow/tie/dup) is a
+   **falsifier**, not an equivalence proof: it must agree, a seeded mutant must
+   disagree, and a disagreement is a hard law bug.
+
+**Measure before a rewriter.** No A5 rewriter before an A1-style corpus scan
+for `two_pass_same_collection`, `sort_then_first`, `nested_contains`, and
+`unfiltered_exact_size_push`; a zero-hit shape is a recorded loser. Add
+`ArgMin` to `Reduction` only if `Camera.at`/`Follow.at` is real. Build **one**
+strict-Pareto law first (`two_pass -> one_pass` or `sort_then_first ->
+min_by`), then the certificate end-to-end.
+
+**Refuse.** `HashSet` as a default (space/alloc/API bounds); `with_capacity(
+xs.len())` on a filtered or non-`ExactSizeIterator` loop (OOM contract); float
+reassociation or a NaN-changing `argmin`/`mean`; a grid- or test-only proof; a
+raw `cost_delta` as the proof; a second cost table or engine.
 
 **Cross-body contradiction and witnessed repair.** A contract is not only
 doc-vs-body: two functions' `Spec`s can disagree (`f` returns `Result`, `g`
 assumes `T`; an invariant holds in one, not the other). Add a `contract_pair`
-audit with two citations. A contradiction is a finding. A repair of a contract
-finding is legal only when a named oracle (a test, a goal, a doc priority)
-chooses the authoritative side; otherwise report (`Unknown`), never guess.
+audit with two citations. A repair is legal only when a named oracle (a test, a
+goal, a doc priority) chooses the authoritative side; otherwise `Unknown`.
 
 **Sequencing.** A line-level operation law with a real consumer (4.17) may land
-before R1; the fold search/`MoveLedger` waits. R1 remains the shipping trust
-slice.
+before R1; the fold search/`MoveLedger` waits.
 
-**Why.** A4 can say "this loop is `any`"; it cannot yet say "this repeated
-scan is one pass" or "this sort-then-first is `min`". The dream names
-algorithmic concision, not only library operations; a cost witness is the
-missing measure, and a cross-body audit is the missing illogicality.
+**Why.** A4 can say "this loop is `any`"; the unified object lets it say "this
+sort-then-first is `min-by`" without a second vocabulary. The finite grid and a
+raw benchmark are the two false proofs Neon named; a refinement certificate and
+a componentwise resource order are the checks that survive offline.
 
-**Falsifier.** A faster algorithm that changes overflow/NaN/order/effects; a
-cost claim without a measured corpus; a contract repair with no oracle; two
-citations that are the same body.
+**Falsifier.** Two distinct `Move`/`Witness` types for A4 and A5; a scalar
+weight; a grid accepted as proof; a benchmark authorizing a semantic change; a
+cost claim with no `ResourceProfile`; a contract repair with no oracle.
 
 ## 15. Where this belongs in `tasks.md`
 
