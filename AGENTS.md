@@ -318,6 +318,20 @@ review rules for every change.
     542/59,154 to **540/58,711**. A gate counts clause witnesses and uses the
     parent sentence only as a recall fallback, never as a second witness.
 
+36. **A clause has one matrix verb; an event may have several.** A noun that is
+    also a verb is not finite without an auxiliary or inflection. The matrix
+    selector requires a subject head noun/pronoun/name and an object
+    noun-phrase start, rejects a copula-owned candidate and a noun-before-copula
+    object, admits proper names outside the lexicon, and refuses a one-word
+    adjective+verb as intransitive. **Claims use the selector; events keep the
+    full parse set**, because serial predicates (`glanced ..., saw ...`) are
+    multiple events. Measured: Go ch2 **P=38/52 (73%), R=54/66 (82%), F1=77%**
+    (was 33/46, 48/66, 72%); the 40-doc relation refusal falls from 540/58,711
+    to **205/26,950**, essential claims rise to **1291**. Falsifier: a gold
+    relation whose verb is a noun homograph is lost, or a spurious parse
+    survives; a claim that survives its own retraction without a second
+    attested support.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

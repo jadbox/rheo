@@ -1185,16 +1185,26 @@ carry a verb, so noun coordination stays whole. The Go chapter 2 gate measures
 relation refusal is **540 / 58,711** chars, `claim_parse_miss` 243 / 17,472,
 `no_verb` 308 / 21,630.
 
-**C7.12 next law (P0).** A clause has **one matrix verb**. The relation parser
-currently treats every verb-form token, including noun homographs, as a
-relation verb: the copular `The long-term aim is Data-like reasoning ...`
-yields eight overlapping parses (`term`, `aim`, `like`, `code`, ...). The
-finite-verb test `review::is_clause` moves into the shared clause reader and
-selects the first finite matrix verb after the subject; a noun that is also a
-verb is finite only with an auxiliary or inflection. Admit one relation per
-clause; a clause with no finite verb refuses by name.
+**C7.12 matrix verb (landed 2026-12-03).** A clause has **one matrix verb**.
+The clause reader uses WordNet noun morphology, requires a subject head
+noun/pronoun/name and an object noun-phrase start, rejects a copula-owned
+candidate and a noun-before-copula object, admits proper names outside the
+lexicon, and refuses a one-word adjective+verb as intransitive. Claims use the
+matrix selector; **events keep the full parse set**, because serial predicates
+(`glanced ..., saw ...`) are multiple events. Measured: Go ch2 **P=38/52
+(73%), R=54/66 (82%), F1=77%** (was 33/46, 48/66, 72%); the 40-doc
+`claim_relation_refused` is **205 / 26,950** (from 540 / 58,711) and essential
+claims rise to **1291**. The counterfactual row "What does Mipham summarize?"
+now expects `answer` because the admitted claim is a second support after the
+event retraction; the event-only question stays `unknown`.
 
-**C7.10 (after C7.12).** A precision-gated relation admission **per clause**:
+**C7.13 next law (P0).** `claim_parse_miss` is now the largest cause (**442 /
+36,809** chars). Partition it by reader cause — copular, negative, auxiliary,
+or no admitted shape — and implement the largest partitionable class. The
+event-only question must not borrow a claim's support: a retraction test names
+the surviving support and its kind.
+
+**C7.10 (after C7.13).** A precision-gated relation admission **per clause**:
 admit one named relation class only when the extractor's gold precision stays
 at or above the 70% gate; otherwise the named refusal stands. The earlier
 sentence-level one-per-unclaimed-sentence gate was 61% and must be re-measured

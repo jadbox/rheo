@@ -713,6 +713,15 @@ content head and then a verb is a compound modifier (`swallowed chewing gum
 takes`). Noun lemmas come from WordNet's noun index and exceptions, cached with
 the verb sets; the cache format is versioned.
 
+**One clause, one matrix verb.** A noun that is also a verb form is not finite
+without an auxiliary or an inflection. The clause reader selects the matrix by
+its subject and object shape, not by the verb inventory alone: the subject must
+end in a noun, pronoun, or name; the object must begin a noun phrase; a copula
+owns its clause, and a noun before the copula belongs to its subject. A
+sentence may carry several serial predicates, so the **event projection keeps
+every candidate** while the **claim projection keeps one matrix relation per
+clause**. The distinction is a projection of one parse, not a second grammar.
+
 **Scope and quality are laws, not word filters.** A claim is compared only
 with the same proposition: a quantified subject (`some`, `most`, …), a
 superlative comparison class (`largest hot desert` vs `largest desert`), a
