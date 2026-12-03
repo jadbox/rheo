@@ -622,6 +622,18 @@ fn path_tail_body(name: &str, body: &str) -> Option<String> {
 }
 
 fn explain_body(name: &str, body: &str) -> Result<String, String> {
+    // A function declaration after a value tail is hoisted: it is legal to
+    // declare it last, and it is not an execution step after the return. The
+    // clause sequence cannot hold a statement after its tail, so the body is
+    // restated whole: the sentence carries the block verbatim and claims no
+    // mechanism.
+    if declaration_follows_tail(body) {
+        return Ok(format!(
+            "{} then {}.",
+            rheo_reason::adapter::fence(name),
+            rheo_reason::adapter::fence(body.trim())
+        ));
+    }
     if let Some(sentence) = path_tail_body(name, body) {
         return Ok(sentence);
     }
@@ -647,6 +659,56 @@ fn explain_body(name: &str, body: &str) -> Result<String, String> {
         return explain_bound(name, &bindings, rest);
     }
     explain_after(name, rest)
+}
+
+/// Whether a function declaration follows a value tail at the body's own
+/// level. JavaScript hoists it, so its position is not an execution step, but
+/// a clause sequence has no statement after its tail. The scan is textual and
+/// masked: a keyword inside a string, template, or comment is data. A
+/// `function` directly after `return` is a returned expression, not a
+/// declaration: the keyword must start a statement (after `;`, `}`, `{`, or at
+/// the body's start).
+fn declaration_follows_tail(body: &str) -> bool {
+    let mask = rheo_reason::adapter::code_mask(body);
+    let offsets: Vec<usize> = body.char_indices().map(|(at, _)| at).collect();
+    let mut depth = 0i32;
+    let mut returned = false;
+    let mut word = String::new();
+    let mut previous: Option<char> = None;
+    for (at, ch) in body.chars().enumerate() {
+        if !mask.get(offsets[at]).copied().unwrap_or(true) {
+            word.clear();
+            continue;
+        }
+        if ch.is_ascii_alphanumeric() || ch == '_' || ch == '$' {
+            word.push(ch);
+            continue;
+        }
+        if !word.is_empty() {
+            if depth == 0 {
+                match word.as_str() {
+                    "return" => returned = true,
+                    "function" | "class"
+                        if returned && matches!(previous, None | Some(';' | '}' | '{')) =>
+                    {
+                        return true;
+                    }
+                    _ => {}
+                }
+            }
+            previous = word.chars().last();
+            word.clear();
+        }
+        if !ch.is_whitespace() {
+            match ch {
+                '{' => depth += 1,
+                '}' => depth -= 1,
+                _ => {}
+            }
+            previous = Some(ch);
+        }
+    }
+    false
 }
 
 /// Split a block's statements at the language's own terminators: `;` or, in
@@ -857,8 +919,9 @@ fn statement_clause(statement: &TsStatement<'_>) -> Result<Vec<String>, String> 
                 ("value", fence(value)),
             ],
         )?,
-        TsStatement::Loop(pattern, iter, clauses) => format!(
-            "for each {} in {} [{}]",
+        TsStatement::Loop(pattern, iter, clauses, awaited) => format!(
+            "{} each {} in {} [{}]",
+            if *awaited { "async for" } else { "for" },
             fence(pattern),
             fence(iter),
             clauses.join("; ")
@@ -1149,8 +1212,9 @@ enum TsStatement<'a> {
     /// A branch with two arms: `if (c) { a(); } else { b(); }`. The two
     /// flags are the source's brace form for each arm.
     Branch(String, Vec<String>, Vec<String>, bool, bool),
-    /// A loop as a statement: it may sit in the middle of a sequence.
-    Loop(String, String, Vec<String>),
+    /// A loop as a statement: it may sit in the middle of a sequence. The
+    /// flag is the source's `for await`.
+    Loop(String, String, Vec<String>, bool),
     /// A bare statement the adapter does not name: a call done for effect.
     Statement(String),
     Tail(&'a str),
@@ -1319,7 +1383,8 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
     }
     // A loop is a statement like any other: `for (…) { … } rest` continues
     // with `rest`, so the loop is a bracketed clause, not the whole body.
-    if let Some(after) = text.strip_prefix("for ") {
+    let awaited = text.strip_prefix("for await ");
+    if let Some(after) = awaited.or_else(|| text.strip_prefix("for ")) {
         let (header, rest) = parens(after.trim_start())?;
         // A for-of header without `const`/`let`/`var` assigns an existing
         // binding. Spelling it `const` would shadow that binding, so the
@@ -1350,7 +1415,7 @@ fn next_statement(text: &str) -> Result<(TsStatement<'_>, &str), String> {
             cursor = next.trim_start();
         }
         return Ok((
-            TsStatement::Loop(pattern, iter, clauses),
+            TsStatement::Loop(pattern, iter, clauses, awaited.is_some()),
             rest[close + 1..].trim_start(),
         ));
     }
@@ -5186,7 +5251,7 @@ fn ts_sequence_with_tail(
                 completion,
             } => {
                 let eternal = pattern.trim().is_empty() && iter.trim().is_empty();
-                if !(keyword == "for" || (keyword == "loop" && eternal)) {
+                if !(keyword == "for" || keyword == "async for" || (keyword == "loop" && eternal)) {
                     return Err(format!("`{keyword}` is not declared for TypeScript"));
                 }
                 if completion.is_some() {
@@ -5208,8 +5273,14 @@ fn ts_sequence_with_tail(
                     } else {
                         source
                     };
-                    let header = count_header(name, iter)
-                        .unwrap_or_else(|| format!("for ({declaration} {name} of {iter})"));
+                    // An asynchronous iteration keeps its own keyword: the
+                    // prose's `async for each` is the source's `for await`.
+                    let header = if keyword == "async for" {
+                        format!("for await ({declaration} {name} of {iter})")
+                    } else {
+                        count_header(name, iter)
+                            .unwrap_or_else(|| format!("for ({declaration} {name} of {iter})"))
+                    };
                     out.push_str(&format!("{pad}{header} {{\n"));
                 }
                 out.push_str(&ts_sequence(body, indent + 1)?);
@@ -5712,6 +5783,19 @@ pub fn function_header(slice: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hoisted_declaration_after_a_tail_restates_the_body() {
+        let source = "export function f(a: number): number {\n  if (a) return 1;\n  return 2;\n  function g(x: number): number {\n    return x;\n  }\n}\n";
+        let (start, end) = function_range(source, "f").expect("range");
+        let slice = &source[start..end];
+        let prose = explain_slice(slice, "f").expect("explain");
+        assert!(prose.starts_with("`f` then "), "{prose}");
+        let spec = rheo_reason::spec::project_prose("rebuild", &prose).expect("project");
+        let header = function_header(slice).expect("header");
+        let made = synthesize_spec_in(&spec, &header, arrow_expression(slice)).expect("synth");
+        assert_eq!(normalize_body(slice), normalize_body(&made.source));
+    }
 
     #[test]
     fn a_join_closes_a_clause_run() {
@@ -7253,12 +7337,13 @@ export function unstyledTokens(length: number): number[] {
             .expect("restated"),
             "`pick` then `if (c) {} else if (d) {}`."
         );
-        // A `for await` header is not the loop law: it names nothing and
-        // refuses, so it can never reach the loop or the append row.
+        // A `for await` header is the same loop law with the source's own
+        // keyword: the prose says `async for each`, and the emitter writes
+        // `for await`.
         let source = "function drain(xs: AsyncIterable<number>): void {\n  for await (const x of xs) {}\n}\n";
         assert_eq!(
-            explain_function(source, "drain"),
-            Err("a TypeScript body is outside the declared shapes".to_string())
+            explain_function(source, "drain").expect("async loop"),
+            "`drain` async for each `x` in `xs` []."
         );
     }
 

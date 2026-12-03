@@ -2110,6 +2110,19 @@ it is declared, so an unimplemented render or tick is `missing`, not a promise.
 The plan is the honest measure of a program: how many parts the laws discharge
 and which named vocabulary items remain.
 
+**A loop's keyword is the source's own.** `async for each x in xs […]` carries
+the asynchronous keyword into the loop statement; TypeScript spells it
+`for await (const x of xs)`, Python `async for x in xs`. The body laws are the
+same; only the header is the language's.
+
+**A declaration after a value tail restates the body.** A function declaration
+that follows a `return` is hoisted: its position is not an execution step, but a
+clause sequence has no statement after its tail. Rather than reorder the source,
+the reader restates the whole body as one quoted block (`then `<body>``), which
+claims no mechanism and re-emits exactly. The rule is bounded to a
+`function`/`class` keyword that starts a statement after a top-level `return`; a
+returned function expression (`return function (…) {…}`) is still the tail.
+
 **A loop can continue.** When a fold's return is a closed term over the
 accumulator (`sum * 2`) rather than the accumulator itself, the tail is the
 loop's continuation: the spec carries a `return` effect and the emitter binds
