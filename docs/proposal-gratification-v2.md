@@ -1090,13 +1090,18 @@ grouped by page and reason. The 40-doc gold renders **40/40 sound**
 **2258/2258** render-exact.
 
 **C7.4 coverage table (2026-12-03).** The 40-doc aggregate is **identity 1,
-conjunction 0, implication 0, comparative 0, quantifier 0, temporal 0, causal
-0**; every zero is a named gap, printed by the gate. The Undivided Universe is
-identity 12, all other classes 0. The review is blunt: the clean render is only
-**2.3% shorter**; 5,918 of 8,210 sentences are `unparsed`, 245 are layout cuts,
-8 are bibliography duplicates, and **no and-elimination cut fires**. The
-explanatory half is real, but the prose fold is still a lexical/layout filter,
-not the super compiler's semantic fold.
+implication 1, conjunction 0, comparative 0, quantifier 0, temporal 0, causal
+0**; every zero is a named gap, printed by the gate. The implication pair is
+`doc-036` `c_24` -> `c_37`: **`query is observer idempotent`** -> **`query is
+observer`**, witness `` `observer` is the head of `observer idempotent`;
+`idempotent` is a postpositive adjective ``. It is sound and re-extracts with
+zero claim/event/number difference. The conclusion is **reported, not cut**:
+its sentence also carries "may propose a cut", which the claim graph does not
+represent. The Undivided Universe is identity 12, all other classes 0. The
+review is still blunt: the clean render is only **2.3% shorter**; 5,918 of
+8,210 sentences are `unparsed`, 245 are layout cuts, 8 are bibliography
+duplicates, and no and-elimination cut fires. One semantic law now fires; the
+prose fold is still mostly a lexical/layout filter.
 
 **P1 items.** C7.5 document-set fold (the 40 docs are a set: same key across
 docs, cross-doc contradiction with two citations); C7.6 a counterexample

@@ -242,6 +242,13 @@ review rules for every change.
     grew 905,720 -> 926,234; grouping layout cuts and keeping the clean text
     separate restored 910,352.
 
+25. **A semantic law names its pair and its constraint.** Definitional
+    subsumption is a noun head plus an intersective postpositive adjective, and
+    the conclusion is a retained claim; the law reports the edge and cuts
+    nothing unless every claim in the sentence is derived. A law with no real
+    pair is a gap, not a feature. Measured: doc-036 `query is observer
+    idempotent` -> `query is observer`, sound, zero diff.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

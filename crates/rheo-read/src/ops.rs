@@ -1324,6 +1324,7 @@ pub fn prose_law_class(rule: &str) -> &str {
     match rule {
         "identity" => "identity",
         "and-elimination" => "conjunction",
+        "definitional-subsumption" => "implication",
         other => other,
     }
 }
@@ -1929,6 +1930,16 @@ fn text_starts_with(chars: &[char], at: usize, token: &str) -> bool {
 /// conjunction premise. The edge is a finding; removing the conclusion is a
 /// separate move that must carry it.
 pub fn entailments(graph: &GraphReport) -> Vec<Entailment> {
+    entailments_with(graph, None)
+}
+
+/// The compact path supplies the lexicon: a definitional head-subsumption
+/// needs to know the head is a noun and the modifier is not.
+pub fn entailments_with_wordnet(graph: &GraphReport, wordnet: &WordNet) -> Vec<Entailment> {
+    entailments_with(graph, Some(wordnet))
+}
+
+fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entailment> {
     let admitted: Vec<&crate::graph::ClaimRow> = graph
         .claims
         .iter()
@@ -1981,7 +1992,64 @@ pub fn entailments(graph: &GraphReport) -> Vec<Entailment> {
             }
         }
     }
+    // Definitional subsumption: `X is <head> <postpositive adjective>` and
+    // `X is <head>` is a retained claim. The head must be a noun and the
+    // modifier must not be one; this is the doc-036 pair
+    // (`query is observer idempotent` -> `query is observer`). The conclusion
+    // is reported, not cut: its sentence may carry more than the definition.
+    if let Some(wordnet) = wordnet {
+        for premise in &admitted {
+            if premise.pattern != "definition" || !matches!(premise.verb.as_str(), "is" | "are") {
+                continue;
+            }
+            let words: Vec<&str> = premise.object.split_whitespace().collect();
+            let [head, modifier] = words.as_slice() else {
+                continue;
+            };
+            if !wordnet.is_noun(head)
+                || wordnet.is_noun(modifier)
+                || !postpositive_adjective(modifier)
+            {
+                continue;
+            }
+            for conclusion in &admitted {
+                if conclusion.id == premise.id || conclusion.page < premise.page {
+                    continue;
+                }
+                if normalize_claim_term(&conclusion.subject)
+                    != normalize_claim_term(&premise.subject)
+                    || conclusion.verb != premise.verb
+                    || normalize_claim_term(&conclusion.object) != normalize_claim_term(head)
+                {
+                    continue;
+                }
+                out.push(Entailment {
+                    premise: premise.id.clone(),
+                    rule_id: "definitional-subsumption".to_string(),
+                    conclusion: conclusion.id.clone(),
+                    page: conclusion.page,
+                    interval: format!("p{}-p{}", premise.page, conclusion.page),
+                    witness: format!(
+                        "`{head}` is the head of `{}`; `{modifier}` is a postpositive adjective",
+                        premise.object
+                    ),
+                });
+            }
+        }
+    }
     out
+}
+
+/// A postpositive adjective that can be dropped from a definitional predicate.
+/// The suffix list is a morphological class, not a per-phrase table; privative
+/// `-ed`/`-ing` modifiers are deliberately excluded.
+fn postpositive_adjective(word: &str) -> bool {
+    let word = word.to_ascii_lowercase();
+    [
+        "ent", "ive", "ous", "al", "ic", "able", "ible", "less", "ful",
+    ]
+    .iter()
+    .any(|suffix| word.ends_with(suffix) && word.len() > suffix.len())
 }
 
 type CanonicalClaimKey = (String, String, String, String);
@@ -2275,7 +2343,7 @@ pub fn compact_prose(
         full_index
     };
     let slice_graph = graph::build(&slice_text, &slice_index, wordnet);
-    let entailments = entailments(&slice_graph);
+    let entailments = entailments_with_wordnet(&slice_graph, wordnet);
     let mut entailed_claims: BTreeMap<String, (CanonicalClaimKey, &Entailment)> = BTreeMap::new();
     for edge in &entailments {
         if edge.rule_id == "and-elimination"

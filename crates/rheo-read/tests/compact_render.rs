@@ -156,6 +156,49 @@ fn every_gold_document_renders_a_sound_compaction() {
 }
 
 #[test]
+fn a_definitional_subsumption_fires_on_a_real_pair() {
+    let Some(wordnet) = load_wordnet() else {
+        eprintln!("skip: WordNet dict not found");
+        return;
+    };
+    let path = gold_dir().join("doc-036.md");
+    let text = fs::read_to_string(&path).expect("document");
+    let report = compact_prose(&text, &wordnet, None, CompactOptions::default()).expect("compact");
+    let edge = report
+        .entailments
+        .iter()
+        .find(|edge| edge.rule_id == "definitional-subsumption")
+        .expect("doc-036 has the observer idempotent pair");
+    let premise = report
+        .claims
+        .iter()
+        .find(|claim| claim.id == edge.premise)
+        .expect("premise");
+    let conclusion = report
+        .claims
+        .iter()
+        .find(|claim| claim.id == edge.conclusion)
+        .expect("conclusion");
+    assert!(
+        premise.sentence.contains("observer") && premise.sentence.contains("idempotent"),
+        "{}",
+        premise.sentence
+    );
+    assert!(
+        conclusion.sentence.contains("The query is an observer"),
+        "{}",
+        conclusion.sentence
+    );
+    assert!(edge.witness.contains("idempotent"), "{}", edge.witness);
+    assert!(report.law_coverage.get("implication").copied().unwrap_or(0) >= 1);
+    assert!(
+        report.invariance.sound,
+        "{:?}",
+        report.invariance.number_diff
+    );
+}
+
+#[test]
 fn a_duplicate_cut_carries_its_derivation() {
     let Some(wordnet) = load_wordnet() else {
         eprintln!("skip: WordNet dict not found");
