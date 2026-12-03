@@ -1711,6 +1711,7 @@ fn guard_arm_effects(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
     let rest = strip_owner(lowered.trim());
     let (head, otherwise) = rest.split_once(" otherwise ")?;
     let otherwise = quoted_or_plain(otherwise.trim())?;
+    let otherwise = arithmetic_term(&otherwise).unwrap_or(otherwise);
     if !return_term(&otherwise) {
         return None;
     }
@@ -1718,8 +1719,9 @@ fn guard_arm_effects(lowered: &str, span: &Span) -> Option<Vec<Effect>> {
     let arms = head.trim_start().strip_prefix("returns ")?;
     for arm in arms.split(" returns ") {
         let (outcome, condition) = arm.trim().split_once(" when ")?;
-        let condition = quoted_or_plain(condition.trim())?;
+        let condition = crate::code_phrase::comparatives(&quoted_or_plain(condition.trim())?);
         let outcome = quoted_or_plain(outcome.trim())?;
+        let outcome = arithmetic_term(&outcome).unwrap_or(outcome);
         if !closed_comparison(&condition) || !return_term(&outcome) {
             return None;
         }
@@ -1775,6 +1777,48 @@ fn scalar(text: &str) -> bool {
         && text
             .chars()
             .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+}
+
+/// A stated arithmetic term: `the sign plus two digits` is `sign + 2`. The
+/// noun after the number is the count's unit (`digit(s)`), not part of the
+/// value; a number word or a literal is the addend.
+fn arithmetic_term(text: &str) -> Option<String> {
+    let text = text.trim().trim_end_matches('.').trim();
+    let text = text.strip_prefix("the ").unwrap_or(text).trim();
+    let (left, op, rest) = if let Some((left, rest)) = text.split_once(" plus ") {
+        (left, "+", rest)
+    } else if let Some((left, rest)) = text.split_once(" minus ") {
+        (left, "-", rest)
+    } else {
+        return None;
+    };
+    if !scalar(left.trim()) {
+        return None;
+    }
+    let mut words = rest.split_whitespace();
+    let number = match words.next()? {
+        "one" => "1",
+        "two" => "2",
+        "three" => "3",
+        "four" => "4",
+        "five" => "5",
+        "six" => "6",
+        "seven" => "7",
+        "eight" => "8",
+        "nine" => "9",
+        "ten" => "10",
+        other if other.chars().all(|ch| ch.is_ascii_digit()) => other,
+        _ => return None,
+    };
+    if let Some(unit) = words.next()
+        && !matches!(unit, "digit" | "digits")
+    {
+        return None;
+    }
+    if words.next().is_some() {
+        return None;
+    }
+    Some(format!("{} {op} {number}", left.trim()))
 }
 
 /// A returned expression: an identifier, a literal, or one binary term.
@@ -6169,6 +6213,19 @@ mod returned_control_tests {
 #[cfg(test)]
 mod reduction_binder_tests {
     use super::project_prose;
+
+    #[test]
+    fn a_stated_number_word_is_an_arithmetic_term() {
+        let spec = project_prose(
+            "t",
+            "returns the sign plus two digits when k is at least 10; otherwise the sign plus one digit",
+        )
+        .expect("guard chain");
+        assert_eq!(spec.effects[0].kind, "arm");
+        assert_eq!(spec.effects[0].subject, "k >= 10");
+        assert_eq!(spec.effects[0].object, "sign + 2");
+        assert_eq!(spec.effects[1].object, "sign + 1");
+    }
 
     #[test]
     fn a_quotient_and_remainder_is_a_product() {

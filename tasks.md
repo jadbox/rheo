@@ -85,6 +85,8 @@ Each law is a template row; a second emitter reproduces the row without touching
 
 - [x] **8-B12 A quotient and remainder product.** `returns the quotient and remainder of X divided by N` is one value product `X / N, X % N`; Rust writes the tuple with an inferred `(i64, i64)` return, the quote certificate, and `cargo check`. **Measured:** the faithful `divmod100` spec writes and its body is **1/1 byte-exact**; the faithful set is **4/8** (with serialize_headers, generate_cache_key, get_client_ip). The other four are a guard chain, a side-effect loop, a width shift, and a scan.
 
+- [x] **8-B13 A guard chain with stated arithmetic.** `the sign plus two digits when k is at least 10; otherwise …` translates the number word (`sign + 2`) and the comparison (`k >= 10`); a guard chain with expression arms infers its parameters (`k`, `sign`) as integers and writes `if k >= 10 { 2 + sign } else { 1 + sign }`. **Measured:** the faithful `write_exponent2` spec writes, its body is **1/1 byte-exact**, and the faithful set is **5/8** (with serialize_headers, generate_cache_key, get_client_ip, divmod100). The remaining three are a scan, a width shift, and a side-effect loop.
+
 ### 9. Tooling — after item 8
 
 `docs/plantools.md` is **Proposed (2026-11-29), no implementation**; re-read it against the measured state before starting. It consumes item 8's A1–A4, F1–F3, C1–C3 and R1–R3. Phases are in order; a phase gate is green before the next.

@@ -47,6 +47,34 @@ fn fixture(tag: &str) -> PathBuf {
 }
 
 #[test]
+fn a_guard_chain_with_stated_arithmetic_writes() {
+    let dir = fixture("guard");
+    let file = dir.join("src/guard.rs");
+    let prompt = format!(
+        "add a function named write_exponent2 that returns the sign plus two digits when k is at least 10; otherwise the sign plus one digit to {}",
+        file.display()
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .arg("-y")
+        .arg("--root")
+        .arg(&dir)
+        .arg("-p")
+        .arg(&prompt)
+        .output()
+        .expect("run");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let text = fs::read_to_string(&file).unwrap();
+    assert!(
+        text.contains("fn write_exponent2(k: i64, sign: i64) -> i64"),
+        "{text}"
+    );
+    assert!(text.contains("if k >= 10"), "{text}");
+    assert!(text.contains("2 + sign"), "{text}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_quotient_and_remainder_writes_a_tuple() {
     let dir = fixture("divmod");
     let file = dir.join("src/divmod.rs");

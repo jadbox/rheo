@@ -1636,6 +1636,13 @@ the bare names as integer parameters. The product is a quote, so its
 certificate is the text and the compiler checks the tuple. A second value that
 is not this product still refuses by name.
 
+**A stated number word is arithmetic.** `the sign plus two digits` is
+`sign + 2`; the noun after the number is the count's unit, not part of the
+value, and a comparison phrase is the operator it names (`is at least` → `>=`).
+A guard chain with expression arms infers its parameters (`k`, `sign`) as the
+integer default and returns an integer; the guard law and the compiler check
+the body. A number word outside the declared set refuses by name.
+
 **A reduction states its binders.** A language whose reduction is a closure
 names an accumulator and an element (`reduce((sum, x) => …)`); a language with a
 builtin (`sum`, `.sum()`) names none. The sentence states the names when the
