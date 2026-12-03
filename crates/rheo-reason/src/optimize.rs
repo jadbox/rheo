@@ -456,7 +456,12 @@ fn squeeze_line(line: &str) -> String {
 /// How many times `name` occurs as an identifier token, outside a quoted span
 /// and outside a line comment. A name in a comment is data, not a use.
 fn mention_count(line: &str, name: &str) -> usize {
+    mention_count_with(line, name, "//")
+}
+
+fn mention_count_with(line: &str, name: &str, comment: &str) -> usize {
     let chars: Vec<char> = line.chars().collect();
+    let marker: Vec<char> = comment.chars().collect();
     let mut count = 0;
     let mut token = String::new();
     let mut quote: Option<char> = None;
@@ -476,7 +481,7 @@ fn mention_count(line: &str, name: &str) -> usize {
             at += 1;
             continue;
         }
-        if ch == '/' && chars.get(at + 1) == Some(&'/') {
+        if !marker.is_empty() && chars[at..].starts_with(&marker) {
             break;
         }
         if ch.is_alphanumeric() || ch == '_' {
@@ -537,9 +542,11 @@ fn literal_value(value: &str) -> bool {
 }
 
 /// `let x = e;` (or `const x = e;`) followed by `return x;` becomes
-/// `return e;`. A name used anywhere else in the body is left alone, so the
-/// rewrite cannot drop a use. The adapter's local table decides which
-/// declarations may disappear; a named item keeps its name.
+/// `return e;`, and a whole single-interpolation template takes the value at
+/// its one interpolation. Any wider return expression is refused. A name used
+/// anywhere else in the body is left alone, so the rewrite cannot drop a use.
+/// The adapter's local table decides which declarations may disappear; a named
+/// item keeps its name.
 pub fn inline_returns(text: &str) -> (String, usize) {
     inline_returns_with_locals(text, ALL_LOCAL_DECLARATIONS)
 }
@@ -561,6 +568,9 @@ pub struct LineSyntax {
     /// The language's code mask: a quoted literal is data, an interpolation
     /// inside a template or f-string is code.
     pub mask: fn(&str) -> Vec<bool>,
+    /// The row writes a single-interpolation template the return law may
+    /// substitute into: a TypeScript backtick or a Python f-string.
+    pub template: bool,
 }
 
 pub const RUST_LINE: LineSyntax = LineSyntax {
@@ -569,6 +579,7 @@ pub const RUST_LINE: LineSyntax = LineSyntax {
     return_terminators: &[";"],
     comment: "//",
     mask: crate::code_source::code_mask,
+    template: false,
 };
 pub const TS_LINE: LineSyntax = LineSyntax {
     bare_binding: false,
@@ -576,6 +587,7 @@ pub const TS_LINE: LineSyntax = LineSyntax {
     return_terminators: &[";", ""],
     comment: "//",
     mask: crate::code_source::code_mask,
+    template: true,
 };
 pub const PY_LINE: LineSyntax = LineSyntax {
     bare_binding: true,
@@ -583,6 +595,7 @@ pub const PY_LINE: LineSyntax = LineSyntax {
     return_terminators: &[""],
     comment: "#",
     mask: crate::code_source::code_mask_py,
+    template: true,
 };
 
 /// The same law over an adapter's local declarations only. The Rust row is the
@@ -617,16 +630,17 @@ pub fn inline_returns_with_syntax(
         {
             let next = next.trim_end();
             let prefix = format!("{indent}return ");
-            // The return may be the binding itself or an expression that
-            // reads it once: `return f"Hello {name}"` is the same one-use law.
-            // The row's mask decides whether the read is in code (an f-string
-            // or template interpolation) or in quoted data.
+            // Two shapes only: the return is exactly the name, or the whole
+            // expression is one template whose only interpolation is the name.
+            // A wider expression can reorder a call, short-circuit it, defer
+            // it, or rewrite a store target; it is not this law.
             let explicit = syntax.return_terminators.iter().find_map(|term| {
-                let rest = next.strip_prefix(&prefix)?.strip_suffix(*term)?;
-                if masked_word_count(rest, &b.name, syntax.mask) != 1 {
-                    return None;
-                }
-                let replaced = replace_word_with(rest, &b.name, &b.value, syntax.mask)?;
+                let rest = next.strip_prefix(&prefix)?.strip_suffix(*term)?.trim();
+                let replaced = if rest == b.name {
+                    b.value.clone()
+                } else {
+                    substituted_template(rest, &b.name, &b.value, syntax)?
+                };
                 Some((*term, replaced))
             });
             let tail = syntax.tail && next == format!("{indent}{}", b.name);
@@ -647,6 +661,98 @@ pub fn inline_returns_with_syntax(
         at += 1;
     }
     (out.join("\n"), inlined)
+}
+
+/// The whole return expression is one template literal with exactly one
+/// interpolation, and that interpolation is exactly the binding name. The
+/// value is substituted inside. A second interpolation, a format spec, a
+/// conversion, a debug `=`, or any wider expression is refused: it may run
+/// zero or many times, change a rendered spelling, or reorder an effect.
+fn substituted_template(
+    text: &str,
+    name: &str,
+    value: &str,
+    syntax: &LineSyntax,
+) -> Option<String> {
+    if !syntax.template {
+        return None;
+    }
+    let text = text.trim();
+    // TypeScript: one backtick pair, one `${name}`.
+    if text.starts_with('\u{60}') {
+        let content = text.strip_prefix('\u{60}')?.strip_suffix('\u{60}')?;
+        let inner = substitute_in(content, "${", name, value, '\u{60}')?;
+        return Some(format!("\u{60}{inner}\u{60}"));
+    }
+    // Python: an r/f prefix, then one single-line quote pair.
+    let prefix_len = text.chars().take_while(|ch| ch.is_ascii_alphabetic()).count();
+    let prefix = &text[..prefix_len];
+    if !prefix.chars().any(|ch| ch == 'f' || ch == 'F')
+        || !prefix
+            .chars()
+            .all(|ch| matches!(ch, 'f' | 'F' | 'r' | 'R'))
+    {
+        return None;
+    }
+    let rest = &text[prefix_len..];
+    let quote = rest.chars().next()?;
+    if !matches!(quote, '"' | '\'') {
+        return None;
+    }
+    let content = rest.strip_prefix(quote)?.strip_suffix(quote)?;
+    // A triple quote is not this one-line law.
+    if content.starts_with(quote) || content.ends_with(quote) {
+        return None;
+    }
+    let inner = substitute_in(content, "{", name, value, quote)?;
+    Some(format!("{prefix}{quote}{inner}{quote}"))
+}
+
+/// Replace the one interpolation in `content` when it is exactly `name`.
+/// Escaped `{{`/`}}` are literal braces, not an interpolation.
+fn substitute_in(
+    content: &str,
+    open: &str,
+    name: &str,
+    value: &str,
+    quote: char,
+) -> Option<String> {
+    let mut spans: Vec<(usize, usize)> = Vec::new();
+    let mut at = 0usize;
+    while at < content.len() {
+        if open == "{" && (content[at..].starts_with("{{") || content[at..].starts_with("}}")) {
+            at += 2;
+            continue;
+        }
+        if content[at..].starts_with(open) {
+            let start = at + open.len();
+            let end = content[start..].find('}')? + start;
+            if content[start..end].contains('{') {
+                return None;
+            }
+            spans.push((start, end));
+            at = end + 1;
+            continue;
+        }
+        at += 1;
+    }
+    let (start, end) = match spans.as_slice() {
+        [(start, end)] => (*start, *end),
+        _ => return None,
+    };
+    if content[start..end].trim() != name {
+        return None;
+    }
+    // The insert must not close the literal early or open a second
+    // interpolation.
+    if value.contains(['{', '}', quote]) || value.contains('\\') {
+        return None;
+    }
+    let mut out = String::with_capacity(content.len() + value.len());
+    out.push_str(&content[..start]);
+    out.push_str(value);
+    out.push_str(&content[end..]);
+    Some(out)
 }
 
 /// `return await value;` → `return value;` outside a `try` block. The function
@@ -744,35 +850,54 @@ pub fn fold_return_locals(text: &str) -> (String, usize) {
 
 /// The same law over an adapter's local declarations only.
 pub fn fold_return_locals_with_locals(text: &str, locals: &[&str]) -> (String, usize) {
+    fold_return_locals_with_syntax(text, locals, &RUST_LINE)
+}
+
+/// The same law with the adapter's line row: a bare binding, its comment
+/// prefix, and the mask that says whether a read is code. The row is syntax;
+/// the fold law is the same.
+pub fn fold_return_locals_with_syntax(
+    text: &str,
+    locals: &[&str],
+    syntax: &LineSyntax,
+) -> (String, usize) {
     let lines: Vec<&str> = text.lines().collect();
     let mut out: Vec<String> = Vec::new();
     let mut folded = 0usize;
     let mut at = 0usize;
     while at < lines.len() {
         let start = at;
-        while at < lines.len() && local_binding(lines[at], locals).is_some() {
+        // A comment is content: a commented line is not part of a run the law
+        // may move, and the return line must be comment-free too.
+        while at < lines.len()
+            && local_binding_with(lines[at], locals, syntax).is_some()
+            && !has_line_comment(lines[at], syntax)
+        {
             at += 1;
         }
         if at > start
             && let Some(ret) = lines.get(at)
             && ret.trim_start().starts_with("return ")
+            && !has_line_comment(ret, syntax)
         {
             let mut ret = ret.to_string();
             let mut keep: Vec<usize> = Vec::new();
             let mut folded_here = 0usize;
             for index in start..at {
-                let b = local_binding(lines[index], locals).expect("binding");
+                let b = local_binding_with(lines[index], locals, syntax).expect("binding");
                 let uses: usize = lines
                     .iter()
                     .enumerate()
                     .filter(|(other, _)| *other != index)
-                    .map(|(_, line)| mention_count(line, &b.name))
+                    .map(|(_, line)| mention_count_with(line, &b.name, syntax.comment))
                     .sum();
                 let pure = literal_value(&b.value) && !b.value.contains(&b.name);
                 if uses == 1
-                    && mention_count(&ret, &b.name) == 1
+                    && mention_count_with(&ret, &b.name, syntax.comment) == 1
+                    && !later_shadows(&lines, index + 1, at, &b.value, locals, syntax)
                     && pure
-                    && let Some(replaced) = replace_word(&ret, &b.name, &b.value)
+                    && let Some(replaced) =
+                        replace_word_with(&ret, &b.name, &b.value, syntax.mask)
                 {
                     ret = replaced;
                     folded_here += 1;
@@ -814,19 +939,34 @@ pub fn inline_call_argument(text: &str) -> (String, usize) {
 
 /// The same law over an adapter's local declarations only.
 pub fn inline_call_argument_with_locals(text: &str, locals: &[&str]) -> (String, usize) {
+    inline_call_argument_with_syntax(text, locals, &RUST_LINE)
+}
+
+/// The same law with the adapter's line row: a bare binding, its comment
+/// prefix, and the mask that says whether a read is code. The row is syntax;
+/// the inline law is the same.
+pub fn inline_call_argument_with_syntax(
+    text: &str,
+    locals: &[&str],
+    syntax: &LineSyntax,
+) -> (String, usize) {
     let lines: Vec<&str> = text.lines().collect();
     let mut out: Vec<String> = Vec::new();
     let mut inlined = 0usize;
     let mut at = 0usize;
     while at < lines.len() {
-        if let Some(b) = local_binding(lines[at], locals)
+        if let Some(b) = local_binding_with(lines[at], locals, syntax)
             && let Some(next) = lines.get(at + 1)
+            && !has_line_comment(lines[at], syntax)
+            && !has_line_comment(next, syntax)
+            && whole_value(&b.value, syntax.mask)
+            && !step_value(&b.value)
             && call_reads_once(next, &b.name)
             && effect_free_in_call(&b.value, next, &b.name)
             && !reads(&b.value, &b.name)
             && !uses_elsewhere(&lines, &b.name, at)
             && form_allows(&lines, at, &b)
-            && let Some(replaced) = replace_word(next, &b.name, &b.value)
+            && let Some(replaced) = replace_word_with(next, &b.name, &b.value, syntax.mask)
         {
             out.push(replaced);
             inlined += 1;
@@ -837,6 +977,48 @@ pub fn inline_call_argument_with_locals(text: &str, locals: &[&str]) -> (String,
         at += 1;
     }
     (out.join("\n"), inlined)
+}
+
+/// A line carries this adapter's comment marker. A marker inside a literal is
+/// data, but refusing it costs a rewrite and never a comment: the law keeps
+/// the line.
+fn has_line_comment(line: &str, syntax: &LineSyntax) -> bool {
+    !syntax.comment.is_empty() && line.contains(syntax.comment)
+}
+
+/// A value that closes every bracket it opens and does not end mid-operator:
+/// a split binding is not a value the law may move.
+fn whole_value(value: &str, mask: fn(&str) -> Vec<bool>) -> bool {
+    let code = mask(value);
+    let bytes = value.as_bytes();
+    let mut depth = 0i32;
+    for (at, byte) in bytes.iter().enumerate() {
+        if !code.get(at).copied().unwrap_or(false) {
+            continue;
+        }
+        match *byte {
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => {
+                depth -= 1;
+                if depth < 0 {
+                    return false;
+                }
+            }
+            _ => {}
+        }
+    }
+    depth == 0 && !value.trim_end().ends_with([',', '+', '-', '*', '/', '=', '(', '[', '{', ':'])
+}
+
+/// A fallible step or a macro expansion is not a value to move: the failure
+/// point and the expansion site stay where the source put them.
+fn step_value(value: &str) -> bool {
+    let value = value.trim();
+    value.ends_with('?')
+        || value.contains(")?")
+        || value.contains("!(")
+        || value.contains("![")
+        || value.contains("!{")
 }
 
 /// The next line is a call statement that reads `name` once, and not as a
@@ -1021,34 +1203,6 @@ fn word_count(text: &str, name: &str) -> usize {
         .count()
 }
 
-/// Replace the one whole-word occurrence of `name` with `value`. A property
-/// name (`obj.name`) is not a read of the binding. A value that is not a
-/// primary expression is parenthesized where a tighter operator or a member
-/// access would otherwise rebind it; a whole condition and a sole call
-/// argument are already delimited, so they keep the bare value.
-/// How many whole-word, non-property uses of `name` a masked expression has.
-fn masked_word_count(text: &str, name: &str, mask: fn(&str) -> Vec<bool>) -> usize {
-    let bytes = text.as_bytes();
-    let code = mask(text);
-    let mut count = 0usize;
-    let mut at = 0usize;
-    while at + name.len() <= text.len() {
-        let Some(found) = text[at..].find(name) else {
-            break;
-        };
-        let found = at + found;
-        let before = found == 0 || !is_word(bytes[found - 1] as char);
-        let after =
-            found + name.len() == bytes.len() || !is_word(bytes[found + name.len()] as char);
-        let property = found > 0 && matches!(bytes[found - 1], b'.' | b'#');
-        if before && after && !property && code.get(found).copied().unwrap_or(false) {
-            count += 1;
-        }
-        at = found + name.len();
-    }
-    count
-}
-
 /// The nearest unmatched opener before `at` is a brace (an object or struct
 /// literal), not a call or an index.
 fn object_inside(text: &str, at: usize, code: &[bool]) -> bool {
@@ -1081,6 +1235,11 @@ fn object_inside(text: &str, at: usize, code: &[bool]) -> bool {
     false
 }
 
+/// Replace the one whole-word occurrence of `name` with `value`. A property
+/// name (`obj.name`) is not a read of the binding. A value that is not a
+/// primary expression is parenthesized where a tighter operator or a member
+/// access would otherwise rebind it; a whole condition and a sole call
+/// argument are already delimited, so they keep the bare value.
 fn replace_word(text: &str, name: &str, value: &str) -> Option<String> {
     replace_word_with(text, name, value, crate::code_source::code_mask)
 }
@@ -1240,11 +1399,19 @@ fn paren_close(text: &str, open: usize) -> Option<usize> {
 }
 
 /// Whether an operator at depth zero binds looser than member access. A
-/// quote masks its contents; brackets mask their own levels.
+/// quote masks its contents; brackets mask their own levels. A word operator
+/// (`or`, `and`, `not`, `in`, `is`, `if`, `else`, `instanceof`) is an
+/// operator too: without this, `a or f()` would read as a primary and lose
+/// its parentheses before a member access.
 fn top_level_operator(value: &str) -> bool {
+    const WORDS: &[&str] = &[
+        "or", "and", "not", "in", "is", "if", "else", "instanceof",
+    ];
     let mut depth = 0i32;
     let mut quote: Option<char> = None;
     let mut escaped = false;
+    let mut word = String::new();
+    let mut word_depth = 0i32;
     for ch in value.chars() {
         if let Some(open) = quote {
             if escaped {
@@ -1255,6 +1422,19 @@ fn top_level_operator(value: &str) -> bool {
                 quote = None;
             }
             continue;
+        }
+        if ch.is_alphanumeric() || ch == '_' {
+            if word.is_empty() {
+                word_depth = depth;
+            }
+            word.push(ch);
+            continue;
+        }
+        if !word.is_empty() {
+            if word_depth == 0 && WORDS.contains(&word.as_str()) {
+                return true;
+            }
+            word.clear();
         }
         match ch {
             '"' | '\'' | '`' => quote = Some(ch),
@@ -1269,7 +1449,7 @@ fn top_level_operator(value: &str) -> bool {
             _ => {}
         }
     }
-    false
+    !word.is_empty() && word_depth == 0 && WORDS.contains(&word.as_str())
 }
 
 /// A value that binds tighter than any operator: a name, a member chain, a
@@ -1772,6 +1952,23 @@ fn local_binding(line: &str, locals: &[&str]) -> Option<Binding> {
 fn local_binding_with(line: &str, locals: &[&str], syntax: &LineSyntax) -> Option<Binding> {
     let binding = binding_with(line, syntax.bare_binding)?;
     locals.contains(&binding.keyword).then_some(binding)
+}
+
+/// A later binding in the same run declares a name the value reads. The value
+/// is the earlier binding's, so folding it past the declaration would read the
+/// new one: `a = x; x = x + 1; return a + x` is not `return x + x`.
+fn later_shadows(
+    lines: &[&str],
+    from: usize,
+    to: usize,
+    value: &str,
+    locals: &[&str],
+    syntax: &LineSyntax,
+) -> bool {
+    lines[from..to].iter().any(|line| {
+        local_binding_with(line, locals, syntax)
+            .is_some_and(|later| mention_count_with(value, &later.name, syntax.comment) > 0)
+    })
 }
 
 /// The declaration form's own obligations. `var` is function-scoped: a read
@@ -2658,6 +2855,163 @@ mod tests {
         let (_, n) =
             inline_returns_with_syntax("    y = (x\n        * 2)\n    return y", &[""], &PY_LINE);
         assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn a_run_of_bindings_folds_through_the_line_row() {
+        // Rust: the row supplies the keyword, the terminator, and the mask.
+        let rust = "    let a = 1;\n    let b = 2;\n    return a + b;";
+        assert_eq!(
+            fold_return_locals_with_syntax(rust, &["let"], &RUST_LINE),
+            ("    return 1 + 2;".to_string(), 2)
+        );
+        // Python: a bare binding with no terminator; the fold law is unchanged.
+        let py = "    a = 1\n    b = 2\n    return a + b";
+        assert_eq!(
+            fold_return_locals_with_syntax(py, &[""], &PY_LINE),
+            ("    return 1 + 2".to_string(), 2)
+        );
+        // A second use, an annotation, a comment, or a split value keeps the run.
+        for source in [
+            "    a = 1\n    z = a\n    return a",
+            "    a: int = 1\n    return a",
+            "    a = 1  # note\n    return a",
+            "    a = (1\n        + 2)\n    return a",
+        ] {
+            assert_eq!(
+                fold_return_locals_with_syntax(source, &[""], &PY_LINE).1,
+                0,
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_call_argument_moves_through_the_line_row() {
+        let rust = "  let width = 3;\n  draw(width);";
+        assert_eq!(
+            inline_call_argument_with_syntax(rust, &["let"], &RUST_LINE),
+            ("  draw(3);".to_string(), 1)
+        );
+        // Python: a bare binding, one read by a call statement.
+        let py = "    x = f()\n    g(x)";
+        assert_eq!(
+            inline_call_argument_with_syntax(py, &[""], &PY_LINE),
+            ("    g(f())".to_string(), 1)
+        );
+        // A second use, a comment, a split value, a loop header, and a fallible
+        // step keep the binding.
+        for source in [
+            "    x = f()\n    y = x + 1\n    g(x)",
+            "    x = f()  # note\n    g(x)",
+            "    x = f(\n    )\n    g(x)",
+            "    x = items\n    for v in x:",
+        ] {
+            assert_eq!(
+                inline_call_argument_with_syntax(source, &[""], &PY_LINE).1,
+                0,
+                "{source}"
+            );
+        }
+        let fallible = "  let x = f()?;\n  g(x);";
+        assert_eq!(
+            inline_call_argument_with_syntax(fallible, &["let"], &RUST_LINE).1,
+            0
+        );
+        // A macro expands at its own site; moving it moves the expansion.
+        let macro_step = "  let x = vec![1];\n  g(x);";
+        assert_eq!(
+            inline_call_argument_with_syntax(macro_step, &["let"], &RUST_LINE).1,
+            0
+        );
+    }
+
+    #[test]
+    fn fold_does_not_cross_a_later_binding_that_shadows_its_value() {
+        // `a` is the old x: folding it past `x = x + 1` would read the new x.
+        for (source, locals, syntax) in [
+            (
+                "    a = x\n    x = x + 1\n    return a + x",
+                &[""][..],
+                &PY_LINE,
+            ),
+            (
+                "    let a = x;\n    let x = x + 1;\n    return a + x;",
+                &["let"][..],
+                &RUST_LINE,
+            ),
+        ] {
+            assert_eq!(
+                fold_return_locals_with_syntax(source, locals, syntax).1,
+                0,
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_return_wider_than_the_name_or_one_template_is_kept() {
+        // A call, a short-circuit, or a nullish read after the binding would
+        // move the binding's effect after, or skip it.
+        for source in [
+            "  let b = g();\n  return f() + b;",
+            "  let b = g();\n  return a && b;",
+            "  const b = g();\n  return a ?? b;",
+        ] {
+            assert_eq!(
+                inline_returns_with_locals(source, &["let", "const"]).1,
+                0,
+                "{source}"
+            );
+        }
+        // The Python shapes that the old broad substitution corrupted: a
+        // repeated call, a conditional, a generator, a store target, a
+        // comprehension target, a debug spelling, a conversion, a format spec.
+        for source in [
+            "    y = xs.pop()\n    return [y for _ in range(3)]",
+            "    y = v\n    return y if cond else 0",
+            "    y = v\n    return (y for _ in range(3))",
+            "    y = 1\n    return (y := x + 1)",
+            "    y = 1\n    return [z for y in xs]",
+            "    y = 'v'\n    return f\"{y=}\"",
+            "    item = 'v'\n    return f\"...item={item!r}\"",
+            "    y = v\n    return f\"{y:>10}\"",
+            "    y = v\n    return f\"{y}{y}\"",
+            "    y = v\n    return f\"{y}{other}\"",
+            "    y = a or f()\n    return y.strip()",
+        ] {
+            assert_eq!(
+                inline_returns_with_syntax(source, &[""], &PY_LINE).1,
+                0,
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_word_operator_binds_looser_than_member_access() {
+        for value in [
+            "a or f()",
+            "a and f()",
+            "not a",
+            "a in xs",
+            "a is b",
+            "a if c else b",
+            "a instanceof B",
+        ] {
+            assert!(top_level_operator(value), "{value}");
+            assert!(!primary(value), "{value}");
+        }
+        // The substitution parenthesizes the value before a member access.
+        assert_eq!(
+            replace_word_with(
+                "y.strip()",
+                "y",
+                "a or f()",
+                crate::code_source::code_mask_py
+            ),
+            Some("(a or f()).strip()".to_string())
+        );
     }
 
     #[test]

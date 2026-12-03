@@ -1793,8 +1793,12 @@ fn optimize_py_with(
         // the source's own `def` spelling.
         let bare = rheo_py::bare_name(&name).to_string();
         let own = rheo_py::own_text(&source, start, end);
-        // The shared line law runs first, as it does for Rust and TypeScript.
-        // The Python row is syntax: a bare binding, no terminator, `#`.
+        // The shared return law runs first, as it does for Rust and
+        // TypeScript. The Python row is syntax: a bare binding, no terminator,
+        // `#`. The wider run-fold and call-argument laws stay unwired on
+        // Python until their position proof lands: a comprehension,
+        // conditional, generator, walrus, or store target can make a one-use
+        // substitution run zero or many times.
         let (lawed, laws) = rheo_reason::optimize::inline_returns_with_syntax(
             &own,
             &[""],
@@ -1826,6 +1830,27 @@ fn optimize_py_with(
         };
         match made {
             Ok(made) => {
+                // A writer that loses the `def` line has deleted the function;
+                // the prose pass may change the body's sentence, but it may
+                // not change the header. A body-only candidate is refused.
+                let bare_def = format!("def {bare}(");
+                let bare_async = format!("async def {bare}(");
+                let has_header = made
+                    .lines()
+                    .find(|line| {
+                        let trimmed = line.trim_start();
+                        !trimmed.is_empty() && !trimmed.starts_with('#')
+                    })
+                    .is_some_and(|line| {
+                        let trimmed = line.trim_start();
+                        trimmed.starts_with(&bare_def) || trimmed.starts_with(&bare_async)
+                    });
+                if !has_header {
+                    report
+                        .refused
+                        .push((name, "the written body has no function header".to_string()));
+                    continue;
+                }
                 if rheo_py::normalize_source(&made) == rheo_py::normalize_source(&own) {
                     report.unchanged.push(name);
                     continue;
@@ -1959,9 +1984,17 @@ fn ts_source_laws(slice: &str, classes: &rheo_reason::effect::Declared) -> (Stri
         TS_LOCALS,
         &rheo_reason::optimize::TS_LINE,
     );
-    let (text, b) = rheo_reason::optimize::fold_return_locals_with_locals(&text, TS_LOCALS);
+    let (text, b) = rheo_reason::optimize::fold_return_locals_with_syntax(
+        &text,
+        TS_LOCALS,
+        &rheo_reason::optimize::TS_LINE,
+    );
     let (text, c) = rheo_reason::optimize::inline_condition_binding_with_locals(&text, TS_LOCALS);
-    let (text, d) = rheo_reason::optimize::inline_call_argument_with_locals(&text, TS_LOCALS);
+    let (text, d) = rheo_reason::optimize::inline_call_argument_with_syntax(
+        &text,
+        TS_LOCALS,
+        &rheo_reason::optimize::TS_LINE,
+    );
     let (text, e) =
         rheo_reason::optimize::inline_sole_field_with_locals(&text, &rheo_ts::TS, TS_LOCALS);
     let (text, f) = rheo_reason::optimize::drop_dead_stores(&text);
@@ -2987,9 +3020,16 @@ fn optimize_ts_with(
             &rheo_reason::optimize::TS_LINE,
         );
         let (generated_source, _tail_folded) =
-            rheo_reason::optimize::fold_return_locals_with_locals(&generated_source, TS_LOCALS);
-        let (generated_source, called) =
-            rheo_reason::optimize::inline_call_argument_with_locals(&generated_source, TS_LOCALS);
+            rheo_reason::optimize::fold_return_locals_with_syntax(
+                &generated_source,
+                TS_LOCALS,
+                &rheo_reason::optimize::TS_LINE,
+            );
+        let (generated_source, called) = rheo_reason::optimize::inline_call_argument_with_syntax(
+            &generated_source,
+            TS_LOCALS,
+            &rheo_reason::optimize::TS_LINE,
+        );
         let (generated_source, built) = rheo_reason::optimize::inline_sole_field_with_locals(
             &generated_source,
             &rheo_ts::TS,

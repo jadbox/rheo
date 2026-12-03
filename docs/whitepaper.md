@@ -2208,10 +2208,15 @@ line. The row names only syntax: the binding (`let`/`const`, or Python's bare
 is a return (Rust only), the comment prefix (`//` or `#`), and the code mask (a
 template `${…}` or f-string `{…}` is code; a quoted literal is data). A line
 with a comment is refused rather than moved; a two-use binding is kept. The
-same law rewrites the Rust, TypeScript, and Python bodies; a return that reads
-the binding once (`return f"Hello {name}"`) is the one-use case, not a new law.
-Measured: the Python `double`, `area`, and `greet` scores rewrite and re-read
-exactly, and the Rust/TS corpora still round-trip.
+same law rewrites the Rust, TypeScript, and Python bodies. The only wider
+return it accepts is **one template literal with one interpolation that is
+exactly the binding** (`return f"Hello {name}"`, `` return `Hello ${name}` ``).
+A comprehension, conditional, generator, lambda, walrus or store target is not
+this law: it may run zero or many times. A format specifier (`:x`), conversion
+(`!r`), or debug spelling (`=`) in an f-string is content, not a code read.
+Measured: the Python `double`, `area`, and `greet` bodies rewrite and re-read
+exactly; the six wrong probe shapes and the `anyio` quote collision refuse; the
+Rust/TS corpora still round-trip.
 
 **A law is read by every adapter.** The TypeScript reader now recognizes the
 guard chain (`if (c) { return a; } … return e;`) and the element mutation

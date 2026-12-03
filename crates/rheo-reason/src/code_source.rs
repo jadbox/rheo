@@ -390,6 +390,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn an_fstring_interpolation_is_code_only_for_a_plain_read() {
+        let plain = "return f\"Hello {name}\"";
+        let mask = code_mask_py(plain);
+        assert!(mask[plain.find("name").unwrap()]);
+        let rf = "return rf\"{name}\"";
+        assert!(code_mask_py(rf)[rf.find("name").unwrap()]);
+        // A format specifier, conversion, debug spelling, and a plain string
+        // are data: substituting there changes the output.
+        let spec = "return f\"{n:x}\"";
+        assert!(!code_mask_py(spec)[spec.find('x').unwrap()]);
+        let debug = "return f\"{y=}\"";
+        assert!(!code_mask_py(debug)[debug.find('y').unwrap()]);
+        let quoted = "return \"name\"";
+        assert!(!code_mask_py(quoted)[quoted.find("name").unwrap()]);
+    }
+
+    #[test]
     fn a_prose_conjunction_is_not_an_expression() {
         assert!(!is_expression(
             "an HTML div that displays Image cannot be displayed and a link to src"
@@ -1527,6 +1544,10 @@ pub fn code_mask_py(text: &str) -> Vec<bool> {
     while at < bytes.len() {
         if (bytes[at] == b'"' || bytes[at] == b'\'') && is_fstring_prefix(bytes, at) {
             let quote = bytes[at];
+            if bytes.get(at + 1) == Some(&quote) && bytes.get(at + 2) == Some(&quote) {
+                at += 3;
+                continue;
+            }
             let mut cursor = at + 1;
             while cursor < bytes.len() {
                 if bytes[cursor] == b'\\' {
@@ -1544,21 +1565,29 @@ pub fn code_mask_py(text: &str) -> Vec<bool> {
                     let start = cursor + 1;
                     let mut depth = 1usize;
                     let mut end = start;
+                    let mut simple = true;
                     while end < bytes.len() && depth > 0 {
                         match bytes[end] {
-                            b'{' => depth += 1,
+                            b'{' => {
+                                depth += 1;
+                                simple = false;
+                            }
                             b'}' => depth -= 1,
+                            // A format specifier, conversion, debug `=`, a
+                            // nested string, or a call is content or an effect.
+                            b':' | b'!' | b'=' | b'"' | b'\'' | b'(' | b')' | b'[' | b']' => {
+                                simple = false
+                            }
                             _ => {}
                         }
                         end += 1;
                     }
                     let inner_end = end.saturating_sub(1);
-                    if inner_end > start {
+                    if simple && inner_end > start {
                         let inner = &text[start..inner_end];
-                        let inner_mask = code_mask_inner(inner, false);
-                        for (offset, code) in inner_mask.iter().enumerate() {
-                            if *code {
-                                mask[start + offset] = true;
+                        if is_simple_interpolation(inner) {
+                            for slot in mask.iter_mut().take(inner_end).skip(start) {
+                                *slot = true;
                             }
                         }
                     }
@@ -1575,6 +1604,19 @@ pub fn code_mask_py(text: &str) -> Vec<bool> {
     mask
 }
 
+/// A binding read inside an f-string is code only when the interpolation is a
+/// plain name or member path. A format spec (`:x`), conversion (`!r`), debug
+/// spelling (`=`), call, subscript, or nested string is refused: substituting
+/// there changes the observed output.
+fn is_simple_interpolation(expr: &str) -> bool {
+    let expr = expr.trim();
+    !expr.is_empty()
+        && expr.chars().any(|ch| ch.is_ascii_alphabetic() || ch == '_')
+        && expr
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.' | ' '))
+}
+
 /// The quote is an f-string's when it is immediately preceded by `f`/`F`, or
 /// `rf`/`fr` in either case, and that prefix is not the tail of a longer name.
 fn is_fstring_prefix(bytes: &[u8], at: usize) -> bool {
@@ -1583,6 +1625,10 @@ fn is_fstring_prefix(bytes: &[u8], at: usize) -> bool {
     }
     let previous = bytes[at - 1];
     if matches!(previous, b'f' | b'F') {
+        // `rf"…"` / `fr"…"` put an `r` before the `f`.
+        if at >= 2 && matches!(bytes[at - 2], b'r' | b'R') {
+            return at < 3 || !(bytes[at - 3].is_ascii_alphanumeric() || bytes[at - 3] == b'_');
+        }
         return at < 2 || !(bytes[at - 2].is_ascii_alphanumeric() || bytes[at - 2] == b'_');
     }
     if matches!(previous, b'r' | b'R') && at >= 2 && matches!(bytes[at - 2], b'f' | b'F') {
