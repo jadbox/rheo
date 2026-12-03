@@ -1674,6 +1674,26 @@ pub fn fold_loops(text: &str) -> (String, usize) {
 /// operator fixes the identity (`0` for a sum, `1` for a product), and the
 /// accumulator must be written only by the step and read only as the tail.
 /// Returns the lines consumed and the emitted chain.
+/// The operator's identity as the source spells it: `0`, `0.0`, `0usize`,
+/// `0.0f32`. A numeric type suffix is a spelling, not a different seed.
+fn is_identity(init: &str, identity: &str) -> bool {
+    const TYPES: &[&str] = &[
+        "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize",
+        "f32", "f64",
+    ];
+    let cut = init
+        .find(|ch: char| !(ch.is_ascii_digit() || ch == '.'))
+        .unwrap_or(init.len());
+    let (mantissa, suffix) = init.split_at(cut);
+    (suffix.is_empty() || TYPES.contains(&suffix))
+        && mantissa.strip_prefix(identity).is_some_and(|rest| {
+            rest.is_empty()
+                || rest
+                    .strip_prefix('.')
+                    .is_some_and(|fraction| fraction.chars().all(|ch| ch == '0'))
+        })
+}
+
 fn fold_loop(window: &[&str]) -> Option<(usize, String)> {
     let (acc, init) = window
         .first()?
@@ -1684,11 +1704,6 @@ fn fold_loop(window: &[&str]) -> Option<(usize, String)> {
     let loop_rest = window.get(1)?.trim().strip_prefix("for ")?;
     let (pattern, iter) = loop_rest.split_once(" in ")?;
     let iter = iter.strip_suffix('{')?.trim();
-    // A reference iterable would become `&values.iter().copied()`, a double
-    // borrow. Until the `&v` pattern proves `Copy` (4.13), refuse it.
-    if iter.starts_with('&') {
-        return None;
-    }
     // The guard is optional: `if c {` adds a line and closes with `}`.
     let (guard, step_at) = match window.get(2)?.trim().strip_prefix("if ") {
         Some(condition) => {
@@ -1715,6 +1730,36 @@ fn fold_loop(window: &[&str]) -> Option<(usize, String)> {
                 .chars()
                 .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
     };
+    // A reference pattern (`&v`) is a copied element and proves `Copy`. A
+    // reference iterable is accepted only with that pattern; a bare binding
+    // over `&xs` has no `Copy` proof, so it refuses.
+    let (pattern, copied) = match pattern.strip_prefix('&') {
+        Some(rest) => {
+            let rest = rest.trim();
+            if !identifier(rest) {
+                return None;
+            }
+            (rest, true)
+        }
+        None => (pattern, false),
+    };
+    let (iter, ref_iter) = match iter.strip_prefix('&') {
+        Some(rest) => {
+            let rest = rest.trim();
+            if rest.is_empty()
+                || rest.starts_with('&')
+                || rest.starts_with('*')
+                || rest.starts_with("mut ")
+            {
+                return None;
+            }
+            (rest, true)
+        }
+        None => (iter, false),
+    };
+    if ref_iter && !copied || iter.starts_with('*') || iter.is_empty() {
+        return None;
+    }
     // A guard adds a closing brace; the loop's own brace and the tail follow.
     let (close_at, tail_at, consumed) = if guard.is_some() {
         (step_at + 2, step_at + 3, step_at + 4)
@@ -1723,13 +1768,16 @@ fn fold_loop(window: &[&str]) -> Option<(usize, String)> {
     };
     if !identifier(pattern)
         || !identifier(acc)
-        || init != identity
+        || !is_identity(init, identity)
         || window.get(step_at + 1)?.trim() != "}"
         || window.get(close_at)?.trim() != "}"
         || window.get(tail_at)?.trim() != acc
         || value.is_empty()
         // A multi-statement branch or a self-referential step is not a fold.
         || guard.is_some_and(|condition| condition.is_empty())
+        || value.contains('?')
+        || value.contains("await")
+        || value.contains("!(")
         || std::iter::once(value)
             .chain(guard)
             .any(|part| part.contains([';', '{', '}']))
@@ -1747,7 +1795,7 @@ fn fold_loop(window: &[&str]) -> Option<(usize, String)> {
     let reduce = if op == "sum" { "sum" } else { "product" };
     let identity_value = value == pattern || value == format!("*{pattern}");
     let mut chain = format!("{iter}.iter()");
-    if identity_value {
+    if identity_value || copied {
         chain.push_str(".copied()");
     }
     if let Some(condition) = guard {
@@ -2697,6 +2745,61 @@ mod fold_tests {
     fn a_seed_that_is_not_the_identity_is_not_a_fold() {
         let source = "    let mut sum = 1;\n    for item in items {\n        if item.cents > 0 {\n            sum += item.cents;\n        }\n    }\n    sum\n";
         assert_eq!(fold_loops(source).1, 0);
+    }
+
+    #[test]
+    fn a_typed_float_identity_is_a_sum() {
+        let source = "    let mut sum = 0.0f32;\n    for &v in &self.blades {\n        sum += v * v;\n    }\n    sum\n";
+        let (folded, count) = fold_loops(source);
+        assert_eq!(count, 1, "{folded}");
+        assert_eq!(
+            folded,
+            "    self.blades.iter().copied().map(|v| v * v).sum()"
+        );
+    }
+
+    #[test]
+    fn a_typed_integer_identity_is_a_sum() {
+        let source = "    let mut total = 0usize;\n    for &v in values {\n        total += v;\n    }\n    total\n";
+        let (folded, count) = fold_loops(source);
+        assert_eq!(count, 1, "{folded}");
+        assert_eq!(folded, "    values.iter().copied().sum()");
+    }
+
+    #[test]
+    fn a_typed_integer_product_keeps_its_identity() {
+        let source = "    let mut product = 1u64;\n    for &v in values {\n        product *= v;\n    }\n    product\n";
+        let (folded, count) = fold_loops(source);
+        assert_eq!(count, 1, "{folded}");
+        assert_eq!(folded, "    values.iter().copied().product()");
+    }
+
+    #[test]
+    fn a_suffix_is_a_spelling_not_a_seed() {
+        assert!(super::is_identity("0.0f32", "0"));
+        assert!(super::is_identity("0usize", "0"));
+        assert!(super::is_identity("0.0", "0"));
+        assert!(super::is_identity("1u64", "1"));
+        assert!(!super::is_identity("0", "1"));
+        assert!(!super::is_identity("1", "0"));
+        assert!(!super::is_identity("2", "0"));
+        assert!(!super::is_identity("0x0", "0"));
+        assert!(!super::is_identity("-0.0", "0"));
+        assert!(!super::is_identity("0e0", "0"));
+    }
+
+    #[test]
+    fn a_mutable_iteration_is_not_a_fold() {
+        let source = "    let mut sum = 0;\n    for &v in &mut self.blades {\n        sum += v;\n    }\n    sum\n";
+        assert_eq!(fold_loops(source).1, 0);
+    }
+
+    #[test]
+    fn a_fallible_or_macro_step_is_not_a_fold() {
+        let fallible = "    let mut sum = 0;\n    for &v in values {\n        sum += read(v)?;\n    }\n    sum\n";
+        assert_eq!(fold_loops(fallible).1, 0);
+        let macro_step = "    let mut sum = 0;\n    for &v in values {\n        sum += dbg!(v);\n    }\n    sum\n";
+        assert_eq!(fold_loops(macro_step).1, 0);
     }
 
     #[test]
