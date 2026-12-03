@@ -39,6 +39,7 @@ pub fn read_document_of(
     let mut document = Document::default();
     let mut paragraph = Paragraph::default();
     let mut fenced = false;
+    let mut in_quote = false;
     for (index, raw) in text.lines().enumerate() {
         let line = index + 1;
         let trimmed = raw.trim();
@@ -82,7 +83,21 @@ pub fn read_document_of(
             });
             continue;
         }
-        // A list item or quote is its own paragraph; the marker is syntax.
+        // A blockquote is one continuous paragraph even when every source
+        // line repeats `> `. Flushing each line cuts a wrapped sentence into
+        // fragments; a list item, in contrast, is its own paragraph.
+        if let Some(body) = trimmed.strip_prefix("> ") {
+            if !in_quote {
+                flush(&mut document, label, &mut paragraph, owner, is_verb);
+                in_quote = true;
+            }
+            paragraph.push(line, body);
+            continue;
+        }
+        if in_quote {
+            flush(&mut document, label, &mut paragraph, owner, is_verb);
+            in_quote = false;
+        }
         if let Some(body) = marker(trimmed) {
             flush(&mut document, label, &mut paragraph, owner, is_verb);
             paragraph.push(line, body);
@@ -110,7 +125,7 @@ fn horizontal_rule(line: &str) -> bool {
 
 /// The body of a list item or blockquote, if the line opens one.
 fn marker(line: &str) -> Option<&str> {
-    if let Some(body) = ["- ", "* ", "+ ", "> "]
+    if let Some(body) = ["- ", "* ", "+ "]
         .iter()
         .find_map(|cue| line.strip_prefix(cue))
     {

@@ -74,6 +74,8 @@ fn every_gold_document_renders_a_sound_compaction() {
     assert_eq!(ids.len(), 40, "the gold is 40 documents");
     let mut docs = 0usize;
     let mut rendered_docs = 0usize;
+    let mut candidate_chars = 0usize;
+    let mut candidate_sentences = 0usize;
     let mut law: std::collections::BTreeMap<String, usize> = rheo_read::ops::PROSE_LAW_CLASSES
         .iter()
         .map(|class| ((*class).to_string(), 0))
@@ -140,10 +142,18 @@ fn every_gold_document_renders_a_sound_compaction() {
             );
             *law.entry(class.clone()).or_default() += count;
         }
+        for sentence in &report.sentences {
+            if sentence.class == rheo_read::ops::SentenceClass::Candidate {
+                candidate_chars += sentence.sentence.chars().count();
+                candidate_sentences += 1;
+            }
+        }
         rendered_docs += 1;
     }
     assert_eq!(docs, 40, "the gold is 40 documents");
     assert_eq!(rendered_docs, 40);
+    assert!(candidate_sentences > 0, "no candidate class in the 40 docs");
+    println!("candidate: {candidate_sentences} sentence(s), {candidate_chars} chars");
     println!("| connective | pairs | status |");
     println!("| --- | ---: | --- |");
     for class in rheo_read::ops::PROSE_LAW_CLASSES {

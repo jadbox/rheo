@@ -1302,6 +1302,8 @@ pub enum SentenceClass {
     /// sentence is removed only with the derivation as the invariance witness.
     Entailed,
     Scaffolding,
+    /// A speculative/hedged claim: visible and kept, never cut.
+    Candidate,
     Unparsed,
 }
 
@@ -1337,6 +1339,7 @@ impl SentenceClass {
             SentenceClass::Duplicate => "duplicate",
             SentenceClass::Entailed => "entailed",
             SentenceClass::Scaffolding => "scaffolding",
+            SentenceClass::Candidate => "candidate",
             SentenceClass::Unparsed => "unparsed",
         }
     }
@@ -1514,6 +1517,7 @@ pub struct CompactReport {
     pub entailments: Vec<Entailment>,
     pub entailed_count: usize,
     pub entailed_sentence_count: usize,
+    pub candidate_count: usize,
     /// Review-only near-duplicate candidates (`suggested`, never a cut).
     pub near_duplicates: Vec<NearDuplicate>,
     pub prose_gap_count: usize,
@@ -1538,6 +1542,7 @@ impl CompactReport {
                 "essential": self.essential_count,
                 "duplicate": self.duplicate_count,
                 "scaffolding": self.scaffolding_count,
+                "candidate": self.candidate_count,
                 "unparsed": self.unparsed_count,
                 "entailed": self.entailed_sentence_count,
             },
@@ -1619,11 +1624,12 @@ impl CompactReport {
         }
         out.push('\n');
         out.push_str(&format!(
-            "  sentences: {} total (essential={}, duplicate={}, entailed={}, scaffolding={}, unparsed={})\n",
+            "  sentences: {} total (essential={}, duplicate={}, entailed={}, candidate={}, scaffolding={}, unparsed={})\n",
             self.total_sentences,
             self.essential_count,
             self.duplicate_count,
             self.entailed_sentence_count,
+            self.candidate_count,
             self.scaffolding_count,
             self.unparsed_count
         ));
@@ -2476,6 +2482,16 @@ pub fn compact_prose(
                 .push(claim);
         }
     }
+    let mut candidate_by_span: BTreeMap<(usize, String), Vec<&crate::graph::ClaimRow>> =
+        BTreeMap::new();
+    for claim in &slice_graph.claims {
+        if claim.status == "candidate" {
+            candidate_by_span
+                .entry((claim.page, claim.sentence.clone()))
+                .or_default()
+                .push(claim);
+        }
+    }
     let mut events_by_span: BTreeMap<(usize, String), Vec<&crate::graph::EventRow>> =
         BTreeMap::new();
     for event in slice_graph.admitted() {
@@ -2500,6 +2516,7 @@ pub fn compact_prose(
     let mut duplicate_count = 0usize;
     let mut entailed_sentence_count = 0usize;
     let mut scaffolding_count = 0usize;
+    let mut candidate_count = 0usize;
     let mut unparsed_count = 0usize;
 
     let mut kept_by_page: BTreeMap<usize, Vec<String>> = BTreeMap::new();
@@ -2511,6 +2528,10 @@ pub fn compact_prose(
         for ((start, end), sent) in page_spans.into_iter().zip(page_sentences) {
             let key = (page.number, sent.clone());
             let span_claims = claims_by_span
+                .get(&key)
+                .map(|v| v.as_slice())
+                .unwrap_or(&[]);
+            let span_candidates = candidate_by_span
                 .get(&key)
                 .map(|v| v.as_slice())
                 .unwrap_or(&[]);
@@ -2624,6 +2645,19 @@ pub fn compact_prose(
                         ),
                     });
                 }
+            } else if !span_candidates.is_empty() {
+                candidate_count += 1;
+                kept_by_page
+                    .entry(page.number)
+                    .or_default()
+                    .push(sent.clone());
+                sentences.push(CompactSentence {
+                    page: page.number,
+                    sentence: sent,
+                    class: SentenceClass::Candidate,
+                    first_page: None,
+                    reason: format!("candidate:{}", span_candidates[0].pattern),
+                });
             } else if is_page_furniture(&sent) {
                 scaffolding_count += 1;
                 sentences.push(CompactSentence {
@@ -2768,7 +2802,9 @@ pub fn compact_prose(
                         sentence.page == page.number
                             && matches!(
                                 sentence.class,
-                                SentenceClass::Essential | SentenceClass::Unparsed
+                                SentenceClass::Essential
+                                    | SentenceClass::Candidate
+                                    | SentenceClass::Unparsed
                             )
                     })
                     .map(|sentence| sentence.sentence.as_str())
@@ -2858,6 +2894,7 @@ pub fn compact_prose(
         weed_findings,
         entailed_count: entailments.len(),
         entailed_sentence_count,
+        candidate_count,
         entailments,
         near_duplicates,
         prose_gap_count,
@@ -3161,6 +3198,7 @@ mod tests {
         assert_eq!(SentenceClass::Essential.label(), "essential");
         assert_eq!(SentenceClass::Duplicate.label(), "duplicate");
         assert_eq!(SentenceClass::Scaffolding.label(), "scaffolding");
+        assert_eq!(SentenceClass::Candidate.label(), "candidate");
         assert_eq!(SentenceClass::Unparsed.label(), "unparsed");
     }
 
@@ -3207,6 +3245,8 @@ mod tests {
             report.total_sentences,
             report.essential_count
                 + report.duplicate_count
+                + report.entailed_sentence_count
+                + report.candidate_count
                 + report.scaffolding_count
                 + report.unparsed_count
         );

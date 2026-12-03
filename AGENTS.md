@@ -267,6 +267,11 @@ review rules for every change.
     and the 1,758 read skips are led by no-verb 25,157 chars and no terminal
     period 9,732.
 
+29. **A candidate is visible, not admitted.** A speculative or hedged claim is
+    its own compact class: counted, kept, and never an essential claim or a
+    cut. Measured: 240 sentences / 33,232 chars (10.5%) in the 40 docs, 0
+    contradictions.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

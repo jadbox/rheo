@@ -5953,7 +5953,10 @@ fn claim_frame_with(
             continue;
         }
         let bare = word.trim_matches(|ch: char| !ch.is_alphanumeric());
-        if bare.is_empty() || !is_verb(bare) {
+        // The auxiliary is a closed table, not the caller's lexicon. `does` in
+        // `It does not parse` was skipped because WordNet's verb forms do not
+        // carry every auxiliary; the clause still has a relation.
+        if bare.is_empty() || (!is_verb(bare) && !auxiliary(bare)) {
             continue;
         }
         let subject = words[..index].join(" ");

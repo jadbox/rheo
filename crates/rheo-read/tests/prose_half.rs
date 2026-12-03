@@ -137,7 +137,7 @@ fn a_document_line_is_a_claim_effect_that_renders_itself() {
             *count += 1;
             let line = lines[skip.span.line.saturating_sub(1)];
             *skip_chars.entry(skip.reason.clone()).or_default() += line.chars().count();
-            if std::env::var_os("RHEO_PROSE_SKIP_SAMPLES").is_some() && *count <= 3 {
+            if std::env::var_os("RHEO_PROSE_SKIP_SAMPLES").is_some() && *count <= 30 {
                 println!("skip sample [{}]: {}", skip.reason, line.trim());
             }
         }
@@ -151,6 +151,29 @@ fn a_document_line_is_a_claim_effect_that_renders_itself() {
     println!("skip chars by reason: {skip_chars:?}");
     assert_eq!(exact, claims);
     assert_eq!(binding_on_line, claims);
+}
+
+#[test]
+fn an_auxiliary_is_a_relation_without_the_lexicon() {
+    // `does` is a closed auxiliary, not a WordNet content verb; the clause
+    // still has a relation and a surface that re-renders.
+    let document = read_document("x.md", "It does not parse.\n", &|_| false);
+    assert_eq!(document.specs.len(), 1, "{:?}", document.skipped);
+    assert_eq!(document.specs[0].claim, "It does not parse.");
+    assert_eq!(document.specs[0].effects[0].relation, "does");
+}
+
+#[test]
+fn a_blockquote_is_one_wrapped_paragraph() {
+    // Each `> ` line is not its own paragraph: the wrapped sentence has to
+    // join before the sentence boundary is decided.
+    let text = "> Observed never upgrades;\n> inference is labelled.\n";
+    let document = read_document("quote.md", text, &|word| word == "upgrades");
+    assert_eq!(document.specs.len(), 1, "{:?}", document.skipped);
+    assert_eq!(
+        document.specs[0].claim,
+        "Observed never upgrades; inference is labelled."
+    );
 }
 
 #[test]
