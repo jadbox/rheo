@@ -706,6 +706,18 @@ document refuses. The copular state is the object after a determiner
 over-refuse: direct copular positives stay contradictions, and the original
 40-pair gold stays exact.
 
+**A copula's object is its own clause.** A depth-zero `;` ends it, and a
+depth-zero `,` ends it when an independent clause follows (a copula in the
+remainder). A list (`a tool, a language, and a library`) has no clause and stays
+whole, so the head's negation never reaches a later conjunct: `A loop is not an
+unknown shape, and a sequence is a body` is one negative claim, not a negative
+claim about the sequence.
+
+**A contradiction needs two claims.** One sentence that yields both a positive
+and a negative fact (a `no` subject and an affirmative clause) is not evidence
+against itself; the report would quote one span twice. The pair requires two
+distinct claims.
+
 **Held-out contradiction result.** The first frozen set of 20 cited pairs
 (12 positives, 5 scoped or quantified near-misses, 3 unprovable) measured
 precision 0.60, recall 0.25, refusal 0.33 before the guard and precision 1.0,
@@ -1730,6 +1742,13 @@ recurse, so the construct refuses by name; the guard runs on the plan before
 any edit, so the ambient route cannot attempt it either. The idiom writes only when the type
 is present in the crate and its `Default` is not a cycle; the compile check and
 the cycle guard are the oracles.
+
+**Prose between spans is not one value.** A sentence that quotes several
+values (`the `a` and `b` joined by `c``) states a relation over them; the spans
+are its operands, not one expression. A sequence tail, a quoted return, and a
+loop tail refuse it by name rather than splice the sentence into the body. A
+fence is a run of backticks, so a template literal inside a triple-fenced span
+is data, and an unclosed run is not a fence.
 
 **A backwards digit write is a side effect, not a value.** `writes the decimal
 digits of `V` backwards into `O`` is `while V >= 10 { O = O.sub(1); *O = b'0' +

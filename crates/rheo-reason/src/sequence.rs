@@ -1034,6 +1034,12 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
         return Some(());
     }
     if let Some(returned) = clause.strip_prefix("returns ") {
+        // A tail that quotes several values is a sentence between spans (`the
+        // `a` and `b` joined by `c``): a sequence tail is one value, and no
+        // verbatim splice makes a sentence code.
+        if crate::code_source::prose_between_spans(returned) {
+            return None;
+        }
         // `returns nothing` is the unit return; any other span is a value.
         if returned.trim() == "nothing" {
             effects.push(effect("return", "", "", "", span));

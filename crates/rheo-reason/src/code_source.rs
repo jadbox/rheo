@@ -955,6 +955,88 @@ fn expression(text: &str, marker_required: bool) -> bool {
         && (single || evidence || cast || keyword_operator || conditional_expression(text))
 }
 
+/// A quoted span is one operand; the words between spans decide. Two adjacent
+/// prose words (`the `x` and `y` joined by `z``) are a sentence, not a value.
+/// A joining operator (` and `, ` as `, ` is not `) leaves the text code, so a
+/// word-operator chain of quoted values still passes.
+pub(crate) fn prose_between_spans(text: &str) -> bool {
+    if !text.contains('`') {
+        return false;
+    }
+    // A fence is a run of backticks; a shorter run inside it is data (a
+    // template literal inside a triple-fenced span). An unclosed run is not a
+    // fence at all: it stays in the text, where the word test decides.
+    let chars: Vec<char> = text.chars().collect();
+    let mut residual = String::new();
+    let mut at = 0usize;
+    while at < chars.len() {
+        if chars[at] != '`' {
+            residual.push(chars[at]);
+            at += 1;
+            continue;
+        }
+        let mut run = 0usize;
+        while chars.get(at + run) == Some(&'`') {
+            run += 1;
+        }
+        let mut scan = at + run;
+        let mut close = None;
+        while scan < chars.len() {
+            if chars[scan] == '`' {
+                let mut width = 0usize;
+                while chars.get(scan + width) == Some(&'`') {
+                    width += 1;
+                }
+                if width >= run {
+                    close = Some(scan + width);
+                    break;
+                }
+                scan += width;
+            } else {
+                scan += 1;
+            }
+        }
+        match close {
+            Some(after) => {
+                residual.push(' ');
+                at = after;
+            }
+            None => {
+                // Not a fence: keep the run as ordinary text and move on.
+                residual.push(' ');
+                at += run;
+            }
+        }
+    }
+    let joins = |word: &str| {
+        matches!(
+            word,
+            "and"
+                | "or"
+                | "is"
+                | "not"
+                | "in"
+                | "as"
+                | "instanceof"
+                | "await"
+                | "typeof"
+                | "void"
+                | "yield"
+                | "delete"
+        )
+    };
+    // Adjacent prose words are whitespace-separated and wholly alphabetic.
+    // `p.ext` is one token, not two words; punctuation splits nothing, and a
+    // word only counts as adjacent to its whitespace neighbour.
+    let words: Vec<&str> = residual.split_whitespace().collect();
+    words.windows(2).any(|pair| {
+        pair[0].chars().all(char::is_alphabetic)
+            && pair[1].chars().all(char::is_alphabetic)
+            && !joins(pair[0])
+            && !joins(pair[1])
+    })
+}
+
 /// Whether the `'` at `at` opens a quoted run rather than a Rust lifetime.
 ///
 /// A char literal closes at once (`'a'`). A lifetime is `'ident` followed by
@@ -1135,7 +1217,21 @@ mod slice_tests {
 
 #[cfg(test)]
 mod expression_tests {
-    use super::is_expression;
+    use super::{is_expression, prose_between_spans};
+
+    #[test]
+    fn prose_between_spans_is_not_one_value() {
+        assert!(prose_between_spans(
+            "the `...a` and `...b` joined by `\"/\"`"
+        ));
+        assert!(prose_between_spans("the `x` value of the flag"));
+        assert!(!prose_between_spans("`a` and `b`"));
+        assert!(!prose_between_spans("`a.b` as `u8`"));
+        assert!(!prose_between_spans(
+            "``` p.ext ? p.ext.startsWith(\".\") ? p.ext : `.${p.ext}` : \"\" ```"
+        ));
+        assert!(!prose_between_spans("plain"));
+    }
 
     #[test]
     fn code_is_an_expression_and_prose_is_not() {

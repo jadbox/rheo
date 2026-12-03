@@ -2911,7 +2911,8 @@ fn polarity_pairs(
         let found = positives.iter().find_map(|&left| {
             negatives.iter().find_map(|&right| {
                 let (affirmed, denied) = (&facts[left], &facts[right]);
-                (overlap(affirmed.year, denied.year)
+                (affirmed.sentence != denied.sentence
+                    && overlap(affirmed.year, denied.year)
                     && same_scope(affirmed.scope.as_deref(), denied.scope.as_deref())
                     && same_option(&affirmed.quantifier, &denied.quantifier)
                     && same_option(&affirmed.class_scope, &denied.class_scope)
@@ -2929,6 +2930,10 @@ fn polarity_pairs(
             revision: false,
         });
     }
+    // A contradiction needs two claims. One sentence that yields both a
+    // positive and a negative fact (a `no` subject and an affirmative clause)
+    // is not evidence against itself; the report would quote one span twice.
+
     // Two affirmative states of one subject that are complementary antonyms
     // conflict over the same interval; contrary antonyms do not.
     let mut emitted: BTreeSet<(&str, &str, &str)> = BTreeSet::new();
@@ -3251,6 +3256,7 @@ fn normalize(text: &str) -> String {
 }
 
 fn copula_claim(sentence: &str) -> Option<(String, String, bool)> {
+    let sentence = copula_clause(sentence);
     let tokens = crate::reader::tokenize(sentence);
     let copula = tokens
         .iter()
@@ -3265,6 +3271,51 @@ fn copula_claim(sentence: &str) -> Option<(String, String, bool)> {
         return None;
     }
     Some((subject, object, negative))
+}
+
+/// A copula's object is its own clause. A depth-zero `;` always ends it, and a
+/// depth-zero `,` ends it when an independent clause follows (a copula in the
+/// remainder). A list (`a tool, a language, and a library`) has no clause, so
+/// it stays whole; the negation of the head never reaches a later conjunct.
+fn copula_clause(sentence: &str) -> &str {
+    let Some(head) = first_copula_at(sentence) else {
+        return sentence;
+    };
+    let mut depth = 0i32;
+    let mut fence = false;
+    for (at, ch) in sentence.char_indices() {
+        match ch {
+            '`' => fence = !fence,
+            '(' | '[' | '{' if !fence => depth += 1,
+            ')' | ']' | '}' if !fence => depth -= 1,
+            ';' if depth == 0 && !fence && at > head => return &sentence[..at],
+            ',' if depth == 0 && !fence && at > head => {
+                let rest = crate::reader::tokenize(&sentence[at + 1..]);
+                if rest
+                    .iter()
+                    .any(|token| matches!(token.as_str(), "is" | "are" | "was" | "were"))
+                {
+                    return &sentence[..at];
+                }
+            }
+            _ => {}
+        }
+    }
+    sentence
+}
+
+/// The byte offset of the sentence's first `is`/`are`/`was`/`were` word.
+fn first_copula_at(sentence: &str) -> Option<usize> {
+    let mut start = 0;
+    for word in sentence.split_whitespace() {
+        let at = start + sentence[start..].find(word)?;
+        let bare = word.trim_matches(|ch: char| !ch.is_alphabetic());
+        if matches!(bare, "is" | "are" | "was" | "were") {
+            return Some(at);
+        }
+        start = at + word.len();
+    }
+    None
 }
 
 fn extract_year(text: &str) -> Option<u32> {
@@ -3868,6 +3919,26 @@ mod tests {
         assert_eq!(currency_property("", &w, at), "america");
     }
     use crate::query::reply::ConsistencyKind;
+
+    #[test]
+    fn a_copula_object_ends_at_its_clause() {
+        let (subject, object, negative) = copula_claim(
+            "A loop with no iterable is not an unknown control shape, and a sequence that is one loop is a body.",
+        )
+        .expect("claim");
+        assert!(negative);
+        assert_eq!(object, "an unknown control shape");
+        assert!(subject.contains("loop"), "{subject}");
+
+        let (_, object, negative) =
+            copula_claim("The loop is measured; a multi-guard chain refuses.").expect("claim");
+        assert!(!negative);
+        assert_eq!(object, "measured");
+
+        let (_, object, _) =
+            copula_claim("The language is a tool, a library, and a runtime.").expect("list");
+        assert_eq!(object, "a tool a library and a runtime");
+    }
 
     #[test]
     fn a_subject_drops_a_possessive_and_a_fronted_adjunct() {

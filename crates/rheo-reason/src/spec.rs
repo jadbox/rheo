@@ -1974,6 +1974,12 @@ fn loop_then_spec(text: &str, span: &Span) -> Option<Vec<Effect>> {
         return None;
     }
     let tail = rest.strip_prefix("returns ")?;
+    // A tail that quotes several values is a sentence between spans (`the `a`
+    // and `b` joined by `c``), not one expression: its own clause law owns it,
+    // never a verbatim splice.
+    if crate::code_source::prose_between_spans(tail) {
+        return None;
+    }
     effects.push(Effect {
         form: String::new(),
         binders: String::new(),
@@ -4642,6 +4648,12 @@ fn quoted_return(text: &str) -> Option<String> {
             rest[at + " returns ".len()..].trim_start()
         }
     };
+    // A sentence that quotes several values keeps its prose between them
+    // (`the `a` and `b` joined by `c``): the spans are operands of the
+    // sentence, not one expression. Refuse it before the fences come off.
+    if crate::code_source::prose_between_spans(rest) {
+        return None;
+    }
     // The fence comes off with the code mask: prose with inline spans
     // (`how many digits `n` has`) loses its backticks and is not an
     // expression; a quoted template literal keeps its own.
