@@ -99,7 +99,7 @@ fn cases() -> Vec<Case> {
         Case {
             id: "panics-none",
             doc: PANICS,
-            source: "pub fn half(x: u32) -> u32 {\n    x / 2\n}\n",
+            source: "pub fn half(x: u32) -> u32 {\n    x\n}\n",
             name: "half",
             expect: Expect::Violated("panics"),
             in_file: false,
@@ -107,7 +107,7 @@ fn cases() -> Vec<Case> {
         Case {
             id: "panics-comment-only",
             doc: PANICS,
-            source: "pub fn half(x: u32) -> u32 {\n    // panic! is mentioned only here\n    x / 2\n}\n",
+            source: "pub fn half(x: u32) -> u32 {\n    // panic! is mentioned only here\n    x\n}\n",
             name: "half",
             expect: Expect::Violated("panics"),
             in_file: false,
@@ -115,7 +115,7 @@ fn cases() -> Vec<Case> {
         Case {
             id: "panics-string-only",
             doc: PANICS,
-            source: "pub fn half(x: u32) -> u32 {\n    let _ = \"panic! \";\n    x / 2\n}\n",
+            source: "pub fn half(x: u32) -> u32 {\n    let _ = \"panic! \";\n    x\n}\n",
             name: "half",
             expect: Expect::Violated("panics"),
             in_file: false,
@@ -123,9 +123,10 @@ fn cases() -> Vec<Case> {
         Case {
             id: "panics-other-macro",
             doc: PANICS,
-            source: "pub fn half(x: u32) -> u32 {\n    let _ = vec![x];\n    x / 2\n}\n",
+            source: "pub fn half(x: u32) -> u32 {\n    let _ = vec![x];\n    x\n}\n",
             name: "half",
-            expect: Expect::Violated("panics"),
+            // An unread macro may panic; the claim is Unknown, not a violation.
+            expect: Expect::Refused,
             in_file: false,
         },
         Case {
@@ -171,7 +172,7 @@ fn cases() -> Vec<Case> {
         Case {
             id: "panics-callee-quiet",
             doc: PANICS,
-            source: "fn quiet(x: u32) -> u32 {\n    x\n}\npub fn half(x: u32) -> u32 {\n    quiet(x) / 2\n}\n",
+            source: "fn quiet(x: u32) -> u32 {\n    x\n}\npub fn half(x: u32) -> u32 {\n    quiet(x)\n}\n",
             name: "half",
             expect: Expect::Violated("panics"),
             in_file: true,
@@ -243,7 +244,7 @@ fn cases() -> Vec<Case> {
         Case {
             id: "panics-recursive-no-site",
             doc: PANICS,
-            source: "pub fn f(n: u32) -> u32 {\n    f(n - 1)\n}\n",
+            source: "pub fn f(n: u32) -> u32 {\n    f(n)\n}\n",
             name: "f",
             expect: Expect::Violated("panics"),
             in_file: true,

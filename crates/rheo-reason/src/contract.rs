@@ -2,7 +2,10 @@
 //!
 //! Two laws, both exact and refusal-first:
 //!
-//! - `# Safety` in the doc means the function must be `unsafe fn`.
+//! - `# Safety` in the doc means the function must be `unsafe fn`, unless the
+//!   section says the call itself is safe and the obligation is on the result
+//!   (`wrapping_offset`: "This operation itself is always safe, but using the
+//!   resulting pointer is not.").
 //! - `# Panics` in the doc means the body must contain a panic site. When the
 //!   body has no site but calls another function, the panic may live in the
 //!   callee, so the check refuses rather than claiming a violation.
@@ -22,13 +25,25 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct Contract {
     pub panics: bool,
     pub safety: bool,
+    /// The `# Safety` section says the call itself is safe and the obligation
+    /// is on using the result. A safe declaration is then consistent; the
+    /// section is not a caller precondition.
+    pub safety_result: bool,
     pub errors: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BodyFacts {
     pub unsafe_fn: bool,
+    /// The declaration is part of the public surface (`pub`, including
+    /// `pub(crate)`); a private helper's `# Safety` is an internal invariant.
+    pub public: bool,
     pub panic_site: bool,
+    /// The body contains arithmetic, which can panic when overflow checks are
+    /// on. A `# Panics` claim with no explicit site is then `Unknown`.
+    pub arithmetic: bool,
+    /// The body invokes a macro whose expansion is not read; it may panic.
+    pub macro_site: bool,
     /// Calls in the body (excluding macros); a callee may panic.
     pub calls: usize,
     /// The declared return type's bare name, when parsed.
@@ -57,13 +72,15 @@ pub fn contract_from_doc(text: &str) -> Contract {
         .join(" ")
         .to_lowercase();
     let lines: Vec<&str> = text.lines().map(str::trim).collect();
+    let (safety, safety_result) = safety_contract(&lines);
     Contract {
         panics: lines
             .iter()
             .any(|line| line.eq_ignore_ascii_case("# panics"))
             || flat.contains("panics if")
             || flat.contains("panics when"),
-        safety: safety_contract(&lines),
+        safety,
+        safety_result,
         errors: errors_contract(&lines),
     }
 }
@@ -109,6 +126,12 @@ fn errors_contract(lines: &[&str]) -> bool {
         .copied()
         .collect();
     let text = section.join(" ").to_lowercase();
+    // "When the returned iterator calls next ..." is the value's contract, not
+    // this function's return. A section about a returned value does not claim
+    // that this declaration returns a `Result`.
+    if text.contains("returned") || text.contains("the iterator") || text.contains("yielded") {
+        return false;
+    }
     text.contains("return") && (text.contains("error") || text.contains("err"))
 }
 
@@ -116,7 +139,7 @@ fn errors_contract(lines: &[&str]) -> bool {
 /// states an obligation. `# Safety Note` is informational; so is "this method
 /// by itself is safe". `must`, UB, a valid pointer, or the caller is a
 /// contract.
-fn safety_contract(lines: &[&str]) -> bool {
+fn safety_contract(lines: &[&str]) -> (bool, bool) {
     let mut exact = false;
     let mut collecting = false;
     let mut section = String::new();
@@ -132,11 +155,25 @@ fn safety_contract(lines: &[&str]) -> bool {
             section.push(' ');
         }
     }
-    exact
+    let obligation = exact
         && (section.contains("must")
             || section.contains("undefined behavior")
             || section.contains("valid pointer")
-            || section.contains("caller"))
+            || section.contains("caller"));
+    (obligation, obligation && subject_is_result(&section))
+}
+
+/// The section's subject from its first sentence: when the *operation*,
+/// *function*, *call*, or *method* is called safe, the obligation is on the
+/// result, not the caller. `wrapping_offset` states exactly this: "This
+/// operation itself is always safe, but using the resulting pointer is not."
+/// A safe declaration is consistent with that sentence.
+fn subject_is_result(section: &str) -> bool {
+    let first = section.split('.').next().unwrap_or("");
+    let names_call = ["operation", "function", "call", "method"]
+        .iter()
+        .any(|word| first.contains(word));
+    names_call && first.contains("safe")
 }
 
 /// Read the declaration/// Read the declaration and body facts for `name`.
@@ -167,7 +204,10 @@ pub fn body_facts(source: &str, name: &str) -> Option<(BodyFacts, usize)> {
     Some((
         BodyFacts {
             unsafe_fn,
+            public: header.trim_start().starts_with("pub"),
             panic_site,
+            arithmetic: arithmetic_site(body),
+            macro_site: macro_call(body),
             calls,
             return_name,
             return_path,
@@ -185,7 +225,12 @@ pub fn check(doc: &str, source: &str, name: &str, doc_span: &str) -> Verdict {
     let Some((facts, line)) = body_facts(source, name) else {
         return Verdict::Refused("no source body".to_string());
     };
-    if contract.safety && !facts.unsafe_fn {
+    if contract.safety && !contract.safety_result && !facts.unsafe_fn {
+        if !facts.public {
+            return Verdict::Refused(
+                "a private helper's # Safety is an internal invariant".to_string(),
+            );
+        }
         return Verdict::Violated {
             law: "safety",
             doc_span: doc_span.to_string(),
@@ -195,6 +240,12 @@ pub fn check(doc: &str, source: &str, name: &str, doc_span: &str) -> Verdict {
     if contract.panics && !facts.panic_site {
         if facts.calls > 0 {
             return Verdict::Refused("the panic may be in a callee".to_string());
+        }
+        if facts.arithmetic {
+            return Verdict::Refused("the panic may be an overflow in arithmetic".to_string());
+        }
+        if facts.macro_site {
+            return Verdict::Refused("a macro may panic".to_string());
         }
         return Verdict::Violated {
             law: "panics",
@@ -539,7 +590,10 @@ struct Call {
 #[derive(Debug, Clone)]
 struct FnFacts {
     unsafe_fn: bool,
+    public: bool,
     panic_site: bool,
+    arithmetic: bool,
+    macro_site: bool,
     calls: Vec<Call>,
     /// The type whose `impl` contains this function, when there is one.
     impl_type: Option<String>,
@@ -1420,7 +1474,10 @@ impl FileFacts {
                 .or_default()
                 .push(FnFacts {
                     unsafe_fn: header.contains("unsafe "),
+                    public: header.trim_start().starts_with("pub"),
                     panic_site: panic_site(body),
+                    arithmetic: arithmetic_site(body),
+                    macro_site: macro_call(body),
                     calls,
                     impl_type: owner,
                     trait_impl,
@@ -1506,6 +1563,53 @@ pub fn check_in_file(doc: &str, source: &str, name: &str, doc_span: &str) -> Ver
     let path = std::path::PathBuf::from("<memory>");
     let workspace = WorkspaceFacts::build([(path.clone(), source.to_string())]);
     workspace.check(&path, doc, name, doc_span)
+}
+
+/// Arithmetic is a conditional panic site: an integer `+`, `-`, `*`, `/` or a
+/// compound assignment panics when overflow checks are on. The check does not
+/// type-test, so the presence of arithmetic makes a `# Panics` claim `Unknown`,
+/// never a violation.
+fn arithmetic_site(body: &str) -> bool {
+    ["+=", "-=", "*=", "/=", "+", "-", "*", "/"]
+        .iter()
+        .any(|marker| body.contains(marker))
+}
+
+/// A macro invocation (`name!(…)`, `name![…]`, `name!{…}`) whose expansion is
+/// not read. The panic macros are explicit sites and already counted; every
+/// other macro may hide a panic.
+fn macro_call(body: &str) -> bool {
+    let bytes = body.as_bytes();
+    let mut index = 0usize;
+    while index < bytes.len() {
+        if bytes[index].is_ascii_alphabetic() || bytes[index] == b'_' {
+            let start = index;
+            while index < bytes.len()
+                && (bytes[index].is_ascii_alphanumeric() || bytes[index] == b'_')
+            {
+                index += 1;
+            }
+            if bytes.get(index) == Some(&b'!') {
+                let name = &body[start..index];
+                if !matches!(
+                    name,
+                    "panic"
+                        | "assert"
+                        | "assert_eq"
+                        | "assert_ne"
+                        | "unreachable"
+                        | "debug_assert"
+                        | "write"
+                        | "writeln"
+                ) {
+                    return true;
+                }
+            }
+            continue;
+        }
+        index += 1;
+    }
+    false
 }
 
 fn panic_site(body: &str) -> bool {
@@ -1955,7 +2059,13 @@ impl WorkspaceFacts {
                 .map(|(index, _)| index)
         });
         let entry = &entries[selected.unwrap_or(0)];
-        if contract.safety && !entry.unsafe_fn {
+        if contract.safety && !contract.safety_result && !entry.unsafe_fn {
+            if !entry.public {
+                return Verdict::Refused(format!(
+                    "line {}: a private helper's # Safety is an internal invariant",
+                    entry.line
+                ));
+            }
             return Verdict::Violated {
                 law: "safety",
                 doc_span: doc_span.to_string(),
@@ -2043,6 +2153,15 @@ impl WorkspaceFacts {
             .collect();
         let line = entries.first().map(|entry| entry.line).unwrap_or(0);
         if states.iter().all(|state| *state == State::No) {
+            // A macro expansion or an arithmetic overflow can panic where the
+            // single-file graph cannot see it. A resolved call that is quiet is
+            // evidence; an unresolved one is already `Unknown`.
+            if entries
+                .iter()
+                .any(|entry| entry.macro_site || entry.arithmetic)
+            {
+                return Verdict::Refused(format!("line {line}: a macro or an overflow may panic"));
+            }
             return Verdict::Violated {
                 law: "panics",
                 doc_span: doc_span.to_string(),
@@ -2119,30 +2238,6 @@ impl WorkspaceFacts {
             .collect();
         if inherent.len() == 1 {
             return inherent;
-        }
-        out
-    }
-
-    /// A method call can only target an `impl` function, never a free one.
-    fn workspace_methods(&self, name: &str) -> Vec<Node> {
-        let mut out = Vec::new();
-        let Some(files) = self.by_name.get(name) else {
-            return out;
-        };
-        for file in files {
-            let Some(entries) = self.files[*file].functions.get(name) else {
-                continue;
-            };
-            for (index, entry) in entries.iter().enumerate() {
-                if let Some(owner) = &entry.impl_type {
-                    out.push(Node {
-                        file: *file,
-                        name: name.to_string(),
-                        index,
-                        owner: Some(owner.clone()),
-                    });
-                }
-            }
         }
         out
     }
@@ -2308,7 +2403,9 @@ impl WorkspaceFacts {
                     })
                     .collect();
                 if same.is_empty() {
-                    self.workspace_methods(&call.name)
+                    // A `self` method that is not the owner's is not another
+                    // type's method with the same name.
+                    Vec::new()
                 } else {
                     same
                 }
@@ -2324,7 +2421,9 @@ impl WorkspaceFacts {
                         return typed;
                     }
                 }
-                self.workspace_methods(&call.name)
+                // A field's method name is not a global name: a `Vec` method
+                // in another file is not evidence for `self.vec.reserve`.
+                Vec::new()
             }
             Receiver::Type(ty) => {
                 // `slice::range(..)` names a module, not a type.
@@ -2335,7 +2434,9 @@ impl WorkspaceFacts {
                 if !typed.is_empty() {
                     return typed;
                 }
-                self.workspace_methods(&call.name)
+                // `Vec::with_capacity` is not `String::with_capacity`; a
+                // same-named method on another type is not evidence.
+                Vec::new()
             }
             Receiver::Local(name) => match locals.get(name).and_then(|kind| kind.as_ref()) {
                 Some(LocalKind::Type(ty)) => {
@@ -2412,6 +2513,36 @@ mod tests {
     }
 
     #[test]
+    fn a_private_helper_safety_section_is_an_internal_invariant() {
+        let doc = "# Safety\n\n`n` must be nonzero.";
+        let source = "const fn stages(n: u16) -> u16 {\n    n\n}\n";
+        assert!(matches!(
+            check(doc, source, "stages", "doc:1"),
+            Verdict::Refused(_)
+        ));
+    }
+
+    #[test]
+    fn a_panic_section_with_only_arithmetic_is_unknown() {
+        let doc = "# Panics\n\nMight panic if the index overflows a `usize`.";
+        let source = "pub fn next(x: usize) -> usize {\n    x + 1\n}\n";
+        assert!(matches!(
+            check(doc, source, "next", "doc:1"),
+            Verdict::Refused(_)
+        ));
+    }
+
+    #[test]
+    fn a_safe_call_with_the_obligation_on_the_result_holds() {
+        let doc = "# Safety\n\nThis operation itself is always safe, but using the resulting pointer is not.\n\nThe resulting pointer must not be used to read other allocations.";
+        let source = "pub const fn wrapping_offset(self, count: isize) -> *const T {\n    unsafe { intrinsics::arith_offset(self, count) }\n}\n";
+        assert_eq!(
+            check(doc, source, "wrapping_offset", "doc:1"),
+            Verdict::Satisfied
+        );
+    }
+
+    #[test]
     fn a_panics_section_needs_a_body_site_or_refuses_for_a_callee() {
         let doc = "# Panics\n\nPanics if `x` is zero.";
         let direct = "pub fn half(x: u32) -> u32 {\n    assert!(x != 0);\n    x / 2\n}\n";
@@ -2421,7 +2552,7 @@ mod tests {
             check(doc, callee, "half", "doc:1"),
             Verdict::Refused(_)
         ));
-        let neither = "pub fn half(x: u32) -> u32 {\n    x / 2\n}\n";
+        let neither = "pub fn half(x: u32) -> u32 {\n    x\n}\n";
         assert!(matches!(
             check(doc, neither, "half", "doc:1"),
             Verdict::Violated { law: "panics", .. }
@@ -2447,7 +2578,11 @@ mod tests {
             "doc:1",
         );
         assert_eq!(verdict, Verdict::Satisfied);
-        let pure = "fn pure(x: u32) -> u32 {\n    x\n}\npub fn half(x: u32) -> u32 {\n    pure(x) / 2\n}\n";
+        // A call to a non-panicking callee is still `Unknown`: the single-file
+        // graph cannot see trait dispatch, a macro, or a field's method in
+        // another file. Only a leaf body is a violation.
+        let pure =
+            "fn pure(x: u32) -> u32 {\n    x\n}\npub fn half(x: u32) -> u32 {\n    pure(x)\n}\n";
         assert!(matches!(
             check_in_file("# Panics\n\nPanics if `x` is zero.", pure, "half", "doc:1"),
             Verdict::Violated { law: "panics", .. }

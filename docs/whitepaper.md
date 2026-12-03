@@ -636,15 +636,25 @@ first line.
 
 **Documented contracts.** A doc block's `# Safety` and `# Panics` sections are
 pre/postconditions. `# Safety` (an exact heading that states an obligation:
-`must`, UB, a valid pointer, the caller) requires `unsafe fn`. `# Panics`
+`must`, UB, a valid pointer, the caller) requires `unsafe fn`, with two
+sound scopes. A section whose first sentence makes the *call* safe and places
+the obligation on the result (`wrapping_offset`: "This operation itself is
+always safe, but using the resulting pointer is not.") is not a caller
+precondition, so a safe declaration is consistent. A private declaration's
+`# Safety` is an internal invariant, not an API contradiction: it is `Unknown`,
+not a violation. `# Panics`
 requires a panic-capable site in the body — a macro (`panic!`, `assert!`), a
-failing `unwrap`/`expect`, or an index — or a callee that does. A
+failing `unwrap`/`expect`, or an index — or a callee that does. A body with no
+explicit site but with arithmetic or an unread macro is `Unknown` (the panic may
+be an overflow or a macro expansion), never a violation. A
 same-file call resolves directly; `self.`/`Self::` prefer the file; a call
 whose name is unique across the workspace resolves cross-file; a struct-field
 call (`self.data.reserve`) resolves the field's base type from the owning
-`struct`, then `impl Type { fn name }`; a type-qualified call resolves by
-`(type, name)`; a `type Alias = Target;` canonicalizes the field type before
-the lookup. A call is evidence only when **every** possible target reaches a
+`struct`, then `impl Type { fn name }`, and **not** a same-named method on an
+unrelated type: a `Vec` method in another file is not evidence for
+`self.vec.reserve`, and `Vec::with_capacity` is not `String::with_capacity`; a
+type-qualified call resolves by `(type, name)`; a `type Alias = Target;`
+canonicalizes the field type before the lookup. A call is evidence only when **every** possible target reaches a
 panic; a name with a quiet alternative refuses, and a name with several
 definitions is satisfied only when all of them panic. Reachability is a least
 fixpoint, so recursion terminates. The doc span names the documented
@@ -991,8 +1001,9 @@ engine checks three documented contracts against the body: `# Safety` requires
 with call reachability and alias-aware resolution; `# Errors` requires a
 `Result` return, directly, through a `type` alias, or through a closed table of
 std result paths (`io::Result`, `fmt::Result`, `thread::Result`), and only when
-the section states a return obligation (a section about a later call or an
-iterator's items is not this function's contract). An unknown return path
+the section states a return obligation (a section about a later call, an
+iterator's items, or **the returned value** — "when the returned iterator calls
+`next`" — is not this function's return contract). An unknown return path
 refuses rather than being called a violation. A `# Panics` claim is closed at
 its crate root: a callee in another crate (allocation, ffi, a stranger's
 type) is not visible, so the claim refuses instead of concluding quiet. On the
