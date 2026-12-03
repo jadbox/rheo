@@ -1,7 +1,10 @@
 # Proposal v2 — The Move Calculus: repair, fold, and prose under one witness
 
 **Status:** proposed. Phase 0 counters first; R1 ships only the slices a counter
-names. No code before G0. **Amendment A1 (2026-12-03):** the *measuring half* of
+names. No code before G0. **Amendment A6 (2026-12-03):** the measured slices
+under A2/A4/A5 have landed — 4.15 (operator run, token comments, deferred-slot
+guard, Python fold/call), 4.19, 4.21, 4.22, 4.23/4.23b — while the `MoveLedger`,
+R1, and the fold search remain gated. **Amendment A1 (2026-12-03):** the *measuring half* of
 R3 — C4.1 (law discovery) and C4.8 (the completeness falsifier) — runs now, ahead
 of R1; R3's machinery (C4.2/C4.3/C4.5–C4.7) and the `MoveLedger` stay behind
 Phase 0 and R1. See §14.5.
@@ -78,7 +81,7 @@ projections" claim applied to action.
   frozen constraint or the diagnostic span. The goal is green.
 - **M4 — fold.** A program is a fold of laws: `fold(body) -> (laws, canonical)`,
   where `canonical` is a `Body`/`Spec` over the existing operation vocabulary
-  (`Body::{Reduce, Fold, FoldBy, Quantify, FilterJoin}`,
+  (`Body::{Reduce, ArgMin, Fold, FoldBy, Quantify, FilterJoin}`,
   `Reduction::{Sum, Product, Max, Min, Count, Average}`). The most direct fold
   is the shortest **operation** sequence; `law_count` and residue are reports.
 - **M5 — ledger.** Every move is recorded in one `MoveLedger`; the final
@@ -189,13 +192,13 @@ adjacent obstacle; a scalar weight smuggled into the order.
   loser.
 - [ ] **C4.2 `fold`** — `fold(body) -> (laws, canonical)` where `canonical` is
   a `Body`/`Spec` over the existing operation vocabulary
-  (`Body::{Reduce, Fold, FoldBy, Quantify, FilterJoin}`,
+  (`Body::{Reduce, ArgMin, Fold, FoldBy, Quantify, FilterJoin}`,
   `Reduction::{Sum, Product, Max, Min, Count, Average}`), and the projection is
   the contract. **Operation laws:** each operation row carries its identity,
   associativity/commutativity, order/stability, empty case, overflow/NaN case,
   and duplicate case. `sort`/`unique` are lawed or refused; they are not
-  monoids. **Realization (A5):** one object is `(CanonicalOp, Realization,
-  ResourceProfile)`; a refinement law maps two realizations of the same
+  monoids. **RealizationForm (A5):** one object is `(CanonicalOp,
+  RealizationForm, ResourceProfile)`; a refinement law maps two realizations of the same
   `CanonicalOp` under proved obligations and a componentwise resource order.
   There is no second tier or table.
 - [ ] **C4.3 concision frontier** — order candidate folds by **operation
@@ -650,9 +653,9 @@ token stream**, not a syntax flag table. `LineSyntax` (bare binding,
 terminator, tail, comment, `mask: fn(&str) -> Vec<bool>`) was a measured first
 cut; it is a loser as a multi-language seam. The stream is
 `Token { kind, start, end }` with a closed `TokenKind`: `Ident`, `DeclKw`,
-`ReturnKw`, `DeclAssign`, `Assign`, `Op`, `Literal`, `Comment`, `Delim`,
-`Terminator`, and interpolation tokens (`InterpOpen`, `InterpClose`,
-`InterpSpec`, `InterpDebug`). One non-lexical fact stays data:
+`ReturnKw`, `DeclAssign`, `Assign`, `CompoundAssign`, `Op`, `Literal`,
+`Comment`, `Delim`, `Terminator`, and interpolation tokens (`InterpOpen`,
+`InterpClose`, `InterpSpec`, `InterpDebug`). One non-lexical fact stays data:
 `tail_is_return`.
 
 **Why.** `LineSyntax` cannot express Go `x := v` (declare) versus `x = v`
@@ -696,6 +699,19 @@ exactly equal to the binding. On real `anyio` the proposals drop **37 → 1**
 (the 36 wider call-argument sites are refused); the six wrong shapes refuse;
 `double`/`area`/`greet` still rewrite. `LineSyntax` is retained only as the
 transition row until A2 lands; tasks **4.15** carries the migration.
+
+**Result (seam slices, 2026-12-03).** The operator run is one longest match:
+`=` alone is `Assign`, `+=`/`<<=`/`??=` are `CompoundAssign`,
+`==`/`!=`/`<=`/`>=`/`=>`/`===`/`!==` are `Op`, `:=` is `DeclAssign`. The old
+single-byte test read the `=` of `==`/`+=` as an `Assign` (the AGENTS-16
+failure). `has_line_comment` now reads `TokenKind::Comment`, so `//` inside a
+URL is data and `/* … */` is seen. `inline_call_argument` refuses a deferred
+slot (closure/lambda, comprehension/generator, conditional, short-circuit
+`&&`/`||`/`??`/`and`/`or`, walrus store target): a value cannot move from one
+evaluation to zero or many. Python now runs `fold_return_locals` and
+`inline_call_argument` after `inline_returns`. The remaining seam is the six
+`LineSyntax` flags plus the raw helpers in `optimize.rs`; the ordered migration
+is tasks 4.15.
 
 ### 14.7 Amendment A3 — the goal is semantic, not a shorter line (2026-12-03)
 
@@ -757,8 +773,10 @@ the spine.
 (boolean `any`), `Camera.at`/`Follow.at` (argmin), `mean_cohesion` (mean);
 identical-arm dead guards in `eval_holon_field` and `systems.rs`; and a
 doc/body guard mismatch in `fracture.rs:50` (doc 1.8 versus body 1.75 plus a
-cohesion clause) that is a real gameplay bug. The first law is the boolean
-accumulator (tasks 4.17); the contract predicate is tasks 10.4.
+cohesion clause) that is a real gameplay bug. The landed operation
+laws are the boolean accumulator (4.17), the partial `Min`/`Max` (4.22), the
+sort-then-first refinement (4.19), and the argmin source law + `Body::ArgMin`
+(4.23/4.23b); the contract predicate is tasks 10.4.
 
 ### 14.8 Amendment A5 — one refinement object, not a cost row (2026-12-03)
 
@@ -769,9 +787,11 @@ it splits one relation into two vocabularies. Use **one** object:
 
 - `CanonicalOp` is the existing `Body`/`Spec` — **what** is computed
   (`Quantify`, `Reduce(Sum/Average/ArgMin)`, `FilterJoin`, `Transform(Collect)`).
-- `Realization` is **how** (`ImperativeLoop`, `IteratorChain`, `TwoPass`,
-  `FusedOnePass`, `SortThenFirst`, `SingleScanMin`, …).
-- `RefinementLaw` maps `(Op, Realization_a) -> (Op, Realization_b)` under a
+- `RealizationForm` is **how** (`ImperativeLoop`, `IteratorChain`, `TwoPass`,
+  `FusedOnePass`, `SortThenFirst`, `SingleScanMin`, …). The planner's
+  `Realization` is a name collision; use `RealizationForm` here until it is
+  renamed.
+- `RefinementLaw` maps `(Op, RealizationForm_a) -> (Op, RealizationForm_b)` under a
   closed obligation catalog; A4 and A5 are the **same** `Move`/`Witness`/ledger.
 - `ResourceProfile = (passes, comparisons, allocs, extra_space)`, derived
   deterministically from the IR, compared **componentwise** in a partial order;
@@ -805,9 +825,10 @@ by A5's strict rule. A4 and A5 are one ledger, not one admission law.
 **Measure before a rewriter.** No A5 rewriter before an A1-style corpus scan
 for `two_pass_same_collection`, `sort_then_first`, `nested_contains`, and
 `unfiltered_exact_size_push`; a zero-hit shape is a recorded loser. Add
-`ArgMin` to `Reduction` only if `Camera.at`/`Follow.at` is real. Build **one**
-strict-Pareto law first (`two_pass -> one_pass` or `sort_then_first ->
-min_by`), then the certificate end-to-end.
+`ArgMin` to `Reduction` only if `Camera.at`/`Follow.at` is real — they are; it
+is a `Body` row (4.23b), not a `Reduction` variant. Build **one** strict-Pareto
+law first (`two_pass -> one_pass` or `sort_then_first -> min_by`), then the
+certificate end-to-end.
 
 **First strict-Pareto results (2026-12-03).** Two in-project sites and one
 read-only witness:
@@ -823,7 +844,8 @@ O(n) space; the rewrite is not “no alloc/space change”). The law checks
 `stable_sort`, `pure_key` (a field/tuple path, never a call or operator),
 `one_later_use`/no later use, and `order_sensitive` (no `take`/`last`/`dedup`/
 `windows`/`rev`/`sort`/`nth`/`skip`/`step_by` after the filter). `Min` is
-enough for these rows; `Camera.at`/`Follow.at` would need `ArgMin`/`Body::MinBy`.
+enough for these rows; `Camera.at`/`Follow.at` are the `Body::ArgMin` row
+(4.23), landed separately.
 This is the first `(CanonicalOp, Realization, ResourceProfile)` row, not a
 separate cost table.
 
@@ -839,7 +861,8 @@ records each obligation, and A4 normalization now needs a strict
 `canonical_rank` increase, so the reverse move is refused. Measured on
 `tmpagent/argmin-probe`: both real bodies rewrite, the five adversarial vectors
 pass, `check` is 2/2 byte-exact, and re-optimize is a no-op. `Body::ArgMin` is
-4.23b (one canonical op for 4.19 and 4.23; needs the three adapters).
+4.23b (one canonical op for 4.19 and 4.23), landed in Rust, TypeScript, and
+Python.
 
 **4.23b — the one ArgMin row (landed inert, three emitters).** Do not put a Rust
 `project` string on the IR. The row is
@@ -865,16 +888,18 @@ and proved obligations; equality alone is symmetric and can cycle (C4.5). The
 ledger witness is a sum `Equivalence | Refinement`, not two unguarded booleans.
 
 **Landed (first certificate, 4.21).** `Body::key()` erases
-`prefix`/`binders`/`copied`/`cloned`/`map_ref`; `refine.rs` carries
+`prefix`/`binders`/`copied`/`cloned`/`map_ref` and alpha-normalizes every scoped
+binder to `_0`/`_1` (whole identifiers only, never `x.field`, never quoted
+text); `refine.rs` carries
 `Cost`/`ResourceProfile` (componentwise `dominates`)/`RealizationForm`/
 `Obligation`/`Refinement`; `profile(form)` derives the tuple, not a field.
 `sort_then_first` builds `sort_first_certificate` and emits only if accepted:
 `SortThenFirst → SingleScanMin`, comparisons `NLogN → Linear`, allocs
 `Const → Zero`, extra_space `Linear → Const`, passes equal. `Min`/`Max` over an
 empty collection now carry `identity: None` and `Type::OptionInt` (4.22,
-landed). `ArgMin`/`Body::MinBy` remains a `Body` row (4.23) because it carries
-the key and the tie/empty policy. The planner's `Realization` name is still a
-collision; use `RealizationForm` here until it is renamed.
+landed). `ArgMin` is a `Body` row, not a `Reduction` variant, because it carries
+the key and the tie/empty policy; it is landed inert with three emitters
+(4.23b). Gate 516 is green; the figures are in `tasks.md`/`log.md`.
 
 **Refuse.** `HashSet` as a default (space/alloc/API bounds); `with_capacity(
 xs.len())` on a filtered or non-`ExactSizeIterator` loop (OOM contract); float
@@ -913,8 +938,11 @@ is the record):
 - Next work item 1 (the refusal tails) records: "The writer-side class
   (borrow, multi-use, `itoa`) is the first consumer: Phase 0 R0.1–R0.3. No mask;
   the v1 mask is a recorded loser."
-- Item 4 (optimization) records: "C4.5–C4.8 (terminate, join, extract,
-  name the gap) are the next optimization step."
+- Item 4 (optimization) records: "4.17 (`any`/`all`), 4.19 (sort-then-first),
+  4.21 (`Body::key`/`RealizationForm`/`ResourceProfile`), 4.22 (partial
+  `Min`/`Max`), and 4.23/4.23b (argmin source law + `Body::ArgMin`) have
+  landed; C4.5–C4.8 (terminate, join, extract, name the gap) are the next
+  optimization step."
 - Item 10 (the prose half) records: "P5.1–P5.6 run the same move calculus
   on the claim ledger; prose is the third projection."
 - **Sequenced after this proposal:** the plantools block (tasks **9.0–9.6**,
