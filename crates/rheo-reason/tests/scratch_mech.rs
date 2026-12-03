@@ -5,7 +5,10 @@ fn scratch() {
         "/tmp/opencode/ip.txt",
         "/tmp/opencode/ie.txt",
     ] {
-        let s = std::fs::read_to_string(path).unwrap();
+        let Ok(s) = std::fs::read_to_string(path) else {
+            eprintln!("skip: {path} not found");
+            continue;
+        };
         match rheo_reason::spec::project_prose("x", s.trim()) {
             Ok(spec) => {
                 for e in &spec.effects {
