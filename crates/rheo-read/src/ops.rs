@@ -1298,6 +1298,9 @@ fn forbidden_dependencies(manifest: &str) -> Vec<(usize, String)> {
 pub enum SentenceClass {
     Essential,
     Duplicate,
+    /// A claim a retained compound claim derives (`and-elimination`); the
+    /// sentence is removed only with the derivation as the invariance witness.
+    Entailed,
     Scaffolding,
     Unparsed,
 }
@@ -1307,6 +1310,7 @@ impl SentenceClass {
         match self {
             SentenceClass::Essential => "essential",
             SentenceClass::Duplicate => "duplicate",
+            SentenceClass::Entailed => "entailed",
             SentenceClass::Scaffolding => "scaffolding",
             SentenceClass::Unparsed => "unparsed",
         }
@@ -1344,6 +1348,19 @@ pub struct InvarianceCheck {
     pub sound: bool,
 }
 
+/// One proved entailment: a retained claim (or a rule) derives the conclusion
+/// on the conclusion's interval. The pair is the witness; a caller that cuts
+/// the conclusion must carry it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Entailment {
+    pub premise: String,
+    pub rule_id: String,
+    pub conclusion: String,
+    pub page: usize,
+    pub interval: String,
+    pub witness: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CompactOptions {
     pub chapter: Option<usize>,
@@ -1361,6 +1378,9 @@ pub struct CompactReport {
     pub unparsed_count: usize,
     pub sentences: Vec<CompactSentence>,
     pub weed_findings: Vec<WeedFinding>,
+    pub entailments: Vec<Entailment>,
+    pub entailed_count: usize,
+    pub entailed_sentence_count: usize,
     pub invariance: InvarianceCheck,
     pub compacted_text: Option<String>,
 }
@@ -1377,6 +1397,7 @@ impl CompactReport {
                 "duplicate": self.duplicate_count,
                 "scaffolding": self.scaffolding_count,
                 "unparsed": self.unparsed_count,
+                "entailed": self.entailed_sentence_count,
             },
             "sentences": self.sentences.iter().map(|s| json!({
                 "page": s.page,
@@ -1385,6 +1406,18 @@ impl CompactReport {
                 "reason": s.reason,
                 "sentence": s.sentence,
             })).collect::<Vec<_>>(),
+            "entails": {
+                "count": self.entailed_count,
+                "removed": self.entailed_sentence_count,
+                "pairs": self.entailments.iter().map(|e| json!({
+                    "premise": e.premise,
+                    "rule": e.rule_id,
+                    "conclusion": e.conclusion,
+                    "page": e.page,
+                    "interval": e.interval,
+                    "witness": e.witness,
+                })).collect::<Vec<_>>(),
+            },
             "weed": self.weed_findings.iter().map(|w| json!({
                 "kind": w.kind,
                 "page": w.page,
@@ -1414,13 +1447,24 @@ impl CompactReport {
         }
         out.push('\n');
         out.push_str(&format!(
-            "  sentences: {} total (essential={}, duplicate={}, scaffolding={}, unparsed={})\n",
+            "  sentences: {} total (essential={}, duplicate={}, entailed={}, scaffolding={}, unparsed={})\n",
             self.total_sentences,
             self.essential_count,
             self.duplicate_count,
+            self.entailed_sentence_count,
             self.scaffolding_count,
             self.unparsed_count
         ));
+        out.push_str(&format!(
+            "  entails: {} pair(s), {} sentence(s) removed\n",
+            self.entailed_count, self.entailed_sentence_count
+        ));
+        for e in self.entailments.iter().take(8) {
+            out.push_str(&format!(
+                "    - p{} `{}` => p{} `{}` [{}]\n",
+                e.page, e.premise, e.page, e.conclusion, e.rule_id
+            ));
+        }
         if self.weed_findings.is_empty() {
             out.push_str("  weed: 0 findings\n");
         } else {
@@ -1613,6 +1657,137 @@ fn normalize_claim_term(term: &str) -> String {
     norm
 }
 
+/// The conjunction's operands at top level: `logic and code` -> two, and a
+/// comma list with a final `and` -> each. A quote or a parenthesized group is
+/// one operand.
+fn conjuncts(object: &str) -> Vec<String> {
+    let mut parts: Vec<String> = Vec::new();
+    let mut current = String::new();
+    let mut depth = 0i32;
+    let mut quote: Option<char> = None;
+    let chars: Vec<char> = object.chars().collect();
+    let mut at = 0usize;
+    while at < chars.len() {
+        let ch = chars[at];
+        if let Some(mark) = quote {
+            current.push(ch);
+            if ch == mark {
+                quote = None;
+            }
+            at += 1;
+            continue;
+        }
+        match ch {
+            '\'' | '"' | '`' => {
+                quote = Some(ch);
+                current.push(ch);
+            }
+            '(' | '[' | '{' => {
+                depth += 1;
+                current.push(ch);
+            }
+            ')' | ']' | '}' => {
+                depth -= 1;
+                current.push(ch);
+            }
+            ',' if depth == 0 => {
+                parts.push(current.trim().to_string());
+                current.clear();
+            }
+            _ if depth == 0
+                && object[..].chars().count() > 0
+                && text_starts_with(&chars, at, " and ") =>
+            {
+                parts.push(current.trim().to_string());
+                current.clear();
+                at += " and ".len();
+                continue;
+            }
+            _ => current.push(ch),
+        }
+        at += 1;
+    }
+    parts.push(current.trim().to_string());
+    let mut out: Vec<String> = parts
+        .into_iter()
+        .map(|part| part.trim().trim_start_matches("and ").trim().to_string())
+        .filter(|part| !part.is_empty())
+        .collect();
+    out.retain(|part| !part.is_empty());
+    out
+}
+
+fn text_starts_with(chars: &[char], at: usize, token: &str) -> bool {
+    let token: Vec<char> = token.chars().collect();
+    at + token.len() <= chars.len() && chars[at..at + token.len()] == token[..]
+}
+
+/// The document's entailed-claim pairs, over the one `GraphReport`:
+///
+/// - `identity`: the same canonical claim (the existing duplicate witness);
+/// - `and-elimination`: a retained compound object (`A and B`, `A, B, and C`)
+///   derives each conjunct as its own claim on the same subject/verb when the
+///   compound's interval starts no later than the simple claim's.
+///
+/// A premise that is not admitted is never a witness; a hedge/rule is not a
+/// conjunction premise. The edge is a finding; removing the conclusion is a
+/// separate move that must carry it.
+pub fn entailments(graph: &GraphReport) -> Vec<Entailment> {
+    let admitted: Vec<&crate::graph::ClaimRow> = graph
+        .claims
+        .iter()
+        .filter(|claim| claim.status == "admitted")
+        .collect();
+    let mut out = Vec::new();
+    let mut first: BTreeMap<CanonicalClaimKey, &crate::graph::ClaimRow> = BTreeMap::new();
+    for claim in &admitted {
+        let key = canonical_claim_key(claim);
+        if let Some(premise) = first.get(&key) {
+            out.push(Entailment {
+                premise: premise.id.clone(),
+                rule_id: "identity".to_string(),
+                conclusion: claim.id.clone(),
+                page: claim.page,
+                interval: format!("p{}-p{}", premise.page, claim.page),
+                witness: format!("the same claim as p{}", premise.page),
+            });
+        } else {
+            first.insert(key, claim);
+        }
+    }
+    for compound in &admitted {
+        let parts = conjuncts(&compound.object);
+        if parts.len() < 2 {
+            continue;
+        }
+        for simple in &admitted {
+            if simple.id == compound.id || simple.page < compound.page {
+                continue;
+            }
+            if normalize_claim_term(&compound.subject) != normalize_claim_term(&simple.subject)
+                || compound.verb != simple.verb
+            {
+                continue;
+            }
+            let simple_object = normalize_claim_term(&simple.object);
+            if parts
+                .iter()
+                .any(|part| normalize_claim_term(part) == simple_object)
+            {
+                out.push(Entailment {
+                    premise: compound.id.clone(),
+                    rule_id: "and-elimination".to_string(),
+                    conclusion: simple.id.clone(),
+                    page: simple.page,
+                    interval: format!("p{}-p{}", compound.page, simple.page),
+                    witness: format!("`{}` is a conjunct of p{}", simple.object, compound.page),
+                });
+            }
+        }
+    }
+    out
+}
+
 type CanonicalClaimKey = (String, String, String, String);
 
 fn canonical_claim_key(claim: &crate::graph::ClaimRow) -> CanonicalClaimKey {
@@ -1682,6 +1857,22 @@ pub fn verify_compaction_invariance(
     wordnet: &WordNet,
     roster: Option<&Roster>,
 ) -> InvarianceCheck {
+    verify_compaction_invariance_with(
+        original_slice,
+        compacted_text,
+        wordnet,
+        roster,
+        &BTreeSet::new(),
+    )
+}
+
+fn verify_compaction_invariance_with(
+    original_slice: &str,
+    compacted_text: &str,
+    wordnet: &WordNet,
+    roster: Option<&Roster>,
+    allowed: &BTreeSet<CanonicalClaimKey>,
+) -> InvarianceCheck {
     let base_norm = page_normalized_text(original_slice);
     let after_norm = page_normalized_text(compacted_text);
 
@@ -1702,6 +1893,7 @@ pub fn verify_compaction_invariance(
 
     let claim_diff: Vec<String> = base_claims
         .symmetric_difference(&after_claims)
+        .filter(|key| !(allowed.contains(*key) && !after_claims.contains(*key)))
         .map(|(p, s, v, o)| format!("{p}: {s} | {v} | {o}"))
         .collect();
     let event_diff: Vec<String> = base_events
@@ -1806,6 +1998,17 @@ pub fn compact_prose(
         full_index
     };
     let slice_graph = graph::build(&slice_text, &slice_index, wordnet);
+    let entailments = entailments(&slice_graph);
+    let mut entailed_claims: BTreeMap<String, (CanonicalClaimKey, &Entailment)> = BTreeMap::new();
+    for edge in &entailments {
+        if edge.rule_id == "and-elimination"
+            && let Some(claim) = slice_graph.claims.iter().find(|c| c.id == edge.conclusion)
+        {
+            entailed_claims.insert(claim.id.clone(), (canonical_claim_key(claim), edge));
+        }
+    }
+    let mut retained_claim_ids: BTreeSet<String> = BTreeSet::new();
+    let mut allowed: BTreeSet<CanonicalClaimKey> = BTreeSet::new();
     let lp_audit = plugin_lp::prose::audit(&page_normalized_text(&slice_text));
 
     // Index admitted claims, admitted events, and numeric constraints by (page, sentence) / sentence.
@@ -1834,6 +2037,7 @@ pub fn compact_prose(
     let mut sentences = Vec::new();
     let mut essential_count = 0usize;
     let mut duplicate_count = 0usize;
+    let mut entailed_sentence_count = 0usize;
     let mut scaffolding_count = 0usize;
     let mut unparsed_count = 0usize;
 
@@ -1860,6 +2064,7 @@ pub fn compact_prose(
                     seen_claims
                         .entry(canonical_claim_key(claim))
                         .or_insert(page.number);
+                    retained_claim_ids.insert(claim.id.clone());
                 }
                 let reason = if !span_claims.is_empty() {
                     format!("claim:{}", span_claims[0].pattern)
@@ -1881,6 +2086,40 @@ pub fn compact_prose(
                     reason,
                 });
             } else if !span_claims.is_empty() {
+                // A sentence whose every claim is derived by a retained
+                // compound claim is removed, with the derivation allowed at
+                // the invariance gate.
+                if !span_claims.is_empty()
+                    && span_claims.iter().all(|claim| {
+                        entailed_claims
+                            .get(&claim.id)
+                            .is_some_and(|(_, edge)| retained_claim_ids.contains(&edge.premise))
+                    })
+                {
+                    entailed_sentence_count += 1;
+                    for claim in span_claims {
+                        if let Some((key, _)) = entailed_claims.get(&claim.id) {
+                            allowed.insert(key.clone());
+                        }
+                    }
+                    sentences.push(CompactSentence {
+                        page: page.number,
+                        sentence: sent,
+                        class: SentenceClass::Entailed,
+                        first_page: entailed_claims
+                            .get(&span_claims[0].id)
+                            .map(|(_, edge)| edge.page),
+                        reason: format!(
+                            "entailed: {}",
+                            entailed_claims
+                                .get(&span_claims[0].id)
+                                .map(|(_, edge)| edge.witness.clone())
+                                .unwrap_or_default()
+                        ),
+                    });
+                    span_index.push((page.number, (start, end), SentenceClass::Entailed));
+                    continue;
+                }
                 let mut has_new = false;
                 let mut first_dup_page = None;
                 for claim in span_claims {
@@ -1896,6 +2135,9 @@ pub fn compact_prose(
                 }
                 if has_new {
                     essential_count += 1;
+                    for claim in span_claims {
+                        retained_claim_ids.insert(claim.id.clone());
+                    }
                     kept_by_page
                         .entry(page.number)
                         .or_default()
@@ -2084,7 +2326,8 @@ pub fn compact_prose(
         emitted
     };
     let mut emitted = build_emitted(&sentences, &span_index);
-    let mut inv = verify_compaction_invariance(&slice_text, &emitted, wordnet, roster);
+    let mut inv =
+        verify_compaction_invariance_with(&slice_text, &emitted, wordnet, roster, &allowed);
     if !inv.sound && !inv.event_diff.is_empty() {
         // Retain pruned sentences that supply entity mentions needed to keep
         // attested event roles admitted in the rebuilt index.
@@ -2097,7 +2340,7 @@ pub fn compact_prose(
         for (index, s) in sentences.iter_mut().enumerate() {
             if matches!(
                 s.class,
-                SentenceClass::Scaffolding | SentenceClass::Duplicate
+                SentenceClass::Scaffolding | SentenceClass::Duplicate | SentenceClass::Entailed
             ) && role_terms
                 .iter()
                 .any(|term| contains_word_ci(&s.sentence, term))
@@ -2105,6 +2348,7 @@ pub fn compact_prose(
                 match s.class {
                     SentenceClass::Scaffolding => scaffolding_count -= 1,
                     SentenceClass::Duplicate => duplicate_count -= 1,
+                    SentenceClass::Entailed => entailed_sentence_count -= 1,
                     _ => {}
                 }
                 s.class = SentenceClass::Unparsed;
@@ -2117,7 +2361,8 @@ pub fn compact_prose(
         }
         if changed {
             emitted = build_emitted(&sentences, &span_index);
-            inv = verify_compaction_invariance(&slice_text, &emitted, wordnet, roster);
+            inv =
+                verify_compaction_invariance_with(&slice_text, &emitted, wordnet, roster, &allowed);
         }
     }
     let compacted_text = if inv.sound { Some(emitted) } else { None };
@@ -2133,6 +2378,9 @@ pub fn compact_prose(
         unparsed_count,
         sentences,
         weed_findings,
+        entailed_count: entailments.len(),
+        entailed_sentence_count,
+        entailments,
         invariance,
         compacted_text,
     })

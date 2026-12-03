@@ -1,7 +1,10 @@
 //! Prose compaction projection tests & falsifiers (Phase 1).
 
+use rheo_read::graph::{ClaimRow, GraphReport};
 use rheo_read::index::Roster;
-use rheo_read::ops::{CompactOptions, SentenceClass, compact_prose, verify_compaction_invariance};
+use rheo_read::ops::{
+    CompactOptions, SentenceClass, compact_prose, entailments, verify_compaction_invariance,
+};
 use rheo_read::reader::pages;
 use rheo_read::wordnet::WordNet;
 use std::fs;
@@ -355,4 +358,83 @@ fn undivided_universe_ch15_compacts_without_false_pronoun_contradictions() {
     );
     let compacted = report.compacted_text.as_ref().expect("compacted_text");
     assert!(!compacted.contains("<!-- page break -->"));
+}
+
+fn claim(
+    id: &str,
+    sentence: &str,
+    subject: &str,
+    verb: &str,
+    object: &str,
+    page: usize,
+) -> ClaimRow {
+    ClaimRow {
+        id: id.to_string(),
+        pattern: "copula".to_string(),
+        subject: subject.to_string(),
+        verb: verb.to_string(),
+        object: object.to_string(),
+        page,
+        sentence: sentence.to_string(),
+        status: "admitted".to_string(),
+    }
+}
+
+#[test]
+fn entails_identity_and_conjunction_over_one_graph() {
+    let graph = GraphReport {
+        document_hash: 0,
+        events: Vec::new(),
+        claims: vec![
+            claim(
+                "c1",
+                "The artifact is logic and code.",
+                "artifact",
+                "is",
+                "logic and code",
+                1,
+            ),
+            claim("c2", "The artifact is logic.", "artifact", "is", "logic", 2),
+            claim("c3", "The artifact is logic.", "artifact", "is", "logic", 3),
+            claim("c4", "The artifact is prose.", "artifact", "is", "prose", 4),
+        ],
+    };
+    let pairs = entailments(&graph);
+    assert!(
+        pairs
+            .iter()
+            .any(|e| e.rule_id == "and-elimination" && e.premise == "c1" && e.conclusion == "c2"),
+        "{pairs:?}"
+    );
+    assert!(
+        pairs
+            .iter()
+            .any(|e| e.rule_id == "identity" && e.premise == "c2" && e.conclusion == "c3"),
+        "{pairs:?}"
+    );
+    assert!(!pairs.iter().any(|e| e.conclusion == "c4"), "{pairs:?}");
+}
+
+#[test]
+fn compact_reports_an_entailed_pair_on_a_compound_sentence() {
+    let Some(wordnet) = load_wordnet() else {
+        return;
+    };
+    let doc = "=== page 1 ===\nA declaration is a binding of a name and a type.\n\u{000c}=== page 2 ===\nA declaration is a binding of a name.\n";
+    let report = compact_prose(doc, &wordnet, None, CompactOptions::default()).expect("compact");
+    assert!(report.entailed_count >= 1, "{:?}", report.entailments);
+    assert_eq!(
+        report.entailed_sentence_count, 1,
+        "{:?}",
+        report.entailments
+    );
+    let simple = report.sentences.iter().find(|s| s.page == 2).expect("p2");
+    assert_eq!(simple.class, SentenceClass::Entailed, "{simple:?}");
+    let compacted = report.compacted_text.as_ref().expect("compacted");
+    assert!(
+        compacted.contains("A declaration is a binding of a name and a type."),
+        "{compacted}"
+    );
+    assert!(!compacted.contains("=== page 2 ==="), "{compacted}");
+    assert!(report.invariance.sound, "{:?}", report.invariance);
 }

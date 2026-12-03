@@ -1267,10 +1267,15 @@ fn coordinated_clauses(sentence: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let mut start = 0;
     for (at, end) in bounds {
-        out.push(sentence[start..at].trim());
+        // A scanner boundary may land inside a multi-byte character; a
+        // defensive floor keeps the split total instead of panicking.
+        let from = sentence.floor_char_boundary(start.min(sentence.len()));
+        let to = sentence.floor_char_boundary(at.min(sentence.len()));
+        out.push(sentence[from..to.max(from)].trim());
         start = end;
     }
-    out.push(sentence[start..].trim());
+    let from = sentence.floor_char_boundary(start.min(sentence.len()));
+    out.push(sentence[from..].trim());
     out.into_iter()
         .filter(|clause| !clause.is_empty())
         .collect()

@@ -270,7 +270,7 @@ both. The reader is the adapter; the ledger is the oracle.
   `(premises, rule_id, conclusion, interval)` are edges. Each claim keeps its
   span. The graph is the existing `compact_prose`/`GraphReport`, not a second
   graph.
-- [ ] **P5.2 claim fold** — `fold(doc) -> (claim laws, canonical claim closure)`.
+- [x] **P5.2 claim fold** — `fold(doc) -> (claim laws, canonical claim closure)`.
   The minimal **derived** claim set preserves the ledger; it is not a summary.
   **Superfluity (A3):** a claim is removable only when a retained claim or rule
   **derives** it on the same interval, with the derivation as the witness; a
@@ -760,7 +760,13 @@ drops a citation. Each is a loser for A3.
 
 **Status.** Proposed; the measuring half runs now, the machinery waits for
 Phase 0/R1. The next operation-vocabulary measurement is tasks **4.16**; the
-prose measurement is **10.3**.
+prose measurement is **10.3**. **10.3 landed (2026-12-03):** `entailments` adds
+`identity` and `and-elimination` edges over one `GraphReport`; a sentence whose
+every claim is a derived conjunct of a retained compound is removed only with
+the edge as its invariance allowance. Measured on the 5-book `corpora/text`:
+HTML5 **434 claims, 34 identity pairs, 34 duplicate sentences removed**, 0
+and-elimination; the conjunction fixture removes 1 and is `sound`. The 40-doc
+set is not present; the 5-book figure is the current measurement.
 
 **A4 (2026-12-03).** A3 is wired into the spine: the frozen column is
 `(contract, goal)` (the §1 table and M1.2/M2), M4/C4.2/C4.3/G4 use the existing
