@@ -566,6 +566,8 @@ pub fn inline_returns(text: &str) -> (String, usize) {
 /// language says so (Rust), never in TypeScript or Python.
 #[derive(Clone, Copy)]
 pub struct LineSyntax {
+    /// The adapter's token language; the mask and interpolation are tokens.
+    pub language: crate::line::Language,
     /// A local may be a bare `name = value` (Python) instead of a keyword.
     pub bare_binding: bool,
     /// A bare tail expression is the returned value.
@@ -583,28 +585,42 @@ pub struct LineSyntax {
 }
 
 pub const RUST_LINE: LineSyntax = LineSyntax {
+    language: crate::line::Language::Rust,
     bare_binding: false,
     tail: true,
     return_terminators: &[";"],
     comment: "//",
-    mask: crate::code_source::code_mask,
+    mask: crate::line::rust_mask,
     template: false,
 };
 pub const TS_LINE: LineSyntax = LineSyntax {
+    language: crate::line::Language::Ts,
     bare_binding: false,
     tail: false,
     return_terminators: &[";", ""],
     comment: "//",
-    mask: crate::code_source::code_mask,
+    mask: crate::line::ts_mask,
     template: true,
 };
 pub const PY_LINE: LineSyntax = LineSyntax {
+    language: crate::line::Language::Python,
     bare_binding: true,
     tail: false,
     return_terminators: &[""],
     comment: "#",
-    mask: crate::code_source::code_mask_py,
+    mask: crate::line::py_mask,
     template: true,
+};
+/// Go is the fourth-language seam test, not a wired adapter: `x := v` is a
+/// fresh local, `x = v` is a reassignment.
+pub const GO_LINE: LineSyntax = LineSyntax {
+    language: crate::line::Language::Go,
+    bare_binding: false,
+    tail: false,
+    return_terminators: &[";", ""],
+    comment: "//",
+    mask: crate::line::go_mask,
+    template: false,
 };
 
 /// The same law over an adapter's local declarations only. The Rust row is the
@@ -687,81 +703,62 @@ fn substituted_template(
         return None;
     }
     let text = text.trim();
-    // TypeScript: one backtick pair, one `${name}`.
-    if text.starts_with('\u{60}') {
-        let content = text.strip_prefix('\u{60}')?.strip_suffix('\u{60}')?;
-        let inner = substitute_in(content, "${", name, value, '\u{60}')?;
-        return Some(format!("\u{60}{inner}\u{60}"));
+    // The insert must not change the literal's delimiter or open a second
+    // interpolation.
+    if value.contains(['{', '}', '"', '\'', '`', '\\']) {
+        return None;
     }
-    // Python: an r/f prefix, then one single-line quote pair.
-    let prefix_len = text
-        .chars()
-        .take_while(|ch| ch.is_ascii_alphabetic())
-        .count();
-    let prefix = &text[..prefix_len];
-    if !prefix.chars().any(|ch| ch == 'f' || ch == 'F')
-        || !prefix.chars().all(|ch| matches!(ch, 'f' | 'F' | 'r' | 'R'))
+    let tokens = crate::line::lex(syntax.language, text);
+    let opens: Vec<_> = tokens
+        .iter()
+        .filter(|token| token.kind == crate::line::TokenKind::InterpOpen)
+        .collect();
+    let closes: Vec<_> = tokens
+        .iter()
+        .filter(|token| token.kind == crate::line::TokenKind::InterpClose)
+        .collect();
+    if opens.len() != 1 || closes.len() != 1 {
+        return None;
+    }
+    if tokens.iter().any(|token| {
+        matches!(
+            token.kind,
+            crate::line::TokenKind::InterpSpec | crate::line::TokenKind::InterpDebug
+        )
+    }) {
+        return None;
+    }
+    let open = opens[0];
+    let close = closes[0];
+    if open.start >= close.start {
+        return None;
+    }
+    let inner: Vec<_> = tokens
+        .iter()
+        .filter(|token| token.start >= open.end && token.end <= close.start)
+        .collect();
+    if inner.len() != 1
+        || inner[0].kind != crate::line::TokenKind::Ident
+        || &text[inner[0].start..inner[0].end] != name
     {
         return None;
     }
-    let rest = &text[prefix_len..];
-    let quote = rest.chars().next()?;
-    if !matches!(quote, '"' | '\'') {
+    // Everything outside the one interpolation is the literal's own text.
+    if tokens.iter().any(|token| {
+        (token.end <= open.start || token.start >= close.end)
+            && !matches!(
+                token.kind,
+                crate::line::TokenKind::Literal
+                    | crate::line::TokenKind::InterpOpen
+                    | crate::line::TokenKind::InterpClose
+            )
+    }) {
         return None;
     }
-    let content = rest.strip_prefix(quote)?.strip_suffix(quote)?;
-    // A triple quote is not this one-line law.
-    if content.starts_with(quote) || content.ends_with(quote) {
-        return None;
-    }
-    let inner = substitute_in(content, "{", name, value, quote)?;
-    Some(format!("{prefix}{quote}{inner}{quote}"))
-}
-
-/// Replace the one interpolation in `content` when it is exactly `name`.
-/// Escaped `{{`/`}}` are literal braces, not an interpolation.
-fn substitute_in(
-    content: &str,
-    open: &str,
-    name: &str,
-    value: &str,
-    quote: char,
-) -> Option<String> {
-    let mut spans: Vec<(usize, usize)> = Vec::new();
-    let mut at = 0usize;
-    while at < content.len() {
-        if open == "{" && (content[at..].starts_with("{{") || content[at..].starts_with("}}")) {
-            at += 2;
-            continue;
-        }
-        if content[at..].starts_with(open) {
-            let start = at + open.len();
-            let end = content[start..].find('}')? + start;
-            if content[start..end].contains('{') {
-                return None;
-            }
-            spans.push((start, end));
-            at = end + 1;
-            continue;
-        }
-        at += 1;
-    }
-    let (start, end) = match spans.as_slice() {
-        [(start, end)] => (*start, *end),
-        _ => return None,
-    };
-    if content[start..end].trim() != name {
-        return None;
-    }
-    // The insert must not close the literal early or open a second
-    // interpolation.
-    if value.contains(['{', '}', quote]) || value.contains('\\') {
-        return None;
-    }
-    let mut out = String::with_capacity(content.len() + value.len());
-    out.push_str(&content[..start]);
+    let mut out = String::with_capacity(text.len() + value.len());
+    out.push_str(&text[..inner[0].start]);
     out.push_str(value);
-    out.push_str(&content[end..]);
+    out.push_str(&text[inner[0].end..]);
     Some(out)
 }
 
@@ -1887,14 +1884,37 @@ struct Binding {
 /// `  let x = e;`, `  const x = e;`, `  var x = e;`, or an annotated
 /// declaration (`x: T = e`) with a single-line value.
 fn binding(line: &str) -> Option<Binding> {
-    binding_with(line, false)
+    binding_with(line, &RUST_LINE)
 }
 
-fn binding_with(line: &str, bare: bool) -> Option<Binding> {
+fn binding_with(line: &str, syntax: &LineSyntax) -> Option<Binding> {
     let trimmed = line.trim();
+    // Go's fourth-language seam: `x := v` declares a fresh local; `x = v` is a
+    // reassignment and is not a binding this law may move.
+    if syntax.language == crate::line::Language::Go {
+        let (left, value) = trimmed.split_once(" := ")?;
+        let name = left.trim();
+        let value = value.trim();
+        if name.is_empty()
+            || value.is_empty()
+            || value.contains(" := ")
+            || value.contains(';')
+            || !name
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        {
+            return None;
+        }
+        return Some(Binding {
+            name: name.to_string(),
+            value: value.to_string(),
+            keyword: "go",
+            annotation: false,
+        });
+    }
     // A bare binding is Python's `name = value`: no keyword, no annotation,
     // no tuple, no chained assignment, no statement separator.
-    if bare {
+    if syntax.bare_binding {
         let (left, value) = trimmed.split_once(" = ")?;
         let name = left.trim();
         if name.is_empty()
@@ -1967,7 +1987,7 @@ fn local_binding(line: &str, locals: &[&str]) -> Option<Binding> {
 }
 
 fn local_binding_with(line: &str, locals: &[&str], syntax: &LineSyntax) -> Option<Binding> {
-    let binding = binding_with(line, syntax.bare_binding)?;
+    let binding = binding_with(line, syntax)?;
     locals.contains(&binding.keyword).then_some(binding)
 }
 
@@ -2867,6 +2887,15 @@ mod tests {
         assert_eq!(n, 1);
         // A bare tail is a statement in Python, not a return.
         let (_, n) = inline_returns_with_syntax("    y = x * 2\n    y", &[""], &PY_LINE);
+        assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn a_go_declaration_inlines_and_a_reassignment_refuses() {
+        let (text, n) = inline_returns_with_syntax("x := a + 1\nreturn x", &["go"], &GO_LINE);
+        assert_eq!(n, 1);
+        assert_eq!(text, "return a + 1");
+        let (_, n) = inline_returns_with_syntax("x = a + 1\nreturn x", &["go"], &GO_LINE);
         assert_eq!(n, 0);
     }
 

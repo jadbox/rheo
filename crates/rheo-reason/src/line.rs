@@ -1,0 +1,405 @@
+//! The line-law token stream: one adapter-lexed view of a source line.
+//!
+//! The laws read tokens, not bytes. The kind set is closed and small; an
+//! adapter supplies only the spelling (comment markers, a template delimiter,
+//! an f-string prefix, a declaration assignment). `DeclAssign` and `Assign`
+//! are distinct (Go `:=` versus `=`), and an interpolation is paired tokens
+//! with an expression, a spec, and a debug spelling. A quoted literal is
+//! `Literal`; no law looks inside it for a name.
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Language {
+    Rust,
+    Ts,
+    Python,
+    Go,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TokenKind {
+    Ident,
+    DeclKw,
+    ReturnKw,
+    DeclAssign,
+    Assign,
+    Op,
+    Literal,
+    Comment,
+    Delim,
+    Terminator,
+    InterpOpen,
+    InterpClose,
+    InterpSpec,
+    InterpDebug,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Token {
+    pub kind: TokenKind,
+    pub start: usize,
+    pub end: usize,
+}
+
+/// The bytes a law may read as code. A literal, comment, interpolation
+/// delimiter, format spec, and debug spelling are data; the expression inside
+/// an interpolation is code.
+pub fn mask(language: Language, text: &str) -> Vec<bool> {
+    let mut mask = vec![true; text.len()];
+    for token in lex(language, text) {
+        if matches!(
+            token.kind,
+            TokenKind::Literal
+                | TokenKind::Comment
+                | TokenKind::InterpOpen
+                | TokenKind::InterpClose
+                | TokenKind::InterpSpec
+                | TokenKind::InterpDebug
+        ) {
+            for slot in mask.iter_mut().take(token.end).skip(token.start) {
+                *slot = false;
+            }
+        }
+    }
+    mask
+}
+
+pub fn rust_mask(text: &str) -> Vec<bool> {
+    mask(Language::Rust, text)
+}
+pub fn ts_mask(text: &str) -> Vec<bool> {
+    mask(Language::Ts, text)
+}
+pub fn py_mask(text: &str) -> Vec<bool> {
+    mask(Language::Python, text)
+}
+pub fn go_mask(text: &str) -> Vec<bool> {
+    mask(Language::Go, text)
+}
+
+pub fn lex(language: Language, text: &str) -> Vec<Token> {
+    let mut out = Vec::new();
+    lex_into(language, text, 0, &mut out);
+    out
+}
+
+fn push(out: &mut Vec<Token>, kind: TokenKind, start: usize, end: usize) {
+    if end > start {
+        out.push(Token { kind, start, end });
+    }
+}
+
+fn lex_into(language: Language, text: &str, base: usize, out: &mut Vec<Token>) {
+    let bytes = text.as_bytes();
+    let mut at = 0usize;
+    while at < bytes.len() {
+        let ch = bytes[at];
+        if ch.is_ascii_whitespace() {
+            at += 1;
+            continue;
+        }
+        // comments
+        if language != Language::Python && ch == b'/' && bytes.get(at + 1) == Some(&b'/') {
+            let start = at;
+            while at < bytes.len() && bytes[at] != b'\n' {
+                at += 1;
+            }
+            push(out, TokenKind::Comment, base + start, base + at);
+            continue;
+        }
+        if language == Language::Python && ch == b'#' {
+            let start = at;
+            while at < bytes.len() && bytes[at] != b'\n' {
+                at += 1;
+            }
+            push(out, TokenKind::Comment, base + start, base + at);
+            continue;
+        }
+        if language != Language::Python && ch == b'/' && bytes.get(at + 1) == Some(&b'*') {
+            let start = at;
+            at += 2;
+            while at + 1 < bytes.len() && !(bytes[at] == b'*' && bytes[at + 1] == b'/') {
+                at += 1;
+            }
+            at = (at + 2).min(bytes.len());
+            push(out, TokenKind::Comment, base + start, base + at);
+            continue;
+        }
+        // strings and interpolated strings
+        if language == Language::Python && fstring_start(bytes, at).is_some() {
+            at = lex_fstring(bytes, at, base, out);
+            continue;
+        }
+        if ch == b'"' || ch == b'\'' {
+            at = lex_string(bytes, at, base, out);
+            continue;
+        }
+        if language == Language::Ts && ch == b'`' {
+            at = lex_template(bytes, at, base, out);
+            continue;
+        }
+        // identifiers and keywords
+        if ch.is_ascii_alphabetic() || ch == b'_' || (language == Language::Ts && ch == b'$') {
+            let start = at;
+            while at < bytes.len() {
+                let c = bytes[at];
+                if c.is_ascii_alphanumeric() || c == b'_' || (language == Language::Ts && c == b'$')
+                {
+                    at += 1;
+                } else {
+                    break;
+                }
+            }
+            let word = &text[start..at];
+            let kind = match word {
+                "let" | "const" | "var" => TokenKind::DeclKw,
+                "return" => TokenKind::ReturnKw,
+                _ => TokenKind::Ident,
+            };
+            push(out, kind, base + start, base + at);
+            continue;
+        }
+        // numbers
+        if ch.is_ascii_digit() {
+            let start = at;
+            while at < bytes.len()
+                && (bytes[at].is_ascii_alphanumeric() || matches!(bytes[at], b'.' | b'_'))
+            {
+                at += 1;
+            }
+            push(out, TokenKind::Literal, base + start, base + at);
+            continue;
+        }
+        // declaration assignment versus assignment
+        if ch == b':' && bytes.get(at + 1) == Some(&b'=') {
+            push(out, TokenKind::DeclAssign, base + at, base + at + 2);
+            at += 2;
+            continue;
+        }
+        if ch == b'=' && !matches!(bytes.get(at + 1), Some(b'=' | b'>' | b'~')) {
+            push(out, TokenKind::Assign, base + at, base + at + 1);
+            at += 1;
+            continue;
+        }
+        if ch == b';' {
+            push(out, TokenKind::Terminator, base + at, base + at + 1);
+            at += 1;
+            continue;
+        }
+        if matches!(ch, b'(' | b')' | b'[' | b']' | b'{' | b'}' | b',' | b':') {
+            push(out, TokenKind::Delim, base + at, base + at + 1);
+            at += 1;
+            continue;
+        }
+        push(out, TokenKind::Op, base + at, base + at + 1);
+        at += 1;
+    }
+}
+
+fn lex_string(bytes: &[u8], start: usize, base: usize, out: &mut Vec<Token>) -> usize {
+    let quote = bytes[start];
+    let mut at = start + 1;
+    while at < bytes.len() {
+        if bytes[at] == b'\\' {
+            at += 2;
+            continue;
+        }
+        if bytes[at] == quote {
+            at += 1;
+            break;
+        }
+        at += 1;
+    }
+    let end = at.min(bytes.len());
+    push(out, TokenKind::Literal, base + start, base + end);
+    end
+}
+
+/// The f-string prefix at `at`: `f`, `F`, `rf`, `fr` in either case, immediately
+/// before a quote. A longer identifier is not a prefix.
+fn fstring_start(bytes: &[u8], at: usize) -> Option<usize> {
+    let first = *bytes.get(at)?;
+    let prefix = if matches!(first, b'f' | b'F') {
+        1
+    } else if matches!(first, b'r' | b'R') && matches!(bytes.get(at + 1), Some(b'f' | b'F')) {
+        2
+    } else {
+        return None;
+    };
+    if at > 0 && (bytes[at - 1].is_ascii_alphanumeric() || bytes[at - 1] == b'_') {
+        return None;
+    }
+    let quote = *bytes.get(at + prefix)?;
+    matches!(quote, b'"' | b'\'').then_some(prefix)
+}
+
+fn lex_fstring(bytes: &[u8], start: usize, base: usize, out: &mut Vec<Token>) -> usize {
+    let prefix = fstring_start(bytes, start).unwrap_or(1);
+    let quote = bytes[start + prefix];
+    let mut at = start + prefix;
+    // The prefix and opening quote are data.
+    push(out, TokenKind::Literal, base + start, base + at + 1);
+    at += 1;
+    let mut text_start = at;
+    while at < bytes.len() {
+        if bytes[at] == b'\\' {
+            at += 2;
+            continue;
+        }
+        if bytes[at] == quote && !(bytes.get(at + 1) == Some(&quote)) {
+            push(out, TokenKind::Literal, base + text_start, base + at + 1);
+            return at + 1;
+        }
+        if bytes[at] == b'{' {
+            if bytes.get(at + 1) == Some(&b'{') {
+                at += 2;
+                continue;
+            }
+            push(out, TokenKind::Literal, base + text_start, base + at);
+            let open = at;
+            push(out, TokenKind::InterpOpen, base + open, base + open + 1);
+            at += 1;
+            let expr_start = at;
+            let mut depth = 0i32;
+            let mut spec = None;
+            while at < bytes.len() {
+                match bytes[at] {
+                    b'(' | b'[' | b'{' => depth += 1,
+                    b')' | b']' | b'}' => {
+                        if bytes[at] == b'}' && depth == 0 {
+                            break;
+                        }
+                        depth -= 1;
+                    }
+                    b':' | b'!' | b'=' if depth == 0 && spec.is_none() => {
+                        spec = Some(at);
+                    }
+                    _ => {}
+                }
+                at += 1;
+            }
+            let expr_end = spec.unwrap_or(at).min(at);
+            if let Some(spec_at) = spec {
+                // A format spec, conversion, or debug spelling makes the
+                // whole interpolation data: the expression's spelling is
+                // observable, so a substitution there changes the output.
+                let kind = if bytes[spec_at] == b'=' {
+                    TokenKind::InterpDebug
+                } else {
+                    TokenKind::InterpSpec
+                };
+                push(out, kind, base + expr_start, base + at);
+            } else {
+                lex_into(
+                    Language::Python,
+                    &String::from_utf8_lossy(&bytes[expr_start..expr_end]),
+                    base + expr_start,
+                    out,
+                );
+            }
+            if at < bytes.len() && bytes[at] == b'}' {
+                push(out, TokenKind::InterpClose, base + at, base + at + 1);
+                at += 1;
+            }
+            text_start = at;
+            continue;
+        }
+        at += 1;
+    }
+    push(
+        out,
+        TokenKind::Literal,
+        base + text_start,
+        base + bytes.len(),
+    );
+    bytes.len()
+}
+
+fn lex_template(bytes: &[u8], start: usize, base: usize, out: &mut Vec<Token>) -> usize {
+    let mut at = start + 1;
+    let mut text_start = start;
+    while at < bytes.len() {
+        if bytes[at] == b'\\' {
+            at += 2;
+            continue;
+        }
+        if bytes[at] == b'`' {
+            push(out, TokenKind::Literal, base + text_start, base + at + 1);
+            return at + 1;
+        }
+        if bytes[at] == b'$' && bytes.get(at + 1) == Some(&b'{') {
+            push(out, TokenKind::Literal, base + text_start, base + at);
+            let open = at;
+            push(out, TokenKind::InterpOpen, base + open, base + open + 2);
+            at += 2;
+            let expr_start = at;
+            let mut depth = 0i32;
+            while at < bytes.len() {
+                match bytes[at] {
+                    b'{' => depth += 1,
+                    b'}' if depth == 0 => break,
+                    b'}' => depth -= 1,
+                    _ => {}
+                }
+                at += 1;
+            }
+            lex_into(
+                Language::Ts,
+                &String::from_utf8_lossy(&bytes[expr_start..at]),
+                base + expr_start,
+                out,
+            );
+            if at < bytes.len() && bytes[at] == b'}' {
+                push(out, TokenKind::InterpClose, base + at, base + at + 1);
+                at += 1;
+            }
+            text_start = at;
+            continue;
+        }
+        at += 1;
+    }
+    push(
+        out,
+        TokenKind::Literal,
+        base + text_start,
+        base + bytes.len(),
+    );
+    bytes.len()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn go_declaration_and_assignment_are_distinct() {
+        let tokens = lex(Language::Go, "x := a + 1\nx = a + 1");
+        assert!(
+            tokens
+                .iter()
+                .any(|token| token.kind == TokenKind::DeclAssign)
+        );
+        assert!(tokens.iter().any(|token| token.kind == TokenKind::Assign));
+    }
+
+    #[test]
+    fn an_fstring_spec_or_debug_is_not_a_code_read() {
+        let simple = "f\"Hello {name}\"";
+        let simple_mask = mask(Language::Python, simple);
+        assert!(simple_mask[simple.find("name").unwrap()]);
+        // A spec makes the whole interpolation data.
+        let spec = "f\"{n:x}\"";
+        let spec_mask = mask(Language::Python, spec);
+        assert!(!spec_mask[spec.find('n').unwrap()], "{spec}");
+        assert!(!spec_mask[spec.rfind('x').unwrap()], "{spec}");
+        let debug = "f\"{x=}\"";
+        let debug_mask = mask(Language::Python, debug);
+        assert!(!debug_mask[debug.find('x').unwrap()], "{debug}");
+    }
+
+    #[test]
+    fn a_template_interpolation_is_code() {
+        let source = "`Hello ${name}`";
+        let template_mask = mask(Language::Ts, source);
+        assert!(template_mask[source.find("name").unwrap()]);
+    }
+}

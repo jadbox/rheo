@@ -2206,8 +2206,12 @@ seed refuses: the normalization holds only for the whole collection. A loop
 body that is more than one statement refuses by name — reading its first
 fragment would explain code that is not there.
 
-**A line law takes a syntax row.** `inline_returns` is one law over a source
-line. The row names only syntax: the binding (`let`/`const`, or Python's bare
+**A line law takes a syntax row.** The row is a **token stream** first
+(`crates/rheo-reason/src/line.rs`): `DeclAssign` vs `Assign` (Go `:=`/`=`),
+`InterpOpen`/`InterpClose`/`InterpSpec`/`InterpDebug` (a format spec or debug
+spelling is data), and a lexer per adapter. `LineSyntax` is the transition row
+until the matcher reads tokens end to end. `inline_returns` is one law over a
+source line. The row names only syntax: the binding (`let`/`const`, or Python's bare
 `name = value`), the return terminator (`;`, ASI, or none), whether a bare tail
 is a return (Rust only), the comment prefix (`//` or `#`), and the code mask (a
 template `${…}` or f-string `{…}` is code; a quoted literal is data). A line

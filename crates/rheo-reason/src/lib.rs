@@ -24,6 +24,7 @@ pub mod compaction;
 pub mod complex;
 pub mod context;
 pub mod contract;
+pub mod line;
 pub mod contract_py;
 pub mod contract_ts;
 pub mod effect;
