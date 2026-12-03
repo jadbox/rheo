@@ -1210,6 +1210,14 @@ writer does not re-infer them over the user's declaration, so `digits(n: int)`
 stays `int`. A quoted value is judged by its code mask too: prose with inline
 spans loses its backticks and is not a value.
 
+**A word operator's operands are values.** `and`, `or`, `is` and `in` join
+values only when both sides are values: a single token, a call or member
+expression, a digit or underscore name, or a nested operator chain. A capital
+is not a marker: `an HTML div that displays Image cannot be displayed and a
+link to src` is prose and refuses, while `version is not None and inclusive`
+is code. A prose conjunction that slipped through was quoted as a body and
+failed read-back; it now stops at the projector.
+
 **A condition is code, not prose with spans.** The condition of a value arm is
 a code predicate or a declared phrase. A sentence that embeds code spans inside
 prose (`the lowercased `filename` ends with one of the extensions`) is prose,

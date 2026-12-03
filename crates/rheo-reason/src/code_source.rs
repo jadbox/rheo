@@ -390,6 +390,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_prose_conjunction_is_not_an_expression() {
+        assert!(!is_expression(
+            "an HTML div that displays Image cannot be displayed and a link to src"
+        ));
+        assert!(is_expression("include_lower and include_upper"));
+        assert!(is_expression("x1 and y2"));
+        assert!(is_expression("fooBar or bazQux"));
+    }
+
+    #[test]
     fn a_declaration_is_unit_when_it_returns_no_value() {
         assert!(declares_unit("fn a()"));
         assert!(declares_unit("pub fn a() "));
@@ -909,10 +919,21 @@ fn expression(text: &str, marker_required: bool) -> bool {
     // A logical word (`and`, `or`, `is`) is an operator only when an operand
     // carries a code marker: `include_lower and include_upper` is code, `a
     // binding and tail` is prose. The JS/Rust word operators need no marker.
-    let marker = |side: &str| {
-        side.chars().any(|ch| {
-            ch.is_ascii_digit() || ch.is_ascii_uppercase() || matches!(ch, '_' | '.' | '(' | '[')
-        })
+    // An operand of a word operator is a value when it is a single token, a
+    // syntactic form (a call, a member, an underscore or a digit), or a
+    // nested word-operator chain. A capital alone is not a marker: `HTML and
+    // CSS` is prose, while `version is not None and inclusive` is code.
+    let operand = |side: &str| {
+        let side = side.trim();
+        if side.is_empty() {
+            return false;
+        }
+        if side.split_whitespace().count() == 1 {
+            return true;
+        }
+        side.chars()
+            .any(|ch| ch.is_ascii_digit() || matches!(ch, '_' | '.' | '(' | '['))
+            || is_expression(side)
     };
     let keyword_operator = ["instanceof", " in "].iter().any(|operator| {
         text.split_once(operator)
@@ -923,7 +944,7 @@ fn expression(text: &str, marker_required: bool) -> bool {
             text.split_once(operator).is_some_and(|(left, right)| {
                 !left.trim().is_empty()
                     && !right.trim().is_empty()
-                    && (!marker_required || marker(left) || marker(right))
+                    && (!marker_required || (operand(left) && operand(right)))
             })
         });
     depth == 0
