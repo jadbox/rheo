@@ -560,6 +560,16 @@ the two sentences and the two canonical forms. **Falsifier:** a promoted law
 with no ≥N bodies; a "missing law" claimed from a sentence difference that is
 spelling, not structure.
 
+**Result (first run, 2026-12-03).** `chatformer/website/src`: 60 functions, 0
+equal-sentence groups. `opt-webui/src`: 704 functions, 3 groups — two genuine
+duplicates (same sentence *and* same body: `ChatStore.getActiveProcessingState` /
+`getCurrentProcessingStateSync`, and `MCPStore.availableTools` / `getToolNames`)
+and one basename artifact (two `+page.ts` files). **C4.8 fires zero times:** no
+pair has equal sentences with different canonical bodies, so no missing law is
+claimed. The duplicates are the concision the corpus actually contains; the
+follow-up is a same-sentence **report** (tasks 4.12), not a law and not a
+rewrite by default.
+
 ## 15. Where this belongs in `tasks.md`
 
 Placement (the manager has added item 11 and the cross-references; this section
