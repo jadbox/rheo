@@ -32,9 +32,9 @@ move may not change.
 
 | projection | frozen | movable | goal | oracle |
 | --- | --- | --- | --- | --- |
-| **repair** | test / repro / public API | source spans | green | compiler + test |
-| **concision** | contract / type / covering test | body spans | most direct fold | round-trip + test |
-| **prose** | ledger / claim set / contradiction pair | claims | minimal claim set | re-extract, zero diff |
+| **repair** | test / repro / public API / goal | source spans | green | compiler + test + goal |
+| **concision** | contract / goal / type / covering test | body spans | most direct operation | round-trip + test + goal |
+| **prose** | ledger / goal / claim set / contradiction pair | claims | minimal derived claim set | re-extract, zero diff, goal |
 
 One law: a move is a span patch with a local witness; a frozen constraint is
 never entered; the search may lower the global measure temporarily; the ledger
@@ -45,6 +45,12 @@ The **contract** column is checked by the body-versus-contract audit (tasks
 finding with two citations, and a concision move that would change the contract
 is refused. Illogicality and concision are the same search with the contract
 frozen, not two subsystems.
+
+The **goal** is the app's or paper's law: a declared claim or invariant with a
+named oracle (`rheo.toml [frozen] goals`, the Live contracts, a policy check, a
+modality check, the covering test). The contract is the local shadow; the goal
+is the object. A goal with no oracle refuses; a rewrite that keeps the contract
+but enters a goal is `goal_violation`.
 
 Why one law and not three: a repair edit, a law rewrite, and a claim compaction
 are all `(law, before_span, after_span, witness)`. The frozen constraint
@@ -60,17 +66,20 @@ projections" claim applied to action.
   2. no borrow is broken (where the adapter can see one);
   3. comments and layout survive the splice;
   4. the patched span re-reads under the adapter;
-  5. the covering test names the function or the suite is green.
+  5. the covering test names the function or the suite is green;
+  6. no declared goal is entered, and its named oracle checks.
   A witness is a checked proof, never a score.
-- **M2 — frozen.** A *frozen* constraint is a path, an API, a contract, a claim
-  set, or a contradiction pair the move may not change. It is named, hashed, and
+- **M2 — frozen.** A *frozen* constraint is a path, an API, a contract, a
+  **goal**, a claim set, or a contradiction pair the move may not change. It is named, hashed, and
   reported. A move that enters a frozen constraint refuses by name.
 - **M3 — search.** A repair is a bounded search over moves. It may take a step
   that raises the raw error count if the step is witnessed and adjacent to the
   frozen constraint or the diagnostic span. The goal is green.
-- **M4 — fold.** A program is a fold of laws: `fold(body) -> (laws, canonical)`.
-  The most direct fold is the shortest law sequence, with a tie-break on
-  residue — not the shortest byte string.
+- **M4 — fold.** A program is a fold of laws: `fold(body) -> (laws, canonical)`,
+  where `canonical` is a `Body`/`Spec` over the existing operation vocabulary
+  (`Body::{Reduce, Fold, FoldBy, Quantify, FilterJoin}`,
+  `Reduction::{Sum, Product, Max, Min, Count, Average}`). The most direct fold
+  is the shortest **operation** sequence; `law_count` and residue are reports.
 - **M5 — ledger.** Every move is recorded in one `MoveLedger`; the final
   artifact carries it. `rheo receipt` verifies the ledger without re-running
   the search.
@@ -116,7 +125,8 @@ the policy before any frontier. If `prose_order_drift = 0` and
 - [ ] **M1.1 `Move`** — `(law, before_span, after_span, witness)` in
   `rheo-reason`, shared by `rheo-repair` and `rheo-host`.
 - [ ] **M1.2 `Frozen`** — one constraint type: `FrozenPath`, `FrozenApi`,
-  `FrozenSpan`, `FrozenContract`, `FrozenClaimSet`.
+  `FrozenSpan`, `FrozenContract`, `FrozenClaimSet`,
+  `FrozenGoal { id, scope, claim, oracle }`.
 - [ ] **M1.3 `Witness`** — the small enum described in M1; each variant carries
   its own proof.
 - [ ] **M1.4 `MoveLedger`** — the ordered moves and witnesses.
@@ -176,10 +186,18 @@ adjacent obstacle; a scalar weight smuggled into the order.
   shapes not yet a law. Each candidate is a `(shape, rewrite, proof)` row. A
   law must fire on ≥N real bodies and erase no step; a law that never fires is a
   loser.
-- [ ] **C4.2 `fold`** — `fold(body) -> (laws, canonical)` where the composition
-  of the laws is the body and the projection is the contract.
-- [ ] **C4.3 concision frontier** — order candidate folds by `law_count`, then
-  `residue`. A form shorter in bytes but longer in laws is not more concise.
+- [ ] **C4.2 `fold`** — `fold(body) -> (laws, canonical)` where `canonical` is
+  a `Body`/`Spec` over the existing operation vocabulary
+  (`Body::{Reduce, Fold, FoldBy, Quantify, FilterJoin}`,
+  `Reduction::{Sum, Product, Max, Min, Count, Average}`), and the projection is
+  the contract. **Operation laws:** each operation row carries its identity,
+  associativity/commutativity, order/stability, empty case, overflow/NaN case,
+  and duplicate case. `sort`/`unique` are lawed or refused; they are not
+  monoids.
+- [ ] **C4.3 concision frontier** — order candidate folds by **operation
+  count/depth**, then the operation laws. `law_count` and `residue` are reports,
+  never the definition. A form shorter in bytes but not the operation is not
+  more concise.
 - [ ] **C4.4 use-coverage witness** — a law that cannot fire because it would
   erase a binding is a use-coverage case, not a mask case. `use_coverage`
   proves the binding dead or rewrites the use. The compiler remains the oracle
@@ -193,7 +211,10 @@ adjacent obstacle; a scalar weight smuggled into the order.
   then extract the source deterministically. The graph is the normal form; the
   writer is the extraction.
 - [ ] **C4.8 completeness falsifier** — two contract-equivalent bodies with
-  different canonical forms → a missing law; record the pair.
+  different canonical `Spec`s → a missing law; record the pair. The instrument
+  is `Spec` equality, not sentence equality (equal sentences with different
+  `Spec`s are a false duplicate; different sentences with equal `Spec`s are a
+  missed one).
 
 **Seam (A2).** The line laws that feed this phase read one **adapter-lexed
 token stream**, not a syntax flag table; see §14.6. A fold may not cross a later
@@ -209,10 +230,12 @@ collect, any, all, filter, map, join, unique, sort, …) and a body-to-operation
 count/depth. `law_count` and byte residue are tie-breaks and reports, never the
 definition of concision. See §14.7.
 
-**Gate G4:** `project(fold(body)) == project(body)`; a law fires on ≥N real
-bodies; the 15→8 writer-side class closes or is named; the termination measure
-decreases on every step; every critical pair joins or is named; the covering
-test is green; no step erased.
+**Gate G4:** `ops(fold(body)) == ops(body)` and
+`contract(fold(body)) == contract(body)`; a finite witness grid (empty,
+singleton, boundary, duplicate) and a mutant that must disagree; a law fires on
+≥N real bodies; the 15→8 writer-side class closes or is named; the termination
+measure decreases on every step; every critical pair joins or is named; the
+covering test is green; no step erased; `law_count` is reported, not gated.
 
 **Falsifier:** a fold that changes the contract; a "concise" form that adds a
 law; a law that fires only on its example; a non-terminating law; a
@@ -233,16 +256,21 @@ both. The reader is the adapter; the ledger is the oracle.
   by similarity. The answer is the claim table, the contradiction pair, and
   `Unknown` — not a summary.
 - [ ] **P5.1 claim graph** — a document projects to claims as nodes; supports,
-  aliases, and contradiction pairs are edges. Each claim keeps its span.
-- [ ] **P5.2 claim fold** — `fold(doc) -> (claim laws, canonical claim set)`.
-  The minimal claim set preserves the ledger; it is not a summary. **Superfluity
-  (A3):** a claim **entailed** by another in the same scope is a finding with the
-  entailing citation; a repeated hedge, a duplicate sentence, or an unsupported
-  claim is removed only with a witness. The normal form is the claim set, not a
-  paragraph. See §14.7.
+  aliases, contradiction pairs, and **`entails`** edges
+  `(premises, rule_id, conclusion, interval)` are edges. Each claim keeps its
+  span. The graph is the existing `compact_prose`/`GraphReport`, not a second
+  graph.
+- [ ] **P5.2 claim fold** — `fold(doc) -> (claim laws, canonical claim closure)`.
+  The minimal **derived** claim set preserves the ledger; it is not a summary.
+  **Superfluity (A3):** a claim is removable only when a retained claim or rule
+  **derives** it on the same interval, with the derivation as the witness; a
+  duplicate is the same canonical key; a hedge is a modality, not a claim; an
+  unsupported claim is `Unknown` and **kept**, never cut for lack of support.
+  The normal form is the claim graph/closure, not a paragraph. See §14.7.
 - [ ] **P5.3 termination** — a merge or alias decreases the number of distinct
-  entities or claims. A split that increases the count needs a paired decrease.
-  A cycle is a bug.
+  entities or claims, under the identity law (token containment, same head, ≥2
+  tokens) or a roster; reuse `compact_prose`'s four partitions. A split that
+  increases the count needs a paired decrease. A cycle is a bug.
 - [ ] **P5.4 confluence** — the final ledger does not depend on claim order. A
   non-joinable pair is a missing identity/alias law or a real ambiguity.
 - [ ] **P5.5 extraction** — the claim graph extracts to a canonical prose
@@ -292,7 +320,8 @@ zeros; yields are measured, never targeted before G0.
 
 | metric | definition | target |
 | --- | --- | --- |
-| `frozen_violation` | repairs that edit a frozen path/API/contract | **0** |
+| `frozen_violation` | repairs that edit a frozen path/API/contract/goal | **0** |
+| `goal_violation` | rewrites that keep the contract but enter a declared goal | **0** |
 | `detour_without_frozen` | deferred steps with no adjacent frozen constraint | **0** |
 | `move_without_witness` | moves admitted without a checked witness | **0** |
 | `termination_violation` | laws that increase the fold measure | **0** |
@@ -305,7 +334,10 @@ zeros; yields are measured, never targeted before G0.
 | `repeat_blocked` | paths needing the same edit twice | measured |
 | `gate_blocked_moves` | bodies where the per-function gate blocks a proved law | measured |
 | `law_yield` | bodies a new law fires on | measured |
-| `fold_law_count` | laws in the canonical fold | measured |
+| `fold_law_count` | laws in the canonical fold (a report, not the objective) | reported |
+| `op_yield` | bodies a new operation law fires on | measured |
+| `op_refusal` | operation candidates refused for an equivalence/order/empty case | measured |
+| `entailed_claim_pairs` | claims removable only by a named derivation | measured |
 | `prose_gap` | paraphrase pairs with the same ledger but different forms | reported |
 | `public_claim_yield` | public claims extracted ÷ hand-labeled claims | measured |
 | `public_conflict_precision` | true conflicts ÷ all reported conflicts | **1.0** |
@@ -324,11 +356,11 @@ The proposal is rejected if any of these holds:
 
 1. A move is admitted without a checked witness.
 2. A frozen constraint is entered, or a repair greens by editing the test.
-3. A fold changes the contract.
+3. A fold changes the contract or a declared goal.
 4. A law does not terminate.
 5. A non-joinable pair is not named.
-6. A "most concise" form adds a law.
-7. A prose cut has no re-extract witness.
+6. A "most concise" form adds a law or changes an operation.
+7. A prose cut has no re-extract witness or no derivation.
 8. A summary is counted as a compaction.
 9. Claim order changes the verdict.
 10. A model is in the answer path.
@@ -375,8 +407,8 @@ one-month receipt is R1, not the whole arc.
 
 | rollout | month | best-bang scope | benefit | gate |
 | --- | --- | --- | --- | --- |
-| **R1 Repair receipt** | M1 | counters, move types, frozen paths, state hash, local witness, `MoveLedger`, `rheo receipt`, plain receipt | “Fix this failing test and prove you didn't cheat.” | `frozen_violation = 0`; a seeded two-step detour greens; a tampered receipt fails; the plain receipt is readable. |
-| **R2 Frontier** | M2, **conditional** | partial order, state hash, adjacency | A repair that needs a temporary worsening finds the path, and explains it. | `detour_needed > 0`; the seeded detour greens; `detour_without_frozen = 0`. |
+| **R1 Repair receipt** | M1 | counters, move types, frozen paths, state hash, local witness, `MoveLedger`, `rheo receipt`, plain receipt, **read-only assess receipt** (operation sequence, contract, goal, named refusal) | “Fix this failing test and prove you didn't cheat — and show what the code *is*.” | `frozen_violation = 0`; a seeded two-step detour greens; a tampered receipt fails; the plain receipt is readable; the assess receipt names the operation and the goal, not only a green test. |
+| **R2 Frontier** | M2, **deferred** | partial order, state hash, adjacency | Deferred: it is a repair heuristic and the only phase whose benefit is a temporary worsening. Reopen only when `detour_needed > 0` on a measured corpus. | Reopened only by a measured `detour_needed`; a read-only assess receipt in R1 covers the month. |
 | **R3 Fold and law graph** | M3 | Rust + TS/Python fixtures; full adapters P1: termination, local confluence, canonical law graph + extraction, `use_coverage` | “The most direct fold” and “why it stopped.” | `project(fold(body)) == project(body)`; law count decreases; every critical pair joins or is named; test green; the TS and Python fixtures return the same law graph; one law with adapter proof predicates, and a per-language *rewrite* branch is a bug; the canonical form names an **operation** with an equivalence witness, and `law_count` is a tie-break, not the objective. |
 | **R4 Prose claim graph** | M4 | 40-doc technical + 6-doc public fixture: claim graph, order independence, re-extract witness, plain document table (default), academic export | Claims with citations, contradiction pairs, and an honest `Unknown`. | `prose_order_drift = 0`; re-extract zero diff; a paraphrase pair names the missing law; the assess intent returns the cited table; public false-conflict precision is 1.0. |
 | **R5 Bounded Gödel step** | M5 | the engine's own `rheo-reason`/`rheo-host`: receipt, `better` predicate, held-out check | The agent reviews itself and proves the rewrite does not regress. | Contract preserved; no step erased; law count or residue improves; test green; a failed receipt reverts. |
@@ -660,16 +692,21 @@ ledger:
    paper's thesis). A rewrite is legal only if it preserves both. The contract
    is local; the goal is the app's or paper's law. A goal violation is a
    finding, not a style change.
-2. **Operation vocabulary.** C4.2/C4.3 recognize a closed set of **essential
-   operations** (sum, product, collect, any, all, filter, map, join, unique,
-   sort, …) with a **body-to-operation equivalence witness** under the
-   contract. The fold orders by operation count/depth; `law_count` and bytes
-   are tie-breaks and reports. A shorter line that is not the operation is not
-   a fold.
+2. **Operation vocabulary.** C4.2/C4.3 use the **existing** `Body`/`Spec`
+   vocabulary (`Body::{Reduce, Fold, FoldBy, Quantify, FilterJoin}`,
+   `Reduction::{Sum, Product, Max, Min, Count, Average}`), not a second list,
+   with a **body-to-operation equivalence witness** under the contract. Each
+   operation row carries its identity, associativity/commutativity,
+   order/stability, empty, overflow/NaN, and duplicate cases; `sort`/`unique`
+   are lawed or refused. The fold orders by operation count/depth;
+   `law_count` and bytes are reports. A shorter line that is not the operation
+   is not a fold.
 3. **Prose redundancy.** P5 adds an **entailment/superfluity** law: a claim
-   entailed by another in the same scope is a finding with the entailing
-   citation; a duplicate, hedge stack, or unsupported claim is removed only
-   with a witness. The prose normal form is a claim set.
+   entailed by another in the same scope is a finding with the **derivation**
+   `(premises, rule_id, conclusion, interval)`; a duplicate is the same
+   canonical key; a hedge is a modality; an unsupported claim is `Unknown` and
+   **kept**. A claim is removed only with its derivation. The prose normal form
+   is the claim graph/closure.
 
 **Why.** C4's current fold measures a law sequence; the line laws are a seed.
 Without a goal and an operation vocabulary, "concise" remains a syntactic proxy
@@ -692,6 +729,13 @@ drops a citation. Each is a loser for A3.
 **Status.** Proposed; the measuring half runs now, the machinery waits for
 Phase 0/R1. The next operation-vocabulary measurement is tasks **4.16**; the
 prose measurement is **10.3**.
+
+**A4 (2026-12-03).** A3 is wired into the spine: the frozen column is
+`(contract, goal)` (the §1 table and M1.2/M2), M4/C4.2/C4.3/G4 use the existing
+`Body`/`Reduction` operation vocabulary with a finite witness grid, P5.1/P5.2
+use an `entails` derivation edge and a closure normal form, and **R2 is
+deferred** (R1 carries a read-only assess receipt). A3 no longer sits beside
+the spine.
 
 ## 15. Where this belongs in `tasks.md`
 
