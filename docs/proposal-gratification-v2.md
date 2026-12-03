@@ -202,6 +202,13 @@ substitution may not move an effect across a conditional, comprehension,
 generator, or store target. The rewrite is one law; the proof predicates
 (fresh local, pure value) are the adapter's.
 
+**Semantic seam (A3).** A fold is not a shorter line; it is the **essential
+operation**. C4.2/C4.3 carry a closed operation vocabulary (sum, product,
+collect, any, all, filter, map, join, unique, sort, …) and a body-to-operation
+**equivalence witness** under the contract; the fold orders by operation
+count/depth. `law_count` and byte residue are tie-breaks and reports, never the
+definition of concision. See §14.7.
+
 **Gate G4:** `project(fold(body)) == project(body)`; a law fires on ≥N real
 bodies; the 15→8 writer-side class closes or is named; the termination measure
 decreases on every step; every critical pair joins or is named; the covering
@@ -228,7 +235,11 @@ both. The reader is the adapter; the ledger is the oracle.
 - [ ] **P5.1 claim graph** — a document projects to claims as nodes; supports,
   aliases, and contradiction pairs are edges. Each claim keeps its span.
 - [ ] **P5.2 claim fold** — `fold(doc) -> (claim laws, canonical claim set)`.
-  The minimal claim set preserves the ledger; it is not a summary.
+  The minimal claim set preserves the ledger; it is not a summary. **Superfluity
+  (A3):** a claim **entailed** by another in the same scope is a finding with the
+  entailing citation; a repeated hedge, a duplicate sentence, or an unsupported
+  claim is removed only with a witness. The normal form is the claim set, not a
+  paragraph. See §14.7.
 - [ ] **P5.3 termination** — a merge or alias decreases the number of distinct
   entities or claims. A split that increases the count needs a paired decrease.
   A cycle is a bug.
@@ -366,7 +377,7 @@ one-month receipt is R1, not the whole arc.
 | --- | --- | --- | --- | --- |
 | **R1 Repair receipt** | M1 | counters, move types, frozen paths, state hash, local witness, `MoveLedger`, `rheo receipt`, plain receipt | “Fix this failing test and prove you didn't cheat.” | `frozen_violation = 0`; a seeded two-step detour greens; a tampered receipt fails; the plain receipt is readable. |
 | **R2 Frontier** | M2, **conditional** | partial order, state hash, adjacency | A repair that needs a temporary worsening finds the path, and explains it. | `detour_needed > 0`; the seeded detour greens; `detour_without_frozen = 0`. |
-| **R3 Fold and law graph** | M3 | Rust + TS/Python fixtures; full adapters P1: termination, local confluence, canonical law graph + extraction, `use_coverage` | “The most direct fold” and “why it stopped.” | `project(fold(body)) == project(body)`; law count decreases; every critical pair joins or is named; test green; the TS and Python fixtures return the same law graph; one law with adapter proof predicates, and a per-language *rewrite* branch is a bug. |
+| **R3 Fold and law graph** | M3 | Rust + TS/Python fixtures; full adapters P1: termination, local confluence, canonical law graph + extraction, `use_coverage` | “The most direct fold” and “why it stopped.” | `project(fold(body)) == project(body)`; law count decreases; every critical pair joins or is named; test green; the TS and Python fixtures return the same law graph; one law with adapter proof predicates, and a per-language *rewrite* branch is a bug; the canonical form names an **operation** with an equivalence witness, and `law_count` is a tie-break, not the objective. |
 | **R4 Prose claim graph** | M4 | 40-doc technical + 6-doc public fixture: claim graph, order independence, re-extract witness, plain document table (default), academic export | Claims with citations, contradiction pairs, and an honest `Unknown`. | `prose_order_drift = 0`; re-extract zero diff; a paraphrase pair names the missing law; the assess intent returns the cited table; public false-conflict precision is 1.0. |
 | **R5 Bounded Gödel step** | M5 | the engine's own `rheo-reason`/`rheo-host`: receipt, `better` predicate, held-out check | The agent reviews itself and proves the rewrite does not regress. | Contract preserved; no step erased; law count or residue improves; test green; a failed receipt reverts. |
 | **R6 One ledger, three readers** | M6 | machine `rheo receipt`; coder diff + law graph; academic claims; public kept / changed / unknown / why | The same proof serves all three audiences. | One `rheo receipt`; the three views agree; no public claim without a citation; the 20-doc held-out set. |
@@ -637,6 +648,50 @@ exactly equal to the binding. On real `anyio` the proposals drop **37 → 1**
 (the 36 wider call-argument sites are refused); the six wrong shapes refuse;
 `double`/`area`/`greet` still rewrite. `LineSyntax` is retained only as the
 transition row until A2 lands; tasks **4.15** carries the migration.
+
+### 14.7 Amendment A3 — the goal is semantic, not a shorter line (2026-12-03)
+
+**Decision.** Keep the move calculus, the contract column, and the ledger. Add
+three obligations that make the plan a **super compiler** rather than a repair
+ledger:
+
+1. **Goal set.** The frozen column is `(contract, goal)`. `goal` is a set of
+   declared claims/invariants (idempotence, ordering, no network, API shape, a
+   paper's thesis). A rewrite is legal only if it preserves both. The contract
+   is local; the goal is the app's or paper's law. A goal violation is a
+   finding, not a style change.
+2. **Operation vocabulary.** C4.2/C4.3 recognize a closed set of **essential
+   operations** (sum, product, collect, any, all, filter, map, join, unique,
+   sort, …) with a **body-to-operation equivalence witness** under the
+   contract. The fold orders by operation count/depth; `law_count` and bytes
+   are tie-breaks and reports. A shorter line that is not the operation is not
+   a fold.
+3. **Prose redundancy.** P5 adds an **entailment/superfluity** law: a claim
+   entailed by another in the same scope is a finding with the entailing
+   citation; a duplicate, hedge stack, or unsupported claim is removed only
+   with a witness. The prose normal form is a claim set.
+
+**Why.** C4's current fold measures a law sequence; the line laws are a seed.
+Without a goal and an operation vocabulary, "concise" remains a syntactic proxy
+(a shorter line), the same failure v1's byte mask had one level up. The ledger
+is the trust layer; it is not the compiler's semantics.
+
+**What does not change.** R1 remains the first *shipping* slice; the
+`MoveLedger` stays behind Phase 0 and R1; no model in the answer path; a
+refusal is first-class.
+
+**What runs now.** The measuring half of A1 (C4.1/C4.8) stays; add **P5.1/P5.2
+measurement** (entailed-claim pairs and redundant prose sentences) to the same
+measuring window. No fold machinery, no prose mechanism.
+
+**Gate/falsifier.** A rewrite that preserves the contract but breaks a declared
+goal; a fold to `sum` that changes order, overflow, or NaN behavior; a shorter
+line that is not the operation; a prose cut that removes a non-entailed claim or
+drops a citation. Each is a loser for A3.
+
+**Status.** Proposed; the measuring half runs now, the machinery waits for
+Phase 0/R1. The next operation-vocabulary measurement is tasks **4.16**; the
+prose measurement is **10.3**.
 
 ## 15. Where this belongs in `tasks.md`
 
