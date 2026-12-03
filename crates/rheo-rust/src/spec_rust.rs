@@ -4,6 +4,7 @@
 //! the projector. The laws live in `synth_body`; this file only spells them.
 
 use rheo_reason::adapter::Value;
+use rheo_reason::adapter::matching_brace;
 use rheo_reason::adapter::{
     Effect, Generated, Spec, bridge_relation, declared_signature, ident, literal_kind,
     normalize_mechanism, plain_ident, project_prose, render_prose, slot_name, state_guard,
@@ -3445,23 +3446,6 @@ fn function_at(source: &str, name: &str) -> Option<(usize, String)> {
     let line_start = source[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
     let header = declared_signature(&source[line_start..])?;
     Some((line_start, header))
-}
-
-fn matching_brace(text: &str, open: usize) -> Option<usize> {
-    let mut depth = 0usize;
-    for (offset, ch) in text[open..].char_indices() {
-        match ch {
-            '{' => depth += 1,
-            '}' => {
-                depth = depth.saturating_sub(1);
-                if depth == 0 {
-                    return Some(open + offset);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
 }
 
 /// `(name, first parameter, return type)` from a declared header.

@@ -105,7 +105,7 @@ fn owner_blocks(source: &str) -> Vec<OwnerBlock> {
             from = open + 1;
             continue;
         };
-        let Some(close) = matching_brace(source, &mask, open) else {
+        let Some(close) = masked_brace(source, &mask, open) else {
             break;
         };
         out.push(OwnerBlock { name, open, close });
@@ -166,7 +166,7 @@ fn owner_name(header: &str) -> Option<String> {
 }
 
 /// The brace extent of the block opened at `open`.
-fn matching_brace(source: &str, mask: &[bool], open: usize) -> Option<usize> {
+fn masked_brace(source: &str, mask: &[bool], open: usize) -> Option<usize> {
     let mut depth = 0usize;
     for (offset, ch) in source[open..].char_indices() {
         if !mask[open + offset] {
@@ -328,7 +328,7 @@ fn cut_function(source: &str, at: usize) -> Option<&str> {
         }
     }
     let open = open?;
-    let close = matching_brace(source, &mask, open)?;
+    let close = masked_brace(source, &mask, open)?;
     Some(&source[at..=close])
 }
 
@@ -1887,4 +1887,25 @@ pub fn declares_unit(head: &str) -> bool {
         return true;
     };
     returned.trim().trim_end_matches('{').trim() == "()"
+}
+
+
+/// The shared brace matcher: the first depth-zero `}` for the `{` at `open`.
+/// Language adapters and the host use this one operation; a comment-aware
+/// matcher is a distinct law (see `contract`).
+pub fn matching_brace(text: &str, open: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (offset, ch) in text[open..].char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return Some(open + offset);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }

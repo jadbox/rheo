@@ -3,6 +3,7 @@
 //! The laws are shared; a language is a syntax adapter. Adding a language
 //! means one arm here and one adapter module, not another route.
 
+use rheo_reason::adapter::matching_brace;
 use std::path::Path;
 
 /// The source languages the body explainer reads.
@@ -849,23 +850,6 @@ fn enclosing_try(body: &str, loop_start: usize) -> bool {
         from = after;
     }
     false
-}
-
-pub fn matching_brace(text: &str, open: usize) -> Option<usize> {
-    let mut depth = 0usize;
-    for (offset, ch) in text[open..].char_indices() {
-        match ch {
-            '{' => depth += 1,
-            '}' => {
-                depth = depth.saturating_sub(1);
-                if depth == 0 {
-                    return Some(open + offset);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
 }
 
 /// The first fallible call in the loop with no handler in the block. A Rust

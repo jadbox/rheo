@@ -180,7 +180,7 @@ fn subject_is_result(section: &str) -> bool {
 /// The body text of the function whose declaration starts at `at`.
 pub fn body_of(source: &str, at: usize) -> Option<&str> {
     let open = at + source.get(at..)?.find('{')?;
-    let close = matching_brace(source, open)?;
+    let close = matching_brace_ignoring_comments(source, open)?;
     source.get(open + 1..close)
 }
 
@@ -193,7 +193,7 @@ pub fn body_facts(source: &str, name: &str) -> Option<(BodyFacts, usize)> {
     let line_start = masked[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
     let header = &masked[line_start..open];
     let unsafe_fn = header.contains("unsafe fn");
-    let close = matching_brace(&masked, open)?;
+    let close = matching_brace_ignoring_comments(&masked, open)?;
     let body = &masked[open + 1..close];
     let panic_site = panic_site(body);
     let calls = call_count(body);
@@ -684,7 +684,7 @@ fn partial_difference(doc: &Pred, body: &Pred) -> Option<String> {
 fn body_return_predicate(source: &str, name: &str) -> Option<(String, usize)> {
     let at = source.find(&format!("fn {name}"))?;
     let open = at + source[at..].find('{')?;
-    let close = matching_brace(source, open)?;
+    let close = matching_brace_ignoring_comments(source, open)?;
     let body = &source[open + 1..close];
     let body_line = source[..open + 1].matches('\n').count() + 1;
     let lines: Vec<&str> = body.lines().collect();
@@ -882,7 +882,7 @@ fn mask_noncode(source: &str) -> String {
     String::from_utf8(out).unwrap_or_default()
 }
 
-fn matching_brace(source: &str, open: usize) -> Option<usize> {
+fn matching_brace_ignoring_comments(source: &str, open: usize) -> Option<usize> {
     let bytes = source.as_bytes();
     let mut depth = 0i32;
     let mut index = open;
@@ -1479,7 +1479,7 @@ fn scan_fn(source: &str, start: usize, after: usize) -> Option<Item> {
     let close = matching_delim(source, open, b'(', b')')?;
     let (header_end, opener) = body_opener(source, close + 1)?;
     let body = if opener == b'{' {
-        let end = matching_brace(source, header_end)?;
+        let end = matching_brace_ignoring_comments(source, header_end)?;
         Some((header_end + 1, end))
     } else {
         None
@@ -1512,7 +1512,7 @@ fn scan_impl(source: &str, start: usize, after: usize) -> Option<Item> {
     };
     let owner = base_name(owner_part)?;
     let trait_name = trait_part.and_then(base_name);
-    let close = matching_brace(source, open)?;
+    let close = matching_brace_ignoring_comments(source, open)?;
     Some(Item {
         kind: ItemKind::Impl,
         name: owner,
@@ -1536,7 +1536,7 @@ fn scan_struct(source: &str, start: usize, after: usize) -> Option<Item> {
     let cursor = skip_ws(source, cursor);
     match source.as_bytes().get(cursor) {
         Some(b'{') => {
-            let close = matching_brace(source, cursor)?;
+            let close = matching_brace_ignoring_comments(source, cursor)?;
             Some(Item {
                 kind: ItemKind::Struct,
                 name,
@@ -1574,7 +1574,7 @@ fn scan_trait(source: &str, start: usize, after: usize) -> Option<Item> {
         cursor = close + 1;
     }
     let open = source[cursor..].find('{')? + cursor;
-    let close = matching_brace(source, open)?;
+    let close = matching_brace_ignoring_comments(source, open)?;
     Some(Item {
         kind: ItemKind::Trait,
         name,
@@ -2028,7 +2028,7 @@ impl FileFacts {
             else {
                 continue;
             };
-            let Some(close) = matching_brace(&masked, open) else {
+            let Some(close) = matching_brace_ignoring_comments(&masked, open) else {
                 continue;
             };
             facts.witnesses.push(test_calls(&masked[open + 1..close]));

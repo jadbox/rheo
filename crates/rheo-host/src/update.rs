@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use rheo_code::code_reader::matching_brace;
+use rheo_reason::adapter::matching_brace;
 use rheo_rust::update_request;
 
 /// A write is closed when the emitted body, read back, states the same
