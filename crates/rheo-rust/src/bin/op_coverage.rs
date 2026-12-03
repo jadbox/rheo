@@ -1,0 +1,91 @@
+//! The operation-coverage census, per tree.
+//!
+//! `cargo run -p rheo-rust --bin op_coverage` walks the default trees and
+//! prints the table recorded in `log.md`. `--root name=path` replaces the set;
+//! `--detail` adds the top operations and refusal causes.
+
+use std::path::PathBuf;
+
+use rheo_rust::census::{bodies, summarize};
+
+fn main() {
+    let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut roots = vec![
+        ("rheo".to_string(), repo.join("crates")),
+        ("dzog3d".to_string(), repo.join("../dzog3d")),
+        ("dzoglang2d".to_string(), repo.join("../dzoglang2d")),
+        ("tmpagent".to_string(), repo.join("tmpagent")),
+    ];
+    let mut explicit = Vec::new();
+    let mut detail = false;
+    for arg in std::env::args().skip(1) {
+        if let Some(spec) = arg.strip_prefix("--root=") {
+            if let Some((name, path)) = spec.split_once('=') {
+                explicit.push((name.to_string(), PathBuf::from(path)));
+            }
+        } else if arg == "--detail" {
+            detail = true;
+        }
+    }
+    if !explicit.is_empty() {
+        roots = explicit;
+    }
+    println!(
+        "| tree | accepted | operations | coverage | quote | restate | sequence | control | state | loop | compute | effect | unbuilt | reader_refused |"
+    );
+    println!(
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"
+    );
+    let mut details = Vec::new();
+    for (tree, root) in &roots {
+        if !root.exists() {
+            println!("| {tree} | absent | | | | | | | | | | | | |");
+            continue;
+        }
+        let summary = summarize(&bodies(root));
+        let n = |key: &str| summary.non_operations.get(key).copied().unwrap_or(0);
+        let unbuilt: usize = summary.unbuilt.values().sum();
+        println!(
+            "| {tree} | {} | {} | {:.2}% | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
+            summary.accepted,
+            summary.operation_count(),
+            summary.coverage_bps() as f64 / 100.0,
+            n("quote"),
+            n("restate"),
+            n("sequence"),
+            n("control"),
+            n("state"),
+            n("loop"),
+            n("compute"),
+            n("effect"),
+            unbuilt,
+            summary.refused.values().sum::<usize>(),
+        );
+        if detail {
+            let mut operations: Vec<_> = summary.operations.iter().collect();
+            operations.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+            let mut causes: Vec<_> = summary.unbuilt.iter().collect();
+            causes.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+            let ops = operations
+                .into_iter()
+                .take(8)
+                .map(|(name, count)| format!("{name} {count}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let causes = causes
+                .into_iter()
+                .take(4)
+                .map(|(reason, count)| format!("{reason} {count}"))
+                .collect::<Vec<_>>()
+                .join("; ");
+            details.push(format!("| {tree} | {ops} | {causes} |"));
+        }
+    }
+    if detail {
+        println!("\n| tree | top operations | top unbuilt causes |");
+        println!("| --- | --- | --- |");
+        for row in details {
+            println!("{row}");
+        }
+    }
+}

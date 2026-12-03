@@ -1046,6 +1046,24 @@ one-letter pattern that `harmonize` produces. `round_trip` stays
 so a test table cannot move the score. The gaps are the next C7.1 work, not a
 pass.
 
+**C7.2 first census (2026-12-03).** `cargo run -p rheo-rust --bin
+op_coverage -- --detail` over the four trees:
+
+| tree | accepted | operations | coverage | quote | restate | sequence | control | state | loop | compute | unbuilt |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| rheo | 4284 | 29 | 0.67% | 1243 | 488 | 2329 | 181 | 12 | 0 | 0 | 2 |
+| dzog3d | 1982 | 6 | 0.30% | 678 | 152 | 1067 | 53 | 25 | 0 | 1 | 0 |
+| dzoglang2d | 274 | 0 | 0.00% | 35 | 24 | 195 | 8 | 11 | 0 | 0 | 1 |
+| tmpagent | 875 | 124 | 14.17% | 232 | 43 | 380 | 27 | 11 | 2 | 56 | 0 |
+
+The denominator is the finding: the operation vocabulary names **29 / 4284**
+repo bodies (0.67%), 6/1982 in `dzog3d`, 0/274 in `dzoglang2d`, and 124/875 in
+`tmpagent`. `sequence` (unit/statement bodies) and `quote` (an unread value
+expression) dominate; the next law is a value reader, not another line rule.
+The test floor is **50 bps** for `rheo` and **1350 bps** for `tmpagent`
+(`crates/rheo-rust/tests/op_coverage.rs`); the external trees are manual
+because they are outside the clean checkout. A drop fails; a gain is evidence.
+
 **P1 items.** C7.5 document-set fold (the 40 docs are a set: same key across
 docs, cross-doc contradiction with two citations); C7.6 a counterexample
 corpus (one named fixture per measured wrong rewrite) plus an adapter-thinness

@@ -261,6 +261,51 @@ impl Transform {
 /// `xs.reduce((a, b) => a + f(b), "")`. The parts are the sentence's; no
 /// operator table decides them, so any associative binary expression folds.
 impl Body {
+    /// The canonical operation this body is, or the named reason it is not one.
+    ///
+    /// The census uses this to separate a body that *is* an operation from a
+    /// restatement, a quote, a control selection, or an effect. The reason is
+    /// part of the measurement, not a fallback: `quote` and `restate` are the
+    /// projection's named refusals, and a new variant must choose a side here.
+    pub fn operation(&self) -> Result<&'static str, &'static str> {
+        Ok(match self {
+            Body::FoldBy(_) => "fold_by",
+            Body::Reduce { .. } => "reduce",
+            Body::Transform(_) => "transform",
+            Body::Quantify { .. } => "quantify",
+            Body::First { .. } => "first",
+            Body::FirstIndex { .. } => "first_index",
+            Body::ArgMin { .. } => "argmin",
+            Body::Fold { .. } => "fold",
+            Body::Recover { .. } => "recover",
+            Body::Render { .. } => "render",
+            Body::Join { .. } => "join",
+            Body::ListJoin { .. } => "list_join",
+            Body::Scan { .. } => "scan",
+            Body::LastSegment { .. } => "last_segment",
+            Body::PathTail { .. } => "path_tail",
+            Body::GuardedJoin { .. } => "guarded_join",
+            Body::JsonPairs { .. } => "json_pairs",
+            Body::EmptyDefault { .. } => "empty_default",
+            Body::Utf8Slice { .. } => "utf8_slice",
+            Body::Fallback { .. } => "fallback",
+            Body::FilterJoin { .. } => "filter_join",
+            // A statement run whose value is an operation is that operation;
+            // the prefix is the source's statements, not a second mechanism.
+            Body::SequenceBody { tail, .. } => return tail.operation(),
+            Body::Compute { .. } => return Err("compute"),
+            Body::State(_) => return Err("state"),
+            Body::Guards { .. } => return Err("control"),
+            Body::Restate { .. } => return Err("restate"),
+            Body::Quote { .. } => return Err("quote"),
+            Body::ValueReturn { .. } => return Err("control"),
+            Body::ValueDispatch { .. } => return Err("control"),
+            Body::WriteBackwards { .. } => return Err("effect"),
+            Body::Sequence { .. } => return Err("sequence"),
+            Body::LoopThen { .. } => return Err("loop"),
+        })
+    }
+
     /// A spelling-erased key: two bodies that denote the same operation but
     /// differ in a prefix, a closure binder, or a source `copied`/`cloned`
     /// form project to the same key. The first certificate uses this identity;

@@ -56,7 +56,14 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
             // the writer must explain, so it is not corpus either.
             && !matches!(
                 path.file_name().and_then(|name| name.to_str()),
-                Some("code_prose.rs" | "code_ts.rs" | "update.rs" | "paired_spec.rs")
+                Some(
+                    "code_prose.rs"
+                        | "code_ts.rs"
+                        | "update.rs"
+                        | "paired_spec.rs"
+                        | "census.rs"
+                        | "op_coverage.rs"
+                )
             )
         {
             out.push(path);
