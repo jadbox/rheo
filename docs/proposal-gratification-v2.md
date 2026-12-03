@@ -586,5 +586,9 @@ is the record):
   name the gap) are the next optimization step."
 - Item 10 (the prose half) records: "P5.1–P5.6 run the same move calculus
   on the claim ledger; prose is the third projection."
+- **Not this proposal:** the body-versus-contract audit (tasks **10.2**) is a
+  claim/effect comparison with two citations, not a move: it shares the `Spec`
+  and the span, not the `MoveLedger`. It is tracked in item 10, and its first
+  consumer is the existing doc/code agreement corpus (327 stated docs).
 - Do not add a new top-level next-work number until Phase 0 names a consumer.
   The program row is enough for consideration.
