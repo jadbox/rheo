@@ -2746,6 +2746,9 @@ fn py_source(
         Body::GuardedJoin { .. } => {
             Err("a guarded list join is not declared for Python".to_string())
         }
+        Body::JsonPairs { .. } => {
+            Err("a JSON key-value recovery is not declared for Python".to_string())
+        }
         Body::Fallback { values, default } => {
             let mut expression = values[0].clone();
             for value in &values[1..] {

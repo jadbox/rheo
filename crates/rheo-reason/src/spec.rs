@@ -242,6 +242,19 @@ fn path_tail_clause(text: &str) -> Option<String> {
     (!source.is_empty()).then_some(source)
 }
 
+/// `returns the key-value pairs of the parsed `X`, or an empty array when the
+/// JSON is invalid`: a parse, an object shape check, and a default.
+fn json_pairs_clause(text: &str) -> Option<String> {
+    let rest = strip_owner(text).trim_end_matches('.').trim();
+    let rest = rest.strip_prefix("returns the key-value pairs of the parsed ")?;
+    let (source, tail) = rest.split_once(", or an empty array when the JSON is invalid")?;
+    if !tail.trim().is_empty() {
+        return None;
+    }
+    let source = unfence_span(source);
+    (!source.is_empty()).then_some(source)
+}
+
 /// `returns `V1` when it is not `"X1"`, `V2` when it is not `"X2"`, joined
 /// with a comma`: guarded values, filtered for presence and joined. One list,
 /// one separator.
@@ -1275,6 +1288,21 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
                 binders: String::new(),
                 declaration: String::new(),
                 kind: "path_tail",
+                subject: source,
+                relation: String::new(),
+                object: String::new(),
+                span,
+            }],
+        });
+    }
+    if let Some(source) = json_pairs_clause(text) {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects: vec![Effect {
+                form: String::new(),
+                binders: String::new(),
+                declaration: String::new(),
+                kind: "json_pairs",
                 subject: source,
                 relation: String::new(),
                 object: String::new(),
@@ -5130,6 +5158,25 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
             None => clause,
         });
     }
+    if let Some(effect) = spec
+        .effects
+        .iter()
+        .find(|effect| effect.kind == "json_pairs")
+    {
+        let owner = spec
+            .claim
+            .split_once(" returns ")
+            .map(|(head, _)| head.trim())
+            .filter(|head| owner_only(head));
+        let clause = format!(
+            "returns the key-value pairs of the parsed `{}`, or an empty array when the JSON is invalid.",
+            effect.subject
+        );
+        return Ok(match owner {
+            Some(owner) => format!("{owner} {clause}"),
+            None => clause,
+        });
+    }
     if spec
         .effects
         .iter()
@@ -6708,6 +6755,17 @@ mod reduction_binder_tests {
             let last = spec.effects.last().expect("return");
             assert_eq!(last.object, "x_hi * y_hi + high1 + high2", "{text}");
         }
+    }
+
+    #[test]
+    fn a_json_pairs_recovery_is_one_value() {
+        let spec = project_prose(
+            "t",
+            "`parseHeadersToArray` returns the key-value pairs of the parsed `headersJson`, or an empty array when the JSON is invalid",
+        )
+        .expect("json pairs");
+        assert_eq!(spec.effects[0].kind, "json_pairs");
+        assert_eq!(spec.effects[0].subject, "headersJson");
     }
 
     #[test]

@@ -1710,6 +1710,13 @@ words (`selected type` -> `selectedType`) and keeps the exclusions' case
 reader is the writer's inverse for the array/filter/join spelling; a different
 separator or a truthiness choice is stated, not assumed.
 
+**A JSON key-value recovery is one body.** `returns the key-value pairs of the
+parsed `X`, or an empty array when the JSON is invalid` parses `X`, rejects a
+non-object or an array, maps `Object.entries` to `{ key, value: String(value) }`,
+and returns `[]` when the parse throws. The source is the signature's single
+string parameter: the sentence names the parsed form, not the raw argument. A
+different shape or a missing string parameter refuses.
+
 **A collection quantifier is one body.** `returns whether any|all <p> in <xs>
 satisfies <c>` carries the binder, the collection, and the predicate; `any` and
 `all` differ only in the empty case. TypeScript spells `xs.some((p) => c)` and

@@ -628,6 +628,16 @@ pub fn quantify_sentence(
     )
 }
 
+/// The key-value pairs of a parsed JSON object, or an empty array when the
+/// JSON is invalid.
+pub fn json_pairs_sentence(name: &str, source: &str) -> String {
+    format!(
+        "{} returns the key-value pairs of the parsed {}, or an empty array when the JSON is invalid.",
+        fence(name),
+        fence(source)
+    )
+}
+
 /// A guarded list: values kept when they are not an excluded literal, joined
 /// by a separator.
 pub fn guarded_join_sentence(name: &str, terms: &[(String, String)], separator: &str) -> String {

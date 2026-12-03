@@ -316,6 +316,11 @@ pub enum Body {
         terms: Vec<(String, String)>,
         separator: String,
     },
+    /// The key-value pairs of a parsed JSON object, or an empty array when the
+    /// JSON is invalid.
+    JsonPairs {
+        source: String,
+    },
     /// A nullish fallback: the first present value, or the default. Each value
     /// is an expression that may be absent; the default is a value.
     Fallback {
@@ -480,6 +485,7 @@ fn expression_shaped(spec: &Spec) -> bool {
                 | "last_segment"
                 | "path_tail"
                 | "guarded_join"
+                | "json_pairs"
                 | "fallback"
                 | "fallback_default"
                 | "fold"
@@ -665,6 +671,15 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
         return Ok(Body::Fallback {
             values,
             default: default.object.clone(),
+        });
+    }
+    if let Some(effect) = spec
+        .effects
+        .iter()
+        .find(|effect| effect.kind == "json_pairs")
+    {
+        return Ok(Body::JsonPairs {
+            source: effect.subject.clone(),
         });
     }
     if let Some(join) = spec
@@ -2327,6 +2342,11 @@ pub fn signature(name: &str, body: &Body) -> Signature {
                 ret: Type::String,
             }
         }
+        Body::JsonPairs { source } => Signature {
+            name: name.to_string(),
+            params: vec![(source.clone(), Type::String)],
+            ret: Type::String,
+        },
         Body::GuardedJoin { .. } => Signature {
             name: name.to_string(),
             params: Vec::new(),

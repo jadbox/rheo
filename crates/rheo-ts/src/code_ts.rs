@@ -569,6 +569,21 @@ fn body_open(text: &str) -> Option<usize> {
     first
 }
 
+/// The canonical JSON key-value recovery: parse, shape-check, map; an invalid
+/// JSON is an empty array. A bounded inverse of the writer.
+fn json_pairs_body(name: &str, body: &str) -> Option<String> {
+    let flat: String = body.split_whitespace().collect();
+    let rest = flat.strip_prefix("try{constparsed=JSON.parse(")?;
+    let suffix = ");if(typeofparsed!==\"object\"||parsed===null||Array.isArray(parsed)){return[];}returnObject.entries(parsed).map(([key,value])=>({key,value:String(value)}));}catch{return[];}";
+    let (source, rest) = rest.split_once(suffix)?;
+    if !rest.is_empty() || source.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "`{name}` returns the key-value pairs of the parsed `{source}`, or an empty array when the JSON is invalid."
+    ))
+}
+
 /// The canonical `normalizeModelName` body: trim, split on the path
 /// separators, keep the two-segment form, else the last segment. A bounded
 /// inverse of the writer; a different body stays the generic sequence.
@@ -587,6 +602,9 @@ fn path_tail_body(name: &str, body: &str) -> Option<String> {
 
 fn explain_body(name: &str, body: &str) -> Result<String, String> {
     if let Some(sentence) = path_tail_body(name, body) {
+        return Ok(sentence);
+    }
+    if let Some(sentence) = json_pairs_body(name, body) {
         return Ok(sentence);
     }
     let mut rest = body.trim();
@@ -3752,6 +3770,9 @@ pub fn request_loop(
     let guarded_join_request = declared
         .as_deref()
         .and_then(|signature| guarded_join_request(&clause, signature));
+    let json_pairs_request = declared
+        .as_deref()
+        .and_then(|signature| json_pairs_request(&clause, signature));
     let web_header = header_fallback(&clause);
     // A projection is the sentence's only when it is a synthesizable body. A
     // prose phrase can project to a predicate effect the writer does not own;
@@ -3763,7 +3784,9 @@ pub fn request_loop(
     } else {
         None
     };
-    let spec = if let Some(sentence) = &guarded_join_request {
+    let spec = if let Some(sentence) = &json_pairs_request {
+        rheo_reason::adapter::project_prose("request", sentence)?
+    } else if let Some(sentence) = &guarded_join_request {
         rheo_reason::adapter::project_prose("request", sentence)?
     } else if let Some(sentence) = &path_tail {
         rheo_reason::adapter::project_prose("request", sentence)?
@@ -3813,6 +3836,38 @@ pub fn request_loop(
 
 /// `named f(x: number): boolean that …` -> `(x: number): boolean`.
 /// A TS return is `:` or `=>`; the shared signature parser only knows `->`.
+/// `returns the key-value pairs of the parsed header object, or an empty array
+/// when the JSON is invalid`: the source is the single string parameter, since
+/// the sentence names the parsed form, not the raw argument.
+fn json_pairs_request(clause: &str, signature: &str) -> Option<String> {
+    let lower = clause.trim().trim_end_matches('.').to_lowercase();
+    lower.strip_prefix("returns the key-value pairs of the parsed ")?;
+    if !lower.contains(", or an empty array when the json is invalid") {
+        return None;
+    }
+    let source = only_string_param(signature)?;
+    Some(format!(
+        "returns the key-value pairs of the parsed `{source}`, or an empty array when the JSON is invalid."
+    ))
+}
+
+/// The signature's single `string` parameter, if exactly one is declared.
+fn only_string_param(signature: &str) -> Option<String> {
+    let inner = signature.strip_prefix('(')?;
+    let close = inner.find(')')?;
+    let mut found = None;
+    for param in inner[..close].split(',') {
+        let (name, ty) = param.split_once(':')?;
+        if ty.trim() == "string" {
+            if found.is_some() {
+                return None;
+            }
+            found = Some(name.trim().to_string());
+        }
+    }
+    found
+}
+
 /// `keeps the selected type and sort by values that are not All or relevance
 /// and joins the results with a comma`: a guarded list over the object
 /// parameter's fields. The field nouns resolve to the declared object's
@@ -4094,6 +4149,9 @@ fn ts_statements(body: &rheo_reason::adapter::Body) -> Result<Option<String>, St
             out.push_str(&format!("  return {};\n", ts_chain(transform)?));
             Ok(Some(out))
         }
+        Body::JsonPairs { source } => Ok(Some(format!(
+            "  try {{\n    const parsed = JSON.parse({source});\n    if (typeof parsed !== \"object\" || parsed === null || Array.isArray(parsed)) {{\n      return [];\n    }}\n    return Object.entries(parsed).map(([key, value]) => ({{ key, value: String(value) }}));\n  }} catch {{\n    return [];\n  }}\n"
+        ))),
         Body::PathTail { source } => Ok(Some(format!(
             "  const trimmed = {source}.trim();\n  if (!trimmed) {{\n    return \"\";\n  }}\n  const segments = trimmed.split(/[\\\\/]/);\n  if (segments.length === 2 && segments[0] && segments[1]) {{\n    return `${{segments[0]}}/${{segments[1]}}`;\n  }}\n  const last = segments[segments.length - 1];\n  return last || trimmed;\n"
         ))),
@@ -5202,7 +5260,8 @@ fn ts_expression(body: &rheo_reason::adapter::Body) -> Result<String, String> {
         | Body::Recover { .. }
         | Body::Sequence { .. }
         | Body::SequenceBody { .. }
-        | Body::PathTail { .. } => Err(
+        | Body::PathTail { .. }
+        | Body::JsonPairs { .. } => Err(
             "a statement body (state or guard chain) needs a statement emitter; \
              the TypeScript adapter emits expressions only"
                 .to_string(),
@@ -5722,6 +5781,28 @@ mod tests {
         let spec = rheo_reason::adapter::project_prose("t", &explanation).expect("project");
         let made = synthesize_spec(&spec, "export function f(x: number): void").expect("emit");
         assert_eq!(made.source, source);
+    }
+
+    #[test]
+    fn a_json_pairs_recovery_round_trips() {
+        let source = "export function parseHeadersToArray(headersJson: string): { key: string; value: string }[] {\n  try {\n    const parsed = JSON.parse(headersJson);\n    if (typeof parsed !== \"object\" || parsed === null || Array.isArray(parsed)) {\n      return [];\n    }\n    return Object.entries(parsed).map(([key, value]) => ({ key, value: String(value) }));\n  } catch {\n    return [];\n  }\n}\n";
+        let explanation = explain_function(source, "parseHeadersToArray").expect("explain");
+        assert!(
+            explanation.contains("the key-value pairs of the parsed `headersJson`"),
+            "{explanation}"
+        );
+        let spec = rheo_reason::adapter::project_prose("t", &explanation).expect("project");
+        let made = synthesize_spec(
+            &spec,
+            "export function parseHeadersToArray(headersJson: string): { key: string; value: string }[]",
+        )
+        .expect("emit");
+        assert_eq!(made.source, source);
+        let (constructed, _, _) = request_loop(
+            "add a function named parseHeadersToArray(headersJson: string): { key: string; value: string }[] that returns the key-value pairs of the parsed header object, or an empty array when the JSON is invalid",
+        )
+        .expect("construct");
+        assert_eq!(constructed.source, source);
     }
 
     #[test]
