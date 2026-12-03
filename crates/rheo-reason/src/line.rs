@@ -22,6 +22,9 @@ pub enum TokenKind {
     ReturnKw,
     DeclAssign,
     Assign,
+    /// `+=`, `-=`, `<<=`, …: a write of a computed value, not a declaration
+    /// and not a plain assignment (AGENTS 16).
+    CompoundAssign,
     Op,
     Literal,
     Comment,
@@ -217,15 +220,20 @@ fn lex_into(language: Language, text: &str, base: usize, out: &mut Vec<Token>) {
             push(out, TokenKind::Literal, base + start, base + at);
             continue;
         }
-        // declaration assignment versus assignment
-        if ch == b':' && bytes.get(at + 1) == Some(&b'=') {
-            push(out, TokenKind::DeclAssign, base + at, base + at + 2);
-            at += 2;
-            continue;
-        }
-        if ch == b'=' && !matches!(bytes.get(at + 1), Some(b'=' | b'>' | b'~')) {
-            push(out, TokenKind::Assign, base + at, base + at + 1);
-            at += 1;
+        // One longest-match operator run. `=` alone is an assignment; a run
+        // that ends in `=` (other than `==`, `!=`, `<=`, `>=`, `=>`) is a
+        // compound write; `:=` is a declaration. Testing only the next byte
+        // would read the `=` of `==` or `+=` as an `Assign` (AGENTS 16).
+        if let Some(op) = operator_at(&text[at..]) {
+            let kind = match op {
+                ":=" => TokenKind::DeclAssign,
+                "=" => TokenKind::Assign,
+                "==" | "===" | "!=" | "!==" | "<=" | ">=" | "=>" => TokenKind::Op,
+                _ if op.ends_with('=') => TokenKind::CompoundAssign,
+                _ => TokenKind::Op,
+            };
+            push(out, kind, base + at, base + at + op.len());
+            at += op.len();
             continue;
         }
         if ch == b';' {
@@ -241,6 +249,17 @@ fn lex_into(language: Language, text: &str, base: usize, out: &mut Vec<Token>) {
         push(out, TokenKind::Op, base + at, base + at + 1);
         at += 1;
     }
+}
+
+/// The longest operator at the start of `text`, if any. Longest first, so
+/// `>>=` is not read as `>>` then `=`.
+fn operator_at(text: &str) -> Option<&'static str> {
+    const OPERATORS: &[&str] = &[
+        ">>>=", "===", "!==", "<<=", ">>=", "**=", "&&=", "||=", "??=", ">>>", "==", "!=", "<=",
+        ">=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", ":=", "<<", ">>", "=>", "->", "&&",
+        "||", "++", "--", "??", "?.", "::", "**", "..", "=",
+    ];
+    OPERATORS.iter().find(|op| text.starts_with(**op)).copied()
 }
 
 /// A string prefix immediately before its quote: Rust `b`/`c`, Python
@@ -484,6 +503,40 @@ mod tests {
         let source = "x := `name`";
         let mask = mask(Language::Go, source);
         assert!(!mask[source.find("name").unwrap()], "{source}");
+    }
+
+    #[test]
+    fn a_compound_assign_is_not_an_assign() {
+        let of = |language, text: &str, kind| {
+            lex(language, text)
+                .iter()
+                .filter(|token| token.kind == kind)
+                .count()
+        };
+        assert_eq!(
+            of(Language::Rust, "if a == b { t += v; }", TokenKind::Assign),
+            0
+        );
+        assert_eq!(
+            of(
+                Language::Rust,
+                "if a == b { t += v; }",
+                TokenKind::CompoundAssign
+            ),
+            1
+        );
+        assert_eq!(of(Language::Rust, "t = v;", TokenKind::Assign), 1);
+        assert_eq!(
+            of(Language::Rust, "t <<= 2; u => v", TokenKind::CompoundAssign),
+            1
+        );
+        assert_eq!(of(Language::Go, "x := f()", TokenKind::DeclAssign), 1);
+        assert_eq!(of(Language::Go, "x := f()", TokenKind::Assign), 0);
+        assert_eq!(of(Language::Ts, "a === b; c ??= d", TokenKind::Assign), 0);
+        assert_eq!(
+            of(Language::Ts, "a === b; c ??= d", TokenKind::CompoundAssign),
+            1
+        );
     }
 
     #[test]
