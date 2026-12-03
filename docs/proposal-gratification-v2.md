@@ -1185,7 +1185,16 @@ carry a verb, so noun coordination stays whole. The Go chapter 2 gate measures
 relation refusal is **540 / 58,711** chars, `claim_parse_miss` 243 / 17,472,
 `no_verb` 308 / 21,630.
 
-**C7.10 next law (P0).** A precision-gated relation admission **per clause**:
+**C7.12 next law (P0).** A clause has **one matrix verb**. The relation parser
+currently treats every verb-form token, including noun homographs, as a
+relation verb: the copular `The long-term aim is Data-like reasoning ...`
+yields eight overlapping parses (`term`, `aim`, `like`, `code`, ...). The
+finite-verb test `review::is_clause` moves into the shared clause reader and
+selects the first finite matrix verb after the subject; a noun that is also a
+verb is finite only with an auxiliary or inflection. Admit one relation per
+clause; a clause with no finite verb refuses by name.
+
+**C7.10 (after C7.12).** A precision-gated relation admission **per clause**:
 admit one named relation class only when the extractor's gold precision stays
 at or above the 70% gate; otherwise the named refusal stands. The earlier
 sentence-level one-per-unclaimed-sentence gate was 61% and must be re-measured
