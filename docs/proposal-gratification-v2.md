@@ -30,7 +30,7 @@ move may not change.
 
 ## 1. The spine
 
-| projection | frozen | movable | goal | oracle |
+| projection | frozen | movable | objective | oracle |
 | --- | --- | --- | --- | --- |
 | **repair** | test / repro / public API / goal | source spans | green | compiler + test + goal |
 | **concision** | contract / goal / type / covering test | body spans | most direct operation | round-trip + test + goal |
@@ -46,9 +46,10 @@ finding with two citations, and a concision move that would change the contract
 is refused. Illogicality and concision are the same search with the contract
 frozen, not two subsystems.
 
-The **goal** is the app's or paper's law: a declared claim or invariant with a
-named oracle (`rheo.toml [frozen] goals`, the Live contracts, a policy check, a
-modality check, the covering test). The contract is the local shadow; the goal
+The `objective` column is the outcome; the frozen **goal** is the declared
+invariant — the app's or paper's law: a claim or invariant with a named oracle
+(`rheo.toml [frozen] goals`, the Live contracts, a policy check, a modality
+check, the covering test). The contract is the local shadow; the goal
 is the object. A goal with no oracle refuses; a rewrite that keeps the contract
 but enters a goal is `goal_violation`.
 
