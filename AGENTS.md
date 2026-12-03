@@ -332,6 +332,17 @@ review rules for every change.
     survives; a claim that survives its own retraction without a second
     attested support.
 
+37. **A parse miss names the cue it lacks.** `claim_parse_miss` is partitioned
+    into `claim_negative_miss`, `claim_copula_miss`, `claim_auxiliary_miss`,
+    and `claim_no_shape_miss`, each with the per-sentence sentence and cause.
+    A copular negative (`X is not Y`) is a visible negative candidate; a
+    content verb after `not` (`was not possessed by`) keeps its own predicate.
+    Measured (40 docs): negative **158/13,193**, copula **117/10,370**,
+    no-shape **112/8,685**, auxiliary **7/461**; candidate 677. An event and a
+    claim are independent supports: retracting either leaves the other answer,
+    removing both abstains. Falsifier: a negative sentence admitted as a
+    positive claim, or a copular negative with no named cause.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

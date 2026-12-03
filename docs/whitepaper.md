@@ -740,6 +740,11 @@ whole, so the head's negation never reaches a later conjunct: `A loop is not an
 unknown shape, and a sequence is a body` is one negative claim, not a negative
 claim about the sequence.
 
+**A copula can be denied.** `X is not Y` is one negative candidate; the copula
+is the denied predicate. A content verb after `not` keeps its own predicate
+(`was not possessed by` is a passive, not a copular denial). A negative
+candidate is visible and never a cut.
+
 **A contradiction needs two claims.** One sentence that yields both a positive
 and a negative fact (a `no` subject and an affirmative clause) is not evidence
 against itself; the report would quote one span twice. The pair requires two

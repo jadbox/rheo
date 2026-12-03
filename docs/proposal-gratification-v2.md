@@ -1198,13 +1198,26 @@ claims rise to **1291**. The counterfactual row "What does Mipham summarize?"
 now expects `answer` because the admitted claim is a second support after the
 event retraction; the event-only question stays `unknown`.
 
-**C7.13 next law (P0).** `claim_parse_miss` is now the largest cause (**442 /
-36,809** chars). Partition it by reader cause — copular, negative, auxiliary,
-or no admitted shape — and implement the largest partitionable class. The
-event-only question must not borrow a claim's support: a retraction test names
-the surviving support and its kind.
+**C7.13 parse-miss partition (landed 2026-12-03).** `claim_parse_miss` is
+partitioned into four named causes with per-sentence evidence:
+`claim_negative_miss`, `claim_copula_miss`, `claim_auxiliary_miss`, and
+`claim_no_shape_miss`. The negative reader falls back to a copula when no
+content verb follows `not` (`X is not Y`); a content verb after `not` keeps its
+own predicate. Measured (40 docs): negative **158 / 13,193**, copula **117 /
+10,370**, no-shape **112 / 8,685**, auxiliary **7 / 461**; essential 1291,
+candidate 677. The event and claim are independent supports: retracting either
+leaves the other answer, and removing both abstains
+(`a_claim_and_an_event_are_independent_supports`).
 
-**C7.10 (after C7.13).** A precision-gated relation admission **per clause**:
+**C7.14 next law (P0).** The copula class (**117 / 10,370**) is now the largest
+single reader gap. A predicate reader for `X is <predicate>` that is neither
+the article/plural definition nor a denied copula: the object may be a
+predicate adjective, a proper value, a numeric value, or a clause. Each shape
+must name its own claim kind; a clause complement must not be flattened into a
+definition. Falsifier: a copular sentence whose object is a clause becomes a
+definition, or a negative copula becomes a positive claim.
+
+**C7.10 (after C7.14).** A precision-gated relation admission **per clause**:
 admit one named relation class only when the extractor's gold precision stays
 at or above the 70% gate; otherwise the named refusal stands. The earlier
 sentence-level one-per-unclaimed-sentence gate was 61% and must be re-measured
