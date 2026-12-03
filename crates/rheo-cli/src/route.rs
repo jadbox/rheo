@@ -86,6 +86,8 @@ pub(crate) struct Common {
     pub sarif: Option<String>,
     /// Where a repair run writes its candidate order, one JSON row each.
     pub trace: Option<String>,
+    /// Paths the repair may not edit, relative to the root or absolute.
+    pub frozen: Vec<PathBuf>,
     /// Wall-clock budget for one reproduction or dependency command.
     pub timeout: Option<u64>,
     /// Refuse before a repair if the volume has less free space than this.
@@ -108,6 +110,7 @@ pub(crate) fn parse_common(args: &[String]) -> Result<Option<Common>, String> {
     let mut lsp = None;
     let mut sarif = None;
     let mut trace = None;
+    let mut frozen = Vec::new();
     let mut timeout = None;
     let mut min_free_mb = None;
     let mut rest = Vec::new();
@@ -194,6 +197,13 @@ pub(crate) fn parse_common(args: &[String]) -> Result<Option<Common>, String> {
                 timeout = Some(parsed);
                 index += 2;
             }
+            "--frozen" => {
+                frozen.push(PathBuf::from(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--frozen` requires a path".to_string())?,
+                ));
+                index += 2;
+            }
             "--min-free-mb" => {
                 let value = args
                     .get(index + 1)
@@ -252,6 +262,7 @@ pub(crate) fn parse_common(args: &[String]) -> Result<Option<Common>, String> {
         lsp,
         sarif,
         trace,
+        frozen,
         timeout,
         min_free_mb,
         rest,

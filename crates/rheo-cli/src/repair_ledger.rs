@@ -21,6 +21,11 @@ pub(crate) fn digest_output(output: &std::process::Output) -> String {
     format!("{:016x}", fnv1a64(&bytes))
 }
 
+pub(crate) fn digest_file(path: &Path) -> Result<String, String> {
+    let bytes = std::fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    Ok(format!("{:016x}", fnv1a64(&bytes)))
+}
+
 pub(crate) fn digest_edits(source: &str, title: &str, edits: &[plugin_api::FileEdit]) -> String {
     let mut text = format!("{source}|{title}");
     for edit in edits {
@@ -51,6 +56,7 @@ pub(crate) struct RepairFacts<'a> {
     pub red_digest: &'a str,
     pub green_digest: &'a str,
     pub edit_digest: &'a str,
+    pub frozen: &'a [(std::path::PathBuf, String)],
     pub live: &'a Witness,
 }
 
@@ -65,7 +71,7 @@ fn build(facts: &RepairFacts<'_>) -> Ledger {
         Witness::LiveTest { mutant_digest, .. } => mutant_digest.clone(),
         Witness::Unknown { .. } => facts.red_digest.to_string(),
     };
-    let observations = vec![
+    let mut observations = vec![
         Observation {
             id: "red".to_string(),
             scheme: "process".to_string(),
@@ -119,16 +125,27 @@ fn build(facts: &RepairFacts<'_>) -> Ledger {
             tier: Tier::Observed,
             payload: Some(facts.live.payload()),
         },
-        Observation {
-            id: "undo".to_string(),
-            scheme: "undo".to_string(),
-            subject: facts.plan_id.to_string(),
-            span: None,
-            digest: None,
-            tier: Tier::Observed,
-            payload: Some(facts.session.to_string()),
-        },
     ];
+    for (index, (path, digest)) in facts.frozen.iter().enumerate() {
+        observations.push(Observation {
+            id: format!("frozen-{index}"),
+            scheme: "frozen".to_string(),
+            subject: path.display().to_string(),
+            span: None,
+            digest: Some(digest.clone()),
+            tier: Tier::Observed,
+            payload: Some("frozen".to_string()),
+        });
+    }
+    observations.push(Observation {
+        id: "undo".to_string(),
+        scheme: "undo".to_string(),
+        subject: facts.plan_id.to_string(),
+        span: None,
+        digest: None,
+        tier: Tier::Observed,
+        payload: Some(facts.session.to_string()),
+    });
 
     let red = GroundAtom::new("failed", vec![facts.repro.to_string()]);
     let candidate = GroundAtom::new("candidate", vec![facts.action.to_string()]);
@@ -196,7 +213,11 @@ fn build(facts: &RepairFacts<'_>) -> Ledger {
         rule: "undo_ready".to_string(),
         premises: vec![undo_premise],
         conclusion: claim.clone(),
-        observations: vec!["undo".to_string(), "live".to_string()],
+        observations: {
+            let mut ids = vec!["undo".to_string(), "live".to_string()];
+            ids.extend((0..facts.frozen.len()).map(|index| format!("frozen-{index}")));
+            ids
+        },
         payload: None,
         tier: Tier::Observed,
     });
@@ -216,6 +237,7 @@ pub(crate) fn pack() -> Result<RulePack, String> {
     pack.allow_scheme("candidate");
     pack.allow_scheme("edit");
     pack.allow_scheme("live");
+    pack.allow_scheme("frozen");
     pack.allow_scheme("undo");
     pack.add(Red)?;
     pack.add(Candidate)?;
@@ -379,6 +401,7 @@ mod tests {
             red_digest: "red",
             green_digest: "green",
             edit_digest: "edit",
+            frozen: &[],
             live,
         }
     }

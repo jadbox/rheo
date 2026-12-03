@@ -1134,6 +1134,23 @@ is only 2.3% shorter because the essential quarter is small. The next test is a
 **reader law for the no-verb/auxiliary class**; document-set identity (10 claim
 keys, 5 sentences) is real but secondary.
 
+**R1 first slice (2026-12-03).** `--frozen` guards candidate edits by path;
+the `repair/v1` ledger records each frozen path with an FNV digest, and
+`rheo receipt --ledger` recomputes it, failing if the file changed.
+`rheo receipt --assess FILE[:FN] --goal CLAIM` is a read-only assess: it prints
+the audit's operation/contract line, the declared goal (`not run`), and the
+named refusal, and writes nothing. Tests: a frozen source edit refuses, the
+Go attested fix records `main_test.go`, a changed frozen file fails the
+receipt, and the assess receipt reads `area`. **Boundary:** the multi-step
+planner path is not yet frozen-guarded, and the frozen observation is in
+`repair/v1`, not `repair-plan/v1`.
+
+**C7.1 separator slice (2026-12-03).** The punctuation word is a shared
+spelling: `separator_key` canonicalizes `comma` to `", "` in the body key, so
+the prose `comma` and the code literal are the same operation. The comma
+filter-join and list-join pairs now match; the Rust table is **8 equal, 3 named
+gaps** (digit count, `divmod` quote, non-normalised `+` order).
+
 **P1 items.** C7.5 document-set fold (the 40 docs are a set: same key across
 docs, cross-doc contradiction with two citations); C7.6 a counterexample
 corpus (one named fixture per measured wrong rewrite) plus an adapter-thinness

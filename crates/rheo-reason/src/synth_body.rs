@@ -346,18 +346,31 @@ impl Body {
                 *condition = rename_binder(condition, item, "_0");
                 *item = "_0".to_string();
             }
-            Body::Render { param, value, .. } => {
+            Body::Render {
+                param,
+                value,
+                separator,
+                ..
+            } => {
                 *value = rename_binder(value, param, "_0");
                 *param = "_0".to_string();
+                *separator = separator_key(separator);
+            }
+            Body::Join { separator, .. }
+            | Body::ListJoin { separator, .. }
+            | Body::GuardedJoin { separator, .. } => {
+                *separator = separator_key(separator);
             }
             Body::FilterJoin {
                 param,
                 condition,
                 map,
+                separator,
                 ..
             } => {
                 *condition = rename_binder(condition, param, "_0");
                 *param = "_0".to_string();
+                *separator = separator_key(separator);
                 if let Some((map_param, map_value)) = map {
                     *map_value = rename_binder(map_value, map_param, "_1");
                     *map_param = "_1".to_string();
@@ -383,6 +396,20 @@ impl Body {
             // alpha-normalise; a named gap, never a silent merge.
             _ => {}
         }
+    }
+}
+
+/// A separator's spelling, not its value. The adapters already resolve the
+/// punctuation words; the key must use the same table or a prose `comma` and
+/// a code `", "` are different operations.
+fn separator_key(separator: &str) -> String {
+    match separator.trim() {
+        "comma" => "\", \"".to_string(),
+        "semicolon" => "\";\"".to_string(),
+        "space" => "\" \"".to_string(),
+        "pipe" => "\"|\"".to_string(),
+        "newline" => "\"\\n\"".to_string(),
+        other => other.to_string(),
     }
 }
 

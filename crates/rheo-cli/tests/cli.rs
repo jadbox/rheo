@@ -1536,6 +1536,8 @@ fn fix_requires_a_red_reproduction_and_keeps_only_a_green_patch() {
             "--repro",
             "go test ./...",
             "--allow-unsandboxed",
+            "--frozen",
+            "main_test.go",
             "--session",
             &session,
             "Fix the failing request",
@@ -1572,6 +1574,18 @@ fn fix_requires_a_red_reproduction_and_keeps_only_a_green_patch() {
         "{receipt_out}"
     );
     assert!(receipt_out.contains("changed: 1"), "{receipt_out}");
+    assert!(receipt_out.contains("frozen: 1"), "{receipt_out}");
+    assert!(receipt_out.contains("main_test.go"), "{receipt_out}");
+
+    // The frozen test file is a commitment: changing it fails the receipt.
+    fs::write(dir.join("main_test.go"), "package main\n").expect("tamper frozen");
+    let frozen = Command::new(binary())
+        .args(["receipt", "--ledger", certificate])
+        .output()
+        .expect("frozen receipt");
+    assert_ne!(frozen.status.code(), Some(0));
+    let frozen_err = String::from_utf8_lossy(&frozen.stderr);
+    assert!(frozen_err.contains("frozen"), "{frozen_err}");
 
     let text = fs::read_to_string(certificate).expect("ledger");
     let tampered = text.replace(
@@ -1607,6 +1621,91 @@ fn fix_requires_a_red_reproduction_and_keeps_only_a_green_patch() {
             .expect("main.go")
             .contains("r.ParseForm()")
     );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn fix_refuses_a_candidate_that_edits_a_frozen_path() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("agent-frozen-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("frozen root");
+    fs::write(dir.join("go.mod"), "module example.com/frozen\n\ngo 1.20\n").expect("go.mod");
+    fs::write(
+        dir.join("main.go"),
+        "package main\n\nimport \"net/http\"\n\nfunc handler(w http.ResponseWriter, r *http.Request) {\n\tname := r.Form[\"name\"]\n\t_ = name\n}\n\nfunc main() {\n\thttp.HandleFunc(\"/\", handler)\n\thttp.ListenAndServe(\":0\", nil)\n}\n",
+    )
+    .expect("main.go");
+    fs::write(
+        dir.join("main_test.go"),
+        "package main\n\nimport (\n\t\"net/http/httptest\"\n\t\"net/url\"\n\t\"strings\"\n\t\"testing\"\n)\n\nfunc TestForm(t *testing.T) {\n\tform := url.Values{\"name\": {\"Ada\"}}\n\treq := httptest.NewRequest(\"POST\", \"/\", strings.NewReader(form.Encode()))\n\treq.Header.Set(\"Content-Type\", \"application/x-www-form-urlencoded\")\n\trec := httptest.NewRecorder()\n\thandler(rec, req)\n\tif rec.Code != 200 || rec.Body.String() != \"hello Ada\" {\n\t\tt.Fatalf(\"status=%d body=%q\", rec.Code, rec.Body.String())\n\t}\n}\n",
+    )
+    .expect("main_test.go");
+    let session = format!("frozen-{}", std::process::id());
+    let output = Command::new(binary())
+        .args([
+            "ask",
+            "--root",
+            dir.to_str().expect("path"),
+            "--repro",
+            "go test ./...",
+            "--allow-unsandboxed",
+            "--frozen",
+            "main.go",
+            "--session",
+            &session,
+            "Fix the failing request",
+        ])
+        .output()
+        .expect("frozen fix");
+    assert_ne!(output.status.code(), Some(0));
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(text.contains("frozen"), "{text}");
+    assert!(text.contains("main.go"), "{text}");
+    assert!(
+        !fs::read_to_string(dir.join("main.go"))
+            .expect("main.go")
+            .contains("r.ParseForm()"),
+        "frozen source was edited"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn receipt_assesses_a_function_read_only() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("assess-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("assess root");
+    let file = dir.join("area.rs");
+    fs::write(&file, "pub fn area(w: f64, h: f64) -> f64 { w * h }\n").expect("area.rs");
+    let target = format!("{}:area", file.display());
+    let output = Command::new(binary())
+        .args([
+            "receipt",
+            "--assess",
+            &target,
+            "--goal",
+            "the area is nonnegative",
+        ])
+        .output()
+        .expect("assess");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    assert!(stdout.contains("assess:"), "{stdout}");
+    assert!(stdout.contains("area"), "{stdout}");
+    assert!(
+        stdout.contains("goal: declared: the area is nonnegative"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("refusal: none"), "{stdout}");
     let _ = fs::remove_dir_all(&dir);
 }
 

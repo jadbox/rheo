@@ -27,6 +27,7 @@ struct Request {
     lsp: Option<String>,
     sarif: Option<String>,
     trace: Option<PathBuf>,
+    frozen: Vec<PathBuf>,
     timeout: Option<u64>,
     min_free_mb: Option<u64>,
 }
@@ -153,6 +154,17 @@ fn finish_repair(
     red: &std::process::Output,
 ) -> Result<ExitCode, String> {
     let red_digest = crate::repair_ledger::digest_output(red);
+    let mut frozen = Vec::new();
+    for path in &request.frozen {
+        let full = if path.is_absolute() {
+            path.clone()
+        } else {
+            root.join(path)
+        };
+        let digest = crate::repair_ledger::digest_file(&full)
+            .map_err(|error| format!("frozen `{}`: {error}", full.display()))?;
+        frozen.push((path.clone(), digest));
+    }
     let live = match (&success.mutant_killed, &success.mutant_digest) {
         (Some(killed), Some(digest)) => Witness::LiveTest {
             red_before: true,
@@ -175,6 +187,7 @@ fn finish_repair(
         red_digest: &red_digest,
         green_digest: &success.green_digest,
         edit_digest: &success.edit_digest,
+        frozen: &frozen,
         live: &live,
     })?;
     let certificate = crate::ledger_io::write(root, &success.plan_id, &ledger)?;
@@ -385,6 +398,7 @@ fn print_repair_success(
                 ("attempts", Json::number(success.attempts)),
                 ("timeout", request.timeout.map_or(Json::Null, Json::number)),
                 ("verified", Json::bool(true)),
+                ("frozen", Json::number(request.frozen.len())),
                 (
                     "ledger",
                     Json::string(format!("recoverable({})", success.plan_id))
@@ -407,6 +421,12 @@ fn print_repair_success(
         println!("certificate: {}", certificate.display());
         println!("repro: {} (passes after)", request.repro);
         println!("{live}");
+        if !request.frozen.is_empty() {
+            println!("frozen: {}", request.frozen.len());
+            for path in &request.frozen {
+                println!("  {}", path.display());
+            }
+        }
         println!(
             "undo: rheo undo --session {session} --root {}",
             root.display()
@@ -781,6 +801,12 @@ impl Candidate {
     }
 }
 
+fn frozen_match(path: &Path, root: &Path, frozen: &Path) -> bool {
+    let path = path.strip_prefix(root).unwrap_or(path);
+    let frozen = frozen.strip_prefix(root).unwrap_or(frozen);
+    path == frozen || path.starts_with(frozen)
+}
+
 fn try_candidate(
     root: &Path,
     request: &Request,
@@ -788,6 +814,17 @@ fn try_candidate(
     candidate: &Candidate,
     attempts: usize,
 ) -> Result<Option<RepairSuccess>, String> {
+    if let Some(edit) = candidate.edits().iter().find(|edit| {
+        request
+            .frozen
+            .iter()
+            .any(|frozen| frozen_match(&edit.path, root, frozen))
+    }) {
+        return Err(format!(
+            "refused: candidate edits frozen path `{}`",
+            edit.path.display()
+        ));
+    }
     match &candidate.action {
         CandidateAction::Edits(edits) if !edits.is_empty() => {
             try_edits(root, request, session, candidate, attempts)
@@ -1476,6 +1513,7 @@ fn parse(args: &[String]) -> Result<Request, String> {
         lsp: common.lsp,
         sarif: common.sarif,
         trace: common.trace.map(PathBuf::from),
+        frozen: common.frozen,
         timeout: common.timeout,
         min_free_mb: common.min_free_mb,
     })

@@ -53,9 +53,7 @@ static ROWS: &[Row] = &[
         name: "filter_map_join",
         sentence: "`join_positives` keeps each `x` in `xs` when `x.len() > 0`, then joins the results with `comma`.",
         source: FILTER_SOURCE,
-        expect: Expect::Gap(
-            "the prose separator is the metavariable `comma`; the emitted separator is the literal \", \". No shared value table.",
-        ),
+        expect: Expect::Same,
         render: false,
     },
     Row {
@@ -92,10 +90,8 @@ static ROWS: &[Row] = &[
         name: "list_join",
         sentence: "`join` returns the `parts` joined by `comma`.",
         source: "pub fn join(parts: &[&str]) -> String {\n    parts.join(\", \")\n}\n",
-        expect: Expect::Gap(
-            "the default reader keeps `.join` uninterpreted (`Path::join` vs a slice join); the metavariable is the second cause",
-        ),
-        render: false,
+        expect: Expect::Same,
+        render: true,
     },
     Row {
         name: "list_join_literal",

@@ -272,6 +272,13 @@ review rules for every change.
     cut. Measured: 240 sentences / 33,232 chars (10.5%) in the 40 docs, 0
     contradictions.
 
+30. **A frozen path is a digest commitment, not a flag.** The repair ledger
+    records each frozen path and digest; the receipt recomputes it, and a
+    candidate that edits one refuses by name. An assess receipt is read-only:
+    operation/contract/goal/refusal, no write, no suite. Measured: the Go
+    attested fix records `main_test.go`, refuses a source edit, and fails the
+    receipt when the frozen test changes.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

@@ -14,6 +14,8 @@ use crate::ledger_io;
 
 pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
     let mut ledger_path: Option<String> = None;
+    let mut assess: Option<String> = None;
+    let mut goal: Option<String> = None;
     let mut as_json = false;
     let mut index = 0usize;
     while index < args.len() {
@@ -23,6 +25,22 @@ pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
                     .get(index + 1)
                     .ok_or("receipt: --ledger needs a path")?;
                 ledger_path = Some(value.clone());
+                index += 2;
+            }
+            "--assess" => {
+                assess = Some(
+                    args.get(index + 1)
+                        .ok_or("receipt: --assess needs FILE[:FN]")?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--goal" => {
+                goal = Some(
+                    args.get(index + 1)
+                        .ok_or("receipt: --goal needs a claim")?
+                        .clone(),
+                );
                 index += 2;
             }
             "--json" => {
@@ -35,6 +53,12 @@ pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
             }
             other => return Err(format!("receipt: unknown argument `{other}`")),
         }
+    }
+    if let Some(target) = assess {
+        if ledger_path.is_some() {
+            return Err("receipt: --assess and --ledger are separate receipts".to_string());
+        }
+        return assess_receipt(&target, goal.as_deref(), as_json);
     }
     let path = ledger_path.ok_or("receipt: --ledger <path> is required")?;
     let ledger = ledger_io::read(Path::new(&path))?;
@@ -89,6 +113,32 @@ pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
     } else {
         payload.strip_prefix("unknown: ").unwrap_or(payload)
     };
+    let root = Path::new(&path)
+        .parent()
+        .and_then(|parent| parent.parent())
+        .and_then(|parent| parent.parent());
+    let mut frozen = Vec::new();
+    for observation in ledger
+        .observations
+        .iter()
+        .filter(|observation| observation.scheme == "frozen")
+    {
+        let file = if Path::new(&observation.subject).is_absolute() {
+            std::path::PathBuf::from(&observation.subject)
+        } else {
+            root.ok_or("receipt: cannot resolve the frozen path root")?
+                .join(&observation.subject)
+        };
+        let digest = crate::repair_ledger::digest_file(&file)?;
+        if observation.digest.as_deref() != Some(digest.as_str()) {
+            return Err(format!(
+                "receipt: frozen path `{}` changed (ledger {}, now {digest})",
+                observation.subject,
+                observation.digest.as_deref().unwrap_or("none")
+            ));
+        }
+        frozen.push(json!({"path": observation.subject, "digest": digest}));
+    }
 
     if as_json {
         println!(
@@ -98,7 +148,7 @@ pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
                 "verified": true,
                 "changed": changed,
                 "changed_at": changed_at,
-                "frozen": [],
+                "frozen": frozen,
                 "tests": tests,
                 "live": live_text,
                 "unknown": unknown,
@@ -107,10 +157,79 @@ pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
         );
     } else {
         println!("changed: {changed} ({changed_at})");
-        println!("frozen: none (repair/v1)");
+        if frozen.is_empty() {
+            println!("frozen: none (repair/v1)");
+        } else {
+            println!("frozen: {}", frozen.len());
+            for frozen in &frozen {
+                println!(
+                    "  {} ({})",
+                    frozen["path"].as_str().unwrap_or(""),
+                    frozen["digest"].as_str().unwrap_or("")
+                );
+            }
+        }
         println!("tests: {tests}");
         println!("live: {live_text}");
         println!("unknown: {unknown}");
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Read-only assess receipt: the code reader's operation/contract line and the
+/// declared goal. It never writes and never runs the suite.
+fn assess_receipt(target: &str, goal: Option<&str>, as_json: bool) -> Result<ExitCode, String> {
+    let (file, name) = match target.rsplit_once(':') {
+        Some((file, name))
+            if !file.is_empty()
+                && !name.is_empty()
+                && name
+                    .chars()
+                    .all(|ch| ch.is_alphanumeric() || matches!(ch, '_' | '#' | '$' | '.')) =>
+        {
+            (file, Some(name))
+        }
+        _ => (target, None),
+    };
+    let report = rheo_code::code_reader::audit_report(Path::new(file))?;
+    let selected = if let Some(name) = name {
+        let line = report
+            .lines()
+            .find(|line| line.trim_start().starts_with(name))
+            .ok_or_else(|| format!("receipt: no function `{name}` in {file}"))?;
+        let header = report.lines().next().unwrap_or("");
+        format!("{header}\n{line}\n")
+    } else {
+        report
+    };
+    let refusal = selected
+        .lines()
+        .find_map(|line| {
+            line.split_once("refused: ")
+                .map(|(_, reason)| reason.trim())
+        })
+        .unwrap_or("none");
+    let goal = goal
+        .map(|claim| format!("declared: {claim} (not run)"))
+        .unwrap_or_else(|| "none declared".to_string());
+    if as_json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "assess": file,
+                "function": name,
+                "report": selected,
+                "goal": goal,
+                "refusal": refusal,
+                "read_only": true,
+            }))
+            .map_err(|error| format!("receipt: {error}"))?
+        );
+    } else {
+        println!("assess: {file}");
+        print!("{selected}");
+        println!("goal: {goal}");
+        println!("refusal: {refusal}");
     }
     Ok(ExitCode::SUCCESS)
 }
