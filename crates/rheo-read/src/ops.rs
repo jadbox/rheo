@@ -1322,6 +1322,7 @@ pub enum CoverageCause {
     ClaimCandidate,
     ClaimSpeculative,
     ClaimNegative,
+    ClaimRelationRefused,
     ClaimParseMiss,
     ClaimShapeMiss,
     ClaimSeamMiss,
@@ -1342,6 +1343,7 @@ impl CoverageCause {
             CoverageCause::ClaimCandidate => "claim_candidate",
             CoverageCause::ClaimSpeculative => "claim_speculative",
             CoverageCause::ClaimNegative => "claim_negative",
+            CoverageCause::ClaimRelationRefused => "claim_relation_refused",
             CoverageCause::ClaimParseMiss => "claim_parse_miss",
             CoverageCause::ClaimShapeMiss => "claim_shape_miss",
             CoverageCause::ClaimSeamMiss => "claim_seam_miss",
@@ -1362,6 +1364,7 @@ pub const COVERAGE_CAUSES: &[CoverageCause] = &[
     CoverageCause::ClaimCandidate,
     CoverageCause::ClaimSpeculative,
     CoverageCause::ClaimNegative,
+    CoverageCause::ClaimRelationRefused,
     CoverageCause::ClaimParseMiss,
     CoverageCause::ClaimShapeMiss,
     CoverageCause::ClaimSeamMiss,
@@ -1429,6 +1432,14 @@ fn claim_not_admitted_cause(
     }
     if crate::graph::speculative(sentence) {
         return CoverageCause::ClaimSpeculative;
+    }
+    if parses.iter().any(|parse| {
+        matches!(
+            parse.pattern.as_str(),
+            "relation_active" | "relation_passive" | "relation_reported"
+        )
+    }) {
+        return CoverageCause::ClaimRelationRefused;
     }
     let admitted_shape = |pattern: &str| {
         matches!(

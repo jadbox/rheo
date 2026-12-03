@@ -2714,6 +2714,10 @@ fn py_source(
         None => format!("{keyword}def {name}({params}):"),
     };
     match body {
+        rheo_reason::adapter::Body::QuotientRemainder { .. }
+        | rheo_reason::adapter::Body::DigitCount { .. } => {
+            Err("this row is emitted by its request writer, not the body emitter".to_string())
+        }
         rheo_reason::adapter::Body::FoldBy(_) => {
             Err("a fold with a stated step is not declared for Python".to_string())
         }

@@ -289,6 +289,8 @@ impl Body {
             Body::EmptyDefault { .. } => "empty_default",
             Body::Utf8Slice { .. } => "utf8_slice",
             Body::Fallback { .. } => "fallback",
+            Body::QuotientRemainder { .. } => "quotient_remainder",
+            Body::DigitCount { .. } => "digit_count",
             Body::FilterJoin { .. } => "filter_join",
             // A statement run whose value is an operation is that operation;
             // the prefix is the source's statements, not a second mechanism.
@@ -518,6 +520,15 @@ pub enum Body {
     },
     /// A body that is one code-shaped expression.
     Quote {
+        value: String,
+    },
+    /// `X / N, X % N`: the quotient and remainder are one value product.
+    QuotientRemainder {
+        value: String,
+        divisor: String,
+    },
+    /// `how many digits X has`: the base-10 length of the absolute value.
+    DigitCount {
         value: String,
     },
     /// A keyed minimum: the element or its index, with the stated tie, key
@@ -902,6 +913,36 @@ fn expression_tail_at(spec: &Spec) -> Option<usize> {
     (count == 1).then_some(start)
 }
 
+/// `(value) / 100, (value) % 100` or `(value / 100, value % 100)`: one
+/// quotient/remainder product. Parentheses around a single term and the outer
+/// tuple are spelling; the operands must agree.
+fn quotient_remainder_parts(object: &str) -> Option<(String, String)> {
+    let text = object.trim();
+    let text = text
+        .strip_prefix('(')
+        .and_then(|text| text.strip_suffix(')'))
+        .unwrap_or(text);
+    let (left, right) = text.split_once(", ")?;
+    let (left_value, left_divisor) = left.split_once(" / ")?;
+    let (right_value, right_divisor) = right.split_once(" % ")?;
+    let clean = |text: &str| {
+        text.trim()
+            .trim_matches(|ch| ch == '(' || ch == ')')
+            .trim()
+            .to_string()
+    };
+    let value = clean(left_value);
+    let divisor = clean(left_divisor);
+    if value.is_empty()
+        || divisor.is_empty()
+        || value != clean(right_value)
+        || divisor != clean(right_divisor)
+    {
+        return None;
+    }
+    Some((value, divisor))
+}
+
 pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
     let annotated;
     let spec = if spec.effects.iter().any(|effect| effect.kind == "type_hint") {
@@ -1219,7 +1260,19 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
             separator: join.object.clone(),
         });
     }
+    if let Some(digit) = spec
+        .effects
+        .iter()
+        .find(|effect| effect.kind == "digit_count")
+    {
+        return Ok(Body::DigitCount {
+            value: digit.subject.clone(),
+        });
+    }
     if let Some(quote) = spec.effects.iter().find(|effect| effect.kind == "quote") {
+        if let Some((value, divisor)) = quotient_remainder_parts(&quote.object) {
+            return Ok(Body::QuotientRemainder { value, divisor });
+        }
         // A product is one value: `return a, b` is the tuple the source wrote.
         if !crate::code_source::is_expression(&quote.object)
             && !crate::spec::is_value_product(&quote.object)
@@ -2892,6 +2945,16 @@ pub fn signature(name: &str, body: &Body) -> Signature {
             name: name.to_string(),
             params: vec![(collection_param(&collection.clone()), Type::IntSlice)],
             ret: Type::String,
+        },
+        Body::QuotientRemainder { value, divisor } => Signature {
+            name: name.to_string(),
+            params: vec![(value.clone(), Type::Int), (divisor.clone(), Type::Int)],
+            ret: Type::Int,
+        },
+        Body::DigitCount { value } => Signature {
+            name: name.to_string(),
+            params: vec![(value.clone(), Type::Int)],
+            ret: Type::Int,
         },
         Body::Join { .. } => Signature {
             name: name.to_string(),

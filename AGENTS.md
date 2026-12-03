@@ -296,12 +296,16 @@ review rules for every change.
     `claim_speculative` 182 / 23,594, `other` 116 / 18,999. The next move is
     index admission, not another verb rule.
 
-34. **A shape miss is the admitted-pattern table, not a reader gap.** When the
-    graph parses a sentence into a pattern it does not admit, the next law is
-    pattern admission or a named refusal, not a verb heuristic. Measured after
-    the C7.10 split: `claim_shape_miss` **540 / 58,998** chars,
-    `claim_parse_miss` **244 / 18,065**, `claim_index_miss` 2 / 156,
-    `candidate` 598 / 78,144.
+34. **A shape miss is the admitted-pattern table, not a reader gap; admission
+    is gated by precision.** When the graph parses a sentence into a pattern it
+    does not admit, the next law is pattern admission or a named refusal, not a
+    verb heuristic. Measured after the C7.10 split: `claim_shape_miss` **540 /
+    58,998** chars, `claim_parse_miss` **244 / 18,065**, `claim_index_miss` 2 /
+    156, `candidate` 598 / 78,144. Admitting those 540 relation parses raised
+    Go chapter 2 candidates 46 -> 266 and dropped precision 72% -> **15.4%**, so
+    the lawful outcome is the named `claim_relation_refused` (**542 / 59,154**
+    chars), not an admission. The next move is a precision-gated relation
+    class, never the whole parsed set.
 
 ## Working method
 

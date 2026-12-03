@@ -1158,29 +1158,36 @@ compact `unparsed` sentence names one `CoverageCause` with characters;
 `coverage` is in the report/JSON, and the 40-doc gate asserts the sentence and
 character sums equal `unparsed_count`/the unparsed chars.
 
-**C7.9/C7.10 admission census (landed 2026-12-03).** The compact sentence now
-carries a page-local line; a per-page `read_document` maps each line to its
-skip or claim, so `other` is materially smaller. Negative and speculative
-reader claims are moved to the visible `Candidate` class instead of
-`unparsed`. **Partition (40 docs):** `claim_shape_miss` **540 / 58,998
-chars**, `claim_parse_miss` **244 / 18,065**, `claim_index_miss` 2 / 156,
-`candidate` **598 / 78,144**, `no_verb` 310 / 21,870, `no_terminal` 69 /
-14,229, `other` 116 / 18,999, `not_declarative` 31 / 4,473, `heading` 342 /
-7,015, `table` 14 / 3,976, `code`/`page_furniture` 0.
+**C7.9/C7.10 admission census and relation refusal (landed 2026-12-03).** The
+compact sentence now carries a page-local line; a per-page `read_document` maps
+each line to its skip or claim, so `other` is materially smaller. Negative and
+speculative reader claims move to the visible `Candidate` class instead of
+`unparsed`. The remaining parsed-but-unadmitted sentences split by graph reason
+and then by shape. Admitting the parsed relations (`relation_active`,
+`relation_passive`, `relation_reported`) failed its precision gate on the Go
+chapter 2 gold: candidates 46 -> 266 and precision 33/46 (72%) -> 41/266
+(15.4%), so the admission was reverted. The cause is a named refusal, not a
+repaired reader: **`claim_relation_refused` 542 / 59,154 chars**. **Final
+partition (40 docs):** relation_refused 542 / 59,154, `claim_parse_miss` 244 /
+18,065, `no_verb` 310 / 21,870, `no_terminal` 69 / 14,229, `other` 116 /
+18,999, `not_declarative` 31 / 4,473, `heading` 342 / 7,015, `table` 14 /
+3,976; `claim_shape_miss`, `claim_index_miss`, `claim_seam_miss`,
+`claim_negative`, `claim_speculative`, `code`, and `page_furniture` are 0;
+`candidate` is **598 / 78,144** as its own class.
 
-The partition chooses **shape admission**, not another reader law: 540
-sentences / 58,998 characters are parsed into patterns the graph does not
-admit. **C7.10 shape-admission law (next, P0):** for each `claim_shape_miss`,
-name the unsupported pattern (passive, active relation, non-copular) and admit
-it with its own row or refuse by name; `claim_parse_miss` (244 / 18,065) is the
-following verb/lexicon gap. Only then is a no-verb reader law worth another
-turn.
+**C7.10 next law (P0).** A precision-gated relation admission: admit one named
+relation class only when the extractor's gold precision stays at or above the
+70% gate; otherwise the named refusal stands. `claim_parse_miss` (244 / 18,065)
+is the following verb/lexicon gap, and a no-verb reader law stays last.
 
-**C7.1 remaining (scheduled).** Digit count and `divmod` are not quote
-normalization: the digit count has no `Body` row and `divmod` is still a
-`Quote`. The honest closure is `Body::DigitCount` and a value-product row with
-their writers, never a quote-key erase. The `+` order gap stays a named
-refusal until a numeric commutativity law with types exists.
+**C7.1 closure (landed 2026-12-03).** Digit count and `divmod` are structured
+rows, not quote normalization: `Body::DigitCount` and
+`Body::QuotientRemainder` carry the sentence and their Rust emitter/reader, and
+`Body::key()` makes the prose and code the same operation. The Rust paired
+table is **10 equal, 1 named gap**: `sign + 2` vs `2 + sign` stays refused
+until a typed commutativity law exists. A quote-key erase remains refused.
+`round_trip` is **exact=4644, wrong=0**, with the engine's `separator_key` the
+one refused explain.
 
 **P1 items.** C7.5 document-set fold (the 40 docs are a set: same key across
 docs, cross-doc contradiction with two citations); C7.6 a counterexample

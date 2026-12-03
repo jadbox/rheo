@@ -330,7 +330,9 @@ impl Block {
             | Body::WriteBackwards { .. }
             | Body::Fallback { .. }
             | Body::FilterJoin { .. }
-            | Body::ArgMin { .. } => {
+            | Body::ArgMin { .. }
+            | Body::QuotientRemainder { .. }
+            | Body::DigitCount { .. } => {
                 return Err("a render is emitted by its language, not lowered".to_string());
             }
             Body::ValueDispatch { .. } => {

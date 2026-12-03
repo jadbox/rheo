@@ -81,9 +81,7 @@ static ROWS: &[Row] = &[
         name: "count_digits",
         sentence: "returns how many digits `n` has",
         source: "pub fn digits(n: i64) -> i64 {\n    n.unsigned_abs().checked_ilog10().unwrap_or(0) as i64 + 1\n}\n",
-        expect: Expect::Gap(
-            "the digit-count body is a `Quote`; no structured count row reads the sentence",
-        ),
+        expect: Expect::Same,
         render: false,
     },
     Row {
@@ -104,9 +102,7 @@ static ROWS: &[Row] = &[
         name: "divmod",
         sentence: "returns the quotient and remainder of value divided by 100",
         source: "pub fn divmod100(value: i64) -> (i64, i64) {\n    (value / 100, value % 100)\n}\n",
-        expect: Expect::Gap(
-            "no structured value-product row; both sides are `Quote`, and the keys differ in parentheses",
-        ),
+        expect: Expect::Same,
         render: false,
     },
     Row {

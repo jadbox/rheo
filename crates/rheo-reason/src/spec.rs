@@ -1262,6 +1262,18 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
         Some((source.trim().to_string(), delimiter, default))
     }
 
+    /// `returns how many digits `n` has`: the base-10 length of `n`.
+    fn digit_count_clause(text: &str) -> Option<String> {
+        let rest = strip_owner(text).trim_end_matches('.').trim();
+        let rest = rest.strip_prefix("returns how many digits ")?;
+        let value = rest.strip_suffix(" has")?.trim();
+        let value = unfence_span(value);
+        if value.is_empty() || !crate::code_source::is_expression(&value) {
+            return None;
+        }
+        Some(value)
+    }
+
     /// `returns the quotient and remainder of X divided by N`: one value product,
     /// `X / N, X % N`. The two arithmetic results are the tuple the source wrote.
     fn quotient_remainder_clause(text: &str) -> Option<String> {
@@ -1506,6 +1518,22 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
         return Ok(Spec {
             claim: lowered.trim().to_string(),
             effects,
+        });
+    }
+    // A digit count is one value: the base-10 length of the absolute value.
+    if let Some(value) = digit_count_clause(text) {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects: vec![Effect {
+                form: String::new(),
+                binders: String::new(),
+                declaration: String::new(),
+                kind: "digit_count",
+                subject: value,
+                relation: String::new(),
+                object: String::new(),
+                span,
+            }],
         });
     }
     // A quotient and remainder is one value product.

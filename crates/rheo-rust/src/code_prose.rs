@@ -2033,6 +2033,10 @@ pub(crate) fn expression(name: &str, body: &str) -> Option<String> {
             return Some(rheo_reason::adapter::reduce_sentence(name, "count", iter));
         }
     }
+    // A declared digit count: the base-10 length of the absolute value.
+    if let Some(text) = digit_count_value(name, flat) {
+        return Some(text);
+    }
     // A collection quantifier: `xs.iter().any(|x| c)` is the same sentence
     // the TypeScript adapter reads from `.some`/`.every`. The closure keeps
     // its source condition, including the Rust `*x` deref: the sentence states
@@ -2230,6 +2234,21 @@ fn slice_transform(name: &str, flat: &str) -> Option<String> {
 /// `xs.iter().any(|x| *x > 0)` / `.all(…)`: a collection quantifier.
 /// The receiver is a slice, the closure is the sentence's own parameter and
 /// condition, and a trailing call is not this row.
+/// The digit count: `n.unsigned_abs().checked_ilog10().unwrap_or(0) as i64 + 1`.
+/// The source is read back to the neutral sentence; the request row owns the
+/// spelling.
+fn digit_count_value(name: &str, flat: &str) -> Option<String> {
+    let base = flat.strip_suffix(" + 1")?;
+    let base = base.strip_suffix(" as i64").unwrap_or(base);
+    let value = base
+        .strip_suffix(".unsigned_abs().checked_ilog10().unwrap_or(0)")
+        .or_else(|| base.strip_suffix(".checked_ilog10().unwrap_or(0)"))?;
+    if value.is_empty() || value.chars().any(|ch| !(ch.is_alphanumeric() || ch == '_')) {
+        return None;
+    }
+    Some(format!("`{name}` returns how many digits `{value}` has"))
+}
+
 fn quantifier_value(name: &str, flat: &str) -> Option<String> {
     for (cue, any) in [
         (".iter().any(", true),

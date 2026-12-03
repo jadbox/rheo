@@ -40,6 +40,43 @@ pub(crate) fn synth_rust_body(
 ) -> Result<Generated, String> {
     use rheo_reason::adapter::{ArgTarget, Body, KeyDomain, KeyOrder, NoWinner, Reduction, Tie};
     match body {
+        Body::QuotientRemainder { value, divisor } => {
+            let signature =
+                signature.ok_or("a quotient/remainder body needs the declared signature")?;
+            let name = signature
+                .split("fn ")
+                .nth(1)
+                .and_then(|rest| rest.split('(').next())
+                .map(|name| name.trim().to_string())
+                .ok_or("the signature has no function name")?;
+            let body = format!("({value} / {divisor}, {value} % {divisor})");
+            Ok(Generated {
+                source: function_source(signature, &body),
+                name,
+                body,
+                params: Vec::new(),
+                sample: Vec::new(),
+                expected: false,
+            })
+        }
+        Body::DigitCount { value } => {
+            let signature = signature.ok_or("a digit-count body needs the declared signature")?;
+            let name = signature
+                .split("fn ")
+                .nth(1)
+                .and_then(|rest| rest.split('(').next())
+                .map(|name| name.trim().to_string())
+                .ok_or("the signature has no function name")?;
+            let body = format!("{value}.unsigned_abs().checked_ilog10().unwrap_or(0) as i64 + 1");
+            Ok(Generated {
+                source: function_source(signature, &body),
+                name,
+                body,
+                params: Vec::new(),
+                sample: Vec::new(),
+                expected: false,
+            })
+        }
         Body::FoldBy(_) => Err("a fold with a stated step is not declared for Rust".to_string()),
         Body::ArgMin {
             transform,

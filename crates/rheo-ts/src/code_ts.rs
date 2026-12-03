@@ -5474,6 +5474,9 @@ fn ts_fold_statements(body: &rheo_reason::adapter::Body) -> Result<Option<String
 fn ts_expression(body: &rheo_reason::adapter::Body) -> Result<String, String> {
     use rheo_reason::adapter::{ArgTarget, Body, KeyDomain, KeyOrder, NoWinner, Reduction, Tie};
     match body {
+        Body::QuotientRemainder { .. } | Body::DigitCount { .. } => {
+            Err("this row is emitted by its request writer, not the body emitter".to_string())
+        }
         Body::Scan { .. } => Err("a scan is a statement body".to_string()),
         Body::ArgMin {
             transform,
