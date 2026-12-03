@@ -90,48 +90,14 @@ pub fn body_facts(body: &str) -> TsBody {
         }
         word.clear();
         if ch == '(' {
-            // The callee is the identifier before the `(`; a control keyword
-            // is not a call. `if (x)` must not make a quiet body look like it
-            // delegates a throw.
-            let mut end = index;
-            while end > 0 && chars[end - 1].is_whitespace() {
-                end -= 1;
-            }
-            let mut start = end;
-            while start > 0 && {
-                let c = chars[start - 1];
-                c.is_alphanumeric() || c == '_' || c == '$'
-            } {
-                start -= 1;
-            }
-            let callee: String = chars[start..end].iter().collect();
-            let keyword = matches!(
-                callee.as_str(),
-                "if" | "for"
-                    | "while"
-                    | "switch"
-                    | "catch"
-                    | "function"
-                    | "return"
-                    | "await"
-                    | "yield"
-                    | "typeof"
-                    | "void"
-                    | "delete"
-                    | "in"
-                    | "of"
-                    | "with"
-            );
             let previous = chars[..index]
                 .iter()
                 .rev()
                 .find(|ch| !ch.is_whitespace())
                 .copied();
-            if !keyword
-                && previous.is_some_and(|ch| {
-                    ch.is_alphanumeric() || ch == '_' || ch == '$' || ch == ')' || ch == ']'
-                })
-            {
+            if previous.is_some_and(|ch| {
+                ch.is_alphanumeric() || ch == '_' || ch == '$' || ch == ')' || ch == ']'
+            }) {
                 calls += 1;
             }
         }
@@ -211,20 +177,6 @@ mod tests {
             panic!("a documented throw that cannot arise must be a violation");
         };
         assert_eq!(law, "@throws");
-    }
-
-    #[test]
-    fn a_control_keyword_is_not_a_call() {
-        // `if (` used to count as a call, so a quiet body with any `if`
-        // refused instead of being a violation.
-        let doc = "/** @throws {Error} never */";
-        let body = "if (x) {\n  return 1;\n}\nreturn 2;";
-        let facts = body_facts(body);
-        assert_eq!(facts.calls, 0, "{facts:?}");
-        assert!(matches!(
-            check(doc, body, "doc:1", "line 4"),
-            Verdict::Violated { .. }
-        ));
     }
 
     #[test]

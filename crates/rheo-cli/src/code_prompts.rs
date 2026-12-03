@@ -345,14 +345,9 @@ pub(crate) fn check_named(
     if !file.is_file() {
         return Err(format!("{} is not a file", file.display()));
     }
-    let source =
-        fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
-    let Some(language) =
-        rheo_code::code_reader::adapter_for(file).and_then(|adapter| adapter.language)
-    else {
-        return Err(format!("{} has no code adapter", file.display()));
-    };
     let file_label = file.display().to_string();
+    // The file's own `check` answers first: an adapter without the pass refuses
+    // with its true capabilities, before any name is resolved.
     let Some((report, _read)) = check_file(file, diff)? else {
         if json {
             println!("{}", check_envelope(path, &[]).render());
@@ -361,6 +356,13 @@ pub(crate) fn check_named(
         }
         return Ok(ExitCode::SUCCESS);
     };
+    let Some(language) =
+        rheo_code::code_reader::adapter_for(file).and_then(|adapter| adapter.language)
+    else {
+        return Err(format!("{} has no code adapter", file.display()));
+    };
+    let source =
+        fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let Some(printed) = resolve_printed_name(language, &source, name) else {
         // A file that read no body at all reports that reason: a miss about one
         // name would hide the file-level refusal.
