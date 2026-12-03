@@ -1629,6 +1629,13 @@ element type is inferred from the fields the body reads
 compiler checks the body. This is the shared predicate law; the TypeScript
 adapter is the first spelling wired.
 
+**A quotient and remainder is a value product.** `returns the quotient and
+remainder of X divided by N` projects to one product `X / N, X % N`: Rust
+writes the tuple `((X) / N, (X) % N)` with an inferred `(i64, i64)` return and
+the bare names as integer parameters. The product is a quote, so its
+certificate is the text and the compiler checks the tuple. A second value that
+is not this product still refuses by name.
+
 **A reduction states its binders.** A language whose reduction is a closure
 names an accumulator and an element (`reduce((sum, x) => …)`); a language with a
 builtin (`sum`, `.sum()`) names none. The sentence states the names when the

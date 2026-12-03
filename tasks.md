@@ -83,6 +83,8 @@ Each law is a template row; a second emitter reproduces the row without touching
 
 - [x] **8-B11 A prose emptiness/presence predicate.** `the key is not empty` over the filter's binder names `pair.key`; the shared law spells each language's predicate (TS `pair.key.length > 0`, Rust `!pair.key.is_empty()`), and a noun in a map value (`the value`) is `pair.value`. The TypeScript element type is inferred from the fields read (`{ key: string; value: string }[]`), text by default, and the compiler checks the body. **Measured:** the faithful `serialize_headers` spec writes, its body is **1/1 byte-exact**, and the faithful set is **3/8** (with `generate_cache_key`, `get_client_ip`); the other five refuse by name.
 
+- [x] **8-B12 A quotient and remainder product.** `returns the quotient and remainder of X divided by N` is one value product `X / N, X % N`; Rust writes the tuple with an inferred `(i64, i64)` return, the quote certificate, and `cargo check`. **Measured:** the faithful `divmod100` spec writes and its body is **1/1 byte-exact**; the faithful set is **4/8** (with serialize_headers, generate_cache_key, get_client_ip). The other four are a guard chain, a side-effect loop, a width shift, and a scan.
+
 ### 9. Tooling — after item 8
 
 `docs/plantools.md` is **Proposed (2026-11-29), no implementation**; re-read it against the measured state before starting. It consumes item 8's A1–A4, F1–F3, C1–C3 and R1–R3. Phases are in order; a phase gate is green before the next.

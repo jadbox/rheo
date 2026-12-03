@@ -152,11 +152,14 @@ pub(crate) fn synth_rust_body(
                 .map(|name| name.trim().to_string())
                 .ok_or("the signature has no function name")?;
             // A quoted call in a unit-return function is a statement, not the
-            // function's value: the source writes the semicolon.
+            // function's value: the source writes the semicolon. A value
+            // product is one tuple and needs its parentheses.
             let body = if rheo_reason::adapter::declares_unit(signature)
                 && !value.trim_end().ends_with([';', '}'])
             {
                 format!("{value};")
+            } else if rheo_reason::adapter::is_value_product(value) {
+                format!("({value})")
             } else {
                 value.clone()
             };
@@ -2864,6 +2867,28 @@ fn infer_quote_signature(spec: &Spec, name: &str) -> Option<String> {
         .find(|effect| effect.kind == "quote")?
         .object
         .clone();
+    // A value product is its own tuple: the two expressions name the
+    // parameters; the element type is the integer default.
+    if rheo_reason::adapter::is_value_product(&quote) {
+        let mut params: Vec<String> = Vec::new();
+        for part in quote.split(',') {
+            for token in part.split(|ch: char| !(ch.is_alphanumeric() || ch == '_')) {
+                if token.is_empty()
+                    || token.chars().all(|ch| ch.is_ascii_digit())
+                    || params.iter().any(|seen| seen == token)
+                {
+                    continue;
+                }
+                params.push(token.to_string());
+            }
+        }
+        let params = params
+            .iter()
+            .map(|param| format!("{param}: i64"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Some(format!("pub fn {name}({params}) -> (i64, i64)"));
+    }
     let wrapper = format!("fn {name}() -> i64 {{\n    {quote}\n}}");
     let sentence = crate::code_prose::explain_function_with_render(&wrapper).ok()?;
     let re_read = rheo_reason::adapter::project_prose("quote", &sentence).ok()?;

@@ -1006,6 +1006,38 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
             effects,
         });
     }
+    /// `returns the quotient and remainder of X divided by N`: one value product,
+    /// `X / N, X % N`. The two arithmetic results are the tuple the source wrote.
+    fn quotient_remainder_clause(text: &str) -> Option<String> {
+        let rest = strip_owner(text).trim_end_matches('.').trim();
+        let rest = rest.strip_prefix("returns the quotient and remainder of ")?;
+        let (value, divisor) = rest.rsplit_once(" divided by ")?;
+        let value = value.trim();
+        let divisor = divisor.trim();
+        if !crate::code_source::is_expression(value)
+            || divisor.is_empty()
+            || !crate::code_source::is_expression(divisor)
+        {
+            return None;
+        }
+        Some(format!("({value}) / {divisor}, ({value}) % {divisor}"))
+    }
+    // A quotient and remainder is one value product.
+    if let Some(product) = quotient_remainder_clause(text) {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects: vec![Effect {
+                form: String::new(),
+                binders: String::new(),
+                declaration: String::new(),
+                kind: "quote",
+                subject: String::new(),
+                relation: String::new(),
+                object: product,
+                span,
+            }],
+        });
+    }
     // A binary arithmetic return: `returns a + b`.
     if let Some((left, op, right)) = binary_return(&lowered) {
         return Ok(Spec {
@@ -6137,6 +6169,17 @@ mod returned_control_tests {
 #[cfg(test)]
 mod reduction_binder_tests {
     use super::project_prose;
+
+    #[test]
+    fn a_quotient_and_remainder_is_a_product() {
+        let spec = project_prose(
+            "t",
+            "returns the quotient and remainder of value divided by 100",
+        )
+        .expect("product");
+        assert_eq!(spec.effects[0].kind, "quote");
+        assert_eq!(spec.effects[0].object, "(value) / 100, (value) % 100");
+    }
 
     #[test]
     fn a_literal_list_join_is_one_render() {

@@ -47,6 +47,33 @@ fn fixture(tag: &str) -> PathBuf {
 }
 
 #[test]
+fn a_quotient_and_remainder_writes_a_tuple() {
+    let dir = fixture("divmod");
+    let file = dir.join("src/divmod.rs");
+    let prompt = format!(
+        "add a function named divmod100 that returns the quotient and remainder of value divided by 100 to {}",
+        file.display()
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .arg("-y")
+        .arg("--root")
+        .arg(&dir)
+        .arg("-p")
+        .arg(&prompt)
+        .output()
+        .expect("run");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let text = fs::read_to_string(&file).unwrap();
+    assert!(
+        text.contains("fn divmod100(value: i64) -> (i64, i64)"),
+        "{text}"
+    );
+    assert!(text.contains("((value) / 100, (value) % 100)"), "{text}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_quoted_tail_infers_its_signature() {
     let dir = fixture("quoted-infer");
     let file = dir.join("src/infer.rs");
