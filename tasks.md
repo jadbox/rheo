@@ -89,6 +89,8 @@ Each law is a template row; a second emitter reproduces the row without touching
 
 - [x] **8-B14 The high half of a wide product.** `returns the high 128 bits of x times y` is the fixed 64-bit-limb algorithm with `(x, y): u128 -> u128`; the binds are a restate body and `cargo check` passes. **Measured:** the faithful `mulhi` spec writes, its body is **1/1 byte-exact**, and the faithful set is **6/8** (with serialize_headers, generate_cache_key, get_client_ip, write_exponent2, divmod100). The remaining two are `write_mantissa` (a source/spec mismatch: the source returns no count and writes backwards through a raw pointer) and `detect_incomplete` (a scan).
 
+- [x] **8-B15 A delimiter scan (bounded web idiom).** `counts the code fences in S … odd … last index` writes the fence-index bind and the odd-count ternary, and the TypeScript reader round-trips it byte-exactly. **Measured:** the faithful `detect_incomplete_code_block` spec writes, its body is **1/1 byte-exact**, and the faithful set is **7/8**. The one refusal is `write_mantissa`, where the sentence and the source disagree (the source returns no count and writes backwards through a raw pointer).
+
 ### 9. Tooling — after item 8
 
 `docs/plantools.md` is **Proposed (2026-11-29), no implementation**; re-read it against the measured state before starting. It consumes item 8's A1–A4, F1–F3, C1–C3 and R1–R3. Phases are in order; a phase gate is green before the next.

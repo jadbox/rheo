@@ -1651,6 +1651,14 @@ so the split is the operation, not an optimisation. The binds are a restate
 body and the compiler checks the result; the sentence is a declared arithmetic
 idiom, not a general widening rule.
 
+**A delimiter scan is a bounded web idiom.** `counts the code fences in S and
+returns the index of the last fence when the count is odd; otherwise null`
+becomes a bind of the fence indices (`[...S.matchAll(/```/g)]`) and one ternary
+return. The fence delimiter is the web's ```; any other descriptor names its
+delimiter only when it is fenced. The body is the request's, not a guessed
+program, and the TypeScript reader round-trips it byte-exactly. A sentence
+without this shape refuses.
+
 **A reduction states its binders.** A language whose reduction is a closure
 names an accumulator and an element (`reduce((sum, x) => …)`); a language with a
 builtin (`sum`, `.sum()`) names none. The sentence states the names when the
