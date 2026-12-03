@@ -1609,6 +1609,17 @@ is the declared path for a faithful spec outside the mechanism table, and the
 literal wrapper (`returns a string that contains …`) is spelling in the
 TypeScript construct as it is in Rust.
 
+**A web header fallback is a bounded idiom.** `returns the fly client ip when
+the request has that header; otherwise the cf ip when the request has that
+header; otherwise unknown` becomes `request.headers.get("fly-client-ip") ??
+request.headers.get("cf-ip") ?? "unknown"` in the TypeScript adapter. The
+header key is the noun with spaces as hyphens; the request is the declared
+`Request`; the chain is a quote the adapter certifies by its text. It is **not**
+the shared fallback law: a sentence without the header form refuses, and an
+arbitrary nullish chain still needs the declared quoted form. The idiom is
+named, with the falsifier above, so the engine's law is not widened by a web
+spelling.
+
 **A reduction states its binders.** A language whose reduction is a closure
 names an accumulator and an element (`reduce((sum, x) => …)`); a language with a
 builtin (`sum`, `.sum()`) names none. The sentence states the names when the

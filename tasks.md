@@ -79,6 +79,8 @@ Each law is a template row; a second emitter reproduces the row without touching
 
 - [x] **8-B9 A literal-list join render.** `returns the a, b and c joined by S` is one `list_join` body; TypeScript emits `[a, b, c].join(S)` and the reader round-trips it byte-exactly, while Rust and Python refuse by name. The inferred signature takes the bare names as text parameters, so a faithful spec writes without a declared signature. **Measured:** `generate_cache_key`'s faithful request now writes (the 1 of the 8 that is list-shaped); its body is **1/1 byte-exact**; the other seven still refuse by name; the four-tree reading sweep stays **859/859 exact**.
 
+- [x] **8-B10 A web header fallback (bounded).** The TypeScript adapter reads `returns the <a> when the request has that header; otherwise the <b> …; otherwise <z>` as a header chain (`request.headers.get("<a>") ?? … ?? "<z>"`), with the request declared `Request`; a non-header sentence refuses. **Measured:** the faithful `get_client_ip` spec writes (the second of the eight; `cf ip` → `cf-ip`, the sentence's own noun), its body is **1/1 byte-exact**, and the other six still refuse by name. Falsifier: an arbitrary `??` chain without the header form refuses, so this is a named web idiom, not the shared fallback law.
+
 ### 9. Tooling — after item 8
 
 `docs/plantools.md` is **Proposed (2026-11-29), no implementation**; re-read it against the measured state before starting. It consumes item 8's A1–A4, F1–F3, C1–C3 and R1–R3. Phases are in order; a phase gate is green before the next.

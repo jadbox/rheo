@@ -3432,6 +3432,52 @@ fn inferred_quote_header(name: &str, spec: &rheo_reason::adapter::Spec) -> Optio
     let re_read = rheo_reason::adapter::project_prose("quote", &sentence).ok()?;
     inferred_header(name, &re_read).ok()
 }
+/// A web header fallback: `returns the <a> when the request has that header;
+/// otherwise the <b> when the request has that header; otherwise <z>` becomes
+/// `request.headers.get("<a>") ?? request.headers.get("<b>") ?? "<z>"`. This
+/// is a **web idiom**, not the shared fallback law: a sentence whose values
+/// are not header names refuses. The header key is the noun with spaces as
+/// hyphens; the request is the declared `Request`.
+fn header_fallback(clause: &str) -> Option<String> {
+    let rest = clause
+        .trim()
+        .trim_end_matches('.')
+        .strip_prefix("returns ")?;
+    let parts: Vec<&str> = rest.split("; otherwise ").collect();
+    if parts.len() < 2 {
+        return None;
+    }
+    let mut values = Vec::new();
+    let mut default = None;
+    for (index, part) in parts.iter().enumerate() {
+        let part = part.trim();
+        let part = part.strip_prefix("otherwise ").unwrap_or(part).trim();
+        let part = part.strip_prefix("returns ").unwrap_or(part).trim();
+        if let Some(name) = part.strip_suffix(" when the request has that header") {
+            let name = name.trim().trim_start_matches("the ").trim();
+            if name.is_empty() || name.split_whitespace().count() > 4 {
+                return None;
+            }
+            let key = name.split_whitespace().collect::<Vec<_>>().join("-");
+            values.push(format!("request.headers.get(\"{key}\")"));
+        } else if index + 1 == parts.len() {
+            let value = part.trim_matches(['"', '\'', '`']).trim();
+            if value.is_empty() {
+                return None;
+            }
+            default = Some(value.to_string());
+        } else {
+            return None;
+        }
+    }
+    let default = default?;
+    if values.is_empty() {
+        return None;
+    }
+    let mut expression = values.join(" ?? ");
+    expression.push_str(&format!(" ?? \"{default}\""));
+    Some(expression)
+}
 pub fn request_loop(
     request: &str,
 ) -> Result<(GeneratedTs, rheo_reason::adapter::Spec, String), String> {
@@ -3442,9 +3488,20 @@ pub fn request_loop(
         Err(_) if rheo_reason::adapter::request_clause_declared(&clause) => clause,
         Err(reason) => return Err(format!("the request is outside the lexicon: {reason}")),
     };
+    // A web header fallback is a declared idiom: the values are header names
+    // and the request is the declared `Request`. It is not the shared
+    // fallback law; a sentence whose values are not header names refuses.
+    let header_fallback = header_fallback(&sentence);
+    let sentence = match &header_fallback {
+        Some(expression) => format!("returns `{expression}`."),
+        None => sentence,
+    };
     let spec = rheo_reason::adapter::project_prose("request", &sentence)?;
     let header = match ts_signature(request) {
         Some(tail) => format!("export function {name}{tail}"),
+        None if header_fallback.is_some() => {
+            format!("export function {name}(request: Request): string")
+        }
         None => match inferred_quote_header(&name, &spec) {
             Some(header) => header,
             None => inferred_header(&name, &spec)?,
@@ -5123,6 +5180,33 @@ mod tests {
         // A signature-only print has no body at all: the writer's output must
         // not be read as if the return type were one.
         assert!(slice_body("getServerInstructions(): Array<{\n  serverName: string;\n}").is_err());
+    }
+
+    #[test]
+    fn a_header_fallback_chain_is_a_bounded_web_idiom() {
+        let (made, _, _) = request_loop(
+            "add a function named get_client_ip that returns the fly client ip when the request has that header; otherwise returns the cf ip when the request has that header; otherwise returns unknown",
+        )
+        .expect("header fallback");
+        assert!(
+            made.source.contains(
+                "request.headers.get(\"fly-client-ip\") ?? request.headers.get(\"cf-ip\") ?? \"unknown\""
+            ),
+            "{}",
+            made.source
+        );
+        assert!(
+            made.source.contains("(request: Request): string"),
+            "{}",
+            made.source
+        );
+        // A sentence without the header form is not this idiom.
+        assert!(
+            request_loop(
+                "add a function named f that returns the fly ip when the request arrives; otherwise unknown"
+            )
+            .is_err()
+        );
     }
 
     #[test]
