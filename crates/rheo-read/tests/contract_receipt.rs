@@ -118,6 +118,39 @@ fn a_doc_atom_outside_the_body_is_a_named_refusal() {
 }
 
 #[test]
+fn a_real_file_without_an_oracle_refuses_the_rewrite() {
+    let path = root().join("../dzoglang2d/crates/dzog-core/src/fracture.rs");
+    if !path.is_file() {
+        eprintln!("skip: dzoglang2d fracture.rs not found");
+        return;
+    }
+    let source = fs::read_to_string(&path).expect("fracture.rs");
+    let doc = source
+        .lines()
+        .skip_while(|line| !line.contains("Returns `true` if this strike"))
+        .take(2)
+        .map(|line| line.trim().trim_start_matches("///").trim())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let finding = contract::check(&doc, &source, "carve_cleavage_fissure", "fracture.rs");
+    let finding_receipt =
+        IllogicalityReceipt::from_contract(&finding, Some(&doc)).expect("a real finding");
+    assert_eq!(finding_receipt.kind, "contract");
+    // The file is outside this workspace and has no covering test that names
+    // the authoritative side; the rewrite is a refusal, not a guess.
+    let repair = repair_receipt(&source, &doc, None);
+    assert_eq!(repair.kind, "refusal");
+    assert_eq!(
+        repair.derivation,
+        "no covering test names the authoritative side"
+    );
+    println!(
+        "real-file refusal: {}; finding={}",
+        repair.derivation, finding_receipt.kind
+    );
+}
+
+#[test]
 fn a_contract_repair_has_a_red_then_green_live_test() {
     let dir = temp_fixture("c719-live");
     write_fixture(&dir, true);
