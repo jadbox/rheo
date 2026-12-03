@@ -711,7 +711,11 @@ slot (closure/lambda, comprehension/generator, conditional, short-circuit
 evaluation to zero or many. Python now runs `fold_return_locals` and
 `inline_call_argument` after `inline_returns`. The remaining seam is the six
 `LineSyntax` flags plus the raw helpers in `optimize.rs`; the ordered migration
-is tasks 4.15.
+is tasks 4.15. The binding row is now token-based (`binding_with`): Go `x:=v`
+without spaces, one write only, an optional annotation, and the trailing
+`;`-stripped value; a tuple pattern, `let mut`, a chain, and a Python
+annotation refuse. Mention counts, whole-value depth, interpolation
+substitution, and the `LineSyntax` deletion remain.
 
 ### 14.7 Amendment A3 — the goal is semantic, not a shorter line (2026-12-03)
 

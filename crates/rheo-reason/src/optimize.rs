@@ -1943,86 +1943,123 @@ fn binding(line: &str) -> Option<Binding> {
 }
 
 fn binding_with(line: &str, syntax: &LineSyntax) -> Option<Binding> {
-    let trimmed = line.trim();
-    // Go's fourth-language seam: `x := v` declares a fresh local; `x = v` is a
-    // reassignment and is not a binding this law may move.
-    if syntax.language == crate::line::Language::Go {
-        let (left, value) = trimmed.split_once(" := ")?;
-        let name = left.trim();
-        let value = value.trim();
-        if name.is_empty()
-            || value.is_empty()
-            || value.contains(" := ")
-            || value.contains(';')
-            || !name
+    use crate::line::{Language, TokenKind};
+    let tokens = crate::line::lex(syntax.language, line);
+    let code: Vec<&crate::line::Token> = tokens
+        .iter()
+        .filter(|token| !matches!(token.kind, TokenKind::Comment))
+        .collect();
+    // Exactly one write: a second `=` is a chained assignment, a type's
+    // associated equality, or a store in the value; none is this binding.
+    let mut assign_at = None;
+    for (at, token) in code.iter().enumerate() {
+        match token.kind {
+            TokenKind::Assign | TokenKind::DeclAssign => {
+                if assign_at.is_some() {
+                    return None;
+                }
+                assign_at = Some(at);
+            }
+            TokenKind::CompoundAssign => return None,
+            _ => {}
+        }
+    }
+    let at = assign_at?;
+    let assignment = code[at];
+    // The statement terminator is the line's trailing `;`, not the `;` of an
+    // array repetition (`[0; 4]`) or an inner block.
+    let value_text = line[assignment.end..].trim_end();
+    let value = value_text
+        .strip_suffix(';')
+        .unwrap_or(value_text)
+        .trim()
+        .to_string();
+    if value.is_empty() {
+        return None;
+    }
+    fn word<'a>(line: &'a str, token: &crate::line::Token) -> &'a str {
+        &line[token.start..token.end]
+    }
+
+    // Go: `x := v` declares; `x = v` is a reassignment and refuses. The name
+    // is the sole token before the declaration assignment.
+    if syntax.language == Language::Go {
+        if assignment.kind != TokenKind::DeclAssign || at != 1 {
+            return None;
+        }
+        let name = code[0];
+        if name.kind != TokenKind::Ident
+            || !word(line, name)
                 .chars()
                 .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
         {
             return None;
         }
         return Some(Binding {
-            name: name.to_string(),
-            value: value.to_string(),
+            name: word(line, name).to_string(),
+            value,
             keyword: "go",
             annotation: false,
         });
     }
-    // A bare binding is Python's `name = value`: no keyword, no annotation,
-    // no tuple, no chained assignment, no statement separator.
+    if assignment.kind == TokenKind::DeclAssign {
+        return None;
+    }
+
+    // Python: a bare `name = value`; no keyword, annotation, tuple, or chain.
     if syntax.bare_binding {
-        let (left, value) = trimmed.split_once(" = ")?;
-        let name = left.trim();
-        if name.is_empty()
-            || left.contains([':', '(', ')', ',', '[', ']'])
-            || value.contains(" = ")
-            || value.contains(';')
-        {
+        if at != 1 {
             return None;
         }
-        let value = value.trim();
-        if value.is_empty()
-            || !name
+        let name = code[0];
+        if name.kind != TokenKind::Ident
+            || !word(line, name)
                 .chars()
                 .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
         {
             return None;
         }
         return Some(Binding {
-            name: name.to_string(),
-            value: value.to_string(),
+            name: word(line, name).to_string(),
+            value,
             keyword: "",
             annotation: false,
         });
     }
-    let (rest, keyword) = trimmed
-        .strip_prefix("let ")
-        .map(|rest| (rest, "let"))
-        .or_else(|| trimmed.strip_prefix("const ").map(|rest| (rest, "const")))
-        .or_else(|| trimmed.strip_prefix("var ").map(|rest| (rest, "var")))?;
-    // A statement terminator is the adapter's: Rust requires `;`, while
-    // TypeScript's ASI omits it. The law reads the binding either way.
-    let rest = rest.trim_end();
-    let rest = rest.strip_suffix(';').unwrap_or(rest);
-    let (left, value) = rest.split_once(" = ")?;
-    let (name, annotation) = match left.split_once(':') {
-        // An associated-type equality (`Ty<Item = T>`) puts an ` = ` before
-        // the assignment; refuse rather than split the type.
-        Some((name, ty)) if !ty.contains('=') => (name.trim(), true),
-        Some(_) => return None,
-        None => (left.trim(), false),
+
+    // Rust/TypeScript: a declaration keyword, one name, an optional type
+    // annotation, then the assignment. A `let mut` or tuple pattern is not a
+    // single name this law may substitute.
+    let first = *code.first()?;
+    if first.kind != TokenKind::DeclKw {
+        return None;
+    }
+    let keyword = match word(line, first) {
+        "let" => "let",
+        "const" => "const",
+        "var" => "var",
+        _ => return None,
     };
-    let value = value.trim();
-    if name.is_empty()
-        || value.is_empty()
-        || !name
+    let name = *code.get(1)?;
+    if name.kind != TokenKind::Ident
+        || !word(line, name)
             .chars()
             .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
     {
         return None;
     }
+    let mut annotation = false;
+    if at > 2 {
+        // The only extra tokens between the name and the assign are one type
+        // annotation (`: T`); anything else (`mut`, a pattern) refuses.
+        if code[2].kind != TokenKind::Delim || word(line, code[2]) != ":" {
+            return None;
+        }
+        annotation = true;
+    }
     Some(Binding {
-        name: name.to_string(),
-        value: value.to_string(),
+        name: word(line, name).to_string(),
+        value,
         keyword,
         annotation,
     })
@@ -4250,6 +4287,37 @@ mod fold_tests {
         let (out, n) = super::argmin_loop(source);
         assert_eq!(n, 1, "{out}");
         assert!(out.contains("(sample - a).abs()"), "{out}");
+    }
+
+    #[test]
+    fn a_go_declaration_without_spaces_inlines() {
+        let (out, laws) =
+            super::inline_returns_with_syntax("x:=a+1\nreturn x", &["go"], &super::GO_LINE);
+        assert_eq!(laws, 1, "{out}");
+        assert_eq!(out, "return a+1", "{out}");
+    }
+
+    #[test]
+    fn a_string_equals_is_not_a_binding_split() {
+        let (out, laws) = super::inline_returns_with_syntax(
+            "let s = \"a = b\";\nreturn s;",
+            &["let"],
+            &super::RUST_LINE,
+        );
+        assert_eq!(laws, 1, "{out}");
+        assert_eq!(out, "return \"a = b\";", "{out}");
+    }
+
+    #[test]
+    fn a_tuple_pattern_and_a_mut_binding_refuse() {
+        for line in ["let (a, b) = pair;", "let mut x = 1;"] {
+            let source = format!("{line}\nreturn x;");
+            assert_eq!(
+                super::inline_returns_with_syntax(&source, &["let"], &super::RUST_LINE).1,
+                0,
+                "{line}"
+            );
+        }
     }
 
     #[test]
