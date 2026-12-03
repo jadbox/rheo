@@ -2545,9 +2545,20 @@ pub fn write_py(file: &Path, name: &str, sentence: Option<&str>) -> Result<Write
     })
 }
 
+/// The directory a Python test run starts in. A bare `cand.py` has an empty
+/// parent; `current_dir("")` is ENOENT, so it means the current directory.
+fn py_test_dir(root: &Path) -> &Path {
+    if root.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        root
+    }
+}
+
 /// The failing Python tests under `unittest discover`, by test name. A
 /// collection error is a failure too, so a broken harness is visible.
 fn py_test_report(root: &Path) -> Result<(Vec<String>, usize), String> {
+    let root = py_test_dir(root);
     let (failures, ran) = py_unittest_report(root)?;
     if ran > 0 {
         return Ok((failures, ran));
@@ -3847,6 +3858,10 @@ mod tests {
             "import unittest\n\nclass T(unittest.TestCase):\n    def test_thing(self):\n        raise NameError(\"boom\")\n",
         )
         .unwrap();
+        assert_eq!(
+            crate::update::py_test_dir(std::path::Path::new("")),
+            std::path::Path::new(".")
+        );
         let (after, _) = crate::update::py_unittest_report(&dir).unwrap();
         assert!(
             after.iter().any(|failure| failure.contains("NameError")),
