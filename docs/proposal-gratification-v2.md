@@ -786,7 +786,8 @@ it splits one relation into two vocabularies. Use **one** object:
 `(CanonicalOp, Realization, ResourceProfile)`
 
 - `CanonicalOp` is the existing `Body`/`Spec` — **what** is computed
-  (`Quantify`, `Reduce(Sum/Average/ArgMin)`, `FilterJoin`, `Transform(Collect)`).
+  (`Quantify`, `Reduce(Sum/Average)`, `ArgMin`, `FilterJoin`,
+  `Transform(Collect)`).
 - `RealizationForm` is **how** (`ImperativeLoop`, `IteratorChain`, `TwoPass`,
   `FusedOnePass`, `SortThenFirst`, `SingleScanMin`, …). The planner's
   `Realization` is a name collision; use `RealizationForm` here until it is
