@@ -1837,6 +1837,21 @@ fn collect_bindings<'t>(
                     // is a set of callables, named by their owner. A method and
                     // a function-valued property are the same body; a data
                     // property is not a binding.
+                    // A factory-assigned callback: `const X = createComponent(
+                    // (…) => …, path)`. The binding is the module-level name
+                    // the author wrote, and the callback is its body. A
+                    // collection operation (`xs.map(cb)`) carries no label and
+                    // is not a callable binding: its value is the collection.
+                    "call_expression" => {
+                        if let Some(callback) = factory_callback(value) {
+                            out.push(Binding {
+                                base: owner.to_string(),
+                                name: owner.to_string(),
+                                node: callback,
+                                call: Some(value),
+                            });
+                        }
+                    }
                     "object" => {
                         let mut members = value.walk();
                         for member in value.children(&mut members) {
@@ -2009,6 +2024,22 @@ fn collect_statement_calls<'t>(node: tree_sitter::Node<'t>, src: &str, out: &mut
         }
         _ => {}
     }
+}
+
+/// The callback a registration call holds as its value: a function literal
+/// with a string label among the arguments (`createComponent(cb, path)`). A
+/// collection operation (`xs.map(cb)`) has no label and is not a callable
+/// binding: its value is the collection, not the callback.
+fn factory_callback(call: tree_sitter::Node<'_>) -> Option<tree_sitter::Node<'_>> {
+    let arguments = call.child_by_field_name("arguments")?;
+    let mut cursor = arguments.walk();
+    let args: Vec<tree_sitter::Node<'_>> = arguments.named_children(&mut cursor).collect();
+    let callback = args
+        .iter()
+        .copied()
+        .find(|argument| is_function_literal(*argument))?;
+    let labelled = args.iter().any(|argument| argument.kind() == "string");
+    labelled.then_some(callback)
 }
 
 fn is_function_literal(node: tree_sitter::Node<'_>) -> bool {
@@ -5681,6 +5712,41 @@ pub fn function_header(slice: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_join_closes_a_clause_run() {
+        let source = "function f(from, to) {\n  const a = r(from).split(\"/\");\n  const b = r(to).split(\"/\");\n  if (cond) {\n    return b.join(\"/\");\n  }\n  const copy = [...a];\n  for (const s of copy) {\n    if (q) {\n      break;\n    }\n    a.shift();\n  }\n  return [...a.map(() => \"..\"), ...b].join(\"/\");\n}\n";
+        let (start, end) = function_range(source, "f").expect("range");
+        let slice = &source[start..end];
+        let prose = explain_slice(slice, "f").expect("explain");
+        assert!(prose.contains("joined by"), "{prose}");
+        let spec = rheo_reason::spec::project_prose("rebuild", &prose).expect("project");
+        let body = rheo_reason::adapter::from_spec(&spec).expect("body");
+        assert!(
+            matches!(body, rheo_reason::adapter::Body::SequenceBody { .. }),
+            "{body:?}"
+        );
+        let header = function_header(slice).expect("header");
+        let made = synthesize_spec_in(&spec, &header, arrow_expression(slice)).expect("synth");
+        assert_eq!(normalize_body(slice), normalize_body(&made.source));
+    }
+
+    #[test]
+    fn a_factory_callback_is_named_by_its_binding() {
+        let source = "const $$Nav = createComponent(($$result) => {\n  return render();\n}, \"/src/Nav.astro\", void 0);\nconst xs = items.map((x) => x + 1);\n";
+        let names = function_names(source);
+        assert!(names.iter().any(|name| name == "$$Nav"), "{names:?}");
+        // A collection operation has no label: its value is the collection.
+        assert!(!names.iter().any(|name| name == "xs"), "{names:?}");
+        let prose = explain_function(source, "$$Nav").expect("explain");
+        assert!(prose.contains("returns `render()`"), "{prose}");
+        let (start, end) = function_range(source, "$$Nav").expect("range");
+        let slice = &source[start..end];
+        let spec = rheo_reason::spec::project_prose("rebuild", &prose).expect("project");
+        let site = call_site(source, "$$Nav").expect("site");
+        let made = site.synthesize(&spec, source).expect("synth");
+        assert_eq!(normalize_body(slice), normalize_body(&made.source));
+    }
 
     #[test]
     fn a_string_loop_with_a_call_tail_round_trips() {

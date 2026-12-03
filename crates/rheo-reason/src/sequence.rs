@@ -1034,15 +1034,10 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
         return Some(());
     }
     if let Some(returned) = clause.strip_prefix("returns ") {
-        // A list-join clause is a value, and a sequence tail is a statement
-        // position: the join law owns it, and a verbatim splice would make the
-        // sentence code. Any other clause keeps its own law.
-        if crate::spec::list_join_clause(clause).is_some() {
-            return None;
-        }
         // A returned clause may state a value mechanism rather than a fenced
-        // value (`returns the first x in xs when c, or none`): the mechanism
-        // laws own it, and it is the sequence's value tail.
+        // value (`returns the first x in xs when c`, `returns the a and b
+        // joined by s`): the mechanism laws own it, and it is the sequence's
+        // value tail, carried as a body rather than spliced as text.
         if let Some(value) = crate::spec::clause_value(clause, span) {
             effects.extend(value);
             return Some(());

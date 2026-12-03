@@ -590,12 +590,22 @@ fn expression_tail_at(spec: &Spec) -> Option<usize> {
     if !tail_value_kind(last.kind) {
         return None;
     }
-    let count = spec
-        .effects
+    // The tail is the run of value effects that closes the spec: a literal
+    // list is its items and its join, not two separate mechanisms.
+    let mut start = spec.effects.len() - 1;
+    while start > 0 {
+        let kind = &spec.effects[start - 1].kind;
+        if tail_value_kind(kind) || *kind == "list_item" {
+            start -= 1;
+        } else {
+            break;
+        }
+    }
+    let count = spec.effects[start..]
         .iter()
         .filter(|effect| effect.kind == last.kind)
         .count();
-    (count == 1).then(|| spec.effects.len() - 1)
+    (count == 1).then_some(start)
 }
 
 pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
@@ -653,7 +663,7 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
     {
         let value = Spec {
             claim: spec.claim.clone(),
-            effects: vec![spec.effects[at].clone()],
+            effects: spec.effects[at..].to_vec(),
         };
         return Ok(Body::SequenceBody {
             stmts,

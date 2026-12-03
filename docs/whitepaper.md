@@ -1688,6 +1688,14 @@ refuses. The clause leads with its subject like every other clause, and a
 fallback after statements is the sequence's value tail, not a body that swallows
 them: the binding before it stays a statement.
 
+**A factory-assigned callback is a body its binding names.** `const X =
+createComponent((…) => …, "path")` is a module-level callable: the binding is
+the name the author wrote, and the callback is its body. A call with a function
+literal and a **string label** is a registration; a collection operation
+(`xs.map(cb)`) has no label and is not a callable binding, because its value is
+the collection, not the callback. The locator names the body; `explain`,
+`check`, and the optimizer then accept the printed name.
+
 **A mechanism tail is a body, not a spelling.** When a mechanism is the value
 of a statement run, the tail is the body node itself; each adapter spells it
 in its own syntax. A shared string tail (`a ?? b`) would put one language's
@@ -1698,7 +1706,12 @@ Python `or`. This is the same composition for a bound quantifier, and for a
 first `v` in `xs` when `p(v)`` is a sequence whose value is a `First`, not a
 mechanism that swallows the bindings. A mechanism that is the *whole* body
 keeps its own row; only a mechanism that closes a statement run is a tail. A
-map before a join is the join's body, not a sequence's statements.
+map before a join is the join's body, not a sequence's statements. A literal
+list joins the same way: `returns the `p` and `q` joined by `/`` closes a
+sequence as its value tail (`ListJoin`), with the guard and loop before it as
+statements. The tail is the run of value effects that closes the spec — a
+list's items belong to its join — so the split point is the first value effect,
+not the last one.
 
 **A path's last segment is one value.** `returns the last path segment of
 `X`` splits on the path separators and takes the last piece. TypeScript spells
