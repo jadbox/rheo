@@ -738,6 +738,13 @@ use an `entails` derivation edge and a closure normal form, and **R2 is
 deferred** (R1 carries a read-only assess receipt). A3 no longer sits beside
 the spine.
 
+**First measurement (2026-12-03).** Real operation candidates: `support_of`
+(boolean `any`), `Camera.at`/`Follow.at` (argmin), `mean_cohesion` (mean);
+identical-arm dead guards in `eval_holon_field` and `systems.rs`; and a
+doc/body guard mismatch in `fracture.rs:50` (doc 1.8 versus body 1.75 plus a
+cohesion clause) that is a real gameplay bug. The first law is the boolean
+accumulator (tasks 4.17); the contract predicate is tasks 10.4.
+
 ## 15. Where this belongs in `tasks.md`
 
 Placement (the manager has added item 11 and the cross-references; this section
