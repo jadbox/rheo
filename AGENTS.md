@@ -390,6 +390,16 @@ review rules for every change.
     a pair with different objects is called a contradiction, or a receipt cites
     one side.
 
+42. **A code contract finding is the same receipt as a prose contradiction.**
+    `IllogicalityReceipt::from_contract` projects `Verdict::Violated` into the
+    same two-span shape: doc citation, body citation, derivation, checked
+    soundness. The real fixture is
+    `../dzoglang2d/crates/dzog-core/src/fracture.rs:50 carve_cleavage_fissure`
+    (doc `energy >= 1.8`, body `energy >= 1.75`); a doc atom outside the body is
+    a named refusal with no citations. A code finding must not need a
+    prose-only field. Falsifier: the receipt cites one side, or a refused check
+    is reported as a finding.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

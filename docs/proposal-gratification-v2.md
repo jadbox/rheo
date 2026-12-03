@@ -1250,16 +1250,22 @@ contradictions**, a duplicate receipt with two page citations, and a **sound**
 render (`numbers 180 -> 180`). The receipt JSON carries `kind`, `left`, `right`,
 `derivation`, `cut`, `sound`.
 
-**C7.18 next law (P0): one receipt for prose and code.** The same distinction
-shape must consume a code contract/effect finding: subject/predicate/polarity
-with a doc span and a body span. A doc claim (`returns true if ...`) and a body
-guard are the same `Distinction`; a duplicated operation and a duplicated
-sentence are the same canonical-key cut. The next slice is a code contract
-finding rendered by this receipt, with the doc span, the body span, and a live
-test or a named refusal. Falsifier: a code finding needs a prose-only field, or
-the receipt cites one side.
+**C7.18 one receipt for prose and code (landed 2026-12-03).**
+`IllogicalityReceipt::from_contract` projects a real `Verdict::Violated` into
+the same two-span shape as prose: doc citation, body citation, guard
+derivation, checked soundness. The fixture is
+`../dzoglang2d/crates/dzog-core/src/fracture.rs:50 carve_cleavage_fissure`:
+the doc says `energy >= 1.8`, the body says `energy >= 1.75`; both are printed.
+A doc atom outside the body is a named refusal with no citations.
 
-**C7.10 (after C7.18).** A precision-gated relation admission **per clause**:
+**C7.19 next law (P0): a verified rewrite receipt.** A finding is not a
+rewrite. Take one code duplicate operation or doc/body guard in a fixture copy,
+choose the authoritative side by a named oracle (the covering test), emit the
+edit, and prove the red-before/green-after live-test receipt. If no oracle
+chooses a side, refuse by name. Falsifier: an edit with no oracle, a red test
+that stays red, or a frozen path edited without a digest commitment.
+
+**C7.10 (after C7.19).** A precision-gated relation admission **per clause**:
 admit one named relation class only when the extractor's gold precision stays
 at or above the 70% gate; otherwise the named refusal stands. The earlier
 sentence-level one-per-unclaimed-sentence gate was 61% and must be re-measured

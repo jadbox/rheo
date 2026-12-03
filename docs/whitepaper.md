@@ -774,7 +774,9 @@ a denial. An illogicality receipt carries the two cited spans, the kind, the
 derivation, the cut when one exists, and the render's soundness; a clean
 document reports `none`. The same shape is the projection of a code contract
 finding — subject, predicate, polarity, doc span, body span — so prose and code
-share one distinction, not two ledgers.
+share one distinction, not two ledgers. A code guard finding (`the doc says
+energy >= 1.8`, `the body says energy >= 1.75`) is that receipt; a check that
+cannot read the doc atom is a named refusal with no citations, never a finding.
 
 **Held-out contradiction result.** The first frozen set of 20 cited pairs
 (12 positives, 5 scoped or quantified near-misses, 3 unprovable) measured
