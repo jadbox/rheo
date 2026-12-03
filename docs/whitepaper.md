@@ -1723,6 +1723,13 @@ and returns `[]` when the parse throws. The source is the signature's single
 string parameter: the sentence names the parsed form, not the raw argument. A
 different shape or a missing string parameter refuses.
 
+**An empty value is the type's own.** `returns an empty `T`` is `T::default()`:
+the representation belongs to the type, not to the sentence. A constructor whose
+type's `Default` calls the constructor (`new` -> `default` -> `new`) would
+recurse, so the construct refuses by name. The idiom writes only when the type
+is present in the crate and its `Default` is not a cycle; the compile check and
+the cycle guard are the oracles.
+
 **A collection quantifier is one body.** `returns whether any|all <p> in <xs>
 satisfies <c>` carries the binder, the collection, and the predicate; `any` and
 `all` differ only in the empty case. TypeScript spells `xs.some((p) => c)` and

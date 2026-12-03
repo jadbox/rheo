@@ -66,6 +66,25 @@ pub(crate) fn synth_rust_body(
         }
         Body::PathTail { .. } => Err("a normalized path name is not declared for Rust".to_string()),
         Body::GuardedJoin { .. } => Err("a guarded list join is not declared for Rust".to_string()),
+        Body::EmptyDefault { ty } => {
+            let signature =
+                signature.ok_or("an empty value needs the declared signature of the function")?;
+            let name = signature
+                .split("fn ")
+                .nth(1)
+                .and_then(|rest| rest.split('(').next())
+                .map(|name| name.trim().to_string())
+                .ok_or("the signature has no function name")?;
+            let body = format!("{ty}::default()");
+            Ok(Generated {
+                source: function_source(signature, &body),
+                name,
+                body,
+                params: Vec::new(),
+                sample: Vec::new(),
+                expected: false,
+            })
+        }
         Body::JsonPairs { .. } => {
             Err("a JSON key-value recovery is not declared for Rust".to_string())
         }
@@ -2334,6 +2353,14 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
     if spec
         .effects
         .iter()
+        .any(|effect| effect.kind == "empty_default")
+    {
+        let body = rheo_reason::adapter::from_spec(spec)?;
+        return crate::synth_rust_body(&body, signature, &spec.claim);
+    }
+    if spec
+        .effects
+        .iter()
         .any(|effect| effect.kind == "last_segment")
     {
         let body = rheo_reason::adapter::from_spec(spec)?;
@@ -3118,6 +3145,16 @@ pub fn request_loop(text: &str) -> Result<(Generated, Spec, String), String> {
     } else {
         requested.as_str()
     };
+    // An empty value has no declared signature: the name and the type noun
+    // are the whole header.
+    let signature = match signature {
+        Some(signature) => Some(signature),
+        None => spec
+            .effects
+            .iter()
+            .find(|effect| effect.kind == "empty_default")
+            .map(|effect| format!("pub fn {name}() -> {}", effect.subject)),
+    };
     // A 128x128 wide product is a fixed limb algorithm: the operands are u128
     // and the high half is u128.
     if signature.is_none()
@@ -3518,5 +3555,13 @@ mod binding_tail_tests {
             "{}",
             made.body
         );
+    }
+
+    #[test]
+    fn an_empty_value_writes_and_reads_back() {
+        let (made, _, _) =
+            super::request_loop("add a function named empty_buffer that returns an empty Buffer")
+                .expect("empty value");
+        assert!(made.body.contains("Buffer::default()"), "{}", made.body);
     }
 }

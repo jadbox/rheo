@@ -4181,6 +4181,9 @@ fn ts_statements(body: &rheo_reason::adapter::Body) -> Result<Option<String>, St
         Body::JsonPairs { source } => Ok(Some(format!(
             "  try {{\n    const parsed = JSON.parse({source});\n    if (typeof parsed !== \"object\" || parsed === null || Array.isArray(parsed)) {{\n      return [];\n    }}\n    return Object.entries(parsed).map(([key, value]) => ({{ key, value: String(value) }}));\n  }} catch {{\n    return [];\n  }}\n"
         ))),
+        Body::EmptyDefault { .. } => {
+            Err("an empty value is not declared for TypeScript".to_string())
+        }
         Body::PathTail { source } => Ok(Some(format!(
             "  const trimmed = {source}.trim();\n  if (!trimmed) {{\n    return \"\";\n  }}\n  const segments = trimmed.split(/[\\\\/]/);\n  if (segments.length === 2 && segments[0] && segments[1]) {{\n    return `${{segments[0]}}/${{segments[1]}}`;\n  }}\n  const last = segments[segments.length - 1];\n  return last || trimmed;\n"
         ))),
@@ -5290,7 +5293,8 @@ fn ts_expression(body: &rheo_reason::adapter::Body) -> Result<String, String> {
         | Body::Sequence { .. }
         | Body::SequenceBody { .. }
         | Body::PathTail { .. }
-        | Body::JsonPairs { .. } => Err(
+        | Body::JsonPairs { .. }
+        | Body::EmptyDefault { .. } => Err(
             "a statement body (state or guard chain) needs a statement emitter; \
              the TypeScript adapter emits expressions only"
                 .to_string(),

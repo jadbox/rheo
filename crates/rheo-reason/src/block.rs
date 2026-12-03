@@ -323,6 +323,7 @@ impl Block {
             | Body::PathTail { .. }
             | Body::GuardedJoin { .. }
             | Body::JsonPairs { .. }
+            | Body::EmptyDefault { .. }
             | Body::Fallback { .. }
             | Body::FilterJoin { .. } => {
                 return Err("a render is emitted by its language, not lowered".to_string());

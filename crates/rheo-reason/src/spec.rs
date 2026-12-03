@@ -242,6 +242,18 @@ fn path_tail_clause(text: &str) -> Option<String> {
     (!source.is_empty()).then_some(source)
 }
 
+/// `returns an empty `T``: the type's `Default`. The noun is a type name; a
+/// constructor of the type's own would recurse and is guarded in the adapter.
+fn empty_default_clause(text: &str) -> Option<String> {
+    let rest = strip_owner(text).trim_end_matches('.').trim();
+    let rest = rest.strip_prefix("returns an empty ")?;
+    let ty = unfence_span(rest);
+    if ty.is_empty() || !plain_ident(&ty) {
+        return None;
+    }
+    Some(ty)
+}
+
 /// `returns the key-value pairs of the parsed `X`, or an empty array when the
 /// JSON is invalid`: a parse, an object shape check, and a default.
 fn json_pairs_clause(text: &str) -> Option<String> {
@@ -1289,6 +1301,21 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
                 declaration: String::new(),
                 kind: "path_tail",
                 subject: source,
+                relation: String::new(),
+                object: String::new(),
+                span,
+            }],
+        });
+    }
+    if let Some(ty) = empty_default_clause(text) {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects: vec![Effect {
+                form: String::new(),
+                binders: String::new(),
+                declaration: String::new(),
+                kind: "empty_default",
+                subject: ty,
                 relation: String::new(),
                 object: String::new(),
                 span,
@@ -5161,6 +5188,22 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
     if let Some(effect) = spec
         .effects
         .iter()
+        .find(|effect| effect.kind == "empty_default")
+    {
+        let owner = spec
+            .claim
+            .split_once(" returns ")
+            .map(|(head, _)| head.trim())
+            .filter(|head| owner_only(head));
+        let clause = format!("returns an empty `{}`.", effect.subject);
+        return Ok(match owner {
+            Some(owner) => format!("{owner} {clause}"),
+            None => clause,
+        });
+    }
+    if let Some(effect) = spec
+        .effects
+        .iter()
         .find(|effect| effect.kind == "json_pairs")
     {
         let owner = spec
@@ -6755,6 +6798,14 @@ mod reduction_binder_tests {
             let last = spec.effects.last().expect("return");
             assert_eq!(last.object, "x_hi * y_hi + high1 + high2", "{text}");
         }
+    }
+
+    #[test]
+    fn an_empty_value_is_one_body() {
+        let spec =
+            project_prose("t", "`empty_buffer` returns an empty `Buffer`").expect("empty value");
+        assert_eq!(spec.effects[0].kind, "empty_default");
+        assert_eq!(spec.effects[0].subject, "Buffer");
     }
 
     #[test]

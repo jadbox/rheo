@@ -1882,6 +1882,14 @@ pub(crate) fn expression(name: &str, body: &str) -> Option<String> {
             && !text.chars().next().is_some_and(|ch| ch.is_ascii_digit())
     };
     let literal = |text: &str| !text.is_empty() && text.chars().all(|ch| ch.is_ascii_digit());
+    // The empty value of a type.
+    if let Some(ty) = flat
+        .strip_suffix("::default()")
+        .map(str::trim)
+        .filter(|ty| !ty.is_empty() && rheo_reason::adapter::is_expression(ty))
+    {
+        return Some(format!("`{name}` returns an empty `{ty}`."));
+    }
     // The last path segment: the canonical split the adapter writes.
     if let Some(source) = flat
         .strip_suffix(".rsplit(['/', '\\\\']).next().unwrap_or(\"\")")

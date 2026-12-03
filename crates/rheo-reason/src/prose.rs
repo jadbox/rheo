@@ -628,6 +628,11 @@ pub fn quantify_sentence(
     )
 }
 
+/// The empty value of a type.
+pub fn empty_default_sentence(name: &str, ty: &str) -> String {
+    format!("{} returns an empty {}.", fence(name), fence(ty))
+}
+
 /// The key-value pairs of a parsed JSON object, or an empty array when the
 /// JSON is invalid.
 pub fn json_pairs_sentence(name: &str, source: &str) -> String {

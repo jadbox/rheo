@@ -1675,6 +1675,18 @@ fn adapter_construct(request: &Request) -> Result<Option<ExitCode>, String> {
                 root.join(path)
             }
         });
+        // An empty value's `Default` that calls the constructor would recurse:
+        // `new` -> `default` -> `new`. Refuse by name.
+        if let Some(ty) = generated.body.trim().strip_suffix("::default()")
+            && let Some(path) = path.as_deref()
+            && let Ok(source) = std::fs::read_to_string(path)
+            && default_cycles(&source, ty.trim(), &generated.name)
+        {
+            return Err(format!(
+                "`{ty}::default()` calls `{}`; the constructor would recurse",
+                generated.name
+            ));
+        }
         verify_rust_in_crate(&generated.source, path.as_deref())?;
         write_construct(
             &root,
@@ -1716,6 +1728,36 @@ fn verify_python(source: &str) -> Result<(), String> {
             String::from_utf8_lossy(&output.stderr)
         ))
     }
+}
+
+/// Whether the type's `Default` implementation calls `name` (or `Self::name`),
+/// which would make a generated `name` -> `default` -> `name` cycle.
+fn default_cycles(source: &str, ty: &str, name: &str) -> bool {
+    let needle = format!("impl Default for {ty}");
+    let Some(at) = source.find(&needle) else {
+        return false;
+    };
+    let block = &source[at..];
+    let Some(open) = block.find('{') else {
+        return false;
+    };
+    let mut depth = 0usize;
+    let mut end = block.len();
+    for (offset, ch) in block[open..].char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    end = open + offset + 1;
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let body = &block[open..end];
+    body.contains(&format!("::{name}(")) || body.contains(&format!("Self::{name}("))
 }
 
 /// The adapters' construction verb is `make`; `code` is the user's synonym
@@ -1955,6 +1997,16 @@ fn verify_rust(source: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_default_that_calls_the_constructor_is_a_cycle() {
+        let cycle = "pub struct Empty;\nimpl Default for Empty {\n    fn default() -> Self {\n        Empty::new()\n    }\n}\n";
+        assert!(default_cycles(cycle, "Empty", "new"));
+        let plain = "pub struct Empty;\nimpl Default for Empty {\n    fn default() -> Self {\n        Empty\n    }\n}\n";
+        assert!(!default_cycles(plain, "Empty", "new"));
+        assert!(!default_cycles(cycle, "Empty", "other"));
+        assert!(!default_cycles(cycle, "Buffer", "new"));
+    }
 
     #[test]
     fn a_new_ts_target_imports_the_declaring_module() {

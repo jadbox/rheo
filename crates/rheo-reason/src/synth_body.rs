@@ -321,6 +321,11 @@ pub enum Body {
     JsonPairs {
         source: String,
     },
+    /// The empty value of a type: its `Default`. A named constructor whose
+    /// `Default` delegates back to it would recurse; the construct refuses.
+    EmptyDefault {
+        ty: String,
+    },
     /// A nullish fallback: the first present value, or the default. Each value
     /// is an expression that may be absent; the default is a value.
     Fallback {
@@ -486,6 +491,7 @@ fn expression_shaped(spec: &Spec) -> bool {
                 | "path_tail"
                 | "guarded_join"
                 | "json_pairs"
+                | "empty_default"
                 | "fallback"
                 | "fallback_default"
                 | "fold"
@@ -671,6 +677,15 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
         return Ok(Body::Fallback {
             values,
             default: default.object.clone(),
+        });
+    }
+    if let Some(effect) = spec
+        .effects
+        .iter()
+        .find(|effect| effect.kind == "empty_default")
+    {
+        return Ok(Body::EmptyDefault {
+            ty: effect.subject.clone(),
         });
     }
     if let Some(effect) = spec
@@ -2342,6 +2357,14 @@ pub fn signature(name: &str, body: &Body) -> Signature {
                 ret: Type::String,
             }
         }
+        Body::EmptyDefault { ty } => Signature {
+            name: name.to_string(),
+            params: Vec::new(),
+            ret: match ty.as_str() {
+                "String" => Type::String,
+                _ => Type::Int,
+            },
+        },
         Body::JsonPairs { source } => Signature {
             name: name.to_string(),
             params: vec![(source.clone(), Type::String)],
