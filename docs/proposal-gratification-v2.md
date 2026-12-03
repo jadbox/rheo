@@ -725,7 +725,7 @@ ledger:
    is local; the goal is the app's or paper's law. A goal violation is a
    finding, not a style change.
 2. **Operation vocabulary.** C4.2/C4.3 use the **existing** `Body`/`Spec`
-   vocabulary (`Body::{Reduce, Fold, FoldBy, Quantify, FilterJoin}`,
+   vocabulary (`Body::{Reduce, ArgMin, Fold, FoldBy, Quantify, FilterJoin}`,
    `Reduction::{Sum, Product, Max, Min, Count, Average}`), not a second list,
    with a **body-to-operation equivalence witness** under the contract. Each
    operation row carries its identity, associativity/commutativity,
