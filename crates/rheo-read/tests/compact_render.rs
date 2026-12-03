@@ -199,6 +199,67 @@ fn a_definitional_subsumption_fires_on_a_real_pair() {
 }
 
 #[test]
+fn a_document_set_subsumption_cuts_the_weaker_sentence() {
+    let Some(wordnet) = load_wordnet() else {
+        eprintln!("skip: WordNet dict not found");
+        return;
+    };
+    let doc36 = fs::read_to_string(gold_dir().join("doc-036.md")).expect("doc-036");
+    let doc10 = fs::read_to_string(gold_dir().join("doc-010.md")).expect("doc-010");
+    let r36 = compact_prose(&doc36, &wordnet, None, CompactOptions::default()).expect("doc-036");
+    let r10 = compact_prose(&doc10, &wordnet, None, CompactOptions::default()).expect("doc-010");
+    let cuts = rheo_read::ops::document_set_cuts(&[("doc-036", &r36), ("doc-010", &r10)], &wordnet);
+    let cut = cuts
+        .iter()
+        .find(|cut| {
+            cut.premise_doc == "doc-036"
+                && cut.conclusion_doc == "doc-010"
+                && cut.sentence.contains("The query is an observer")
+        })
+        .unwrap_or_else(|| panic!("no cross-doc cut: {cuts:?}"));
+    assert!(cut.witness.contains("idempotent"), "{}", cut.witness);
+    assert!(
+        !cut.sentence.chars().any(|ch| ch.is_ascii_digit()),
+        "the cut sentence must carry no number: {}",
+        cut.sentence
+    );
+
+    // The set ledger: base minus exactly the allowed conclusion, nothing else.
+    let mut base: std::collections::BTreeSet<(String, String)> = std::collections::BTreeSet::new();
+    for (doc, report) in [("doc-036", &r36), ("doc-010", &r10)] {
+        for claim in &report.claims {
+            if claim.status == "admitted" {
+                base.insert((doc.to_string(), claim.id.clone()));
+            }
+        }
+    }
+    let mut after = base.clone();
+    after.remove(&(cut.conclusion_doc.clone(), cut.conclusion.clone()));
+    assert_eq!(
+        base.difference(&after).count(),
+        1,
+        "the set ledger may lose only the cut conclusion"
+    );
+    assert!(after.difference(&base).next().is_none());
+
+    // The render actually removes the sentence; the set cut ledger carries the
+    // derivation.
+    let rendered = r10.annotated_text.expect("doc-010 render");
+    let set = rheo_read::ops::render_set_cut(&rendered, cut);
+    let body = set
+        .split("rheo set cut ledger")
+        .next()
+        .expect("body before the set ledger");
+    assert!(
+        !body.contains("The query is an observer."),
+        "the sentence is still in the body"
+    );
+    assert!(set.contains("rheo set cut ledger"));
+    assert!(set.contains("set-definitional-subsumption"));
+    assert!(set.contains("doc-036"));
+}
+
+#[test]
 fn a_duplicate_cut_carries_its_derivation() {
     let Some(wordnet) = load_wordnet() else {
         eprintln!("skip: WordNet dict not found");

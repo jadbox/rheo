@@ -1325,6 +1325,7 @@ pub fn prose_law_class(rule: &str) -> &str {
         "identity" => "identity",
         "and-elimination" => "conjunction",
         "definitional-subsumption" => "implication",
+        "set-definitional-subsumption" => "implication",
         other => other,
     }
 }
@@ -1999,45 +2000,141 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
     // is reported, not cut: its sentence may carry more than the definition.
     if let Some(wordnet) = wordnet {
         for premise in &admitted {
-            if premise.pattern != "definition" || !matches!(premise.verb.as_str(), "is" | "are") {
-                continue;
-            }
-            let words: Vec<&str> = premise.object.split_whitespace().collect();
-            let [head, modifier] = words.as_slice() else {
-                continue;
-            };
-            if !wordnet.is_noun(head)
-                || wordnet.is_noun(modifier)
-                || !postpositive_adjective(modifier)
-            {
-                continue;
-            }
             for conclusion in &admitted {
                 if conclusion.id == premise.id || conclusion.page < premise.page {
                     continue;
                 }
-                if normalize_claim_term(&conclusion.subject)
-                    != normalize_claim_term(&premise.subject)
-                    || conclusion.verb != premise.verb
-                    || normalize_claim_term(&conclusion.object) != normalize_claim_term(head)
-                {
-                    continue;
+                if let Some(witness) = definitional_witness(premise, conclusion, wordnet) {
+                    out.push(Entailment {
+                        premise: premise.id.clone(),
+                        rule_id: "definitional-subsumption".to_string(),
+                        conclusion: conclusion.id.clone(),
+                        page: conclusion.page,
+                        interval: format!("p{}-p{}", premise.page, conclusion.page),
+                        witness,
+                    });
                 }
-                out.push(Entailment {
-                    premise: premise.id.clone(),
-                    rule_id: "definitional-subsumption".to_string(),
-                    conclusion: conclusion.id.clone(),
-                    page: conclusion.page,
-                    interval: format!("p{}-p{}", premise.page, conclusion.page),
-                    witness: format!(
-                        "`{head}` is the head of `{}`; `{modifier}` is a postpositive adjective",
-                        premise.object
-                    ),
-                });
             }
         }
     }
     out
+}
+
+/// One constraint for the definitional law: a noun head, a postpositive
+/// intersective adjective, and a conclusion with the head as its object.
+pub fn definitional_witness(
+    premise: &crate::graph::ClaimRow,
+    conclusion: &crate::graph::ClaimRow,
+    wordnet: &WordNet,
+) -> Option<String> {
+    if premise.pattern != "definition" || !matches!(premise.verb.as_str(), "is" | "are") {
+        return None;
+    }
+    let words: Vec<&str> = premise.object.split_whitespace().collect();
+    let [head, modifier] = words.as_slice() else {
+        return None;
+    };
+    if !wordnet.is_noun(head) || wordnet.is_noun(modifier) || !postpositive_adjective(modifier) {
+        return None;
+    }
+    if normalize_claim_term(&conclusion.subject) != normalize_claim_term(&premise.subject)
+        || conclusion.verb != premise.verb
+        || normalize_claim_term(&conclusion.object) != normalize_claim_term(head)
+    {
+        return None;
+    }
+    Some(format!(
+        "`{head}` is the head of `{}`; `{modifier}` is a postpositive adjective",
+        premise.object
+    ))
+}
+
+/// A cross-document cut: the weaker sentence in one document is entailed by a
+/// definition in another. The set ledger must allow exactly this conclusion.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetCut {
+    pub premise_doc: String,
+    pub premise: String,
+    pub conclusion_doc: String,
+    pub conclusion: String,
+    pub page: usize,
+    pub sentence: String,
+    pub rule_id: String,
+    pub witness: String,
+}
+
+/// Find cross-document definitional cuts. A sentence is cut only when it is
+/// the conclusion claim's **only** admitted claim; a sentence carrying more
+/// than the definition is refused, not truncated.
+pub fn document_set_cuts(reports: &[(&str, &CompactReport)], wordnet: &WordNet) -> Vec<SetCut> {
+    let mut out = Vec::new();
+    let mut seen = BTreeSet::new();
+    for (premise_doc, premise_report) in reports {
+        for premise in &premise_report.claims {
+            if premise.status != "admitted" {
+                continue;
+            }
+            for (conclusion_doc, conclusion_report) in reports {
+                if premise_doc == conclusion_doc {
+                    continue;
+                }
+                for conclusion in &conclusion_report.claims {
+                    if conclusion.status != "admitted" {
+                        continue;
+                    }
+                    let Some(witness) = definitional_witness(premise, conclusion, wordnet) else {
+                        continue;
+                    };
+                    let claims_in_sentence = conclusion_report
+                        .claims
+                        .iter()
+                        .filter(|claim| {
+                            claim.status == "admitted" && claim.sentence == conclusion.sentence
+                        })
+                        .count();
+                    if claims_in_sentence != 1 {
+                        continue;
+                    }
+                    let key = (
+                        premise_doc.to_string(),
+                        premise.id.clone(),
+                        conclusion_doc.to_string(),
+                        conclusion.id.clone(),
+                    );
+                    if !seen.insert(key) {
+                        continue;
+                    }
+                    out.push(SetCut {
+                        premise_doc: premise_doc.to_string(),
+                        premise: premise.id.clone(),
+                        conclusion_doc: conclusion_doc.to_string(),
+                        conclusion: conclusion.id.clone(),
+                        page: conclusion.page,
+                        sentence: conclusion.sentence.clone(),
+                        rule_id: "set-definitional-subsumption".to_string(),
+                        witness,
+                    });
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Apply one cross-document cut to a rendered set: remove the entailed
+/// sentence from the body and append a fenced set ledger. The sentence is
+/// quoted in the ledger, never in the body.
+pub fn render_set_cut(rendered: &str, cut: &SetCut) -> String {
+    let body = rendered.replace(&cut.sentence, "");
+    format!(
+        "{body}\n```text\nrheo set cut ledger\n{}: [{}] {} — {} {} ({})\n```\n",
+        cut.conclusion_doc,
+        cut.rule_id,
+        short(&flat(&cut.sentence), 200),
+        cut.premise_doc,
+        cut.premise,
+        short(&flat(&cut.witness), 200)
+    )
 }
 
 /// A postpositive adjective that can be dropped from a definitional predicate.

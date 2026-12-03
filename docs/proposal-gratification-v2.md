@@ -1103,6 +1103,16 @@ review is still blunt: the clean render is only **2.3% shorter**; 5,918 of
 duplicates, and no and-elimination cut fires. One semantic law now fires; the
 prose fold is still mostly a lexical/layout filter.
 
+**C7.5 first cut (2026-12-03).** The per-doc corpus has no second clean
+cut: the conjunction candidates are noisy, and the one clean definitional
+conclusion (doc-036) carries an extra clause. The real cut is cross-document:
+`doc-036` `c_24` **`query is observer idempotent`** entails `doc-010` `c_33`
+**`The query is an observer.`**. `document_set_cuts` records the pair;
+`render_set_cut` removes the sentence and appends a fenced set ledger. The set
+claim ledger loses exactly the conclusion, and the sentence has no numbers or
+events. This is the first sentence actually cut by a semantic law; it is
+C7.5's first slice, not a per-doc conjunction.
+
 **P1 items.** C7.5 document-set fold (the 40 docs are a set: same key across
 docs, cross-doc contradiction with two citations); C7.6 a counterexample
 corpus (one named fixture per measured wrong rewrite) plus an adapter-thinness

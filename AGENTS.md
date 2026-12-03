@@ -249,6 +249,12 @@ review rules for every change.
     pair is a gap, not a feature. Measured: doc-036 `query is observer
     idempotent` -> `query is observer`, sound, zero diff.
 
+26. **A cross-document cut names both documents and the carried claim.** A set
+    cut is legal only when the weaker sentence is the conclusion's only
+    admitted claim; the set ledger is the union minus exactly that conclusion.
+    Measured: doc-036 `query is observer idempotent` -> doc-010 `The query is
+    an observer.`, zero diff, one sentence cut.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
