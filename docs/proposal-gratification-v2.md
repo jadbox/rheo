@@ -1,7 +1,10 @@
 # Proposal v2 — The Move Calculus: repair, fold, and prose under one witness
 
 **Status:** proposed. Phase 0 counters first; R1 ships only the slices a counter
-names. No code before G0.
+names. No code before G0. **Amendment A1 (2026-12-03):** the *measuring half* of
+R3 — C4.1 (law discovery) and C4.8 (the completeness falsifier) — runs now, ahead
+of R1; R3's machinery (C4.2/C4.3/C4.5–C4.7) and the `MoveLedger` stay behind
+Phase 0 and R1. See §14.5.
 
 **Supersedes:** `docs/proposal-gratification.md` (recorded loser: the mask had
 no consumer; the current refusals are writer-side, not reader-side).
@@ -526,6 +529,36 @@ the technical corpus, never averaged into one score.
 6. **R6:** one ledger, one `receipt`; the three views agree.
 7. **R7:** no new capability; if an R1–R6 phase slips, R7 waits. The last mile
    is not a place to hide a missing capability.
+
+### 14.5 Amendment A1 — the measuring half of R3 runs now (2026-12-03)
+
+**Decision.** Promote **C4.1** (law discovery: a law must fire on ≥N real
+bodies) and **C4.8** (two contract-equivalent bodies with different canonical
+forms → a missing law) from R3 to the next measured step, ahead of R1. Nothing
+else in R3 moves: C4.2 (fold), C4.3 (concision frontier), C4.5–C4.7
+(termination, confluence, law graph + extraction) and the `MoveLedger` stay
+behind Phase 0 and R1.
+
+**Why.** Law discovery had been done by hand and produced two zeros in a row:
+the guard-subsumption law had **0 valid instances** over six real trees and this
+repository's Rust, and the push-loop law had **7 sites, none canonical**. C4.1
+is that rule stated as a measurement (≥N real bodies, otherwise a recorded
+loser); C4.8 is the instrument that turns "another law by hand" into a named
+gap. The cost is a corpus scan, not a mechanism.
+
+**What changes.** The next optimizer step is a measurement per tree:
+(a) statement-sequence shapes repeated ≥N times that no law owns;
+(b) pairs of functions whose sentences are equal while their canonical bodies
+differ. Both counts go in `log.md`; only a fired shape gets a law.
+
+**What does not change.** R1 is still the first *shipping* slice (the repair
+receipt); Phase 0 counters still gate any mechanism; no `MoveLedger` before
+R1; a zero is recorded and never promoted into a law.
+
+**Gate.** The two counts per tree in `log.md`, and, for each fired C4.8 pair,
+the two sentences and the two canonical forms. **Falsifier:** a promoted law
+with no ≥N bodies; a "missing law" claimed from a sentence difference that is
+spelling, not structure.
 
 ## 15. Where this belongs in `tasks.md`
 
