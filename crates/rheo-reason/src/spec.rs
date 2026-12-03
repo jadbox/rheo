@@ -226,6 +226,22 @@ fn binder_pair(tail: &str) -> Option<(String, String)> {
         .then(|| (accumulator.to_string(), element.to_string()))
 }
 
+/// `returns the trimmed `X`, keeping the two-segment form and otherwise the
+/// last path segment`: a normalized path name. One mechanism: trim, split on
+/// the path separators, keep both segments when exactly two are non-empty,
+/// else the last.
+fn path_tail_clause(text: &str) -> Option<String> {
+    let rest = strip_owner(text).trim_end_matches('.').trim();
+    let rest = rest.strip_prefix("returns the trimmed ")?;
+    let (source, tail) =
+        rest.split_once(", keeping the two-segment form and otherwise the last path segment")?;
+    if !tail.trim().is_empty() {
+        return None;
+    }
+    let source = unfence_span(source);
+    (!source.is_empty()).then_some(source)
+}
+
 /// `returns the last path segment of `X``: split on the path separators and
 /// take the last piece. The separators are the path's own, not a data class.
 fn last_segment_clause(text: &str) -> Option<String> {
@@ -1191,6 +1207,21 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
         return Ok(Spec {
             claim: lowered.trim().to_string(),
             effects,
+        });
+    }
+    if let Some(source) = path_tail_clause(text) {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects: vec![Effect {
+                form: String::new(),
+                binders: String::new(),
+                declaration: String::new(),
+                kind: "path_tail",
+                subject: source,
+                relation: String::new(),
+                object: String::new(),
+                span,
+            }],
         });
     }
     if let Some(source) = last_segment_clause(text) {
@@ -5015,6 +5046,25 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
     if let Some(effect) = spec
         .effects
         .iter()
+        .find(|effect| effect.kind == "path_tail")
+    {
+        let owner = spec
+            .claim
+            .split_once(" returns ")
+            .map(|(head, _)| head.trim())
+            .filter(|head| owner_only(head));
+        let clause = format!(
+            "returns the trimmed `{}`, keeping the two-segment form and otherwise the last path segment.",
+            effect.subject
+        );
+        return Ok(match owner {
+            Some(owner) => format!("{owner} {clause}"),
+            None => clause,
+        });
+    }
+    if let Some(effect) = spec
+        .effects
+        .iter()
         .find(|effect| effect.kind == "last_segment")
     {
         let owner = spec
@@ -6521,6 +6571,17 @@ mod returned_control_tests {
 #[cfg(test)]
 mod reduction_binder_tests {
     use super::project_prose;
+
+    #[test]
+    fn a_path_tail_is_one_value() {
+        let spec = project_prose(
+            "t",
+            "`normalizeModelName` returns the trimmed `modelName`, keeping the two-segment form and otherwise the last path segment",
+        )
+        .expect("path tail");
+        assert_eq!(spec.effects[0].kind, "path_tail");
+        assert_eq!(spec.effects[0].subject, "modelName");
+    }
 
     #[test]
     fn a_last_path_segment_is_one_value() {

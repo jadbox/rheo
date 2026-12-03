@@ -64,6 +64,7 @@ pub(crate) fn synth_rust_body(
                 expected: false,
             })
         }
+        Body::PathTail { .. } => Err("a normalized path name is not declared for Rust".to_string()),
         Body::LastSegment { source } => {
             let signature = signature
                 .ok_or("a last path segment needs the declared signature of the function")?;

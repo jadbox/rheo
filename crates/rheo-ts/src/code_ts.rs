@@ -569,7 +569,26 @@ fn body_open(text: &str) -> Option<usize> {
     first
 }
 
+/// The canonical `normalizeModelName` body: trim, split on the path
+/// separators, keep the two-segment form, else the last segment. A bounded
+/// inverse of the writer; a different body stays the generic sequence.
+fn path_tail_body(name: &str, body: &str) -> Option<String> {
+    let flat: String = body.split_whitespace().collect();
+    let rest = flat.strip_prefix("consttrimmed=")?;
+    let (source, rest) = rest.split_once(".trim();if(!trimmed){return\"\";}")?;
+    let expected = "constsegments=trimmed.split(/[\\\\/]/);if(segments.length===2&&segments[0]&&segments[1]){return`${segments[0]}/${segments[1]}`;}constlast=segments[segments.length-1];returnlast||trimmed;";
+    if rest != expected || source.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "`{name}` returns the trimmed `{source}`, keeping the two-segment form and otherwise the last path segment."
+    ))
+}
+
 fn explain_body(name: &str, body: &str) -> Result<String, String> {
+    if let Some(sentence) = path_tail_body(name, body) {
+        return Ok(sentence);
+    }
     let mut rest = body.trim();
     let mut bindings = Vec::new();
     while let Some((keyword, after)) = rest
@@ -3690,6 +3709,9 @@ pub fn request_loop(
     let numeric_digit = declared
         .as_deref()
         .and_then(|signature| ts_integer_digit_count(&clause, signature));
+    let path_tail = declared
+        .as_deref()
+        .and_then(|signature| path_tail_sentence(&clause, signature));
     let web_header = header_fallback(&clause);
     // A projection is the sentence's only when it is a synthesizable body. A
     // prose phrase can project to a predicate effect the writer does not own;
@@ -3701,7 +3723,9 @@ pub fn request_loop(
     } else {
         None
     };
-    let spec = if let Some(sentence) = &numeric_digit {
+    let spec = if let Some(sentence) = &path_tail {
+        rheo_reason::adapter::project_prose("request", sentence)?
+    } else if let Some(sentence) = &numeric_digit {
         rheo_reason::adapter::project_prose("request", sentence)?
     } else if let Some(expression) = &web_header {
         let mut parts: Vec<String> = expression
@@ -3747,6 +3771,51 @@ pub fn request_loop(
 
 /// `named f(x: number): boolean that …` -> `(x: number): boolean`.
 /// A TS return is `:` or `=>`; the shared signature parser only knows `->`.
+/// A model-name normalizer stated as a contract: `returns the trimmed model
+/// name, keeping an organization/model pair and otherwise the last path
+/// segment`. The noun names the declared parameter (`modelName` -> `model
+/// name`); the pair is the two-segment form. A noun that matches no parameter
+/// refuses.
+fn path_tail_sentence(clause: &str, signature: &str) -> Option<String> {
+    let lower = clause.trim().trim_end_matches('.').to_lowercase();
+    let rest = lower.strip_prefix("returns the trimmed ")?;
+    let (noun, rest) = rest.split_once(", keeping an ")?;
+    let pairs = rest.strip_suffix(" pair and otherwise the last path segment")?;
+    if noun.trim().is_empty() || pairs.trim().is_empty() {
+        return None;
+    }
+    let inner = signature.strip_prefix('(')?;
+    let close = inner.find(')')?;
+    let mut source = None;
+    for param in inner[..close].split(',') {
+        let (name, _) = param.split_once(':')?;
+        let name = name.trim();
+        if camel_words(name) == noun.trim() {
+            if source.is_some() {
+                return None;
+            }
+            source = Some(name.to_string());
+        }
+    }
+    let source = source?;
+    Some(format!(
+        "returns the trimmed `{source}`, keeping the two-segment form and otherwise the last path segment."
+    ))
+}
+
+/// `modelName` -> `model name`; a declared parameter is matched to the
+/// sentence's noun by its words, not by a per-name table.
+fn camel_words(name: &str) -> String {
+    let mut out = String::new();
+    for (at, ch) in name.chars().enumerate() {
+        if ch.is_uppercase() && at > 0 {
+            out.push(' ');
+        }
+        out.extend(ch.to_lowercase());
+    }
+    out
+}
+
 /// `returns how many digits `n` has` over a declared `number`: the length of
 /// the absolute value's text form. A non-number subject returns None and the
 /// clause goes to the string class (or refuses).
@@ -3927,6 +3996,9 @@ fn ts_statements(body: &rheo_reason::adapter::Body) -> Result<Option<String>, St
             out.push_str(&format!("  return {};\n", ts_chain(transform)?));
             Ok(Some(out))
         }
+        Body::PathTail { source } => Ok(Some(format!(
+            "  const trimmed = {source}.trim();\n  if (!trimmed) {{\n    return \"\";\n  }}\n  const segments = trimmed.split(/[\\\\/]/);\n  if (segments.length === 2 && segments[0] && segments[1]) {{\n    return `${{segments[0]}}/${{segments[1]}}`;\n  }}\n  const last = segments[segments.length - 1];\n  return last || trimmed;\n"
+        ))),
         Body::Scan {
             source,
             delimiter,
@@ -5023,7 +5095,8 @@ fn ts_expression(body: &rheo_reason::adapter::Body) -> Result<String, String> {
         | Body::LoopThen { .. }
         | Body::Recover { .. }
         | Body::Sequence { .. }
-        | Body::SequenceBody { .. } => Err(
+        | Body::SequenceBody { .. }
+        | Body::PathTail { .. } => Err(
             "a statement body (state or guard chain) needs a statement emitter; \
              the TypeScript adapter emits expressions only"
                 .to_string(),
@@ -5543,6 +5616,30 @@ mod tests {
         let spec = rheo_reason::adapter::project_prose("t", &explanation).expect("project");
         let made = synthesize_spec(&spec, "export function f(x: number): void").expect("emit");
         assert_eq!(made.source, source);
+    }
+
+    #[test]
+    fn a_path_tail_round_trips() {
+        let source = "export function normalizeModelName(modelName: string): string {\n  const trimmed = modelName.trim();\n  if (!trimmed) {\n    return \"\";\n  }\n  const segments = trimmed.split(/[\\\\/]/);\n  if (segments.length === 2 && segments[0] && segments[1]) {\n    return `${segments[0]}/${segments[1]}`;\n  }\n  const last = segments[segments.length - 1];\n  return last || trimmed;\n}\n";
+        let explanation = explain_function(source, "normalizeModelName").expect("explain");
+        assert!(
+            explanation
+                .contains("keeping the two-segment form and otherwise the last path segment"),
+            "{explanation}"
+        );
+        let spec = rheo_reason::adapter::project_prose("t", &explanation).expect("project");
+        let made = synthesize_spec(
+            &spec,
+            "export function normalizeModelName(modelName: string): string",
+        )
+        .expect("emit");
+        assert_eq!(made.source, source);
+        // The breadth wording: the noun resolves to the declared parameter.
+        let (constructed, _, _) = request_loop(
+            "add a function named normalizeModelName(modelName: string): string that returns the trimmed model name, keeping an organization/model pair and otherwise the last path segment",
+        )
+        .expect("construct");
+        assert_eq!(constructed.source, source);
     }
 
     #[test]

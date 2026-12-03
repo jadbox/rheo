@@ -1684,6 +1684,16 @@ The separator set is the path's own, not a data class: a different split (a
 capture group, a user regex) is a quote, not this body. The sentence is the
 contract; each adapter owns the split spelling and reads its own back.
 
+**A path name normalizes in one body.** `returns the trimmed `X`, keeping the
+two-segment form and otherwise the last path segment` trims, splits on the path
+separators, keeps both segments when exactly two are non-empty, and otherwise
+takes the last. The request names the source by its noun (`model name` →
+`modelName`), matched word-by-word against the declared parameters, not by a
+per-name table. TypeScript writes the body and reads its own emission back; a
+different rule (three segments, a user split) refuses. The body reader is the
+writer's inverse for this canonical shape; a different body stays the generic
+sequence.
+
 **A collection quantifier is one body.** `returns whether any|all <p> in <xs>
 satisfies <c>` carries the binder, the collection, and the predicate; `any` and
 `all` differ only in the empty case. TypeScript spells `xs.some((p) => c)` and

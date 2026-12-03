@@ -2740,6 +2740,9 @@ fn py_source(
         Body::LastSegment { .. } => {
             Err("a last path segment is not declared for Python".to_string())
         }
+        Body::PathTail { .. } => {
+            Err("a normalized path name is not declared for Python".to_string())
+        }
         Body::Fallback { values, default } => {
             let mut expression = values[0].clone();
             for value in &values[1..] {

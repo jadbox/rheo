@@ -320,6 +320,7 @@ impl Block {
             | Body::ListJoin { .. }
             | Body::Scan { .. }
             | Body::LastSegment { .. }
+            | Body::PathTail { .. }
             | Body::Fallback { .. }
             | Body::FilterJoin { .. } => {
                 return Err("a render is emitted by its language, not lowered".to_string());
