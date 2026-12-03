@@ -3516,67 +3516,12 @@ fn rewrite_predicate_clause(clause: &str) -> String {
     }
 }
 
-/// A delimiter scan: `counts the code fences in S and returns the index of the
-/// last fence when the count is odd; otherwise null`. The fence delimiter is
-/// the TypeScript/web idiom ```; any other descriptor must be fenced as its
-/// own delimiter. A sentence without this shape refuses.
-fn fence_scan(clause: &str) -> Option<(String, String, String)> {
-    let rest = clause.trim().trim_end_matches('.').trim();
-    let rest = rest.strip_prefix("counts the ")?;
-    let (class, rest) = rest.split_once(" in ")?;
-    let (source, rest) = rest.split_once(" and returns the index of the last ")?;
-    let (_noun, rest) = rest.split_once(" when the count is odd; otherwise ")?;
-    let default = rest
-        .trim()
-        .strip_prefix("returns ")
-        .unwrap_or(rest)
-        .trim()
-        .to_string();
-    let delimiter = match class.trim() {
-        "code fences" | "fences" => "```".to_string(),
-        other => {
-            let other = other.trim_matches('`').trim();
-            if other.is_empty() {
-                return None;
-            }
-            other.to_string()
-        }
-    };
-    if source.trim().is_empty() || default.is_empty() {
-        return None;
-    }
-    Some((source.trim().to_string(), delimiter, default))
-}
-
 pub fn request_loop(
     request: &str,
 ) -> Result<(GeneratedTs, rheo_reason::adapter::Spec, String), String> {
     use rheo_reason::adapter::{Language, certify_body, translate};
     let (name, _, clause) = rheo_reason::adapter::request_clause(request)?;
     let clause = rewrite_predicate_clause(&clause);
-    // A delimiter scan is a bounded TypeScript idiom: the code-fence
-    // delimiter is ``` and the request states the odd-count index.
-    if let Some((source, delimiter, default)) = fence_scan(&clause) {
-        let delimiter = delimiter.replace('"', "\\\"");
-        let tail = format!("fences.length % 2 === 1 ? fences[fences.length - 1] : {default}");
-        let source_code = format!(
-            "export function {name}({source}: string): number | null {{\n  const fences = [...{source}.matchAll(/{delimiter}/g)].map((match) => match.index);\n  return {tail};\n}}\n"
-        );
-        let spec = rheo_reason::adapter::project_prose("request", &format!("returns `{tail}`."))?;
-        let explanation = rheo_reason::adapter::render_prose(&spec)?;
-        return Ok((
-            GeneratedTs {
-                source: source_code,
-                name: name.clone(),
-                body: tail,
-            },
-            spec,
-            explanation,
-        ));
-    }
-    // The projector's own grammar is the sentence's; the phrase translator is
-    // the fallback for prose. Reading the projector first keeps a declared
-    // clause out of a phrase rule that would fence its tail wrongly.
     let web_header = header_fallback(&clause);
     // A projection is the sentence's only when it is a synthesizable body. A
     // prose phrase can project to a predicate effect the writer does not own;
@@ -3710,6 +3655,11 @@ fn inferred_header(name: &str, spec: &rheo_reason::adapter::Spec) -> Result<Stri
     if let Some(header) = structural_header(name, &body) {
         return Ok(header);
     }
+    if let rheo_reason::adapter::Body::Scan { source, .. } = &body {
+        return Ok(format!(
+            "export function {name}({source}: string): number | null"
+        ));
+    }
     let signature = rheo_reason::adapter::signature(name, &body);
     let params = signature
         .params
@@ -3773,6 +3723,16 @@ fn ts_statements(body: &rheo_reason::adapter::Body) -> Result<Option<String>, St
             let mut out = ts_sequence_with_tail(&transform.prefix, 1, None)?;
             out.push_str(&format!("  return {};\n", ts_chain(transform)?));
             Ok(Some(out))
+        }
+        Body::Scan {
+            source,
+            delimiter,
+            default,
+        } => {
+            let delimiter = delimiter.replace('\\', "\\\\").replace('/', "\\/");
+            Ok(Some(format!(
+                "  const fences = [...{source}.matchAll(/{delimiter}/g)].map((match) => match.index);\n  return fences.length % 2 === 1 ? fences[fences.length - 1] : {default};\n"
+            )))
         }
         Body::Sequence { stmts, tail } => {
             // One early return and a tail is a conditional expression:
@@ -4696,6 +4656,7 @@ fn ts_fold_statements(body: &rheo_reason::adapter::Body) -> Result<Option<String
 fn ts_expression(body: &rheo_reason::adapter::Body) -> Result<String, String> {
     use rheo_reason::adapter::{Body, Reduction};
     match body {
+        Body::Scan { .. } => Err("a scan is a statement body".to_string()),
         // A map and a join, from the shared IR: the second emitter path the
         // seam needs, not a branch in the projector.
         Body::Render {

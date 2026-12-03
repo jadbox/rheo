@@ -1006,6 +1006,38 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
             effects,
         });
     }
+    /// `counts the <class> in <source> and returns the index of the last <noun>
+    /// when the count is odd; otherwise <default>`: one delimiter scan. The class
+    /// `code fences` is the three-backtick delimiter; any other delimiter must be
+    /// fenced.
+    fn scan_clause(text: &str) -> Option<(String, String, String)> {
+        let rest = strip_owner(text).trim_end_matches('.').trim();
+        let rest = rest.strip_prefix("counts the ")?;
+        let (class, rest) = rest.split_once(" in ")?;
+        let (source, rest) = rest.split_once(" and returns the index of the last ")?;
+        let (_noun, rest) = rest.split_once(" when the count is odd; otherwise ")?;
+        let default = rest
+            .trim()
+            .strip_prefix("returns ")
+            .unwrap_or(rest)
+            .trim()
+            .to_string();
+        let delimiter = match class.trim() {
+            "code fences" | "fences" => "```".to_string(),
+            other => {
+                let other = other.trim_matches('`').trim();
+                if other.is_empty() {
+                    return None;
+                }
+                other.to_string()
+            }
+        };
+        if source.trim().is_empty() || default.is_empty() {
+            return None;
+        }
+        Some((source.trim().to_string(), delimiter, default))
+    }
+
     /// `returns the quotient and remainder of X divided by N`: one value product,
     /// `X / N, X % N`. The two arithmetic results are the tuple the source wrote.
     fn quotient_remainder_clause(text: &str) -> Option<String> {
@@ -1073,6 +1105,21 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
             span: span.clone(),
         });
         Some(effects)
+    }
+    if let Some((source, delimiter, default)) = scan_clause(text) {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects: vec![Effect {
+                form: String::new(),
+                binders: String::new(),
+                declaration: String::new(),
+                kind: "scan",
+                subject: source,
+                relation: delimiter,
+                object: default,
+                span,
+            }],
+        });
     }
     // The high half of a 128x128 product is a fixed limb algorithm.
     if let Some(effects) = high_product_effects(text, &span) {
@@ -4804,6 +4851,13 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
             clauses.push(format!("otherwise `{}`", default.object));
         }
         return Ok(format!("{}.", clauses.join("; ")));
+    }
+    // A delimiter scan is its request sentence; the adapters own the spelling.
+    if spec.effects.iter().any(|effect| effect.kind == "scan") {
+        return Ok(format!(
+            "{}.",
+            spec.claim.trim_end_matches(['.', ';']).trim()
+        ));
     }
     // A binding sequence and its tail: the same sentence the reader emits.
     if spec.effects.iter().any(|effect| effect.kind == "bind")

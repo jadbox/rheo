@@ -40,6 +40,38 @@ pub(crate) fn synth_rust_body(
 ) -> Result<Generated, String> {
     use rheo_reason::adapter::{Body, Reduction};
     match body {
+        Body::Scan {
+            source,
+            delimiter,
+            default,
+        } => {
+            let signature = signature
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("pub fn scan({source}: &str) -> Option<usize>"));
+            let delimiter = delimiter.replace('"', "\\\"");
+            let otherwise = if default.parse::<usize>().is_ok() {
+                format!("Some({default})")
+            } else {
+                "None".to_string()
+            };
+            let body = format!(
+                "let indices: Vec<usize> = {source}.match_indices(\"{delimiter}\").map(|(index, _)| index).collect();\n    if indices.len() % 2 == 1 {{ indices[indices.len() - 1] }} else {{ {otherwise} }}"
+            );
+            let name = signature
+                .split("fn ")
+                .nth(1)
+                .and_then(|rest| rest.split('(').next())
+                .map(|name| name.trim().to_string())
+                .unwrap_or_else(|| "scan".to_string());
+            Ok(Generated {
+                source: function_source(&signature, &body),
+                name,
+                body,
+                params: vec![source.clone()],
+                sample: Vec::new(),
+                expected: false,
+            })
+        }
         Body::Quantify {
             any,
             pattern,
@@ -2209,6 +2241,12 @@ fn leaked_at(text: &str) -> Option<usize> {
 }
 
 fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String> {
+    // A delimiter scan is a statement body its emitter spells; the generic
+    // action table has no row for it.
+    if spec.effects.iter().any(|effect| effect.kind == "scan") {
+        let body = rheo_reason::adapter::from_spec(spec)?;
+        return crate::synth_rust_body(&body, signature, &spec.claim);
+    }
     // A collection that is an expression (`text.split_whitespace()`) needs an
     // ambient argument; only a declared signature can name it. Inferring one
     // from the expression produced `fn f(text.split_whitespace(): &[i64])`.

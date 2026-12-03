@@ -315,6 +315,7 @@ impl Block {
             Body::Render { .. }
             | Body::Join { .. }
             | Body::ListJoin { .. }
+            | Body::Scan { .. }
             | Body::FilterJoin { .. } => {
                 return Err("a render is emitted by its language, not lowered".to_string());
             }

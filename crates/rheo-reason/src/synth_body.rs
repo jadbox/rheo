@@ -293,6 +293,13 @@ pub enum Body {
         values: Vec<String>,
         separator: String,
     },
+    /// A delimiter scan: collect the occurrences of `delimiter` in `source`;
+    /// when the count is odd, the last occurrence's index, else `default`.
+    Scan {
+        source: String,
+        delimiter: String,
+        default: String,
+    },
     /// A filter and a join: `xs.filter(p).join(sep)`. The predicate is the
     /// element law; the copy form is stated because the collect owns the
     /// elements the join consumes.
@@ -440,6 +447,7 @@ fn expression_shaped(spec: &Spec) -> bool {
                 | "first_index"
                 | "join"
                 | "list_join"
+                | "scan"
                 | "fold"
                 | "match_value"
                 | "case"
@@ -584,6 +592,13 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
             param: map.relation.clone(),
             value: map.object.clone(),
             separator: join.object.clone(),
+        });
+    }
+    if let Some(scan) = spec.effects.iter().find(|effect| effect.kind == "scan") {
+        return Ok(Body::Scan {
+            source: scan.subject.clone(),
+            delimiter: scan.relation.clone(),
+            default: scan.object.clone(),
         });
     }
     if let Some(join) = spec
@@ -2093,6 +2108,11 @@ pub fn signature(name: &str, body: &Body) -> Signature {
         Body::Join { .. } => Signature {
             name: name.to_string(),
             params: Vec::new(),
+            ret: Type::String,
+        },
+        Body::Scan { source, .. } => Signature {
+            name: name.to_string(),
+            params: vec![(collection_param(&source.clone()), Type::String)],
             ret: Type::String,
         },
         Body::ListJoin { values, .. } => {

@@ -1651,13 +1651,14 @@ so the split is the operation, not an optimisation. The binds are a restate
 body and the compiler checks the result; the sentence is a declared arithmetic
 idiom, not a general widening rule.
 
-**A delimiter scan is a bounded web idiom.** `counts the code fences in S and
-returns the index of the last fence when the count is odd; otherwise null`
-becomes a bind of the fence indices (`[...S.matchAll(/```/g)]`) and one ternary
-return. The fence delimiter is the web's ```; any other descriptor names its
-delimiter only when it is fenced. The body is the request's, not a guessed
-program, and the TypeScript reader round-trips it byte-exactly. A sentence
-without this shape refuses.
+**A delimiter scan is one body.** `counts the <delimiter> in S and returns
+the index of the last occurrence when the count is odd; otherwise <default>`
+carries `(source, delimiter, default)`. TypeScript spells the fence-index bind
+and the odd-count ternary, Rust collects `match_indices` and returns
+`Option<usize>`; both readers round-trip their own emission byte-exactly. The
+`code fences` class is the three-backtick delimiter; any other descriptor must
+be fenced as its own delimiter. The handler owns the delimiter spelling, not a
+guess.
 
 **A reduction states its binders.** A language whose reduction is a closure
 names an accumulator and an element (`reduce((sum, x) => …)`); a language with a
