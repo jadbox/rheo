@@ -1532,6 +1532,20 @@ count of them` no longer reads only its tail. The certificate compares the
 sentence with the emission, so a truncated reading is a wrong program no matter
 how well it compiles.
 
+**A quoted value is certified by its text.** A request may restate a value in a
+fenced span (`returns \`<expr>\``); the emitter writes that span verbatim and the
+certificate is that the generated source contains it. The re-reader may name a
+mechanism inside the span — a filter, a join, a reduction — and that is the
+quote's content, not a different body. This is the declared path for a faithful
+spec outside the closed mechanism lexicon. Measured: four quoted tails (a
+filter+join, a joined argument list, a nullish chain, a shift) wrote and are
+byte-exact; the eight natural-language faithful specs refuse by name.
+
+**A question mark inside a fence is code.** A construction prompt whose quoted
+tail contains `??` or `?` is authoring, not an interrogative: the router masks
+fenced spans before it tests for a question. Before the mask a request ending in
+a nullish chain was sent to the reader and rejected as a query about code.
+
 **A value mechanism may be a sequence's tail.** A body that binds a local and
 returns a filter or a map states the mechanism as its last clause — `binds
 `term` to …; keeps each `option` in `options` when …`. The clauses before it

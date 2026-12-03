@@ -24,12 +24,12 @@ pub use crate::prose::{
 };
 pub use crate::sequence::compound_place_clause;
 pub use crate::spec::{
-    Effect, Generated, Span, Spec, bridge_relation, certify_mechanism, declared_signature,
-    has_place_element, ident, is_binder_pattern, is_name_product, is_target_pattern,
-    is_value_product, literal_kind, normalize_mechanism, plain_ident, project_prose,
-    project_request, project_request_with_signature, render_prose, request_clause,
-    request_clause_declared, request_spec, slot_name, state_guard, state_name, type_kind,
-    unfence_code,
+    Effect, Generated, Span, Spec, bridge_relation, certify_body, certify_mechanism,
+    declared_signature, has_place_element, ident, is_binder_pattern, is_construction,
+    is_name_product, is_target_pattern, is_value_product, literal_kind, normalize_mechanism,
+    plain_ident, project_prose, project_request, project_request_with_signature, render_prose,
+    request_clause, request_clause_declared, request_spec, slot_name, state_guard, state_name,
+    type_kind, unfence_code,
 };
 
 /// The declared return type after the parameter list. A `where` clause bounds

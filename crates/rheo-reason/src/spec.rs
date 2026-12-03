@@ -1877,6 +1877,51 @@ pub fn project_request_with_signature(
     Ok((name, signature, spec))
 }
 
+/// The generation certificate: the mechanism comparison, with the quote's own
+/// proof. A quoted value is restated, so a body that re-reads as a named
+/// mechanism is still the quote when it contains the quoted text; the text is
+/// the witness, not the effect list.
+pub fn certify_body(wanted: &Spec, back: &Spec, source: &str) -> Result<(), String> {
+    match certify_mechanism(wanted, back) {
+        Ok(()) => Ok(()),
+        Err(reason) => {
+            let Some(quote) = wanted.effects.iter().find(|effect| effect.kind == "quote") else {
+                return Err(reason);
+            };
+            let squeeze = |text: &str| {
+                text.chars()
+                    .filter(|ch| !ch.is_whitespace())
+                    .collect::<String>()
+            };
+            let quote = squeeze(quote.object.trim());
+            if quote.is_empty() || !squeeze(source).contains(&quote) {
+                return Err(reason);
+            }
+            Ok(())
+        }
+    }
+}
+/// Whether the text is a construction request: the one verb set the builder
+/// and the code-target router share. The router must let a construction reach
+/// the builder; a question about a code file is not one.
+pub fn is_construction(text: &str) -> bool {
+    let lower = text.trim().to_lowercase();
+    [
+        "add a function ",
+        "create a function ",
+        "write a function ",
+        "implement a function ",
+        "make a function ",
+        "code a function ",
+        "add a method ",
+        "create a method ",
+        "add a class ",
+        "create a class ",
+    ]
+    .iter()
+    .any(|prefix| lower.starts_with(prefix))
+}
+
 /// The name, the optional signature, and the mechanism clause of a request.
 /// The adapter routes the clause through its language's translator.
 pub fn request_clause(text: &str) -> Result<(String, Option<String>, String), String> {
@@ -2089,12 +2134,13 @@ fn request_parts<'a>(
     lowered: &'a str,
     source: &'a str,
 ) -> Result<(String, Option<String>, &'a str), String> {
-    const PREFIXES: [&str; 5] = [
+    const PREFIXES: [&str; 6] = [
         "add a function ",
         "create a function ",
         "write a function ",
         "implement a function ",
         "make a function ",
+        "code a function ",
     ];
     let (prefix, rest) = PREFIXES
         .iter()

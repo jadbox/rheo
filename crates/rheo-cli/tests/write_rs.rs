@@ -47,6 +47,32 @@ fn fixture(tag: &str) -> PathBuf {
 }
 
 #[test]
+fn a_quoted_tail_is_written_whole() {
+    let dir = fixture("quoted");
+    let file = dir.join("src/quoted.rs");
+    let prompt = format!(
+        "add a function named count_positive(values: &[i64]) -> usize that returns `values.iter().filter(|value| **value > 0).count()` to {}",
+        file.display()
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .arg("-y")
+        .arg("--root")
+        .arg(&dir)
+        .arg("-p")
+        .arg(&prompt)
+        .output()
+        .expect("run");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let text = fs::read_to_string(&file).unwrap();
+    assert!(
+        text.contains("values.iter().filter(|value| **value > 0).count()"),
+        "{text}"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_new_rust_file_is_written_and_verified_against_the_crate() {
     let dir = fixture("newfile");
     let lib = dir.join("src/lib.rs");
@@ -117,8 +143,14 @@ fn a_function_added_to_an_existing_file_keeps_its_lines() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{stdout:?} {stderr:?}");
     let made = fs::read_to_string(&lib).expect("lib");
-    assert!(made.contains("pub fn positives(values: &[i64]) -> Vec<i64> {"), "{made}");
-    assert!(made.contains("\n#[cfg(test)]\nmod positives_tests {"), "{made}");
+    assert!(
+        made.contains("pub fn positives(values: &[i64]) -> Vec<i64> {"),
+        "{made}"
+    );
+    assert!(
+        made.contains("\n#[cfg(test)]\nmod positives_tests {"),
+        "{made}"
+    );
     // The generated test runs.
     let tested = Command::new(env!("CARGO"))
         .args(["test", "-q", "positives_tests"])
@@ -162,7 +194,10 @@ fn a_json_construct_prints_one_value() {
     assert_eq!(value["reason_code"], "applied");
     assert_eq!(value["rows"][0]["label"], "answer", "{stdout}");
     assert!(value["rows"][0]["detail"].as_str().is_some(), "{stdout}");
-    assert!(value["rows"].as_array().expect("rows").len() >= 2, "{stdout}");
+    assert!(
+        value["rows"].as_array().expect("rows").len() >= 2,
+        "{stdout}"
+    );
     // A refused mutation is the same envelope, with an empty body (0179).
     let again = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .arg("-y")
@@ -180,6 +215,10 @@ fn a_json_construct_prints_one_value() {
     assert_eq!(again.status.code(), Some(1), "{stdout}");
     let refused: serde_json::Value = serde_json::from_str(stdout.trim()).expect("one json value");
     assert_eq!(refused["status"], "refused", "{stdout}");
-    assert_eq!(refused["rows"].as_array().expect("rows").len(), 0, "{stdout}");
+    assert_eq!(
+        refused["rows"].as_array().expect("rows").len(),
+        0,
+        "{stdout}"
+    );
     let _ = fs::remove_dir_all(&dir);
 }

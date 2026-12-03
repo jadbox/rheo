@@ -561,6 +561,9 @@ pub fn execute(
         TargetKind::CodeWorkspace(root) => {
             let kind_label = "code_workspace";
             let target_str = root.display().to_string();
+            if rheo_reason::adapter::is_construction(req.prompt) {
+                return Ok(None);
+            }
             if !matches!(req.intent, AskIntent::Compact | AskIntent::AuditLogic) {
                 return Ok(Some(refuse_code_query(
                     kind_label,
@@ -604,6 +607,9 @@ pub fn execute(
             // body, both projected onto the shared effect IR.
             if let Some(name) = illogical_target(req.prompt) {
                 return Ok(Some(check_contract(file, name.as_deref(), req.json)?));
+            }
+            if rheo_reason::adapter::is_construction(req.prompt) {
+                return Ok(None);
             }
             if !matches!(req.intent, AskIntent::Compact | AskIntent::AuditLogic) {
                 return Ok(Some(refuse_code_query(

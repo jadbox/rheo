@@ -884,9 +884,24 @@ fn names_code_noun(lower: &str) -> bool {
 /// Whether a prompt asks for a code artifact or edit, even when no planner
 /// claims it. The caller can then refuse instead of reading the sentence as a
 /// document question. A question mark or a question opener is not an intent.
+/// Whether the text asks a question. A `?` inside a fenced code span is
+/// code (`a ?? b`), not an interrogative: the construction router must see the
+/// authoring verb, or a nullish coalescing tail sends the prompt to the reader.
+fn asks_a_question(lower: &str) -> bool {
+    let mut fenced = false;
+    for ch in lower.chars() {
+        if ch == '`' {
+            fenced = !fenced;
+        } else if ch == '?' && !fenced {
+            return true;
+        }
+    }
+    false
+}
+
 pub(crate) fn code_intent(prompt: &str) -> bool {
     let lower = prompt.trim().to_ascii_lowercase();
-    if lower.is_empty() || lower.contains('?') || is_question(&lower) {
+    if lower.is_empty() || asks_a_question(&lower) || is_question(&lower) {
         return false;
     }
     let verb = first_word(&lower);
@@ -899,7 +914,7 @@ pub(crate) fn code_intent(prompt: &str) -> bool {
 /// and ran a Bun hello-world for `build a typescript function that sums a list`.
 pub(crate) fn authors_code(prompt: &str) -> bool {
     let lower = prompt.trim().to_ascii_lowercase();
-    if lower.is_empty() || lower.contains('?') || is_question(&lower) {
+    if lower.is_empty() || asks_a_question(&lower) || is_question(&lower) {
         return false;
     }
     AUTHORING_VERBS.contains(&first_word(&lower)) && names_code_noun(&lower)
@@ -975,6 +990,20 @@ mod tests {
         assert!(!code_intent("create a folder called test"));
         assert!(!code_intent("create a profile"));
         assert!(!code_intent("write a poem"));
+    }
+
+    #[test]
+    fn a_fenced_question_mark_is_not_a_question() {
+        // A nullish-coalescing tail is code, not an interrogative: the router
+        // once sent `… returns `a ?? b` …` to the reader.
+        assert!(code_intent(
+            "add a function named clientIp(req: Request): string that returns `req.x ?? \"y\"`"
+        ));
+        assert!(authors_code(
+            "create a function named clientIp(req: Request): string that returns `req.x ?? \"y\"`"
+        ));
+        assert!(!authors_code("What is `a ?? b`?"));
+        assert!(!authors_code("explain `a ?? b`"));
     }
 
     #[test]

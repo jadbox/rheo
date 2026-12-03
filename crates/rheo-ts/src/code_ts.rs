@@ -3353,7 +3353,7 @@ pub fn synthesize(request: &str) -> Result<GeneratedTs, String> {
 pub fn request_loop(
     request: &str,
 ) -> Result<(GeneratedTs, rheo_reason::adapter::Spec, String), String> {
-    use rheo_reason::adapter::{Language, certify_mechanism, translate};
+    use rheo_reason::adapter::{Language, certify_body, translate};
     let (name, _, clause) = rheo_reason::adapter::request_clause(request)?;
     let sentence = match translate(Language::TypeScript, &clause) {
         Ok(sentence) => sentence,
@@ -3370,7 +3370,7 @@ pub fn request_loop(
         .map_err(|reason| format!("the generated body does not read back: {reason}"))?;
     let back = rheo_reason::adapter::project_prose("generated", &back_sentence)
         .map_err(|reason| format!("the generated sentence does not project: {reason}"))?;
-    certify_mechanism(&spec, &back)?;
+    certify_body(&spec, &back, &made.source)?;
     let explanation = rheo_reason::adapter::render_prose(&spec)?;
     Ok((made, spec, explanation))
 }

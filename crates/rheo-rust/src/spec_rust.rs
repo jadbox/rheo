@@ -123,6 +123,26 @@ pub(crate) fn synth_rust_body(
             })
         }
         Body::Quote { value } => {
+            // A quoted call in a unit-return function is a statement; every
+            // other quote is the function's value. A sentence that names two
+            // values is neither, so name the shape instead of demanding a
+            // signature for a body that cannot be one.
+            if !rheo_reason::adapter::is_expression(value) && !value.trim_end().ends_with(';') {
+                return Err(format!(
+                    "`{value}` is not one expression; a second value needs a tuple or a quoted expression"
+                ));
+            }
+            // `and` is not an operator in Rust: a top-level one joins two
+            // values, which is a tuple, not one expression.
+            let mask = rheo_reason::adapter::code_mask(value);
+            if value
+                .match_indices(" and ")
+                .any(|(at, _)| mask.get(at).copied().unwrap_or(true))
+            {
+                return Err(format!(
+                    "`{value}` is not one expression; a second value needs a tuple or a quoted expression"
+                ));
+            }
             let signature =
                 signature.ok_or("a quoted value needs the declared signature of the function")?;
             let name = signature
@@ -2691,7 +2711,17 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
         .effects
         .iter()
         .find(|effect| effect.kind == "action")
-        .ok_or("no action to synthesize")?;
+        .ok_or_else(|| {
+            let kinds: Vec<&str> = spec.effects.iter().map(|effect| effect.kind).collect();
+            format!(
+                "no action to synthesize: the request carries {}",
+                if kinds.is_empty() {
+                    "no effects".to_string()
+                } else {
+                    kinds.join(", ")
+                }
+            )
+        })?;
     let positive = action.object == "true";
     let state = state_name(&action.relation, positive);
     let target = ident(&action.subject);
@@ -2815,7 +2845,7 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
 /// A request -> checked function and its prose explanation. The requested name
 /// wins; the synthesized name is the fallback.
 pub fn request_loop(text: &str) -> Result<(Generated, Spec, String), String> {
-    use rheo_reason::adapter::{Language, certify_mechanism, translate};
+    use rheo_reason::adapter::{Language, certify_body, translate};
     let (requested, signature, clause) = rheo_reason::adapter::request_clause(text)?;
     // A natural phrase goes through the language's translator. A clause that
     // is already code, or that opens with a declared clause cue, is the
@@ -2843,7 +2873,7 @@ pub fn request_loop(text: &str) -> Result<(Generated, Spec, String), String> {
         .map_err(|reason| format!("the generated body does not read back: {reason}"))?;
     let back = rheo_reason::adapter::project_prose("generated", &back_sentence)
         .map_err(|reason| format!("the generated sentence does not project: {reason}"))?;
-    certify_mechanism(&spec, &back)?;
+    certify_body(&spec, &back, &generated.source)?;
     let explanation = render_prose(&spec)?;
     Ok((generated, spec, explanation))
 }
