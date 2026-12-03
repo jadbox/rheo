@@ -1664,7 +1664,13 @@ per-language predicate, never a claim that the predicates are equal. All three
 adapters read the body back, so a constructed fallback round-trips.
 The web header sentence is an **input normalisation** to this body — the header
 keys and the declared `Request` are the front-end's, the fallback is the shared
-body — not a separate law. A general fallback over arbitrary expressions writes
+body — not a separate law. A prioritized header list is the same body:
+`returns the first <noun> from the A, B, C, or D headers, or <default> when
+none is present` is a `??` chain of
+`request.headers.get("a")?.split(",")[0].trim()` and the default; the first
+present header wins, and a comma list takes its first element (the original
+client). The keys, the split and the `Request` are the front-end's; the
+fallback is the shared body. A general fallback over arbitrary expressions writes
 when the signature can be declared; an opaque expression without one still
 refuses. The clause leads with its subject like every other clause, and a
 fallback after statements is the sequence's value tail, not a body that swallows

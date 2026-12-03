@@ -3671,10 +3671,39 @@ fn inferred_quote_header(name: &str, spec: &rheo_reason::adapter::Spec) -> Optio
 /// are not header names refuses. The header key is the noun with spaces as
 /// hyphens; the request is the declared `Request`.
 fn header_fallback(clause: &str) -> Option<String> {
-    let rest = clause
-        .trim()
-        .trim_end_matches('.')
-        .strip_prefix("returns ")?;
+    let clause = clause.trim().trim_end_matches('.');
+    // A prioritized list: `returns the first <noun> from the A, B, C, or D
+    // headers, or <default> when none is present`. The first present header
+    // wins; a comma list takes its first element, the original client.
+    if let Some(rest) = clause.strip_prefix("returns the first ") {
+        let rest = rest.split_once(" from the ").map(|(_, rest)| rest)?;
+        // The list itself has an `or` before its last header; the default is
+        // the last `, or`.
+        let (list, default) = rest.rsplit_once(", or ")?;
+        let default = default.trim().strip_suffix(" when none is present")?.trim();
+        let list = list.strip_suffix(" headers")?.trim();
+        let mut names: Vec<&str> = Vec::new();
+        for part in list.split(',') {
+            let part = part.trim().trim_start_matches("or ").trim();
+            if part.is_empty() {
+                return None;
+            }
+            names.push(part);
+        }
+        if names.is_empty() || default.is_empty() {
+            return None;
+        }
+        let mut values: Vec<String> = names
+            .iter()
+            .map(|name| {
+                let key = name.split_whitespace().collect::<Vec<_>>().join("-");
+                format!("request.headers.get(\"{key}\")?.split(\",\")[0].trim()")
+            })
+            .collect();
+        values.push(format!("\"{}\"", default.trim_matches(['"', '\'', '`'])));
+        return Some(values.join(" ?? "));
+    }
+    let rest = clause.strip_prefix("returns ")?;
     let parts: Vec<&str> = rest.split("; otherwise ").collect();
     if parts.len() < 2 {
         return None;
@@ -5781,6 +5810,26 @@ mod tests {
         let spec = rheo_reason::adapter::project_prose("t", &explanation).expect("project");
         let made = synthesize_spec(&spec, "export function f(x: number): void").expect("emit");
         assert_eq!(made.source, source);
+    }
+
+    #[test]
+    fn a_header_list_fallback_round_trips() {
+        let (made, _, _) = request_loop(
+            "add a function named getClientIP(request: Request): string that returns the first client IP from the fly-client-ip, cf-connecting-ip, x-forwarded-for, or x-real-ip headers, or unknown when none is present",
+        )
+        .expect("header list");
+        assert!(
+            made.source.contains(
+                "request.headers.get(\"x-real-ip\")?.split(\",\")[0].trim() ?? \"unknown\""
+            ),
+            "{}",
+            made.source
+        );
+        let explanation = explain_function(&made.source, "getClientIP").expect("explain");
+        assert!(
+            explanation.contains("otherwise `\"unknown\"`"),
+            "{explanation}"
+        );
     }
 
     #[test]
