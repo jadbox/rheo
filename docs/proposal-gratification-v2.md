@@ -1158,24 +1158,22 @@ compact `unparsed` sentence names one `CoverageCause` with characters;
 `coverage` is in the report/JSON, and the 40-doc gate asserts the sentence and
 character sums equal `unparsed_count`/the unparsed chars.
 
-**C7.9 admission census (landed 2026-12-03).** The compact sentence now carries
-a page-local line; a per-page `read_document` maps each line to its skip or
-claim, so `other` is materially smaller. **Partition (40 docs):**
-`claim_index_miss` **771 / 75,454 chars**, `claim_negative` **191 / 23,083**,
-`claim_speculative` **182 / 23,594**, `no_verb` **310 / 21,870**,
-`no_terminal` **69 / 14,229**, `other` **116 / 18,999**, `not_declarative`
-31 / 4,473, `heading` 342 / 7,015, `table` 14 / 3,976, `code`/
-`page_furniture` 0. `claim_candidate` is 0 because candidate claims are already
-their own sentence class.
+**C7.9/C7.10 admission census (landed 2026-12-03).** The compact sentence now
+carries a page-local line; a per-page `read_document` maps each line to its
+skip or claim, so `other` is materially smaller. Negative and speculative
+reader claims are moved to the visible `Candidate` class instead of
+`unparsed`. **Partition (40 docs):** `claim_shape_miss` **540 / 58,998
+chars**, `claim_parse_miss` **244 / 18,065**, `claim_index_miss` 2 / 156,
+`candidate` **598 / 78,144**, `no_verb` 310 / 21,870, `no_terminal` 69 /
+14,229, `other` 116 / 18,999, `not_declarative` 31 / 4,473, `heading` 342 /
+7,015, `table` 14 / 3,976, `code`/`page_furniture` 0.
 
-The partition chooses **index admission**, not another reader law: the graph
-has no admitted claim for 771 sentences / 75,454 characters that the reader did
-project. Negative and speculative claims (373 / 46,677) are correctly not
-admitted; they should become a visible candidate/modality class, not
-`unparsed`. **C7.10 index-admission census (next, P0):** for each
-`claim_index_miss`, name the failing step (pattern shape, verb/lexicon, entity
-index, sentence seam) and admit it or record the gap; move negative/speculative
-reader claims to `Candidate`. Only then is a no-verb reader law worth another
+The partition chooses **shape admission**, not another reader law: 540
+sentences / 58,998 characters are parsed into patterns the graph does not
+admit. **C7.10 shape-admission law (next, P0):** for each `claim_shape_miss`,
+name the unsupported pattern (passive, active relation, non-copular) and admit
+it with its own row or refuse by name; `claim_parse_miss` (244 / 18,065) is the
+following verb/lexicon gap. Only then is a no-verb reader law worth another
 turn.
 
 **C7.1 remaining (scheduled).** Digit count and `divmod` are not quote

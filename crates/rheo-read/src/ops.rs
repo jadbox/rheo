@@ -1322,6 +1322,9 @@ pub enum CoverageCause {
     ClaimCandidate,
     ClaimSpeculative,
     ClaimNegative,
+    ClaimParseMiss,
+    ClaimShapeMiss,
+    ClaimSeamMiss,
     ClaimIndexMiss,
     Other,
 }
@@ -1339,6 +1342,9 @@ impl CoverageCause {
             CoverageCause::ClaimCandidate => "claim_candidate",
             CoverageCause::ClaimSpeculative => "claim_speculative",
             CoverageCause::ClaimNegative => "claim_negative",
+            CoverageCause::ClaimParseMiss => "claim_parse_miss",
+            CoverageCause::ClaimShapeMiss => "claim_shape_miss",
+            CoverageCause::ClaimSeamMiss => "claim_seam_miss",
             CoverageCause::ClaimIndexMiss => "claim_index_miss",
             CoverageCause::Other => "other",
         }
@@ -1356,6 +1362,9 @@ pub const COVERAGE_CAUSES: &[CoverageCause] = &[
     CoverageCause::ClaimCandidate,
     CoverageCause::ClaimSpeculative,
     CoverageCause::ClaimNegative,
+    CoverageCause::ClaimParseMiss,
+    CoverageCause::ClaimShapeMiss,
+    CoverageCause::ClaimSeamMiss,
     CoverageCause::ClaimIndexMiss,
     CoverageCause::Other,
 ];
@@ -1402,12 +1411,16 @@ fn claim_not_admitted_cause(
     sentence: &str,
     page: usize,
     candidates: &BTreeSet<String>,
+    graph_keys: &BTreeSet<(String, String, String)>,
     wordnet: &WordNet,
 ) -> CoverageCause {
     if candidates.contains(&sentence_key(sentence)) {
         return CoverageCause::ClaimCandidate;
     }
     let parses = crate::patterns::parse_sentence(sentence, page, wordnet.verb_forms());
+    if parses.is_empty() {
+        return CoverageCause::ClaimParseMiss;
+    }
     if parses
         .iter()
         .any(|parse| parse.negative && parse.pattern != "rule")
@@ -1416,6 +1429,24 @@ fn claim_not_admitted_cause(
     }
     if crate::graph::speculative(sentence) {
         return CoverageCause::ClaimSpeculative;
+    }
+    let admitted_shape = |pattern: &str| {
+        matches!(
+            pattern,
+            "definition" | "requires" | "depends_on" | "has" | "rule"
+        )
+    };
+    if !parses.iter().any(|parse| admitted_shape(&parse.pattern)) {
+        return CoverageCause::ClaimShapeMiss;
+    }
+    if parses.iter().any(|parse| {
+        graph_keys.contains(&(
+            normalize_claim_term(&parse.subject),
+            parse.verb.clone(),
+            normalize_claim_term(&parse.object),
+        ))
+    }) {
+        return CoverageCause::ClaimSeamMiss;
     }
     CoverageCause::ClaimIndexMiss
 }
@@ -2660,6 +2691,17 @@ pub fn compact_prose(
         .filter(|claim| claim.status == "candidate")
         .map(|claim| sentence_key(&claim.sentence))
         .collect();
+    let graph_keys: BTreeSet<(String, String, String)> = slice_graph
+        .claims
+        .iter()
+        .map(|claim| {
+            (
+                normalize_claim_term(&claim.subject),
+                claim.verb.clone(),
+                normalize_claim_term(&claim.object),
+            )
+        })
+        .collect();
     let mut page_causes: BTreeMap<(usize, usize), CoverageCause> = BTreeMap::new();
     let mut page_claims: BTreeSet<(usize, usize)> = BTreeSet::new();
     for page in reader::pages(&slice_text) {
@@ -2855,7 +2897,6 @@ pub fn compact_prose(
                     reason: "meta_discourse".to_string(),
                 });
             } else {
-                unparsed_count += 1;
                 let key = sentence_key(&sent);
                 let cause = page_causes
                     .get(&(page.number, line))
@@ -2866,6 +2907,7 @@ pub fn compact_prose(
                                 &sent,
                                 page.number,
                                 &candidate_sentences,
+                                &graph_keys,
                                 wordnet,
                             )
                         })
@@ -2877,27 +2919,44 @@ pub fn compact_prose(
                                 &sent,
                                 page.number,
                                 &candidate_sentences,
+                                &graph_keys,
                                 wordnet,
                             )
                         } else {
                             fallback_cause(&sent)
                         }
                     });
-                let entry = coverage.entry(cause).or_default();
-                entry.0 += 1;
-                entry.1 += sent.chars().count();
                 kept_by_page
                     .entry(page.number)
                     .or_default()
                     .push(sent.clone());
-                sentences.push(CompactSentence {
-                    page: page.number,
-                    line,
-                    sentence: sent,
-                    class: SentenceClass::Unparsed,
-                    first_page: None,
-                    reason: "outside extractor grammar; kept intact".to_string(),
-                });
+                if matches!(
+                    cause,
+                    CoverageCause::ClaimNegative | CoverageCause::ClaimSpeculative
+                ) {
+                    candidate_count += 1;
+                    sentences.push(CompactSentence {
+                        page: page.number,
+                        line,
+                        sentence: sent,
+                        class: SentenceClass::Candidate,
+                        first_page: None,
+                        reason: format!("candidate:{}", cause.label()),
+                    });
+                } else {
+                    unparsed_count += 1;
+                    let entry = coverage.entry(cause).or_default();
+                    entry.0 += 1;
+                    entry.1 += sent.chars().count();
+                    sentences.push(CompactSentence {
+                        page: page.number,
+                        line,
+                        sentence: sent,
+                        class: SentenceClass::Unparsed,
+                        first_page: None,
+                        reason: "outside extractor grammar; kept intact".to_string(),
+                    });
+                }
             }
             let class = sentences
                 .last()

@@ -296,6 +296,13 @@ review rules for every change.
     `claim_speculative` 182 / 23,594, `other` 116 / 18,999. The next move is
     index admission, not another verb rule.
 
+34. **A shape miss is the admitted-pattern table, not a reader gap.** When the
+    graph parses a sentence into a pattern it does not admit, the next law is
+    pattern admission or a named refusal, not a verb heuristic. Measured after
+    the C7.10 split: `claim_shape_miss` **540 / 58,998** chars,
+    `claim_parse_miss` **244 / 18,065**, `claim_index_miss` 2 / 156,
+    `candidate` 598 / 78,144.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
