@@ -1380,8 +1380,17 @@ fn chain_expression(effects: &[crate::spec::Effect]) -> String {
         }
         let branch = if value.is_empty() { "if" } else { " else if" };
         if effect.kind == "if_value_block" {
+            // A relation whose last statement is a control block ends its own
+            // statement; a `;` there would be a separate empty statement.
+            let last_block = crate::adapter::split_statements(&effect.relation)
+                .last()
+                .is_some_and(|statement| {
+                    crate::adapter::block_statement(statement)
+                        && !crate::adapter::expression_block(statement)
+                });
+            let terminator = if last_block { "" } else { ";" };
             value.push_str(&format!(
-                "{branch} {} {{\n    {};\n    {}\n}}",
+                "{branch} {} {{\n    {}{terminator}\n    {}\n}}",
                 effect.subject, effect.relation, effect.object
             ));
         } else {
@@ -1396,8 +1405,15 @@ fn chain_expression(effects: &[crate::spec::Effect]) -> String {
         .find(|effect| matches!(effect.kind, "if_default" | "if_default_block"))
     {
         if default.kind == "if_default_block" {
+            let last_block = crate::adapter::split_statements(&default.relation)
+                .last()
+                .is_some_and(|statement| {
+                    crate::adapter::block_statement(statement)
+                        && !crate::adapter::expression_block(statement)
+                });
+            let terminator = if last_block { "" } else { ";" };
             value.push_str(&format!(
-                " else {{\n    {};\n    {}\n}}",
+                " else {{\n    {}{terminator}\n    {}\n}}",
                 default.relation, default.object
             ));
         } else {
@@ -1579,6 +1595,8 @@ enum Frame {
         /// The clause form the source stated: a bracketed arm is a block, a
         /// flat `when c, then X` is one statement.
         braced: bool,
+        /// The else arm's own form.
+        else_braced: bool,
         /// This arm belongs to a conditional chain.
         chained: bool,
     },
@@ -1752,6 +1770,7 @@ fn build_sequence(
             otherwise: Vec::new(),
             // A guard scopes one statement: the flat form.
             braced: false,
+            else_braced: false,
             chained: false,
         },
         None => made,
@@ -1802,11 +1821,19 @@ fn build_sequence(
                     otherwise: Vec::new(),
                     in_else: false,
                     braced: !flat,
+                    else_braced: true,
                     chained: effect.form == "chain" || effect.form == "braced-chain",
                 });
             }
             "otherwise" => match frames.last_mut() {
-                Some(Frame::When { in_else, .. }) => *in_else = true,
+                Some(Frame::When {
+                    in_else,
+                    else_braced,
+                    ..
+                }) => {
+                    *in_else = true;
+                    *else_braced = effect.form != "flat";
+                }
                 _ => return Err("an `otherwise` needs a `when`".to_string()),
             },
             "endwhen" => match frames.pop() {
@@ -1815,6 +1842,7 @@ fn build_sequence(
                     then,
                     otherwise,
                     braced,
+                    else_braced,
                     chained,
                     ..
                 }) => open(&mut frames, &mut stmts)?.push(Stmt::When {
@@ -1822,6 +1850,7 @@ fn build_sequence(
                     then,
                     otherwise,
                     braced,
+                    else_braced,
                     chained,
                 }),
                 _ => return Err("an `endwhen` needs a `when`".to_string()),

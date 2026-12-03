@@ -548,7 +548,10 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
             && bracket(tail).is_none()
             && !tail.trim().is_empty()
         {
-            effects.push(effect("otherwise", "", "", "", span));
+            let mut otherwise = effect("otherwise", "", "", "", span);
+            // The sentence's else is bracketless: one statement, no block.
+            otherwise.form = "flat".to_string();
+            effects.push(otherwise);
             // The else of a flat multi-step branch: `otherwise A, otherwise B`.
             let mut cursor = tail;
             while let Some((step, rest)) =

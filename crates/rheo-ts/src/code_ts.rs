@@ -809,13 +809,11 @@ fn statement_clause(statement: &TsStatement<'_>) -> Result<Vec<String>, String> 
             render("statement", &[("statement", fence(statement))])?
         }
         TsStatement::Branch(condition, then_arm, else_arm, then_braced, else_braced) => {
-            if !then_braced
-                && !else_braced
-                && then_arm.len() == 1
-                && else_arm.len() == 1
-                && !then_arm[0].starts_with("returns ")
-                && !else_arm[0].starts_with("returns ")
-            {
+            let then_flat =
+                !then_braced && then_arm.len() == 1 && !then_arm[0].starts_with("returns ");
+            let else_flat =
+                !else_braced && else_arm.len() == 1 && !else_arm[0].starts_with("returns ");
+            if then_flat && else_flat {
                 // A clause already carries its connective: `then `a()``.
                 // The branch supplies the `then`/`otherwise` slot, so strip
                 // the clause's own `then ` rather than doubling it.
@@ -826,6 +824,16 @@ fn statement_clause(statement: &TsStatement<'_>) -> Result<Vec<String>, String> 
                     fence(condition),
                     then_clause,
                     else_clause
+                )
+            } else if then_flat {
+                // The source braces only the `else`: each arm states its own
+                // form, so the writer keeps the braceless then.
+                let then_clause = then_arm[0].strip_prefix("then ").unwrap_or(&then_arm[0]);
+                format!(
+                    "when {}, then {}; otherwise [{}]",
+                    fence(condition),
+                    then_clause,
+                    else_arm.join("; ")
                 )
             } else {
                 format!(
@@ -4680,35 +4688,34 @@ fn ts_sequence_with_tail(
                 then,
                 otherwise,
                 braced,
+                else_braced,
                 ..
             } => {
                 // An `if let` condition is a Rust pattern, not a value.
                 if cond.trim_start().starts_with("let ") {
                     return Err("TypeScript has no `if let`".to_string());
                 }
-                // The form is the sentence's: a flat clause states one
-                // statement, a bracketed arm states a block. A quoted block
-                // after a flat `if (c)` is valid JavaScript; do not add
-                // braces the source did not have.
-                let flat =
-                    !braced && then.len() == 1 && (otherwise.is_empty() || otherwise.len() == 1);
-                if flat {
+                // Each arm states its own form: a flat arm is one statement
+                // without braces, a bracketed arm is a block. The source wrote
+                // `if (c) x; else { … }`; braces on the arm that had none were
+                // never there.
+                let then_flat = !braced && then.len() == 1;
+                let else_flat = !else_braced && otherwise.len() == 1;
+                if then_flat {
                     let one = ts_sequence(then, indent)?;
-                    out.push_str(&format!(
-                        "{pad}if ({cond}) {}\n",
-                        one.trim_start().trim_end()
-                    ));
-                    if !otherwise.is_empty() {
-                        let two = ts_sequence(otherwise, indent)?;
-                        out.push_str(&format!("{pad}else {}\n", two.trim_start().trim_end()));
-                    }
+                    out.push_str(&format!("{pad}if ({cond}) {}", one.trim_start().trim_end()));
                 } else {
                     out.push_str(&format!("{pad}if ({cond}) {{\n"));
                     out.push_str(&ts_sequence(then, indent + 1)?);
-                    if otherwise.is_empty() {
-                        out.push_str(&format!("{pad}}}\n"));
+                    out.push_str(&format!("{pad}}}"));
+                }
+                out.push('\n');
+                if !otherwise.is_empty() {
+                    if else_flat {
+                        let two = ts_sequence(otherwise, indent)?;
+                        out.push_str(&format!("{pad}else {}\n", two.trim_start().trim_end()));
                     } else {
-                        out.push_str(&format!("{pad}}} else {{\n"));
+                        out.push_str(&format!("{pad}else {{\n"));
                         out.push_str(&ts_sequence(otherwise, indent + 1)?);
                         out.push_str(&format!("{pad}}}\n"));
                     }
@@ -5485,6 +5492,15 @@ mod tests {
         // A signature-only print has no body at all: the writer's output must
         // not be read as if the return type were one.
         assert!(slice_body("getServerInstructions(): Array<{\n  serverName: string;\n}").is_err());
+    }
+
+    #[test]
+    fn a_flat_then_with_a_braced_else_keeps_its_form() {
+        let source = "export function f(x: number): void {\n  if (x > 0) y = 1;\n  else {\n    z = 2;\n    w = 3;\n  }\n}\n";
+        let explanation = explain_function(source, "f").expect("explain");
+        let spec = rheo_reason::adapter::project_prose("t", &explanation).expect("project");
+        let made = synthesize_spec(&spec, "export function f(x: number): void").expect("emit");
+        assert_eq!(made.source, source);
     }
 
     #[test]

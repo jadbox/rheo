@@ -130,6 +130,7 @@ fn clause(stmt: &Stmt, nested_return: bool) -> Option<String> {
             then,
             otherwise,
             braced,
+            else_braced,
             chained,
         } => {
             if *braced {
@@ -140,6 +141,11 @@ fn clause(stmt: &Stmt, nested_return: bool) -> Option<String> {
                     // recovered from the clause text.
                     if *chained {
                         text.push_str(&format!("; else {}", clauses(otherwise, nested_return)?));
+                    } else if !*else_braced && otherwise.len() == 1 {
+                        text.push_str(&format!(
+                            "; otherwise {}",
+                            clause(&otherwise[0], nested_return)?
+                        ));
                     } else {
                         text.push_str(&format!(
                             "; otherwise [{}]",
@@ -164,10 +170,12 @@ fn clause(stmt: &Stmt, nested_return: bool) -> Option<String> {
                     format!("when {}, then {}", fenced(cond), body)
                 };
                 if !otherwise.is_empty() {
-                    text.push_str(&format!(
-                        "; otherwise [{}]",
-                        clauses(otherwise, nested_return)?
-                    ));
+                    let tail = if !*else_braced && otherwise.len() == 1 {
+                        format!("; otherwise {}", clause(&otherwise[0], nested_return)?)
+                    } else {
+                        format!("; otherwise [{}]", clauses(otherwise, nested_return)?)
+                    };
+                    text.push_str(&tail);
                 }
                 text
             }

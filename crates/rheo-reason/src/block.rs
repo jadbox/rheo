@@ -88,6 +88,9 @@ pub enum Stmt {
         /// The clause form the source stated: a bracketed arm is a block, a
         /// flat `when c, then X` is one statement.
         braced: bool,
+        /// The `else` arm's own form: a bracketed arm is a block, a flat
+        /// `otherwise X` is one statement. The two arms need not match.
+        else_braced: bool,
         /// The source wrote a conditional chain (`when …; when …; otherwise …`),
         /// so a sole chained else arm is emitted as `else if`.
         chained: bool,

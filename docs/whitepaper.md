@@ -1509,6 +1509,15 @@ sentence carries, so even a single-read constant keeps its name; in TypeScript a
 `const` is an ordinary local and may inline. The declaration table says which
 keywords are local; the reader never infers it from the name.
 
+**A statement run keeps each statement's own terminator.** A control block ends
+itself, so no `;` follows it; an expression block (`unsafe { … };`) keeps the
+`;` the source wrote. A condition may itself carry a block expression (`if
+unsafe { *p } == b'-'`): the condition scanner skips that block's braces, so the
+body's `{` is the opener and the block is not read as a guard arm. A mixed arm
+(a bracketed `then` with a single-statement `else`) is a form the clause grammar
+does not yet compose with a tail, so the reader states both arms as blocks; the
+survey records the extra else braces as a form diff, not a semantic one.
+
 **A block expression statement keeps its terminator.** `unsafe { … };` and
 `const { … };` in statement position are statements with a `;` that belongs to
 their spelling; a control block (`if`, `for`, `while`, `match`) normally omits

@@ -1636,6 +1636,20 @@ fn rust_sequence(
     Ok(out)
 }
 
+/// A statement with its own terminator: a control block needs none, an
+/// expression block keeps the `;` the source wrote, and a plain statement is
+/// terminated.
+fn terminated(statement: &str) -> String {
+    let statement = statement.trim();
+    if rheo_reason::adapter::expression_block(statement) {
+        format!("{statement};\n")
+    } else if rheo_reason::adapter::block_statement(statement) {
+        format!("{statement}\n")
+    } else {
+        format!("{statement};\n")
+    }
+}
+
 /// A function from its signature and a body whose lines carry their own
 /// relative indentation; the body is indented one level inside the braces.
 pub(crate) fn function_source(signature: &str, body: &str) -> String {
@@ -2403,7 +2417,7 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
                 // `if c { S1; S2; V } else { W }`.
                 body.push_str(&format!("{branch} {} {{\n", effect.subject));
                 for statement in rheo_reason::adapter::split_statements(&effect.relation) {
-                    body.push_str(&format!("    {statement};\n"));
+                    body.push_str(&format!("    {}", terminated(&statement)));
                 }
                 body.push_str(&format!("    {}\n}}", effect.object));
             } else {
@@ -2416,7 +2430,7 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
         if default.kind == "if_default_block" {
             body.push_str(" else {\n");
             for statement in rheo_reason::adapter::split_statements(&default.relation) {
-                body.push_str(&format!("    {statement};\n"));
+                body.push_str(&format!("    {}", terminated(&statement)));
             }
             body.push_str(&format!("    {}\n}}", default.object));
         } else {
@@ -3379,13 +3393,17 @@ mod binding_tail_tests {
 
     #[test]
     fn a_declared_integer_digit_count_is_base_10_length() {
-        let sentence =
-            super::integer_digit_count("returns how many digits `v` has", "pub fn f(v: u32) -> u32")
-                .expect("digit count");
+        let sentence = super::integer_digit_count(
+            "returns how many digits `v` has",
+            "pub fn f(v: u32) -> u32",
+        )
+        .expect("digit count");
         assert_eq!(sentence, "returns `v.checked_ilog10().unwrap_or(0) + 1`.");
-        let signed =
-            super::integer_digit_count("returns how many digits `v` has", "pub fn f(v: i64) -> u32")
-                .expect("signed");
+        let signed = super::integer_digit_count(
+            "returns how many digits `v` has",
+            "pub fn f(v: i64) -> u32",
+        )
+        .expect("signed");
         assert!(
             signed.contains("unsigned_abs().checked_ilog10()") && signed.contains(" as u32"),
             "{signed}"
@@ -3411,5 +3429,36 @@ mod binding_tail_tests {
         )
         .expect("digit count");
         assert!(made.body.contains("checked_ilog10"), "{}", made.body);
+    }
+
+    #[test]
+    fn an_after_run_keeps_a_for_blocks_own_terminator() {
+        let source = "pub fn f(x: i32) -> i32 { if x > 0 { g(); for i in 0..x { h(i); } k(); x } else { 0 } }";
+        let sentence = crate::code_prose::explain_function(source).expect("explain");
+        assert!(
+            sentence.contains("after `g(); for i in 0..x {"),
+            "{sentence}"
+        );
+        let spec = rheo_reason::adapter::project_prose("f", &sentence).expect("project");
+        let made = synth_with(&spec, Some("pub fn f(x: i32) -> i32")).expect("emit");
+        assert!(!made.body.contains("};"), "{}", made.body);
+    }
+
+    #[test]
+    fn a_block_expression_condition_keeps_its_block() {
+        let source = "pub fn f(buf: &[u8]) -> bool { if unsafe { *buf.get_unchecked(0) } == b'-' { true } else { false } }";
+        let sentence = crate::code_prose::explain_function(source).expect("explain");
+        assert!(
+            sentence.contains("when `unsafe { *buf.get_unchecked(0) } == b'-'`"),
+            "{sentence}"
+        );
+        let spec = rheo_reason::adapter::project_prose("f", &sentence).expect("project");
+        let made = synth_with(&spec, Some("pub fn f(buf: &[u8]) -> bool")).expect("emit");
+        assert!(
+            made.body
+                .contains("if unsafe { *buf.get_unchecked(0) } == b'-'"),
+            "{}",
+            made.body
+        );
     }
 }

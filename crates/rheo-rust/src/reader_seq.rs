@@ -593,7 +593,20 @@ pub(crate) fn block_open(text: &str) -> Option<usize> {
             '\'' if closes_char(text, at) => quote = Some(ch),
             '(' | '[' => depth += 1,
             ')' | ']' => depth -= 1,
-            '{' if depth == 0 => return Some(at),
+            '{' if depth == 0 => {
+                // A block expression in the condition (`if unsafe { *p } == b'-'`)
+                // opens a brace that is not the body. Skip it with its own
+                // matching close and look for the next top-level `{`.
+                let before = text[..at].trim_end();
+                let expression = ["unsafe", "const", "async", "async move"]
+                    .iter()
+                    .any(|head| before.ends_with(head));
+                if expression && let Some((_, after)) = block_after(&text[at..]) {
+                    let consumed = text.len() - after.len();
+                    return block_open(&text[consumed..]).map(|next| next + consumed);
+                }
+                return Some(at);
+            }
             _ => {}
         }
     }

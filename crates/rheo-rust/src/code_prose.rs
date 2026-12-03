@@ -2552,7 +2552,7 @@ pub(crate) fn if_chain_clause(body: &str) -> Option<Result<String, String>> {
                     "returns {} when {} after {}",
                     rheo_reason::adapter::fence(&arm.value),
                     rheo_reason::adapter::fence(&arm.condition),
-                    rheo_reason::adapter::fence(&arm.leading.join("; "))
+                    rheo_reason::adapter::fence(&join_leading(&arm.leading))
                 )
             };
             clause.push_str(&format!("{arm}; "));
@@ -2566,11 +2566,31 @@ pub(crate) fn if_chain_clause(body: &str) -> Option<Result<String, String>> {
             format!(
                 "otherwise {} after {}",
                 rheo_reason::adapter::fence(&otherwise.value),
-                rheo_reason::adapter::fence(&otherwise.leading.join("; "))
+                rheo_reason::adapter::fence(&join_leading(&otherwise.leading))
             )
         };
         return Some(Ok(format!("{clause}{otherwise}")));
     }
+}
+
+/// A run of statements as the `after` span. A control block ends its own
+/// statement, so no `;` follows it; an expression block keeps its own `;`.
+fn join_leading(leading: &[String]) -> String {
+    let mut out = String::new();
+    for (at, statement) in leading.iter().enumerate() {
+        if at > 0 {
+            let previous = leading[at - 1].trim();
+            if rheo_reason::adapter::block_statement(previous)
+                && !rheo_reason::adapter::expression_block(previous)
+            {
+                out.push(' ');
+            } else {
+                out.push_str("; ");
+            }
+        }
+        out.push_str(statement.trim());
+    }
+    out
 }
 
 /// A conditional's two outcomes and the steps leading each, plus whether the
