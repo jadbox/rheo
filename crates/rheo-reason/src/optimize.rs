@@ -2229,6 +2229,14 @@ pub fn sort_then_first(text: &str) -> (String, usize) {
             at += 1;
             continue;
         }
+        // The refinement certificate is load-bearing: the law emits only a
+        // move whose obligations are proved and whose profile strictly
+        // dominates. The first row is the 4.19 `sort_then_first` move.
+        if !crate::refine::sort_first_certificate(&coll, &key).accepted() {
+            out.push(line.to_string());
+            at += 1;
+            continue;
+        }
         let replaced = next.replace(
             &format!("{coll}.first()"),
             &format!("{coll}.iter().min_by_key({key})"),

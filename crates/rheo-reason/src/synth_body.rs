@@ -163,6 +163,17 @@ pub struct Transform {
 }
 
 impl Transform {
+    /// Erase the spelling fields the operation does not depend on: the prefix
+    /// statements, the closure's binders, and the source's `copied`/`cloned`/
+    /// `map_ref` forms. The canonical key compares operations, not spellings.
+    fn clear_spelling(&mut self) {
+        self.prefix.clear();
+        self.binders = None;
+        self.map_ref = false;
+        self.copied = false;
+        self.cloned = false;
+    }
+
     /// A map value that reads the element (`item.cents`, `item.label()`) borrows
     /// it; a value that computes (`x * 2`) yields an owned element. Only the
     /// computing form needs the element copied before the reduction.
@@ -180,6 +191,26 @@ impl Transform {
 /// A fold whose operator and identity are the source's own:
 /// `xs.reduce((a, b) => a + f(b), "")`. The parts are the sentence's; no
 /// operator table decides them, so any associative binary expression folds.
+impl Body {
+    /// A spelling-erased key: two bodies that denote the same operation but
+    /// differ in a prefix, a closure binder, or a source `copied`/`cloned`
+    /// form project to the same key. The first certificate uses this identity;
+    /// the receipt can recompute it from the body.
+    pub fn key(&self) -> String {
+        let mut body = self.clone();
+        body.clear_spelling();
+        format!("{body:?}")
+    }
+
+    fn clear_spelling(&mut self) {
+        match self {
+            Body::Reduce { transform, .. } => transform.clear_spelling(),
+            Body::Transform(transform) => transform.clear_spelling(),
+            _ => {}
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FoldBy {
     pub collection: String,
@@ -2489,9 +2520,7 @@ pub fn signature(name: &str, body: &Body) -> Signature {
         } => Signature {
             name: name.to_string(),
             params: vec![(collection_param(&collection.clone()), Type::IntSlice)],
-            ret: if identity.is_none()
-                && matches!(reduction, Reduction::Min | Reduction::Max)
-            {
+            ret: if identity.is_none() && matches!(reduction, Reduction::Min | Reduction::Max) {
                 Type::OptionInt
             } else {
                 Type::Int
@@ -2860,6 +2889,46 @@ mod tests {
 
     use super::*;
     use crate::spec::project_request;
+
+    #[test]
+    fn a_body_key_erases_spelling() {
+        let transform = Transform {
+            collection: "values".to_string(),
+            filter: None,
+            map: None,
+            map_ref: false,
+            fallible: false,
+            copied: false,
+            cloned: false,
+            prefix: Vec::new(),
+            binders: None,
+        };
+        let base = Body::Reduce {
+            collection: "values".to_string(),
+            reduction: Reduction::Sum,
+            transform: transform.clone(),
+            identity: Some("0".to_string()),
+        };
+        let mut spelled = base.clone();
+        if let Body::Reduce { transform, .. } = &mut spelled {
+            transform.prefix.push(crate::block::Stmt::Let {
+                decl: "x".to_string(),
+                value: crate::block::Expr::Text("1".to_string()),
+            });
+            transform.binders = Some(("a".to_string(), "b".to_string()));
+            transform.copied = true;
+            transform.cloned = true;
+            transform.map_ref = true;
+        }
+        assert_eq!(base.key(), spelled.key());
+        let other = Body::Reduce {
+            collection: "values".to_string(),
+            reduction: Reduction::Max,
+            transform,
+            identity: None,
+        };
+        assert_ne!(base.key(), other.key());
+    }
 
     #[test]
     fn a_reduce_and_a_transform_share_one_selection() {
