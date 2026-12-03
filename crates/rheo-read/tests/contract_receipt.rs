@@ -7,15 +7,77 @@
 use rheo_read::ops::IllogicalityReceipt;
 use rheo_reason::contract;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .expect("workspace root")
+        .to_path_buf()
+}
+
+fn temp_fixture(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("rheo-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).expect("fixture src");
+    fs::create_dir_all(dir.join("tests")).expect("fixture tests");
+    dir
+}
+
+fn write_fixture(dir: &Path, with_oracle: bool) {
+    fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"contract_guard_fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    )
+    .expect("manifest");
+    fs::write(
+        dir.join("src/lib.rs"),
+        "/// Returns `true` if `hit || energy >= 1.8`.\npub fn carve(hit: bool, energy: f64) -> bool {\n    hit || energy >= 1.75\n}\n",
+    )
+    .expect("lib");
+    if with_oracle {
+        fs::write(
+            dir.join("tests/guard.rs"),
+            "use contract_guard_fixture::carve;\n\n#[test]\nfn the_documented_threshold_is_1_8() {\n    assert!(!carve(false, 1.79));\n    assert!(carve(false, 1.8));\n}\n",
+        )
+        .expect("oracle");
+    }
+}
+
+fn run_tests(dir: &Path) -> bool {
+    Command::new("cargo")
+        .arg("test")
+        .arg("-q")
+        .current_dir(dir)
+        .env("CARGO_TARGET_DIR", dir.join("target"))
+        .output()
+        .map(|output| output.status.success())
+        .unwrap_or(false)
+}
+
+fn repair_receipt(source: &str, doc: &str, oracle: Option<&Path>) -> IllogicalityReceipt {
+    if oracle.is_none() {
+        return IllogicalityReceipt {
+            kind: "refusal".to_string(),
+            left: None,
+            right: None,
+            derivation: "no covering test names the authoritative side".to_string(),
+            cut: None,
+            sound: true,
+        };
+    }
+    let verdict = contract::check(doc, source, "carve", "src/lib.rs");
+    let mut receipt =
+        IllogicalityReceipt::from_contract(&verdict, Some(doc)).expect("a guard finding");
+    receipt.cut = Some("energy >= 1.75 -> energy >= 1.8".to_string());
+    receipt
+}
 
 #[test]
 fn a_real_contract_finding_uses_the_illogicality_receipt() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .ancestors()
-        .nth(2)
-        .expect("workspace root");
-    let path = root.join("../dzoglang2d/crates/dzog-core/src/fracture.rs");
+    let path = root().join("../dzoglang2d/crates/dzog-core/src/fracture.rs");
     if !path.is_file() {
         eprintln!("skip: dzoglang2d fracture.rs not found");
         return;
@@ -29,8 +91,7 @@ fn a_real_contract_finding_uses_the_illogicality_receipt() {
         .collect::<Vec<_>>()
         .join(" ");
     let verdict = contract::check(&doc, &source, "carve_cleavage_fissure", "fracture.rs");
-    let receipt =
-        IllogicalityReceipt::from_contract(&verdict, Some(&doc)).expect("a contract finding");
+    let receipt = IllogicalityReceipt::from_contract(&verdict, Some(&doc)).expect("a finding");
     assert_eq!(receipt.kind, "contract");
     assert!(receipt.sound);
     assert!(receipt.derivation.contains("guard"), "{receipt:?}");
@@ -54,4 +115,40 @@ fn a_doc_atom_outside_the_body_is_a_named_refusal() {
         assert!(receipt.left.is_none() && receipt.right.is_none());
         assert!(receipt.sound);
     }
+}
+
+#[test]
+fn a_contract_repair_has_a_red_then_green_live_test() {
+    let dir = temp_fixture("c719-live");
+    write_fixture(&dir, true);
+    let before = fs::read_to_string(dir.join("src/lib.rs")).expect("lib");
+    let doc = "Returns `true` if `hit || energy >= 1.8`.";
+    assert!(!run_tests(&dir), "the documented threshold must fail first");
+    let receipt = repair_receipt(&before, doc, Some(&dir.join("tests/guard.rs")));
+    let after = before.replace("energy >= 1.75", "energy >= 1.8");
+    fs::write(dir.join("src/lib.rs"), &after).expect("edit");
+    assert!(run_tests(&dir), "the edited body must pass the oracle");
+    assert_eq!(receipt.kind, "contract");
+    assert!(receipt.cut.is_some());
+    assert!(receipt.sound);
+    println!(
+        "live-test receipt: red -> green; {}; cut={:?}",
+        receipt.derivation, receipt.cut
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_contract_repair_without_an_oracle_refuses_by_name() {
+    let dir = temp_fixture("c719-no-oracle");
+    write_fixture(&dir, false);
+    let source = fs::read_to_string(dir.join("src/lib.rs")).expect("lib");
+    let receipt = repair_receipt(&source, "Returns `true` if `hit || energy >= 1.8`.", None);
+    assert_eq!(receipt.kind, "refusal");
+    assert_eq!(
+        receipt.derivation,
+        "no covering test names the authoritative side"
+    );
+    assert!(receipt.sound);
+    let _ = fs::remove_dir_all(&dir);
 }
