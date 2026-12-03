@@ -1204,8 +1204,10 @@ a code predicate or a declared phrase. A sentence that embeds code spans inside
 prose (`the lowercased `filename` ends with one of the extensions`) is prose,
 not code: the expression scanner reads the span as a template literal, and a
 writer that accepted it would emit the sentence as a condition. The arm law
-refuses a condition with an embedded backtick; a single fenced condition is
-code, and a dispatch (`S is K`) is a declared phrase with its own law.
+unfences the condition with the code mask and requires an expression, so prose
+with spans refuses while a quoted literal that itself contains a backtick
+(`text.contains('`')`) survives; a single fenced condition is code, and a
+dispatch (`S is K`) is a declared phrase with its own law.
 
 **A guard arm that carries a block statement is bracketed.** `if c {
   reserve(); unsafe { push() } return; } tail` reads as a run whose `; ` would

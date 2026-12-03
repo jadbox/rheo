@@ -2728,23 +2728,16 @@ fn expression_chain(text: &str) -> Option<ExpressionChain> {
             // its value.
             let (condition, after) = match crate::prose::split_outside_fences(rest, " after ") {
                 Some((condition, statements)) => (
-                    condition.trim().trim_matches('`').trim(),
+                    unfence_code(condition),
                     Some(statements.trim().trim_matches('`').trim().to_string()),
                 ),
-                None => (rest.trim_matches('`').trim(), None),
+                None => (unfence_code(rest), None),
             };
             // A pipe inside a regex or a string is a character of the code; a
             // pipe in `|c| c == 's'` is a closure, and `A | B` a union. A
             // closure is a value only where the combinator is one the engine
             // models (`any`, `all`, `filter`, `map`, `find`, `position`); any
             // other closure leaves the predicate opaque and refuses.
-            // A backtick left in the condition is prose with inline code
-            // (`the lowercased `filename` ends with one of the extensions`),
-            // not a predicate. The expression scanner reads the span as a
-            // template literal and would otherwise pass.
-            if condition.contains('`') {
-                return None;
-            }
             let quantified = [
                 "any(|",
                 "all(|",
@@ -2758,8 +2751,8 @@ fn expression_chain(text: &str) -> Option<ExpressionChain> {
             // `matches!(x, "a" | "b")` carries a pattern alternation, not a
             // closure; a closure in any other call is not a modeled predicate.
             let patterned = condition.contains("matches!(");
-            if (crate::code_source::pipe_outside_regex(condition) && !quantified && !patterned)
-                || !crate::code_source::is_expression(condition)
+            if (crate::code_source::pipe_outside_regex(&condition) && !quantified && !patterned)
+                || !crate::code_source::is_expression(&condition)
             {
                 return None;
             }
@@ -3114,13 +3107,6 @@ pub fn unfence_code(text: &str) -> String {
 /// comparison (`op is 0`) lowered to its code form.
 pub(crate) fn arm_condition(text: &str) -> Option<String> {
     let text = unfence_code(text);
-    // A backtick left after the outer span came off is prose with inline
-    // code (`the lowercased \`filename\` ends …`), not a code predicate. The
-    // expression scanner reads the span as a template literal, so it would
-    // otherwise pass and the condition would be emitted as code.
-    if text.contains('`') {
-        return None;
-    }
     let prose = [
         " is ",
         " falls below",
@@ -6516,10 +6502,7 @@ mod reduction_binder_tests {
         assert!(
             spec.effects.iter().any(|effect| effect.kind == "default"),
             "{:?}",
-            spec.effects
-                .iter()
-                .map(|e| e.kind)
-                .collect::<Vec<_>>()
+            spec.effects.iter().map(|e| e.kind).collect::<Vec<_>>()
         );
     }
 
