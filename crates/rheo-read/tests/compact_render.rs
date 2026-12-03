@@ -42,6 +42,24 @@ fn load_wordnet() -> Option<WordNet> {
 }
 
 #[test]
+fn a_fenced_cut_ledger_is_inert() {
+    let Some(wordnet) = load_wordnet() else {
+        eprintln!("skip: WordNet dict not found");
+        return;
+    };
+    let path = gold_dir().join("doc-001.md");
+    let text = fs::read_to_string(&path).expect("document");
+    let report = compact_prose(&text, &wordnet, None, CompactOptions::default()).expect("compact");
+    let annotated = report.annotated_text.expect("annotated render");
+    let inv = rheo_read::ops::verify_compaction_invariance(&text, &annotated, &wordnet, None);
+    assert!(
+        inv.sound,
+        "claim {:?} number {:?}",
+        inv.claim_diff, inv.number_diff
+    );
+}
+
+#[test]
 fn every_gold_document_renders_a_sound_compaction() {
     let Some(wordnet) = load_wordnet() else {
         eprintln!("skip: WordNet dict not found");
@@ -56,6 +74,10 @@ fn every_gold_document_renders_a_sound_compaction() {
     assert_eq!(ids.len(), 40, "the gold is 40 documents");
     let mut docs = 0usize;
     let mut rendered_docs = 0usize;
+    let mut law: std::collections::BTreeMap<String, usize> = rheo_read::ops::PROSE_LAW_CLASSES
+        .iter()
+        .map(|class| ((*class).to_string(), 0))
+        .collect();
     for id in &ids {
         let path = gold_dir().join(format!("{id}.md"));
         let text = fs::read_to_string(&path).expect("document");
@@ -76,17 +98,87 @@ fn every_gold_document_renders_a_sound_compaction() {
             "{}: numeric ledger changed",
             path.display()
         );
-        let rendered = report
+        let clean = report
             .compacted_text
             .as_ref()
             .unwrap_or_else(|| panic!("{}: a sound compaction has no render", path.display()));
+        assert!(!clean.trim().is_empty(), "{}: empty render", path.display());
+        let rendered = report
+            .annotated_text
+            .as_ref()
+            .unwrap_or_else(|| panic!("{}: no annotated render", path.display()));
         assert!(
-            !rendered.trim().is_empty(),
-            "{}: empty render",
+            clean.len() <= rendered.len(),
+            "{}: the appendix cannot shrink the render",
             path.display()
         );
+        assert_eq!(
+            report.cuts.len(),
+            report.duplicate_count + report.entailed_sentence_count + report.scaffolding_count,
+            "{}: a cut has no ledger row",
+            path.display()
+        );
+        if !report.cuts.is_empty() {
+            assert!(
+                rendered.contains("rheo cut ledger"),
+                "{}: cuts rendered without derivations",
+                path.display()
+            );
+        }
+        for class in rheo_read::ops::PROSE_LAW_CLASSES {
+            assert!(
+                report.law_coverage.contains_key(*class),
+                "{}: missing law class {class}",
+                path.display()
+            );
+        }
+        for (class, count) in &report.law_coverage {
+            assert!(
+                rheo_read::ops::PROSE_LAW_CLASSES.contains(&class.as_str()),
+                "{}: unknown law class {class}",
+                path.display()
+            );
+            *law.entry(class.clone()).or_default() += count;
+        }
         rendered_docs += 1;
     }
     assert_eq!(docs, 40, "the gold is 40 documents");
     assert_eq!(rendered_docs, 40);
+    println!("| connective | pairs | status |");
+    println!("| --- | ---: | --- |");
+    for class in rheo_read::ops::PROSE_LAW_CLASSES {
+        let count = law.get(*class).copied().unwrap_or(0);
+        println!(
+            "| {class} | {count} | {} |",
+            if count == 0 { "gap" } else { "fired" }
+        );
+    }
+}
+
+#[test]
+fn a_duplicate_cut_carries_its_derivation() {
+    let Some(wordnet) = load_wordnet() else {
+        eprintln!("skip: WordNet dict not found");
+        return;
+    };
+    let path = gold_dir().join("doc-028.md");
+    let text = fs::read_to_string(&path).expect("document");
+    let report = compact_prose(&text, &wordnet, None, CompactOptions::default()).expect("compact");
+    let duplicate = report
+        .cuts
+        .iter()
+        .find(|cut| cut.class == rheo_read::ops::SentenceClass::Duplicate)
+        .expect("doc-028 has a duplicate cut");
+    assert!(
+        duplicate.reason.contains("duplicate of p"),
+        "{:?}",
+        duplicate.reason
+    );
+    let rendered = report.annotated_text.expect("annotated render");
+    assert!(rendered.contains("rheo cut ledger"), "no ledger");
+    assert!(rendered.contains("[duplicate]"), "no duplicate row");
+    assert!(
+        rendered.contains("duplicate of p"),
+        "no duplicate derivation"
+    );
 }

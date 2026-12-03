@@ -1082,10 +1082,21 @@ period, the reader kept both, the raw-string `numeric_sentences` match missed
 the claim, and the sentence was cut as `meta_discourse`. `sentence_key` now
 normalizes whitespace and terminal punctuation before the numeric match. The
 document is sound: exit 0, **numbers 180 -> 180**, `number_diff 0`, a
-905,720-character render from a 927,220-character source. The 40-doc gold
-renders **40/40 sound** (`crates/rheo-read/tests/compact_render.rs`), and
-`prose_half` stays **2258/2258** render-exact. The render is by deletion; the
-derivation footnote is still P1.
+**905,720**-character clean render from a 927,220-character source, and a
+**910,352**-character annotated render with the cut ledger. `cuts` carries every
+cut; semantic cuts (duplicate/entailed) get their own footnote, layout cuts are
+grouped by page and reason. The 40-doc gold renders **40/40 sound**
+(`crates/rheo-read/tests/compact_render.rs`), and `prose_half` stays
+**2258/2258** render-exact.
+
+**C7.4 coverage table (2026-12-03).** The 40-doc aggregate is **identity 1,
+conjunction 0, implication 0, comparative 0, quantifier 0, temporal 0, causal
+0**; every zero is a named gap, printed by the gate. The Undivided Universe is
+identity 12, all other classes 0. The review is blunt: the clean render is only
+**2.3% shorter**; 5,918 of 8,210 sentences are `unparsed`, 245 are layout cuts,
+8 are bibliography duplicates, and **no and-elimination cut fires**. The
+explanatory half is real, but the prose fold is still a lexical/layout filter,
+not the super compiler's semantic fold.
 
 **P1 items.** C7.5 document-set fold (the 40 docs are a set: same key across
 docs, cross-doc contradiction with two citations); C7.6 a counterexample

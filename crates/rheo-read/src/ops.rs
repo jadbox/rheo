@@ -1305,6 +1305,29 @@ pub enum SentenceClass {
     Unparsed,
 }
 
+/// The closed connective classes for the prose-law coverage table. A rule id
+/// that does not map here is a new class and must be added, not hidden.
+pub const PROSE_LAW_CLASSES: &[&str] = &[
+    "identity",
+    "conjunction",
+    "implication",
+    "comparative",
+    "quantifier",
+    "temporal",
+    "causal",
+];
+
+/// The connective a fired entailment belongs to. `identity` is the duplicate
+/// law; `and-elimination` is conjunction. Every other class is a named gap
+/// until a rule fires.
+pub fn prose_law_class(rule: &str) -> &str {
+    match rule {
+        "identity" => "identity",
+        "and-elimination" => "conjunction",
+        other => other,
+    }
+}
+
 impl SentenceClass {
     pub fn label(self) -> &'static str {
         match self {
@@ -1324,6 +1347,96 @@ pub struct CompactSentence {
     pub class: SentenceClass,
     pub first_page: Option<usize>,
     pub reason: String,
+}
+
+/// One cut, with the derivation the renderer writes beside it. The sentence is
+/// the source's; the reason is the proof or the layout class.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cut {
+    pub page: usize,
+    pub class: SentenceClass,
+    pub reason: String,
+    pub sentence: String,
+    pub first_page: Option<usize>,
+}
+
+impl Cut {
+    fn rows(sents: &[CompactSentence]) -> Vec<Self> {
+        sents
+            .iter()
+            .filter(|sentence| {
+                matches!(
+                    sentence.class,
+                    SentenceClass::Duplicate | SentenceClass::Entailed | SentenceClass::Scaffolding
+                )
+            })
+            .map(|sentence| Cut {
+                page: sentence.page,
+                class: sentence.class,
+                reason: sentence.reason.clone(),
+                sentence: sentence.sentence.clone(),
+                first_page: sentence.first_page,
+            })
+            .collect()
+    }
+}
+
+fn flat(text: &str) -> String {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .replace('`', "'")
+}
+
+fn short(text: &str, limit: usize) -> String {
+    if text.chars().count() > limit {
+        format!("{}…", text.chars().take(limit).collect::<String>())
+    } else {
+        text.to_string()
+    }
+}
+
+/// A fenced appendix. A semantic cut (duplicate/entailed) gets its own line
+/// and derivation; layout cuts (page furniture, meta-discourse) are grouped by
+/// page and reason. The full sentence list is the `cuts` field. The fence is
+/// inert to the claim reader, so the annotated render re-extracts soundly.
+fn cut_ledger(cuts: &[Cut]) -> String {
+    let semantic: Vec<&Cut> = cuts
+        .iter()
+        .filter(|cut| {
+            matches!(
+                cut.class,
+                SentenceClass::Duplicate | SentenceClass::Entailed
+            )
+        })
+        .collect();
+    let mut layout: BTreeMap<(usize, String), usize> = BTreeMap::new();
+    for cut in cuts {
+        if cut.class == SentenceClass::Scaffolding {
+            *layout.entry((cut.page, flat(&cut.reason))).or_default() += 1;
+        }
+    }
+    if semantic.is_empty() && layout.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from("\n```text\nrheo cut ledger\n");
+    for cut in semantic {
+        out.push_str(&format!(
+            "p{}: [{}] {} — {}\n",
+            cut.page,
+            cut.class.label(),
+            short(&flat(&cut.sentence), 200),
+            short(&flat(&cut.reason), 200)
+        ));
+    }
+    for ((page, reason), count) in layout {
+        out.push_str(&format!(
+            "p{page}: {count} layout cut(s) — {}\n",
+            short(&reason, 80)
+        ));
+    }
+    out.push_str("```\n");
+    out
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1389,6 +1502,12 @@ pub struct CompactReport {
     pub scaffolding_count: usize,
     pub unparsed_count: usize,
     pub sentences: Vec<CompactSentence>,
+    /// Every cut, with its derivation; the render appends them as a fenced
+    /// ledger.
+    pub cuts: Vec<Cut>,
+    /// Fired entailment rules by connective; every `PROSE_LAW_CLASSES` row is
+    /// present, including zeros.
+    pub law_coverage: BTreeMap<String, usize>,
     pub weed_findings: Vec<WeedFinding>,
     pub entailments: Vec<Entailment>,
     pub entailed_count: usize,
@@ -1399,7 +1518,11 @@ pub struct CompactReport {
     /// The admitted claim rows behind the ledger, for measurement and review.
     pub claims: Vec<crate::graph::ClaimRow>,
     pub invariance: InvarianceCheck,
+    /// The clean deletion render: the invariance witness.
     pub compacted_text: Option<String>,
+    /// The same render plus the fenced cut ledger; the appendix is inert to
+    /// the claim reader. This is the human render.
+    pub annotated_text: Option<String>,
 }
 
 impl CompactReport {
@@ -1423,6 +1546,14 @@ impl CompactReport {
                 "reason": s.reason,
                 "sentence": s.sentence,
             })).collect::<Vec<_>>(),
+            "cuts": self.cuts.iter().map(|cut| json!({
+                "page": cut.page,
+                "class": cut.class.label(),
+                "first_page": cut.first_page,
+                "reason": cut.reason,
+                "sentence": cut.sentence,
+            })).collect::<Vec<_>>(),
+            "law_coverage": self.law_coverage,
             "prose_gap": {
                 "count": self.prose_gap_count,
                 "suggested": true,
@@ -1475,6 +1606,7 @@ impl CompactReport {
                 "number_diff": self.invariance.number_diff,
             },
             "compacted_text": self.compacted_text,
+            "annotated_text": self.annotated_text,
         })
     }
 
@@ -1497,6 +1629,14 @@ impl CompactReport {
             "  entails: {} pair(s), {} sentence(s) removed\n",
             self.entailed_count, self.entailed_sentence_count
         ));
+        out.push_str(&format!("  cuts: {}\n", self.cuts.len()));
+        let coverage = self
+            .law_coverage
+            .iter()
+            .map(|(class, count)| format!("{class}={count}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        out.push_str(&format!("  law coverage: {coverage}\n"));
         out.push_str(&format!(
             "  prose_gap: {} candidate(s) (suggested, not observed)\n",
             self.prose_gap_count
@@ -1554,7 +1694,11 @@ impl CompactReport {
                 out.push_str(&format!("    number diff: {d}\n"));
             }
         }
-        if let Some(compacted) = &self.compacted_text {
+        if let Some(compacted) = self
+            .annotated_text
+            .as_ref()
+            .or(self.compacted_text.as_ref())
+        {
             out.push_str("\n--- compacted ---\n");
             out.push_str(&format_compacted_display(compacted));
         }
@@ -2432,7 +2576,9 @@ pub fn compact_prose(
                         *number == page.number
                             && matches!(
                                 class,
-                                SentenceClass::Scaffolding | SentenceClass::Duplicate
+                                SentenceClass::Scaffolding
+                                    | SentenceClass::Duplicate
+                                    | SentenceClass::Entailed
                             )
                     })
                     .map(|(_, span, _)| *span)
@@ -2507,8 +2653,19 @@ pub fn compact_prose(
                 verify_compaction_invariance_with(&slice_text, &emitted, wordnet, roster, &allowed);
         }
     }
+    let cuts = Cut::rows(&sentences);
+    let annotated_text = inv.sound.then(|| format!("{emitted}{}", cut_ledger(&cuts)));
     let compacted_text = if inv.sound { Some(emitted) } else { None };
     let invariance = inv;
+    let mut law_coverage: BTreeMap<String, usize> = PROSE_LAW_CLASSES
+        .iter()
+        .map(|class| ((*class).to_string(), 0))
+        .collect();
+    for edge in &entailments {
+        *law_coverage
+            .entry(prose_law_class(&edge.rule_id).to_string())
+            .or_default() += 1;
+    }
 
     Ok(CompactReport {
         scope_label,
@@ -2519,6 +2676,8 @@ pub fn compact_prose(
         scaffolding_count,
         unparsed_count,
         sentences,
+        cuts,
+        law_coverage,
         weed_findings,
         entailed_count: entailments.len(),
         entailed_sentence_count,
@@ -2528,6 +2687,7 @@ pub fn compact_prose(
         claims: slice_graph.claims.clone(),
         invariance,
         compacted_text,
+        annotated_text,
     })
 }
 

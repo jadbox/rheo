@@ -236,6 +236,12 @@ review rules for every change.
     match is a hidden cut. Measured: The Undivided Universe lost three `two N`
     claims to a wrapped line, then rendered sound at 180 -> 180.
 
+24. **An audit appendix is not the compacted text.** The clean render is the
+    invariance witness; the annotated render carries the cut ledger. A footnote
+    appendix that erases the compaction is a loser. Measured: the full ledger
+    grew 905,720 -> 926,234; grouping layout cuts and keeping the clean text
+    separate restored 910,352.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
