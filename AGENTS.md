@@ -178,7 +178,8 @@ review rules for every change.
     string. One identifier with one separator style (`.`, or `::`); a slice the
     caller has already bounded *is* the function (`explain_slice`); and a name
     that occurs more than once is qualified by its owner (`Left.get`), because a
-    bare duplicate silently drops a body. An old wording a user may type
+    bare duplicate silently drops a body. A TypeScript private member keeps its
+    `#` (`MCPStore.#name`) and `$` is an identifier character. An old wording a user may type
     (`sets `x` to `x + 1``) is normalised through the reader's own builder, not
     broken.
 

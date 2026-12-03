@@ -356,10 +356,14 @@ fn is_identifier_path(text: &str) -> bool {
     };
     !text.is_empty()
         && parts.iter().all(|part| {
+            // A TypeScript private member is printed `Owner.#name` and a
+            // `$` is an identifier character: the name the tool prints is the
+            // name it accepts.
+            let part = part.strip_prefix('#').unwrap_or(part);
             !part.is_empty()
                 && part
                     .chars()
-                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '$')
         })
 }
 
@@ -663,6 +667,16 @@ pub(crate) fn is_repair(prompt: &str) -> bool {
 mod tests {
     use super::{Intent, classify};
     use std::path::{Path, PathBuf};
+
+    #[test]
+    fn a_private_member_name_is_an_identifier() {
+        // `explain` prints `MCPStore.#name`; `check` must accept it.
+        assert!(super::is_identifier_path("MCPStore.#generateServerId"));
+        assert!(super::is_identifier_path("MCPStore.#buildMcpClientConfig"));
+        assert!(super::is_identifier_path("Utils.$el"));
+        assert!(!super::is_identifier_path("not a name"));
+        assert!(!super::is_identifier_path("a.#"));
+    }
 
     #[test]
     fn the_flag_table_parses_repair_and_defers_ask_flags() {
