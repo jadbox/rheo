@@ -242,6 +242,56 @@ fn path_tail_clause(text: &str) -> Option<String> {
     (!source.is_empty()).then_some(source)
 }
 
+/// `returns `V1` when it is not `"X1"`, `V2` when it is not `"X2"`, joined
+/// with a comma`: guarded values, filtered for presence and joined. One list,
+/// one separator.
+fn guarded_join_clause(text: &str) -> Option<(Vec<(String, String)>, String)> {
+    let rest = strip_owner(text).trim_end_matches('.').trim();
+    let rest = rest.strip_prefix("returns ")?;
+    let (terms, separator) = crate::prose::rsplit_outside_fences(rest, ", joined with ")?;
+    let separator = match separator.trim() {
+        "a comma" => "\",\"".to_string(),
+        "a semicolon" => "\";\"".to_string(),
+        other => {
+            let other = unfence_span(other);
+            if other.is_empty() {
+                return None;
+            }
+            other
+        }
+    };
+    let mut pairs = Vec::new();
+    let mut cursor = terms;
+    while !cursor.trim().is_empty() {
+        let (term, next) = match crate::prose::split_outside_fences(cursor, ", ") {
+            Some((term, next)) => (term, next),
+            None => (cursor, ""),
+        };
+        let term = term.trim();
+        let (value, tail) = term.split_once(" when it is not ")?;
+        // The join filters for presence: a value equal to the excluded
+        // literal or falsy is dropped. The sentence states both.
+        let (excluded, present) = match tail.split_once(" and present") {
+            Some((excluded, tail)) if tail.trim().is_empty() => (excluded, true),
+            _ => (tail, false),
+        };
+        if !present {
+            return None;
+        }
+        let value = unfence_span(value);
+        let excluded = unfence_span(excluded);
+        if value.is_empty() || excluded.is_empty() {
+            return None;
+        }
+        pairs.push((value, excluded));
+        cursor = next;
+    }
+    if pairs.is_empty() {
+        return None;
+    }
+    Some((pairs, separator))
+}
+
 /// `returns the last path segment of `X``: split on the path separators and
 /// take the last piece. The separators are the path's own, not a data class.
 fn last_segment_clause(text: &str) -> Option<String> {
@@ -1230,6 +1280,35 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
                 object: String::new(),
                 span,
             }],
+        });
+    }
+    if let Some((terms, separator)) = guarded_join_clause(text) {
+        let mut effects: Vec<Effect> = terms
+            .into_iter()
+            .map(|(value, excluded)| Effect {
+                form: String::new(),
+                binders: String::new(),
+                declaration: String::new(),
+                kind: "guarded_value",
+                subject: String::new(),
+                relation: excluded,
+                object: value,
+                span: span.clone(),
+            })
+            .collect();
+        effects.push(Effect {
+            form: String::new(),
+            binders: String::new(),
+            declaration: String::new(),
+            kind: "guarded_join",
+            subject: String::new(),
+            relation: String::new(),
+            object: separator,
+            span,
+        });
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects,
         });
     }
     if let Some(source) = last_segment_clause(text) {
@@ -5051,6 +5130,40 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
             None => clause,
         });
     }
+    if spec
+        .effects
+        .iter()
+        .any(|effect| effect.kind == "guarded_join")
+    {
+        let owner = spec
+            .claim
+            .split_once(" returns ")
+            .map(|(head, _)| head.trim())
+            .filter(|head| owner_only(head));
+        let terms = spec
+            .effects
+            .iter()
+            .filter(|effect| effect.kind == "guarded_value")
+            .map(|effect| {
+                format!(
+                    "`{}` when it is not `{}` and present",
+                    effect.object, effect.relation
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        let separator = spec
+            .effects
+            .iter()
+            .find(|effect| effect.kind == "guarded_join")
+            .map(|effect| effect.object.as_str())
+            .unwrap_or("\",\"");
+        let clause = format!("returns {terms}, joined with `{separator}`.");
+        return Ok(match owner {
+            Some(owner) => format!("{owner} {clause}"),
+            None => clause,
+        });
+    }
     if let Some(effect) = spec
         .effects
         .iter()
@@ -6595,6 +6708,20 @@ mod reduction_binder_tests {
             let last = spec.effects.last().expect("return");
             assert_eq!(last.object, "x_hi * y_hi + high1 + high2", "{text}");
         }
+    }
+
+    #[test]
+    fn a_guarded_list_join_is_one_value() {
+        let spec = project_prose(
+            "t",
+            "`f` returns `a` when it is not `\"X\"` and present, `b` when it is not `\"Y\"` and present, joined with a comma",
+        )
+        .expect("guarded join");
+        assert_eq!(spec.effects[0].kind, "guarded_value");
+        assert_eq!(spec.effects[0].object, "a");
+        assert_eq!(spec.effects[0].relation, "\"X\"");
+        assert_eq!(spec.effects[2].kind, "guarded_join");
+        assert_eq!(spec.effects[2].object, "\",\"");
     }
 
     #[test]

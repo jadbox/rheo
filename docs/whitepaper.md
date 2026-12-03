@@ -1700,6 +1700,16 @@ mechanism: the 128x128 product's high half from 64-bit limbs. `high`/`upper`
 and `times`/`the product of … and …` are wording, not a second law; the
 operands are scalars and the body is fixed.
 
+**A guarded list join is one body.** `returns `V1` when it is not `"X1"` and
+present, `V2` when it is not `"X2"` and present, joined with a comma` carries
+the value/exclusion pairs and the separator. A term is kept only when it is not
+the excluded literal **and** present, which is the source's `cond && value`
+followed by `.filter(Boolean)`. The request names the object's fields by their
+words (`selected type` -> `selectedType`) and keeps the exclusions' case
+(`All`); a term that does not resolve to a declared property refuses. The
+reader is the writer's inverse for the array/filter/join spelling; a different
+separator or a truthiness choice is stated, not assumed.
+
 **A collection quantifier is one body.** `returns whether any|all <p> in <xs>
 satisfies <c>` carries the binder, the collection, and the predicate; `any` and
 `all` differ only in the empty case. TypeScript spells `xs.some((p) => c)` and

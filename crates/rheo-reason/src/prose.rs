@@ -628,6 +628,27 @@ pub fn quantify_sentence(
     )
 }
 
+/// A guarded list: values kept when they are not an excluded literal, joined
+/// by a separator.
+pub fn guarded_join_sentence(name: &str, terms: &[(String, String)], separator: &str) -> String {
+    let terms = terms
+        .iter()
+        .map(|(value, excluded)| {
+            format!(
+                "{} when it is not {} and present",
+                fence(value),
+                fence(excluded)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(
+        "{} returns {terms}, joined with {}.",
+        fence(name),
+        fence(separator)
+    )
+}
+
 /// `returns the last path segment of `X``: one value; the adapter spells the
 /// separator set.
 pub fn last_segment_sentence(name: &str, source: &str) -> String {

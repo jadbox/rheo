@@ -2776,6 +2776,38 @@ fn guard(name: &str, body: &str) -> Result<String, String> {
 /// or arithmetic.
 /// `X.split(/[\\/]/).slice(-1)[0]`: the last path segment. The separator set
 /// is the path's own; a different split spelling stays a quote.
+/// `[v !== X && v, …].filter(Boolean).join(SEP)`: a guarded list join. The
+/// separator is the join's own argument.
+fn guarded_join(expr: &str) -> Option<(Vec<(String, String)>, String)> {
+    let expr = expr.trim();
+    let rest = expr.strip_suffix(')')?;
+    let (array, separator) = rest.rsplit_once(".filter(Boolean).join(")?;
+    let inner = array.trim().strip_prefix('[')?.strip_suffix(']')?.trim();
+    let mut terms = Vec::new();
+    let mut cursor = inner;
+    loop {
+        let (item, next) = match split_top_comma(cursor) {
+            Some((item, next)) => (item, next),
+            None => (cursor, ""),
+        };
+        let item = item.trim();
+        let (value, rest) = item.split_once(" !== ")?;
+        let (excluded, right) = rest.split_once(" && ")?;
+        if value.trim() != right.trim() || value.trim().is_empty() || excluded.trim().is_empty() {
+            return None;
+        }
+        terms.push((value.trim().to_string(), excluded.trim().to_string()));
+        if next.trim().is_empty() {
+            break;
+        }
+        cursor = next;
+    }
+    if terms.is_empty() || separator.trim().is_empty() {
+        return None;
+    }
+    Some((terms, separator.trim().to_string()))
+}
+
 fn last_path_segment(expr: &str) -> Option<&str> {
     let expr = expr.trim();
     let suffix = ".split(/[\\\\/]/).slice(-1)[0]";
@@ -2893,6 +2925,11 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
     }
     if let Some(source) = last_path_segment(expr) {
         return Ok(rheo_reason::adapter::last_segment_sentence(name, source));
+    }
+    if let Some((terms, separator)) = guarded_join(expr) {
+        return Ok(rheo_reason::adapter::guarded_join_sentence(
+            name, &terms, &separator,
+        ));
     }
     if let Some((base, item, condition)) = find_index_call(expr) {
         return Ok(rheo_reason::adapter::first_index_sentence(
@@ -3712,6 +3749,9 @@ pub fn request_loop(
     let path_tail = declared
         .as_deref()
         .and_then(|signature| path_tail_sentence(&clause, signature));
+    let guarded_join_request = declared
+        .as_deref()
+        .and_then(|signature| guarded_join_request(&clause, signature));
     let web_header = header_fallback(&clause);
     // A projection is the sentence's only when it is a synthesizable body. A
     // prose phrase can project to a predicate effect the writer does not own;
@@ -3723,7 +3763,9 @@ pub fn request_loop(
     } else {
         None
     };
-    let spec = if let Some(sentence) = &path_tail {
+    let spec = if let Some(sentence) = &guarded_join_request {
+        rheo_reason::adapter::project_prose("request", sentence)?
+    } else if let Some(sentence) = &path_tail {
         rheo_reason::adapter::project_prose("request", sentence)?
     } else if let Some(sentence) = &numeric_digit {
         rheo_reason::adapter::project_prose("request", sentence)?
@@ -3771,6 +3813,62 @@ pub fn request_loop(
 
 /// `named f(x: number): boolean that …` -> `(x: number): boolean`.
 /// A TS return is `:` or `=>`; the shared signature parser only knows `->`.
+/// `keeps the selected type and sort by values that are not All or relevance
+/// and joins the results with a comma`: a guarded list over the object
+/// parameter's fields. The field nouns resolve to the declared object's
+/// properties by their words; each exclusion becomes a quoted literal.
+fn guarded_join_request(clause: &str, signature: &str) -> Option<String> {
+    // Keep the exclusions' case (`All` is a literal); the field nouns are
+    // matched case-insensitively.
+    let original = clause.trim().trim_end_matches('.');
+    let rest = original.strip_prefix("keeps the ")?;
+    let (fields_text, rest) = rest.split_once(" values that are not ")?;
+    let (exclusions_text, rest) = rest.split_once(" and joins the results with a ")?;
+    let fields: Vec<&str> = fields_text.split(" and ").map(str::trim).collect();
+    let exclusions: Vec<&str> = exclusions_text.split(" or ").map(str::trim).collect();
+    if fields.is_empty() || fields.len() != exclusions.len() {
+        return None;
+    }
+    // The sentence states the separator by its name; the shared parser turns
+    // the name into the code literal.
+    let separator = match rest.trim() {
+        "comma" | "a comma" => "a comma",
+        "semicolon" | "a semicolon" => "a semicolon",
+        _ => return None,
+    };
+    // The object parameter and its properties.
+    let inner = signature.strip_prefix('(')?;
+    let close = inner.find(')')?;
+    let mut source = None;
+    let mut properties: Vec<String> = Vec::new();
+    for param in inner[..close].split(',') {
+        let (name, ty) = param.split_once(':')?;
+        let ty = ty.trim();
+        if let Some(body) = ty.strip_prefix('{').and_then(|rest| rest.strip_suffix('}')) {
+            properties = body
+                .split(';')
+                .filter_map(|prop| {
+                    prop.split_once(':')
+                        .map(|(name, _)| name.trim().to_string())
+                })
+                .collect();
+            source = Some(name.trim().to_string());
+        }
+    }
+    let source = source?;
+    let mut terms = Vec::new();
+    for (field, excluded) in fields.iter().zip(exclusions.iter()) {
+        let field = properties.iter().find(|prop| camel_words(prop) == *field)?;
+        terms.push(format!(
+            "`{source}.{field}` when it is not `\"{excluded}\"` and present"
+        ));
+    }
+    Some(format!(
+        "returns {}, joined with {separator}.",
+        terms.join(", ")
+    ))
+}
+
 /// A model-name normalizer stated as a contract: `returns the trimmed model
 /// name, keeping an organization/model pair and otherwise the last path
 /// segment`. The noun names the declared parameter (`modelName` -> `model
@@ -4956,6 +5054,14 @@ fn ts_expression(body: &rheo_reason::adapter::Body) -> Result<String, String> {
     match body {
         Body::Scan { .. } => Err("a scan is a statement body".to_string()),
         Body::Fallback { values, default } => Ok(format!("{} ?? {default}", values.join(" ?? "))),
+        Body::GuardedJoin { terms, separator } => {
+            let items = terms
+                .iter()
+                .map(|(value, excluded)| format!("{value} !== {excluded} && {value}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            Ok(format!("[{items}].filter(Boolean).join({separator})"))
+        }
         Body::LastSegment { source } => Ok(format!("{source}.split(/[\\\\/]/).slice(-1)[0]")),
         // A map and a join, from the shared IR: the second emitter path the
         // seam needs, not a branch in the projector.
@@ -5616,6 +5722,28 @@ mod tests {
         let spec = rheo_reason::adapter::project_prose("t", &explanation).expect("project");
         let made = synthesize_spec(&spec, "export function f(x: number): void").expect("emit");
         assert_eq!(made.source, source);
+    }
+
+    #[test]
+    fn a_guarded_list_join_round_trips() {
+        let source = "export function buildFilterParams(params: { selectedType: string; sortBy: string }): string {\n  return [params.selectedType !== \"All\" && params.selectedType, params.sortBy !== \"relevance\" && params.sortBy].filter(Boolean).join(\",\");\n}\n";
+        let explanation = explain_function(source, "buildFilterParams").expect("explain");
+        assert!(
+            explanation.contains("when it is not `\"All\"`"),
+            "{explanation}"
+        );
+        let spec = rheo_reason::adapter::project_prose("t", &explanation).expect("project");
+        let made = synthesize_spec(
+            &spec,
+            "export function buildFilterParams(params: { selectedType: string; sortBy: string }): string",
+        )
+        .expect("emit");
+        assert_eq!(made.source, source);
+        let (constructed, _, _) = request_loop(
+            "add a function named buildFilterParams(params: { selectedType: string; sortBy: string }): string that keeps the selected type and sort by values that are not All or relevance and joins the results with a comma",
+        )
+        .expect("construct");
+        assert_eq!(constructed.source, source);
     }
 
     #[test]

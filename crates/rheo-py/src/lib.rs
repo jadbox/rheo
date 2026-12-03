@@ -2743,6 +2743,9 @@ fn py_source(
         Body::PathTail { .. } => {
             Err("a normalized path name is not declared for Python".to_string())
         }
+        Body::GuardedJoin { .. } => {
+            Err("a guarded list join is not declared for Python".to_string())
+        }
         Body::Fallback { values, default } => {
             let mut expression = values[0].clone();
             for value in &values[1..] {

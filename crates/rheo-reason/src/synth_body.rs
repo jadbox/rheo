@@ -310,6 +310,12 @@ pub enum Body {
     PathTail {
         source: String,
     },
+    /// A list of values, each kept only when it is not an excluded literal,
+    /// filtered for presence and joined by a separator.
+    GuardedJoin {
+        terms: Vec<(String, String)>,
+        separator: String,
+    },
     /// A nullish fallback: the first present value, or the default. Each value
     /// is an expression that may be absent; the default is a value.
     Fallback {
@@ -473,6 +479,7 @@ fn expression_shaped(spec: &Spec) -> bool {
                 | "scan"
                 | "last_segment"
                 | "path_tail"
+                | "guarded_join"
                 | "fallback"
                 | "fallback_default"
                 | "fold"
@@ -658,6 +665,25 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
         return Ok(Body::Fallback {
             values,
             default: default.object.clone(),
+        });
+    }
+    if let Some(join) = spec
+        .effects
+        .iter()
+        .find(|effect| effect.kind == "guarded_join")
+    {
+        let terms: Vec<(String, String)> = spec
+            .effects
+            .iter()
+            .filter(|effect| effect.kind == "guarded_value")
+            .map(|effect| (effect.object.clone(), effect.relation.clone()))
+            .collect();
+        if terms.is_empty() {
+            return Err("a guarded join needs one value".to_string());
+        }
+        return Ok(Body::GuardedJoin {
+            terms,
+            separator: join.object.clone(),
         });
     }
     if let Some(effect) = spec
@@ -2301,6 +2327,11 @@ pub fn signature(name: &str, body: &Body) -> Signature {
                 ret: Type::String,
             }
         }
+        Body::GuardedJoin { .. } => Signature {
+            name: name.to_string(),
+            params: Vec::new(),
+            ret: Type::String,
+        },
         Body::PathTail { source } => Signature {
             name: name.to_string(),
             params: vec![(source.clone(), Type::String)],
