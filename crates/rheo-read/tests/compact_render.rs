@@ -42,6 +42,55 @@ fn load_wordnet() -> Option<WordNet> {
 }
 
 #[test]
+fn the_undivided_universe_reports_no_false_contradiction_and_a_duplicate_receipt() {
+    let Some(wordnet) = load_wordnet() else {
+        return;
+    };
+    let path = root().join("../The_Undivided_universe.md");
+    if !path.is_file() {
+        eprintln!("skip: Undivided Universe not found");
+        return;
+    }
+    let text = fs::read_to_string(&path).expect("Undivided Universe");
+    let report = compact_prose(
+        &text,
+        &wordnet,
+        None,
+        CompactOptions {
+            chapter: None,
+            pages: None,
+        },
+    )
+    .expect("compact Undivided Universe");
+    assert!(report.invariance.sound, "{:?}", report.invariance);
+    assert!(
+        report
+            .weed_findings
+            .iter()
+            .all(|finding| finding.kind != "contradiction"),
+        "a false contradiction was reported: {:?}",
+        report.weed_findings
+    );
+    let receipt = report.illogicality_receipt();
+    assert!(receipt.sound);
+    match receipt.kind.as_str() {
+        "duplicate" => {
+            let left = receipt.left.as_ref().expect("duplicate left citation");
+            let right = receipt.right.as_ref().expect("duplicate right citation");
+            assert_ne!(left.page, right.page);
+            assert!(receipt.cut.is_some());
+            assert!(receipt.derivation.contains("duplicate"));
+            println!(
+                "receipt: duplicate p{} `{}` <- p{} `{}`; {}; sound={}",
+                left.page, left.quote, right.page, right.quote, receipt.derivation, receipt.sound
+            );
+        }
+        "none" => println!("receipt: none; sound={}", receipt.sound),
+        other => panic!("unexpected receipt kind: {other}"),
+    }
+}
+
+#[test]
 fn the_html5_holdout_book_is_sound() {
     let Some(wordnet) = load_wordnet() else {
         return;

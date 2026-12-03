@@ -2873,6 +2873,12 @@ fn deictic_subject(subject: &str) -> bool {
 /// State identity up to a verb or object synonym: `drain concrete` and
 /// `discharge concrete` are one claim; `fly` and `fly` agree.
 fn states_agree(wordnet: &WordNet, left: &str, right: &str) -> bool {
+    // An empty state is not a predicate. Two sentences that both deny an
+    // unparsed predicate (`we need not ...` / `we have not ...`) do not
+    // contradict each other.
+    if left.is_empty() || right.is_empty() {
+        return false;
+    }
     if left == right {
         return true;
     }
@@ -2881,11 +2887,13 @@ fn states_agree(wordnet: &WordNet, left: &str, right: &str) -> bool {
     let verb = left_verb == right_verb
         || wordnet.synonyms(left_verb).contains(right_verb)
         || wordnet.synonyms(right_verb).contains(left_verb);
+    // One empty object and one non-empty object are different states, not a
+    // contradiction: `applied` is not `give ontological`.
     let object = left_object == right_object
-        || left_object.is_empty()
-        || right_object.is_empty()
-        || wordnet.synonyms(left_object).contains(right_object)
-        || wordnet.synonyms(right_object).contains(left_object);
+        || (!left_object.is_empty()
+            && !right_object.is_empty()
+            && (wordnet.synonyms(left_object).contains(right_object)
+                || wordnet.synonyms(right_object).contains(left_object)));
     verb && object
 }
 

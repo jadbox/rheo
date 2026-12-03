@@ -1648,6 +1648,43 @@ pub struct WeedFinding {
     pub kind: String,
     pub page: Option<usize>,
     pub detail: String,
+    /// The two cited spans for a contradiction/revision; empty for a numeric or
+    /// dimensional finding that has no pair.
+    pub left: Option<Citation>,
+    pub right: Option<Citation>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Citation {
+    pub page: usize,
+    pub quote: String,
+}
+
+/// One illogicality or superfluity receipt: the two cited spans, the
+/// derivation, the cut (when one exists), and the render's soundness. The same
+/// shape is the projection of a code contract finding: subject/predicate/
+/// polarity with two spans.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IllogicalityReceipt {
+    pub kind: String,
+    pub left: Option<Citation>,
+    pub right: Option<Citation>,
+    pub derivation: String,
+    pub cut: Option<String>,
+    pub sound: bool,
+}
+
+impl IllogicalityReceipt {
+    pub fn to_json(&self) -> Value {
+        json!({
+            "kind": self.kind,
+            "left": self.left.as_ref().map(|c| json!({"page": c.page, "quote": c.quote})),
+            "right": self.right.as_ref().map(|c| json!({"page": c.page, "quote": c.quote})),
+            "derivation": self.derivation,
+            "cut": self.cut,
+            "sound": self.sound,
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1733,6 +1770,61 @@ pub struct CompactReport {
 }
 
 impl CompactReport {
+    /// One receipt: a contradiction with two citations, else a duplicate cut
+    /// with its retained span, else `none`. A clean document reports `none`;
+    /// that is a result, not a claim of success.
+    pub fn illogicality_receipt(&self) -> IllogicalityReceipt {
+        if let Some(finding) = self
+            .weed_findings
+            .iter()
+            .find(|finding| finding.kind == "contradiction")
+            && let (Some(left), Some(right)) = (&finding.left, &finding.right)
+        {
+            return IllogicalityReceipt {
+                kind: "contradiction".to_string(),
+                left: Some(left.clone()),
+                right: Some(right.clone()),
+                derivation: "positive/negative polarity on one subject".to_string(),
+                cut: None,
+                sound: self.invariance.sound,
+            };
+        }
+        if let Some(cut) = self
+            .cuts
+            .iter()
+            .find(|cut| cut.class == SentenceClass::Duplicate && cut.first_page.is_some())
+        {
+            let first_page = cut.first_page.unwrap_or(cut.page);
+            let left = self
+                .sentences
+                .iter()
+                .find(|sentence| sentence.page == first_page && sentence.sentence == cut.sentence)
+                .map(|sentence| Citation {
+                    page: sentence.page,
+                    quote: sentence.sentence.clone(),
+                });
+            return IllogicalityReceipt {
+                kind: "duplicate".to_string(),
+                left,
+                right: Some(Citation {
+                    page: cut.page,
+                    quote: cut.sentence.clone(),
+                }),
+                derivation: cut.reason.clone(),
+                cut: Some(cut.sentence.clone()),
+                sound: self.invariance.sound,
+            };
+        }
+        IllogicalityReceipt {
+            kind: "none".to_string(),
+            left: None,
+            right: None,
+            derivation: "no contradiction or duplicate cut".to_string(),
+            cut: None,
+            sound: self.invariance.sound,
+        }
+    }
+
     pub fn to_json(&self, source: &str) -> Value {
         json!({
             "text": source,
@@ -1807,7 +1899,10 @@ impl CompactReport {
                 "kind": w.kind,
                 "page": w.page,
                 "detail": w.detail,
+                "left": w.left.as_ref().map(|c| json!({"page": c.page, "quote": c.quote})),
+                "right": w.right.as_ref().map(|c| json!({"page": c.page, "quote": c.quote})),
             })).collect::<Vec<_>>(),
+            "illogicality": self.illogicality_receipt().to_json(),
             "invariance": {
                 "checked": self.invariance.checked,
                 "sound": self.invariance.sound,
@@ -3052,13 +3147,36 @@ pub fn compact_prose(
     } = reply.verdict
     {
         for p in pairs {
+            // A revision candidate is a later value of one functional relation,
+            // not a denial: it must not be reported as a contradiction.
+            let revision = p.revision;
             weed_findings.push(WeedFinding {
-                kind: "contradiction".to_string(),
+                kind: if revision {
+                    "revision".to_string()
+                } else {
+                    "contradiction".to_string()
+                },
                 page: Some(p.positive.page),
                 detail: format!(
-                    "p{}: `{}` vs p{}: `{}`",
-                    p.positive.page, p.positive.quote, p.negative.page, p.negative.quote
+                    "p{}: `{}` vs p{}: `{}`{}",
+                    p.positive.page,
+                    p.positive.quote,
+                    p.negative.page,
+                    p.negative.quote,
+                    if revision {
+                        " [revision candidate]"
+                    } else {
+                        ""
+                    }
                 ),
+                left: Some(Citation {
+                    page: p.positive.page,
+                    quote: p.positive.quote.clone(),
+                }),
+                right: Some(Citation {
+                    page: p.negative.page,
+                    quote: p.negative.quote.clone(),
+                }),
             });
         }
         for t in temporal {
@@ -3069,6 +3187,8 @@ pub fn compact_prose(
                     "{} ({} p{} -> {} p{}): state `{}`",
                     t.subject, t.earlier_year, t.earlier.page, t.later_year, t.later.page, t.state
                 ),
+                left: None,
+                right: None,
             });
         }
     }
@@ -3087,6 +3207,8 @@ pub fn compact_prose(
                 detail: format!(
                     "{section}: `{sentence}` ({left_unit} [{left_dimension:?}] vs {right_unit} [{right_dimension:?}])"
                 ),
+                left: None,
+                right: None,
             }),
             plugin_lp::prose::Finding::Overrun(overrun) => weed_findings.push(WeedFinding {
                 kind: "overrun".to_string(),
@@ -3097,12 +3219,16 @@ pub fn compact_prose(
                     overrun.total_text(),
                     overrun.limit_text()
                 ),
+                left: None,
+                right: None,
             }),
             plugin_lp::prose::Finding::Unattributed { unit, bounds } => {
                 weed_findings.push(WeedFinding {
                     kind: "unattributed_bound".to_string(),
                     page: None,
                     detail: format!("{unit}: {} competing bounds", bounds.len()),
+                    left: None,
+                    right: None,
                 })
             }
         }
