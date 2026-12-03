@@ -2750,6 +2750,7 @@ fn py_source(
             Err("a JSON key-value recovery is not declared for Python".to_string())
         }
         Body::EmptyDefault { .. } => Err("an empty value is not declared for Python".to_string()),
+        Body::Utf8Slice { .. } => Err("a UTF-8 slice is not declared for Python".to_string()),
         Body::Fallback { values, default } => {
             let mut expression = values[0].clone();
             for value in &values[1..] {

@@ -628,6 +628,15 @@ pub fn quantify_sentence(
     )
 }
 
+/// The UTF-8 text of a byte slice, or its error.
+pub fn utf8_slice_sentence(name: &str, source: &str) -> String {
+    format!(
+        "{} returns the string formed by the bytes of {}, or the UTF-8 error.",
+        fence(name),
+        fence(source)
+    )
+}
+
 /// The empty value of a type.
 pub fn empty_default_sentence(name: &str, ty: &str) -> String {
     format!("{} returns an empty {}.", fence(name), fence(ty))

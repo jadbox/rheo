@@ -1731,6 +1731,12 @@ any edit, so the ambient route cannot attempt it either. The idiom writes only w
 is present in the crate and its `Default` is not a cycle; the compile check and
 the cycle guard are the oracles.
 
+**A safe byte slice to text is one value.** `returns the string formed by the
+bytes of `X`, or the UTF-8 error` is `core::str::from_utf8(X)`: the error arm is
+the UTF-8 check, not a panic and not an unchecked cast. The unsafe
+`MaybeUninit` variant is a different contract (the caller guarantees the bytes
+are initialized) and stays refused until that precondition is stated.
+
 **A collection quantifier is one body.** `returns whether any|all <p> in <xs>
 satisfies <c>` carries the binder, the collection, and the predicate; `any` and
 `all` differ only in the empty case. TypeScript spells `xs.some((p) => c)` and

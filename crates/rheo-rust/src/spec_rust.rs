@@ -66,6 +66,25 @@ pub(crate) fn synth_rust_body(
         }
         Body::PathTail { .. } => Err("a normalized path name is not declared for Rust".to_string()),
         Body::GuardedJoin { .. } => Err("a guarded list join is not declared for Rust".to_string()),
+        Body::Utf8Slice { source } => {
+            let signature =
+                signature.ok_or("a UTF-8 slice needs the declared signature of the function")?;
+            let name = signature
+                .split("fn ")
+                .nth(1)
+                .and_then(|rest| rest.split('(').next())
+                .map(|name| name.trim().to_string())
+                .ok_or("the signature has no function name")?;
+            let body = format!("core::str::from_utf8({source})");
+            Ok(Generated {
+                source: function_source(signature, &body),
+                name,
+                body,
+                params: Vec::new(),
+                sample: Vec::new(),
+                expected: false,
+            })
+        }
         Body::EmptyDefault { ty } => {
             let signature =
                 signature.ok_or("an empty value needs the declared signature of the function")?;
@@ -2353,6 +2372,14 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
     if spec
         .effects
         .iter()
+        .any(|effect| effect.kind == "utf8_slice")
+    {
+        let body = rheo_reason::adapter::from_spec(spec)?;
+        return crate::synth_rust_body(&body, signature, &spec.claim);
+    }
+    if spec
+        .effects
+        .iter()
         .any(|effect| effect.kind == "empty_default")
     {
         let body = rheo_reason::adapter::from_spec(spec)?;
@@ -3563,5 +3590,18 @@ mod binding_tail_tests {
             super::request_loop("add a function named empty_buffer that returns an empty Buffer")
                 .expect("empty value");
         assert!(made.body.contains("Buffer::default()"), "{}", made.body);
+    }
+
+    #[test]
+    fn a_safe_utf8_slice_writes_and_reads_back() {
+        let (made, _, _) = super::request_loop(
+            "add a function named slice_buffer_to_str(buf: &[u8]) -> Result<&str, core::str::Utf8Error> that returns the string formed by the bytes of `buf`, or the UTF-8 error",
+        )
+        .expect("utf8 slice");
+        assert!(
+            made.body.contains("core::str::from_utf8(buf)"),
+            "{}",
+            made.body
+        );
     }
 }

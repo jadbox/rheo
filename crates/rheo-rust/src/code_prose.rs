@@ -1882,6 +1882,17 @@ pub(crate) fn expression(name: &str, body: &str) -> Option<String> {
             && !text.chars().next().is_some_and(|ch| ch.is_ascii_digit())
     };
     let literal = |text: &str| !text.is_empty() && text.chars().all(|ch| ch.is_ascii_digit());
+    // The UTF-8 text of a byte slice.
+    if let Some(source) = flat
+        .strip_prefix("core::str::from_utf8(")
+        .and_then(|rest| rest.strip_suffix(')'))
+        .map(str::trim)
+        .filter(|source| !source.is_empty() && rheo_reason::adapter::is_expression(source))
+    {
+        return Some(format!(
+            "`{name}` returns the string formed by the bytes of `{source}`, or the UTF-8 error."
+        ));
+    }
     // The empty value of a type.
     if let Some(ty) = flat
         .strip_suffix("::default()")

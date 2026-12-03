@@ -242,6 +242,19 @@ fn path_tail_clause(text: &str) -> Option<String> {
     (!source.is_empty()).then_some(source)
 }
 
+/// `returns the string formed by the bytes of `X`, or the UTF-8 error`: a
+/// safe byte slice to text conversion. The UTF-8 check is the error arm.
+fn utf8_slice_clause(text: &str) -> Option<String> {
+    let rest = strip_owner(text).trim_end_matches('.').trim();
+    let rest = rest.strip_prefix("returns the string formed by the bytes of ")?;
+    let (source, tail) = rest.split_once(", or the UTF-8 error")?;
+    if !tail.trim().is_empty() {
+        return None;
+    }
+    let source = unfence_span(source);
+    (!source.is_empty()).then_some(source)
+}
+
 /// `returns an empty `T``: the type's `Default`. The noun is a type name; a
 /// constructor of the type's own would recurse and is guarded in the adapter.
 fn empty_default_clause(text: &str) -> Option<String> {
@@ -1300,6 +1313,21 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
                 binders: String::new(),
                 declaration: String::new(),
                 kind: "path_tail",
+                subject: source,
+                relation: String::new(),
+                object: String::new(),
+                span,
+            }],
+        });
+    }
+    if let Some(source) = utf8_slice_clause(text) {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects: vec![Effect {
+                form: String::new(),
+                binders: String::new(),
+                declaration: String::new(),
+                kind: "utf8_slice",
                 subject: source,
                 relation: String::new(),
                 object: String::new(),
@@ -5188,6 +5216,25 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
     if let Some(effect) = spec
         .effects
         .iter()
+        .find(|effect| effect.kind == "utf8_slice")
+    {
+        let owner = spec
+            .claim
+            .split_once(" returns ")
+            .map(|(head, _)| head.trim())
+            .filter(|head| owner_only(head));
+        let clause = format!(
+            "returns the string formed by the bytes of `{}`, or the UTF-8 error.",
+            effect.subject
+        );
+        return Ok(match owner {
+            Some(owner) => format!("{owner} {clause}"),
+            None => clause,
+        });
+    }
+    if let Some(effect) = spec
+        .effects
+        .iter()
         .find(|effect| effect.kind == "empty_default")
     {
         let owner = spec
@@ -6798,6 +6845,17 @@ mod reduction_binder_tests {
             let last = spec.effects.last().expect("return");
             assert_eq!(last.object, "x_hi * y_hi + high1 + high2", "{text}");
         }
+    }
+
+    #[test]
+    fn a_utf8_slice_is_one_value() {
+        let spec = project_prose(
+            "t",
+            "`slice_buffer_to_str` returns the string formed by the bytes of `buf`, or the UTF-8 error",
+        )
+        .expect("utf8 slice");
+        assert_eq!(spec.effects[0].kind, "utf8_slice");
+        assert_eq!(spec.effects[0].subject, "buf");
     }
 
     #[test]

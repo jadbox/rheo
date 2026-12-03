@@ -326,6 +326,10 @@ pub enum Body {
     EmptyDefault {
         ty: String,
     },
+    /// The UTF-8 text of a byte slice, failing on invalid UTF-8.
+    Utf8Slice {
+        source: String,
+    },
     /// A nullish fallback: the first present value, or the default. Each value
     /// is an expression that may be absent; the default is a value.
     Fallback {
@@ -492,6 +496,7 @@ fn expression_shaped(spec: &Spec) -> bool {
                 | "guarded_join"
                 | "json_pairs"
                 | "empty_default"
+                | "utf8_slice"
                 | "fallback"
                 | "fallback_default"
                 | "fold"
@@ -677,6 +682,15 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
         return Ok(Body::Fallback {
             values,
             default: default.object.clone(),
+        });
+    }
+    if let Some(effect) = spec
+        .effects
+        .iter()
+        .find(|effect| effect.kind == "utf8_slice")
+    {
+        return Ok(Body::Utf8Slice {
+            source: effect.subject.clone(),
         });
     }
     if let Some(effect) = spec
@@ -2357,6 +2371,11 @@ pub fn signature(name: &str, body: &Body) -> Signature {
                 ret: Type::String,
             }
         }
+        Body::Utf8Slice { source } => Signature {
+            name: name.to_string(),
+            params: vec![(source.clone(), Type::String)],
+            ret: Type::String,
+        },
         Body::EmptyDefault { ty } => Signature {
             name: name.to_string(),
             params: Vec::new(),

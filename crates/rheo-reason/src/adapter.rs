@@ -23,7 +23,7 @@ pub use crate::prose::{
     json_pairs_sentence, last_segment_sentence, list_join_sentence, loop_clause, loop_sentence,
     map_reduce_sentence, map_sentence, quantify_sentence, reduce_sentence, render_sentence,
     rsplit_outside_fences, split_outside_fences, split_statements, state_clause,
-    threshold_sentence, with_binders,
+    threshold_sentence, utf8_slice_sentence, with_binders,
 };
 pub use crate::sequence::compound_place_clause;
 pub use crate::spec::{

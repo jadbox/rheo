@@ -4184,6 +4184,7 @@ fn ts_statements(body: &rheo_reason::adapter::Body) -> Result<Option<String>, St
         Body::EmptyDefault { .. } => {
             Err("an empty value is not declared for TypeScript".to_string())
         }
+        Body::Utf8Slice { .. } => Err("a UTF-8 slice is not declared for TypeScript".to_string()),
         Body::PathTail { source } => Ok(Some(format!(
             "  const trimmed = {source}.trim();\n  if (!trimmed) {{\n    return \"\";\n  }}\n  const segments = trimmed.split(/[\\\\/]/);\n  if (segments.length === 2 && segments[0] && segments[1]) {{\n    return `${{segments[0]}}/${{segments[1]}}`;\n  }}\n  const last = segments[segments.length - 1];\n  return last || trimmed;\n"
         ))),
@@ -5294,7 +5295,8 @@ fn ts_expression(body: &rheo_reason::adapter::Body) -> Result<String, String> {
         | Body::SequenceBody { .. }
         | Body::PathTail { .. }
         | Body::JsonPairs { .. }
-        | Body::EmptyDefault { .. } => Err(
+        | Body::EmptyDefault { .. }
+        | Body::Utf8Slice { .. } => Err(
             "a statement body (state or guard chain) needs a statement emitter; \
              the TypeScript adapter emits expressions only"
                 .to_string(),
