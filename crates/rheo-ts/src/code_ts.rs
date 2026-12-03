@@ -2755,6 +2755,16 @@ fn guard(name: &str, body: &str) -> Result<String, String> {
 
 /// A returned expression: a conditional, reduction, filter, map, composition,
 /// or arithmetic.
+/// `X.split(/[\\/]/).slice(-1)[0]`: the last path segment. The separator set
+/// is the path's own; a different split spelling stays a quote.
+fn last_path_segment(expr: &str) -> Option<&str> {
+    let expr = expr.trim();
+    let suffix = ".split(/[\\\\/]/).slice(-1)[0]";
+    expr.strip_suffix(suffix)
+        .map(str::trim)
+        .filter(|source| !source.is_empty())
+}
+
 /// `X.some((p) => C)` / `X.every((p) => C)`: a collection quantifier. The
 /// callback is the canonical parenthesized arrow the emitter writes, so the
 /// reader keeps the source's parameter text (a type annotation included) and
@@ -2861,6 +2871,9 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
         return Ok(rheo_reason::adapter::quantify_sentence(
             name, any, &pattern, &iter, &condition,
         ));
+    }
+    if let Some(source) = last_path_segment(expr) {
+        return Ok(rheo_reason::adapter::last_segment_sentence(name, source));
     }
     if let Some((base, item, condition)) = find_index_call(expr) {
         return Ok(rheo_reason::adapter::first_index_sentence(
@@ -4871,6 +4884,7 @@ fn ts_expression(body: &rheo_reason::adapter::Body) -> Result<String, String> {
     match body {
         Body::Scan { .. } => Err("a scan is a statement body".to_string()),
         Body::Fallback { values, default } => Ok(format!("{} ?? {default}", values.join(" ?? "))),
+        Body::LastSegment { source } => Ok(format!("{source}.split(/[\\\\/]/).slice(-1)[0]")),
         // A map and a join, from the shared IR: the second emitter path the
         // seam needs, not a branch in the projector.
         Body::Render {
@@ -5529,6 +5543,31 @@ mod tests {
         let spec = rheo_reason::adapter::project_prose("t", &explanation).expect("project");
         let made = synthesize_spec(&spec, "export function f(x: number): void").expect("emit");
         assert_eq!(made.source, source);
+    }
+
+    #[test]
+    fn a_last_path_segment_round_trips() {
+        let source = "export function basename(path: string): string {\n  return path.split(/[\\\\/]/).slice(-1)[0];\n}\n";
+        let explanation = explain_function(source, "basename").expect("explain");
+        assert!(
+            explanation.contains("returns the last path segment of `path`"),
+            "{explanation}"
+        );
+        let spec = rheo_reason::adapter::project_prose("t", &explanation).expect("project");
+        let made =
+            synthesize_spec(&spec, "export function basename(path: string): string").expect("emit");
+        assert_eq!(made.source, source);
+        let (constructed, _, _) = request_loop(
+            "add a function named basename(path: string): string that returns the last path segment of `path`",
+        )
+        .expect("construct");
+        assert!(
+            constructed
+                .source
+                .contains("path.split(/[\\\\/]/).slice(-1)[0]"),
+            "{}",
+            constructed.source
+        );
     }
 
     #[test]

@@ -628,6 +628,16 @@ pub fn quantify_sentence(
     )
 }
 
+/// `returns the last path segment of `X``: one value; the adapter spells the
+/// separator set.
+pub fn last_segment_sentence(name: &str, source: &str) -> String {
+    format!(
+        "{} returns the last path segment of {}.",
+        fence(name),
+        fence(source)
+    )
+}
+
 /// A nullish fallback: `\`f\` returns A when present; otherwise B when
 /// present; otherwise C`. The subject leads every clause.
 pub fn fallback_sentence(name: &str, values: &[String], default: &str) -> String {

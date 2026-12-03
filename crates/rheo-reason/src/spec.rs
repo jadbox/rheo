@@ -226,6 +226,15 @@ fn binder_pair(tail: &str) -> Option<(String, String)> {
         .then(|| (accumulator.to_string(), element.to_string()))
 }
 
+/// `returns the last path segment of `X``: split on the path separators and
+/// take the last piece. The separators are the path's own, not a data class.
+fn last_segment_clause(text: &str) -> Option<String> {
+    let rest = strip_owner(text).trim_end_matches('.').trim();
+    let rest = rest.strip_prefix("returns the last path segment of ")?;
+    let source = unfence_span(rest);
+    (!source.is_empty()).then_some(source)
+}
+
 /// `returns A when present; otherwise B when present; otherwise C`: the first
 /// present value, or the default. The values are expressions; the default is a
 /// literal or a simple name.
@@ -1182,6 +1191,21 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
         return Ok(Spec {
             claim: lowered.trim().to_string(),
             effects,
+        });
+    }
+    if let Some(source) = last_segment_clause(text) {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects: vec![Effect {
+                form: String::new(),
+                binders: String::new(),
+                declaration: String::new(),
+                kind: "last_segment",
+                subject: source,
+                relation: String::new(),
+                object: String::new(),
+                span,
+            }],
         });
     }
     if let Some((source, delimiter, default)) = scan_clause(text) {
@@ -4988,6 +5012,22 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
             None => clause,
         });
     }
+    if let Some(effect) = spec
+        .effects
+        .iter()
+        .find(|effect| effect.kind == "last_segment")
+    {
+        let owner = spec
+            .claim
+            .split_once(" returns ")
+            .map(|(head, _)| head.trim())
+            .filter(|head| owner_only(head));
+        let clause = format!("returns the last path segment of `{}`.", effect.subject);
+        return Ok(match owner {
+            Some(owner) => format!("{owner} {clause}"),
+            None => clause,
+        });
+    }
     // A delimiter scan is its request sentence; the adapters own the spelling.
     if spec.effects.iter().any(|effect| effect.kind == "scan") {
         return Ok(format!(
@@ -6481,6 +6521,17 @@ mod returned_control_tests {
 #[cfg(test)]
 mod reduction_binder_tests {
     use super::project_prose;
+
+    #[test]
+    fn a_last_path_segment_is_one_value() {
+        let spec = project_prose("t", "`basename` returns the last path segment of `path`")
+            .expect("last segment");
+        assert_eq!(spec.effects[0].kind, "last_segment");
+        assert_eq!(spec.effects[0].subject, "path");
+        let spec = project_prose("t", "returns the last path segment of `props.model_path`")
+            .expect("ownerless");
+        assert_eq!(spec.effects[0].kind, "last_segment");
+    }
 
     #[test]
     fn a_mixed_arm_with_a_tail_is_one_branch() {

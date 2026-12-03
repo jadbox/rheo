@@ -1882,6 +1882,16 @@ pub(crate) fn expression(name: &str, body: &str) -> Option<String> {
             && !text.chars().next().is_some_and(|ch| ch.is_ascii_digit())
     };
     let literal = |text: &str| !text.is_empty() && text.chars().all(|ch| ch.is_ascii_digit());
+    // The last path segment: the canonical split the adapter writes.
+    if let Some(source) = flat
+        .strip_suffix(".rsplit(['/', '\\\\']).next().unwrap_or(\"\")")
+        .map(str::trim)
+        .filter(|source| !source.is_empty())
+    {
+        return Some(format!(
+            "`{name}` returns the last path segment of `{source}`."
+        ));
+    }
     let parts: Vec<&str> = flat.split(' ').collect();
     if let [left, op, right] = parts.as_slice()
         && matches!(*op, "+" | "-" | "*" | "/")

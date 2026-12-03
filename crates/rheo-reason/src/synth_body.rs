@@ -300,6 +300,11 @@ pub enum Body {
         delimiter: String,
         default: String,
     },
+    /// The last path segment of `source`: split on the path separators and
+    /// take the last piece. One law; each adapter spells the split.
+    LastSegment {
+        source: String,
+    },
     /// A nullish fallback: the first present value, or the default. Each value
     /// is an expression that may be absent; the default is a value.
     Fallback {
@@ -461,6 +466,7 @@ fn expression_shaped(spec: &Spec) -> bool {
                 | "join"
                 | "list_join"
                 | "scan"
+                | "last_segment"
                 | "fallback"
                 | "fallback_default"
                 | "fold"
@@ -646,6 +652,15 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
         return Ok(Body::Fallback {
             values,
             default: default.object.clone(),
+        });
+    }
+    if let Some(effect) = spec
+        .effects
+        .iter()
+        .find(|effect| effect.kind == "last_segment")
+    {
+        return Ok(Body::LastSegment {
+            source: effect.subject.clone(),
         });
     }
     if let Some(scan) = spec.effects.iter().find(|effect| effect.kind == "scan") {
@@ -2271,6 +2286,11 @@ pub fn signature(name: &str, body: &Body) -> Signature {
                 ret: Type::String,
             }
         }
+        Body::LastSegment { source } => Signature {
+            name: name.to_string(),
+            params: vec![(source.clone(), Type::String)],
+            ret: Type::String,
+        },
         Body::Scan { source, .. } => Signature {
             name: name.to_string(),
             params: vec![(collection_param(&source.clone()), Type::String)],

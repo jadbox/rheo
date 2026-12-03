@@ -64,6 +64,25 @@ pub(crate) fn synth_rust_body(
                 expected: false,
             })
         }
+        Body::LastSegment { source } => {
+            let signature = signature
+                .ok_or("a last path segment needs the declared signature of the function")?;
+            let name = signature
+                .split("fn ")
+                .nth(1)
+                .and_then(|rest| rest.split('(').next())
+                .map(|name| name.trim().to_string())
+                .ok_or("the signature has no function name")?;
+            let body = format!("{source}.rsplit(['/', '\\\\']).next().unwrap_or(\"\")");
+            Ok(Generated {
+                source: function_source(signature, &body),
+                name,
+                body,
+                params: Vec::new(),
+                sample: Vec::new(),
+                expected: false,
+            })
+        }
         Body::Scan {
             source,
             delimiter,
@@ -2310,6 +2329,14 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
     if spec
         .effects
         .iter()
+        .any(|effect| effect.kind == "last_segment")
+    {
+        let body = rheo_reason::adapter::from_spec(spec)?;
+        return crate::synth_rust_body(&body, signature, &spec.claim);
+    }
+    if spec
+        .effects
+        .iter()
         .any(|effect| effect.kind == "fallback_default")
     {
         let body = rheo_reason::adapter::from_spec(spec)?;
@@ -3457,6 +3484,19 @@ mod binding_tail_tests {
         assert!(
             made.body
                 .contains("if unsafe { *buf.get_unchecked(0) } == b'-'"),
+            "{}",
+            made.body
+        );
+    }
+
+    #[test]
+    fn a_last_path_segment_writes_and_reads_back() {
+        let (made, _, _) = super::request_loop(
+            "add a function named basename(path: &str) -> &str that returns the last path segment of `path`",
+        )
+        .expect("last segment");
+        assert!(
+            made.body.contains("rsplit(['/', '\\\\']).next()"),
             "{}",
             made.body
         );

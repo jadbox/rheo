@@ -1677,6 +1677,13 @@ spelling in the IR and make the other writers emit it, so the reader composes a
 `SequenceBody` and the TypeScript writer emits `??`, Rust its `Option` form,
 Python `or`. This is the same composition for a bound quantifier.
 
+**A path's last segment is one value.** `returns the last path segment of
+`X`` splits on the path separators and takes the last piece. TypeScript spells
+`X.split(/[\\/]/).slice(-1)[0]`, Rust `X.rsplit(['/', '\\']).next().unwrap_or("")`.
+The separator set is the path's own, not a data class: a different split (a
+capture group, a user regex) is a quote, not this body. The sentence is the
+contract; each adapter owns the split spelling and reads its own back.
+
 **A collection quantifier is one body.** `returns whether any|all <p> in <xs>
 satisfies <c>` carries the binder, the collection, and the predicate; `any` and
 `all` differ only in the empty case. TypeScript spells `xs.some((p) => c)` and
