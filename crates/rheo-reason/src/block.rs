@@ -11,9 +11,7 @@
 //! shapes that view carries.
 
 use crate::spec::Spec;
-use crate::synth_body::{
-    Body, FoldBy, Reduction, StateGuard, StateRelation, StateStep, Transform,
-};
+use crate::synth_body::{Body, FoldBy, Reduction, StateGuard, StateRelation, StateStep, Transform};
 
 /// One function body: statements, then an optional value tail.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -895,8 +893,12 @@ impl Block {
                     otherwise,
                     ..
                 } => {
-                    if cond.trim().is_empty() || (then.is_empty() && otherwise.is_empty()) {
-                        return Err("a guarded block needs a condition and a statement".to_string());
+                    // An arm with no statements is a reachable no-op: the
+                    // condition runs and the block does nothing. The source may
+                    // keep a comment inside it, so it is a step, not a
+                    // malformed block. Only the condition is required.
+                    if cond.trim().is_empty() {
+                        return Err("a guarded block needs a condition".to_string());
                     }
                     for stmt in then.iter().chain(otherwise) {
                         Block {

@@ -310,10 +310,10 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
                 continue;
             }
         }
-        if let Some(guarded) = clause.strip_prefix("when ")
-            && let Some((condition, inner)) = bracket(guarded)
-            && !inner.is_empty()
-        {
+        // A bracketed arm, with a body or empty: `when `c` []` is the
+        // source's reachable no-op (often with a comment inside), not a
+        // malformed clause.
+        if let Some((condition, inner)) = bracketed_when(clause) {
             // The body may follow a comma (`when c, [ … ]`, the reader's
             // form) or a space; the comma is not part of the condition.
             let condition = fenced(condition.trim().trim_end_matches(',').trim())?;
@@ -806,6 +806,14 @@ fn without_name(text: &str) -> Option<&str> {
 /// `when C [clauses]` — a bracketed arm.
 fn bracketed_when(clause: &str) -> Option<(&str, &str)> {
     let guarded = clause.strip_prefix("when ")?;
+    // An empty arm is reachable and legal: `when `c` []` is a no-op the source
+    // wrote (often with a comment inside). It is a step with no clauses, not a
+    // malformed clause; the emitter writes `if (c) {}`.
+    if let Some((condition, rest)) = guarded.rsplit_once(" [")
+        && rest.trim() == "]"
+    {
+        return Some((condition.trim(), ""));
+    }
     bracket(guarded)
 }
 

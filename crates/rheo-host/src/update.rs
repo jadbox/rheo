@@ -2960,6 +2960,9 @@ fn optimize_ts_with(
         }
         // A comment is documentation the sentence cannot carry. A rewrite that
         // would drop one is refused, not applied.
+        // A comment is documentation the sentence cannot carry. A rewrite that
+        // would drop one is refused, not applied. A kept arm keeps its
+        // comment: the splice leaves the line untouched.
         if has_comment(slice) && !has_comment(&candidate) {
             report
                 .refused
@@ -3549,6 +3552,15 @@ fn run_test(dir: &Path, filter: Option<&str>) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{check_file, edit_clause, optimize_function, squeezed};
+
+    #[test]
+    fn an_empty_arm_is_a_reachable_no_op() {
+        let source = "export function f(n: number): number {\n  // keep this\n  if (n > 0) {\n    // dead note, but documentation\n  }\n  return n;\n}\n";
+        let report = crate::update::check_ts(source, None).expect("check");
+        assert!(report.not_exact.is_empty(), "{report:?}");
+        assert!(report.refused.is_empty(), "{report:?}");
+        assert_eq!(report.exact.len(), 1, "{report:?}");
+    }
 
     #[test]
     fn a_layout_only_candidate_is_not_a_rewrite() {

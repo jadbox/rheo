@@ -5785,6 +5785,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn an_empty_arm_is_read_as_a_no_op_step() {
+        let source = "function f(n: number): number {\n  if (n > 0) {\n    // dead note\n  }\n  return n;\n}\n";
+        let (start, end) = function_range(source, "f").expect("range");
+        let prose = explain_slice(&source[start..end], "f").expect("explain");
+        assert!(prose.contains("when `n > 0` []"), "{prose}");
+    }
+
+    #[test]
     fn a_hoisted_declaration_after_a_tail_restates_the_body() {
         let source = "export function f(a: number): number {\n  if (a) return 1;\n  return 2;\n  function g(x: number): number {\n    return x;\n  }\n}\n";
         let (start, end) = function_range(source, "f").expect("range");

@@ -2120,12 +2120,15 @@ the asynchronous keyword into the loop statement; TypeScript spells it
 `for await (const x of xs)`, Python `async for x in xs`. The body laws are the
 same; only the header is the language's.
 
-**An empty arm has no step.** An `if` whose block holds only a comment is a
-no-op in execution, but the comment is documentation the sentence cannot carry:
-the reader refuses the arm by name (`an empty arm (a comment-only block) has no
-step; the comment would be dropped`) rather than invent a step or silently
-delete the comment. A rewrite that would drop a comment is refused by the same
-policy.
+**An empty arm is a reachable no-op.** An `if` whose block holds no code (a
+comment only) is a step: the condition runs and the block does nothing. The
+reader keeps it as `when `c` []`, the writer spells `if (c) {}`, and the
+canonical body is byte-identical to the source's comment-stripped body. The
+comment stays with the source line: the optimizer's line splice leaves an
+untouched arm untouched. Deleting the arm would require a comment-loss policy
+and a report; keeping it needs neither, and a comment is documentation the
+sentence cannot carry. A rewrite that would drop a comment elsewhere is still
+refused.
 
 **A declaration after a value tail restates the body.** A function declaration
 that follows a `return` is hoisted: its position is not an execution step, but a
