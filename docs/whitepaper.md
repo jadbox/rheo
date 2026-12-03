@@ -1528,7 +1528,11 @@ witness (a run of pure locals folded into one expression is exactly what the
 law proves), so a chain the law folded is not an erasure. A substitution can move
 a borrow of a temporary into a longer-lived expression (`&(f(x)?)`); the
 borrow checker then refuses the candidate and the batch reverts — the compiler
-is the oracle for that class, not the law.
+is the oracle for that class, not the law. Two guards are the law's own: a
+computed binding behind `&name` refuses (the block form included), and a `try`
+range is read from a mask where a regex literal is data, so the `//` in
+`/^https?:\/\//i` is not a comment and `return await` inside the `try` is not
+dropped.
 
 **A run of pure locals is the tail.** A run of local bindings whose names are
 each read once on the following `return` line folds into it: a template tail, a

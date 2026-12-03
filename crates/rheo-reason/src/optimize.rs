@@ -270,9 +270,9 @@ pub fn borrowed_initializer(before: &str, after: &str, declarations: &[&str]) ->
         if !value.contains('(') && !value.contains('?') {
             continue;
         }
-        let Some(use_line) = lines.get(at + 1) else {
+        if lines.get(at + 1).is_none() {
             continue;
-        };
+        }
         let uses: usize = lines
             .iter()
             .enumerate()
@@ -280,7 +280,12 @@ pub fn borrowed_initializer(before: &str, after: &str, declarations: &[&str]) ->
             .map(|(_, other)| mention_count(other, &name))
             .sum();
         let kept = after.lines().any(|other| mentions(other, &name));
-        if uses == 1 && !kept && referenced_token(use_line, &name) {
+        if uses == 1
+            && !kept
+            && lines[at + 1..]
+                .iter()
+                .any(|line| referenced_token(line, &name))
+        {
             return Some(name);
         }
     }
@@ -289,6 +294,10 @@ pub fn borrowed_initializer(before: &str, after: &str, declarations: &[&str]) ->
 
 /// Whether the line takes a reference to the token `name` (`&name`, `&mut name`).
 fn referenced_token(line: &str, name: &str) -> bool {
+    // A direct borrow of a computed binding is the same temporary.
+    if line.contains(&format!("&{name}")) {
+        return true;
+    }
     // A conversion method borrows its receiver: `name.as_str()` is a
     // reference into the temporary a substitution would create.
     const CONVERSIONS: [&str; 4] = [".as_str(", ".as_ref(", ".borrow(", ".to_str("];
@@ -685,12 +694,13 @@ fn substituted_template(
         return Some(format!("\u{60}{inner}\u{60}"));
     }
     // Python: an r/f prefix, then one single-line quote pair.
-    let prefix_len = text.chars().take_while(|ch| ch.is_ascii_alphabetic()).count();
+    let prefix_len = text
+        .chars()
+        .take_while(|ch| ch.is_ascii_alphabetic())
+        .count();
     let prefix = &text[..prefix_len];
     if !prefix.chars().any(|ch| ch == 'f' || ch == 'F')
-        || !prefix
-            .chars()
-            .all(|ch| matches!(ch, 'f' | 'F' | 'r' | 'R'))
+        || !prefix.chars().all(|ch| matches!(ch, 'f' | 'F' | 'r' | 'R'))
     {
         return None;
     }
@@ -760,7 +770,9 @@ fn substitute_in(
 /// the rejection route (and it orders `finally`), so it stays. A one-line law:
 /// the splice is the source's own text.
 pub fn drop_return_await(text: &str) -> (String, usize) {
-    let mask = crate::code_source::code_mask(text);
+    // A regex literal is data: a `/^https?:\/\//i` before the `try` must not
+    // start a line comment and truncate the protected range.
+    let mask = crate::code_source::code_mask_ts(text);
     let ranges = try_ranges(text, &mask);
     let mut out = String::with_capacity(text.len());
     let mut dropped = 0usize;
@@ -896,8 +908,7 @@ pub fn fold_return_locals_with_syntax(
                     && mention_count_with(&ret, &b.name, syntax.comment) == 1
                     && !later_shadows(&lines, index + 1, at, &b.value, locals, syntax)
                     && pure
-                    && let Some(replaced) =
-                        replace_word_with(&ret, &b.name, &b.value, syntax.mask)
+                    && let Some(replaced) = replace_word_with(&ret, &b.name, &b.value, syntax.mask)
                 {
                     ret = replaced;
                     folded_here += 1;
@@ -961,6 +972,11 @@ pub fn inline_call_argument_with_syntax(
             && !has_line_comment(next, syntax)
             && whole_value(&b.value, syntax.mask)
             && !step_value(&b.value)
+            // A computed value behind `&name` is a borrow of a temporary; the
+            // block form is the same. This is the E0716 guard at the law, not
+            // only at the write gate.
+            && !(next.contains(&format!("&{}", b.name))
+                && (b.value.contains('(') || b.value.contains('?')))
             && call_reads_once(next, &b.name)
             && effect_free_in_call(&b.value, next, &b.name)
             && !reads(&b.value, &b.name)
@@ -1007,7 +1023,10 @@ fn whole_value(value: &str, mask: fn(&str) -> Vec<bool>) -> bool {
             _ => {}
         }
     }
-    depth == 0 && !value.trim_end().ends_with([',', '+', '-', '*', '/', '=', '(', '[', '{', ':'])
+    depth == 0
+        && !value
+            .trim_end()
+            .ends_with([',', '+', '-', '*', '/', '=', '(', '[', '{', ':'])
 }
 
 /// A fallible step or a macro expansion is not a value to move: the failure
@@ -1404,9 +1423,7 @@ fn paren_close(text: &str, open: usize) -> Option<usize> {
 /// operator too: without this, `a or f()` would read as a primary and lose
 /// its parentheses before a member access.
 fn top_level_operator(value: &str) -> bool {
-    const WORDS: &[&str] = &[
-        "or", "and", "not", "in", "is", "if", "else", "instanceof",
-    ];
+    const WORDS: &[&str] = &["or", "and", "not", "in", "is", "if", "else", "instanceof"];
     let mut depth = 0i32;
     let mut quote: Option<char> = None;
     let mut escaped = false;
@@ -2481,6 +2498,61 @@ mod proof_obligation_tests {
         let (out, folded) = fold_return_locals("const p = xs.slice(0, 1)\nreturn `${p}!`");
         assert_eq!(folded, 0);
         assert!(out.contains("const p"), "{out}");
+    }
+
+    #[test]
+    fn a_regex_slash_is_not_a_comment_before_try() {
+        let source = "const url = /^https?:\\/\\//i;\ntry {\n  return await fetch(url);\n} catch (e) {\n  return null;\n}\n";
+        let (out, dropped) = drop_return_await(source);
+        assert_eq!(dropped, 0, "{out}");
+    }
+
+    #[test]
+    fn a_computed_binding_borrowed_as_an_argument_is_not_moved() {
+        let direct = "let view = slice.get_mapped_range().unwrap();\ncast_slice(&view)";
+        assert_eq!(
+            inline_call_argument_with_syntax(direct, &["let"], &RUST_LINE).1,
+            0
+        );
+        let block = "let view = slice.get_mapped_range().unwrap();\n{\n    cast_slice(&view)\n}";
+        assert_eq!(
+            inline_call_argument_with_syntax(block, &["let"], &RUST_LINE).1,
+            0
+        );
+        // A place value behind `&` is still a legal move.
+        let place = "let view = self.buffer;\nuse_it(&view)";
+        assert_eq!(
+            inline_call_argument_with_syntax(place, &["let"], &RUST_LINE).1,
+            1
+        );
+    }
+
+    #[test]
+    fn a_computed_binding_borrowed_in_a_block_keeps_its_owner() {
+        let direct = "let view = slice.get_mapped_range().unwrap();\ncast_slice(&view)\n";
+        assert_eq!(
+            borrowed_initializer(
+                direct,
+                "cast_slice(&slice.get_mapped_range().unwrap())\n",
+                &["let "]
+            ),
+            Some("view".to_string())
+        );
+        let block = "let view = slice.get_mapped_range().unwrap();\n{\n    cast_slice(&view)\n}\n";
+        assert_eq!(
+            borrowed_initializer(
+                block,
+                "{\n    cast_slice(&slice.get_mapped_range().unwrap())\n}\n",
+                &["let "]
+            ),
+            Some("view".to_string())
+        );
+        // A place is not a temporary.
+        let place = "let view = self.buffer;\nuse_it(&view)\n";
+        assert_eq!(
+            borrowed_initializer(place, "use_it(&self.buffer)\n", &["let "]),
+            None
+        );
     }
 
     #[test]

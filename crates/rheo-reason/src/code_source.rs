@@ -1523,7 +1523,14 @@ pub fn has_block_brace(text: &str) -> bool {
 /// not a block delimiter. A raw string has no escapes and ends only at a `"`
 /// followed by its own `#` run, so a `"` in its content is data too.
 pub fn code_mask(text: &str) -> Vec<bool> {
-    code_mask_inner(text, true)
+    code_mask_inner(text, true, false)
+}
+
+/// The mask for TypeScript/JavaScript source: like `code_mask`, but a regex
+/// literal (`/^https?:\/\//i`) is data, so a `//` inside it is not a line
+/// comment. A `/` after a value is division and stays code.
+pub fn code_mask_ts(text: &str) -> Vec<bool> {
+    code_mask_inner(text, true, true)
 }
 
 /// The mask for a language that does not spell a literal with a backtick: a
@@ -1531,14 +1538,14 @@ pub fn code_mask(text: &str) -> Vec<bool> {
 /// holds it. A prose fence stays code, so a fence can be stripped without
 /// touching a char literal (`` '`' ``) that is data.
 pub fn code_mask_without_templates(text: &str) -> Vec<bool> {
-    code_mask_inner(text, false)
+    code_mask_inner(text, false, false)
 }
 
 /// The mask for a Python source line: a quoted literal is data, but an
 /// f-string's `{…}` interpolation is code. The same row a TypeScript template
 /// uses for `${…}`; the law that reads the name does not change.
 pub fn code_mask_py(text: &str) -> Vec<bool> {
-    let mut mask = code_mask_inner(text, false);
+    let mut mask = code_mask_inner(text, false, false);
     let bytes = text.as_bytes();
     let mut at = 0usize;
     while at < bytes.len() {
@@ -1637,7 +1644,72 @@ fn is_fstring_prefix(bytes: &[u8], at: usize) -> bool {
     false
 }
 
-fn code_mask_inner(text: &str, templates: bool) -> Vec<bool> {
+/// A `/` starts a regex when the previous token is an operator, a delimiter,
+/// or a keyword that expects an expression; after a value it is division.
+fn regex_start(text: &str, at: usize) -> bool {
+    let before = text[..at].trim_end();
+    match before.chars().next_back() {
+        None => true,
+        Some('(' | '=' | ':' | ',' | '[' | '!' | '&' | '|' | '?' | '{' | ';' | '}' | '>') => true,
+        Some(ch) if ch.is_alphanumeric() || ch == '_' => {
+            let word: String = before
+                .chars()
+                .rev()
+                .take_while(|ch| ch.is_alphanumeric() || *ch == '_')
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect();
+            matches!(
+                word.as_str(),
+                "return"
+                    | "typeof"
+                    | "case"
+                    | "delete"
+                    | "void"
+                    | "in"
+                    | "of"
+                    | "instanceof"
+                    | "new"
+                    | "yield"
+                    | "await"
+            )
+        }
+        _ => false,
+    }
+}
+
+/// The index after a regex literal's closing `/` and flags, or `None` for a
+/// division. An escaped slash and a `/` inside a character class do not close.
+fn regex_end(bytes: &[u8], start: usize) -> Option<usize> {
+    let mut at = start + 1;
+    let mut class = false;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'\\' => at += 2,
+            b'[' => {
+                class = true;
+                at += 1;
+            }
+            b']' => {
+                class = false;
+                at += 1;
+            }
+            b'/' if !class => {
+                let mut end = at + 1;
+                while end < bytes.len() && bytes[end].is_ascii_alphabetic() {
+                    end += 1;
+                }
+                return Some(end);
+            }
+            b'\n' => return None,
+            _ => at += 1,
+        }
+    }
+    None
+}
+
+fn code_mask_inner(text: &str, templates: bool, regex: bool) -> Vec<bool> {
     let bytes = text.as_bytes();
     let mut mask = vec![true; bytes.len()];
     let mut at = 0usize;
@@ -1660,6 +1732,15 @@ fn code_mask_inner(text: &str, templates: bool) -> Vec<bool> {
                 }
                 at += 1;
             }
+        } else if regex
+            && bytes[at] == b'/'
+            && regex_start(text, at)
+            && let Some(end) = regex_end(bytes, at)
+        {
+            for slot in mask.iter_mut().take(end).skip(at) {
+                *slot = false;
+            }
+            at = end;
         } else if let Some(end) = raw_string_end(bytes, at) {
             // The prefix (`r`, `br`, `cr`) stays code: the explainer finds a
             // raw string by its prefix and swaps it for a placeholder before
