@@ -3732,7 +3732,9 @@ pub(crate) fn clause_value(text: &str, span: &Span) -> Option<Vec<Effect>> {
     // A reduction or a join tail already has its own clause law, which states
     // the mechanism (and, for a reduction, marks the tail). This hook is for a
     // transform with no reduce: a filter or a map at the end of a clause run.
-    let value = |kind: &str| matches!(kind, "filter" | "map" | "map_ref");
+    let value = |kind: &str| {
+        matches!(kind, "filter" | "map" | "map_ref") || crate::synth_body::tail_value_kind(kind)
+    };
     if spec.effects.is_empty() || !spec.effects.iter().all(|effect| value(effect.kind)) {
         return None;
     }

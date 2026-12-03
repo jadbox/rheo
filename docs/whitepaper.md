@@ -1693,7 +1693,12 @@ of a statement run, the tail is the body node itself; each adapter spells it
 in its own syntax. A shared string tail (`a ?? b`) would put one language's
 spelling in the IR and make the other writers emit it, so the reader composes a
 `SequenceBody` and the TypeScript writer emits `??`, Rust its `Option` form,
-Python `or`. This is the same composition for a bound quantifier.
+Python `or`. This is the same composition for a bound quantifier, and for a
+`find`/`first` tail after bindings: `binds `byte` to `input[0]`; returns the
+first `v` in `xs` when `p(v)`` is a sequence whose value is a `First`, not a
+mechanism that swallows the bindings. A mechanism that is the *whole* body
+keeps its own row; only a mechanism that closes a statement run is a tail. A
+map before a join is the join's body, not a sequence's statements.
 
 **A path's last segment is one value.** `returns the last path segment of
 `X`` splits on the path separators and takes the last piece. TypeScript spells

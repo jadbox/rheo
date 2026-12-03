@@ -563,6 +563,41 @@ fn annotate_binds(spec: &Spec) -> Spec {
     spec
 }
 
+/// One value mechanism that closes a spec: an expression effect, last, and the
+/// only effect of its kind. Such a mechanism is a sequence's value tail; a
+/// whole-body mechanism has no prefix and keeps its own row.
+pub(crate) const TAIL_VALUES: [&str; 12] = [
+    "first",
+    "first_index",
+    "last_segment",
+    "path_tail",
+    "join",
+    "list_join",
+    "guarded_join",
+    "json_pairs",
+    "empty_default",
+    "utf8_slice",
+    "write_backwards",
+    "fold_by",
+];
+
+pub(crate) fn tail_value_kind(kind: &str) -> bool {
+    TAIL_VALUES.contains(&kind)
+}
+
+fn expression_tail_at(spec: &Spec) -> Option<usize> {
+    let last = spec.effects.last()?;
+    if !tail_value_kind(last.kind) {
+        return None;
+    }
+    let count = spec
+        .effects
+        .iter()
+        .filter(|effect| effect.kind == last.kind)
+        .count();
+    (count == 1).then(|| spec.effects.len() - 1)
+}
+
 pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
     let annotated;
     let spec = if spec.effects.iter().any(|effect| effect.kind == "type_hint") {
@@ -591,6 +626,39 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
             transform.prefix = stmts;
         }
         return Ok(body);
+    }
+    // A single value mechanism may close a clause run: the bindings and guards
+    // before it are the body's statements, and the mechanism is its value
+    // (`binds …; returns the first x in xs when c`). One body, not a mechanism
+    // that swallows the clauses before it.
+    if let Some(at) = expression_tail_at(spec)
+        && at > 0
+        // The prefix is a statement run, not another mechanism: a map before a
+        // join is the join law's body, not a sequence's statements.
+        && spec.effects[..at].iter().all(|effect| {
+            !matches!(
+                effect.kind,
+                "filter"
+                    | "map"
+                    | "map_ref"
+                    | "join"
+                    | "list_join"
+                    | "reduce"
+                    | "any"
+                    | "all"
+                    | "fold_by"
+            )
+        })
+        && let Ok((stmts, None)) = build_sequence(&spec.effects[..at])
+    {
+        let value = Spec {
+            claim: spec.claim.clone(),
+            effects: vec![spec.effects[at].clone()],
+        };
+        return Ok(Body::SequenceBody {
+            stmts,
+            tail: Box::new(body_from_spec(&value)?),
+        });
     }
     if let Some(effect) = spec.effects.iter().find(|effect| effect.kind == "recover") {
         return Ok(Body::Recover {

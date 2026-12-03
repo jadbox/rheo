@@ -5683,6 +5683,38 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_find_after_bindings_is_the_sequences_value() {
+        let source = "const detector = (input) => {\n  const byte = input[0];\n  const type = firstBytes.get(byte);\n  if (type && typeHandlers.get(type).validate(input)) return type;\n  return types.find((imageType) => typeHandlers.get(imageType).validate(input)) ?? null;\n};\n";
+        let (start, end) = function_range(source, "detector").expect("range");
+        let slice = &source[start..end];
+        let prose = explain_slice(slice, "detector").expect("explain");
+        let spec = rheo_reason::spec::project_prose("rebuild", &prose).expect("project");
+        let body = rheo_reason::adapter::from_spec(&spec).expect("body");
+        assert!(
+            matches!(body, rheo_reason::adapter::Body::SequenceBody { .. }),
+            "{body:?}"
+        );
+        // A `first` tail after bindings is the same sequence: the mechanism is
+        // the value, the bindings are its statements.
+        let first = rheo_reason::spec::project_prose(
+            "t",
+            "`detector` binds `byte` to `input[0]`; binds `type` to `firstBytes.get(byte)`; when `type && typeHandlers.get(type).validate(input)` [returns `type`]; returns the first `imageType` in `types` when `typeHandlers.get(imageType).validate(input)`, or `None` when there is none.",
+        )
+        .expect("first tail");
+        assert_eq!(
+            first.effects.last().map(|effect| effect.kind),
+            Some("first")
+        );
+        assert!(matches!(
+            rheo_reason::adapter::from_spec(&first).expect("body"),
+            rheo_reason::adapter::Body::SequenceBody { .. }
+        ));
+        let header = function_header(slice).expect("header");
+        let made = synthesize_spec_in(&spec, &header, arrow_expression(slice)).expect("synth");
+        assert_eq!(normalize_body(slice), normalize_body(&made.source));
+    }
+
+    #[test]
     fn a_fold_with_the_sources_step_round_trips() {
         let source = "export const hex = (input: Uint8Array): string => input.reduce((memo, i) => memo + `0${i.toString(16)}`.slice(-2), \"\");\n";
         let (start, end) = function_range(source, "hex").expect("range");

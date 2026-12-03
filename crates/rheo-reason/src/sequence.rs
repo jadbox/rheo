@@ -1040,6 +1040,13 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
         if crate::spec::list_join_clause(clause).is_some() {
             return None;
         }
+        // A returned clause may state a value mechanism rather than a fenced
+        // value (`returns the first x in xs when c, or none`): the mechanism
+        // laws own it, and it is the sequence's value tail.
+        if let Some(value) = crate::spec::clause_value(clause, span) {
+            effects.extend(value);
+            return Some(());
+        }
         // `returns nothing` is the unit return; any other span is a value.
         if returned.trim() == "nothing" {
             effects.push(effect("return", "", "", "", span));
