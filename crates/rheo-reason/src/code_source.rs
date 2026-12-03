@@ -1410,7 +1410,7 @@ pub fn has_block_comment(text: &str) -> bool {
 /// prefixed forms. A raw string has no escapes, and a `"` is content unless a
 /// `#` run of the opening's length follows it. An unterminated literal masks
 /// the rest of the text: the conservative reading.
-fn raw_string_end(bytes: &[u8], at: usize) -> Option<usize> {
+pub(crate) fn raw_string_end(bytes: &[u8], at: usize) -> Option<usize> {
     let start = match bytes[at] {
         b'r' => at,
         b'b' | b'c' if bytes.get(at + 1) == Some(&b'r') => at + 1,
@@ -1646,7 +1646,7 @@ fn is_fstring_prefix(bytes: &[u8], at: usize) -> bool {
 
 /// A `/` starts a regex when the previous token is an operator, a delimiter,
 /// or a keyword that expects an expression; after a value it is division.
-fn regex_start(text: &str, at: usize) -> bool {
+pub(crate) fn regex_start(text: &str, at: usize) -> bool {
     let before = text[..at].trim_end();
     match before.chars().next_back() {
         None => true,
@@ -1681,7 +1681,7 @@ fn regex_start(text: &str, at: usize) -> bool {
 
 /// The index after a regex literal's closing `/` and flags, or `None` for a
 /// division. An escaped slash and a `/` inside a character class do not close.
-fn regex_end(bytes: &[u8], start: usize) -> Option<usize> {
+pub(crate) fn regex_end(bytes: &[u8], start: usize) -> Option<usize> {
     let mut at = start + 1;
     let mut class = false;
     while at < bytes.len() {

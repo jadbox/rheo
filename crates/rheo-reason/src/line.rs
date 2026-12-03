@@ -124,17 +124,65 @@ fn lex_into(language: Language, text: &str, base: usize, out: &mut Vec<Token>) {
             push(out, TokenKind::Comment, base + start, base + at);
             continue;
         }
+        // Rust raw strings: `r"…"`, `r#"…"#`, `br"…"`, `cr"…"`.
+        if language == Language::Rust
+            && let Some(end) = crate::code_source::raw_string_end(bytes, at)
+        {
+            push(out, TokenKind::Literal, base + at, base + end);
+            at = end;
+            continue;
+        }
+        // A string's prefix (`b`, `c`, `r`, `u`) is part of the literal, not a
+        // name: `bar(b"x")` must not become `bar(1"x")`.
+        if let Some(prefix) = literal_prefix(language, bytes, at) {
+            push(out, TokenKind::Literal, base + at, base + at + prefix);
+            at = lex_string(bytes, at + prefix, base, out);
+            continue;
+        }
+        // A TypeScript regex literal is data; a `//` inside it is not a
+        // comment.
+        if language == Language::Ts
+            && ch == b'/'
+            && crate::code_source::regex_start(text, at)
+            && let Some(end) = crate::code_source::regex_end(bytes, at)
+        {
+            push(out, TokenKind::Literal, base + at, base + end);
+            at = end;
+            continue;
+        }
         // strings and interpolated strings
         if language == Language::Python && fstring_start(bytes, at).is_some() {
             at = lex_fstring(bytes, at, base, out);
             continue;
         }
         if ch == b'"' || ch == b'\'' {
+            // A Rust lifetime (`'a`, `'static`) is a quote plus a name, not a
+            // char literal. A real char literal is `'x'` or `'\n'`.
+            if ch == b'\''
+                && language == Language::Rust
+                && !crate::code_source::opens_single_quote(text, at)
+            {
+                push(out, TokenKind::Op, base + at, base + at + 1);
+                at += 1;
+                continue;
+            }
             at = lex_string(bytes, at, base, out);
             continue;
         }
         if language == Language::Ts && ch == b'`' {
             at = lex_template(bytes, at, base, out);
+            continue;
+        }
+        if language == Language::Go && ch == b'`' {
+            let start = at;
+            at += 1;
+            while at < bytes.len() && bytes[at] != b'`' {
+                at += 1;
+            }
+            if at < bytes.len() {
+                at += 1;
+            }
+            push(out, TokenKind::Literal, base + start, base + at);
             continue;
         }
         // identifiers and keywords
@@ -195,6 +243,29 @@ fn lex_into(language: Language, text: &str, base: usize, out: &mut Vec<Token>) {
     }
 }
 
+/// A string prefix immediately before its quote: Rust `b`/`c`, Python
+/// `b`/`r`/`u` and `br`/`rb`. The prefix is part of the literal.
+fn literal_prefix(language: Language, bytes: &[u8], at: usize) -> Option<usize> {
+    let first = *bytes.get(at)?;
+    let prefix = match language {
+        Language::Rust if matches!(first, b'b' | b'c') => 1,
+        Language::Python if matches!(first, b'b' | b'r' | b'u' | b'B' | b'R' | b'U') => {
+            if matches!(bytes.get(at + 1), Some(b'r' | b'R' | b'b' | b'B'))
+                && matches!(first, b'b' | b'B')
+            {
+                2
+            } else {
+                1
+            }
+        }
+        _ => return None,
+    };
+    if at > 0 && (bytes[at - 1].is_ascii_alphanumeric() || bytes[at - 1] == b'_') {
+        return None;
+    }
+    matches!(bytes.get(at + prefix), Some(b'"' | b'\'')).then_some(prefix)
+}
+
 fn lex_string(bytes: &[u8], start: usize, base: usize, out: &mut Vec<Token>) -> usize {
     let quote = bytes[start];
     let mut at = start + 1;
@@ -218,7 +289,9 @@ fn lex_string(bytes: &[u8], start: usize, base: usize, out: &mut Vec<Token>) -> 
 /// before a quote. A longer identifier is not a prefix.
 fn fstring_start(bytes: &[u8], at: usize) -> Option<usize> {
     let first = *bytes.get(at)?;
-    let prefix = if matches!(first, b'f' | b'F') {
+    let prefix = if matches!(first, b'f' | b'F') && matches!(bytes.get(at + 1), Some(b'r' | b'R')) {
+        2
+    } else if matches!(first, b'f' | b'F') {
         1
     } else if matches!(first, b'r' | b'R') && matches!(bytes.get(at + 1), Some(b'f' | b'F')) {
         2
@@ -369,6 +442,49 @@ fn lex_template(bytes: &[u8], start: usize, base: usize, out: &mut Vec<Token>) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rust_raw_string_is_one_literal() {
+        let source = r##"bar(r#"x "s" y"#)"##;
+        let mask = mask(Language::Rust, source);
+        assert!(!mask[source.find("\"s\"").unwrap() + 1], "{source}");
+        assert!(mask[source.find("bar").unwrap()]);
+    }
+
+    #[test]
+    fn a_byte_string_prefix_is_not_a_name() {
+        let source = "bar(b\"x\")";
+        let mask = mask(Language::Rust, source);
+        assert!(!mask[source.find("b\"").unwrap()], "{source}");
+    }
+
+    #[test]
+    fn a_lifetime_is_not_a_char_literal() {
+        let source = "fn f<'a>(x: &'a str) {}";
+        let mask = mask(Language::Rust, source);
+        assert!(mask[source.find("'a>").unwrap()], "{source}");
+    }
+
+    #[test]
+    fn an_fr_prefix_is_interpolated() {
+        let source = "fr\"{name}\"";
+        let mask = mask(Language::Python, source);
+        assert!(mask[source.find("name").unwrap()], "{source}");
+    }
+
+    #[test]
+    fn a_ts_regex_is_data() {
+        let source = "const x = /\"v\"/";
+        let mask = mask(Language::Ts, source);
+        assert!(!mask[source.find('v').unwrap()], "{source}");
+    }
+
+    #[test]
+    fn a_go_raw_string_is_data() {
+        let source = "x := `name`";
+        let mask = mask(Language::Go, source);
+        assert!(!mask[source.find("name").unwrap()], "{source}");
+    }
 
     #[test]
     fn go_declaration_and_assignment_are_distinct() {
