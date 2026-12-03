@@ -827,6 +827,39 @@ enough for these rows; `Camera.at`/`Follow.at` would need `ArgMin`/`Body::MinBy`
 This is the first `(CanonicalOp, Realization, ResourceProfile)` row, not a
 separate cost table.
 
+**ArgMin correction (2026-12-03, tasks 4.23).** The first argmin law was a
+recorded loser on IEEE-754: `partial_cmp().unwrap_or(Greater)` lets a NaN win
+(`[1.0, NaN]`), `total_cmp` breaks `-0.0`/`+0.0` and `-NaN`, and `!d.is_nan()`
+lets an overflowed `+INFINITY` win. The loop's seed is `distance = +INFINITY`
+and its test is `d < distance`, so the exact domain is `d < +INFINITY`;
+filtering it makes `partial_cmp().unwrap()` total. The key is mapped once per
+element (the source evaluates `d` once) and the map binds the source's own
+binders, so there is no `2(n-1)` work and no `a`/`b` capture. `ArgMinFacts`
+records each obligation, and A4 normalization now needs a strict
+`canonical_rank` increase, so the reverse move is refused. Measured on
+`tmpagent/argmin-probe`: both real bodies rewrite, the five adversarial vectors
+pass, `check` is 2/2 byte-exact, and re-optimize is a no-op. `Body::ArgMin` is
+4.23b (one canonical op for 4.19 and 4.23; needs the three adapters).
+
+**4.23b — the one ArgMin row (design, not landed).** Do not put a Rust
+`project` string on the IR. The row is
+`Body::ArgMin { transform, key: (param, expr), target: Element|Index,
+tie: First|Last, order: KeyOrder, no_winner: Partial|FirstIndex }`, where
+`KeyOrder = Total | Partial(KeyDomain)` and
+`KeyDomain = NotNan | BelowPosInf | Finite`. `BelowPosInf` is the exact domain
+of the `distance = +INFINITY; if d < distance` loop; it excludes NaN and an
+overflowed `+INFINITY`, which is what makes `partial_cmp` total. The empty guard
+and the tail (`offsets[best]`, `xs.get(best).copied()`) stay in the enclosing
+`SequenceBody`, so `Camera.at` and `Follow.at` are one row. 4.19 is
+`Element, Total, Partial`; 4.23 is `Index, Partial(BelowPosInf), FirstIndex`.
+Adapter proof predicates: `domain_preserved`, `tie_preserved`,
+`single_key_eval`/`pure_key`, `sentinel_dead`, `no_capture`.
+
+**A4 orientation.** `accepted_normalization` requires
+`to.canonical_rank() > from.canonical_rank()` in addition to a no-worse profile
+and proved obligations; equality alone is symmetric and can cycle (C4.5). The
+ledger witness is a sum `Equivalence | Refinement`, not two unguarded booleans.
+
 **Landed (first certificate, 4.21).** `Body::key()` erases
 `prefix`/`binders`/`copied`/`cloned`/`map_ref`; `refine.rs` carries
 `Cost`/`ResourceProfile` (componentwise `dominates`)/`RealizationForm`/

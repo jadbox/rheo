@@ -2297,6 +2297,146 @@ fn pure_key(key: &str) -> bool {
     params_ok && body_ok
 }
 
+/// An argmin loop is the index it spells: `let mut best = 0usize; let mut
+/// distance = f64::INFINITY; for (index, sample) in xs.iter().enumerate() {
+/// let d = key(sample); if d < distance { distance = d; best = index; } }` is
+/// `xs.iter().enumerate().map(|(i, x)| (i, key(x))).filter(|(_, d)| *d < INFINITY)
+/// .min_by(|(_, a), (_, b)| a.partial_cmp(b).unwrap())…`.
+///
+/// The seed is `+INFINITY`, so the loop's domain is exactly `d < +INFINITY`:
+/// NaN and an overflowed `+INFINITY` key never win. Filtering that domain is
+/// what makes the comparator total; `partial_cmp().unwrap()` is then sound and
+/// keeps `-0.0 == +0.0`. The key is evaluated **once per element**, as the
+/// source evaluates `d` once, and the map binds the source's own `index` and
+/// `sample`, so a free `a`/`b` in the key is never captured. `min_by` keeps the
+/// first minimum, which is the source's strict `<`. All-filtered (all-NaN or
+/// all-`+INFINITY`) yields `unwrap_or(0)`, the loop's unmoved `best = 0`. The
+/// tail (`xs[best]`, `xs.get(best)`) is untouched: `best` is still a `usize`.
+pub fn argmin_loop(text: &str) -> (String, usize) {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out: Vec<String> = Vec::new();
+    let mut rewritten = 0usize;
+    let mut at = 0usize;
+    while at < lines.len() {
+        if at + 8 < lines.len()
+            && let Some((consumed, line)) = argmin_at(&lines[at..])
+        {
+            out.push(line);
+            rewritten += 1;
+            at += consumed;
+            continue;
+        }
+        out.push(lines[at].to_string());
+        at += 1;
+    }
+    (out.join("\n"), rewritten)
+}
+
+fn argmin_at(window: &[&str]) -> Option<(usize, String)> {
+    let init = window.first()?.trim();
+    let best = init.strip_prefix("let mut ")?.strip_suffix(" = 0usize;")?;
+    let seed = window.get(1)?.trim();
+    let accum = seed
+        .strip_prefix("let mut ")?
+        .strip_suffix(" = f64::INFINITY;")?;
+    if accum.is_empty() {
+        return None;
+    }
+    let for_line = window.get(2)?.trim().strip_prefix("for ")?;
+    let (pattern, iter) = for_line.split_once(" in ")?;
+    let iter = iter.strip_suffix(".enumerate() {")?;
+    let pattern = pattern.trim().strip_prefix('(')?.strip_suffix(')')?;
+    let (index, sample) = pattern.split_once(',')?;
+    let (index, sample) = (index.trim(), sample.trim());
+    if !identifier(index) || !identifier(sample) || iter.is_empty() {
+        return None;
+    }
+    let key_line = window.get(3)?.trim().strip_prefix("let ")?;
+    let (distance, key) = key_line.split_once(" = ")?;
+    let key = key.strip_suffix(';')?.trim();
+    let distance = distance.trim();
+    if window.get(4)?.trim() != format!("if {distance} < {accum} {{") {
+        return None;
+    }
+    if window.get(5)?.trim() != format!("{accum} = {distance};")
+        || window.get(6)?.trim() != format!("best = {index};")
+        || window.get(7)?.trim() != "}"
+        || window.get(8)?.trim() != "}"
+        || key.is_empty()
+    {
+        return None;
+    }
+    // The rewrite removes the `distance` binding and drops `mut` from `best`.
+    // A later read of `distance` or a later write to `best` would change the
+    // body, so both refuse.
+    let rest = &window[9..];
+    if rest.iter().any(|line| mentions_word(line, accum))
+        || rest.iter().any(|line| assigns_word(line, best))
+    {
+        return None;
+    }
+    // The key is evaluated once, in the map, so a side effect keeps its count
+    // and order; an assignment or borrow in the key would still escape the law.
+    if !pure_argmin_key(key) {
+        return None;
+    }
+    let facts = crate::refine::ArgMinFacts {
+        domain_below_pos_inf: true,
+        first_tie: true,
+        single_key_eval: true,
+        no_capture: true,
+        sentinel_dead: true,
+    };
+    if !crate::refine::argmin_certificate(iter, key, facts).accepted_normalization() {
+        return None;
+    }
+    let indent = &window[0][..window[0].len() - window[0].trim_start().len()];
+    let line = format!(
+        "{indent}let {best} = {iter}.enumerate().map(|({index}, {sample})| ({index}, {key})).filter(|(_, d)| *d < f64::INFINITY).min_by(|(_, a), (_, b)| a.partial_cmp(b).unwrap()).map(|(index, _)| index).unwrap_or(0);"
+    );
+    Some((9, line))
+}
+
+/// A key that is only arithmetic, a field path, and a pure method call: no
+/// assignment, borrow, index, closure, or statement can hide in it.
+fn pure_argmin_key(key: &str) -> bool {
+    !key.is_empty()
+        && key.chars().all(|ch| {
+            ch.is_ascii_alphanumeric()
+                || matches!(
+                    ch,
+                    '_' | '.' | '+' | '-' | '*' | '/' | '%' | '(' | ')' | ' '
+                )
+        })
+}
+
+/// `name` is written by an assignment (not compared) on `line`.
+fn assigns_word(line: &str, name: &str) -> bool {
+    let mut rest = line;
+    while let Some(at) = rest.find(name) {
+        let before = rest[..at].chars().next_back();
+        let after = rest[at + name.len()..].chars().next();
+        let standalone = !before.is_some_and(is_word_char) && !after.is_some_and(is_word_char);
+        if standalone {
+            let tail = rest[at + name.len()..].trim_start();
+            if tail.starts_with("+=")
+                || tail.starts_with("-=")
+                || tail.starts_with("*=")
+                || tail.starts_with("/=")
+                || (tail.starts_with('=') && !tail.starts_with("==") && !tail.starts_with("=>"))
+            {
+                return true;
+            }
+        }
+        rest = &rest[at + name.len()..];
+    }
+    false
+}
+
+fn is_word_char(ch: char) -> bool {
+    ch.is_ascii_alphanumeric() || ch == '_'
+}
+
 /// A boolean accumulator is the quantifier it spells: `let mut found =
 /// false; for x in xs { if p(x) { found = true; break; } } found` is
 /// `xs.into_iter().any(|x| p(x))`. The source's `break` is the short-circuit;
@@ -3905,6 +4045,111 @@ mod fold_tests {
     fn a_seed_that_is_not_the_identity_is_not_a_fold() {
         let source = "    let mut sum = 1;\n    for item in items {\n        if item.cents > 0 {\n            sum += item.cents;\n        }\n    }\n    sum\n";
         assert_eq!(fold_loops(source).1, 0);
+    }
+
+    #[test]
+    fn an_argmin_loop_is_a_min_by() {
+        let source = "        let mut best = 0usize;\n        let mut distance = f64::INFINITY;\n        for (index, sample) in self.times.iter().enumerate() {\n            let d = (sample - time).abs();\n            if d < distance {\n                distance = d;\n                best = index;\n            }\n        }\n        self.offsets[best]";
+        let (out, n) = super::argmin_loop(source);
+        assert_eq!(n, 1, "{out}");
+        assert!(out.contains(".min_by("), "{out}");
+        assert!(
+            out.contains(".map(|(index, sample)| (index, (sample - time).abs()))"),
+            "{out}"
+        );
+        assert!(
+            out.contains(".filter(|(_, d)| *d < f64::INFINITY)"),
+            "{out}"
+        );
+        assert!(out.contains("partial_cmp(b).unwrap()"), "{out}");
+        assert!(out.contains("self.offsets[best]"), "{out}");
+        assert!(!out.contains("for ("), "{out}");
+    }
+
+    #[test]
+    fn an_argmin_keeps_the_first_tie_and_a_nan_never_wins() {
+        // The law's comparator must equal the loop on ties, NaN, and empty.
+        fn original(times: &[f64], time: f64) -> usize {
+            let mut best = 0usize;
+            let mut distance = f64::INFINITY;
+            for (index, sample) in times.iter().enumerate() {
+                let d = (sample - time).abs();
+                if d < distance {
+                    distance = d;
+                    best = index;
+                }
+            }
+            best
+        }
+        fn rewritten(times: &[f64], time: f64) -> usize {
+            times
+                .iter()
+                .enumerate()
+                .map(|(index, sample)| (index, (sample - time).abs()))
+                .filter(|(_, d)| *d < f64::INFINITY)
+                .min_by(|(_, a), (_, b)| a.partial_cmp(b).unwrap())
+                .map(|(index, _)| index)
+                .unwrap_or(0)
+        }
+        let nan = f64::NAN;
+        let inf = f64::INFINITY;
+        let cases: &[&[f64]] = &[
+            &[],
+            &[0.0],
+            &[2.0, 1.0, 1.0],
+            &[1.0, 1.0, 1.0],
+            &[nan, 0.0],
+            &[0.0, nan],
+            &[0.0, nan, 0.5],
+            &[nan, nan],
+            &[nan, 1.0, nan, 1.0],
+            &[-0.0, 0.0],
+            &[0.0, -0.0],
+            // The seed is `+INFINITY`, so `d == +INFINITY` never wins:
+            // `[NaN, 1e308]` at `time = -1e308` stays at `best = 0`.
+            &[nan, inf],
+            &[inf, nan],
+            &[nan, 1.0e308],
+            &[inf, inf],
+        ];
+        for times in cases {
+            for time in [0.0, 0.5, 1.0, -1.0, -1.0e308, nan, inf] {
+                assert_eq!(
+                    original(times, time),
+                    rewritten(times, time),
+                    "times={times:?} time={time}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn an_argmin_that_keeps_its_sentinel_is_not_rewritten() {
+        let prefix = "        let mut best = 0usize;\n        let mut distance = f64::INFINITY;\n        for (index, sample) in self.times.iter().enumerate() {\n            let d = (sample - time).abs();\n            if d < distance {\n                distance = d;\n                best = index;\n            }\n        }\n";
+        // The removed binding is read after the loop.
+        assert_eq!(
+            super::argmin_loop(&format!("{prefix}        return distance;")).1,
+            0
+        );
+        // `best` loses its `mut`, so a later write would not compile.
+        assert_eq!(
+            super::argmin_loop(&format!("{prefix}        best = 7;")).1,
+            0
+        );
+        // An assignment inside the key is not a pure key.
+        let keyed = "        let mut best = 0usize;\n        let mut distance = f64::INFINITY;\n        for (index, sample) in self.times.iter().enumerate() {\n            let d = {{ total = total + 1; sample.abs() }};\n            if d < distance {\n                distance = d;\n                best = index;\n            }\n        }\n        self.offsets[best]";
+        assert_eq!(super::argmin_loop(keyed).1, 0);
+    }
+
+    #[test]
+    fn an_argmin_does_not_capture_a_free_key_name() {
+        // The key reads an outer `a`; the map binds only the source's own
+        // `index`/`sample`, and the comparator binds only the precomputed
+        // distances, so `a` is never shadowed.
+        let source = "        let mut best = 0usize;\n        let mut distance = f64::INFINITY;\n        for (index, sample) in self.times.iter().enumerate() {\n            let d = (sample - a).abs();\n            if d < distance {\n                distance = d;\n                best = index;\n            }\n        }\n        self.offsets[best]";
+        let (out, n) = super::argmin_loop(source);
+        assert_eq!(n, 1, "{out}");
+        assert!(out.contains("(sample - a).abs()"), "{out}");
     }
 
     #[test]

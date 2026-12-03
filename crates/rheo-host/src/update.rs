@@ -1962,9 +1962,10 @@ const TS_LOCALS: &[&str] = &["let", "const", "var"];
 /// The normal path and the gate-refused probe read one chain, so the probe
 /// cannot drift from what a reorder would apply.
 fn rust_source_laws(slice: &str, classes: &rheo_reason::effect::Declared) -> (String, usize) {
-    // The algorithm law runs first: it removes the sort before the line laws
-    // see the `first` read.
-    let (text, s) = rheo_reason::optimize::sort_then_first(slice);
+    // The algorithm laws run first: the argmin and sort are removed before
+    // the line laws see the index/first reads.
+    let (text, arg) = rheo_reason::optimize::argmin_loop(slice);
+    let (text, sort) = rheo_reason::optimize::sort_then_first(&text);
     let (text, a) = rheo_reason::optimize::inline_returns_with_locals(&text, RUST_LOCALS);
     let (text, b) = rheo_reason::optimize::fold_return_locals_with_locals(&text, RUST_LOCALS);
     let (text, c) = rheo_reason::optimize::inline_condition_binding_with_locals(&text, RUST_LOCALS);
@@ -1977,7 +1978,7 @@ fn rust_source_laws(slice: &str, classes: &rheo_reason::effect::Declared) -> (St
     let (text, i) = rheo_reason::optimize::drop_dead_discards(&text, classes);
     let (text, j) = rheo_reason::optimize::fold_loops(&text);
     let (text, k) = rheo_reason::optimize::find_loops(&text);
-    (text, s + a + b + c + d + e + f + g + h + i + j + k)
+    (text, arg + sort + a + b + c + d + e + f + g + h + i + j + k)
 }
 
 /// The source-law chain for a TypeScript body.
