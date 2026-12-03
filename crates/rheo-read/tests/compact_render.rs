@@ -422,6 +422,34 @@ fn a_document_set_cut_over_the_40_docs_is_exactly_carried() {
         .collect();
     let cuts = rheo_read::ops::document_set_cuts(&refs, &wordnet);
     assert!(!cuts.is_empty(), "the 40-doc set has no semantic cut");
+    let receipt_cut = cuts
+        .iter()
+        .find(|cut| cut.premise_doc == "doc-036" && cut.conclusion_doc == "doc-010")
+        .expect("the doc-036 -> doc-010 definitional cut");
+    let receipt = receipt_cut.receipt();
+    assert_eq!(receipt.kind, "set-cut");
+    assert!(receipt.sound);
+    let left = receipt.left.as_ref().expect("premise citation");
+    let right = receipt.right.as_ref().expect("conclusion citation");
+    assert!(left.quote.to_lowercase().contains("idempotent"));
+    assert!(right.quote.to_lowercase().contains("observer"));
+    assert!(receipt.derivation.contains("doc-010"));
+    assert!(receipt.derivation.contains("doc-036"));
+    let conclusion_text = fs::read_to_string(gold_dir().join("doc-010.md")).expect("doc-010 text");
+    let conclusion_render = reports
+        .iter()
+        .find(|(id, _)| *id == "doc-010")
+        .and_then(|(_, report)| report.compacted_text.as_deref())
+        .unwrap_or(&conclusion_text);
+    let rendered = rheo_read::ops::render_set_cut(conclusion_render, receipt_cut);
+    let body = rendered.split("```text").next().unwrap_or(&rendered);
+    assert!(!body.contains(&receipt_cut.sentence));
+    assert!(rendered.contains("set cut ledger"));
+    assert!(rendered.contains("doc-010") && rendered.contains("doc-036"));
+    println!(
+        "set-cut receipt: {} p{} `{}` -> p{} `{}`; sound={}",
+        receipt.derivation, left.page, left.quote, right.page, right.quote, receipt.sound
+    );
     for cut in &cuts {
         assert!(
             !cut.sentence.chars().any(|ch| ch.is_ascii_digit()),

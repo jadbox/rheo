@@ -2415,12 +2415,38 @@ pub fn definitional_witness(
 pub struct SetCut {
     pub premise_doc: String,
     pub premise: String,
+    pub premise_page: usize,
+    pub premise_sentence: String,
     pub conclusion_doc: String,
     pub conclusion: String,
     pub page: usize,
     pub sentence: String,
     pub rule_id: String,
     pub witness: String,
+}
+
+impl SetCut {
+    /// The same two-citation receipt as a single-document finding: the
+    /// retained premise span and the cut conclusion span, with the derivation.
+    pub fn receipt(&self) -> IllogicalityReceipt {
+        IllogicalityReceipt {
+            kind: "set-cut".to_string(),
+            left: Some(Citation {
+                page: self.premise_page,
+                quote: self.premise_sentence.clone(),
+            }),
+            right: Some(Citation {
+                page: self.page,
+                quote: self.sentence.clone(),
+            }),
+            derivation: format!(
+                "{}: {} -> {} ({})",
+                self.rule_id, self.premise_doc, self.conclusion_doc, self.witness
+            ),
+            cut: Some(self.sentence.clone()),
+            sound: true,
+        }
+    }
 }
 
 /// Find cross-document definitional cuts. A sentence is cut only when it is
@@ -2479,6 +2505,8 @@ pub fn document_set_cuts(reports: &[(&str, &CompactReport)], wordnet: &WordNet) 
                     out.push(SetCut {
                         premise_doc: premise_doc.to_string(),
                         premise: premise.id.clone(),
+                        premise_page: premise.page,
+                        premise_sentence: premise.sentence.clone(),
                         conclusion_doc: conclusion_doc.to_string(),
                         conclusion: conclusion.id.clone(),
                         page: conclusion.page,
