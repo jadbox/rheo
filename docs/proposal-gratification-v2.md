@@ -714,8 +714,11 @@ evaluation to zero or many. Python now runs `fold_return_locals` and
 is tasks 4.15. The binding row is now token-based (`binding_with`): Go `x:=v`
 without spaces, one write only, an optional annotation, and the trailing
 `;`-stripped value; a tuple pattern, `let mut`, a chain, and a Python
-annotation refuse. Mention counts, whole-value depth, interpolation
-substitution, and the `LineSyntax` deletion remain.
+annotation refuse. Mention counts now read the `Ident` stream too: a string,
+comment, member, or struct key is not a use; a Rust formatting macro's `{name}`
+is; `xé` is one identifier (the lexer consumes Unicode letters and never slices
+a byte). Whole-value depth, interpolation substitution, and the `LineSyntax`
+deletion remain.
 
 ### 14.7 Amendment A3 — the goal is semantic, not a shorter line (2026-12-03)
 

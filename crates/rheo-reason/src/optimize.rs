@@ -465,49 +465,66 @@ fn squeeze_line(line: &str) -> String {
 /// How many times `name` occurs as an identifier token, outside a quoted span
 /// and outside a line comment. A name in a comment is data, not a use.
 fn mention_count(line: &str, name: &str) -> usize {
-    mention_count_with(line, name, "//")
+    mention_count_with(line, name, &RUST_LINE)
 }
 
-fn mention_count_with(line: &str, name: &str, comment: &str) -> usize {
-    let chars: Vec<char> = line.chars().collect();
-    let marker: Vec<char> = comment.chars().collect();
-    let mut count = 0;
-    let mut token = String::new();
-    let mut quote: Option<char> = None;
-    let mut at = 0usize;
-    while at < chars.len() {
-        let ch = chars[at];
-        if let Some(close) = quote {
-            if ch == close {
-                quote = None;
+fn mention_count_with(line: &str, name: &str, syntax: &LineSyntax) -> usize {
+    use crate::line::TokenKind;
+    let tokens = crate::line::lex(syntax.language, line);
+    let text = |token: &crate::line::Token| &line[token.start..token.end];
+    let mut count = 0usize;
+    for (at, token) in tokens.iter().enumerate() {
+        match token.kind {
+            TokenKind::Ident if text(token) == name => {
+                let prev = tokens[..at]
+                    .iter()
+                    .rev()
+                    .find(|token| token.kind != TokenKind::Comment);
+                let next = tokens[at + 1..]
+                    .iter()
+                    .find(|token| token.kind != TokenKind::Comment);
+                let prev_text = prev.map(text).unwrap_or("");
+                let next_text = next.map(text).unwrap_or("");
+                // A member (`obj.name`, `#name`, `Type::name`) is not the
+                // local; a struct key (`{ name: value }`) is a name, not a
+                // read. A shorthand (`Type { name }`) is a read.
+                let property = matches!(prev_text, "." | "?." | "#" | "::");
+                let key = next_text == ":" && matches!(prev_text, "{" | ",");
+                if !property && !key {
+                    count += 1;
+                }
             }
-            at += 1;
-            continue;
+            TokenKind::Literal if syntax.language == crate::line::Language::Rust => {
+                // A formatting macro's first string is code: `{name}` and
+                // `{name:?}` read the name; a plain string is data.
+                let literal = text(token);
+                let needle = format!("{{{name}");
+                if let Some(pos) = literal.find(&needle) {
+                    let after = literal[pos + needle.len()..].chars().next();
+                    if matches!(after, Some('}') | Some(':'))
+                        && format_macro_string(&tokens, at, line)
+                    {
+                        count += 1;
+                    }
+                }
+            }
+            _ => {}
         }
-        if matches!(ch, '"' | '\'') {
-            quote = Some(ch);
-            token.clear();
-            at += 1;
-            continue;
-        }
-        if !marker.is_empty() && chars[at..].starts_with(&marker) {
-            break;
-        }
-        if ch.is_alphanumeric() || ch == '_' {
-            token.push(ch);
-            at += 1;
-            continue;
-        }
-        if token == name {
-            count += 1;
-        }
-        token.clear();
-        at += 1;
-    }
-    if token == name {
-        count += 1;
     }
     count
+}
+
+fn format_macro_string(tokens: &[crate::line::Token], at: usize, line: &str) -> bool {
+    use crate::line::TokenKind;
+    let text = |token: &crate::line::Token| &line[token.start..token.end];
+    let mut previous = tokens[..at]
+        .iter()
+        .rev()
+        .filter(|token| token.kind != TokenKind::Comment);
+    let open = previous.next();
+    let bang = previous.next();
+    open.is_some_and(|token| token.kind == TokenKind::Delim && matches!(text(token), "(" | "["))
+        && bang.is_some_and(|token| token.kind == TokenKind::Op && text(token) == "!")
 }
 /// A value that carries no computation.
 fn literal_value(value: &str) -> bool {
@@ -651,7 +668,7 @@ pub fn inline_returns_with_syntax(
             // literal is data, not a comment.
             && !has_line_comment(line, syntax)
             && !has_line_comment(next, syntax)
-            && !uses_elsewhere(&lines, &b.name, at)
+            && !uses_elsewhere(&lines, &b.name, at, syntax)
             && form_allows(&lines, at, &b)
         {
             let next = next.trim_end();
@@ -899,11 +916,11 @@ pub fn fold_return_locals_with_syntax(
                     .iter()
                     .enumerate()
                     .filter(|(other, _)| *other != index)
-                    .map(|(_, line)| mention_count_with(line, &b.name, syntax.comment))
+                    .map(|(_, line)| mention_count_with(line, &b.name, syntax))
                     .sum();
                 let pure = literal_value(&b.value) && !b.value.contains(&b.name);
                 if uses == 1
-                    && mention_count_with(&ret, &b.name, syntax.comment) == 1
+                    && mention_count_with(&ret, &b.name, syntax) == 1
                     && !later_shadows(&lines, index + 1, at, &b.value, locals, syntax)
                     && pure
                     && let Some(replaced) = replace_word_with(&ret, &b.name, &b.value, syntax.mask)
@@ -982,7 +999,7 @@ pub fn inline_call_argument_with_syntax(
             && !argument_is_deferred(next, &b.name, syntax)
             && effect_free_in_call(&b.value, next, &b.name)
             && !reads(&b.value, &b.name)
-            && !uses_elsewhere(&lines, &b.name, at)
+            && !uses_elsewhere(&lines, &b.name, at, syntax)
             && form_allows(&lines, at, &b)
             && let Some(replaced) = replace_word_with(next, &b.name, &b.value, syntax.mask)
         {
@@ -1030,7 +1047,7 @@ fn argument_is_deferred(next: &str, name: &str, syntax: &LineSyntax) -> bool {
             '(' | '[' | '{' => depth += 1,
             ')' | ']' | '}' => depth -= 1,
             ',' if depth == 0 => {
-                if mention_count_with(&args[start..at], name, syntax.comment) > 0 {
+                if mention_count_with(&args[start..at], name, syntax) > 0 {
                     return deferred(&args[start..at]);
                 }
                 start = at + 1;
@@ -1038,7 +1055,7 @@ fn argument_is_deferred(next: &str, name: &str, syntax: &LineSyntax) -> bool {
             _ => {}
         }
     }
-    mention_count_with(&args[start..], name, syntax.comment) > 0 && deferred(&args[start..])
+    mention_count_with(&args[start..], name, syntax) > 0 && deferred(&args[start..])
 }
 
 /// A Rust closure, a Python lambda, a JS arrow, a comprehension/generator, a
@@ -1183,7 +1200,7 @@ pub fn inline_condition_binding_with_locals(text: &str, locals: &[&str]) -> (Str
                     && same_point_read(next, &b.name)
                     && pure_prior_arguments(next, &b.name)))
             && !reads(&b.value, &b.name)
-            && !uses_elsewhere(&lines, &b.name, at)
+            && !uses_elsewhere(&lines, &b.name, at, &RUST_LINE)
             && form_allows(&lines, at, &b)
             && let Some(replaced) = replace_word(next, &b.name, &b.value)
         {
@@ -1618,7 +1635,7 @@ pub fn inline_sole_field_with_locals(
         if let Some(b) = local_binding(lines[at], locals)
             && let Some(next) = lines.get(at + 1)
             && let Some(slot) = lex.sole_slot(next, &b.name)
-            && !uses_elsewhere(&lines, &b.name, at)
+            && !uses_elsewhere(&lines, &b.name, at, &RUST_LINE)
             && !reads(&b.value, &b.name)
             && form_allows(&lines, at, &b)
         {
@@ -2096,7 +2113,7 @@ fn later_shadows(
 ) -> bool {
     lines[from..to].iter().any(|line| {
         local_binding_with(line, locals, syntax)
-            .is_some_and(|later| mention_count_with(value, &later.name, syntax.comment) > 0)
+            .is_some_and(|later| mention_count_with(value, &later.name, syntax) > 0)
     })
 }
 
@@ -2139,18 +2156,15 @@ fn annotation_pins(value: &str) -> bool {
 }
 
 /// Whether the name appears anywhere except the binding line and its return.
-fn uses_elsewhere(lines: &[&str], name: &str, skip: usize) -> bool {
+fn uses_elsewhere(lines: &[&str], name: &str, skip: usize, syntax: &LineSyntax) -> bool {
     // A name cannot be read before its own binding: an earlier line with the
     // same spelling is a different binding. Scanning from the binding onward
     // also keeps a function header's return type (`{ n: number }`) out of the
     // count.
-    lines.iter().enumerate().any(|(at, line)| {
-        at > skip
-            && at != skip + 1
-            && line
-                .split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
-                .any(|word| word == name)
-    })
+    lines
+        .iter()
+        .enumerate()
+        .any(|(at, line)| at > skip && at != skip + 1 && mention_count_with(line, name, syntax) > 0)
 }
 
 /// An accumulator loop is the fold its identity spells. A numeric identity is
@@ -4287,6 +4301,22 @@ mod fold_tests {
         let (out, n) = super::argmin_loop(source);
         assert_eq!(n, 1, "{out}");
         assert!(out.contains("(sample - a).abs()"), "{out}");
+    }
+
+    #[test]
+    fn a_mention_is_a_token_not_a_substring() {
+        let count = |line, name, syntax| super::mention_count_with(line, name, syntax);
+        assert_eq!(count("let s = \"name\";", "name", &super::RUST_LINE), 0);
+        assert_eq!(count("format!(\"{name}\")", "name", &super::RUST_LINE), 1);
+        assert_eq!(count("format!(\"{}\", name)", "name", &super::RUST_LINE), 1);
+        assert_eq!(count("obj.name", "name", &super::RUST_LINE), 0);
+        assert_eq!(count("// name", "name", &super::RUST_LINE), 0);
+        assert_eq!(count("name + 1", "name", &super::RUST_LINE), 1);
+        assert_eq!(count("f\"{name}\"", "name", &super::PY_LINE), 1);
+        assert_eq!(count("\"name\"", "name", &super::PY_LINE), 0);
+        assert_eq!(count("`${name}`", "name", &super::TS_LINE), 1);
+        assert_eq!(count("{ name: 1 }", "name", &super::RUST_LINE), 0);
+        assert_eq!(count("Type { name }", "name", &super::RUST_LINE), 1);
     }
 
     #[test]

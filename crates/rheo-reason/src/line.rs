@@ -200,6 +200,15 @@ fn lex_into(language: Language, text: &str, base: usize, out: &mut Vec<Token>) {
                     break;
                 }
             }
+            // A Unicode letter continues the name: `xé` is one token, not
+            // `x` followed by a stray byte.
+            while let Some(next) = text.get(at..).and_then(|rest| rest.chars().next()) {
+                if next.is_alphabetic() || next.is_numeric() {
+                    at += next.len_utf8();
+                } else {
+                    break;
+                }
+            }
             let word = &text[start..at];
             let kind = match word {
                 "let" | "const" | "var" => TokenKind::DeclKw,
@@ -224,7 +233,9 @@ fn lex_into(language: Language, text: &str, base: usize, out: &mut Vec<Token>) {
         // that ends in `=` (other than `==`, `!=`, `<=`, `>=`, `=>`) is a
         // compound write; `:=` is a declaration. Testing only the next byte
         // would read the `=` of `==` or `+=` as an `Assign` (AGENTS 16).
-        if let Some(op) = operator_at(&text[at..]) {
+        if text.is_char_boundary(at)
+            && let Some(op) = operator_at(&text[at..])
+        {
             let kind = match op {
                 ":=" => TokenKind::DeclAssign,
                 "=" => TokenKind::Assign,
@@ -246,8 +257,17 @@ fn lex_into(language: Language, text: &str, base: usize, out: &mut Vec<Token>) {
             at += 1;
             continue;
         }
-        push(out, TokenKind::Op, base + at, base + at + 1);
-        at += 1;
+        // A non-ASCII character is one token, not one byte: the span must
+        // stay on a character boundary for every consumer's slice.
+        let next = text.get(at..).and_then(|rest| rest.chars().next());
+        let width = next.map(char::len_utf8).unwrap_or(1);
+        let kind = if next.is_some_and(|ch| ch.is_alphabetic() || ch == '_') {
+            TokenKind::Ident
+        } else {
+            TokenKind::Op
+        };
+        push(out, kind, base + at, base + at + width);
+        at += width;
     }
 }
 
