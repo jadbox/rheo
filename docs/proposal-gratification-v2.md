@@ -1209,15 +1209,26 @@ candidate 677. The event and claim are independent supports: retracting either
 leaves the other answer, and removing both abstains
 (`a_claim_and_an_event_are_independent_supports`).
 
-**C7.14 next law (P0).** The copula class (**117 / 10,370**) is now the largest
-single reader gap. A predicate reader for `X is <predicate>` that is neither
-the article/plural definition nor a denied copula: the object may be a
-predicate adjective, a proper value, a numeric value, or a clause. Each shape
-must name its own claim kind; a clause complement must not be flattened into a
-definition. Falsifier: a copular sentence whose object is a clause becomes a
-definition, or a negative copula becomes a positive claim.
+**C7.14 copula predicates (landed 2026-12-03).** A copula that is not the
+article/plural definition is read as `property` (bare predicate adjective or
+hyphenated shape), `value` (numeric or proper value), or `state` (clause
+complement or progressive); each is admitted as its own claim kind. A contrast
+apposition `X <verb> Y, not Z` reads the positive clause and adds one negative
+candidate with the same predicate. Measured (40 docs): essential **1358**,
+`claim_copula_miss` **88 / 7,796** (from 117 / 10,370), `claim_negative_miss`
+**153 / 12,579**, candidate 666. External book *The Undivided Universe* exits
+**0**, `sound=true`, `numbers 180 -> 180`, with 8210 sentences, 2478 essential,
+and 3722 claims (`property` 226, `state` 78, `value` 24).
 
-**C7.10 (after C7.14).** A precision-gated relation admission **per clause**:
+**C7.15 next law (P0).** The external book's copula class is still the largest
+single gap (**554 / 64,287**). The next move is its predicate shapes —
+coordinate predicates (`is local, loopback-only, and dependency-free`) and
+clause complements (`is that ...`, `was whether ...`) — each with its own claim
+kind and a guard that a bare noun is not flattened into a property. Falsifier:
+a clause complement becomes a definition, or a bare-noun object becomes a
+property.
+
+**C7.10 (after C7.15).** A precision-gated relation admission **per clause**:
 admit one named relation class only when the extractor's gold precision stays
 at or above the 70% gate; otherwise the named refusal stands. The earlier
 sentence-level one-per-unclaimed-sentence gate was 61% and must be re-measured

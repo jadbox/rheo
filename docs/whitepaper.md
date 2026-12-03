@@ -745,6 +745,14 @@ is the denied predicate. A content verb after `not` keeps its own predicate
 (`was not possessed by` is a passive, not a copular denial). A negative
 candidate is visible and never a cut.
 
+**A copula predicate has a kind.** A copula that is not the article/plural
+definition is a **property** (a bare predicate adjective or hyphenated shape),
+a **value** (a numeric or proper value), or a **state** (a clause complement or
+progressive). Each is its own claim kind; a clause complement is never flattened
+into a definition, and a bare noun is not a property. A contrast apposition
+(`X <verb> Y, not Z`) reads the positive clause and adds one negative candidate
+with the same predicate.
+
 **A contradiction needs two claims.** One sentence that yields both a positive
 and a negative fact (a `no` subject and an affirmative clause) is not evidence
 against itself; the report would quote one span twice. The pair requires two

@@ -343,6 +343,17 @@ review rules for every change.
     removing both abstains. Falsifier: a negative sentence admitted as a
     positive claim, or a copular negative with no named cause.
 
+38. **A copula predicate has a kind.** A copula that is not the article/plural
+    definition is `property` (bare adjective or hyphenated shape), `value`
+    (numeric or proper value), or `state` (clause complement or progressive).
+    A contrast apposition (`X <verb> Y, not Z`) reads the positive clause and
+    adds one negative candidate with the same predicate. Measured: 40-doc
+    essential rises to **1358**, copula miss falls to **88/7,796**; *The
+    Undivided Universe* is **sound**, `numbers 180 -> 180`, 2478 essential,
+    3722 claims (`property` 226, `state` 78, `value` 24). Falsifier: a clause
+    complement flattened into a definition, or a bare-noun object read as a
+    property.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
