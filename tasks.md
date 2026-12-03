@@ -27,7 +27,7 @@ Archives: [`2026-11-29`](./docs/archive/tasks-2026-11-29.md), [`2026-11-30`](./d
 | Gate | **438, exit 0**, 260 binaries | clean `bc616df0` |
 | Warnings | clippy **0** · build **0** | `--workspace --all-targets`, tree |
 | Daily dogfood | Two real external projects: **ryu 1.0.23** → **9 rewritten, 36 unchanged, 2 refused, 0 failed** (29 tests green); **favorfind** (560 deps, bun) → **9 rewritten, 84 unchanged, 2 refused, 0 failed**, with its one **pre-existing failing test preserved** (17 pass/1 fail before and after); **webui** → **14 rewritten, 610 unchanged, 9 refused, 0 failed**, unit suite 188/188; Rust probe 8/0/8; external TS sweep 11 law-eligible, 0 no-test | git-ignored copies under `/mnt/storage/opencode`; a TS rewrite runs the package's declared runner and keeps a pre-existing failure's identity; scale runs exposed and fixed a nested-candidate splice panic |
-| Construction | **19/20 recognised · 9 accepted · 3 misread · 7 slot-frame refusals**; a quoted tail (`returns \`<expr>\``) is a declared `add` path: **4/4 wrote, byte-exact**, while the 8 faithful natural-language specs refuse by name (closed lexicon) | tree at gate 437; quoted-tail measurement at `438`; decision 0177 (slots, not phrase frames) |
+| Construction | **19/20 recognised · 9 accepted · 3 misread · 7 slot-frame refusals**; a quoted tail (`returns \`<expr>\``) is a declared `add` path: **4/4 wrote, byte-exact** with a declared signature; without one it infers the mechanism's (**5/5** filter/count, map, guard probes). An opaque quote still needs the declaration (survey quotes 0/5). The 8 faithful natural-language specs refuse by name (closed lexicon) | tree at gate 437; quoted-tail measurement at `438`; decision 0177 (slots, not phrase frames) |
 
 ## The program
 

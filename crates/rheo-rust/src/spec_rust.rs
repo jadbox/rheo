@@ -2842,6 +2842,29 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
     })
 }
 
+/// A quoted tail's signature: the signature of the mechanism it reads as.
+/// The quote is restated, so its parameter types are the ones its own body
+/// infers; when the body is not a mechanism (an opaque chain), there is
+/// nothing to infer and the declaration is still required.
+fn infer_quote_signature(spec: &Spec, name: &str) -> Option<String> {
+    if !spec.effects.iter().any(|effect| effect.kind == "quote") {
+        return None;
+    }
+    let quote = spec
+        .effects
+        .iter()
+        .find(|effect| effect.kind == "quote")?
+        .object
+        .clone();
+    let wrapper = format!("fn {name}() -> i64 {{\n    {quote}\n}}");
+    let sentence = crate::code_prose::explain_function_with_render(&wrapper).ok()?;
+    let re_read = rheo_reason::adapter::project_prose("quote", &sentence).ok()?;
+    let made = synth_with(&re_read, None).ok()?;
+    let header = made.source.split('{').next()?.trim().to_string();
+    let at = header.find("fn ")? + "fn ".len();
+    let open = header[at..].find('(')? + at;
+    Some(format!("{}{}{}", &header[..at], name, &header[open..]))
+}
 /// A request -> checked function and its prose explanation. The requested name
 /// wins; the synthesized name is the fallback.
 pub fn request_loop(text: &str) -> Result<(Generated, Spec, String), String> {
@@ -2857,6 +2880,20 @@ pub fn request_loop(text: &str) -> Result<(Generated, Spec, String), String> {
         Err(reason) => return Err(format!("the request is outside the lexicon: {reason}")),
     };
     let spec = rheo_reason::adapter::project_prose("request", &sentence)?;
+    // A quote without a declared signature infers it from the mechanism the
+    // quote reads as: the same inference the mechanism's own writer uses.
+    let inferred = match signature {
+        Some(_) => None,
+        None => infer_quote_signature(
+            &spec,
+            if requested.is_empty() {
+                "computed"
+            } else {
+                &requested
+            },
+        ),
+    };
+    let signature = signature.or(inferred);
     let mut generated = synth_with(&spec, signature.as_deref())?;
     let name = if requested.is_empty() {
         generated.name.clone()

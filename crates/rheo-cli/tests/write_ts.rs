@@ -30,6 +30,39 @@ fn fixture(tag: &str) -> PathBuf {
 }
 
 #[test]
+fn a_quoted_typescript_tail_infers_its_signature() {
+    if Command::new("tsc").arg("--version").output().is_err() {
+        if std::env::var_os("RHEO_REQUIRE_INPUTS").is_some() {
+            panic!("tsc is required for the TypeScript construct test");
+        }
+        return;
+    }
+    let dir = fixture("quoted-infer");
+    let file = dir.join("src/lib.ts");
+    let prompt = format!(
+        "add a function named positives that returns `xs.filter((x) => x > 0).length` to {}",
+        file.display()
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .arg("-y")
+        .arg("--root")
+        .arg(&dir)
+        .arg("-p")
+        .arg(&prompt)
+        .output()
+        .expect("run");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let text = fs::read_to_string(&file).unwrap();
+    assert!(
+        text.contains("export function positives(xs: number[]): number"),
+        "{text}"
+    );
+    assert!(text.contains("xs.filter((x) => x > 0).length"), "{text}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_typescript_function_is_written_from_its_sentence() {
     if Command::new("node").arg("--version").output().is_err() {
         if std::env::var_os("RHEO_REQUIRE_INPUTS").is_some() {

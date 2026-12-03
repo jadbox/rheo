@@ -47,6 +47,38 @@ fn fixture(tag: &str) -> PathBuf {
 }
 
 #[test]
+fn a_quoted_tail_infers_its_signature() {
+    let dir = fixture("quoted-infer");
+    let file = dir.join("src/infer.rs");
+    let prompt = format!(
+        "add a function named count_positive that returns `values.iter().filter(|value| **value > 0).count()` to {}",
+        file.display()
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .arg("-y")
+        .arg("--root")
+        .arg(&dir)
+        .arg("-p")
+        .arg(&prompt)
+        .output()
+        .expect("run");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let text = fs::read_to_string(&file).unwrap();
+    // The signature is the mechanism's: the quote reads as a filter and a
+    // count, so the collection is a slice and the count is a usize.
+    assert!(
+        text.contains("pub fn count_positive(values: &[i64]) -> usize"),
+        "{text}"
+    );
+    assert!(
+        text.contains("values.iter().filter(|value| **value > 0).count()"),
+        "{text}"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_quoted_tail_is_written_whole() {
     let dir = fixture("quoted");
     let file = dir.join("src/quoted.rs");

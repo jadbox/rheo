@@ -3350,6 +3350,22 @@ pub fn synthesize(request: &str) -> Result<GeneratedTs, String> {
 
 /// A request -> a certified function and its prose claim. The emitted body
 /// must read back to the requested mechanism, or the request refuses by name.
+/// A quoted tail's header: the signature of the mechanism the quote reads as.
+/// The quote is restated; its parameter types are the ones its own body infers.
+/// An opaque quote (a chain no mechanism names) infers nothing and still needs
+/// the declared signature.
+fn inferred_quote_header(name: &str, spec: &rheo_reason::adapter::Spec) -> Option<String> {
+    let quote = spec
+        .effects
+        .iter()
+        .find(|effect| effect.kind == "quote")?
+        .object
+        .clone();
+    let wrapper = format!("export function {name}(): number {{\n  return {quote};\n}}");
+    let sentence = explain_function_with_render(&wrapper, name).ok()?;
+    let re_read = rheo_reason::adapter::project_prose("quote", &sentence).ok()?;
+    inferred_header(name, &re_read).ok()
+}
 pub fn request_loop(
     request: &str,
 ) -> Result<(GeneratedTs, rheo_reason::adapter::Spec, String), String> {
@@ -3363,7 +3379,10 @@ pub fn request_loop(
     let spec = rheo_reason::adapter::project_prose("request", &sentence)?;
     let header = match ts_signature(request) {
         Some(tail) => format!("export function {name}{tail}"),
-        None => inferred_header(&name, &spec)?,
+        None => match inferred_quote_header(&name, &spec) {
+            Some(header) => header,
+            None => inferred_header(&name, &spec)?,
+        },
     };
     let made = synthesize_spec_in(&spec, &header, false)?;
     let back_sentence = explain_function_with_render(&made.source, &made.name)

@@ -1539,7 +1539,13 @@ mechanism inside the span — a filter, a join, a reduction — and that is the
 quote's content, not a different body. This is the declared path for a faithful
 spec outside the closed mechanism lexicon. Measured: four quoted tails (a
 filter+join, a joined argument list, a nullish chain, a shift) wrote and are
-byte-exact; the eight natural-language faithful specs refuse by name.
+byte-exact; the eight natural-language faithful specs refuse by name. A quote
+with no declared signature infers the mechanism's: the quote is read as a body,
+the mechanism it names is synthesized without a declaration, and that header is
+the quote's. A filter/count quote infers `values: &[i64] -> usize`; a map quote
+infers the collection and the element; a guard chain infers its parameters. An
+opaque quote — a chain no mechanism names — infers nothing and still needs the
+declaration. Inference is the mechanism's own writer, not a type table.
 
 **A question mark inside a fence is code.** A construction prompt whose quoted
 tail contains `??` or `?` is authoring, not an interrogative: the router masks
