@@ -2098,10 +2098,13 @@ accumulator (`sum * 2`) rather than the accumulator itself, the tail is the
 loop's continuation: the spec carries a `return` effect and the emitter binds
 the reduction (`let sum = values.iter().copied().sum::<i64>();`) then returns
 the term. The annotation is not decoration: without it `2 * sum` leaves the
-integer width open and the compiler refuses (E0283). A tail that names anything
-other than the accumulator refuses, and the single-return law declines any
-sentence with a binding or loop clause, so a fold tail can never be read as a
-bare `a * b`.
+integer width open and the compiler refuses (E0283). The term is any expression
+that names the accumulator **exactly once**, so a call over it
+(`markHTMLString(output)`) is the loop's own post-transform: the sentence
+quoted the call, the writer emits it verbatim, and the compiler checks its
+other names. A tail that does not name the accumulator refuses, and the
+single-return law declines any sentence with a binding or loop clause, so a
+fold tail can never be read as a bare `a * b`.
 
 **A fold carries its identity.** The accumulator starts at the operation's
 identity, and the sentence states which one: `0` for a sum, `1` for a product,

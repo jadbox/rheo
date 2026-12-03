@@ -5683,6 +5683,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_string_loop_with_a_call_tail_round_trips() {
+        let source = "function spread(values: Record<string, string>, escape = true, tagName = \"\"): string {\n  let output = \"\";\n  for (const [key, value] of Object.entries(values)) {\n    output += addAttribute(value, key, escape, tagName);\n  }\n  return markHTMLString(output);\n}\n";
+        let (start, end) = function_range(source, "spread").expect("range");
+        let slice = &source[start..end];
+        let prose = explain_slice(slice, "spread").expect("explain");
+        assert!(prose.contains("to `\"\"`"), "{prose}");
+        let spec = rheo_reason::spec::project_prose("rebuild", &prose).expect("project");
+        let header = function_header(slice).expect("header");
+        let made = synthesize_spec_in(&spec, &header, arrow_expression(slice)).expect("synth");
+        assert_eq!(normalize_body(slice), normalize_body(&made.source));
+    }
+
+    #[test]
     fn a_find_after_bindings_is_the_sequences_value() {
         let source = "const detector = (input) => {\n  const byte = input[0];\n  const type = firstBytes.get(byte);\n  if (type && typeHandlers.get(type).validate(input)) return type;\n  return types.find((imageType) => typeHandlers.get(imageType).validate(input)) ?? null;\n};\n";
         let (start, end) = function_range(source, "detector").expect("range");

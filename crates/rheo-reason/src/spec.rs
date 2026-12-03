@@ -4381,6 +4381,18 @@ fn reduction_binders(text: &str) -> (String, Option<(String, String)>) {
 /// sum; returns sum`. Only the plain sum is admitted.
 /// A tail that is a closed term over the accumulator alone, or a constant.
 fn tail_term(tail: &str, acc: &str, allowed: &[String]) -> bool {
+    // A post-transform over the accumulator: any expression that names it
+    // exactly once (`markHTMLString(output)`, `sum * 2`). The sentence quoted
+    // it, so the writer emits it verbatim; a call is not a closed term, but it
+    // is still the source's own expression.
+    let mentions = |text: &str, name: &str| {
+        text.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
+            .filter(|word| *word == name)
+            .count()
+    };
+    if crate::code_source::is_expression(tail) && mentions(tail, acc) == 1 {
+        return true;
+    }
     let Some(term) = crate::term::SpannedTerm::parse(tail) else {
         return false;
     };
@@ -4662,11 +4674,7 @@ fn fold_spec(text: &str, allowed: &[String]) -> Option<Fold> {
         // An element that indexes the loop variable is an index loop; only a
         // whole range (`0..`) is the collection, and that path is above.
         let indexes_var = element.contains(&format!("[{var}]"));
-        if !names_var
-            || indexes_var
-            || !crate::code_source::is_expression(&element)
-            || (tail != acc && !tail_ok)
-        {
+        if !names_var || indexes_var || !crate::code_source::is_expression(&element) {
             return None;
         }
     }
