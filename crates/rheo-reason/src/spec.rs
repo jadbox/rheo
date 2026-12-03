@@ -2738,6 +2738,13 @@ fn expression_chain(text: &str) -> Option<ExpressionChain> {
             // closure is a value only where the combinator is one the engine
             // models (`any`, `all`, `filter`, `map`, `find`, `position`); any
             // other closure leaves the predicate opaque and refuses.
+            // A backtick left in the condition is prose with inline code
+            // (`the lowercased `filename` ends with one of the extensions`),
+            // not a predicate. The expression scanner reads the span as a
+            // template literal and would otherwise pass.
+            if condition.contains('`') {
+                return None;
+            }
             let quantified = [
                 "any(|",
                 "all(|",
@@ -3107,6 +3114,13 @@ pub fn unfence_code(text: &str) -> String {
 /// comparison (`op is 0`) lowered to its code form.
 pub(crate) fn arm_condition(text: &str) -> Option<String> {
     let text = unfence_code(text);
+    // A backtick left after the outer span came off is prose with inline
+    // code (`the lowercased \`filename\` ends …`), not a code predicate. The
+    // expression scanner reads the span as a template literal, so it would
+    // otherwise pass and the condition would be emitted as code.
+    if text.contains('`') {
+        return None;
+    }
     let prose = [
         " is ",
         " falls below",
@@ -6478,6 +6492,36 @@ mod returned_control_tests {
 #[cfg(test)]
 mod reduction_binder_tests {
     use super::project_prose;
+
+    #[test]
+    fn a_prose_condition_is_not_emitted_as_code() {
+        let text = "returns `true` when the lowercased `filename` ends with one of the text file extensions; otherwise `false`";
+        assert!(
+            project_prose("t", text).is_err(),
+            "a prose condition must not project"
+        );
+        // A single fenced condition is code, and still reads.
+        let spec = project_prose(
+            "t",
+            "returns `true` when `filename.endsWith(\".txt\")`; otherwise `false`",
+        )
+        .expect("code condition");
+        assert_eq!(spec.effects[0].kind, "if_value");
+        // The dispatch form with fenced literals is still a dispatch.
+        let spec = project_prose(
+            "t",
+            "returns `true` when `mimeType` is `\"image/webp\"`; otherwise `false`",
+        )
+        .expect("dispatch");
+        assert!(
+            spec.effects.iter().any(|effect| effect.kind == "default"),
+            "{:?}",
+            spec.effects
+                .iter()
+                .map(|e| e.kind)
+                .collect::<Vec<_>>()
+        );
+    }
 
     #[test]
     fn a_quantifier_clause_needs_no_owner() {

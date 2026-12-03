@@ -5452,6 +5452,18 @@ mod tests {
     }
 
     #[test]
+    fn a_prose_condition_refuses_before_synthesis() {
+        // The condition names a collection the sentence never gives; it must
+        // refuse, not emit the sentence as code.
+        let err = request_loop(
+            "add a function named isTextFileByName(filename: string): boolean that returns `true` when the lowercased `filename` ends with one of the text file extensions; otherwise `false`",
+        )
+        .unwrap_err();
+        assert!(!err.contains("syntax error"), "{err}");
+        assert!(!err.contains("does not read back"), "{err}");
+    }
+
+    #[test]
     fn a_quantifier_request_writes_the_callback() {
         let (made, _, _) = request_loop(
             "add a function named hasIssue(issues: string[]): boolean that returns whether any `issue` in `issues` satisfies `issue.startsWith(\"E\")`",
