@@ -2178,7 +2178,10 @@ identity, and the sentence states which one: `0` for a sum, `1` for a product,
 into the emitter, so `out = out + word` seeded at `""` renders
 `reduce((a, b) => a + b, "")` and a numeric sum renders `0`. A seed that is none
 of those literals is not this law and refuses; the emitter never substitutes an
-identity the sentence did not name.
+identity the sentence did not name. A reference iterable (`for x in &xs`)
+refuses until the pattern proves `Copy` (`for &x in &xs`): emitting
+`&xs.iter().copied()` is a double borrow, and a wrong rewrite is worse than no
+rewrite.
 
 **An index loop is a range.** `for (let i = 0; i < xs.length; i++)` is the
 same accumulator law as `for (const x of xs)`: the reader emits

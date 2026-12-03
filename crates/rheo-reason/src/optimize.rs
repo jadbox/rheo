@@ -1662,32 +1662,6 @@ pub fn fold_loops(text: &str) -> (String, usize) {
             at += consumed;
             continue;
         }
-        if at + 4 < lines.len() {
-            let first = lines[at].trim();
-            let body_open = lines[at + 1].trim();
-            let step = lines[at + 2].trim();
-            let close = lines[at + 3].trim();
-            let tail = lines[at + 4].trim();
-            if let Some(rest) = first.strip_prefix("let mut ")
-                && let Some((acc, init)) = rest.split_once(" = ")
-                && init.ends_with(';')
-                && let Some(loop_rest) = body_open.strip_prefix("for ")
-                && let Some((pattern, iter)) = loop_rest.split_once(" in ")
-                && iter.ends_with('{')
-                && (step == format!("{acc} += {pattern};")
-                    || step == format!("{acc} += *{pattern};"))
-                && close == "}"
-                && tail == acc
-            {
-                let width = lines[at].len() - lines[at].trim_start().len();
-                let indent = &lines[at][..width];
-                let iter = iter.trim_end_matches('{').trim();
-                out.push(format!("{indent}{iter}.iter().copied().sum()"));
-                folded += 1;
-                at += 5;
-                continue;
-            }
-        }
         out.push(lines[at].to_string());
         at += 1;
     }
@@ -1710,6 +1684,11 @@ fn fold_loop(window: &[&str]) -> Option<(usize, String)> {
     let loop_rest = window.get(1)?.trim().strip_prefix("for ")?;
     let (pattern, iter) = loop_rest.split_once(" in ")?;
     let iter = iter.strip_suffix('{')?.trim();
+    // A reference iterable would become `&values.iter().copied()`, a double
+    // borrow. Until the `&v` pattern proves `Copy` (4.13), refuse it.
+    if iter.starts_with('&') {
+        return None;
+    }
     // The guard is optional: `if c {` adds a line and closes with `}`.
     let (guard, step_at) = match window.get(2)?.trim().strip_prefix("if ") {
         Some(condition) => {
@@ -2718,6 +2697,24 @@ mod fold_tests {
     fn a_seed_that_is_not_the_identity_is_not_a_fold() {
         let source = "    let mut sum = 1;\n    for item in items {\n        if item.cents > 0 {\n            sum += item.cents;\n        }\n    }\n    sum\n";
         assert_eq!(fold_loops(source).1, 0);
+    }
+
+    #[test]
+    fn an_unguarded_wrong_seed_is_not_a_fold() {
+        // The deleted fast path never read the seed and emitted a sum for a
+        // seed of 1. A wrong rewrite is worse than no rewrite.
+        let source = "    let mut sum = 1;\n    for value in values {\n        sum += value;\n    }\n    sum\n";
+        assert_eq!(fold_loops(source).1, 0);
+    }
+
+    #[test]
+    fn an_unguarded_reference_iterable_is_not_a_double_borrow() {
+        // The fast path emitted `&values.iter().copied().sum()`; the fold now
+        // refuses a reference iterable until the `&v` pattern proves `Copy`.
+        let source = "    let mut sum = 0;\n    for value in &values {\n        sum += value;\n    }\n    sum\n";
+        let (out, count) = fold_loops(source);
+        assert_eq!(count, 0, "{out}");
+        assert!(!out.contains(".iter().copied().sum()"), "{out}");
     }
 
     #[test]
