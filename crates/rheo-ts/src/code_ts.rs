@@ -477,8 +477,10 @@ pub fn name_collisions(source: &str) -> Vec<(String, String)> {
 }
 
 /// The body between the outer braces of `function name(…) { … }`, or the
-/// callback's block for a callable bound at a call.
-fn function_body(source: &str, name: &str) -> Result<String, String> {
+/// callback's block for a callable bound at a call. The declaration's own
+/// parentheses are not call sites, so a contract about the body reads this,
+/// not the function's whole span.
+pub fn function_body(source: &str, name: &str) -> Result<String, String> {
     let tree = ts_tree(source).ok_or_else(|| "the file does not parse".to_string())?;
     let binding = binding_for(&tree, source, name)?;
     binding_body(source, &binding, name)

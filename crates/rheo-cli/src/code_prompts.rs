@@ -1548,6 +1548,50 @@ pub(crate) fn map_path(path: &str) -> Result<ExitCode, String> {
     })
 }
 
+/// The documented-contract line for one function, when the source states a
+/// contract. One law, each adapter its own syntax: Rust doc sections, a
+/// TypeScript JSDoc `@throws`. A section that is absent is not a finding; a
+/// `Refused` is `Unknown`, not a failure.
+enum ContractLine {
+    Holds,
+    Violated(String),
+    Refused(String),
+}
+
+fn contract_line(
+    language: rheo_code::code_reader::Language,
+    source: &str,
+    name: &str,
+    path: &Path,
+) -> Option<ContractLine> {
+    use rheo_reason::contract::Verdict;
+    let verdict = match language {
+        rheo_code::code_reader::Language::Rust => {
+            let doc = rheo_reason::code_source::documented_contract(source, name)?;
+            rheo_reason::contract::check_in_file(&doc, source, name, &path.display().to_string())
+        }
+        rheo_code::code_reader::Language::TypeScript => {
+            let doc = rheo_ts::documented_contract(source, name)?;
+            let body = rheo_ts::function_body(source, name).ok()?;
+            rheo_reason::contract_ts::check(
+                &doc,
+                &body,
+                &format!("{} (doc)", path.display()),
+                &format!("{}:{name}", path.display()),
+            )
+        }
+        _ => return None,
+    };
+    match verdict {
+        Verdict::Satisfied => Some(ContractLine::Holds),
+        Verdict::Violated {
+            law, source_span, ..
+        } => Some(ContractLine::Violated(format!("`{law}` at {source_span}"))),
+        Verdict::Refused(reason) if reason.starts_with("no ") => None,
+        Verdict::Refused(reason) => Some(ContractLine::Refused(reason)),
+    }
+}
+
 fn audit_dir(dir: &Path, explain: bool) -> Result<ExitCode, String> {
     let mut files = Vec::new();
     collect(dir, &mut files);
@@ -1600,6 +1644,22 @@ fn audit_dir(dir: &Path, explain: bool) -> Result<ExitCode, String> {
                 match &function.outcome {
                     Ok(prose) => println!("  {:<24} explained: {prose}", function.name),
                     Err(reason) => println!("  {:<24} refused: {reason}", function.name),
+                }
+                // The contract half of the audit: a documented obligation
+                // checked against the body. A directory reports `Unknown`
+                // without failing; a violation fails.
+                match contract_line(language, &source, &function.name, file) {
+                    Some(ContractLine::Holds) => {
+                        println!("  {:<24} contract: holds", function.name)
+                    }
+                    Some(ContractLine::Violated(detail)) => {
+                        println!("  {:<24} contract: violated {detail}", function.name);
+                        unread = true;
+                    }
+                    Some(ContractLine::Refused(reason)) => {
+                        println!("  {:<24} contract: refused: {reason}", function.name)
+                    }
+                    None => {}
                 }
             }
         }
@@ -2158,59 +2218,20 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                     }
                     // The documented contract is the other half of the audit:
                     // what the function requires and refuses, checked against
-                    // the body. Rust is the first contract adapter.
-                    if language == rheo_code::code_reader::Language::Rust
-                        && let Some(doc) =
-                            rheo_reason::code_source::documented_contract(&source, &name)
-                    {
-                        use rheo_reason::contract::Verdict;
-                        match rheo_reason::contract::check_in_file(
-                            &doc,
-                            &source,
-                            &name,
-                            &file.display().to_string(),
-                        ) {
-                            Verdict::Satisfied => println!("  contract: holds"),
-                            Verdict::Violated {
-                                law, source_span, ..
-                            } => {
-                                println!("  contract: violated `{law}` at {source_span}");
-                                return Ok(Some(ExitCode::FAILURE));
-                            }
-                            Verdict::Refused(reason) if !reason.starts_with("no #") => {
-                                println!("  contract: refused: {reason}");
-                                return Ok(Some(ExitCode::FAILURE));
-                            }
-                            _ => {}
+                    // the body. One law; Rust and TypeScript supply the
+                    // syntax. A strict single-function query fails on a
+                    // violation or an undecidable contract.
+                    match contract_line(language, &source, &name, &file) {
+                        Some(ContractLine::Holds) => println!("  contract: holds"),
+                        Some(ContractLine::Violated(detail)) => {
+                            println!("  contract: violated {detail}");
+                            return Ok(Some(ExitCode::FAILURE));
                         }
-                    }
-                    // The TypeScript half of the contract law: a JSDoc
-                    // `@throws` must match a throw site; a body that can
-                    // delegate the throw refuses.
-                    if language == rheo_code::code_reader::Language::TypeScript
-                        && let Some(doc) = rheo_ts::documented_contract(&source, &name)
-                        && let Some((start, end)) = rheo_ts::function_range(&source, &name)
-                    {
-                        use rheo_reason::contract::Verdict;
-                        match rheo_reason::contract_ts::check(
-                            &doc,
-                            &source[start..end],
-                            &format!("{} (doc)", file.display()),
-                            &format!("{}:{name}", file.display()),
-                        ) {
-                            Verdict::Satisfied => println!("  contract: holds"),
-                            Verdict::Violated {
-                                law, source_span, ..
-                            } => {
-                                println!("  contract: violated `{law}` at {source_span}");
-                                return Ok(Some(ExitCode::FAILURE));
-                            }
-                            Verdict::Refused(reason) if !reason.starts_with("no @") => {
-                                println!("  contract: refused: {reason}");
-                                return Ok(Some(ExitCode::FAILURE));
-                            }
-                            _ => {}
+                        Some(ContractLine::Refused(reason)) => {
+                            println!("  contract: refused: {reason}");
+                            return Ok(Some(ExitCode::FAILURE));
                         }
+                        None => {}
                     }
                     if let Some(line) =
                         rheo_code::code_reader::body_contract(language, &source, &name)
@@ -2568,6 +2589,33 @@ fn flat(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::{ContractLine, contract_line};
+    use rheo_code::code_reader::Language;
+    use std::path::Path;
+
+    #[test]
+    fn the_directory_contract_line_reads_both_adapters() {
+        let path = Path::new("probe.ts");
+        let throw = "/**\n * @throws {RangeError} when empty\n */\nexport function f(xs: number[]): number {\n  if (xs.length === 0) {\n    throw new RangeError(\"empty\");\n  }\n  return xs[0];\n}\n";
+        assert!(matches!(
+            contract_line(Language::TypeScript, throw, "f", path),
+            Some(ContractLine::Holds)
+        ));
+        let delegate = "/**\n * @throws {Error} when the parse fails\n */\nexport function g(input: string): number {\n  return parse(input);\n}\n";
+        assert!(matches!(
+            contract_line(Language::TypeScript, delegate, "g", path),
+            Some(ContractLine::Refused(_))
+        ));
+        let impossible = "/**\n * @throws {Error} never\n */\nexport function h(): number {\n  return 1 + 2;\n}\n";
+        assert!(matches!(
+            contract_line(Language::TypeScript, impossible, "h", path),
+            Some(ContractLine::Violated(_))
+        ));
+        // A doc with no contract section is not a finding.
+        let plain = "export function k(): number {\n  return 1;\n}\n";
+        assert!(contract_line(Language::TypeScript, plain, "k", path).is_none());
+    }
+
     use super::*;
 
     #[test]
