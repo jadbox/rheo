@@ -777,6 +777,14 @@ it splits one relation into two vocabularies. Use **one** object:
   deterministically from the IR, compared **componentwise** in a partial order;
   never a scalar.
 
+**One ledger row, two admission laws.** A4 and A5 share the **row**
+`(op, from, to, obligations, witness, profile)`; they do not share the
+admission predicate. A4 is a normalization (equivalence, equal-profile
+canonicalization is admitted); A5 is a refinement (strict Pareto, or a
+goal-licensed tradeoff). The witness is a sum: `Equivalence | Refinement`.
+This is why 4.17 (equal-profile `any`) is an A4 move and must not be refused
+by A5's strict rule. A4 and A5 are one ledger, not one admission law.
+
 **Soundness.** Admit a refinement only when:
 
 1. every obligation is **Proved** from adapter facts (`has_break ∨
@@ -801,16 +809,34 @@ for `two_pass_same_collection`, `sort_then_first`, `nested_contains`, and
 strict-Pareto law first (`two_pass -> one_pass` or `sort_then_first ->
 min_by`), then the certificate end-to-end.
 
-**First strict-Pareto result (2026-12-03).** The verified
-`sort_then_first` site is `crates/rheo-read/src/query/mod.rs:1233 first`:
-`events.sort_by_key(|event| event.page); events.first()` →
-`events.iter().min_by_key(|event| event.page)`. The sort is stable, so its
-first minimum is the first minimum in source order; the only later use is a
-`filter(page == min)`, which keeps the same rows. `passes: n log n -> n`,
-no alloc/space change. The law `sort_then_first` checks stable sort and the
-one-later-use obligation; it refuses an unstable sort, a sort for
-overlap/dedup, and a second use after the first. This is the first
-`(CanonicalOp, Realization, ResourceProfile)` row, not a separate cost table.
+**First strict-Pareto results (2026-12-03).** Two in-project sites and one
+read-only witness:
+- `crates/rheo-read/src/query/mod.rs:1233 first`: `sort_by_key` + `first` +
+  a later `filter(page == min)`.
+- `crates/rheo-cli/src/repair.rs:220 choose_action`: `sort_by_key` +
+  `if let Some(...) = candidates.first()`, no later use.
+- `../dzog3d/crates/dzog-play/src/play.rs:1472 fuse_light_field`:
+  `sort_by` + `order[0]` (read-only; witness, not applied).
+Profile for the two in-project sites: **comparisons n log n → n; allocs 1 → 0;
+extra_space O(n) → O(1); passes equal** (a stable sort's merge buffer is the
+O(n) space; the rewrite is not “no alloc/space change”). The law checks
+`stable_sort`, `pure_key` (a field/tuple path, never a call or operator),
+`one_later_use`/no later use, and `order_sensitive` (no `take`/`last`/`dedup`/
+`windows`/`rev`/`sort`/`nth`/`skip`/`step_by` after the filter). `Min` is
+enough for these rows; `Camera.at`/`Follow.at` would need `ArgMin`/`Body::MinBy`.
+This is the first `(CanonicalOp, Realization, ResourceProfile)` row, not a
+separate cost table.
+
+**Missing rows.** `CanonicalOp` is `Body`, not `Spec`; it needs `Body::key()` to
+erase `prefix`/`binders`/`copied`/spans before equality. `RealizationForm` is a
+new small enum (the planner already owns `Realization` for “how an obligation is
+discharged”; rename that one to `Discharge` or use `RealizationForm` here).
+`ResourceProfile` is a derived function over `(RealizationForm, matched shape)`,
+not a field on `Body`/`Spec`; `receipt` recomputes it. `Body::Reduce` forces an
+identity, so `Min`/`Max` over an empty collection emit `unwrap_or(0)` today —
+a latent bug; a partial result (`identity: Option`) is the fix. `ArgMin` /
+`Body::MinBy` is a `Body` row, not a `Reduction` variant, because it carries the
+key and the tie/empty policy.
 
 **Refuse.** `HashSet` as a default (space/alloc/API bounds); `with_capacity(
 xs.len())` on a filtered or non-`ExactSizeIterator` loop (OOM contract); float
@@ -829,11 +855,13 @@ before R1; the fold search/`MoveLedger` waits.
 **Why.** A4 can say "this loop is `any`"; the unified object lets it say "this
 sort-then-first is `min-by`" without a second vocabulary. The finite grid and a
 raw benchmark are the two false proofs Neon named; a refinement certificate and
-a componentwise resource order are the checks that survive offline.
+a componentwise resource order are the checks that survive offline. The ledger
+row is one; the admission predicate is two.
 
-**Falsifier.** Two distinct `Move`/`Witness` types for A4 and A5; a scalar
-weight; a grid accepted as proof; a benchmark authorizing a semantic change; a
-cost claim with no `ResourceProfile`; a contract repair with no oracle.
+**Falsifier.** Two distinct ledger-row types; a scalar weight; a grid accepted
+as proof; a benchmark authorizing a semantic change; a cost claim with no
+`ResourceProfile`; a contract repair with no oracle; an equal-profile A4 move
+(`any`, equal profile) refused by A5's strict rule.
 
 ## 15. Where this belongs in `tasks.md`
 

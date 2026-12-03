@@ -2151,54 +2151,80 @@ pub fn sort_then_first(text: &str) -> (String, usize) {
             at += 1;
             continue;
         };
-        let trimmed = next.trim();
-        let Some(rest) = trimmed.strip_prefix("let Some(") else {
-            out.push(line.to_string());
-            at += 1;
-            continue;
-        };
-        let Some((pat, rest)) = rest.split_once(") = ") else {
-            out.push(line.to_string());
-            at += 1;
-            continue;
-        };
-        let Some(after) = rest.strip_prefix(&format!("{coll}.first()")) else {
-            out.push(line.to_string());
-            at += 1;
-            continue;
-        };
-        if !after.contains("else") || line.contains("//") || next.contains("//") {
+        if line.contains("//") || next.contains("//") {
             out.push(line.to_string());
             at += 1;
             continue;
         }
-        // The sort's order must not be observed after the first: one later
-        // use of the collection, a chain that filters on the extracted value.
+        let trimmed = next.trim();
+        // A `let Some(x) = coll.first() … else` keeps a later filter; an
+        // `if let Some(x) = coll.first()` has no later use. Both are the same
+        // first-minimum law.
+        let (pat, after, filtered) = if let Some(rest) = trimmed.strip_prefix("let Some(") {
+            let Some((pat, rest)) = rest.split_once(") = ") else {
+                out.push(line.to_string());
+                at += 1;
+                continue;
+            };
+            let Some(after) = rest.strip_prefix(&format!("{coll}.first()")) else {
+                out.push(line.to_string());
+                at += 1;
+                continue;
+            };
+            (pat, after, true)
+        } else if let Some(rest) = trimmed.strip_prefix("if let Some(") {
+            let Some((pat, rest)) = rest.split_once(") = ") else {
+                out.push(line.to_string());
+                at += 1;
+                continue;
+            };
+            let Some(after) = rest.strip_prefix(&format!("{coll}.first()")) else {
+                out.push(line.to_string());
+                at += 1;
+                continue;
+            };
+            (pat, after, false)
+        } else {
+            out.push(line.to_string());
+            at += 1;
+            continue;
+        };
+        if filtered && !after.contains("else") || !filtered && !after.contains('{') {
+            out.push(line.to_string());
+            at += 1;
+            continue;
+        }
         let later = &lines[at + 2..];
         let uses = later
             .iter()
             .filter(|other| mentions_word(other, &coll))
             .count();
-        if uses != 1 {
-            out.push(line.to_string());
-            at += 1;
-            continue;
-        }
-        let Some(chain_at) = later.iter().position(|other| mentions_word(other, &coll)) else {
-            out.push(line.to_string());
-            at += 1;
-            continue;
-        };
-        let chain = later[chain_at..]
-            .iter()
-            .take(10)
-            .cloned()
-            .collect::<Vec<_>>()
-            .join(
-                "
-",
-            );
-        if !chain.contains("filter(") || !chain.contains(&format!("== {pat}")) {
+        if filtered {
+            if uses != 1 {
+                out.push(line.to_string());
+                at += 1;
+                continue;
+            }
+            let Some(chain_at) = later.iter().position(|other| mentions_word(other, &coll)) else {
+                out.push(line.to_string());
+                at += 1;
+                continue;
+            };
+            let chain = later[chain_at..]
+                .iter()
+                .take(10)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("\n");
+            if !chain.contains("filter(")
+                || !chain.contains(&format!("== {pat}"))
+                || order_sensitive(&chain)
+            {
+                out.push(line.to_string());
+                at += 1;
+                continue;
+            }
+        } else if uses != 0 {
             out.push(line.to_string());
             at += 1;
             continue;
@@ -2211,13 +2237,17 @@ pub fn sort_then_first(text: &str) -> (String, usize) {
         rewritten += 1;
         at += 2;
     }
-    (
-        out.join(
-            "
-",
-        ),
-        rewritten,
-    )
+    (out.join("\n"), rewritten)
+}
+
+/// A later op that observes the removed sort's order.
+fn order_sensitive(chain: &str) -> bool {
+    [
+        "take(", "last(", "dedup(", "windows(", "rev(", "sort(", "sort_by", "nth(", "skip(",
+        "step_by(",
+    ]
+    .iter()
+    .any(|method| chain.contains(method))
 }
 
 /// The collection and key of a stable `sort_by_key` line. An unstable sort is
@@ -2227,11 +2257,36 @@ fn parse_sort_key(line: &str) -> Option<(String, String)> {
     let (coll, rest) = trimmed.split_once(".sort_by_key(")?;
     let key = rest.strip_suffix(");")?;
     let coll = coll.trim();
-    // A stable sort only; `sort_unstable_by_key` ends before the suffix.
-    if !identifier(coll) || key.trim().is_empty() {
+    // A stable sort only; `sort_unstable_by_key` ends before the suffix. The
+    // key must be a pure path or a tuple-field path: a call or an operator is
+    // evaluated a different number of times by the sort and by `min_by_key`.
+    if !identifier(coll) || !pure_key(key.trim()) {
         return None;
     }
     Some((coll.to_string(), key.trim().to_string()))
+}
+
+fn pure_key(key: &str) -> bool {
+    let Some(rest) = key.strip_prefix('|') else {
+        return false;
+    };
+    let Some((params, body)) = rest.split_once('|') else {
+        return false;
+    };
+    let params = params.trim();
+    let body = body.trim();
+    let body = body.strip_prefix('&').unwrap_or(body).trim();
+    if params.is_empty() || body.is_empty() {
+        return false;
+    }
+    let params_ok = params
+        .chars()
+        .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.' | ',' | '(' | ')' | ' '));
+    let body_ok = !body.contains(" as ")
+        && body
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.' | '*' | ' '));
+    params_ok && body_ok
 }
 
 /// A boolean accumulator is the quantifier it spells: `let mut found =
@@ -3854,6 +3909,30 @@ mod fold_tests {
             "{out}"
         );
         assert!(!out.contains("sort_by_key"), "{out}");
+    }
+
+    #[test]
+    fn a_sort_then_first_without_a_filter_is_min_by_key() {
+        let source = "        candidates.sort_by_key(|(_, length)| *length);\n        if let Some((action, _)) = candidates.first() {\n            return Some(*action);\n        }";
+        let (out, n) = super::sort_then_first(source);
+        assert_eq!(n, 1, "{out}");
+        assert!(
+            out.contains("candidates.iter().min_by_key(|(_, length)| *length)"),
+            "{out}"
+        );
+        assert!(!out.contains("sort_by_key"), "{out}");
+    }
+
+    #[test]
+    fn a_call_key_is_not_a_minimum() {
+        let source = "    events.sort_by_key(|event| key(event));\n    let Some(min) = events.first().map(|event| event.page) else {\n        return;\n    };";
+        assert_eq!(super::sort_then_first(source).1, 0);
+    }
+
+    #[test]
+    fn a_take_after_the_filter_is_not_a_minimum() {
+        let source = "    events.sort_by_key(|event| event.page);\n    let Some(min) = events.first().map(|event| event.page) else {\n        return;\n    };\n    let rows = events\n        .into_iter()\n        .filter(|event| event.page == min)\n        .take(1)\n        .collect();";
+        assert_eq!(super::sort_then_first(source).1, 0);
     }
 
     #[test]
