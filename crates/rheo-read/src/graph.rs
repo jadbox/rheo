@@ -510,7 +510,7 @@ fn event_id(kind: &str, page: usize, sentence: &str, roles: &BTreeMap<String, St
     format!("e_{}_{hash:016x}", slug(kind))
 }
 
-fn speculative(sentence: &str) -> bool {
+pub(crate) fn speculative(sentence: &str) -> bool {
     let lower = sentence.to_lowercase();
     [
         "if ",

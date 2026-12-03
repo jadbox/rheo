@@ -1154,24 +1154,29 @@ filter-join and list-join pairs now match; the Rust table is **8 equal, 3 named
 gaps** (digit count, `divmod` quote, non-normalised `+` order).
 
 **C7.8 sentence-level coverage classifier (landed 2026-12-03).** Every
-compact `unparsed` sentence now names one `CoverageCause` (`code`, `table`,
-`heading`, `page_furniture`, `no_verb`, `no_terminal`, `not_declarative`,
-`claim_not_admitted`, `other`) with characters; `coverage` is in the report
-and JSON, and the 40-doc gate asserts the sentence and character sums equal
-`unparsed_count`/the unparsed chars. **Partition (40 docs):**
-`claim_not_admitted` **769 / 80,806 chars**, `other` **708 / 85,195**,
-`no_verb` **148 / 9,463**, `no_terminal` **13 / 2,374**, `not_declarative`
-**34 / 4,711**, `heading` 342 / 7,015, `table` 12 / 3,129, `code` 0,
-`page_furniture` 0.
+compact `unparsed` sentence names one `CoverageCause` with characters;
+`coverage` is in the report/JSON, and the 40-doc gate asserts the sentence and
+character sums equal `unparsed_count`/the unparsed chars.
 
-The partition chooses the next move: **not another reader law**. 82% of
-unparsed characters are `claim_not_admitted` or `other`; the reader already
-projected many of those claims, and the graph or the sentence map did not
-carry them. **C7.9 admission census (next, P0):** for each
-`claim_not_admitted`, name the graph reason (candidate, speculative, negative,
-index miss) and either admit it or record the gap; for each `other`, map the
-source line to its skip/claim so the bucket shrinks. Only then is a no-verb
-reader law worth another turn.
+**C7.9 admission census (landed 2026-12-03).** The compact sentence now carries
+a page-local line; a per-page `read_document` maps each line to its skip or
+claim, so `other` is materially smaller. **Partition (40 docs):**
+`claim_index_miss` **771 / 75,454 chars**, `claim_negative` **191 / 23,083**,
+`claim_speculative` **182 / 23,594**, `no_verb` **310 / 21,870**,
+`no_terminal` **69 / 14,229**, `other` **116 / 18,999**, `not_declarative`
+31 / 4,473, `heading` 342 / 7,015, `table` 14 / 3,976, `code`/
+`page_furniture` 0. `claim_candidate` is 0 because candidate claims are already
+their own sentence class.
+
+The partition chooses **index admission**, not another reader law: the graph
+has no admitted claim for 771 sentences / 75,454 characters that the reader did
+project. Negative and speculative claims (373 / 46,677) are correctly not
+admitted; they should become a visible candidate/modality class, not
+`unparsed`. **C7.10 index-admission census (next, P0):** for each
+`claim_index_miss`, name the failing step (pattern shape, verb/lexicon, entity
+index, sentence seam) and admit it or record the gap; move negative/speculative
+reader claims to `Candidate`. Only then is a no-verb reader law worth another
+turn.
 
 **C7.1 remaining (scheduled).** Digit count and `divmod` are not quote
 normalization: the digit count has no `Body` row and `divmod` is still a

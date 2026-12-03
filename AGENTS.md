@@ -290,6 +290,12 @@ review rules for every change.
     80,806 chars `claim_not_admitted`, 708 / 85,195 `other`, 148 / 9,463
     `no_verb`.
 
+33. **The partition chooses the law.** The largest cause is the next law.
+    Measured after page-line mapping: `claim_index_miss` **771 / 75,454**
+    chars, `no_verb` **310 / 21,870**, `claim_negative` 191 / 23,083,
+    `claim_speculative` 182 / 23,594, `other` 116 / 18,999. The next move is
+    index admission, not another verb rule.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

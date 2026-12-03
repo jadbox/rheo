@@ -1319,7 +1319,10 @@ pub enum CoverageCause {
     NoTerminal,
     NotDeclarative,
     /// The reader projected a claim but the graph did not admit it.
-    ClaimNotAdmitted,
+    ClaimCandidate,
+    ClaimSpeculative,
+    ClaimNegative,
+    ClaimIndexMiss,
     Other,
 }
 
@@ -1333,7 +1336,10 @@ impl CoverageCause {
             CoverageCause::NoVerb => "no_verb",
             CoverageCause::NoTerminal => "no_terminal",
             CoverageCause::NotDeclarative => "not_declarative",
-            CoverageCause::ClaimNotAdmitted => "claim_not_admitted",
+            CoverageCause::ClaimCandidate => "claim_candidate",
+            CoverageCause::ClaimSpeculative => "claim_speculative",
+            CoverageCause::ClaimNegative => "claim_negative",
+            CoverageCause::ClaimIndexMiss => "claim_index_miss",
             CoverageCause::Other => "other",
         }
     }
@@ -1347,7 +1353,10 @@ pub const COVERAGE_CAUSES: &[CoverageCause] = &[
     CoverageCause::NoVerb,
     CoverageCause::NoTerminal,
     CoverageCause::NotDeclarative,
-    CoverageCause::ClaimNotAdmitted,
+    CoverageCause::ClaimCandidate,
+    CoverageCause::ClaimSpeculative,
+    CoverageCause::ClaimNegative,
+    CoverageCause::ClaimIndexMiss,
     CoverageCause::Other,
 ];
 
@@ -1387,6 +1396,28 @@ fn fallback_cause(sentence: &str) -> CoverageCause {
     } else {
         CoverageCause::Other
     }
+}
+
+fn claim_not_admitted_cause(
+    sentence: &str,
+    page: usize,
+    candidates: &BTreeSet<String>,
+    wordnet: &WordNet,
+) -> CoverageCause {
+    if candidates.contains(&sentence_key(sentence)) {
+        return CoverageCause::ClaimCandidate;
+    }
+    let parses = crate::patterns::parse_sentence(sentence, page, wordnet.verb_forms());
+    if parses
+        .iter()
+        .any(|parse| parse.negative && parse.pattern != "rule")
+    {
+        return CoverageCause::ClaimNegative;
+    }
+    if crate::graph::speculative(sentence) {
+        return CoverageCause::ClaimSpeculative;
+    }
+    CoverageCause::ClaimIndexMiss
 }
 
 /// The closed connective classes for the prose-law coverage table. A rule id
@@ -1430,6 +1461,8 @@ impl SentenceClass {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompactSentence {
     pub page: usize,
+    /// Page-local source line, for coverage mapping.
+    pub line: usize,
     pub sentence: String,
     pub class: SentenceClass,
     pub first_page: Option<usize>,
@@ -1637,6 +1670,7 @@ impl CompactReport {
             },
             "sentences": self.sentences.iter().map(|s| json!({
                 "page": s.page,
+                "line": s.line,
                 "class": s.class.label(),
                 "first_page": s.first_page,
                 "reason": s.reason,
@@ -2620,6 +2654,27 @@ pub fn compact_prose(
         .iter()
         .map(|spec| sentence_key(&spec.claim))
         .collect();
+    let candidate_sentences: BTreeSet<String> = slice_graph
+        .claims
+        .iter()
+        .filter(|claim| claim.status == "candidate")
+        .map(|claim| sentence_key(&claim.sentence))
+        .collect();
+    let mut page_causes: BTreeMap<(usize, usize), CoverageCause> = BTreeMap::new();
+    let mut page_claims: BTreeSet<(usize, usize)> = BTreeSet::new();
+    for page in reader::pages(&slice_text) {
+        let page_reading = crate::query::prose::read_document("compact-page", &page.text, &is_verb);
+        for skip in page_reading.skipped {
+            page_causes
+                .entry((page.number, skip.span.line))
+                .or_insert_with(|| coverage_cause(&skip.reason));
+        }
+        for spec in page_reading.specs {
+            if let Some(effect) = spec.effects.first() {
+                page_claims.insert((page.number, effect.span.line));
+            }
+        }
+    }
     let mut coverage: BTreeMap<CoverageCause, (usize, usize)> = COVERAGE_CAUSES
         .iter()
         .map(|cause| (*cause, (0usize, 0usize)))
@@ -2641,6 +2696,7 @@ pub fn compact_prose(
         let page_spans = reader::sentence_spans(&page.text);
         let page_sentences = reader::sentences(&page.text);
         for ((start, end), sent) in page_spans.into_iter().zip(page_sentences) {
+            let line = page.text[..start].matches('\n').count() + 1;
             let key = (page.number, sent.clone());
             let span_claims = claims_by_span
                 .get(&key)
@@ -2677,6 +2733,7 @@ pub fn compact_prose(
                     .push(sent.clone());
                 sentences.push(CompactSentence {
                     page: page.number,
+                    line,
                     sentence: sent,
                     class: SentenceClass::Essential,
                     first_page: None,
@@ -2701,6 +2758,7 @@ pub fn compact_prose(
                     }
                     sentences.push(CompactSentence {
                         page: page.number,
+                        line,
                         sentence: sent,
                         class: SentenceClass::Entailed,
                         first_page: entailed_claims
@@ -2741,6 +2799,7 @@ pub fn compact_prose(
                         .push(sent.clone());
                     sentences.push(CompactSentence {
                         page: page.number,
+                        line,
                         sentence: sent,
                         class: SentenceClass::Essential,
                         first_page: None,
@@ -2750,6 +2809,7 @@ pub fn compact_prose(
                     duplicate_count += 1;
                     sentences.push(CompactSentence {
                         page: page.number,
+                        line,
                         sentence: sent,
                         class: SentenceClass::Duplicate,
                         first_page: first_dup_page,
@@ -2768,6 +2828,7 @@ pub fn compact_prose(
                     .push(sent.clone());
                 sentences.push(CompactSentence {
                     page: page.number,
+                    line,
                     sentence: sent,
                     class: SentenceClass::Candidate,
                     first_page: None,
@@ -2777,6 +2838,7 @@ pub fn compact_prose(
                 scaffolding_count += 1;
                 sentences.push(CompactSentence {
                     page: page.number,
+                    line,
                     sentence: sent,
                     class: SentenceClass::Scaffolding,
                     first_page: None,
@@ -2786,6 +2848,7 @@ pub fn compact_prose(
                 scaffolding_count += 1;
                 sentences.push(CompactSentence {
                     page: page.number,
+                    line,
                     sentence: sent,
                     class: SentenceClass::Scaffolding,
                     first_page: None,
@@ -2794,13 +2857,32 @@ pub fn compact_prose(
             } else {
                 unparsed_count += 1;
                 let key = sentence_key(&sent);
-                let cause = causes.get(&key).copied().unwrap_or_else(|| {
-                    if read_claims.contains(&key) {
-                        CoverageCause::ClaimNotAdmitted
-                    } else {
-                        fallback_cause(&sent)
-                    }
-                });
+                let cause = page_causes
+                    .get(&(page.number, line))
+                    .copied()
+                    .or_else(|| {
+                        page_claims.contains(&(page.number, line)).then(|| {
+                            claim_not_admitted_cause(
+                                &sent,
+                                page.number,
+                                &candidate_sentences,
+                                wordnet,
+                            )
+                        })
+                    })
+                    .or_else(|| causes.get(&key).copied())
+                    .unwrap_or_else(|| {
+                        if read_claims.contains(&key) {
+                            claim_not_admitted_cause(
+                                &sent,
+                                page.number,
+                                &candidate_sentences,
+                                wordnet,
+                            )
+                        } else {
+                            fallback_cause(&sent)
+                        }
+                    });
                 let entry = coverage.entry(cause).or_default();
                 entry.0 += 1;
                 entry.1 += sent.chars().count();
@@ -2810,6 +2892,7 @@ pub fn compact_prose(
                     .push(sent.clone());
                 sentences.push(CompactSentence {
                     page: page.number,
+                    line,
                     sentence: sent,
                     class: SentenceClass::Unparsed,
                     first_page: None,
