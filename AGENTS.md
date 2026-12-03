@@ -354,6 +354,19 @@ review rules for every change.
     complement flattened into a definition, or a bare-noun object read as a
     property.
 
+39. **A predicate adjective is an adjective before it is a noun.** WordNet's
+    adjective lemmas are loaded and cached (`wn-full 3` / `wn-ask 4`), so
+    `is local`, `is green`, and `is complete` are properties even when the
+    surface is also a noun. Leading temporal/focus adverbs are skipped; a
+    manner adverb before a determiner stays a comment, not a definition.
+    Coordinate predicates keep `property`; clause complements keep `state`.
+    Measured: 40-doc essential **1400**, copula miss **57/4,991**;
+    *The Undivided Universe* 2512 essential, copula miss **522/60,380**,
+    sound, `numbers 180 -> 180`; the HTML5 holdout is sound,
+    `numbers 12 -> 12`, 1842 sentences, 630 essential, 915 claims. Falsifier: a
+    manner adverb becomes a definition, or an adjective predicate is refused
+    because the same surface is a noun.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

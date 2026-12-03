@@ -749,7 +749,10 @@ candidate is visible and never a cut.
 definition is a **property** (a bare predicate adjective or hyphenated shape),
 a **value** (a numeric or proper value), or a **state** (a clause complement or
 progressive). Each is its own claim kind; a clause complement is never flattened
-into a definition, and a bare noun is not a property. A contrast apposition
+into a definition, and a bare noun is not a property. A predicate adjective is
+checked against the adjective lexicon before the same surface is read as a
+noun; a manner adverb before a determiner (`is understandably a welcomed
+addition`) is a comment, not a definition. A contrast apposition
 (`X <verb> Y, not Z`) reads the positive clause and adds one negative candidate
 with the same predicate.
 

@@ -1220,15 +1220,27 @@ candidate with the same predicate. Measured (40 docs): essential **1358**,
 **0**, `sound=true`, `numbers 180 -> 180`, with 8210 sentences, 2478 essential,
 and 3722 claims (`property` 226, `state` 78, `value` 24).
 
-**C7.15 next law (P0).** The external book's copula class is still the largest
-single gap (**554 / 64,287**). The next move is its predicate shapes —
-coordinate predicates (`is local, loopback-only, and dependency-free`) and
-clause complements (`is that ...`, `was whether ...`) — each with its own claim
-kind and a guard that a bare noun is not flattened into a property. Falsifier:
-a clause complement becomes a definition, or a bare-noun object becomes a
-property.
+**C7.15 adjective predicates (landed 2026-12-03).** WordNet's adjective lemmas
+are loaded and cached (`wn-full 3` / `wn-ask 4`), so a predicate adjective is a
+`property` before the same surface is read as a noun. Leading temporal/focus
+adverbs are skipped; a manner adverb before a determiner stays a comment, not a
+definition. Coordinate predicates keep `property`; clause complements keep
+`state`. Measured (40 docs): essential **1400**, copula miss **57 / 4,991**
+(from 88 / 7,796), candidate 666. *The Undivided Universe*: 2512 essential,
+copula miss **522 / 60,380**, sound, `numbers 180 -> 180`. The HTML5 holdout is
+sound, `numbers 12 -> 12`, 1842 sentences, 630 essential, 915 claims, and is a
+checked test (`the_html5_holdout_book_is_sound`).
 
-**C7.10 (after C7.15).** A precision-gated relation admission **per clause**:
+**C7.16 next law (P0).** The external book's remaining copula misses are long
+or relative subjects and clause complements, not adjective homographs. The next
+move is a bounded subject reader: a relative clause (`the view that ... is ...`)
+and a coordinated subject (`A and B are ...`) must be one claim with a named
+subject span, not a silent miss. Falsifier: a relative clause is read as the
+claim subject, or a coordinated subject loses a conjunct. A second prose corpus
+(HTML5) is now in the suite; the next external book must be named before the
+claim generalizes.
+
+**C7.10 (after C7.16).** A precision-gated relation admission **per clause**:
 admit one named relation class only when the extractor's gold precision stays
 at or above the 70% gate; otherwise the named refusal stands. The earlier
 sentence-level one-per-unclaimed-sentence gate was 61% and must be re-measured
