@@ -1620,6 +1620,10 @@ TypeScript construct as it is in Rust.
 **A nullish fallback is one body.** `returns A when present; otherwise B when
 present; otherwise D` carries the values and the default; the first present
 value wins. TypeScript spells `??`, Rust `.or(…).unwrap_or(…)`, Python `or`.
+Each adapter owns its presence test — `??` is nullish, `Option::or`/`unwrap_or`
+is `None`, Python's `or` is truthy — so the sentence is one *shape* with a
+per-language predicate, never a claim that the predicates are equal. All three
+adapters read the body back, so a constructed fallback round-trips.
 The web header sentence is an **input normalisation** to this body — the header
 keys and the declared `Request` are the front-end's, the fallback is the shared
 body — not a separate law. A general fallback over arbitrary expressions writes

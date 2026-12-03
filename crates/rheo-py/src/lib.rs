@@ -1983,6 +1983,64 @@ fn first_block(body: &str) -> Result<(&str, Vec<&str>, &str), String> {
 }
 
 /// A returned expression: reduction, comprehension, or arithmetic.
+/// `a or b or default`: the first present value, or the default. Split at a
+/// top-level ` or ` outside brackets and strings; the adapter owns `or` as its
+/// presence test, the sentence is the shared one.
+fn or_chain(expr: &str) -> Option<(Vec<String>, String)> {
+    let bytes = expr.as_bytes();
+    let mut depth = 0i32;
+    let mut quote: Option<u8> = None;
+    let mut escaped = false;
+    let mut parts: Vec<String> = Vec::new();
+    let mut start = 0usize;
+    let mut at = 0usize;
+    while at < bytes.len() {
+        let ch = bytes[at];
+        if let Some(open) = quote {
+            if escaped {
+                escaped = false;
+            } else if ch == b'\\' {
+                escaped = true;
+            } else if ch == open {
+                quote = None;
+            }
+            at += 1;
+            continue;
+        }
+        match ch {
+            b'\'' | b'"' => quote = Some(ch),
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth -= 1,
+            b'o' if depth == 0
+                && at > 0
+                && bytes[at - 1] == b' '
+                && expr[at..].starts_with("or ") =>
+            {
+                parts.push(expr[start..at - 1].trim().to_string());
+                at += 2;
+                start = at;
+                continue;
+            }
+            _ => {}
+        }
+        at += 1;
+    }
+    parts.push(expr[start..].trim().to_string());
+    if parts.len() < 2 {
+        return None;
+    }
+    let default = parts.pop()?;
+    if default.is_empty()
+        || !rheo_reason::adapter::is_expression(&default)
+        || parts
+            .iter()
+            .any(|part| part.is_empty() || !rheo_reason::adapter::is_expression(part))
+    {
+        return None;
+    }
+    Some((parts, default))
+}
+
 fn expression(name: &str, expr: &str) -> Result<String, String> {
     let expr = expr.trim();
     if let Some(inner) = expr
@@ -2047,6 +2105,14 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
     {
         return Ok(rheo_reason::adapter::arithmetic_sentence(
             name, left, op, right,
+        ));
+    }
+    // A fallback is one value: `a or b or "none"` is the first truthy value,
+    // or the default. The shared sentence is the mechanism; `or` is Python's
+    // spelling of the presence test.
+    if let Some((values, default)) = or_chain(expr) {
+        return Ok(rheo_reason::adapter::fallback_sentence(
+            name, &values, &default,
         ));
     }
     // A value sentence is the shared law, not a Python mechanism: any

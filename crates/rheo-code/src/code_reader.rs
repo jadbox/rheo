@@ -536,6 +536,9 @@ pub fn mechanism_summary(spec: &rheo_reason::spec::Spec) -> Result<String, Strin
         };
         return Ok(format!("keeps `{}` when `{condition}`", filter.subject));
     }
+    if let Some(default) = find(&["fallback_default"]) {
+        return Ok(format!("the first present value, or `{}`", default.object));
+    }
     if let Some(state) = find(&["state"]) {
         let verb = match state.relation.as_str() {
             "append" => "appends to",

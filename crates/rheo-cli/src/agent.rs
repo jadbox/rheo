@@ -1244,10 +1244,10 @@ fn write_construct(
     if path.exists() {
         let existing = std::fs::read_to_string(&path)
             .map_err(|error| format!("{}: {error}", path.display()))?;
-        let signature = if extension == "ts" {
-            format!("function {name}(")
-        } else {
-            format!("fn {name}(")
+        let signature = match extension {
+            "ts" => format!("function {name}("),
+            "py" => format!("def {name}("),
+            _ => format!("fn {name}("),
         };
         if existing.contains(&signature) {
             return Err(format!(
@@ -1624,6 +1624,31 @@ fn adapter_construct(request: &Request) -> Result<Option<ExitCode>, String> {
             return Ok(Some(ExitCode::SUCCESS));
         }
     }
+    // Python is a first-class adapter for reading and writing; its construct
+    // path is the same request model, not a fall-through to Rust.
+    let target_py = target
+        .as_deref()
+        .is_some_and(|file| file.to_ascii_lowercase().ends_with(".py"))
+        || lower.contains("python");
+    if target_py {
+        let prompt = codify(&without_destination(&request.prompt, target.as_deref()))
+            .replace("Python function", "function")
+            .replace("python function", "function")
+            .replace("returns a string that contains ", "returns ");
+        let made = rheo_py::synthesize(&prompt)?;
+        let explanation = rheo_py::explain_function(&made.source, &made.name)?;
+        verify_python(&made.source)?;
+        write_construct(
+            &root,
+            "py",
+            &made.name,
+            &made.source,
+            &explanation,
+            target.as_deref(),
+            request.json,
+        )?;
+        return Ok(Some(ExitCode::SUCCESS));
+    }
     // The builder's literal wrapper is spelling, not a mechanism: `returns a
     // string that contains X` is `returns X`, and `rust function` is
     // `function`. The mechanism itself still comes from the clause grammar.
@@ -1663,6 +1688,34 @@ fn adapter_construct(request: &Request) -> Result<Option<ExitCode>, String> {
         return Ok(Some(ExitCode::SUCCESS));
     }
     Ok(None)
+}
+
+/// `python3 -m py_compile` judges a constructed Python function: the syntax is
+/// the adapter's contract, and the language's own compiler is the oracle.
+fn verify_python(source: &str) -> Result<(), String> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+    let sequence = SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let path = std::env::temp_dir().join(format!(
+        "rheo-py-construct-{}-{sequence}.py",
+        std::process::id()
+    ));
+    std::fs::write(&path, source).map_err(|error| format!("{}: {error}", path.display()))?;
+    let output = std::process::Command::new("python3")
+        .arg("-m")
+        .arg("py_compile")
+        .arg(&path)
+        .output()
+        .map_err(|error| format!("python3 -m py_compile: {error}"))?;
+    let _ = std::fs::remove_file(&path);
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "python3 -m py_compile failed\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        ))
+    }
 }
 
 /// The adapters' construction verb is `make`; `code` is the user's synonym

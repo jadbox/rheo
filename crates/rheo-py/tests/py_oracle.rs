@@ -17,6 +17,47 @@ fn case(tag: &str) -> PathBuf {
 }
 
 #[test]
+fn a_fallback_reads_and_writes_as_one_value() {
+    let made = synthesize(
+        "add a function named pick that returns `a` when present; otherwise `b` when present; otherwise `\"none\"`",
+    )
+    .expect("fallback");
+    assert!(made.source.contains("def pick(a, b):"), "{}", made.source);
+    assert!(
+        made.source.contains("return a or b or \"none\""),
+        "{}",
+        made.source
+    );
+    let explanation = rheo_py::explain_function(&made.source, "pick").expect("explain");
+    assert!(
+        explanation.contains("when present; otherwise")
+            && explanation.contains("otherwise `\"none\"`"),
+        "{explanation}"
+    );
+    // The sentence projects back to the same value: one law, two directions.
+    let spec = rheo_reason::adapter::project_prose("pick", &explanation).expect("project");
+    let back = rheo_py::synthesize_spec("pick", "a, b", &spec).expect("emit");
+    assert_eq!(back.source, made.source);
+    if Command::new("python3").arg("--version").output().is_ok() {
+        let dir = case("fallback");
+        let file = dir.join("pick.py");
+        fs::write(&file, &made.source).unwrap();
+        let out = Command::new("python3")
+            .args(["-m", "py_compile"])
+            .arg(&file)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+#[test]
 fn a_delimiter_scan_is_a_python_loop() {
     let made = synthesize(
         "add a function named last_fence that counts the code fences in text and returns the index of the last fence when the count is odd; otherwise returns null",
