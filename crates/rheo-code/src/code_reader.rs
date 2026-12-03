@@ -851,7 +851,7 @@ fn enclosing_try(body: &str, loop_start: usize) -> bool {
     false
 }
 
-fn matching_brace(text: &str, open: usize) -> Option<usize> {
+pub fn matching_brace(text: &str, open: usize) -> Option<usize> {
     let mut depth = 0usize;
     for (offset, ch) in text[open..].char_indices() {
         match ch {

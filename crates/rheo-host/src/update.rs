@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use rheo_code::code_reader::matching_brace;
 use rheo_rust::update_request;
 
 /// A write is closed when the emitted body, read back, states the same
@@ -1121,23 +1122,6 @@ fn cfg_test_regions(text: &str) -> Vec<&str> {
         from = close + 1;
     }
     out
-}
-
-fn matching_brace(text: &str, open: usize) -> Option<usize> {
-    let mut depth = 0usize;
-    for (offset, ch) in text[open..].char_indices() {
-        match ch {
-            '{' => depth += 1,
-            '}' => {
-                depth = depth.saturating_sub(1);
-                if depth == 0 {
-                    return Some(open + offset);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
 }
 
 /// A `*.test.ts`/`*.spec.ts` under the package must name the function.
