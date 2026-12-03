@@ -720,7 +720,11 @@ is; `xé` is one identifier (the lexer consumes Unicode letters and never slices
 a byte). `whole_value` is token-depth too: a top-level `;` refuses while
 `[0; 4]` is a repetition, a trailing operator/open delimiter refuses, a closing
 delimiter is whole, and a `)` inside a string is data. Interpolation
-substitution and the `LineSyntax`/`mask` deletion remain.
+substitution now splices an `Ident` token (plain template/f-string
+interpolation included; a property, object key/shorthand, string, Rust format
+literal, format spec, or debug spelling refuses), and the `object_inside`
+`$`-peek is deleted. The `LineSyntax`/`mask` deletion remains (the mask field is
+now used only by `argument_is_deferred`).
 
 ### 14.7 Amendment A3 — the goal is semantic, not a shorter line (2026-12-03)
 

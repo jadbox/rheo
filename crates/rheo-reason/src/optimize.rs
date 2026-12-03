@@ -923,7 +923,7 @@ pub fn fold_return_locals_with_syntax(
                     && mention_count_with(&ret, &b.name, syntax) == 1
                     && !later_shadows(&lines, index + 1, at, &b.value, locals, syntax)
                     && pure
-                    && let Some(replaced) = replace_word_with(&ret, &b.name, &b.value, syntax.mask)
+                    && let Some(replaced) = replace_word_with(&ret, &b.name, &b.value, syntax)
                 {
                     ret = replaced;
                     folded_here += 1;
@@ -1001,7 +1001,7 @@ pub fn inline_call_argument_with_syntax(
             && !reads(&b.value, &b.name)
             && !uses_elsewhere(&lines, &b.name, at, syntax)
             && form_allows(&lines, at, &b)
-            && let Some(replaced) = replace_word_with(next, &b.name, &b.value, syntax.mask)
+            && let Some(replaced) = replace_word_with(next, &b.name, &b.value, syntax)
         {
             out.push(replaced);
             inlined += 1;
@@ -1307,98 +1307,87 @@ fn word_count(text: &str, name: &str) -> usize {
         .count()
 }
 
-/// The nearest unmatched opener before `at` is a brace (an object or struct
-/// literal), not a call or an index.
-fn object_inside(text: &str, at: usize, code: &[bool]) -> bool {
-    let bytes = text.as_bytes();
-    let mut depth = 0i32;
-    let mut index = at;
-    while index > 0 {
-        index -= 1;
-        match bytes[index] {
-            b')' | b']' | b'}' => depth += 1,
-            b'(' | b'[' => {
-                if depth == 0 {
-                    return false;
-                }
-                depth -= 1;
-            }
-            b'{' => {
-                if depth == 0 {
-                    // A template `${` or a quoted f-string `{` is an
-                    // interpolation, not an object literal.
-                    let interpolation = bytes.get(index.wrapping_sub(1)) == Some(&b'$')
-                        || !code.get(index).copied().unwrap_or(true);
-                    return !interpolation;
-                }
-                depth -= 1;
-            }
-            _ => {}
-        }
-    }
-    false
-}
-
-/// Replace the one whole-word occurrence of `name` with `value`. A property
-/// name (`obj.name`) is not a read of the binding. A value that is not a
-/// primary expression is parenthesized where a tighter operator or a member
-/// access would otherwise rebind it; a whole condition and a sole call
-/// argument are already delimited, so they keep the bare value.
+/// Replace the one eligible identifier token `name` with `value`. A property
+/// (`obj.name`, `#name`, `Type::name`), an object key or shorthand, a string,
+/// a comment, or a Rust format literal is not a read; a plain template/f-string
+/// interpolation is. A format spec or debug spelling changes the rendered
+/// text, so it refuses. A value that is not a primary expression is
+/// parenthesized where a tighter operator or member access would rebind it.
 fn replace_word(text: &str, name: &str, value: &str) -> Option<String> {
-    replace_word_with(text, name, value, crate::code_source::code_mask)
+    replace_word_with(text, name, value, &RUST_LINE)
 }
 
-fn replace_word_with(
-    text: &str,
-    name: &str,
-    value: &str,
-    mask: fn(&str) -> Vec<bool>,
-) -> Option<String> {
-    let bytes = text.as_bytes();
-    // A name inside a string or a format literal is data: substituting it there
-    // rewrites the text, not the program (`format!("…{verb}…")` is not a use).
-    // An f-string or template interpolation is code, and its row's mask says so.
-    let code = mask(text);
-    let mut at = 0usize;
-    while at + name.len() <= text.len() {
-        let found = text[at..].find(name)? + at;
-        let before = found == 0 || !is_word(bytes[found - 1] as char);
-        let property = found > 0 && matches!(bytes[found - 1], b'.' | b'#');
-        let after =
-            found + name.len() == bytes.len() || !is_word(bytes[found + name.len()] as char);
-        // A struct/object field key or shorthand is not a plain expression:
-        // the field law owns it. `{ count }` is not `{ count(xs) }`.
-        let inside_object = object_inside(text, found, &code);
-        let before_trim = text[..found].trim_end();
-        let after_trim = text[found + name.len()..].trim_start();
-        let field = (before_trim.ends_with('{') || before_trim.ends_with(','))
-            && (after_trim.starts_with('}') || after_trim.starts_with(','));
-        let key = after_trim.starts_with(':');
-        if before
-            && after
-            && !property
-            && !(inside_object && (field || key))
-            && code.get(found).copied().unwrap_or(false)
-        {
-            let insert = if text.trim() == name
-                || primary(value)
-                || whole_condition(text, name)
-                || sole_argument(text, name)
-                || argument_position(text, found, name)
-            {
-                value.to_string()
-            } else {
-                format!("({value})")
-            };
-            let mut out = String::with_capacity(text.len() + insert.len());
-            out.push_str(&text[..found]);
-            out.push_str(&insert);
-            out.push_str(&text[found + name.len()..]);
-            return Some(out);
+fn replace_word_with(text: &str, name: &str, value: &str, syntax: &LineSyntax) -> Option<String> {
+    use crate::line::TokenKind;
+    let tokens = crate::line::lex(syntax.language, text);
+    let mut brace_depth = 0i32;
+    let mut found: Option<(usize, usize)> = None;
+    for (at, token) in tokens.iter().enumerate() {
+        let token_text = &text[token.start..token.end];
+        if token.kind == TokenKind::Delim {
+            match token_text {
+                "{" => {
+                    brace_depth += 1;
+                    continue;
+                }
+                "}" => {
+                    brace_depth -= 1;
+                    continue;
+                }
+                _ => {}
+            }
         }
-        at = found + name.len();
+        if token.kind != TokenKind::Ident || token_text != name {
+            continue;
+        }
+        let prev = tokens[..at]
+            .iter()
+            .rev()
+            .find(|token| token.kind != TokenKind::Comment);
+        let next = tokens[at + 1..]
+            .iter()
+            .find(|token| token.kind != TokenKind::Comment);
+        let prev_text = prev
+            .map(|token| &text[token.start..token.end])
+            .unwrap_or("");
+        let next_text = next
+            .map(|token| &text[token.start..token.end])
+            .unwrap_or("");
+        let property = matches!(prev_text, "." | "?." | "#" | "::");
+        let key = next_text == ":" && brace_depth > 0;
+        let shorthand =
+            brace_depth > 0 && matches!(prev_text, "{" | ",") && matches!(next_text, "}" | ",");
+        if property || key || shorthand {
+            continue;
+        }
+        // A format spec (`{x:x}`) or debug spelling (`{x=}`) is content; the
+        // substitution would change the rendered text, so it refuses.
+        if next.is_some_and(|token| {
+            matches!(token.kind, TokenKind::InterpSpec | TokenKind::InterpDebug)
+        }) {
+            return None;
+        }
+        if found.is_some() {
+            return None;
+        }
+        found = Some((token.start, token.end));
     }
-    None
+    let (start, end) = found?;
+    let insert = if text.trim() == name
+        || primary(value)
+        || whole_condition(text, name)
+        || sole_argument(text, name)
+        || argument_position(text, start, name)
+    {
+        value.to_string()
+    } else {
+        format!("({value})")
+    };
+    let mut out = String::with_capacity(text.len() + insert.len());
+    out.push_str(&text[..start]);
+    out.push_str(&insert);
+    out.push_str(&text[end..]);
+    Some(out)
 }
 
 /// A value that writes nothing: no assignment, mutation, allocation, async,
@@ -3032,12 +3021,16 @@ mod proof_obligation_tests {
         // ASI: no semicolons; the pure index values fold into the template,
         // and the return line is consumed exactly once.
         let source = "if (a) {\n  const first = xs[0]\n  const last = xs[xs.length - 1]\n  return `${first}-${last}`\n}";
-        let (out, folded) = fold_return_locals(source);
+        let (out, folded) = fold_return_locals_with_syntax(source, &["const"], &TS_LINE);
         assert_eq!(folded, 2);
         assert_eq!(out, "if (a) {\n  return `${xs[0]}-${xs[xs.length - 1]}`\n}");
         assert_eq!(out.matches("return ").count(), 1);
         // A call value is a step, not a duplicate.
-        let (out, folded) = fold_return_locals("const p = xs.slice(0, 1)\nreturn `${p}!`");
+        let (out, folded) = fold_return_locals_with_syntax(
+            "const p = xs.slice(0, 1)\nreturn `${p}!`",
+            &["const"],
+            &TS_LINE,
+        );
         assert_eq!(folded, 0);
         assert!(out.contains("const p"), "{out}");
     }
@@ -3662,12 +3655,7 @@ mod tests {
         }
         // The substitution parenthesizes the value before a member access.
         assert_eq!(
-            replace_word_with(
-                "y.strip()",
-                "y",
-                "a or f()",
-                crate::code_source::code_mask_py
-            ),
+            replace_word_with("y.strip()", "y", "a or f()", &super::PY_LINE),
             Some("(a or f()).strip()".to_string())
         );
     }
@@ -4317,6 +4305,43 @@ mod fold_tests {
         let (out, n) = super::argmin_loop(source);
         assert_eq!(n, 1, "{out}");
         assert!(out.contains("(sample - a).abs()"), "{out}");
+    }
+
+    #[test]
+    fn a_substitution_respects_interpolation_tokens() {
+        let replace =
+            |text, name, value, syntax| super::replace_word_with(text, name, value, syntax);
+        assert_eq!(
+            replace("g(name)", "name", "1", &super::RUST_LINE),
+            Some("g(1)".to_string())
+        );
+        assert_eq!(replace("g(\"name\")", "name", "1", &super::RUST_LINE), None);
+        assert_eq!(replace("g(obj.name)", "name", "1", &super::RUST_LINE), None);
+        assert_eq!(
+            replace("g(format!(\"{name}\"))", "name", "1", &super::RUST_LINE),
+            None
+        );
+        assert_eq!(
+            replace("g(f\"{name}\")", "name", "1", &super::PY_LINE),
+            Some("g(f\"{1}\")".to_string())
+        );
+        assert_eq!(
+            replace("g(f\"{name:x}\")", "name", "1", &super::PY_LINE),
+            None
+        );
+        assert_eq!(
+            replace("g(f\"{name=}\")", "name", "1", &super::PY_LINE),
+            None
+        );
+        assert_eq!(
+            replace("g(`x${name}`)", "name", "1", &super::TS_LINE),
+            Some("g(`x${1}`)".to_string())
+        );
+        assert_eq!(
+            replace("g({ name: 1 })", "name", "1", &super::TS_LINE),
+            None
+        );
+        assert_eq!(replace("g({ name })", "name", "1", &super::TS_LINE), None);
     }
 
     #[test]
