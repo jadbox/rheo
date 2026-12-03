@@ -298,6 +298,58 @@ pub struct CheckReport {
 
 /// `check <path>`: explain, project, re-emit, compare — and write nothing.
 /// No cargo, no backup: this is the pre-edit and post-edit probe.
+/// A set of functions in one module whose sentences are the same body: two
+/// names for one program under the laws. Reported, never rewritten: delegation
+/// changes an API shape. Duplicates across modules are not reported — two
+/// route entry points or two adapters may share a body by design; the
+/// meaningful redundancy is two names in one module.
+#[derive(Debug, Clone)]
+pub struct DuplicateBody {
+    pub path: PathBuf,
+    pub sentence: String,
+    pub names: Vec<String>,
+}
+
+/// The same-sentence groups of a TypeScript/JavaScript module set.
+pub fn duplicate_ts_bodies(files: &[PathBuf]) -> Vec<DuplicateBody> {
+    let mut out = Vec::new();
+    for file in files {
+        let Ok(source) = std::fs::read_to_string(file) else {
+            continue;
+        };
+        let mut by_sentence: std::collections::BTreeMap<String, Vec<String>> =
+            std::collections::BTreeMap::new();
+        for name in rheo_ts::function_names(&source) {
+            let Ok(sentence) = rheo_ts::explain_function(&source, &name) else {
+                continue;
+            };
+            // The owner is not the body: two names with one sentence are one
+            // program. The sentence's own words, whitespace-folded, are the
+            // identity.
+            let body = sentence
+                .strip_prefix('`')
+                .and_then(|rest| rest.find('`').map(|close| &rest[close + 1..]))
+                .unwrap_or(&sentence)
+                .trim();
+            let key = body.split_whitespace().collect::<Vec<_>>().join(" ");
+            if key.is_empty() {
+                continue;
+            }
+            by_sentence.entry(key).or_default().push(name);
+        }
+        for (sentence, names) in by_sentence {
+            if names.len() > 1 {
+                out.push(DuplicateBody {
+                    path: file.clone(),
+                    sentence,
+                    names,
+                });
+            }
+        }
+    }
+    out
+}
+
 pub fn check_file(file: &Path) -> Result<CheckReport, String> {
     check_file_lines(file, None)
 }
@@ -3553,6 +3605,41 @@ fn run_test(dir: &Path, filter: Option<&str>) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{check_file, edit_clause, optimize_function, squeezed};
+
+    #[test]
+    fn two_names_for_one_body_in_a_module_are_a_group() {
+        let dir = std::env::temp_dir().join(format!("rheo-dup-a-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.ts");
+        std::fs::write(
+            &file,
+            "export function a(): number {\n  return this.x;\n}\nexport function b(): number {\n  return this.x;\n}\nexport function c(): number {\n  return 2;\n}\n",
+        )
+        .unwrap();
+        let groups = super::duplicate_ts_bodies(std::slice::from_ref(&file));
+        assert_eq!(groups.len(), 1, "{groups:?}");
+        assert_eq!(groups[0].names, vec!["a".to_string(), "b".to_string()]);
+        assert!(groups[0].sentence.contains("this.x"), "{groups:?}");
+        assert_eq!(groups[0].path, file);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_same_body_in_two_modules_is_not_a_duplicate() {
+        let dir = std::env::temp_dir().join(format!("rheo-dup-b-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("one")).unwrap();
+        std::fs::create_dir_all(dir.join("two")).unwrap();
+        let one = dir.join("one/+page.ts");
+        let two = dir.join("two/+page.ts");
+        let body = "export const load = async ({ fetch }) => {\n  await check(fetch);\n};\n";
+        std::fs::write(&one, body).unwrap();
+        std::fs::write(&two, body).unwrap();
+        let groups = super::duplicate_ts_bodies(&[one, two]);
+        assert!(groups.is_empty(), "{groups:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn an_empty_arm_is_a_reachable_no_op() {

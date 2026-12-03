@@ -292,6 +292,17 @@ fn check_dir(dir: &Path, diff: bool, json: bool) -> Result<ExitCode, String> {
         }
         return Ok(ExitCode::FAILURE);
     }
+    // Two names for one body in one module is the concision the corpus
+    // actually contains. It is a report, not a failure: delegation changes an
+    // API shape, so the author decides.
+    let duplicates = rheo_host::update::duplicate_ts_bodies(&files);
+    if !json && !duplicates.is_empty() {
+        println!("same sentence: {} group(s)", duplicates.len());
+        for group in &duplicates {
+            println!("  {}: {}", group.path.display(), group.names.join(" = "));
+            println!("    {}", group.sentence);
+        }
+    }
     if json {
         println!(
             "{}",

@@ -586,6 +586,9 @@ is the record):
   name the gap) are the next optimization step."
 - Item 10 (the prose half) records: "P5.1–P5.6 run the same move calculus
   on the claim ledger; prose is the third projection."
+- **Sequenced after this proposal:** the plantools block (tasks **9.0–9.6**,
+  `docs/plantools.md`) is third-party harness polish, not a consumer named by
+  Phase 0; it runs only after the v2 phases.
 - **Not this proposal:** the body-versus-contract audit (tasks **10.2**) is a
   claim/effect comparison with two citations, not a move: it shares the `Spec`
   and the span, not the `MoveLedger`. It is tracked in item 10, and its first
