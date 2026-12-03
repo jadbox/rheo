@@ -2847,6 +2847,11 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
     if let Some((base, separator)) = plain_join(expr) {
         return Ok(rheo_reason::adapter::join_sentence(name, &base, &separator));
     }
+    if let Some((values, separator)) = literal_list_join(expr) {
+        return Ok(rheo_reason::adapter::list_join_sentence(
+            name, &values, &separator,
+        ));
+    }
     if let Some((base, param, value)) = map_only(expr) {
         return Ok(rheo_reason::adapter::map_sentence(
             name,
@@ -3023,6 +3028,38 @@ fn plain_filter_join(expr: &str) -> Option<FilterJoinClause> {
         map,
         separator.to_string(),
     ))
+}
+
+/// `[a, b, c].join(separator)`: a literal list joined. A comma inside a
+/// call or a nested literal is not a separator.
+fn literal_list_join(expr: &str) -> Option<(Vec<String>, String)> {
+    let close = matching(expr, 0, '[', ']')?;
+    let inner = &expr[1..close];
+    let after = expr[close + 1..].trim();
+    let separator = after.strip_prefix(".join(")?.strip_suffix(')')?.trim();
+    if separator.is_empty() {
+        return None;
+    }
+    let mut values = Vec::new();
+    let bytes = inner.as_bytes();
+    let mut depth = 0i32;
+    let mut start = 0usize;
+    for (at, byte) in bytes.iter().enumerate() {
+        match byte {
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth -= 1,
+            b',' if depth == 0 => {
+                values.push(inner[start..at].trim().to_string());
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    values.push(inner[start..].trim().to_string());
+    if values.len() < 2 || values.iter().any(|value| value.is_empty()) {
+        return None;
+    }
+    Some((values, separator.to_string()))
 }
 
 /// `base.join(separator)`: a join with no element law.
@@ -4466,6 +4503,17 @@ fn ts_expression(body: &rheo_reason::adapter::Body) -> Result<String, String> {
                 "{collection}.map(({param}) => {value}).join({separator})"
             ))
         }
+        Body::ListJoin { values, separator } => {
+            let separator = match separator.as_str() {
+                "newline" => "'\\n'",
+                "comma" => "','",
+                "colon" => "':'",
+                "space" => "' '",
+                "empty" => "''",
+                other => other,
+            };
+            Ok(format!("[{}].join({separator})", values.join(", ")))
+        }
         Body::Join {
             collection,
             separator,
@@ -5075,6 +5123,22 @@ mod tests {
         // A signature-only print has no body at all: the writer's output must
         // not be read as if the return type were one.
         assert!(slice_body("getServerInstructions(): Array<{\n  serverName: string;\n}").is_err());
+    }
+
+    #[test]
+    fn a_literal_list_join_round_trips() {
+        let source = r#"export function cacheKey(provider: string, query: string): string {
+  return [provider, query].join(":");
+}
+"#;
+        let explanation = explain_function(source, "cacheKey").expect("explain");
+        let spec = rheo_reason::adapter::project_prose("t", &explanation).expect("project");
+        let made = synthesize_spec(
+            &spec,
+            "export function cacheKey(provider: string, query: string): string",
+        )
+        .expect("emit");
+        assert_eq!(made.source, source);
     }
 
     #[test]

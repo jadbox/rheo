@@ -2623,6 +2623,7 @@ fn py_source(
         rheo_reason::adapter::Body::FirstIndex { .. } => {
             Err("a first-index is not declared for Python".to_string())
         }
+        Body::ListJoin { .. } => Err("a literal-list join is not declared for Python".to_string()),
         Body::Join {
             collection,
             separator,

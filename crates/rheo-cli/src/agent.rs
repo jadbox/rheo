@@ -1587,8 +1587,18 @@ fn adapter_construct(request: &Request) -> Result<Option<ExitCode>, String> {
             .replace("TypeScript function", "function")
             .replace("typescript function", "function")
             .replace("JavaScript function", "function")
-            .replace("javascript function", "function");
-        if let Ok((made, _, explanation)) = rheo_ts::request_loop(&prompt) {
+            .replace("javascript function", "function")
+            // The literal wrapper is spelling, not a mechanism: the same
+            // rule the Rust construct applies.
+            .replace("returns a string that contains ", "returns ");
+        let ts_made = rheo_ts::request_loop(&prompt);
+        if let Err(reason) = &ts_made {
+            // The target is TypeScript: its refusal is the answer. Falling
+            // through to the Rust adapter named a mechanism the user never
+            // asked for.
+            return Err(reason.clone());
+        }
+        if let Ok((made, _, explanation)) = ts_made {
             let path = target.as_ref().map(|target| {
                 let path = Path::new(target);
                 if path.is_absolute() {

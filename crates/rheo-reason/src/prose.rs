@@ -611,6 +611,32 @@ pub fn render_sentence(
 
 /// `xs.join(S)`: the collection's elements joined by a separator. It is a
 /// render with no element law, not a special case of one.
+/// A literal list joined: `returns the a, b and c joined by S`.
+pub fn list_join_sentence(name: &str, values: &[String], separator: &str) -> String {
+    let list = match values {
+        [] => String::new(),
+        [only] => fence(only),
+        [head, tail @ ..] => {
+            let mut out = fence(head);
+            for value in &tail[..tail.len().saturating_sub(1)] {
+                out.push_str(", ");
+                out.push_str(&fence(value));
+            }
+            if let Some(last) = tail.last() {
+                out.push_str(" and ");
+                out.push_str(&fence(last));
+            }
+            out
+        }
+    };
+    format!(
+        "{} returns the {} joined by {}.",
+        fence(name),
+        list,
+        fence(separator)
+    )
+}
+
 pub fn join_sentence(name: &str, collection: &str, separator: &str) -> String {
     format!(
         "{} returns the {} joined by {}.",

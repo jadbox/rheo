@@ -312,7 +312,10 @@ impl Block {
             // A render is emitted from the `Body` by its language: there is no
             // statement form to lower it to, and inventing one would put one
             // language's spelling in the shared IR.
-            Body::Render { .. } | Body::Join { .. } | Body::FilterJoin { .. } => {
+            Body::Render { .. }
+            | Body::Join { .. }
+            | Body::ListJoin { .. }
+            | Body::FilterJoin { .. } => {
                 return Err("a render is emitted by its language, not lowered".to_string());
             }
             Body::ValueDispatch { .. } => {

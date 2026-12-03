@@ -1597,6 +1597,18 @@ same sentence. The natural-language condition ("the key is not empty") still
 needs the declared comparison; the stage sentence is the declared path, and a
 one-stage filter+join remains its own law.
 
+**A literal list joined is a render.** `returns the a, b and c joined by S`
+projects to one `list_join` body and writes `[a, b, c].join(S)` in TypeScript
+(the Rust and Python adapters refuse it by name until they spell it). Each item
+is an expression, or a noun phrase whose parameter name is the shared identifier
+mapping (`filter type` → `filter_type`); the list has at least two values, so a
+single collection stays the collection-join law. The inferred signature takes
+the bare names as parameters of the join's element type, text; the request never
+stated more, and a caller that passes a number is the compiler's to judge. This
+is the declared path for a faithful spec outside the mechanism table, and the
+literal wrapper (`returns a string that contains …`) is spelling in the
+TypeScript construct as it is in Rust.
+
 **A reduction states its binders.** A language whose reduction is a closure
 names an accumulator and an element (`reduce((sum, x) => …)`); a language with a
 builtin (`sum`, `.sum()`) names none. The sentence states the names when the

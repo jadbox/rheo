@@ -420,6 +420,7 @@ pub(crate) fn synth_rust_body(
                 expected: false,
             })
         }
+        Body::ListJoin { .. } => Err("a literal-list join is not declared for Rust".to_string()),
         Body::Join {
             collection,
             separator,

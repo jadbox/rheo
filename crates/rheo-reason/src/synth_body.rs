@@ -287,6 +287,12 @@ pub enum Body {
         collection: String,
         separator: String,
     },
+    /// A literal list joined: `[a, b, c].join(sep)`. The values are the
+    /// source's own expressions; the join is the separator's.
+    ListJoin {
+        values: Vec<String>,
+        separator: String,
+    },
     /// A filter and a join: `xs.filter(p).join(sep)`. The predicate is the
     /// element law; the copy form is stated because the collect owns the
     /// elements the join consumes.
@@ -433,6 +439,7 @@ fn expression_shaped(spec: &Spec) -> bool {
                 | "first"
                 | "first_index"
                 | "join"
+                | "list_join"
                 | "fold"
                 | "match_value"
                 | "case"
@@ -576,6 +583,25 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
             collection: map.subject.clone(),
             param: map.relation.clone(),
             value: map.object.clone(),
+            separator: join.object.clone(),
+        });
+    }
+    if let Some(join) = spec
+        .effects
+        .iter()
+        .find(|effect| effect.kind == "list_join")
+    {
+        let values: Vec<String> = spec
+            .effects
+            .iter()
+            .filter(|effect| effect.kind == "list_item")
+            .map(|effect| effect.object.clone())
+            .collect();
+        if values.is_empty() {
+            return Err("a join of values needs at least one value".to_string());
+        }
+        return Ok(Body::ListJoin {
+            values,
             separator: join.object.clone(),
         });
     }
@@ -2069,6 +2095,27 @@ pub fn signature(name: &str, body: &Body) -> Signature {
             params: Vec::new(),
             ret: Type::String,
         },
+        Body::ListJoin { values, .. } => {
+            // A value that is a bare name is a parameter; the join's element
+            // law is text, so the default type is the string. A literal or a
+            // call is not a parameter.
+            let mut params: Vec<(String, Type)> = Vec::new();
+            for value in values {
+                let value = value.trim();
+                if !value.is_empty()
+                    && value.chars().all(|ch| ch.is_alphanumeric() || ch == '_')
+                    && !value.chars().next().is_some_and(|ch| ch.is_ascii_digit())
+                    && !params.iter().any(|(name, _)| name == value)
+                {
+                    params.push((value.to_string(), Type::String));
+                }
+            }
+            Signature {
+                name: name.to_string(),
+                params,
+                ret: Type::String,
+            }
+        }
         Body::FilterJoin { collection, .. } => Signature {
             name: name.to_string(),
             params: vec![(collection_param(&collection.clone()), Type::IntSlice)],

@@ -538,6 +538,37 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
             ],
         });
     }
+    // A literal list joined: `returns the provider, the query, the limit,
+    // the page and the filter type joined by a colon`.
+    if let Some((values, separator)) = list_join_clause(text) {
+        let mut effects: Vec<Effect> = values
+            .into_iter()
+            .map(|value| Effect {
+                form: String::new(),
+                binders: String::new(),
+                declaration: String::new(),
+                kind: "list_item",
+                subject: String::new(),
+                relation: String::new(),
+                object: value,
+                span: span.clone(),
+            })
+            .collect();
+        effects.push(Effect {
+            form: String::new(),
+            binders: String::new(),
+            declaration: String::new(),
+            kind: "list_join",
+            subject: String::new(),
+            relation: String::new(),
+            object: separator,
+            span,
+        });
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects,
+        });
+    }
     // A join with no element law: `returns the xs joined by S`. It is a
     // render whose map is the identity, kept as its own body so the reader
     // can re-project it.
@@ -2703,6 +2734,45 @@ fn render_join(text: &str) -> Option<(String, String, String, String)> {
 
 /// A separator is either a quoted code literal or one declared phrase. The
 /// phrase becomes a semantic value (`newline`), never a language's syntax.
+/// `returns the a, b and c joined by S`: a literal list joined. Each item is
+/// an expression, or a noun phrase whose parameter name is the declared
+/// snake-case mapping. The list has at least two values; one value is the
+/// collection join's sentence.
+fn list_join_clause(text: &str) -> Option<(Vec<String>, String)> {
+    let lowered = strip_owner(text).trim_end_matches('.').trim();
+    let rest = lowered.strip_prefix("returns ")?;
+    let (list, separator) = rest.rsplit_once(" joined by ")?;
+    let list = list.replace(" and ", ", ");
+    let mut values = Vec::new();
+    for part in list.split(',') {
+        let part = part.trim().trim_start_matches("the ").trim();
+        let part = unfence(part);
+        if part.is_empty() {
+            return None;
+        }
+        if crate::code_source::is_expression(&part) {
+            values.push(part);
+        } else if part
+            .chars()
+            .all(|ch| ch.is_alphanumeric() || ch == ' ' || ch == '_')
+        {
+            // A noun phrase names a parameter: the shared identifier mapping
+            // (`filter type` -> `filter_type`), never a guessed expression.
+            let name = ident(&part);
+            if name.is_empty() {
+                return None;
+            }
+            values.push(name);
+        } else {
+            return None;
+        }
+    }
+    if values.len() < 2 {
+        return None;
+    }
+    let separator = join_separator(separator.trim())?;
+    Some((values, separator))
+}
 fn join_separator(text: &str) -> Option<String> {
     let text = text.trim().trim_end_matches('.').trim();
     if text.starts_with('`') {
@@ -2720,6 +2790,7 @@ fn join_separator(text: &str) -> Option<String> {
     let value = match phrase {
         "line break" | "newline" | "new line" => "newline",
         "comma" | "commas" => "comma",
+        "colon" | "colons" => "colon",
         "space" => "space",
         "empty string" | "nothing" => "empty",
         _ => return None,
@@ -4354,7 +4425,40 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
     }
     // A render: a map and a join over one set, or a join alone; the inverse of
     // `render_join` and `join_clause`.
+    // A literal list joined: the inverse of `list_join_clause`.
+    if let Some(join) = spec
+        .effects
+        .iter()
+        .find(|effect| effect.kind == "list_join")
+    {
+        let values: Vec<String> = spec
+            .effects
+            .iter()
+            .filter(|effect| effect.kind == "list_item")
+            .map(|effect| format!("`{}`", effect.object))
+            .collect();
+        let list = match values.split_last() {
+            None => String::new(),
+            Some((last, [])) => last.clone(),
+            Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+        };
+        return Ok(format!("returns the {list} joined by {}.", join.object));
+    }
     if let Some(join) = spec.effects.iter().find(|effect| effect.kind == "join") {
+        if let (Some(filter), Some(map)) = (
+            spec.effects.iter().find(|effect| effect.kind == "filter"),
+            spec.effects.iter().find(|effect| effect.kind == "map"),
+        ) {
+            return Ok(format!(
+                "keeps each {} in {} when {} and maps each {} to {}, then joins the results with {}.",
+                filter.declaration,
+                filter.subject,
+                filter.object,
+                map.relation,
+                map.object,
+                join.object
+            ));
+        }
         if let Some(map) = spec.effects.iter().find(|effect| effect.kind == "map") {
             return Ok(format!(
                 "maps each {} in {} to {}, then joins the results with {}.",
@@ -6022,6 +6126,30 @@ mod returned_control_tests {
 #[cfg(test)]
 mod reduction_binder_tests {
     use super::project_prose;
+
+    #[test]
+    fn a_literal_list_join_is_one_render() {
+        let spec = project_prose(
+            "t",
+            "returns the provider, the query, the limit, the page and the filter type joined by a colon.",
+        )
+        .expect("list join");
+        let kinds: Vec<&str> = spec.effects.iter().map(|effect| effect.kind).collect();
+        assert_eq!(
+            kinds,
+            [
+                "list_item",
+                "list_item",
+                "list_item",
+                "list_item",
+                "list_item",
+                "list_join"
+            ]
+        );
+        assert_eq!(spec.effects[0].object, "provider");
+        assert_eq!(spec.effects[4].object, "filter_type");
+        assert_eq!(spec.effects[5].object, "colon");
+    }
 
     #[test]
     fn a_filter_map_join_is_one_render() {

@@ -77,6 +77,8 @@ Each law is a template row; a second emitter reproduces the row without touching
 
 - [x] **8-B8 A filter + map + join render (the third stage).** The projector reads `keeps each x in xs when c and maps each x to v, then joins the results with s`; `Body::FilterJoin` carries the optional projection; Rust, TypeScript, and Python emit the chain (or the comprehension), and the TypeScript and Rust readers re-project it byte-exactly. **Measured:** the webui `serializeHeaders` body `check` **1/1 exact** and a Rust `labels` body **1/1 exact**; an `add` with the declared stage sentence and a signature writes a verified TypeScript body. The faithful prose condition (`the key is not empty`) is still the closed-lexicon boundary, and an opaque quote still needs its declared signature.
 
+- [x] **8-B9 A literal-list join render.** `returns the a, b and c joined by S` is one `list_join` body; TypeScript emits `[a, b, c].join(S)` and the reader round-trips it byte-exactly, while Rust and Python refuse by name. The inferred signature takes the bare names as text parameters, so a faithful spec writes without a declared signature. **Measured:** `generate_cache_key`'s faithful request now writes (the 1 of the 8 that is list-shaped); its body is **1/1 byte-exact**; the other seven still refuse by name; the four-tree reading sweep stays **859/859 exact**.
+
 ### 9. Tooling — after item 8
 
 `docs/plantools.md` is **Proposed (2026-11-29), no implementation**; re-read it against the measured state before starting. It consumes item 8's A1–A4, F1–F3, C1–C3 and R1–R3. Phases are in order; a phase gate is green before the next.
