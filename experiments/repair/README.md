@@ -51,8 +51,9 @@ so single-step cases pay no planner cost.
 - single-step LSP/SARIF/compiler candidates first;
 - planner fallback only for Cargo projects with a compiler-shaped failure;
 - tree backup before search and `undo` after success;
-- a persisted certificate under `.rheo/ledger/<plan>.json`; `rheo-llm
-  check-ledger --root DIR --plan ID` verifies it without rerunning;
+- a persisted certificate under `.rheo/ledger/<plan>.json`; today it is
+  written, not verified (`check-ledger` was removed); the R1
+  `rheo receipt --plan ID` is the verifier;
 - suite oracle (`cargo test` or the user's repro) before accepting;
 - no wrong patch on the frozen set.
 

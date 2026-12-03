@@ -4,7 +4,10 @@
 names. No code before G0. **Amendment A6 (2026-12-03):** the measured slices
 under A2/A4/A5 have landed — 4.15 (operator run, token comments, deferred-slot
 guard, Python fold/call), 4.19, 4.21, 4.22, 4.23/4.23b — while the `MoveLedger`,
-R1, and the fold search remain gated. **Amendment A1 (2026-12-03):** the *measuring half* of
+R1, and the fold search remain gated. **Amendment A7 (2026-12-03):** each
+phase's acceptance must carry the proof of the thing it claims — a paired
+prose/code `Spec`, an operation-coverage denominator, a live-test witness, and
+a rendered prose compaction. R5 leaves the critical path. See §14.9. **Amendment A1 (2026-12-03):** the *measuring half* of
 R3 — C4.1 (law discovery) and C4.8 (the completeness falsifier) — runs now, ahead
 of R1; R3's machinery (C4.2/C4.3/C4.5–C4.7) and the `MoveLedger` stay behind
 Phase 0 and R1. See §14.5.
@@ -284,8 +287,11 @@ both. The reader is the adapter; the ledger is the oracle.
 - [ ] **P5.4 confluence** — the final ledger does not depend on claim order. A
   non-joinable pair is a missing identity/alias law or a real ambiguity.
 - [ ] **P5.5 extraction** — the claim graph extracts to a canonical prose
-  sentence or to the shared `Spec`. The re-extraction is the witness: the same
-  ledger, zero diff.
+  sentence **and** to the shared `Spec`; the document projection is a render
+  by deletion only (duplicates and derived claims, with derivation footnotes;
+  `Unknown` kept), never a paraphrase. The witness is `re-extract(rendered) ==
+  ledger`, zero diff, and every source number preserved outside a cut
+  sentence. A5/A7.
 - [ ] **P5.6 completeness falsifier** — two paraphrases that entail the same
   claim but compact differently → a missing reader/identity law; record the
   pair.
@@ -361,6 +367,11 @@ zeros; yields are measured, never targeted before G0.
 | `public_unknown_recall` | `Unknown` rows that name the missing link ÷ all labeled unknowns | measured |
 | `public_summary_leak` | public answers that narrate instead of tabulate | **0** |
 | `public_genre_gap` | technical yield − public yield | reported |
+| `paired_spec_identity` | paired prose/code fixtures whose `Body::key()`/`Spec` is equal ÷ all paired fixtures | **1.0** |
+| `op_coverage` | accepted bodies with a canonical operation ÷ accepted bodies, per tree | measured; floor set at the first census, never lowered |
+| `live_test_witness` | repairs accepted with a frozen test that was never red or kills no mutant | **0** |
+| `prose_law_coverage` | entailment rules that fire, by connective (conjunction, implication, comparative, quantifier, temporal, causal) | reported; a zero is a named gap |
+| `rendered_doc_faithful` | rendered compactions that add a sentence, paraphrase, or lose a number | **0** |
 
 Baseline: `tasks.md` at the implementing commit — Rust 4347 / 0; Python
 5739/5766; TSX 290/299; tmpagent 1335/1398; prose 2258 claims over 40 docs,
@@ -385,6 +396,13 @@ The proposal is rejected if any of these holds:
 13. A refinement has an unproved obligation, a non-dominating resource
     profile, or a faster algorithm that changes overflow/NaN/order/effects.
 14. A contract repair has no authoritative oracle (test, goal, or doc priority).
+15. A paired prose/code fixture has different `Spec`s and the difference is
+    not a named missing law.
+16. A fold gate ships without an operation-coverage table for its tree.
+17. A repair receipt accepts a frozen test that was never red, and no mutant
+    of the changed operation is killed.
+18. A rendered prose compaction adds a sentence, paraphrases, or loses a
+    number outside a cut sentence.
 
 ## 12. Risks and mitigations
 
@@ -426,23 +444,22 @@ one-month receipt is R1, not the whole arc.
 
 | rollout | month | best-bang scope | benefit | gate |
 | --- | --- | --- | --- | --- |
-| **R1 Repair receipt** | M1 | counters, move types, frozen paths, state hash, local witness, `MoveLedger`, `rheo receipt`, plain receipt, **read-only assess receipt** (operation sequence, contract, goal, named refusal) | “Fix this failing test and prove you didn't cheat — and show what the code *is*.” | `frozen_violation = 0`; a seeded two-step detour greens; a tampered receipt fails; the plain receipt is readable; the assess receipt names the operation and the goal, not only a green test. |
+| **R1 Repair receipt** | M1 | counters, move types, frozen paths, state hash, local witness, `MoveLedger`, `rheo receipt`, plain receipt, **read-only assess receipt** (operation sequence, contract, goal, named refusal) | “Fix this failing test and prove you didn't cheat — and show what the code *is*.” | `frozen_violation = 0`; a seeded two-step detour greens; a tampered receipt fails; the plain receipt is readable; the assess receipt names the operation and the goal, not only a green test; the frozen repro was **red before** and kills a mutant after (A7/C7.3). |
 | **R2 Frontier** | M2, **deferred** | partial order, state hash, adjacency | Deferred: it is a repair heuristic and the only phase whose benefit is a temporary worsening. Reopen only when `detour_needed > 0` on a measured corpus. | Reopened only by a measured `detour_needed`; a read-only assess receipt in R1 covers the month. |
-| **R3 Fold and law graph** | M3 | Rust + TS/Python fixtures; full adapters P1: termination, local confluence, canonical law graph + extraction, `use_coverage` | “The most direct fold” and “why it stopped.” | `project(fold(body)) == project(body)`; law count decreases; every critical pair joins or is named; test green; the TS and Python fixtures return the same law graph; one law with adapter proof predicates, and a per-language *rewrite* branch is a bug; the canonical form names an **operation** with an equivalence witness, and `law_count` is a tie-break, not the objective. |
-| **R4 Prose claim graph** | M4 | 40-doc technical + 6-doc public fixture: claim graph, order independence, re-extract witness, plain document table (default), academic export | Claims with citations, contradiction pairs, and an honest `Unknown`. | `prose_order_drift = 0`; re-extract zero diff; a paraphrase pair names the missing law; the assess intent returns the cited table; public false-conflict precision is 1.0. |
-| **R5 Bounded Gödel step** | M5 | the engine's own `rheo-reason`/`rheo-host`: receipt, `better` predicate, held-out check | The agent reviews itself and proves the rewrite does not regress. | Contract preserved; no step erased; law count or residue improves; test green; a failed receipt reverts. |
+| **R3 Fold and law graph** | M3 | Rust + TS/Python fixtures; full adapters P1: termination, local confluence, canonical law graph + extraction, `use_coverage` | “The most direct fold” and “why it stopped.” | `project(fold(body)) == project(body)`; law count decreases; every critical pair joins or is named; test green; the TS and Python fixtures return the same law graph; one law with adapter proof predicates, and a per-language *rewrite* branch is a bug; the canonical form names an **operation** with an equivalence witness, and `law_count` is a tie-break, not the objective; the **paired spec table** is `N/N` equal and the **`op_coverage`** census is recorded per tree (A7/C7.1–C7.2). |
+| **R4 Prose claim graph** | M4 | 40-doc technical + 6-doc public fixture: claim graph, order independence, re-extract witness, plain document table (default), academic export | Claims with citations, contradiction pairs, and an honest `Unknown`. | `prose_order_drift = 0`; re-extract zero diff; a paraphrase pair names the missing law; the assess intent returns the cited table; public false-conflict precision is 1.0; the rendered document preserves every source number outside a cut sentence (A7/C7.4); the yield is reported with its connective coverage, not as a pass at zero cuts. |
+| **R5 Bounded Gödel step (demo, A7)** | after R6 | the engine's own `rheo-reason`/`rheo-host`: receipt, `better` predicate, held-out check | The agent reviews itself and proves the rewrite does not regress. | Contract preserved; no step erased; law count or residue improves; test green; a failed receipt reverts. Not on the critical path. |
 | **R6 One ledger, three readers** | M6 | machine `rheo receipt`; coder diff + law graph; academic claims; public kept / changed / unknown / why | The same proof serves all three audiences. | One `rheo receipt`; the three views agree; no public claim without a citation; the 20-doc held-out set. |
 | **R7 The last mile** | M7 | refusal `next`, safe by default, doctor, policy file, timeout | The tool is usable by a new user without reading the docs. | A new user can install, run `doctor`, preview a fix, and gate CI with `--strict`; every refusal has a `next`; no write without `--write`. |
 
-**Capability mapping.** R1 covers Phases 0–2; R2 = Phase 3; R3 = Phase 4; R4 = Phase 5; R5–R6 = Phase 6; R7 = the pragmatic surface. The R phases are the shipping order; Phases 0–6 are the capability order. One numbering is enough.
+**Capability mapping.** R1 covers Phases 0–2; R2 = Phase 3; R3 = Phase 4; R4 = Phase 5; R6 = Phase 6; R5 is the Phase-6 demo after R6; R7 = the pragmatic surface. The R phases are the shipping order; Phases 0–6 are the capability order. One numbering is enough.
 
 **Sequencing note.** **Decision: R3 before R4.** The fold is the shared law
 and the code corpus is the exact first consumer; the prose table reuses its
 termination and confluence. If the public fixture fails, swap them. The
-law-discovery loop is in R3, so recursive improvement starts there; R5 is the
-engine rewrite, the capstone. If the year is tight, ship R6–R7 before R5.
-Dependencies: R1 → {R3, R4}; R6 needs R3 and R4; R7 needs R6; R5 needs R1 and
-R3.
+law-discovery loop is in R3, so recursive improvement starts there. R5 is the
+engine-rewrite demo, after R6; the plan no longer calls a droppable step the
+capstone (A7). Dependencies: R1 → {R3, R4}; R6 needs R3 and R4; R7 needs R6.
 
 **R1 — Repair receipt.** The month slice. It turns the DFS into a
 proof-carrying repair: the test is frozen, the state is hashed, every edit has a
@@ -499,13 +516,13 @@ cut without a witness; a claim order that changes the verdict.
 The resident sees what the report says, where it says it, and what it does not
 settle — without reading 30 pages and without a summary that hides the conflict.
 
-**R5 — Bounded Gödel step.** The self-rewrite needs the receipt and the fold.
-The proved predicate is `contract_preserved ∧ no_step_erased ∧
-no_frozen_violation ∧ (law_count_after < law_count_before ∨
+**R5 — Bounded Gödel step (demo, after R6).** The self-rewrite needs the
+receipt and the fold. The proved predicate is `contract_preserved ∧
+no_step_erased ∧ no_frozen_violation ∧ (law_count_after < law_count_before ∨
 residue_after < residue_before) ∧ test_green`. That is a bounded Gödel step,
 not a global utility proof. The law-discovery loop is R3; this is the engine
-rewrite, the capstone. Falsifier: a self-rewrite that passes the test but
-changes the contract.
+rewrite demo, outside the critical path (A7). Falsifier: a self-rewrite that
+passes the test but changes the contract.
 
 **Example.** The agent rewrites one of its own refused bodies from a 40-line loop to `fold(sum)`; the receipt proves the contract is unchanged, no step erased, the law count lower, the suite green, and the held-out corpus better. A second rewrite that would erase a binding is reverted with a named refusal.
 
@@ -784,8 +801,11 @@ prose measurement is **10.3**. **10.3 landed (2026-12-03):** `entailments` adds
 every claim is a derived conjunct of a retained compound is removed only with
 the edge as its invariance allowance. Measured on the 5-book `corpora/text`:
 HTML5 **434 claims, 34 identity pairs, 34 duplicate sentences removed**, 0
-and-elimination; the conjunction fixture removes 1 and is `sound`. The 40-doc
-set is not present; the 5-book figure is the current measurement. **P5.6 is
+and-elimination; the conjunction fixture removes 1 and is `sound`. The 40-doc set is present at
+`crates/rheo-read/tests/gold/prose-docs/` (40 docs, 2258 gate claims, 1081
+compact-admitted claims). Measured at `84188c6`: **1 `identity` pair, 0
+`and-elimination`, 0 sentences removed, 133 `prose_gap` candidates**, 0
+non-sound docs. The 5-book figures are the diagnostic cross-check. **P5.6 is
 instrumented (review-only):** the compact report lists near-duplicate
 candidates over non-scaffolding sentences (bibliography/page-furniture filtered,
 content-word containment witness), labelled `suggested, not observed`; the
@@ -974,6 +994,75 @@ as proof; a benchmark authorizing a semantic change; a cost claim with no
 `ResourceProfile`; a contract repair with no oracle; an equal-profile A4 move
 (`any`, equal profile) refused by A5's strict rule.
 
+### 14.9 Amendment A7 — the super-compiler acceptance (2026-12-03)
+
+**Decision.** Keep the phases and the ledger. Add four **P0 acceptance gates**,
+three P1 items, one deletion, and two corrections. The question is not whether
+the pieces work; it is whether the completed plan *exhibits* one complex. The
+evidence says it does not yet: the 40-doc corpus exists and yields **1
+entailment in 1081 compact-admitted claims (2258 gate claims) with 0 cuts**; no test asserts a paired prose/code
+`Spec`; `goal_violation` has no oracle in the repo; and a real technical
+document (`The_Undivided_universe.md`) loses three numbers and exits 1.
+
+**P0 gates.**
+
+1. **C7.1 paired spec gate.** A table of `(sentence, body, language)` where
+   `project_prose("body", sentence)` and the adapter's body projection return
+   the same `Body::key()`/`Spec`, and both directions re-read. Initial rows:
+   argmin index/element, filter+map+join, boolean quantifier, fallback, digit
+   count, list join, quotient/remainder, guard chain, filter emptiness. A
+   mismatch is a named missing law; a skip is not allowed. R3's gate adds
+   `N/N equal, 0 wrong`.
+2. **C7.2 operation coverage census.** Per tree, every accepted body is a
+   canonical operation or a named refusal cause (`effectful`, `multi_write`,
+   `external_call`, `unknown_type`, `no_operation_row`, …). `op_coverage` and
+   the top causes go in `log.md` with the tree. The first census sets the
+   floor; later runs may not lower it. A fold gate without the table fails.
+3. **C7.3 live-test witness.** R1's frozen repro must be red before the move
+   (digest recorded) and, after it, the covering test either names the changed
+   function or kills a seeded mutant of the changed operation.
+   `Witness::LiveTest { red_before, mutant_killed }`; otherwise the witness is
+   `Unknown`. Freezing a test that never failed is not a proof.
+4. **C7.4 prose yield, render, numeric invariance.** R4 reports
+   `entailed_claim_pairs` **and** `prose_law_coverage` by connective, with the
+   refusal cause for each uncovered class. P5.5 renders a document by deletion
+   only; the witness is `re-extract(rendered) == ledger` and every source
+   number preserved outside a cut sentence. The 40-doc 1/1081 compact baseline is a
+   named gap, not a pass. The Undivided Universe `number_diff` is the first
+   falsifier.
+
+**P1 items.** C7.5 document-set fold (the 40 docs are a set: same key across
+docs, cross-doc contradiction with two citations); C7.6 a counterexample
+corpus (one named fixture per measured wrong rewrite) plus an adapter-thinness
+scan (a `Language::` branch in a shared law must be a proof predicate or a
+spelling table row; a Go surface is lexer + table + one emitter, zero
+engine-law edits); C7.7 the vertical slice (one real file: finding + fold +
+prose update + one receipt, the three views agreeing) as R3's acceptance.
+
+**Deletion.** R5 leaves the critical path. Its predicate is the composition of
+existing checks; a capstone that the plan itself says can be dropped is a demo.
+Keep it after R6, or not at all.
+
+**Corrections.** The 40-doc corpus is present (A3 and tasks 10.3 said absent);
+`docs=40 claims=2258` is the gate count and 1081 is the compact stage. The
+Undivided Universe number loss is a P0 defect (tasks 10.7), and
+`experiments/repair/README.md` still claims a removed `check-ledger` verifies.
+
+**Why.** A7 is the difference between three precise neighbors and one system.
+The paired spec is the one-complex claim made checkable; the coverage
+denominator makes "essential operation" a measurement rather than a slogan; the
+live test makes the receipt honest; the render makes prose a rewrite rather
+than a report. None adds a second law or a second ledger.
+
+**What does not change.** The phases, the `Body` vocabulary, the token seam,
+the one `evidence::Ledger`, and the refusal discipline. R1 remains the first
+shipping slice; A7 tightens what its receipt may claim.
+
+**Falsifier.** A7 is rejected if the paired gate needs a per-language `Spec`; if
+the census cannot name a refusal cause for ≥ 90% of accepted bodies; if the live
+test kills no mutant on a real repair; if the render adds a sentence,
+paraphrases, or loses a number; or if a Go surface needs a core-law branch.
+
 ## 15. Where this belongs in `tasks.md`
 
 Placement (the manager has added item 11 and the cross-references; this section
@@ -1003,5 +1092,7 @@ is the record):
   dead arm or a wrong body); a cut that would change the contract is refused.
   The finding shares the `Spec` and the span, and its witness is the same
   re-extraction.
+- A7's C7.1–C7.7 are item 11's acceptance (the 40-doc measurement is 10.3;
+  the lost-number defect is 10.7); they add no new top-level number.
 - Do not add a new top-level next-work number until Phase 0 names a consumer.
   The program row is enough for consideration.
