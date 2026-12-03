@@ -2932,7 +2932,12 @@ fn optimize_ts_with(
             }
             generated_source
         };
-        if source_laws == 0 && normalize_body(slice) == normalize_body(&candidate) {
+        // A candidate that differs only in layout is not a rewrite: the
+        // normalized body is the same program, and a blank line is not a
+        // finding. Compare before proposing, whatever produced it.
+        // The token stream decides: a candidate that differs only in layout
+        // (a blank line, an indentation) is the same program, not a finding.
+        if squeezed(slice) == squeezed(&candidate) {
             report.unchanged.push(name);
             continue;
         }
@@ -3543,7 +3548,18 @@ fn run_test(dir: &Path, filter: Option<&str>) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{check_file, edit_clause, optimize_function};
+    use super::{check_file, edit_clause, optimize_function, squeezed};
+
+    #[test]
+    fn a_layout_only_candidate_is_not_a_rewrite() {
+        let before = "function f(opts) {\n  const resolved = opts.a ? g(opts.a) : h(opts.b);\n\n  opts.a = resolved.x();\n  return opts;\n}\n";
+        let after = "function f(opts) {\n  const resolved = opts.a ? g(opts.a) : h(opts.b);\n  opts.a = resolved.x();\n  return opts;\n}\n";
+        // A blank line is layout: the token stream is the same program, so the
+        // candidate is `unchanged`, not a rewrite.
+        assert_eq!(squeezed(before), squeezed(after));
+        let rewrite = "function f(opts) {\n  opts.a = (opts.a ? g(opts.a) : h(opts.b)).x();\n  return opts;\n}\n";
+        assert_ne!(squeezed(before), squeezed(rewrite));
+    }
 
     #[test]
     fn a_ts_reduction_tail_is_a_value_not_a_quoted_phrase() {

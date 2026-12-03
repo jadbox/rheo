@@ -2110,10 +2110,22 @@ it is declared, so an unimplemented render or tick is `missing`, not a promise.
 The plan is the honest measure of a program: how many parts the laws discharge
 and which named vocabulary items remain.
 
+**A layout-only candidate is not a rewrite.** The optimizer compares the token
+stream before proposing: a candidate that differs only in a blank line, an
+indentation, or a terminator is the same program and is reported `unchanged`.
+A blank line is not a finding; only a token change is a rewrite.
+
 **A loop's keyword is the source's own.** `async for each x in xs […]` carries
 the asynchronous keyword into the loop statement; TypeScript spells it
 `for await (const x of xs)`, Python `async for x in xs`. The body laws are the
 same; only the header is the language's.
+
+**An empty arm has no step.** An `if` whose block holds only a comment is a
+no-op in execution, but the comment is documentation the sentence cannot carry:
+the reader refuses the arm by name (`an empty arm (a comment-only block) has no
+step; the comment would be dropped`) rather than invent a step or silently
+delete the comment. A rewrite that would drop a comment is refused by the same
+policy.
 
 **A declaration after a value tail restates the body.** A function declaration
 that follows a `return` is hoisted: its position is not an execution step, but a

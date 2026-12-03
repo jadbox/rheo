@@ -619,6 +619,15 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
         // sequence as a whole does not.
         let clause = crate::sequence::first_unknown_clause(text)
             .unwrap_or_else(|| text.trim().chars().take(80).collect());
+        // An empty bracketed arm is a comment-only block: the reader strips
+        // comments, so no step remains, and the writer cannot put the comment
+        // back. That is a boundary, not a missing mechanism.
+        if clause.trim_end().ends_with("[]") {
+            return Err(
+                "an empty arm (a comment-only block) has no step; the comment would be dropped"
+                    .to_string(),
+            );
+        }
         return Err(format!(
             "the clause sequence is outside the declared grammar: `{clause}`"
         ));
