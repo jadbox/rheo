@@ -1517,6 +1517,80 @@ pub fn code_mask_without_templates(text: &str) -> Vec<bool> {
     code_mask_inner(text, false)
 }
 
+/// The mask for a Python source line: a quoted literal is data, but an
+/// f-string's `{…}` interpolation is code. The same row a TypeScript template
+/// uses for `${…}`; the law that reads the name does not change.
+pub fn code_mask_py(text: &str) -> Vec<bool> {
+    let mut mask = code_mask_inner(text, false);
+    let bytes = text.as_bytes();
+    let mut at = 0usize;
+    while at < bytes.len() {
+        if (bytes[at] == b'"' || bytes[at] == b'\'') && is_fstring_prefix(bytes, at) {
+            let quote = bytes[at];
+            let mut cursor = at + 1;
+            while cursor < bytes.len() {
+                if bytes[cursor] == b'\\' {
+                    cursor += 2;
+                    continue;
+                }
+                if bytes[cursor] == quote {
+                    break;
+                }
+                if bytes[cursor] == b'{' {
+                    if bytes.get(cursor + 1) == Some(&b'{') {
+                        cursor += 2;
+                        continue;
+                    }
+                    let start = cursor + 1;
+                    let mut depth = 1usize;
+                    let mut end = start;
+                    while end < bytes.len() && depth > 0 {
+                        match bytes[end] {
+                            b'{' => depth += 1,
+                            b'}' => depth -= 1,
+                            _ => {}
+                        }
+                        end += 1;
+                    }
+                    let inner_end = end.saturating_sub(1);
+                    if inner_end > start {
+                        let inner = &text[start..inner_end];
+                        let inner_mask = code_mask_inner(inner, false);
+                        for (offset, code) in inner_mask.iter().enumerate() {
+                            if *code {
+                                mask[start + offset] = true;
+                            }
+                        }
+                    }
+                    cursor = end;
+                    continue;
+                }
+                cursor += 1;
+            }
+            at = cursor;
+        } else {
+            at += 1;
+        }
+    }
+    mask
+}
+
+/// The quote is an f-string's when it is immediately preceded by `f`/`F`, or
+/// `rf`/`fr` in either case, and that prefix is not the tail of a longer name.
+fn is_fstring_prefix(bytes: &[u8], at: usize) -> bool {
+    if at == 0 {
+        return false;
+    }
+    let previous = bytes[at - 1];
+    if matches!(previous, b'f' | b'F') {
+        return at < 2 || !(bytes[at - 2].is_ascii_alphanumeric() || bytes[at - 2] == b'_');
+    }
+    if matches!(previous, b'r' | b'R') && at >= 2 && matches!(bytes[at - 2], b'f' | b'F') {
+        return at < 3 || !(bytes[at - 3].is_ascii_alphanumeric() || bytes[at - 3] == b'_');
+    }
+    false
+}
+
 fn code_mask_inner(text: &str, templates: bool) -> Vec<bool> {
     let bytes = text.as_bytes();
     let mut mask = vec![true; bytes.len()];

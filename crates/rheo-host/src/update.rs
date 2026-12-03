@@ -1763,9 +1763,10 @@ fn optimize_py_with(
     }
     let source =
         std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
-    let root = file
-        .parent()
-        .ok_or_else(|| format!("{} has no parent directory", file.display()))?;
+    let root = py_test_dir(
+        file.parent()
+            .ok_or_else(|| format!("{} has no parent directory", file.display()))?,
+    );
     // A preview is cheap: it checks the static covering gate and does not run
     // the suite. The write pass also requires the suite to be collectable.
     let (preexisting, ran) = if preview {
@@ -1791,28 +1792,41 @@ fn optimize_py_with(
         // The printed name carries its owner and decorator; the writer emits
         // the source's own `def` spelling.
         let bare = rheo_py::bare_name(&name).to_string();
-        let made = rheo_py::explain_function(&source, &name).and_then(|prose| {
-            let spec = rheo_reason::spec::project_prose("optimize", &prose)?;
-            let params = rheo_py::function_params(&source, &name)
-                .ok_or_else(|| "the function has no parameter list".to_string())?;
-            let ret = rheo_py::function_return(&source, &name);
-            rheo_py::synthesize_spec_with(
-                &bare,
-                &params,
-                ret.as_deref(),
-                rheo_py::is_async(&source, &name),
-                &spec,
-            )
-        });
+        let own = rheo_py::own_text(&source, start, end);
+        // The shared line law runs first, as it does for Rust and TypeScript.
+        // The Python row is syntax: a bare binding, no terminator, `#`.
+        let (lawed, laws) = rheo_reason::optimize::inline_returns_with_syntax(
+            &own,
+            &[""],
+            &rheo_reason::optimize::PY_LINE,
+        );
+        let made: Result<String, String> = if laws > 0 {
+            Ok(lawed)
+        } else {
+            rheo_py::explain_function(&source, &name)
+                .and_then(|prose| {
+                    let spec = rheo_reason::spec::project_prose("optimize", &prose)?;
+                    let params = rheo_py::function_params(&source, &name)
+                        .ok_or_else(|| "the function has no parameter list".to_string())?;
+                    let ret = rheo_py::function_return(&source, &name);
+                    rheo_py::synthesize_spec_with(
+                        &bare,
+                        &params,
+                        ret.as_deref(),
+                        rheo_py::is_async(&source, &name),
+                        &spec,
+                    )
+                })
+                .map(|made| {
+                    rheo_py::with_header_comment(
+                        &made.source,
+                        rheo_py::header_comment(&own).as_deref(),
+                    )
+                })
+        };
         match made {
             Ok(made) => {
-                let made = rheo_py::with_header_comment(
-                    &made.source,
-                    rheo_py::header_comment(&rheo_py::own_text(&source, start, end)).as_deref(),
-                );
-                if rheo_py::normalize_source(&made)
-                    == rheo_py::normalize_source(&rheo_py::own_text(&source, start, end))
-                {
+                if rheo_py::normalize_source(&made) == rheo_py::normalize_source(&own) {
                     report.unchanged.push(name);
                     continue;
                 }
@@ -1940,7 +1954,11 @@ fn rust_source_laws(slice: &str, classes: &rheo_reason::effect::Declared) -> (St
 
 /// The source-law chain for a TypeScript body.
 fn ts_source_laws(slice: &str, classes: &rheo_reason::effect::Declared) -> (String, usize) {
-    let (text, a) = rheo_reason::optimize::inline_returns_with_locals(slice, TS_LOCALS);
+    let (text, a) = rheo_reason::optimize::inline_returns_with_syntax(
+        slice,
+        TS_LOCALS,
+        &rheo_reason::optimize::TS_LINE,
+    );
     let (text, b) = rheo_reason::optimize::fold_return_locals_with_locals(&text, TS_LOCALS);
     let (text, c) = rheo_reason::optimize::inline_condition_binding_with_locals(&text, TS_LOCALS);
     let (text, d) = rheo_reason::optimize::inline_call_argument_with_locals(&text, TS_LOCALS);
@@ -2963,8 +2981,11 @@ fn optimize_ts_with(
         let (source_lawed, source_laws) = ts_source_laws(slice, &classes);
 
         // The print is the canonical fallback for a body no source law fires on.
-        let (generated_source, inlined) =
-            rheo_reason::optimize::inline_returns_with_locals(&generated.source, TS_LOCALS);
+        let (generated_source, inlined) = rheo_reason::optimize::inline_returns_with_syntax(
+            &generated.source,
+            TS_LOCALS,
+            &rheo_reason::optimize::TS_LINE,
+        );
         let (generated_source, _tail_folded) =
             rheo_reason::optimize::fold_return_locals_with_locals(&generated_source, TS_LOCALS);
         let (generated_source, called) =

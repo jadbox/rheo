@@ -544,8 +544,59 @@ pub fn inline_returns(text: &str) -> (String, usize) {
     inline_returns_with_locals(text, ALL_LOCAL_DECLARATIONS)
 }
 
-/// The same law over an adapter's local declarations only.
+/// The line-level spelling of one language for the shared inline law. The
+/// law is the same; the row names how this adapter writes a binding, a
+/// return, and a comment. A bare tail expression is a return only where the
+/// language says so (Rust), never in TypeScript or Python.
+#[derive(Clone, Copy)]
+pub struct LineSyntax {
+    /// A local may be a bare `name = value` (Python) instead of a keyword.
+    pub bare_binding: bool,
+    /// A bare tail expression is the returned value.
+    pub tail: bool,
+    /// The terminators an explicit `return x` may carry, in preference order.
+    pub return_terminators: &'static [&'static str],
+    /// A line carrying this comment prefix is refused, never rewritten.
+    pub comment: &'static str,
+    /// The language's code mask: a quoted literal is data, an interpolation
+    /// inside a template or f-string is code.
+    pub mask: fn(&str) -> Vec<bool>,
+}
+
+pub const RUST_LINE: LineSyntax = LineSyntax {
+    bare_binding: false,
+    tail: true,
+    return_terminators: &[";"],
+    comment: "//",
+    mask: crate::code_source::code_mask,
+};
+pub const TS_LINE: LineSyntax = LineSyntax {
+    bare_binding: false,
+    tail: false,
+    return_terminators: &[";", ""],
+    comment: "//",
+    mask: crate::code_source::code_mask,
+};
+pub const PY_LINE: LineSyntax = LineSyntax {
+    bare_binding: true,
+    tail: false,
+    return_terminators: &[""],
+    comment: "#",
+    mask: crate::code_source::code_mask_py,
+};
+
+/// The same law over an adapter's local declarations only. The Rust row is the
+/// default for the line law's original callers; a TypeScript or Python caller
+/// names its row explicitly.
 pub fn inline_returns_with_locals(text: &str, locals: &[&str]) -> (String, usize) {
+    inline_returns_with_syntax(text, locals, &RUST_LINE)
+}
+
+pub fn inline_returns_with_syntax(
+    text: &str,
+    locals: &[&str],
+    syntax: &LineSyntax,
+) -> (String, usize) {
     let lines: Vec<&str> = text.lines().collect();
     let mut out: Vec<String> = Vec::new();
     let mut inlined = 0usize;
@@ -555,20 +606,38 @@ pub fn inline_returns_with_locals(text: &str, locals: &[&str]) -> (String, usize
         // The line's own leading whitespace: a tab-indented file keeps its
         // tabs, and rebuilding the indent as spaces would miss every binding.
         let indent = &line[..line.len() - line.trim_start().len()];
-        if let Some(b) = local_binding(line, locals)
+        if let Some(b) = local_binding_with(line, locals, syntax)
             && let Some(next) = lines.get(at + 1)
+            // A comment is content: moving a binding line would move or drop
+            // it, so the row that has no host-side comment guard refuses.
+            && !(!syntax.comment.is_empty()
+                && (line.contains(syntax.comment) || next.contains(syntax.comment)))
             && !uses_elsewhere(&lines, &b.name, at)
             && form_allows(&lines, at, &b)
         {
-            // The result is stated two ways: an explicit `return x;`, and the
-            // tail expression `x` — the modern Rust form. One law, both.
             let next = next.trim_end();
-            let tail = next == format!("{indent}{}", b.name);
-            let explicit = next == format!("{indent}return {};", b.name);
-            if tail || explicit {
-                let cue = if explicit { "return " } else { "" };
-                let end = if explicit { ";" } else { "" };
-                out.push(format!("{indent}{cue}{}{end}", b.value));
+            let prefix = format!("{indent}return ");
+            // The return may be the binding itself or an expression that
+            // reads it once: `return f"Hello {name}"` is the same one-use law.
+            // The row's mask decides whether the read is in code (an f-string
+            // or template interpolation) or in quoted data.
+            let explicit = syntax.return_terminators.iter().find_map(|term| {
+                let rest = next.strip_prefix(&prefix)?.strip_suffix(*term)?;
+                if masked_word_count(rest, &b.name, syntax.mask) != 1 {
+                    return None;
+                }
+                let replaced = replace_word_with(rest, &b.name, &b.value, syntax.mask)?;
+                Some((*term, replaced))
+            });
+            let tail = syntax.tail && next == format!("{indent}{}", b.name);
+            if let Some((term, replaced)) = explicit {
+                out.push(format!("{indent}return {replaced}{term}"));
+                inlined += 1;
+                at += 2;
+                continue;
+            }
+            if tail {
+                out.push(format!("{indent}{}", b.value));
                 inlined += 1;
                 at += 2;
                 continue;
@@ -957,11 +1026,76 @@ fn word_count(text: &str, name: &str) -> usize {
 /// primary expression is parenthesized where a tighter operator or a member
 /// access would otherwise rebind it; a whole condition and a sole call
 /// argument are already delimited, so they keep the bare value.
+/// How many whole-word, non-property uses of `name` a masked expression has.
+fn masked_word_count(text: &str, name: &str, mask: fn(&str) -> Vec<bool>) -> usize {
+    let bytes = text.as_bytes();
+    let code = mask(text);
+    let mut count = 0usize;
+    let mut at = 0usize;
+    while at + name.len() <= text.len() {
+        let Some(found) = text[at..].find(name) else {
+            break;
+        };
+        let found = at + found;
+        let before = found == 0 || !is_word(bytes[found - 1] as char);
+        let after =
+            found + name.len() == bytes.len() || !is_word(bytes[found + name.len()] as char);
+        let property = found > 0 && matches!(bytes[found - 1], b'.' | b'#');
+        if before && after && !property && code.get(found).copied().unwrap_or(false) {
+            count += 1;
+        }
+        at = found + name.len();
+    }
+    count
+}
+
+/// The nearest unmatched opener before `at` is a brace (an object or struct
+/// literal), not a call or an index.
+fn object_inside(text: &str, at: usize, code: &[bool]) -> bool {
+    let bytes = text.as_bytes();
+    let mut depth = 0i32;
+    let mut index = at;
+    while index > 0 {
+        index -= 1;
+        match bytes[index] {
+            b')' | b']' | b'}' => depth += 1,
+            b'(' | b'[' => {
+                if depth == 0 {
+                    return false;
+                }
+                depth -= 1;
+            }
+            b'{' => {
+                if depth == 0 {
+                    // A template `${` or a quoted f-string `{` is an
+                    // interpolation, not an object literal.
+                    let interpolation = bytes.get(index.wrapping_sub(1)) == Some(&b'$')
+                        || !code.get(index).copied().unwrap_or(true);
+                    return !interpolation;
+                }
+                depth -= 1;
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 fn replace_word(text: &str, name: &str, value: &str) -> Option<String> {
+    replace_word_with(text, name, value, crate::code_source::code_mask)
+}
+
+fn replace_word_with(
+    text: &str,
+    name: &str,
+    value: &str,
+    mask: fn(&str) -> Vec<bool>,
+) -> Option<String> {
     let bytes = text.as_bytes();
     // A name inside a string or a format literal is data: substituting it there
     // rewrites the text, not the program (`format!("…{verb}…")` is not a use).
-    let code = crate::code_source::code_mask(text);
+    // An f-string or template interpolation is code, and its row's mask says so.
+    let code = mask(text);
     let mut at = 0usize;
     while at + name.len() <= text.len() {
         let found = text[at..].find(name)? + at;
@@ -969,8 +1103,22 @@ fn replace_word(text: &str, name: &str, value: &str) -> Option<String> {
         let property = found > 0 && matches!(bytes[found - 1], b'.' | b'#');
         let after =
             found + name.len() == bytes.len() || !is_word(bytes[found + name.len()] as char);
-        if before && after && !property && code.get(found).copied().unwrap_or(false) {
-            let insert = if primary(value)
+        // A struct/object field key or shorthand is not a plain expression:
+        // the field law owns it. `{ count }` is not `{ count(xs) }`.
+        let inside_object = object_inside(text, found, &code);
+        let before_trim = text[..found].trim_end();
+        let after_trim = text[found + name.len()..].trim_start();
+        let field = (before_trim.ends_with('{') || before_trim.ends_with(','))
+            && (after_trim.starts_with('}') || after_trim.starts_with(','));
+        let key = after_trim.starts_with(':');
+        if before
+            && after
+            && !property
+            && !(inside_object && (field || key))
+            && code.get(found).copied().unwrap_or(false)
+        {
+            let insert = if text.trim() == name
+                || primary(value)
                 || whole_condition(text, name)
                 || sole_argument(text, name)
                 || argument_position(text, found, name)
@@ -1542,7 +1690,38 @@ struct Binding {
 /// `  let x = e;`, `  const x = e;`, `  var x = e;`, or an annotated
 /// declaration (`x: T = e`) with a single-line value.
 fn binding(line: &str) -> Option<Binding> {
+    binding_with(line, false)
+}
+
+fn binding_with(line: &str, bare: bool) -> Option<Binding> {
     let trimmed = line.trim();
+    // A bare binding is Python's `name = value`: no keyword, no annotation,
+    // no tuple, no chained assignment, no statement separator.
+    if bare {
+        let (left, value) = trimmed.split_once(" = ")?;
+        let name = left.trim();
+        if name.is_empty()
+            || left.contains([':', '(', ')', ',', '[', ']'])
+            || value.contains(" = ")
+            || value.contains(';')
+        {
+            return None;
+        }
+        let value = value.trim();
+        if value.is_empty()
+            || !name
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        {
+            return None;
+        }
+        return Some(Binding {
+            name: name.to_string(),
+            value: value.to_string(),
+            keyword: "",
+            annotation: false,
+        });
+    }
     let (rest, keyword) = trimmed
         .strip_prefix("let ")
         .map(|rest| (rest, "let"))
@@ -1587,6 +1766,11 @@ const ALL_LOCAL_DECLARATIONS: &[&str] = &["let", "const", "var"];
 /// the sentence carries its name.
 fn local_binding(line: &str, locals: &[&str]) -> Option<Binding> {
     let binding = binding(line)?;
+    locals.contains(&binding.keyword).then_some(binding)
+}
+
+fn local_binding_with(line: &str, locals: &[&str], syntax: &LineSyntax) -> Option<Binding> {
+    let binding = binding_with(line, syntax.bare_binding)?;
     locals.contains(&binding.keyword).then_some(binding)
 }
 
@@ -2405,6 +2589,103 @@ mod tests {
         // A returned expression that is not the binding stays.
         let (_, n) = inline_returns("    let out = value * 2;\n    out + 1");
         assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn a_python_binding_inlines_into_its_return() {
+        let (text, n) = inline_returns_with_syntax("    y = x * 2\n    return y", &[""], &PY_LINE);
+        assert_eq!(text, "    return x * 2");
+        assert_eq!(n, 1);
+        // A bare tail is a statement in Python, not a return.
+        let (_, n) = inline_returns_with_syntax("    y = x * 2\n    y", &[""], &PY_LINE);
+        assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn a_python_fstring_read_is_code_and_a_plain_string_is_data() {
+        let (text, n) = inline_returns_with_syntax(
+            "    name = user.name\n    return f\"Hello {name}\"",
+            &[""],
+            &PY_LINE,
+        );
+        assert_eq!(n, 1);
+        assert_eq!(text, "    return f\"Hello {user.name}\"");
+        let (_, n) = inline_returns_with_syntax(
+            "    name = user.name\n    return \"Hello name\"",
+            &[""],
+            &PY_LINE,
+        );
+        assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn a_rust_format_string_is_not_an_interpolation() {
+        let source = "    let name = user.name;\n    return format!(\"Hello {name}\");";
+        let (_, n) = inline_returns_with_locals(source, &["let"]);
+        assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn a_typescript_template_read_is_code() {
+        let (text, n) = inline_returns_with_syntax(
+            "  const name = user.name;\n  return `Hello ${name}`;",
+            &["let", "const", "var"],
+            &TS_LINE,
+        );
+        assert_eq!(n, 1);
+        assert_eq!(text, "  return `Hello ${user.name}`;");
+    }
+
+    #[test]
+    fn a_python_comment_is_not_moved() {
+        for source in [
+            "    y = x * 2  # note\n    return y",
+            "    y = x * 2\n    return y  # note",
+        ] {
+            let (_, n) = inline_returns_with_syntax(source, &[""], &PY_LINE);
+            assert_eq!(n, 0, "{source}");
+        }
+    }
+
+    #[test]
+    fn a_python_two_use_or_annotated_binding_is_kept() {
+        let (_, n) =
+            inline_returns_with_syntax("    y = x * 2\n    z = y\n    return y", &[""], &PY_LINE);
+        assert_eq!(n, 0);
+        let (_, n) =
+            inline_returns_with_syntax("    y: int = x * 2\n    return y", &[""], &PY_LINE);
+        assert_eq!(n, 0);
+        let (_, n) =
+            inline_returns_with_syntax("    y = (x\n        * 2)\n    return y", &[""], &PY_LINE);
+        assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn a_python_await_is_carried_not_dropped() {
+        let (text, n) =
+            inline_returns_with_syntax("    y = await f()\n    return y", &[""], &PY_LINE);
+        assert_eq!(text, "    return await f()");
+        assert_eq!(n, 1);
+    }
+
+    #[test]
+    fn a_typescript_tail_is_not_a_return() {
+        let (text, n) = inline_returns_with_syntax(
+            "  const y = x * 2\n  y",
+            &["let", "const", "var"],
+            &TS_LINE,
+        );
+        assert_eq!(n, 0);
+        assert!(text.contains("const y"));
+        // The explicit TS return still inlines, with or without the semicolon.
+        for source in [
+            "  const y = x * 2;\n  return y;",
+            "  const y = x * 2\n  return y",
+        ] {
+            let (text, n) = inline_returns_with_syntax(source, &["let", "const", "var"], &TS_LINE);
+            assert_eq!(n, 1, "{source}");
+            assert!(text.contains("return x * 2"), "{text}");
+        }
     }
 
     #[test]
