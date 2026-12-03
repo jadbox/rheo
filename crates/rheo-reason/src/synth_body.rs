@@ -162,6 +162,62 @@ pub struct Transform {
     pub binders: Option<(String, String)>,
 }
 
+/// Replace whole-identifier occurrences of `name` with `canonical`, leaving a
+/// field/method name (`.name`) and a quoted text alone. A missed rename is a
+/// missed identity; a false rename is a false identity, so quoted text is never
+/// touched and `.name` is not a binder read.
+fn rename_binder(text: &str, name: &str, canonical: &str) -> String {
+    if name.is_empty()
+        || !name
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        || text.contains('"')
+        || text.contains('\'')
+        || text.contains('`')
+    {
+        return text.to_string();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0usize;
+    while at < text.len() {
+        if text[at..].starts_with(name) {
+            let before = text[..at].chars().next_back();
+            let after = text[at + name.len()..].chars().next();
+            let skip = before.is_some_and(|ch| {
+                ch.is_ascii_alphanumeric() || ch == '_' || ch == '.' || ch == ':'
+            }) || after.is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == '_');
+            if !skip {
+                out.push_str(canonical);
+                at += name.len();
+                continue;
+            }
+        }
+        let ch = text[at..].chars().next().expect("in bounds");
+        out.push(ch);
+        at += ch.len_utf8();
+    }
+    out
+}
+
+impl Filter {
+    /// Rename the element binding inside the predicate/threshold and canonicalise
+    /// the stored binding, so the key does not depend on the source's name.
+    fn rename(&mut self, name: &str, canonical: &str) {
+        match self {
+            Filter::Lt(threshold, binder) | Filter::Gt(threshold, binder) => {
+                *threshold = rename_binder(threshold, name, canonical);
+                if binder.as_deref() == Some(name) {
+                    *binder = Some(canonical.to_string());
+                }
+            }
+            Filter::Expr(predicate, binder) => {
+                *predicate = rename_binder(predicate, name, canonical);
+                *binder = Some(canonical.to_string());
+            }
+        }
+    }
+}
+
 impl Transform {
     /// Erase the spelling fields the operation does not depend on: the prefix
     /// statements, the closure's binders, and the source's `copied`/`cloned`/
@@ -172,6 +228,19 @@ impl Transform {
         self.map_ref = false;
         self.copied = false;
         self.cloned = false;
+        if let Some(binder) = self
+            .filter
+            .as_ref()
+            .and_then(Filter::binder)
+            .map(str::to_string)
+            && let Some(filter) = &mut self.filter
+        {
+            filter.rename(&binder, "_0");
+        }
+        if let Some((param, value)) = &mut self.map {
+            *value = rename_binder(value, param, "_0");
+            *param = "_0".to_string();
+        }
     }
 
     /// A map value that reads the element (`item.cents`, `item.label()`) borrows
@@ -206,6 +275,62 @@ impl Body {
         match self {
             Body::Reduce { transform, .. } => transform.clear_spelling(),
             Body::Transform(transform) => transform.clear_spelling(),
+            Body::FoldBy(fold) => {
+                fold.value = rename_binder(&fold.value, &fold.binder_a, "_0");
+                fold.value = rename_binder(&fold.value, &fold.binder_b, "_1");
+                fold.binder_a = "_0".to_string();
+                fold.binder_b = "_1".to_string();
+            }
+            Body::Quantify {
+                pattern, condition, ..
+            } => {
+                *condition = rename_binder(condition, pattern, "_0");
+                *pattern = "_0".to_string();
+            }
+            Body::First {
+                item, condition, ..
+            }
+            | Body::FirstIndex {
+                item, condition, ..
+            } => {
+                *condition = rename_binder(condition, item, "_0");
+                *item = "_0".to_string();
+            }
+            Body::Render { param, value, .. } => {
+                *value = rename_binder(value, param, "_0");
+                *param = "_0".to_string();
+            }
+            Body::FilterJoin {
+                param,
+                condition,
+                map,
+                ..
+            } => {
+                *condition = rename_binder(condition, param, "_0");
+                *param = "_0".to_string();
+                if let Some((map_param, map_value)) = map {
+                    *map_value = rename_binder(map_value, map_param, "_1");
+                    *map_param = "_1".to_string();
+                }
+            }
+            Body::LoopThen {
+                pattern,
+                value,
+                tail,
+                ..
+            } => {
+                *value = rename_binder(value, pattern, "_0");
+                *tail = rename_binder(tail, pattern, "_0");
+                *pattern = "_0".to_string();
+            }
+            Body::Fold { acc, tail, .. } => {
+                if let (Some(acc), Some(tail)) = (acc, tail) {
+                    *tail = rename_binder(tail, acc, "_0");
+                    *acc = "_0".to_string();
+                }
+            }
+            // A sequence's statements own binders the key does not yet
+            // alpha-normalise; a named gap, never a silent merge.
             _ => {}
         }
     }
@@ -2928,6 +3053,41 @@ mod tests {
             identity: None,
         };
         assert_ne!(base.key(), other.key());
+    }
+
+    #[test]
+    fn a_body_key_erases_binder_names() {
+        let make = |param: &str| Body::Reduce {
+            collection: "values".to_string(),
+            reduction: Reduction::Sum,
+            transform: Transform {
+                collection: "values".to_string(),
+                filter: Some(Filter::Expr(
+                    format!("{param} % 2 == 0"),
+                    Some(param.to_string()),
+                )),
+                map: Some((param.to_string(), format!("{param}.item"))),
+                map_ref: false,
+                fallible: false,
+                copied: false,
+                cloned: false,
+                prefix: Vec::new(),
+                binders: None,
+            },
+            identity: Some("0".to_string()),
+        };
+        assert_eq!(make("x").key(), make("element").key());
+        // A field named like the binder is not the binder: `_0.item`, not
+        // `_0._0`.
+        let key = make("item").key();
+        assert!(key.contains("_0.item"), "{key}");
+        assert!(!key.contains("_0._0"), "{key}");
+        // A different map value is a different operation.
+        let mut other = make("x");
+        if let Body::Reduce { transform, .. } = &mut other {
+            transform.map = Some(("x".to_string(), "x.other".to_string()));
+        }
+        assert_ne!(make("x").key(), other.key());
     }
 
     #[test]
