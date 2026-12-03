@@ -725,9 +725,12 @@ interpolation included; a property, object key/shorthand, string, Rust format
 literal, format spec, or debug spelling refuses), and the `object_inside`
 `$`-peek is deleted. `argument_is_deferred` now splits top-level commas from `Delim` tokens and
 `deferred` reads closure/lambda/arrow/comprehension/conditional/short-circuit/
-store tokens. `LineSyntax` loses `mask` and `comment`; the remaining row flags
-(`bare_binding`, `tail`, `return_terminators`, `template`) are the
-return/binding syntax, the next slice.
+store tokens. The return/binding row is token-derived too: a bare `Assign`
+gated by the locals table, a `ReturnKw` plus the last `Terminator`, a bare tail
+from `Language::implicit_tail()` (Rust only), and a template from its
+`InterpOpen`/`InterpClose` tokens. `LineSyntax` holds only `language`; the
+string flags are gone. The wrapper-to-`Language` collapse and the now-unused
+`line::*_mask` helpers are the next cleanup.
 
 ### 14.7 Amendment A3 — the goal is semantic, not a shorter line (2026-12-03)
 

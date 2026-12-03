@@ -15,6 +15,14 @@ pub enum Language {
     Go,
 }
 
+impl Language {
+    /// Only Rust returns a bare tail expression; TypeScript, Python, and Go
+    /// require an explicit `return`.
+    pub fn implicit_tail(self) -> bool {
+        matches!(self, Language::Rust)
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TokenKind {
     Ident,

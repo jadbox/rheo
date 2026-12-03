@@ -585,46 +585,21 @@ pub fn inline_returns(text: &str) -> (String, usize) {
 pub struct LineSyntax {
     /// The adapter's token language; the mask and interpolation are tokens.
     pub language: crate::line::Language,
-    /// A local may be a bare `name = value` (Python) instead of a keyword.
-    pub bare_binding: bool,
-    /// A bare tail expression is the returned value.
-    pub tail: bool,
-    /// The terminators an explicit `return x` may carry, in preference order.
-    pub return_terminators: &'static [&'static str],
-    /// The row writes a single-interpolation template the return law may
-    /// substitute into: a TypeScript backtick or a Python f-string.
-    pub template: bool,
 }
 
 pub const RUST_LINE: LineSyntax = LineSyntax {
     language: crate::line::Language::Rust,
-    bare_binding: false,
-    tail: true,
-    return_terminators: &[";"],
-    template: false,
 };
 pub const TS_LINE: LineSyntax = LineSyntax {
     language: crate::line::Language::Ts,
-    bare_binding: false,
-    tail: false,
-    return_terminators: &[";", ""],
-    template: true,
 };
 pub const PY_LINE: LineSyntax = LineSyntax {
     language: crate::line::Language::Python,
-    bare_binding: true,
-    tail: false,
-    return_terminators: &[""],
-    template: true,
 };
 /// Go is the fourth-language seam test, not a wired adapter: `x := v` is a
 /// fresh local, `x = v` is a reassignment.
 pub const GO_LINE: LineSyntax = LineSyntax {
     language: crate::line::Language::Go,
-    bare_binding: false,
-    tail: false,
-    return_terminators: &[";", ""],
-    template: false,
 };
 
 /// The same law over an adapter's local declarations only. The Rust row is the
@@ -659,21 +634,33 @@ pub fn inline_returns_with_syntax(
             && form_allows(&lines, at, &b)
         {
             let next = next.trim_end();
-            let prefix = format!("{indent}return ");
+            use crate::line::TokenKind;
+            let tokens = crate::line::lex(syntax.language, next);
             // Two shapes only: the return is exactly the name, or the whole
             // expression is one template whose only interpolation is the name.
             // A wider expression can reorder a call, short-circuit it, defer
             // it, or rewrite a store target; it is not this law.
-            let explicit = syntax.return_terminators.iter().find_map(|term| {
-                let rest = next.strip_prefix(&prefix)?.strip_suffix(*term)?.trim();
-                let replaced = if rest == b.name {
-                    b.value.clone()
-                } else {
-                    substituted_template(rest, &b.name, &b.value, syntax)?
-                };
-                Some((*term, replaced))
-            });
-            let tail = syntax.tail && next == format!("{indent}{}", b.name);
+            let explicit = tokens
+                .iter()
+                .find(|token| token.kind == TokenKind::ReturnKw)
+                .and_then(|ret| {
+                    let term = tokens
+                        .iter()
+                        .rev()
+                        .find(|token| token.kind == TokenKind::Terminator);
+                    let end = term.map(|token| token.start).unwrap_or(next.len());
+                    let rest = next[ret.end..end].trim();
+                    let terminator = term
+                        .map(|token| &next[token.start..token.end])
+                        .unwrap_or("");
+                    let replaced = if rest == b.name {
+                        b.value.clone()
+                    } else {
+                        substituted_template(rest, &b.name, &b.value, syntax)?
+                    };
+                    Some((terminator, replaced))
+                });
+            let tail = syntax.language.implicit_tail() && next == format!("{indent}{}", b.name);
             if let Some((term, replaced)) = explicit {
                 out.push(format!("{indent}return {replaced}{term}"));
                 inlined += 1;
@@ -704,9 +691,6 @@ fn substituted_template(
     value: &str,
     syntax: &LineSyntax,
 ) -> Option<String> {
-    if !syntax.template {
-        return None;
-    }
     let text = text.trim();
     // The insert must not change the literal's delimiter or open a second
     // interpolation.
@@ -2078,8 +2062,12 @@ fn binding_with(line: &str, syntax: &LineSyntax) -> Option<Binding> {
         return None;
     }
 
-    // Python: a bare `name = value`; no keyword, annotation, tuple, or chain.
-    if syntax.bare_binding {
+    // A bare `name = value` has no declaration keyword; the caller's locals
+    // table decides whether `""` is a local (Python) or a reassignment.
+    if code
+        .first()
+        .is_some_and(|token| token.kind == TokenKind::Ident)
+    {
         if at != 1 {
             return None;
         }
@@ -4355,6 +4343,29 @@ mod fold_tests {
         let (out, n) = super::argmin_loop(source);
         assert_eq!(n, 1, "{out}");
         assert!(out.contains("(sample - a).abs()"), "{out}");
+    }
+
+    #[test]
+    fn a_return_and_binding_row_is_token_derived() {
+        let (out, n) =
+            super::inline_returns_with_syntax("let x = 1;\nreturn x;", &["let"], &super::RUST_LINE);
+        assert_eq!((out.as_str(), n), ("return 1;", 1));
+        let (out, n) =
+            super::inline_returns_with_syntax("let x = 1\nreturn x", &["let"], &super::TS_LINE);
+        assert_eq!((out.as_str(), n), ("return 1", 1));
+        let (out, n) = super::inline_returns_with_syntax("x = 1\nreturn x", &[""], &super::PY_LINE);
+        assert_eq!((out.as_str(), n), ("return 1", 1));
+        let (_, n) = super::inline_returns_with_syntax(
+            "x = 1\nreturn x",
+            &["let", "const", "var"],
+            &super::TS_LINE,
+        );
+        assert_eq!(n, 0, "a bare assignment is not a TS local");
+        let (out, n) =
+            super::inline_returns_with_syntax("let x = 1;\nx", &["let"], &super::RUST_LINE);
+        assert_eq!((out.as_str(), n), ("1", 1), "a Rust bare tail is a return");
+        let (_, n) = super::inline_returns_with_syntax("let x = 1\nx", &["let"], &super::TS_LINE);
+        assert_eq!(n, 0, "a TS bare tail is not a return");
     }
 
     #[test]
