@@ -776,7 +776,10 @@ doc/body guard mismatch in `fracture.rs:50` (doc 1.8 versus body 1.75 plus a
 cohesion clause) that is a real gameplay bug. The landed operation
 laws are the boolean accumulator (4.17), the partial `Min`/`Max` (4.22), the
 sort-then-first refinement (4.19), and the argmin source law + `Body::ArgMin`
-(4.23/4.23b); the contract predicate is tasks 10.4.
+(4.23/4.23b). The contract predicate (10.4) is landed for Rust: the real
+`fracture.rs:50` reports the doc's `energy >= 1.8` against the body's `1.75`
+with both citations; a prose doc with one fenced threshold is partial and only
+the shared-lhs difference is claimed, never a per-phrase alias.
 
 ### 14.8 Amendment A5 — one refinement object, not a cost row (2026-12-03)
 

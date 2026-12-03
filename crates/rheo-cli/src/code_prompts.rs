@@ -1777,8 +1777,12 @@ fn contract_line(
     match verdict {
         Verdict::Satisfied => Some(ContractLine::Holds),
         Verdict::Violated {
-            law, source_span, ..
-        } => Some(ContractLine::Violated(format!("`{law}` at {source_span}"))),
+            law,
+            doc_span,
+            source_span,
+        } => Some(ContractLine::Violated(format!(
+            "`{law}` at {source_span} (doc {doc_span})"
+        ))),
         Verdict::Refused(reason) if reason.starts_with("no ") => None,
         Verdict::Refused(reason) => Some(ContractLine::Refused(reason)),
     }

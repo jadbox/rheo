@@ -218,6 +218,9 @@ pub fn body_facts(source: &str, name: &str) -> Option<(BodyFacts, usize)> {
 
 /// Check the documented contract against the body.
 pub fn check(doc: &str, source: &str, name: &str, doc_span: &str) -> Verdict {
+    if let Some(verdict) = return_guard(doc, source, name, doc_span) {
+        return verdict;
+    }
     let contract = contract_from_doc(doc);
     if !contract.panics && !contract.safety && !contract.errors {
         return Verdict::Refused("no # Panics, # Safety, or # Errors section".to_string());
@@ -286,6 +289,482 @@ pub fn check(doc: &str, source: &str, name: &str, doc_span: &str) -> Verdict {
 /// The source with comment and literal contents replaced by spaces. The length
 /// and every newline are preserved, so offsets, line numbers, and slices stay
 /// valid; extraction reads the same bytes from the original.
+/// A closed boolean predicate: the document's claim and the body's return.
+/// The splitter reads `||`, `&&`, `!`, parentheses, and a numeric threshold;
+/// an opaque leaf is compared by its canonical text, never evaluated.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Pred {
+    Leaf(String),
+    Threshold {
+        lhs: String,
+        op: String,
+        value: String,
+    },
+    Not(Box<Pred>),
+    And(Box<Pred>, Box<Pred>),
+    Or(Box<Pred>, Box<Pred>),
+}
+
+impl std::fmt::Display for Pred {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Pred::Leaf(text) => write!(f, "{text}"),
+            Pred::Threshold { lhs, op, value } => write!(f, "{lhs} {op} {value}"),
+            Pred::Not(inner) => write!(f, "!({inner})"),
+            Pred::And(left, right) => write!(f, "({left} && {right})"),
+            Pred::Or(left, right) => write!(f, "({left} || {right})"),
+        }
+    }
+}
+
+impl Pred {
+    fn parse(text: &str) -> Self {
+        let text = strip_outer_parens(text.trim());
+        if let Some((left, right)) = split_top(text, "||") {
+            return Pred::Or(Box::new(Pred::parse(left)), Box::new(Pred::parse(right)));
+        }
+        if let Some((left, right)) = split_top(text, "&&") {
+            return Pred::And(Box::new(Pred::parse(left)), Box::new(Pred::parse(right)));
+        }
+        if let Some(rest) = text.strip_prefix('!') {
+            return Pred::Not(Box::new(Pred::parse(rest)));
+        }
+        if let Some((lhs, op, value)) = threshold(text) {
+            return Pred::Threshold { lhs, op, value };
+        }
+        Pred::Leaf(canonical(text))
+    }
+}
+
+fn canonical(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn strip_outer_parens(text: &str) -> &str {
+    let mut text = text.trim();
+    loop {
+        if !text.starts_with('(') || !text.ends_with(')') {
+            return text;
+        }
+        let mut depth = 0i32;
+        let mut balanced = true;
+        for (at, ch) in text.char_indices() {
+            match ch {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 && at + 1 < text.len() {
+                        balanced = false;
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        if !balanced || depth != 0 {
+            return text;
+        }
+        text = text[1..text.len() - 1].trim();
+    }
+}
+
+fn split_top<'a>(text: &'a str, token: &str) -> Option<(&'a str, &'a str)> {
+    let bytes = text.as_bytes();
+    let mut depth = 0i32;
+    let mut quote: Option<u8> = None;
+    let mut at = 0usize;
+    while at < bytes.len() {
+        let ch = bytes[at];
+        if let Some(mark) = quote {
+            if ch == b'\\' {
+                at += 2;
+                continue;
+            }
+            if ch == mark {
+                quote = None;
+            }
+            at += 1;
+            continue;
+        }
+        match ch {
+            b'\'' | b'"' => quote = Some(ch),
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth -= 1,
+            _ => {
+                if depth == 0 && text[at..].starts_with(token) {
+                    return Some((&text[..at], &text[at + token.len()..]));
+                }
+            }
+        }
+        at += 1;
+    }
+    None
+}
+
+fn threshold(text: &str) -> Option<(String, String, String)> {
+    let bytes = text.as_bytes();
+    let mut depth = 0i32;
+    let mut at = 0usize;
+    while at < bytes.len() {
+        let ch = bytes[at];
+        match ch {
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth -= 1,
+            _ if depth == 0 => {
+                for op in [">=", "<=", "==", "!=", ">", "<"] {
+                    if text[at..].starts_with(op) {
+                        let lhs = text[..at].trim();
+                        let rhs = text[at + op.len()..].trim();
+                        if let Some(value) = canonical_number(rhs)
+                            && !lhs.is_empty()
+                        {
+                            return Some((canonical(lhs), op.to_string(), value));
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        at += 1;
+    }
+    None
+}
+
+/// A decimal literal as canonical text: `1.80` -> `1.8`, `1.0` -> `1`.
+/// Strings, not `f64`: `Spec`/`Verdict` derive `Eq`.
+fn canonical_number(text: &str) -> Option<String> {
+    let text = text.trim();
+    if text.is_empty()
+        || !text
+            .chars()
+            .all(|ch| ch.is_ascii_digit() || matches!(ch, '.' | '-' | '+'))
+        || !text.chars().any(|ch| ch.is_ascii_digit())
+        || text.matches('.').count() > 1
+    {
+        return None;
+    }
+    let text = text.strip_prefix('+').unwrap_or(text);
+    let text = if text.contains('.') {
+        text.trim_end_matches('0').trim_end_matches('.')
+    } else {
+        text
+    };
+    (!text.is_empty() && text != "-").then(|| text.to_string())
+}
+
+fn flatten_or<'a>(pred: &'a Pred, out: &mut Vec<&'a Pred>) {
+    match pred {
+        Pred::Or(left, right) => {
+            flatten_or(left, out);
+            flatten_or(right, out);
+        }
+        _ => out.push(pred),
+    }
+}
+
+/// `None` when the two predicates agree; otherwise the smallest difference.
+fn predicate_difference(doc: &Pred, body: &Pred) -> Option<String> {
+    if doc == body {
+        return None;
+    }
+    if let (
+        Pred::Threshold {
+            lhs: dl,
+            op: do_,
+            value: dv,
+        },
+        Pred::Threshold {
+            lhs: bl,
+            op: bo,
+            value: bv,
+        },
+    ) = (doc, body)
+        && dl == bl
+        && do_ == bo
+    {
+        return Some(format!("`{dl}`: the doc says `{dv}`, the body says `{bv}`"));
+    }
+    let mut doc_leaves = Vec::new();
+    let mut body_leaves = Vec::new();
+    flatten_or(doc, &mut doc_leaves);
+    flatten_or(body, &mut body_leaves);
+    if doc_leaves.len() == 1 && body_leaves.len() == 1 {
+        return Some(format!("the doc states `{doc}`, the body states `{body}`"));
+    }
+    let mut used = vec![false; body_leaves.len()];
+    let mut differences = Vec::new();
+    for doc_leaf in &doc_leaves {
+        if let Some(at) = body_leaves
+            .iter()
+            .enumerate()
+            .position(|(at, body_leaf)| !used[at] && body_leaf == doc_leaf)
+        {
+            used[at] = true;
+            continue;
+        }
+        let mut matched = false;
+        for (at, body_leaf) in body_leaves.iter().enumerate() {
+            if used[at] {
+                continue;
+            }
+            if let (
+                Pred::Threshold {
+                    lhs: dl, op: do_, ..
+                },
+                Pred::Threshold {
+                    lhs: bl, op: bo, ..
+                },
+            ) = (doc_leaf, body_leaf)
+                && dl == bl
+                && do_ == bo
+            {
+                differences.push(format!(
+                    "`{dl}`: the doc says `{doc_leaf}`, the body says `{body_leaf}`"
+                ));
+                used[at] = true;
+                matched = true;
+                break;
+            }
+        }
+        if !matched {
+            differences.push(format!("the doc states `{doc_leaf}`, the body does not"));
+        }
+    }
+    for (at, body_leaf) in body_leaves.iter().enumerate() {
+        if !used[at] {
+            differences.push(format!("the body states `{body_leaf}`, the doc does not"));
+        }
+    }
+    (!differences.is_empty()).then(|| differences.join("; "))
+}
+
+/// A documented return predicate. A whole fenced boolean is strict; prose with
+/// one or more fenced thresholds/atoms is partial, and only a shared-lhs
+/// threshold difference is a finding.
+struct DocPredicate {
+    expr: String,
+    line: usize,
+    partial: bool,
+}
+
+/// The fenced spans after the cue, excluding the `true`/`false` literal.
+fn fenced_spans(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(open) = rest.find('`') {
+        let after = &rest[open + 1..];
+        let Some(close) = after.find('`') else {
+            break;
+        };
+        let span = after[..close].trim();
+        if !matches!(
+            span.to_ascii_lowercase().as_str(),
+            "true" | "false" | "none" | "bool"
+        ) && !span.is_empty()
+        {
+            out.push(span.to_string());
+        }
+        rest = &after[close + 1..];
+    }
+    out
+}
+
+/// The text outside every fenced span: prose around a threshold is what makes
+/// the doc partial.
+fn outside_fences(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(open) = rest.find('`') {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 1..];
+        let Some(close) = after.find('`') else {
+            break;
+        };
+        rest = &after[close + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The doc's return predicate: `returns true if <fenced expr>`, or prose with
+/// fenced thresholds.
+fn doc_return_predicate(doc: &str) -> Result<Option<DocPredicate>, String> {
+    let lines: Vec<&str> = doc.lines().collect();
+    let strip = |line: &str| {
+        line.trim()
+            .trim_start_matches("///")
+            .trim_start_matches("//!")
+            .trim_start_matches('*')
+            .trim()
+            .to_string()
+    };
+    for (index, line) in lines.iter().enumerate() {
+        let text = strip(line);
+        let lower = text.to_ascii_lowercase();
+        let cue = [
+            ("returns `true` iff", "returns `true` iff".len()),
+            ("returns `true` if", "returns `true` if".len()),
+            ("returns true iff", "returns true iff".len()),
+            ("returns true if", "returns true if".len()),
+        ]
+        .iter()
+        .find_map(|(needle, len)| lower.find(needle).map(|at| (at, *len)));
+        let Some((cue, cue_len)) = cue else {
+            continue;
+        };
+        // The sentence may wrap: join until the period so a threshold on the
+        // next doc line is still part of the same claim.
+        let mut rest = text[cue + cue_len..].to_string();
+        let mut next = index + 1;
+        while next < lines.len() && !rest.trim_end().ends_with('.') {
+            let continuation = strip(lines[next]);
+            if continuation.is_empty() {
+                break;
+            }
+            rest.push(' ');
+            rest.push_str(&continuation);
+            next += 1;
+        }
+        let spans = fenced_spans(&rest);
+        if spans.is_empty() {
+            return Err("the doc predicate is not a fenced expression".to_string());
+        }
+        let outside = outside_fences(&rest);
+        let whole = spans.len() == 1
+            && outside
+                .chars()
+                .all(|ch| ch.is_whitespace() || ch.is_ascii_punctuation());
+        return Ok(Some(DocPredicate {
+            expr: if whole {
+                spans[0].clone()
+            } else {
+                spans.join(" || ")
+            },
+            line: index + 1,
+            partial: !whole,
+        }));
+    }
+    Ok(None)
+}
+
+/// Only a shared-lhs/op threshold with a different value is a finding in a
+/// partial doc; a doc atom that the body spells differently is `Unknown`.
+fn partial_difference(doc: &Pred, body: &Pred) -> Option<String> {
+    let mut doc_leaves = Vec::new();
+    let mut body_leaves = Vec::new();
+    flatten_or(doc, &mut doc_leaves);
+    flatten_or(body, &mut body_leaves);
+    for doc_leaf in &doc_leaves {
+        for body_leaf in &body_leaves {
+            if let (
+                Pred::Threshold {
+                    lhs: dl,
+                    op: do_,
+                    value: dv,
+                },
+                Pred::Threshold {
+                    lhs: bl,
+                    op: bo,
+                    value: bv,
+                },
+            ) = (doc_leaf, body_leaf)
+                && dl == bl
+                && do_ == bo
+                && dv != bv
+            {
+                return Some(format!("`{dl}`: the doc says `{dv}`, the body says `{bv}`"));
+            }
+        }
+    }
+    None
+}
+
+/// The body's returned predicate: the tail expression, or the single binding
+/// it names. The line is the binding line, not the `fn` line and not the tail.
+fn body_return_predicate(source: &str, name: &str) -> Option<(String, usize)> {
+    let at = source.find(&format!("fn {name}"))?;
+    let open = at + source[at..].find('{')?;
+    let close = matching_brace(source, open)?;
+    let body = &source[open + 1..close];
+    let body_line = source[..open + 1].matches('\n').count() + 1;
+    let lines: Vec<&str> = body.lines().collect();
+    let tail_at = lines.iter().rposition(|line| {
+        let line = line.trim();
+        !line.is_empty() && !line.starts_with("//")
+    })?;
+    let tail = lines[tail_at].trim().trim_end_matches(';').trim();
+    if tail
+        .chars()
+        .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    {
+        for (at, line) in lines[..tail_at].iter().enumerate().rev() {
+            let line = line.trim();
+            for prefix in [format!("let {tail} = "), format!("let mut {tail} = ")] {
+                if let Some(value) = line.strip_prefix(&prefix) {
+                    let value = value.trim().trim_end_matches(';').trim();
+                    if !value.is_empty() {
+                        return Some((value.to_string(), body_line + at));
+                    }
+                }
+            }
+        }
+        return None;
+    }
+    Some((tail.to_string(), body_line + tail_at))
+}
+
+fn return_guard(doc: &str, source: &str, name: &str, doc_span: &str) -> Option<Verdict> {
+    let found = match doc_return_predicate(doc) {
+        Ok(Some(found)) => found,
+        Ok(None) => return None,
+        Err(reason) => return Some(Verdict::Refused(reason)),
+    };
+    let Some((body_text, body_line)) = body_return_predicate(source, name) else {
+        return Some(Verdict::Refused(
+            "the body return predicate is not a single binding or expression".to_string(),
+        ));
+    };
+    let doc_pred = Pred::parse(&found.expr);
+    let body_pred = Pred::parse(&body_text);
+    let difference = if found.partial {
+        partial_difference(&doc_pred, &body_pred)
+    } else {
+        predicate_difference(&doc_pred, &body_pred)
+    };
+    match difference {
+        None if found.partial => Some(Verdict::Refused(
+            "the doc's prose part is not a closed boolean form".to_string(),
+        )),
+        None => Some(Verdict::Satisfied),
+        Some(difference) => {
+            let doc_line = found.line;
+            let doc_span = if doc_span
+                .rsplit(':')
+                .next()
+                .is_some_and(|tail| tail.parse::<u32>().is_ok())
+            {
+                doc_span.to_string()
+            } else {
+                // `documented_contract` returns the contiguous doc lines that
+                // sit above the declaration; the file line is the function
+                // line minus the block's height, plus the predicate's offset.
+                let fn_line = source
+                    .find(&format!("fn {name}"))
+                    .map(|at| source[..at].matches('\n').count() + 1)
+                    .unwrap_or(1);
+                let block = doc.lines().count();
+                let start = fn_line.saturating_sub(block);
+                format!("{doc_span}:{}", start + doc_line.saturating_sub(1))
+            };
+            Some(Verdict::Violated {
+                law: "guard",
+                doc_span,
+                source_span: format!("line {body_line}: {body_text} ({difference})"),
+            })
+        }
+    }
+}
+
 fn mask_noncode(source: &str) -> String {
     let bytes = source.as_bytes();
     let mut out = bytes.to_vec();
@@ -1560,6 +2039,9 @@ impl FileFacts {
 
 /// Check a documented contract against the same-file call graph.
 pub fn check_in_file(doc: &str, source: &str, name: &str, doc_span: &str) -> Verdict {
+    if let Some(verdict) = return_guard(doc, source, name, doc_span) {
+        return verdict;
+    }
     let path = std::path::PathBuf::from("<memory>");
     let workspace = WorkspaceFacts::build([(path.clone(), source.to_string())]);
     workspace.check(&path, doc, name, doc_span)
@@ -3068,5 +3550,85 @@ mod tests {
             "pub fn f() {\n    let _ = \"}{\";\n    // }\n    /* } */\n    panic!(\"x\");\n}\n";
         let (facts, _line) = body_facts(source, "f").expect("body");
         assert!(facts.panic_site);
+    }
+}
+
+#[cfg(test)]
+mod guard_tests {
+    use super::*;
+
+    const SOURCE: &str = "/// Returns `true` if `hit || energy >= 1.8`.\npub fn cleave(hit: bool, energy: f64) -> bool {\n    let full = hit || energy >= 1.75;\n    full\n}\n";
+
+    #[test]
+    fn a_documented_guard_and_a_narrower_body_are_a_finding() {
+        let doc = "Returns `true` if `hit || energy >= 1.8`.";
+        match check(doc, SOURCE, "cleave", "src.rs") {
+            Verdict::Violated {
+                law,
+                doc_span,
+                source_span,
+            } => {
+                assert_eq!(law, "guard");
+                assert!(doc_span.contains("src.rs"), "{doc_span}");
+                assert!(source_span.contains("1.75"), "{source_span}");
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_threshold_spelling_is_not_a_finding() {
+        let source = "/// Returns `true` if `energy >= 1.8`.\npub fn cleave(energy: f64) -> bool {\n    let full = energy >= 1.80;\n    full\n}\n";
+        assert_eq!(
+            check(
+                "Returns `true` if `energy >= 1.8`.",
+                source,
+                "cleave",
+                "src.rs"
+            ),
+            Verdict::Satisfied
+        );
+    }
+
+    #[test]
+    fn a_body_extra_clause_is_missing_from_the_doc() {
+        let source = "/// Returns `true` if `hit`.\npub fn cleave(hit: bool, energy: f64) -> bool {\n    let full = hit || energy >= 1.75;\n    full\n}\n";
+        match check("Returns `true` if `hit`.", source, "cleave", "src.rs") {
+            Verdict::Violated { source_span, .. } => {
+                assert!(source_span.contains("the body states"), "{source_span}");
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_documented_threshold_inside_prose_is_compared() {
+        let doc = "Returns `true` if this strike triggered a **Resonance Crit** (striking an already-cracked vein\nor using an overcharged bolt (`energy >= 1.8`) to cleave the crystal).";
+        let source = "/// Returns `true` if this strike triggered a **Resonance Crit** (striking an already-cracked vein\n/// or using an overcharged bolt (`energy >= 1.8`) to cleave the crystal).\npub fn cleave(energy: f64) -> bool {\n    let full = energy >= 1.75;\n    full\n}\n";
+        match check(doc, source, "cleave", "src.rs") {
+            Verdict::Violated {
+                law, source_span, ..
+            } => {
+                assert_eq!(law, "guard");
+                assert!(source_span.contains("1.75"), "{source_span}");
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_prose_predicate_is_unknown() {
+        let source = "/// Returns `true` if the strike is bad.\npub fn cleave(hit: bool) -> bool {\n    hit\n}\n";
+        match check(
+            "Returns `true` if the strike is bad.",
+            source,
+            "cleave",
+            "src.rs",
+        ) {
+            Verdict::Refused(reason) => {
+                assert!(reason.contains("fenced"), "{reason}");
+            }
+            other => panic!("{other:?}"),
+        }
     }
 }
