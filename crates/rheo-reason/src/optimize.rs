@@ -1643,9 +1643,12 @@ fn uses_elsewhere(lines: &[&str], name: &str, skip: usize) -> bool {
     })
 }
 
-/// An accumulator loop is the fold it spells: `let mut acc = init; for x in
-/// xs { acc += x; } acc` is `xs.iter().copied().sum()`. The shape is matched on
-/// the source lines, so the rewrite is the law's, not the writer's.
+/// An accumulator loop is the fold its identity spells. A numeric identity is
+/// the operator's (`0` for `+=`, `1` for `*=`) and gives `sum`/`product`; a
+/// collection constructor is the identity and its method is the operator
+/// (`Vec::new()` + `push`, `String::new()` + `push_str`) and gives `collect`.
+/// One monoid per law. The shape is matched on the source lines, so the
+/// rewrite is the law's, not the writer's.
 pub fn fold_loops(text: &str) -> (String, usize) {
     let lines: Vec<&str> = text.lines().collect();
     let mut out: Vec<String> = Vec::new();
@@ -1655,8 +1658,11 @@ pub fn fold_loops(text: &str) -> (String, usize) {
         // A guarded accumulation of a computed element is a filter, a map and
         // a reduction: `for x in xs { if c { sum += f(x); } } sum` is
         // `xs.iter().filter(c).map(f).sum()`. The guard and the projection are
-        // independent; either may be absent.
-        if let Some((consumed, line)) = fold_loop(&lines[at..]) {
+        // independent; either may be absent. The collection append is its own
+        // identity and refuses the numeric shape.
+        if let Some((consumed, line)) =
+            fold_loop(&lines[at..]).or_else(|| append_loop(&lines[at..]))
+        {
             out.push(line);
             folded += 1;
             at += consumed;
@@ -1694,6 +1700,14 @@ fn is_identity(init: &str, identity: &str) -> bool {
         })
 }
 
+/// One identifier, which is one binding: a name, not a pattern and not a path.
+fn identifier(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+}
+
 fn fold_loop(window: &[&str]) -> Option<(usize, String)> {
     let (acc, init) = window
         .first()?
@@ -1724,12 +1738,6 @@ fn fold_loop(window: &[&str]) -> Option<(usize, String)> {
     };
     let identity = if op == "sum" { "0" } else { "1" };
     let (pattern, acc, value) = (pattern.trim(), acc.trim(), value);
-    let identifier = |name: &str| {
-        !name.is_empty()
-            && name
-                .chars()
-                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
-    };
     // A reference pattern (`&v`) is a copied element and proves `Copy`. A
     // reference iterable is accepted only with that pattern; a bare binding
     // over `&xs` has no `Copy` proof, so it refuses.
@@ -1808,6 +1816,164 @@ fn fold_loop(window: &[&str]) -> Option<(usize, String)> {
     }
     chain.push_str(&format!(".{reduce}()"));
     Some((consumed, format!("{indent}{chain}")))
+}
+
+/// The collection constructor is the identity and the method is the operator:
+/// `let mut out = Vec::new(); for x in xs { out.push(f(x)); } out` is
+/// `xs.into_iter().map(|x| f(x)).collect::<Vec<_>>()`; `String::new()` with
+/// `push_str` is the same monoid with `collect::<String>()`. A `for` loop *is*
+/// `IntoIterator::into_iter`, so the projection emits the loop's own iterator:
+/// `iter()` would bind the closure to a reference the source never read.
+/// One write per iteration is the monoid proof. A second append, a step that is
+/// fallible, opaque, or spans lines, a read of the accumulator, or a different
+/// constructor is not this law.
+fn append_loop(window: &[&str]) -> Option<(usize, String)> {
+    let (acc, init) = window
+        .first()?
+        .trim()
+        .strip_prefix("let mut ")?
+        .split_once(" = ")?;
+    // The identity is the constructor; the operator is the method. A capacity
+    // or a different collection is a different monoid.
+    let (method, collect) = match init.strip_suffix(';')?.trim() {
+        "Vec::new()" => ("push", ".collect::<Vec<_>>()"),
+        "String::new()" => ("push_str", ".collect::<String>()"),
+        _ => return None,
+    };
+    let (pattern, iter) = window
+        .get(1)?
+        .trim()
+        .strip_prefix("for ")?
+        .split_once(" in ")?;
+    let (acc, pattern, iter) = (acc.trim(), pattern.trim(), iter.strip_suffix('{')?.trim());
+    // One append, closed on its own line, and the accumulator is the tail.
+    let value = window
+        .get(2)?
+        .trim()
+        .strip_prefix(&format!("{acc}.{method}("))?
+        .strip_suffix(");")?
+        .trim();
+    // `push_str` takes the piece by reference; the collect takes the piece. A
+    // place (an index, a cast) cannot be moved out, so it refuses rather than
+    // keep a borrow the collect cannot take.
+    let value = if method == "push_str" {
+        match value.strip_prefix('&') {
+            Some(piece) => {
+                let piece = piece.trim();
+                if piece.starts_with(['&', '*'])
+                    || piece.starts_with("mut ")
+                    || unquoted(piece).contains(['[', ']'])
+                    || mentions(piece, "as")
+                {
+                    return None;
+                }
+                piece
+            }
+            None => value,
+        }
+    } else {
+        value
+    };
+    if window.get(3)?.trim() != "}"
+        || window.get(4)?.trim() != acc
+        || !identifier(acc)
+        || !identifier(pattern)
+        // A pattern that shadows the accumulator writes the element, not the
+        // collection.
+        || pattern == acc
+        // The loop iterates the collection itself: a reference, a deref, a
+        // method, or the accumulator as the iterable is not this law.
+        || !identifier(iter)
+        || iter == acc
+        || value.is_empty()
+        // A name in a quoted span may be a capture, so it still counts.
+        || value
+            .split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
+            .any(|word| word == acc)
+        || opaque_step(value)
+    {
+        return None;
+    }
+    let width = window[0].len() - window[0].trim_start().len();
+    let indent = &window[0][..width];
+    // A step that appends the element unchanged needs no map.
+    let map = if value == pattern {
+        String::new()
+    } else {
+        format!(".map(|{pattern}| {value})")
+    };
+    Some((5, format!("{indent}{iter}.into_iter(){map}{collect}")))
+}
+
+/// Whether a step value is more than one pure expression: a fallible `?`, an
+/// `await`, a statement or a block, or a macro other than `format!`, the pure
+/// prelude formatter an element is built from. A quoted span is data, so a `?`
+/// or a brace inside a string is not one. `vec!` and every other macro are
+/// opaque until a law measures them.
+fn opaque_step(value: &str) -> bool {
+    let text = unquoted(value);
+    // A hash left outside the quotes is a raw string's or an attribute's;
+    // neither is in this scanner's model.
+    if text.contains(['?', ';', '{', '}', '#']) || mentions(&text, "await") {
+        return true;
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let mut name = String::new();
+    for (at, ch) in chars.iter().enumerate() {
+        if ch.is_ascii_alphanumeric() || *ch == '_' {
+            name.push(*ch);
+            continue;
+        }
+        if *ch == '!'
+            && chars
+                .get(at + 1)
+                .is_some_and(|next| matches!(*next, '(' | '[' | '{'))
+            && name != "format"
+        {
+            return true;
+        }
+        name.clear();
+    }
+    false
+}
+
+/// A value with quoted spans blanked, so a `?`, a `;`, or a brace inside a
+/// string is data. A lifetime (`'a`) is not a quote; a char literal closes
+/// within two characters.
+fn unquoted(value: &str) -> String {
+    let chars: Vec<char> = value.chars().collect();
+    let mut out = String::with_capacity(value.len());
+    let mut at = 0usize;
+    while at < chars.len() {
+        let ch = chars[at];
+        let close = match ch {
+            '"' => Some(ch),
+            '\'' if chars.get(at + 2) == Some(&'\'') || chars.get(at + 1) == Some(&'\\') => {
+                Some('\'')
+            }
+            _ => None,
+        };
+        let Some(close) = close else {
+            out.push(ch);
+            at += 1;
+            continue;
+        };
+        out.push(ch);
+        at += 1;
+        while at < chars.len() {
+            if chars[at] == '\\' {
+                at += 2;
+                continue;
+            }
+            let done = chars[at] == close;
+            at += 1;
+            if done {
+                out.push(close);
+                break;
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -2824,5 +2990,86 @@ mod fold_tests {
     fn a_step_that_reads_the_accumulator_is_not_a_fold() {
         let source = "    let mut sum = 0;\n    for item in items {\n        if item.cents > 0 {\n            sum += item.cents + sum;\n        }\n    }\n    sum\n";
         assert_eq!(fold_loops(source).1, 0);
+    }
+
+    #[test]
+    fn a_vec_push_loop_is_a_collect() {
+        let source = "    let mut out = Vec::new();\n    for x in xs {\n        out.push(f(x));\n    }\n    out\n";
+        let (folded, count) = fold_loops(source);
+        assert_eq!(count, 1, "{folded}");
+        assert_eq!(
+            folded,
+            "    xs.into_iter().map(|x| f(x)).collect::<Vec<_>>()"
+        );
+    }
+
+    #[test]
+    fn a_string_push_str_loop_is_a_collect() {
+        let source = "    let mut out = String::new();\n    for x in xs {\n        out.push_str(&format!(\"{x} \"));\n    }\n    out\n";
+        let (folded, count) = fold_loops(source);
+        assert_eq!(count, 1, "{folded}");
+        assert_eq!(
+            folded,
+            "    xs.into_iter().map(|x| format!(\"{x} \")).collect::<String>()"
+        );
+    }
+
+    #[test]
+    fn two_appends_are_not_a_collect() {
+        // The monoid proof is one write per iteration. `room.rs:2338` appends
+        // twice; concatenation would drop the second write.
+        let source = "    let mut out = Vec::new();\n    for x in xs {\n        out.push(f(x));\n        out.push(g(x));\n    }\n    out\n";
+        assert_eq!(fold_loops(source).1, 0);
+        // Two appends on one line are still two writes.
+        let one_line = "    let mut out = Vec::new();\n    for x in xs {\n        out.push(f(x)); out.push(g(x));\n    }\n    out\n";
+        assert_eq!(fold_loops(one_line).1, 0);
+    }
+
+    #[test]
+    fn a_mutated_iterable_is_not_a_collect() {
+        let source = "    let mut out = Vec::new();\n    for x in &mut xs {\n        out.push(f(x));\n    }\n    out\n";
+        assert_eq!(fold_loops(source).1, 0);
+        let method = "    let mut out = Vec::new();\n    for x in xs.iter_mut() {\n        out.push(f(x));\n    }\n    out\n";
+        assert_eq!(fold_loops(method).1, 0);
+        // A capacity constructor is not the identity this law reads.
+        let capacity = "    let mut out = Vec::with_capacity(xs.len());\n    for x in xs {\n        out.push(f(x));\n    }\n    out\n";
+        assert_eq!(fold_loops(capacity).1, 0);
+        // `HashMap::new()` + `insert` is a duplicate-key law, not an append.
+        let map = "    let mut out = HashMap::new();\n    for x in xs {\n        out.insert(x.key, x);\n    }\n    out\n";
+        assert_eq!(fold_loops(map).1, 0);
+    }
+
+    #[test]
+    fn an_accumulator_read_is_not_a_collect() {
+        let source = "    let mut out = Vec::new();\n    for x in xs {\n        out.push(format!(\"{}{}\", out.len(), x));\n    }\n    out\n";
+        assert_eq!(fold_loops(source).1, 0);
+        // A capture in a format string is a read too.
+        let capture = "    let mut out = String::new();\n    for x in xs {\n        out.push_str(&format!(\"{out}{x}\"));\n    }\n    out\n";
+        assert_eq!(fold_loops(capture).1, 0);
+        // A pattern that shadows the accumulator writes the element, not the
+        // collection, so the tail is a different binding.
+        let shadow = "    let mut out = Vec::new();\n    for out in outs {\n        out.push(1);\n    }\n    out\n";
+        assert_eq!(fold_loops(shadow).1, 0);
+    }
+
+    #[test]
+    fn a_borrowed_place_is_not_a_piece() {
+        // `s.push_str(&x[..])` appends a slice; the collect takes a value. A
+        // strip that would leave `str` is a different type, so it refuses.
+        let slice = "    let mut out = String::new();\n    for x in xs {\n        out.push_str(&x[..]);\n    }\n    out\n";
+        assert_eq!(fold_loops(slice).1, 0);
+        let cast = "    let mut out = String::new();\n    for x in xs {\n        out.push_str(&x as &str);\n    }\n    out\n";
+        assert_eq!(fold_loops(cast).1, 0);
+    }
+
+    #[test]
+    fn a_fallible_or_macro_append_is_not_a_collect() {
+        let fallible = "    let mut out = Vec::new();\n    for x in xs {\n        out.push(read(x)?);\n    }\n    out\n";
+        assert_eq!(fold_loops(fallible).1, 0);
+        let opaque_macro = "    let mut out = Vec::new();\n    for x in xs {\n        out.push(dbg!(x));\n    }\n    out\n";
+        assert_eq!(fold_loops(opaque_macro).1, 0);
+        // The step must close on its own line (`play.rs:6530`).
+        let spans_lines = "    let mut out = String::new();\n    for x in xs {\n        out.push_str(&format!(\n            \"{x}\"\n        ));\n    }\n    out\n";
+        assert_eq!(fold_loops(spans_lines).1, 0);
     }
 }

@@ -2184,7 +2184,13 @@ substitutes an identity the sentence did not name. A reference pattern
 (`for &v in xs`) proves `Copy` and renders `.copied()`; a reference iterable
 (`for x in &xs`) is accepted only with that pattern. A bare binding over `&xs`
 has no `Copy` proof, so it refuses: emitting `&xs.iter().copied()` is a double
-borrow, and a wrong rewrite is worse than no rewrite.
+borrow, and a wrong rewrite is worse than no rewrite. A **collection** is a
+second monoid: the constructor is the identity and the method is the operator
+(`Vec::new()` + `push`, `String::new()` + `push_str`), and the projection is
+`into_iter()` — the loop's own iterator — with the constructor's type
+(`collect::<Vec<_>>()`, `collect::<String>()`). One write per iteration is the
+proof; a second append, a step spanning lines, a guard, a mutated iterable, or
+a borrowed place refuses.
 
 **An index loop is a range.** `for (let i = 0; i < xs.length; i++)` is the
 same accumulator law as `for (const x of xs)`: the reader emits
