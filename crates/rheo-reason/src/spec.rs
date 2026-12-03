@@ -1133,8 +1133,16 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
     /// limb names are derived from the operands; one fixed algorithm.
     fn high_product_effects(text: &str, span: &Span) -> Option<Vec<Effect>> {
         let rest = strip_owner(text).trim_end_matches('.').trim();
-        let rest = rest.strip_prefix("returns the high 128 bits of ")?;
-        let (left, right) = rest.split_once(" times ")?;
+        let rest = rest.strip_prefix("returns the ")?;
+        // `high` and `upper` are the same half; the operands are one product,
+        // stated as `x times y` or `the product of x and y`.
+        let rest = rest
+            .strip_prefix("high 128 bits of ")
+            .or_else(|| rest.strip_prefix("upper 128 bits of "))?;
+        let rest = rest.strip_prefix("the product of ").unwrap_or(rest);
+        let (left, right) = rest
+            .split_once(" times ")
+            .or_else(|| rest.split_once(" and "))?;
         let x = left.trim().trim_matches('`').trim();
         let y = right.trim().trim_matches('`').trim();
         if !scalar(x) || !scalar(y) {
@@ -6571,6 +6579,23 @@ mod returned_control_tests {
 #[cfg(test)]
 mod reduction_binder_tests {
     use super::project_prose;
+
+    #[test]
+    fn a_wide_product_is_the_same_half_in_words() {
+        for text in [
+            "`mulhi` returns the high 128 bits of `x` times `y`",
+            "`mulhi` returns the upper 128 bits of the product of `x` and `y`",
+        ] {
+            let spec = project_prose("t", text).expect("high half");
+            assert!(
+                spec.effects.iter().any(|effect| effect.kind == "bind"),
+                "{:?}",
+                spec.effects.iter().map(|e| e.kind).collect::<Vec<_>>()
+            );
+            let last = spec.effects.last().expect("return");
+            assert_eq!(last.object, "x_hi * y_hi + high1 + high2", "{text}");
+        }
+    }
 
     #[test]
     fn a_path_tail_is_one_value() {

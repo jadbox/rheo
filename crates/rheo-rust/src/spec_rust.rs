@@ -3502,4 +3502,17 @@ mod binding_tail_tests {
             made.body
         );
     }
+
+    #[test]
+    fn the_wide_product_wording_writes() {
+        let (made, _, _) = super::request_loop(
+            "add a function named mulhi(x: u128, y: u128) -> u128 that returns the upper 128 bits of the product of `x` and `y`",
+        )
+        .expect("high half");
+        assert!(
+            made.body.contains("x_hi * y_hi + high1 + high2"),
+            "{}",
+            made.body
+        );
+    }
 }

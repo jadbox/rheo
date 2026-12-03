@@ -1694,6 +1694,12 @@ different rule (three segments, a user split) refuses. The body reader is the
 writer's inverse for this canonical shape; a different body stays the generic
 sequence.
 
+**A wide product's high half is one algorithm.** `the high 128 bits of `x`
+times `y`` and `the upper 128 bits of the product of `x` and `y`` are the same
+mechanism: the 128x128 product's high half from 64-bit limbs. `high`/`upper`
+and `times`/`the product of … and …` are wording, not a second law; the
+operands are scalars and the body is fixed.
+
 **A collection quantifier is one body.** `returns whether any|all <p> in <xs>
 satisfies <c>` carries the binder, the collection, and the predicate; `any` and
 `all` differ only in the empty case. TypeScript spells `xs.some((p) => c)` and

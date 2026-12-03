@@ -397,6 +397,9 @@ mod tests {
         assert!(is_expression("include_lower and include_upper"));
         assert!(is_expression("x1 and y2"));
         assert!(is_expression("fooBar or bazQux"));
+        assert!(!is_expression(
+            "the upper 128 bits of the product of x and y"
+        ));
     }
 
     #[test]
@@ -931,9 +934,9 @@ fn expression(text: &str, marker_required: bool) -> bool {
         if side.split_whitespace().count() == 1 {
             return true;
         }
-        side.chars()
-            .any(|ch| ch.is_ascii_digit() || matches!(ch, '_' | '.' | '(' | '['))
-            || is_expression(side)
+        // A multi-word side needs syntax, not a number in a phrase: `the
+        // upper 128 bits of the product` is prose, not a value.
+        side.chars().any(|ch| matches!(ch, '_' | '.' | '(' | '[')) || is_expression(side)
     };
     let keyword_operator = ["instanceof", " in "].iter().any(|operator| {
         text.split_once(operator)
