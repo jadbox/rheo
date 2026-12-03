@@ -2110,6 +2110,13 @@ it is declared, so an unimplemented render or tick is `missing`, not a promise.
 The plan is the honest measure of a program: how many parts the laws discharge
 and which named vocabulary items remain.
 
+**A return outside a `try` need not await.** `return await p` and `return p`
+are the same result to an async caller when no `try` encloses the return: both
+reject the returned promise when `p` rejects. Inside a `try` the await is the
+rejection route to the `catch` (and it orders `finally`), so it stays. The law
+is one line: the splice is the source's own text, and a `try` inside a string
+or comment is data.
+
 **A layout-only candidate is not a rewrite.** The optimizer compares the token
 stream before proposing: a candidate that differs only in a blank line, an
 indentation, or a terminator is the same program and is reported `unchanged`.

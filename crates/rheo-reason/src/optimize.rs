@@ -580,6 +580,89 @@ pub fn inline_returns_with_locals(text: &str, locals: &[&str]) -> (String, usize
     (out.join("\n"), inlined)
 }
 
+/// `return await value;` → `return value;` outside a `try` block. The function
+/// is async, so the caller sees the same result; inside a `try` the await is
+/// the rejection route (and it orders `finally`), so it stays. A one-line law:
+/// the splice is the source's own text.
+pub fn drop_return_await(text: &str) -> (String, usize) {
+    let mask = crate::code_source::code_mask(text);
+    let ranges = try_ranges(text, &mask);
+    let mut out = String::with_capacity(text.len());
+    let mut dropped = 0usize;
+    let mut offset = 0usize;
+    for (index, line) in text.split('\n').enumerate() {
+        if index > 0 {
+            out.push('\n');
+        }
+        let leading = line.len() - line.trim_start().len();
+        let trimmed = &line[leading..];
+        let in_try = ranges
+            .iter()
+            .any(|(start, end)| offset > *start && offset < *end);
+        if !in_try
+            && let Some(after) = trimmed.strip_prefix("return await ")
+            && !after.trim().is_empty()
+        {
+            out.push_str(&line[..leading]);
+            out.push_str("return ");
+            out.push_str(after);
+            dropped += 1;
+        } else {
+            out.push_str(line);
+        }
+        offset += line.len() + 1;
+    }
+    (out, dropped)
+}
+
+/// The byte ranges of `try` statements, brace to brace. A `try` inside a
+/// string or comment is data; the mask decides.
+fn try_ranges(text: &str, mask: &[bool]) -> Vec<(usize, usize)> {
+    let bytes = text.as_bytes();
+    let mut ranges = Vec::new();
+    let mut at = 0usize;
+    while at + 3 <= bytes.len() {
+        let starts = mask.get(at).copied().unwrap_or(false)
+            && text[at..].starts_with("try")
+            && (at == 0 || !(bytes[at - 1] as char).is_alphanumeric() && bytes[at - 1] != b'_')
+            && !(bytes
+                .get(at + 3)
+                .is_some_and(|byte| (*byte as char).is_alphanumeric() || *byte == b'_'));
+        if starts {
+            let open = text[at + 3..].find('{').map(|found| at + 3 + found);
+            if let Some(open) = open
+                && let Some(close) = matching_code_brace(text, mask, open)
+            {
+                ranges.push((at, close));
+                at = close + 1;
+                continue;
+            }
+        }
+        at += 1;
+    }
+    ranges
+}
+
+fn matching_code_brace(text: &str, mask: &[bool], open: usize) -> Option<usize> {
+    let mut depth = 0i32;
+    for (at, ch) in text.char_indices() {
+        if at < open || !mask.get(at).copied().unwrap_or(true) {
+            continue;
+        }
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(at);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 /// A run of local bindings whose names are each read once on the following
 /// `return` line folds into it: a template tail, a call argument, a tuple. A
 /// computed value (a call or `?`) is not duplicated; a name read twice or
@@ -1791,6 +1874,24 @@ mod proof_obligation_tests {
             ),
             Some("x".to_string())
         );
+    }
+
+    #[test]
+    fn a_return_await_outside_a_try_is_one_step() {
+        let (out, dropped) = drop_return_await("async function f(p) {\n  return await p;\n}\n");
+        assert_eq!(dropped, 1);
+        assert!(out.contains("return p;"), "{out}");
+        // Inside a try the await routes the rejection to the catch (and
+        // orders finally): it stays.
+        let (out, dropped) = drop_return_await(
+            "async function f(p) {\n  try {\n    return await p;\n  } catch (e) {\n    return null;\n  }\n}\n",
+        );
+        assert_eq!(dropped, 0, "{out}");
+        // A `try` in a string is data.
+        let (out, dropped) = drop_return_await(
+            "async function f(p) {\n  const s = \"try {\";\n  return await p;\n}\n",
+        );
+        assert_eq!(dropped, 1, "{out}");
     }
 
     #[test]

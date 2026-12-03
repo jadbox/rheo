@@ -1898,7 +1898,8 @@ fn ts_source_laws(slice: &str, classes: &rheo_reason::effect::Declared) -> (Stri
     let (text, g) = rheo_reason::optimize::collapse_loops(&text, classes);
     let (text, h) = rheo_reason::optimize::drop_dead_calls(&text, classes);
     let (text, i) = rheo_reason::optimize::drop_dead_discards(&text, classes);
-    (text, a + b + c + d + e + f + g + h + i)
+    let (text, j) = rheo_reason::optimize::drop_return_await(&text);
+    (text, a + b + c + d + e + f + g + h + i + j)
 }
 fn optimize_file_with(
     file: &Path,
