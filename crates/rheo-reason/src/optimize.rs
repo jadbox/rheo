@@ -985,7 +985,7 @@ pub fn inline_call_argument_with_syntax(
             && let Some(next) = lines.get(at + 1)
             && !has_line_comment(lines[at], syntax)
             && !has_line_comment(next, syntax)
-            && whole_value(&b.value, syntax.mask)
+            && whole_value(&b.value, syntax)
             && !step_value(&b.value)
             // A computed value behind `&name` is a borrow of a temporary; the
             // block form is the same. This is the E0716 guard at the law, not
@@ -1073,29 +1073,45 @@ fn deferred(argument: &str) -> bool {
 
 /// A value that closes every bracket it opens and does not end mid-operator:
 /// a split binding is not a value the law may move.
-fn whole_value(value: &str, mask: fn(&str) -> Vec<bool>) -> bool {
-    let code = mask(value);
-    let bytes = value.as_bytes();
+fn whole_value(value: &str, syntax: &LineSyntax) -> bool {
+    use crate::line::TokenKind;
+    let tokens = crate::line::lex(syntax.language, value);
     let mut depth = 0i32;
-    for (at, byte) in bytes.iter().enumerate() {
-        if !code.get(at).copied().unwrap_or(false) {
-            continue;
-        }
-        match *byte {
-            b'(' | b'[' | b'{' => depth += 1,
-            b')' | b']' | b'}' => {
-                depth -= 1;
-                if depth < 0 {
-                    return false;
+    for token in &tokens {
+        match token.kind {
+            TokenKind::Delim => match &value[token.start..token.end] {
+                "(" | "[" | "{" => depth += 1,
+                ")" | "]" | "}" => {
+                    depth -= 1;
+                    if depth < 0 {
+                        return false;
+                    }
                 }
-            }
+                _ => {}
+            },
+            // A `;` inside `[0; 4]` is an array repetition, not a statement
+            // end; a top-level one is a split value.
+            TokenKind::Terminator if depth == 0 => return false,
             _ => {}
         }
     }
-    depth == 0
-        && !value
-            .trim_end()
-            .ends_with([',', '+', '-', '*', '/', '=', '(', '[', '{', ':'])
+    if depth != 0 {
+        return false;
+    }
+    let Some(last) = tokens
+        .iter()
+        .rev()
+        .find(|token| !matches!(token.kind, TokenKind::Comment | TokenKind::Terminator))
+    else {
+        return false;
+    };
+    match last.kind {
+        TokenKind::Assign | TokenKind::CompoundAssign | TokenKind::DeclAssign | TokenKind::Op => {
+            false
+        }
+        TokenKind::Delim => matches!(&value[last.start..last.end], ")" | "]" | "}"),
+        _ => true,
+    }
 }
 
 /// A fallible step or a macro expansion is not a value to move: the failure
@@ -4301,6 +4317,20 @@ mod fold_tests {
         let (out, n) = super::argmin_loop(source);
         assert_eq!(n, 1, "{out}");
         assert!(out.contains("(sample - a).abs()"), "{out}");
+    }
+
+    #[test]
+    fn a_whole_value_is_delimited_by_tokens() {
+        let whole = |value, syntax| super::whole_value(value, syntax);
+        assert!(whole("(a + b)", &super::RUST_LINE));
+        assert!(!whole("(a + b", &super::RUST_LINE));
+        assert!(!whole("a)", &super::RUST_LINE));
+        assert!(whole("f(\")\")", &super::RUST_LINE));
+        assert!(whole("[0; 4]", &super::RUST_LINE));
+        assert!(!whole("a +", &super::RUST_LINE));
+        assert!(!whole("a,", &super::RUST_LINE));
+        assert!(whole(r#"`${f(")")}`"#, &super::TS_LINE));
+        assert!(!whole(r#"`${(}`"#, &super::TS_LINE));
     }
 
     #[test]
