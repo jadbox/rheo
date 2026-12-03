@@ -195,6 +195,13 @@ adjacent obstacle; a scalar weight smuggled into the order.
 - [ ] **C4.8 completeness falsifier** — two contract-equivalent bodies with
   different canonical forms → a missing law; record the pair.
 
+**Seam (A2).** The line laws that feed this phase read one **adapter-lexed
+token stream**, not a syntax flag table; see §14.6. A fold may not cross a later
+binding that writes or shadows a free variable of the folded RHS, and a
+substitution may not move an effect across a conditional, comprehension,
+generator, or store target. The rewrite is one law; the proof predicates
+(fresh local, pure value) are the adapter's.
+
 **Gate G4:** `project(fold(body)) == project(body)`; a law fires on ≥N real
 bodies; the 15→8 writer-side class closes or is named; the termination measure
 decreases on every step; every critical pair joins or is named; the covering
@@ -359,7 +366,7 @@ one-month receipt is R1, not the whole arc.
 | --- | --- | --- | --- | --- |
 | **R1 Repair receipt** | M1 | counters, move types, frozen paths, state hash, local witness, `MoveLedger`, `rheo receipt`, plain receipt | “Fix this failing test and prove you didn't cheat.” | `frozen_violation = 0`; a seeded two-step detour greens; a tampered receipt fails; the plain receipt is readable. |
 | **R2 Frontier** | M2, **conditional** | partial order, state hash, adjacency | A repair that needs a temporary worsening finds the path, and explains it. | `detour_needed > 0`; the seeded detour greens; `detour_without_frozen = 0`. |
-| **R3 Fold and law graph** | M3 | Rust + TS/Python fixtures; full adapters P1: termination, local confluence, canonical law graph + extraction, `use_coverage` | “The most direct fold” and “why it stopped.” | `project(fold(body)) == project(body)`; law count decreases; every critical pair joins or is named; test green; the TS and Python fixtures return the same law graph; no language-specific branch. |
+| **R3 Fold and law graph** | M3 | Rust + TS/Python fixtures; full adapters P1: termination, local confluence, canonical law graph + extraction, `use_coverage` | “The most direct fold” and “why it stopped.” | `project(fold(body)) == project(body)`; law count decreases; every critical pair joins or is named; test green; the TS and Python fixtures return the same law graph; one law with adapter proof predicates, and a per-language *rewrite* branch is a bug. |
 | **R4 Prose claim graph** | M4 | 40-doc technical + 6-doc public fixture: claim graph, order independence, re-extract witness, plain document table (default), academic export | Claims with citations, contradiction pairs, and an honest `Unknown`. | `prose_order_drift = 0`; re-extract zero diff; a paraphrase pair names the missing law; the assess intent returns the cited table; public false-conflict precision is 1.0. |
 | **R5 Bounded Gödel step** | M5 | the engine's own `rheo-reason`/`rheo-host`: receipt, `better` predicate, held-out check | The agent reviews itself and proves the rewrite does not regress. | Contract preserved; no step erased; law count or residue improves; test green; a failed receipt reverts. |
 | **R6 One ledger, three readers** | M6 | machine `rheo receipt`; coder diff + law graph; academic claims; public kept / changed / unknown / why | The same proof serves all three audiences. | One `rheo receipt`; the three views agree; no public claim without a citation; the 20-doc held-out set. |
@@ -575,6 +582,61 @@ pair has equal sentences with different canonical bodies, so no missing law is
 claimed. The duplicates are the concision the corpus actually contains; the
 follow-up is a same-sentence **report** (tasks 4.12), not a law and not a
 rewrite by default.
+
+### 14.6 Amendment A2 — the line-law seam is a token stream (2026-12-03)
+
+**Decision.** The line laws that feed C4.2/C4.5–C4.7 (`inline_returns`,
+`fold_return_locals`, `inline_call_argument`) must read an **adapter-lexed
+token stream**, not a syntax flag table. `LineSyntax` (bare binding,
+terminator, tail, comment, `mask: fn(&str) -> Vec<bool>`) was a measured first
+cut; it is a loser as a multi-language seam. The stream is
+`Token { kind, start, end }` with a closed `TokenKind`: `Ident`, `DeclKw`,
+`ReturnKw`, `DeclAssign`, `Assign`, `Op`, `Literal`, `Comment`, `Delim`,
+`Terminator`, and interpolation tokens (`InterpOpen`, `InterpClose`,
+`InterpSpec`, `InterpDebug`). One non-lexical fact stays data:
+`tail_is_return`.
+
+**Why.** `LineSyntax` cannot express Go `x := v` (declare) versus `x = v`
+(assign), block comments, or an f-string format spec; it forced the shared
+laws to recover interpolation by peeking at `$`/`!code`. A `Vec<bool>` mask
+erases the difference between a plain `{…}`, a template `${…}`, an f-string
+`{…}`, a format spec, and a debug spelling. Measured wrong rewrites:
+`f"{n:x}"` → `f"{n:2}"`; `f"{x=}"` changes the debug spelling;
+`f"{item!r}"` becomes a nested same-quote string; a comprehension,
+conditional, generator, or walrus/comprehension target re-evaluates, skips, or
+rewrites a store; a Rust `format!` is data, not interpolation.
+
+**What changes.** The laws are unchanged; the **adapter** lexes. A fourth
+language (Go) is a lexer and a token-kind table, not new flags. Interpolation
+is paired tokens, so a format spec, conversion, or debug spelling is never an
+`Ident` and the law refuses it. `TS_LINE`/`PY_LINE` become lexer
+configurations, not law branches.
+
+**One law; adapter proof predicates.** The rewrite is one law; the **proof
+obligations** are the adapter's: `is_fresh_local` (Rust `let`, TS
+`let`/`const`, Python bare assignment unless `global`/`nonlocal`),
+`is_pure_value` (Rust field/move rules, Python `@property`/`__add__`, TS
+getters/`valueOf`), and one shared **non-interference** check: a fold may not
+cross a later kept binding that writes or shadows a free variable of the folded
+RHS. A per-language *rewrite* branch is still a bug; a per-language *proof
+predicate* is the syntax seam.
+
+**What does not change.** C4.1/C4.8 (the measuring half) and R1 are untouched;
+no `MoveLedger` before R1; no law is promoted from an example.
+
+**Gate/falsifier.** The Go pair `x := a + 1; return x` (inline) versus
+`x = a + 1; return x` (refuse) is one test; `y = a or f(); return y.strip()`
+must parenthesize or refuse; `f"{n:x}"`, `f"{x=}"`, `f"{item!r}"`, and the
+comprehension/conditional/generator/walrus cases must refuse. A law that needs
+a new flag to accept a fourth language, or a substitution that reorders, skips,
+or repeats an effect, is the loser.
+
+**Result (first narrow cut, 2026-12-03).** The current `inline_returns` accepts
+only exact `return name` and one template literal with one interpolation
+exactly equal to the binding. On real `anyio` the proposals drop **37 → 1**
+(the 36 wider call-argument sites are refused); the six wrong shapes refuse;
+`double`/`area`/`greet` still rewrite. `LineSyntax` is retained only as the
+transition row until A2 lands; tasks **4.15** carries the migration.
 
 ## 15. Where this belongs in `tasks.md`
 
