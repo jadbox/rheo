@@ -1756,7 +1756,11 @@ fence is a run of backticks, so a template literal inside a triple-fenced span
 is data, and an unclosed run is not a fence.
 
 **A literal is data, not layout.** A template literal is masked like a string,
-so a prose cue inside it is data and a `${…}` is template text to the cue scan.
+so a prose cue inside it is data. A `${…}` interpolation is code, and an inner
+template inside it is one span: the scanner skips the interpolation's balanced
+braces and nested literals, so the inner backtick is not the template's close.
+(The cue scan still treats the interpolation as template text, so a ` when `
+inside it does not read as a clause.)
 Re-indentation changes only code lines: a line that starts inside a literal
 keeps its leading spaces, because they are part of the value. The comparison
 that decides "exact" collapses code whitespace only; literal whitespace is

@@ -803,6 +803,14 @@ fn expression(text: &str, marker_required: bool) -> bool {
                 escaped = false;
             } else if ch == '\\' {
                 escaped = true;
+            } else if open == '`' && ch == '$' && chars.get(at) == Some(&'{') {
+                // An interpolation is code: skip its balanced braces (and any
+                // nested string or template) so an inner backtick is not the
+                // template's close.
+                match skip_interpolation(&chars, at) {
+                    Some(next) => at = next,
+                    None => return false,
+                }
             } else if ch == open {
                 if triple {
                     if chars.get(at) == Some(&open) && chars.get(at + 1) == Some(&open) {
@@ -1048,6 +1056,56 @@ pub(crate) fn prose_between_spans(text: &str) -> bool {
 /// run whose identifier is followed by anything else (`-`, `.`, `(`, `[`,
 /// `{`, `!/?`, `=`, `;`) is a string (`'font-style: italic;'`), provided it
 /// closes on the line.
+/// The end of a `${ … }` interpolation, one past its closing brace.
+fn skip_interpolation(chars: &[char], start: usize) -> Option<usize> {
+    let mut at = start;
+    let mut depth = 0i32;
+    while at < chars.len() {
+        let ch = chars[at];
+        at += 1;
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(at);
+                }
+            }
+            '\'' | '"' => {
+                while at < chars.len() {
+                    let inner = chars[at];
+                    at += 1;
+                    if inner == '\\' {
+                        at += 1;
+                    } else if inner == ch {
+                        break;
+                    }
+                }
+            }
+            '`' => at = skip_template(chars, at)?,
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The end of a template literal, one past its closing backtick. `at` is just
+/// after the opening backtick.
+fn skip_template(chars: &[char], start: usize) -> Option<usize> {
+    let mut at = start;
+    while at < chars.len() {
+        let ch = chars[at];
+        at += 1;
+        match ch {
+            '\\' => at += 1,
+            '`' => return Some(at),
+            '$' if chars.get(at) == Some(&'{') => at = skip_interpolation(chars, at)?,
+            _ => {}
+        }
+    }
+    None
+}
+
 pub fn opens_single_quote(text: &str, at: usize) -> bool {
     if closes_char(text, at) {
         return true;
@@ -1228,6 +1286,12 @@ mod expression_tests {
             normalize_code("const  a = 1;"),
             normalize_code("const a = 1;")
         );
+    }
+
+    #[test]
+    fn an_inner_template_is_not_the_close() {
+        let text = "`a ${b ? `c ${d}` : \"\"} e`";
+        assert!(is_expression(text), "{text}");
     }
 
     #[test]
