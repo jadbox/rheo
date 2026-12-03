@@ -2641,6 +2641,7 @@ fn py_source(
             collection,
             param,
             condition,
+            map,
             separator,
         } => {
             let separator = match separator.as_str() {
@@ -2650,8 +2651,14 @@ fn py_source(
                 "empty" => "\"\"",
                 other => other,
             };
-            let expression =
-                format!("{separator}.join({param} for {param} in {collection} if {condition})");
+            let expression = match map {
+                Some((binder, value)) => {
+                    format!("{separator}.join({value} for {binder} in {collection} if {condition})")
+                }
+                None => {
+                    format!("{separator}.join({param} for {param} in {collection} if {condition})")
+                }
+            };
             Ok((format!("{head}\n    return {expression}\n"), expression))
         }
         Body::Render { .. } => Err("a render is not declared for Python".to_string()),

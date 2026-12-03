@@ -294,6 +294,9 @@ pub enum Body {
         collection: String,
         param: String,
         condition: String,
+        /// The projection between the filter and the join, when the sentence
+        /// states one: `filter(…).map(…).join(…)`.
+        map: Option<(String, String)>,
         separator: String,
     },
     /// A run of statements and a returned tail (or none, for a unit body).
@@ -542,6 +545,24 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
             condition: effect.object.clone(),
         });
     }
+    // A filter, an optional map, and a join over the same set: the element
+    // laws plus a separator. It is one body, not a pipeline of three.
+    if let Some(filter) = spec.effects.iter().find(|effect| effect.kind == "filter")
+        && let Some(join) = spec.effects.iter().find(|effect| effect.kind == "join")
+    {
+        let map = spec
+            .effects
+            .iter()
+            .find(|effect| matches!(effect.kind, "map" | "map_ref"))
+            .map(|map| (map.relation.clone(), map.object.clone()));
+        return Ok(Body::FilterJoin {
+            collection: filter.subject.clone(),
+            param: filter.declaration.clone(),
+            condition: filter.object.clone(),
+            map,
+            separator: join.object.clone(),
+        });
+    }
     // A render is a map and a join over the same set: the element law plus a
     // separator. It is one body, not a pipeline of two.
     if let (Some(map), Some(join)) = (
@@ -555,17 +576,6 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
             collection: map.subject.clone(),
             param: map.relation.clone(),
             value: map.object.clone(),
-            separator: join.object.clone(),
-        });
-    }
-    if let (Some(filter), Some(join)) = (
-        spec.effects.iter().find(|effect| effect.kind == "filter"),
-        spec.effects.iter().find(|effect| effect.kind == "join"),
-    ) {
-        return Ok(Body::FilterJoin {
-            collection: filter.subject.clone(),
-            param: filter.declaration.clone(),
-            condition: filter.object.clone(),
             separator: join.object.clone(),
         });
     }
@@ -2054,9 +2064,14 @@ pub fn signature(name: &str, body: &Body) -> Signature {
             params: vec![(collection_param(&collection.clone()), Type::IntSlice)],
             ret: Type::String,
         },
-        Body::Join { .. } | Body::FilterJoin { .. } => Signature {
+        Body::Join { .. } => Signature {
             name: name.to_string(),
             params: Vec::new(),
+            ret: Type::String,
+        },
+        Body::FilterJoin { collection, .. } => Signature {
+            name: name.to_string(),
+            params: vec![(collection_param(&collection.clone()), Type::IntSlice)],
             ret: Type::String,
         },
         Body::Transform(transform) => Signature {

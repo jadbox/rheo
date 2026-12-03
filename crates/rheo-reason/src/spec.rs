@@ -714,6 +714,47 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
             ],
         });
     }
+    // A filter, a projection, and a join: `keeps each x in xs when cond and
+    // maps each x to value, then joins the results with sep`.
+    if let Some((iter, binder, condition, map_binder, value, separator)) =
+        filter_map_join_clause(&lowered)
+    {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects: vec![
+                Effect {
+                    form: String::new(),
+                    binders: String::new(),
+                    declaration: binder.clone(),
+                    kind: "filter",
+                    subject: collection_slot(&iter),
+                    relation: "predicate".to_string(),
+                    object: condition,
+                    span: span.clone(),
+                },
+                Effect {
+                    form: String::new(),
+                    binders: String::new(),
+                    declaration: String::new(),
+                    kind: "map",
+                    subject: collection_slot(&iter),
+                    relation: map_binder,
+                    object: value,
+                    span: span.clone(),
+                },
+                Effect {
+                    form: String::new(),
+                    binders: String::new(),
+                    declaration: String::new(),
+                    kind: "join",
+                    subject: collection_slot(&iter),
+                    relation: String::new(),
+                    object: separator,
+                    span,
+                },
+            ],
+        });
+    }
     // A filter and a join: `keeps each copied x in xs when cond, then joins
     // the results with sep`. It must run before the plain filter, which would
     // otherwise take the join clause as part of the predicate.
@@ -2533,7 +2574,10 @@ fn filter_map(lowered: &str) -> Option<(String, String, String, String, String)>
         return Some(bound);
     }
     let (filter_text, map_text) = lowered.split_once(" and maps each ")?;
-    if map_text.contains(" and returns ") {
+    if map_text.contains(" and returns ")
+        || map_text.contains(" then joins the results with ")
+        || map_text.contains(" and joins the results with ")
+    {
         return None;
     }
     let (iter, relation, threshold, _binder, _copy) = filter_clause(filter_text).or_else(|| {
@@ -3064,6 +3108,44 @@ pub(crate) fn clause_value(text: &str, span: &Span) -> Option<Vec<Effect>> {
         effect.span = span.clone();
     }
     Some(effects)
+}
+
+/// `keeps each x in xs when cond and maps each x to value, then joins the
+/// results with sep`: a filter, a projection, and a join.
+fn filter_map_join_clause(
+    lowered: &str,
+) -> Option<(String, String, String, String, String, String)> {
+    let lowered = strip_owner(lowered).trim_end_matches('.').trim();
+    let rest = lowered
+        .strip_prefix("keeps ")
+        .or_else(|| lowered.strip_prefix("keep "))?;
+    let bound = rest.strip_prefix("each ")?;
+    let (binder_text, rest) = bound.split_once(" in ")?;
+    let (binder, _copy) = binder_copy(binder_text);
+    let (iter, after) = rest.split_once(" when ")?;
+    let (condition, after) = after.split_once(" and maps each ")?;
+    let (map_binder, after) = after.split_once(" to ")?;
+    let (value, separator) = after
+        .split_once(", then joins the results with ")
+        .or_else(|| after.split_once(" then joins the results with "))
+        .or_else(|| after.split_once(" and joins the results with "))
+        .or_else(|| after.split_once(", then joins with "))?;
+    let binder = unfence(binder);
+    let condition = unfence_span(condition.trim());
+    let map_binder = unfence(map_binder.trim());
+    let value = unfence_span(value.trim());
+    let separator = join_separator(separator.trim())?;
+    if iter.trim().is_empty() || binder.is_empty() || condition.is_empty() {
+        return None;
+    }
+    Some((
+        unfence_span(iter.trim()),
+        binder,
+        condition,
+        map_binder,
+        value,
+        separator,
+    ))
 }
 
 /// `keeps each copied x in xs when cond, then joins the results with sep`.
@@ -5940,6 +6022,20 @@ mod returned_control_tests {
 #[cfg(test)]
 mod reduction_binder_tests {
     use super::project_prose;
+
+    #[test]
+    fn a_filter_map_join_is_one_render() {
+        let spec = project_prose(
+            "t",
+            "`f` keeps each `pair` in `pairs` when `pair.key.trim()` and maps each `pair` to `pair.value`, then joins the results with `\",\"`.",
+        )
+        .expect("filter+map+join");
+        let kinds: Vec<&str> = spec.effects.iter().map(|effect| effect.kind).collect();
+        assert_eq!(kinds, ["filter", "map", "join"]);
+        assert_eq!(spec.effects[0].declaration, "pair");
+        assert_eq!(spec.effects[1].object, "pair.value");
+        assert_eq!(spec.effects[2].object, "\",\"");
+    }
 
     #[test]
     fn a_reduction_prefix_is_an_owner_not_a_clause() {

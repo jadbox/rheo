@@ -452,6 +452,7 @@ pub(crate) fn synth_rust_body(
             collection,
             param,
             condition,
+            map,
             separator,
         } => {
             let signature =
@@ -469,10 +470,16 @@ pub(crate) fn synth_rust_body(
                 other => other,
             };
             // The collect owns the elements the join consumes; `cloned` covers
-            // both `&[&str]` and `&[String]`.
-            let body = format!(
-                "{collection}.iter().filter(|{param}| {condition}).cloned().collect::<Vec<_>>().join({separator})"
-            );
+            // both `&[&str]` and `&[String]`. A projection yields values, so
+            // there is nothing to clone after it.
+            let body = match map {
+                Some((binder, value)) => format!(
+                    "{collection}.iter().filter(|{param}| {condition}).map(|{binder}| {value}).collect::<Vec<_>>().join({separator})"
+                ),
+                None => format!(
+                    "{collection}.iter().filter(|{param}| {condition}).cloned().collect::<Vec<_>>().join({separator})"
+                ),
+            };
             Ok(Generated {
                 source: function_source(signature, &body),
                 name,

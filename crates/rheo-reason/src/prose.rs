@@ -640,6 +640,29 @@ pub fn filter_join_sentence(
     )
 }
 
+/// A filter, a projection, and a join: `keeps each x in xs when cond and
+/// maps each x to value, then joins the results with sep`. The filter's binder
+/// is the map's binder: one element law, two stages.
+pub fn filter_map_join_sentence(
+    name: &str,
+    collection: &str,
+    binder: &str,
+    condition: &str,
+    value: &str,
+    separator: &str,
+) -> String {
+    format!(
+        "{} keeps each {} in {} when {} and maps each {} to {}, then joins the results with {}.",
+        fence(name),
+        fence(binder),
+        fence(collection),
+        fence(condition),
+        fence(binder),
+        fence(value),
+        fence(separator)
+    )
+}
+
 /// One state mutation clause: a collection changes by one element.
 pub fn state_clause(relation: &str, collection: &str, value: &str) -> String {
     match relation {

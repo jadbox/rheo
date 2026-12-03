@@ -1584,6 +1584,15 @@ expression and stays a mapped value. The distinction is the adapter's expression
 test, not a search for the first brace. Measured: the webui block-bodied map
 body is byte-exact and the four-tree refusal count reaches zero.
 
+**A projection between a filter and a join is the same render.** `keeps each
+x in xs when c and maps each x to v, then joins the results with s` is one
+body: the filter's binder is the map's binder, and the join consumes the
+projected value. The emitters spell `.filter(…).map(…).join(…)` (or the
+comprehension), and the TypeScript and Rust readers re-project the chain to the
+same sentence. The natural-language condition ("the key is not empty") still
+needs the declared comparison; the stage sentence is the declared path, and a
+one-stage filter+join remains its own law.
+
 **A reduction states its binders.** A language whose reduction is a closure
 names an accumulator and an element (`reduce((sum, x) => …)`); a language with a
 builtin (`sum`, `.sum()`) names none. The sentence states the names when the

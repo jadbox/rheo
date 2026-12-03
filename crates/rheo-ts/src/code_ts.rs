@@ -2834,10 +2834,15 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
             name, &params, &base, &value, &separator,
         ));
     }
-    if let Some((base, param, condition, separator)) = plain_filter_join(expr) {
-        return Ok(rheo_reason::adapter::filter_join_sentence(
-            name, &base, &param, &condition, &separator,
-        ));
+    if let Some((base, param, condition, map, separator)) = plain_filter_join(expr) {
+        return Ok(match map {
+            Some((binder, value)) => rheo_reason::adapter::filter_map_join_sentence(
+                name, &base, &binder, &condition, &value, &separator,
+            ),
+            None => rheo_reason::adapter::filter_join_sentence(
+                name, &base, &param, &condition, &separator,
+            ),
+        });
     }
     if let Some((base, separator)) = plain_join(expr) {
         return Ok(rheo_reason::adapter::join_sentence(name, &base, &separator));
@@ -2978,7 +2983,9 @@ fn transforms(expr: &str) -> Option<Transform> {
 }
 
 /// `base.filter((x) => cond).join(separator)`: a filter and a join.
-fn plain_filter_join(expr: &str) -> Option<(String, String, String, String)> {
+fn plain_filter_join(
+    expr: &str,
+) -> Option<(String, String, String, Option<(String, String)>, String)> {
     let at = expr.find(".filter(")?;
     let base = expr[..at].trim();
     if !simple(base) {
@@ -2991,9 +2998,29 @@ fn plain_filter_join(expr: &str) -> Option<(String, String, String, String)> {
     if params.len() != 1 {
         return None;
     }
-    let after = expr[close + 1..].trim();
+    let mut after = expr[close + 1..].trim();
+    // A projection between the filter and the join is the same element law;
+    // the join consumes the projected value.
+    let mut map = None;
+    if after.starts_with(".map(") {
+        let mopen = close + 1 + ".map".len();
+        let mclose = matching(expr, mopen, '(', ')')?;
+        let (mparams, value) = closure_multi(&expr[mopen + 1..mclose])?;
+        let binder = mparams.first()?.clone();
+        if mparams.len() != 1 {
+            return None;
+        }
+        map = Some((binder, value));
+        after = expr[mclose + 1..].trim();
+    }
     let separator = after.strip_prefix(".join(")?.strip_suffix(')')?.trim();
-    Some((base.to_string(), param, condition, separator.to_string()))
+    Some((
+        base.to_string(),
+        param,
+        condition,
+        map,
+        separator.to_string(),
+    ))
 }
 
 /// `base.join(separator)`: a join with no element law.
@@ -4454,6 +4481,7 @@ fn ts_expression(body: &rheo_reason::adapter::Body) -> Result<String, String> {
             collection,
             param,
             condition,
+            map,
             separator,
         } => {
             let separator = match separator.as_str() {
@@ -4463,8 +4491,12 @@ fn ts_expression(body: &rheo_reason::adapter::Body) -> Result<String, String> {
                 "empty" => "''",
                 other => other,
             };
+            let projected = map
+                .as_ref()
+                .map(|(binder, value)| format!(".map(({binder}) => {value})"))
+                .unwrap_or_default();
             Ok(format!(
-                "{collection}.filter(({param}) => {condition}).join({separator})"
+                "{collection}.filter(({param}) => {condition}){projected}.join({separator})"
             ))
         }
         Body::FirstIndex {
@@ -5041,6 +5073,22 @@ mod tests {
         // A signature-only print has no body at all: the writer's output must
         // not be read as if the return type were one.
         assert!(slice_body("getServerInstructions(): Array<{\n  serverName: string;\n}").is_err());
+    }
+
+    #[test]
+    fn a_filter_map_join_round_trips() {
+        let source = r#"export function serializeHeaders(pairs: { key: string; value: string }[]): string {
+  return pairs.filter((pair) => pair.key.trim()).map((pair) => pair.value).join(",");
+}
+"#;
+        let explanation = explain_function(source, "serializeHeaders").expect("explain");
+        let spec = rheo_reason::adapter::project_prose("t", &explanation).expect("project");
+        let made = synthesize_spec(
+            &spec,
+            "export function serializeHeaders(pairs: { key: string; value: string }[]): string",
+        )
+        .expect("emit");
+        assert_eq!(made.source, source);
     }
 
     #[test]
