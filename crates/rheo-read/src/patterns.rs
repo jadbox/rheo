@@ -92,6 +92,56 @@ fn parse_clause(
         return Vec::new();
     }
     let lower: Vec<String> = tokens.iter().map(|token| token.to_lowercase()).collect();
+    // A contrast apposition: `X <verb> Y, not Z`. The positive clause is read
+    // normally; the contrast is one negative candidate with the same predicate
+    // and the alternative object. The right side must be a noun phrase, so a
+    // new clause (`..., not that ...`) is not flattened.
+    if let Some((left, right)) = clause
+        .split_once(", not ")
+        .or_else(|| clause.split_once(", never "))
+    {
+        let right_tokens = tokenize(right);
+        if !right_tokens.is_empty() && !right_tokens.iter().any(|token| verbs.contains(token)) {
+            let mut out = parse_clause(sentence, left.trim(), page, verbs, nouns);
+            let anchor = out
+                .iter()
+                .find(|parse| {
+                    !parse.negative
+                        && matches!(
+                            parse.pattern.as_str(),
+                            "definition"
+                                | "property"
+                                | "value"
+                                | "state"
+                                | "relation_active"
+                                | "rule"
+                        )
+                })
+                .map(|parse| (parse.subject.clone(), parse.verb.clone()));
+            if let Some((subject, verb)) = anchor {
+                let object = phrase(&right_tokens, false);
+                if !object.is_empty() {
+                    out.push(PatternParse {
+                        page,
+                        sentence: sentence.to_string(),
+                        clause: String::new(),
+                        pattern: "negation".to_string(),
+                        subject,
+                        verb,
+                        object,
+                        negative: true,
+                        roles: BTreeMap::new(),
+                    });
+                }
+            }
+            if !out.is_empty() {
+                for parse in &mut out {
+                    parse.clause = clause.to_string();
+                }
+                return out;
+            }
+        }
+    }
     if has_negation(&lower) {
         let mut out = rules(sentence, page, &lower, verbs);
         if out.is_empty() {
@@ -102,7 +152,7 @@ fn parse_clause(
         }
         return out;
     }
-    let mut out = definitions(sentence, page, &lower, verbs);
+    let mut out = definitions(sentence, page, &lower, verbs, nouns);
     out.extend(rules(sentence, page, &lower, verbs));
     out.extend(relations(sentence, page, &lower, verbs, nouns));
     // The sentence is the provenance parent; the clause is the claim's span.
@@ -245,11 +295,65 @@ fn negation_parse(
     })
 }
 
+/// The copula predicate kinds: a clause complement (`is that ...`), a numeric
+/// value (`is 25/25`), a proper value (`is Go`), a hyphenated property
+/// (`is single-valued`), a progressive state (`is running`), or a bare
+/// predicate adjective (`is green`). A bare noun is left to the definition
+/// rule; a participle is the passive rule.
+fn predicate_kind(
+    sentence: &str,
+    tokens: &[String],
+    verbs: &BTreeSet<String>,
+    nouns: Option<&crate::wordnet::WordNet>,
+) -> Option<&'static str> {
+    let first = tokens.first()?;
+    if matches!(
+        first.as_str(),
+        "that" | "whether" | "what" | "how" | "why" | "if" | "because"
+    ) {
+        return Some("state");
+    }
+    if first.chars().all(|ch| ch.is_ascii_digit()) {
+        return Some("value");
+    }
+    if first.contains('-') && first.chars().any(char::is_alphabetic) {
+        return Some("property");
+    }
+    if first.ends_with("ing") && verbs.contains(first) {
+        return Some("state");
+    }
+    if is_determiner(first) || is_preposition(first) || is_auxiliary(first) {
+        return None;
+    }
+    if capitalized_in(sentence, first) {
+        return Some("value");
+    }
+    if nouns.is_some_and(|wordnet| wordnet.is_noun(first)) {
+        return None;
+    }
+    if verbs.contains(first) && is_past_participle(first, verbs) {
+        return None;
+    }
+    Some("property")
+}
+
+fn capitalized_in(sentence: &str, word: &str) -> bool {
+    let mut chars = word.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    let capitalized = first.to_uppercase().collect::<String>() + chars.as_str();
+    sentence
+        .split_whitespace()
+        .any(|surface| surface.trim_matches(|ch: char| !ch.is_alphanumeric()) == capitalized)
+}
+
 fn definitions(
     sentence: &str,
     page: usize,
     tokens: &[String],
     verbs: &BTreeSet<String>,
+    nouns: Option<&crate::wordnet::WordNet>,
 ) -> Vec<PatternParse> {
     let mut out = Vec::new();
     if let Some(index) = window(tokens, &["is", "defined", "as"])
@@ -349,6 +453,33 @@ fn definitions(
                 sentence,
                 page,
                 "definition",
+                subject.clone(),
+                tokens[index].clone(),
+                object.clone(),
+            );
+        }
+        // A copula predicate that is not the article/plural definition:
+        // `X is complete`, `X is 25/25`, `X is Go`, `X is that ...`.
+        if out.is_empty()
+            && words.len() <= 8
+            && !clause
+            && !repeated
+            && !verb_in_subject
+            && !passive
+            && !preposition
+            && !tokens.iter().any(|token| {
+                matches!(
+                    token.as_str(),
+                    "means" | "mean" | "requires" | "require" | "depends" | "depend" | "defined"
+                )
+            })
+            && let Some(kind) = predicate_kind(sentence, &tokens[index + 1..], verbs, nouns)
+        {
+            push_definition(
+                &mut out,
+                sentence,
+                page,
+                kind,
                 subject,
                 tokens[index].clone(),
                 object,
@@ -1266,6 +1397,22 @@ mod tests {
             passive.iter().all(|parse| parse.pattern != "definition"),
             "{passive:?}"
         );
+    }
+
+    #[test]
+    fn copula_predicates_have_distinct_kinds() {
+        for (sentence, kind) in [
+            ("The path is complete.", "property"),
+            ("The limit is 20.", "value"),
+            ("The language is Go.", "value"),
+            ("The risk is that it certifies a misreading.", "state"),
+        ] {
+            let parsed = parse_sentence(sentence, 1, &verbs());
+            assert!(
+                parsed.iter().any(|parse| parse.pattern == kind),
+                "{sentence}: expected {kind}: {parsed:?}"
+            );
+        }
     }
 
     #[test]

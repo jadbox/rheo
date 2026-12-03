@@ -358,7 +358,14 @@ pub fn build(text: &str, index: &IndexReport, wordnet: &WordNet) -> GraphReport 
         let key = (parse.page, parse.sentence.clone());
         if matches!(
             parse.pattern.as_str(),
-            "definition" | "requires" | "depends_on" | "has" | "rule"
+            "definition"
+                | "property"
+                | "value"
+                | "state"
+                | "requires"
+                | "depends_on"
+                | "has"
+                | "rule"
         ) {
             admitted_sentences.insert(key.clone());
         }
@@ -370,7 +377,14 @@ pub fn build(text: &str, index: &IndexReport, wordnet: &WordNet) -> GraphReport 
     for (index, parse) in parses.iter().enumerate() {
         let admitted_shape = matches!(
             parse.pattern.as_str(),
-            "definition" | "requires" | "depends_on" | "has" | "rule"
+            "definition"
+                | "property"
+                | "value"
+                | "state"
+                | "requires"
+                | "depends_on"
+                | "has"
+                | "rule"
         );
         let key = (parse.page, parse.sentence.clone());
         let active_rule = !admitted_shape

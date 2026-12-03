@@ -1476,7 +1476,14 @@ fn claim_not_admitted_cause(
     let admitted_shape = |pattern: &str| {
         matches!(
             pattern,
-            "definition" | "requires" | "depends_on" | "has" | "rule"
+            "definition"
+                | "property"
+                | "value"
+                | "state"
+                | "requires"
+                | "depends_on"
+                | "has"
+                | "rule"
         )
     };
     if !parses.iter().any(|parse| admitted_shape(&parse.pattern)) {
