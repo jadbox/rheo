@@ -274,6 +274,11 @@ impl Body {
     fn clear_spelling(&mut self) {
         match self {
             Body::Reduce { transform, .. } => transform.clear_spelling(),
+            Body::ArgMin { transform, key, .. } => {
+                transform.clear_spelling();
+                key.1 = rename_binder(&key.1, &key.0, "_0");
+                key.0 = "_0".to_string();
+            }
             Body::Transform(transform) => transform.clear_spelling(),
             Body::FoldBy(fold) => {
                 fold.value = rename_binder(&fold.value, &fold.binder_a, "_0");
@@ -345,6 +350,44 @@ pub struct FoldBy {
     pub identity: String,
 }
 
+/// What a keyed minimum returns: the element itself, or its index.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArgTarget {
+    Element,
+    Index,
+}
+
+/// Which equal minimum wins. `min_by` keeps the first in every adapter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tie {
+    First,
+    Last,
+}
+
+/// The keys a partial order admits. `BelowPosInf` is the exact domain of
+/// `distance = +INFINITY; if d < distance`: it excludes NaN and an overflowed
+/// `+INFINITY`, which is what makes `partial_cmp` total.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyDomain {
+    NotNan,
+    BelowPosInf,
+    Finite,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyOrder {
+    Total,
+    Partial(KeyDomain),
+}
+
+/// The value when no key is admitted: a partial result, or the loop's first
+/// index (the unmoved `best = 0`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoWinner {
+    Partial,
+    FirstIndex,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Body {
     FoldBy(FoldBy),
@@ -404,6 +447,18 @@ pub enum Body {
     /// A body that is one code-shaped expression.
     Quote {
         value: String,
+    },
+    /// A keyed minimum: the element or its index, with the stated tie, key
+    /// domain, and no-winner policy. The key is compared, never returned. The
+    /// empty guard and the tail stay in the enclosing sequence.
+    ArgMin {
+        transform: Transform,
+        /// `(binding, key expression)`.
+        key: (String, String),
+        target: ArgTarget,
+        tie: Tie,
+        order: KeyOrder,
+        no_winner: NoWinner,
     },
     /// A fold over a slice: the reduction, its identity, and the accumulator
     /// tail when the sentence continues. One row, two spellings.
@@ -2637,6 +2692,24 @@ pub fn signature(name: &str, body: &Body) -> Signature {
             params: Vec::new(),
             ret: fold_return(&fold.identity),
         },
+        Body::ArgMin {
+            transform,
+            target,
+            no_winner,
+            ..
+        } => Signature {
+            name: name.to_string(),
+            params: vec![(
+                collection_param(&transform.collection.clone()),
+                Type::IntSlice,
+            )],
+            ret: match (target, no_winner) {
+                (ArgTarget::Element, NoWinner::Partial) | (ArgTarget::Index, NoWinner::Partial) => {
+                    Type::OptionInt
+                }
+                _ => Type::Int,
+            },
+        },
         Body::Reduce {
             collection,
             reduction,
@@ -3053,6 +3126,67 @@ mod tests {
             identity: None,
         };
         assert_ne!(base.key(), other.key());
+    }
+
+    fn argmin_index(param: &str) -> Body {
+        Body::ArgMin {
+            transform: Transform {
+                collection: "times".to_string(),
+                filter: None,
+                map: None,
+                map_ref: false,
+                fallible: false,
+                copied: false,
+                cloned: false,
+                prefix: Vec::new(),
+                binders: None,
+            },
+            key: (param.to_string(), format!("({param} - time).abs()")),
+            target: ArgTarget::Index,
+            tie: Tie::First,
+            order: KeyOrder::Partial(KeyDomain::BelowPosInf),
+            no_winner: NoWinner::FirstIndex,
+        }
+    }
+
+    #[test]
+    fn an_argmin_key_erases_its_binder_and_keeps_its_policy() {
+        assert_eq!(argmin_index("sample").key(), argmin_index("element").key());
+        let make = |target, tie, order, no_winner| {
+            let mut body = argmin_index("sample");
+            if let Body::ArgMin {
+                target: t,
+                tie: u,
+                order: o,
+                no_winner: n,
+                ..
+            } = &mut body
+            {
+                *t = target;
+                *u = tie;
+                *o = order;
+                *n = no_winner;
+            }
+            body.key()
+        };
+        assert_ne!(
+            argmin_index("sample").key(),
+            make(
+                ArgTarget::Element,
+                Tie::First,
+                KeyOrder::Partial(KeyDomain::BelowPosInf),
+                NoWinner::FirstIndex
+            )
+        );
+        assert_ne!(
+            argmin_index("sample").key(),
+            make(
+                ArgTarget::Index,
+                Tie::Last,
+                KeyOrder::Partial(KeyDomain::BelowPosInf),
+                NoWinner::FirstIndex
+            )
+        );
     }
 
     #[test]

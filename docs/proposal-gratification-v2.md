@@ -841,7 +841,7 @@ records each obligation, and A4 normalization now needs a strict
 pass, `check` is 2/2 byte-exact, and re-optimize is a no-op. `Body::ArgMin` is
 4.23b (one canonical op for 4.19 and 4.23; needs the three adapters).
 
-**4.23b — the one ArgMin row (design, not landed).** Do not put a Rust
+**4.23b — the one ArgMin row (landed inert, three emitters).** Do not put a Rust
 `project` string on the IR. The row is
 `Body::ArgMin { transform, key: (param, expr), target: Element|Index,
 tie: First|Last, order: KeyOrder, no_winner: Partial|FirstIndex }`, where
@@ -853,7 +853,11 @@ and the tail (`offsets[best]`, `xs.get(best).copied()`) stay in the enclosing
 `SequenceBody`, so `Camera.at` and `Follow.at` are one row. 4.19 is
 `Element, Total, Partial`; 4.23 is `Index, Partial(BelowPosInf), FirstIndex`.
 Adapter proof predicates: `domain_preserved`, `tie_preserved`,
-`single_key_eval`/`pure_key`, `sentinel_dead`, `no_capture`.
+`single_key_eval`/`pure_key`, `sentinel_dead`, `no_capture`. The types and the
+variant are landed; Rust/TS/Python emit the `Index, First, BelowPosInf,
+FirstIndex` row (Rust also `Element, Total, Partial`), and every other policy
+refuses by name. No reader produces the row yet, so it is inert until the
+`spec` rows land.
 
 **A4 orientation.** `accepted_normalization` requires
 `to.canonical_rank() > from.canonical_rank()` in addition to a no-worse profile

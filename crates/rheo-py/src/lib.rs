@@ -2672,6 +2672,47 @@ fn py_source(
         rheo_reason::adapter::Body::FoldBy(_) => {
             Err("a fold with a stated step is not declared for Python".to_string())
         }
+        rheo_reason::adapter::Body::ArgMin {
+            transform,
+            key,
+            target,
+            tie,
+            order,
+            no_winner,
+        } => {
+            use rheo_reason::adapter::{ArgTarget, KeyDomain, KeyOrder, NoWinner, Tie};
+            if transform.filter.is_some() || transform.map.is_some() || !transform.prefix.is_empty()
+            {
+                return Err(
+                    "an argmin with a filter, map, or prefix is not declared for Python"
+                        .to_string(),
+                );
+            }
+            let collection = &transform.collection;
+            let (param, expression) = key;
+            match (target, tie, order, no_winner) {
+                (
+                    ArgTarget::Index,
+                    Tie::First,
+                    KeyOrder::Partial(KeyDomain::BelowPosInf),
+                    NoWinner::FirstIndex | NoWinner::Partial,
+                ) => {
+                    let generator = format!(
+                        "((i, d) for i, {param} in enumerate({collection}) if (d := {expression}) < float(\"inf\"))"
+                    );
+                    let expression = match no_winner {
+                        NoWinner::FirstIndex => {
+                            format!("min({generator}, key=lambda p: p[1], default=(0, 0.0))[0]")
+                        }
+                        NoWinner::Partial => format!(
+                            "(lambda p: None if p is None else p[0])(min({generator}, key=lambda p: p[1], default=None))"
+                        ),
+                    };
+                    Ok((format!("{head}\n    return {expression}\n"), expression))
+                }
+                _ => Err("an argmin policy is not declared for Python".to_string()),
+            }
+        }
         rheo_reason::adapter::Body::ValueDispatch { .. } => {
             Err("a value dispatch is not declared for Python".to_string())
         }
@@ -4261,9 +4302,8 @@ def sign(x):
         );
         let twice = synthesize("add a function named twice that returns a + b").expect("compute");
         assert!(twice.source.contains("return a + b"), "{}", twice.source);
-        let biggest =
-            synthesize("add a function named biggest that returns the largest of values")
-                .expect("max");
+        let biggest = synthesize("add a function named biggest that returns the largest of values")
+            .expect("max");
         assert!(
             biggest.source.contains("max(values, default=None)"),
             "{}",
@@ -4811,5 +4851,52 @@ class NotAHeader:
             text.contains("case `(ValueError() as failure, backend)`"),
             "{text}"
         );
+    }
+}
+
+#[cfg(test)]
+mod argmin_tests {
+    use super::py_source;
+
+    fn index_body() -> rheo_reason::adapter::Body {
+        use rheo_reason::adapter::*;
+        Body::ArgMin {
+            transform: Transform {
+                collection: "times".to_string(),
+                filter: None,
+                map: None,
+                map_ref: false,
+                fallible: false,
+                copied: false,
+                cloned: false,
+                prefix: Vec::new(),
+                binders: None,
+            },
+            key: ("sample".to_string(), "(sample - time).abs()".to_string()),
+            target: ArgTarget::Index,
+            tie: Tie::First,
+            order: KeyOrder::Partial(KeyDomain::BelowPosInf),
+            no_winner: NoWinner::FirstIndex,
+        }
+    }
+
+    fn last_tie_body() -> rheo_reason::adapter::Body {
+        let mut body = index_body();
+        if let rheo_reason::adapter::Body::ArgMin { tie, .. } = &mut body {
+            *tie = rheo_reason::adapter::Tie::Last;
+        }
+        body
+    }
+
+    #[test]
+    fn a_python_argmin_filters_the_domain_and_keeps_the_first_tie() {
+        let (source, _) =
+            py_source("at", "times, time", Some("int"), false, &index_body()).expect("argmin");
+        assert!(
+            source.contains("if (d := (sample - time).abs()) < float(\"inf\")"),
+            "{source}"
+        );
+        assert!(source.contains("default=(0, 0.0)"), "{source}");
+        assert!(py_source("at", "times, time", Some("int"), false, &last_tie_body()).is_err());
     }
 }

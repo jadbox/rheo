@@ -42,6 +42,7 @@ pub fn declared_return(header: &str) -> Option<String> {
     crate::contract::return_text(header).map(str::to_string)
 }
 pub use crate::synth_body::{
-    Body, FoldBy, Reduction, StateRelation, Transform, Type, from_spec, signature,
+    ArgTarget, Body, FoldBy, KeyDomain, KeyOrder, NoWinner, Reduction, StateRelation, Tie,
+    Transform, Type, from_spec, signature,
 };
 pub use crate::term::SpannedTerm;

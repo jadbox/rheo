@@ -38,9 +38,58 @@ pub(crate) fn synth_rust_body(
     signature: Option<&str>,
     claim: &str,
 ) -> Result<Generated, String> {
-    use rheo_reason::adapter::{Body, Reduction};
+    use rheo_reason::adapter::{ArgTarget, Body, KeyDomain, KeyOrder, NoWinner, Reduction, Tie};
     match body {
         Body::FoldBy(_) => Err("a fold with a stated step is not declared for Rust".to_string()),
+        Body::ArgMin {
+            transform,
+            key,
+            target,
+            tie,
+            order,
+            no_winner,
+        } => {
+            if transform.filter.is_some() || transform.map.is_some() || !transform.prefix.is_empty()
+            {
+                return Err(
+                    "an argmin with a filter, map, or prefix is not declared for Rust".to_string(),
+                );
+            }
+            let signature =
+                signature.ok_or("an argmin body needs the declared signature of the function")?;
+            let name = signature
+                .split("fn ")
+                .nth(1)
+                .and_then(|rest| rest.split('(').next())
+                .map(|name| name.trim().to_string())
+                .ok_or("the signature has no function name")?;
+            let collection = &transform.collection;
+            let (param, expression) = key;
+            let body = match (target, tie, order, no_winner) {
+                (
+                    ArgTarget::Index,
+                    Tie::First,
+                    KeyOrder::Partial(KeyDomain::BelowPosInf),
+                    NoWinner::FirstIndex,
+                ) => format!(
+                    "{collection}.iter().enumerate().map(|(index, {param})| (index, {expression})).filter(|(_, d)| *d < f64::INFINITY).min_by(|(_, a), (_, b)| a.partial_cmp(b).unwrap()).map(|(index, _)| index as i64).unwrap_or(0)"
+                ),
+                (ArgTarget::Element, Tie::First, KeyOrder::Total, NoWinner::Partial) => {
+                    format!("{collection}.iter().min_by_key(|{param}| {expression}).copied()")
+                }
+                _ => {
+                    return Err("an argmin policy is not declared for Rust".to_string());
+                }
+            };
+            Ok(Generated {
+                source: function_source(signature, &body),
+                name,
+                body,
+                params: Vec::new(),
+                sample: Vec::new(),
+                expected: false,
+            })
+        }
         Body::Fallback { values, default } => {
             let signature =
                 signature.ok_or("a fallback needs the declared signature of the function")?;
@@ -3663,5 +3712,69 @@ mod binding_tail_tests {
             made.source
         );
         assert!(made.body.contains("while output >= 10"), "{}", made.body);
+    }
+}
+
+#[cfg(test)]
+mod argmin_tests {
+    use super::synth_rust_body;
+
+    fn index_body() -> rheo_reason::adapter::Body {
+        use rheo_reason::adapter::*;
+        Body::ArgMin {
+            transform: Transform {
+                collection: "times".to_string(),
+                filter: None,
+                map: None,
+                map_ref: false,
+                fallible: false,
+                copied: false,
+                cloned: false,
+                prefix: Vec::new(),
+                binders: None,
+            },
+            key: ("sample".to_string(), "(sample - time).abs()".to_string()),
+            target: ArgTarget::Index,
+            tie: Tie::First,
+            order: KeyOrder::Partial(KeyDomain::BelowPosInf),
+            no_winner: NoWinner::FirstIndex,
+        }
+    }
+
+    fn last_tie_body() -> rheo_reason::adapter::Body {
+        let mut body = index_body();
+        if let rheo_reason::adapter::Body::ArgMin { tie, .. } = &mut body {
+            *tie = rheo_reason::adapter::Tie::Last;
+        }
+        body
+    }
+
+    #[test]
+    fn a_rust_argmin_is_the_domain_filtered_single_scan() {
+        let made = synth_rust_body(
+            &index_body(),
+            Some("pub fn at(times: &[f64], time: f64) -> i64"),
+            "claim",
+        )
+        .expect("argmin");
+        assert!(
+            made.body.contains(".filter(|(_, d)| *d < f64::INFINITY)"),
+            "{}",
+            made.body
+        );
+        assert!(
+            made.body
+                .contains(".map(|(index, _)| index as i64).unwrap_or(0)"),
+            "{}",
+            made.body
+        );
+        assert!(
+            synth_rust_body(
+                &last_tie_body(),
+                Some("pub fn at(times: &[f64], time: f64) -> i64"),
+                "c"
+            )
+            .is_err()
+        );
     }
 }

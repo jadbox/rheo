@@ -329,7 +329,8 @@ impl Block {
             | Body::Utf8Slice { .. }
             | Body::WriteBackwards { .. }
             | Body::Fallback { .. }
-            | Body::FilterJoin { .. } => {
+            | Body::FilterJoin { .. }
+            | Body::ArgMin { .. } => {
                 return Err("a render is emitted by its language, not lowered".to_string());
             }
             Body::ValueDispatch { .. } => {

@@ -5425,9 +5425,44 @@ fn ts_fold_statements(body: &rheo_reason::adapter::Body) -> Result<Option<String
 }
 
 fn ts_expression(body: &rheo_reason::adapter::Body) -> Result<String, String> {
-    use rheo_reason::adapter::{Body, Reduction};
+    use rheo_reason::adapter::{ArgTarget, Body, KeyDomain, KeyOrder, NoWinner, Reduction, Tie};
     match body {
         Body::Scan { .. } => Err("a scan is a statement body".to_string()),
+        Body::ArgMin {
+            transform,
+            key,
+            target,
+            tie,
+            order,
+            no_winner,
+        } => {
+            if transform.filter.is_some() || transform.map.is_some() || !transform.prefix.is_empty()
+            {
+                return Err(
+                    "an argmin with a filter, map, or prefix is not declared for TypeScript"
+                        .to_string(),
+                );
+            }
+            let collection = &transform.collection;
+            let (param, expression) = key;
+            match (target, tie, order, no_winner) {
+                (
+                    ArgTarget::Index,
+                    Tie::First,
+                    KeyOrder::Partial(KeyDomain::BelowPosInf),
+                    NoWinner::FirstIndex | NoWinner::Partial,
+                ) => {
+                    let missing = match no_winner {
+                        NoWinner::FirstIndex => "0",
+                        NoWinner::Partial => "null",
+                    };
+                    Ok(format!(
+                        "{collection}.reduce<{{ index: number; d: number }} | null>((best, {param}, index) => {{ const d = {expression}; return d < Infinity && (best === null || d < best.d) ? {{ index, d }} : best; }}, null)?.index ?? {missing}"
+                    ))
+                }
+                _ => Err("an argmin policy is not declared for TypeScript".to_string()),
+            }
+        }
         Body::Fallback { values, default } => Ok(format!("{} ?? {default}", values.join(" ?? "))),
         Body::GuardedJoin { terms, separator } => {
             let items = terms
@@ -7262,7 +7297,11 @@ export function sign(x: number): number {
             "{}",
             biggest.source
         );
-        assert!(biggest.source.contains(": number | null"), "{}", biggest.source);
+        assert!(
+            biggest.source.contains(": number | null"),
+            "{}",
+            biggest.source
+        );
         let smallest =
             synthesize("add a function named smallest that returns the smallest of values")
                 .expect("min");
@@ -7273,7 +7312,11 @@ export function sign(x: number): number {
             "{}",
             smallest.source
         );
-        assert!(smallest.source.contains(": number | null"), "{}", smallest.source);
+        assert!(
+            smallest.source.contains(": number | null"),
+            "{}",
+            smallest.source
+        );
     }
 
     #[test]
@@ -8346,5 +8389,52 @@ export function clean(x: number): number {
             explain_function(source, "bench.add('rndm')").expect("body"),
             "`bench.add('rndm')` returns `rndm()`."
         );
+    }
+}
+
+#[cfg(test)]
+mod argmin_tests {
+    use super::ts_expression;
+
+    fn index_body() -> rheo_reason::adapter::Body {
+        use rheo_reason::adapter::*;
+        Body::ArgMin {
+            transform: Transform {
+                collection: "times".to_string(),
+                filter: None,
+                map: None,
+                map_ref: false,
+                fallible: false,
+                copied: false,
+                cloned: false,
+                prefix: Vec::new(),
+                binders: None,
+            },
+            key: ("sample".to_string(), "(sample - time).abs()".to_string()),
+            target: ArgTarget::Index,
+            tie: Tie::First,
+            order: KeyOrder::Partial(KeyDomain::BelowPosInf),
+            no_winner: NoWinner::FirstIndex,
+        }
+    }
+
+    fn last_tie_body() -> rheo_reason::adapter::Body {
+        let mut body = index_body();
+        if let rheo_reason::adapter::Body::ArgMin { tie, .. } = &mut body {
+            *tie = rheo_reason::adapter::Tie::Last;
+        }
+        body
+    }
+
+    #[test]
+    fn a_typescript_argmin_is_a_null_safe_reduce() {
+        let expression = ts_expression(&index_body()).expect("argmin");
+        assert!(
+            expression.contains("reduce<{ index: number; d: number } | null>"),
+            "{expression}"
+        );
+        assert!(expression.contains("d < Infinity"), "{expression}");
+        assert!(expression.contains(")?.index ?? 0"), "{expression}");
+        assert!(ts_expression(&last_tie_body()).is_err());
     }
 }
