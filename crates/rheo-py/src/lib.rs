@@ -2653,6 +2653,51 @@ pub fn with_header_comment(source: &str, comment: Option<&str>) -> String {
     format!("{head}  {comment}{rest}")
 }
 
+/// A key's arithmetic method in Python's own spelling. The shared sentence is
+/// Rust-shaped (`(x).abs()`); a method outside this closed set refuses.
+fn unparen(text: &str) -> &str {
+    let text = text.trim();
+    if let Some(inner) = text
+        .strip_prefix('(')
+        .and_then(|rest| rest.strip_suffix(')'))
+    {
+        let mut depth = 0i32;
+        for (at, ch) in text.char_indices() {
+            match ch {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 && at + 1 < text.len() {
+                        return text;
+                    }
+                }
+                _ => {}
+            }
+        }
+        return inner.trim();
+    }
+    text
+}
+
+fn spell_argmin_key(expression: &str, language: &str) -> Result<String, String> {
+    if let Some(at) = expression.find(".abs()") {
+        let rest = &expression[at + ".abs()".len()..];
+        let receiver = unparen(expression[..at].trim());
+        if !rest.trim().is_empty() || expression[..at].contains(".abs()") || receiver.is_empty() {
+            return Err(format!("the key method is not declared for {language}"));
+        }
+        return Ok(match language {
+            "TypeScript" => format!("Math.abs({receiver})"),
+            "Python" => format!("abs({receiver})"),
+            _ => expression.to_string(),
+        });
+    }
+    if expression.contains(".(") {
+        return Err(format!("the key method is not declared for {language}"));
+    }
+    Ok(expression.to_string())
+}
+
 fn py_source(
     name: &str,
     params: &str,
@@ -2690,6 +2735,7 @@ fn py_source(
             }
             let collection = &transform.collection;
             let (param, expression) = key;
+            let expression = &spell_argmin_key(expression, "Python")?;
             match (target, tie, order, no_winner) {
                 (
                     ArgTarget::Index,
@@ -4893,7 +4939,7 @@ mod argmin_tests {
         let (source, _) =
             py_source("at", "times, time", Some("int"), false, &index_body()).expect("argmin");
         assert!(
-            source.contains("if (d := (sample - time).abs()) < float(\"inf\")"),
+            source.contains("if (d := abs(sample - time)) < float(\"inf\")"),
             "{source}"
         );
         assert!(source.contains("default=(0, 0.0)"), "{source}");

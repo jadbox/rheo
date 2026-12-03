@@ -679,6 +679,8 @@ pub enum Type {
     /// A real number: `f64` in Rust, `number` in TypeScript.
     Float,
     IntSlice,
+    /// A slice of reals: `&[f64]` in Rust, `number[]` in TypeScript.
+    FloatSlice,
     Bool,
     /// A string (`String`, `string`, `str`).
     String,
@@ -2689,6 +2691,42 @@ fn collection_param(collection: &str) -> String {
     }
 }
 
+/// The free identifiers a key expression reads: not the binder, not a field
+/// or method name (after `.`/`::`), not a literal/keyword, and not a callee
+/// (followed by `(`). First occurrence wins. The key's arithmetic is the
+/// element's, so the caller gives them the element's type.
+fn free_key_vars(expression: &str, binder: &str) -> Vec<String> {
+    let chars: Vec<char> = expression.chars().collect();
+    let mut out: Vec<String> = Vec::new();
+    let mut at = 0usize;
+    while at < chars.len() {
+        let ch = chars[at];
+        if ch.is_ascii_alphabetic() || ch == '_' {
+            let start = at;
+            while at < chars.len() && (chars[at].is_ascii_alphanumeric() || chars[at] == '_') {
+                at += 1;
+            }
+            let word: String = chars[start..at].iter().collect();
+            let before = start.checked_sub(1).and_then(|i| chars.get(i)).copied();
+            let after = chars.get(at).copied();
+            let skip = word == binder
+                || matches!(
+                    word.as_str(),
+                    "true" | "false" | "none" | "null" | "self" | "Self" | "mut" | "as"
+                )
+                || matches!(before, Some('.') | Some(':'))
+                || after == Some('(')
+                || after == Some(':');
+            if !skip && !out.contains(&word) {
+                out.push(word);
+            }
+            continue;
+        }
+        at += 1;
+    }
+    out
+}
+
 pub fn signature(name: &str, body: &Body) -> Signature {
     match body {
         // A dispatch has no element type: its scrutinee is a value and the
@@ -2735,22 +2773,35 @@ pub fn signature(name: &str, body: &Body) -> Signature {
         },
         Body::ArgMin {
             transform,
+            key,
             target,
+            order,
             no_winner,
             ..
-        } => Signature {
-            name: name.to_string(),
-            params: vec![(
-                collection_param(&transform.collection.clone()),
-                Type::IntSlice,
-            )],
-            ret: match (target, no_winner) {
-                (ArgTarget::Element, NoWinner::Partial) | (ArgTarget::Index, NoWinner::Partial) => {
-                    Type::OptionInt
-                }
-                _ => Type::Int,
-            },
-        },
+        } => {
+            // The partial-domain row is the float key (`distance = +INFINITY`
+            // and `d < distance`); the total element row is ordered/integer.
+            let float = matches!(order, KeyOrder::Partial(_));
+            let element = if float { Type::Float } else { Type::Int };
+            let slice = if float {
+                Type::FloatSlice
+            } else {
+                Type::IntSlice
+            };
+            let mut params = vec![(collection_param(&transform.collection.clone()), slice)];
+            for free in free_key_vars(&key.1, &key.0) {
+                params.push((free, element));
+            }
+            Signature {
+                name: name.to_string(),
+                params,
+                ret: match (target, no_winner) {
+                    (ArgTarget::Element, NoWinner::Partial)
+                    | (ArgTarget::Index, NoWinner::Partial) => Type::OptionInt,
+                    _ => Type::Int,
+                },
+            }
+        }
         Body::Reduce {
             collection,
             reduction,
@@ -3188,6 +3239,24 @@ mod tests {
             order: KeyOrder::Partial(KeyDomain::BelowPosInf),
             no_winner: NoWinner::FirstIndex,
         }
+    }
+
+    #[test]
+    fn an_argmin_signature_binds_the_key_free_variable() {
+        let signature = signature("at", &argmin_index("sample"));
+        assert!(
+            signature
+                .params
+                .contains(&("times".to_string(), Type::FloatSlice)),
+            "{signature:?}"
+        );
+        assert!(
+            signature
+                .params
+                .contains(&("time".to_string(), Type::Float)),
+            "{signature:?}"
+        );
+        assert_eq!(signature.ret, Type::Int, "{signature:?}");
     }
 
     #[test]

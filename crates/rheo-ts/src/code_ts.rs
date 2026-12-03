@@ -5372,12 +5372,59 @@ fn ts_sequence_with_tail(
     Ok(out)
 }
 
+/// A key's arithmetic method in the adapter's own spelling. The shared
+/// sentence is Rust-shaped (`(x).abs()`); a method outside this closed set
+/// refuses rather than emitting one language's syntax into another.
+fn unparen(text: &str) -> &str {
+    let text = text.trim();
+    if let Some(inner) = text
+        .strip_prefix('(')
+        .and_then(|rest| rest.strip_suffix(')'))
+    {
+        let mut depth = 0i32;
+        for (at, ch) in text.char_indices() {
+            match ch {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 && at + 1 < text.len() {
+                        return text;
+                    }
+                }
+                _ => {}
+            }
+        }
+        return inner.trim();
+    }
+    text
+}
+
+fn spell_argmin_key(expression: &str, language: &str) -> Result<String, String> {
+    if let Some(at) = expression.find(".abs()") {
+        let rest = &expression[at + ".abs()".len()..];
+        let receiver = unparen(expression[..at].trim());
+        if !rest.trim().is_empty() || expression[..at].contains(".abs()") || receiver.is_empty() {
+            return Err(format!("the key method is not declared for {language}"));
+        }
+        return Ok(match language {
+            "TypeScript" => format!("Math.abs({receiver})"),
+            "Python" => format!("abs({receiver})"),
+            _ => expression.to_string(),
+        });
+    }
+    if expression.contains(".(") {
+        return Err(format!("the key method is not declared for {language}"));
+    }
+    Ok(expression.to_string())
+}
+
 fn ts_type(ty: rheo_reason::adapter::Type) -> &'static str {
     match ty {
         rheo_reason::adapter::Type::Int => "number",
         rheo_reason::adapter::Type::OptionInt => "number | null",
         rheo_reason::adapter::Type::Float => "number",
         rheo_reason::adapter::Type::IntSlice => "number[]",
+        rheo_reason::adapter::Type::FloatSlice => "number[]",
         rheo_reason::adapter::Type::Bool => "boolean",
         rheo_reason::adapter::Type::String => "string",
         rheo_reason::adapter::Type::Unit => "void",
@@ -5445,6 +5492,7 @@ fn ts_expression(body: &rheo_reason::adapter::Body) -> Result<String, String> {
             }
             let collection = &transform.collection;
             let (param, expression) = key;
+            let expression = &spell_argmin_key(expression, "TypeScript")?;
             match (target, tie, order, no_winner) {
                 (
                     ArgTarget::Index,
@@ -8427,6 +8475,15 @@ mod argmin_tests {
     }
 
     #[test]
+    fn an_inferred_argmin_binds_the_key_parameter() {
+        let sentence = "returns the index of the `sample` in `times` with the smallest `(sample - time).abs()` while ignoring a key that is not below positive infinity or `0`";
+        let spec = rheo_reason::adapter::project_prose("at", sentence).expect("spec");
+        let header = super::inferred_header("at", &spec).expect("header");
+        assert!(header.contains("times: number[]"), "{header}");
+        assert!(header.contains("time: number"), "{header}");
+    }
+
+    #[test]
     fn a_typescript_argmin_is_a_null_safe_reduce() {
         let expression = ts_expression(&index_body()).expect("argmin");
         assert!(
@@ -8434,6 +8491,10 @@ mod argmin_tests {
             "{expression}"
         );
         assert!(expression.contains("d < Infinity"), "{expression}");
+        assert!(
+            expression.contains("Math.abs(sample - time)"),
+            "{expression}"
+        );
         assert!(expression.contains(")?.index ?? 0"), "{expression}");
         assert!(ts_expression(&last_tie_body()).is_err());
     }

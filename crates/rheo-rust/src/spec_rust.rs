@@ -75,6 +75,11 @@ pub(crate) fn synth_rust_body(
                     "{collection}.iter().enumerate().map(|(index, {param})| (index, {expression})).filter(|(_, d)| *d < f64::INFINITY).min_by(|(_, a), (_, b)| a.partial_cmp(b).unwrap()).map(|(index, _)| index as i64).unwrap_or(0)"
                 ),
                 (ArgTarget::Element, Tie::First, KeyOrder::Total, NoWinner::Partial) => {
+                    if signature.contains("f64") || signature.contains("f32") {
+                        return Err(
+                            "a total-order argmin needs an ordered key, not a float".to_string()
+                        );
+                    }
                     format!("{collection}.iter().min_by_key(|{param}| {expression}).copied()")
                 }
                 _ => {
@@ -3751,6 +3756,33 @@ mod argmin_tests {
             *tie = rheo_reason::adapter::Tie::Last;
         }
         body
+    }
+
+    fn float_element_body() -> rheo_reason::adapter::Body {
+        let mut body = index_body();
+        if let rheo_reason::adapter::Body::ArgMin {
+            target,
+            order,
+            no_winner,
+            ..
+        } = &mut body
+        {
+            *target = rheo_reason::adapter::ArgTarget::Element;
+            *order = rheo_reason::adapter::KeyOrder::Total;
+            *no_winner = rheo_reason::adapter::NoWinner::Partial;
+        }
+        body
+    }
+
+    #[test]
+    fn a_float_total_element_argmin_refuses_by_name() {
+        let error = synth_rust_body(
+            &float_element_body(),
+            Some("pub fn at(times: &[f64]) -> Option<i64>"),
+            "claim",
+        )
+        .expect_err("a float total key has no Ord");
+        assert!(error.contains("ordered key"), "{error}");
     }
 
     #[test]

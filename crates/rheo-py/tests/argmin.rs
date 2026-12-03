@@ -10,7 +10,7 @@ fn an_argmin_sentence_synthesizes_a_filtered_generator() {
     let made = rheo_py::synthesize_spec("at", "times, time", &spec).expect("emit");
     assert!(
         made.body
-            .contains("if (d := (sample - time).abs()) < float(\"inf\")"),
+            .contains("if (d := abs(sample - time)) < float(\"inf\")"),
         "{}",
         made.body
     );
