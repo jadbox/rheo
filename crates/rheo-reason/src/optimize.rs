@@ -647,9 +647,10 @@ pub fn inline_returns_with_syntax(
         if let Some(b) = local_binding_with(line, locals, syntax)
             && let Some(next) = lines.get(at + 1)
             // A comment is content: moving a binding line would move or drop
-            // it, so the row that has no host-side comment guard refuses.
-            && !(!syntax.comment.is_empty()
-                && (line.contains(syntax.comment) || next.contains(syntax.comment)))
+            // it, so a line with a comment token refuses. A `//` inside a
+            // literal is data, not a comment.
+            && !has_line_comment(line, syntax)
+            && !has_line_comment(next, syntax)
             && !uses_elsewhere(&lines, &b.name, at)
             && form_allows(&lines, at, &b)
         {
@@ -975,6 +976,10 @@ pub fn inline_call_argument_with_syntax(
             && !(next.contains(&format!("&{}", b.name))
                 && (b.value.contains('(') || b.value.contains('?')))
             && call_reads_once(next, &b.name)
+            // A value may not move into a position evaluated zero or many
+            // times: a short-circuit, a closure/lambda body, a comprehension
+            // or generator, or a conditional arm (§14.6).
+            && !argument_is_deferred(next, &b.name, syntax)
             && effect_free_in_call(&b.value, next, &b.name)
             && !reads(&b.value, &b.name)
             && !uses_elsewhere(&lines, &b.name, at)
@@ -992,11 +997,61 @@ pub fn inline_call_argument_with_syntax(
     (out.join("\n"), inlined)
 }
 
-/// A line carries this adapter's comment marker. A marker inside a literal is
-/// data, but refusing it costs a rewrite and never a comment: the law keeps
-/// the line.
+/// A line carries a comment token. The token stream distinguishes a real
+/// comment from `//` inside a URL or a regex, and sees `/* … */`; the old
+/// substring test did neither (it refused a safe rewrite and accepted a
+/// comment it could move).
 fn has_line_comment(line: &str, syntax: &LineSyntax) -> bool {
-    !syntax.comment.is_empty() && line.contains(syntax.comment)
+    crate::line::lex(syntax.language, line)
+        .iter()
+        .any(|token| token.kind == crate::line::TokenKind::Comment)
+}
+
+/// The argument that reads `name` is in a deferred or conditional position.
+/// The call's arguments are split at top-level commas with the adapter's mask,
+/// so a comma inside a literal, a comprehension, or a nested call does not
+/// split the list.
+fn argument_is_deferred(next: &str, name: &str, syntax: &LineSyntax) -> bool {
+    let Some(open) = next.find('(') else {
+        return false;
+    };
+    let Some(close) = paren_close(next, open) else {
+        return false;
+    };
+    let args = &next[open + 1..close];
+    let code = (syntax.mask)(args);
+    let mut depth = 0i32;
+    let mut start = 0usize;
+    for (at, ch) in args.char_indices() {
+        if !code.get(at).copied().unwrap_or(false) {
+            continue;
+        }
+        match ch {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            ',' if depth == 0 => {
+                if mention_count_with(&args[start..at], name, syntax.comment) > 0 {
+                    return deferred(&args[start..at]);
+                }
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    mention_count_with(&args[start..], name, syntax.comment) > 0 && deferred(&args[start..])
+}
+
+/// A Rust closure, a Python lambda, a JS arrow, a comprehension/generator, a
+/// short-circuit, or a conditional arm is not evaluated exactly once at the
+/// call's own point.
+fn deferred(argument: &str) -> bool {
+    let argument = argument.trim_start();
+    argument.starts_with('|')
+        || argument.starts_with("move |")
+        || ["=>", "lambda", " for ", " if ", "&&", "||", "??", "yield "]
+            .iter()
+            .any(|cue| argument.contains(cue))
+        || (argument.contains('?') && argument.contains(':'))
 }
 
 /// A value that closes every bracket it opens and does not end mid-operator:
@@ -3332,6 +3387,41 @@ mod tests {
         );
         assert_eq!(n, 1);
         assert_eq!(text, "  return `Hello ${user.name}`;");
+    }
+
+    #[test]
+    fn a_url_is_not_a_comment_and_a_block_comment_is() {
+        let source = "    let url = \"http://a\";\n    return url;";
+        let (out, n) = inline_returns(source);
+        assert_eq!(n, 1, "{out}");
+        assert_eq!(out, "    return \"http://a\";");
+        // A real line comment and a block comment both keep the binding.
+        let source = "    let url = \"http://a\"; // note\n    return url;";
+        assert_eq!(inline_returns(source).1, 0);
+        let source = "    let x = 1; /* note */\n    return x;";
+        assert_eq!(inline_returns(source).1, 0);
+    }
+
+    #[test]
+    fn a_call_argument_is_not_a_deferred_position() {
+        for next in [
+            "    g([n for _ in xs])",
+            "    g(n for _ in xs)",
+            "    g(lambda: n)",
+            "    g(x if c else n)",
+            "    g(a && n)",
+            "    g(a || n)",
+        ] {
+            let source = format!("def use():\n    n = read()\n{next}");
+            let (text, laws) = inline_call_argument_with_syntax(&source, &[""], &PY_LINE);
+            assert_eq!(text, source, "{next}");
+            assert_eq!(laws, 0, "{next}");
+        }
+        // A plain argument still moves.
+        let source = "def use():\n    n = 3\n    g(n)";
+        let (text, laws) = inline_call_argument_with_syntax(source, &[""], &PY_LINE);
+        assert_eq!(text, "def use():\n    g(3)");
+        assert_eq!(laws, 1);
     }
 
     #[test]

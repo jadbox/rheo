@@ -1793,17 +1793,27 @@ fn optimize_py_with(
         // the source's own `def` spelling.
         let bare = rheo_py::bare_name(&name).to_string();
         let own = rheo_py::own_text(&source, start, end);
-        // The shared return law runs first, as it does for Rust and
-        // TypeScript. The Python row is syntax: a bare binding, no terminator,
-        // `#`. The wider run-fold and call-argument laws stay unwired on
-        // Python until their position proof lands: a comprehension,
-        // conditional, generator, walrus, or store target can make a one-use
-        // substitution run zero or many times.
-        let (lawed, laws) = rheo_reason::optimize::inline_returns_with_syntax(
+        // The shared source-laws run in the Rust/TS order. The Python row is
+        // syntax: a bare binding, no terminator, `#`. The call-argument law's
+        // position proof now refuses a deferred slot (comprehension, generator,
+        // lambda, conditional, short-circuit), so a one-use value cannot be
+        // moved from one evaluation to zero or many.
+        let (lawed, inlined) = rheo_reason::optimize::inline_returns_with_syntax(
             &own,
             &[""],
             &rheo_reason::optimize::PY_LINE,
         );
+        let (lawed, folded) = rheo_reason::optimize::fold_return_locals_with_syntax(
+            &lawed,
+            &[""],
+            &rheo_reason::optimize::PY_LINE,
+        );
+        let (lawed, called) = rheo_reason::optimize::inline_call_argument_with_syntax(
+            &lawed,
+            &[""],
+            &rheo_reason::optimize::PY_LINE,
+        );
+        let laws = inlined + folded + called;
         let made: Result<String, String> = if laws > 0 {
             Ok(lawed)
         } else {
