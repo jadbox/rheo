@@ -1675,6 +1675,48 @@ pub struct IllogicalityReceipt {
 }
 
 impl IllogicalityReceipt {
+    /// Project a code contract finding into the same two-span receipt as a
+    /// prose contradiction or duplicate. A refused check is a named refusal,
+    /// not a finding.
+    pub fn from_contract(
+        verdict: &rheo_reason::contract::Verdict,
+        doc: Option<&str>,
+    ) -> Option<IllogicalityReceipt> {
+        use rheo_reason::contract::Verdict;
+        let citation = |span: &str, quote: Option<&str>| Citation {
+            page: span
+                .rsplit(':')
+                .next()
+                .and_then(|tail| tail.split_whitespace().next())
+                .and_then(|line| line.parse().ok())
+                .unwrap_or(0),
+            quote: quote.unwrap_or(span).to_string(),
+        };
+        match verdict {
+            Verdict::Violated {
+                law,
+                doc_span,
+                source_span,
+            } => Some(IllogicalityReceipt {
+                kind: "contract".to_string(),
+                left: Some(citation(doc_span, doc)),
+                right: Some(citation(source_span, None)),
+                derivation: format!("{law} contract"),
+                cut: None,
+                sound: true,
+            }),
+            Verdict::Refused(reason) => Some(IllogicalityReceipt {
+                kind: "refusal".to_string(),
+                left: None,
+                right: None,
+                derivation: reason.clone(),
+                cut: None,
+                sound: true,
+            }),
+            Verdict::Satisfied => None,
+        }
+    }
+
     pub fn to_json(&self) -> Value {
         json!({
             "kind": self.kind,
