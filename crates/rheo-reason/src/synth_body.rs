@@ -828,6 +828,8 @@ fn expression_shaped(spec: &Spec) -> bool {
                 | "if_value"
                 | "if_value_block"
                 | "recover"
+                | "quote"
+                | "digit_count"
         )
     })
 }

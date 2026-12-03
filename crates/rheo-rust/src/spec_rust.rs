@@ -49,7 +49,9 @@ pub(crate) fn synth_rust_body(
                 .and_then(|rest| rest.split('(').next())
                 .map(|name| name.trim().to_string())
                 .ok_or("the signature has no function name")?;
-            let body = format!("({value} / {divisor}, {value} % {divisor})");
+            // The request states the product with each operand grouped, so the
+            // certificate can find the quoted product in the source.
+            let body = format!("(({value}) / {divisor}, ({value}) % {divisor})");
             Ok(Generated {
                 source: function_source(signature, &body),
                 name,
