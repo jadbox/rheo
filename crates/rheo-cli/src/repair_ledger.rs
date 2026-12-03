@@ -6,7 +6,9 @@
 
 use rheo_reason::canonical::{GroundAtom, fnv1a64};
 use rheo_reason::complex::Tier;
-use rheo_reason::evidence::{Ledger, Observation, RulePack, RuleVerifier, Step, observation};
+use rheo_reason::evidence::{
+    Ledger, Observation, RulePack, RuleVerifier, Step, Witness, observation,
+};
 use rheo_reason::syntax::Span;
 use std::path::Path;
 
@@ -49,6 +51,7 @@ pub(crate) struct RepairFacts<'a> {
     pub red_digest: &'a str,
     pub green_digest: &'a str,
     pub edit_digest: &'a str,
+    pub live: &'a Witness,
 }
 
 pub(crate) fn check(facts: &RepairFacts<'_>) -> Result<Ledger, String> {
@@ -58,6 +61,10 @@ pub(crate) fn check(facts: &RepairFacts<'_>) -> Result<Ledger, String> {
 }
 
 fn build(facts: &RepairFacts<'_>) -> Ledger {
+    let live_digest = match facts.live {
+        Witness::LiveTest { mutant_digest, .. } => mutant_digest.clone(),
+        Witness::Unknown { .. } => facts.red_digest.to_string(),
+    };
     let observations = vec![
         Observation {
             id: "red".to_string(),
@@ -104,6 +111,15 @@ fn build(facts: &RepairFacts<'_>) -> Ledger {
             payload: Some("passed".to_string()),
         },
         Observation {
+            id: "live".to_string(),
+            scheme: "live".to_string(),
+            subject: facts.repro.to_string(),
+            span: None,
+            digest: Some(live_digest),
+            tier: Tier::Observed,
+            payload: Some(facts.live.payload()),
+        },
+        Observation {
             id: "undo".to_string(),
             scheme: "undo".to_string(),
             subject: facts.plan_id.to_string(),
@@ -120,7 +136,7 @@ fn build(facts: &RepairFacts<'_>) -> Ledger {
     let green = GroundAtom::new("green", vec![facts.repro.to_string()]);
     let claim = GroundAtom::new("recoverable", vec![facts.plan_id.to_string()]);
 
-    let steps = vec![
+    let mut steps = vec![
         Step {
             rule: "red_failed".to_string(),
             premises: Vec::new(),
@@ -153,19 +169,42 @@ fn build(facts: &RepairFacts<'_>) -> Ledger {
             payload: None,
             tier: Tier::Observed,
         },
-        Step {
-            rule: "undo_ready".to_string(),
-            premises: vec![3],
-            conclusion: claim.clone(),
-            observations: vec!["undo".to_string()],
-            payload: None,
-            tier: Tier::Observed,
-        },
     ];
+    // Only a true live test is a proof step. A false or unknown witness is
+    // still an observation, so the receipt can report it; it cannot support
+    // the recoverable claim.
+    let proved_live = matches!(
+        facts.live,
+        Witness::LiveTest {
+            red_before: true,
+            mutant_killed: true,
+            ..
+        }
+    );
+    if proved_live {
+        steps.push(Step {
+            rule: "live_test".to_string(),
+            premises: vec![3],
+            conclusion: GroundAtom::new("lively", vec![facts.repro.to_string()]),
+            observations: vec!["live".to_string()],
+            payload: Some(facts.live.payload()),
+            tier: Tier::Observed,
+        });
+    }
+    let undo_premise = if proved_live { 4 } else { 3 };
+    steps.push(Step {
+        rule: "undo_ready".to_string(),
+        premises: vec![undo_premise],
+        conclusion: claim.clone(),
+        observations: vec!["undo".to_string(), "live".to_string()],
+        payload: None,
+        tier: Tier::Observed,
+    });
+    let root = steps.len() - 1;
     Ledger {
         semantics: "repair/v1".to_string(),
         claim,
-        root: 4,
+        root,
         steps,
         observations,
     }
@@ -176,11 +215,13 @@ pub(crate) fn pack() -> Result<RulePack, String> {
     pack.allow_scheme("process");
     pack.allow_scheme("candidate");
     pack.allow_scheme("edit");
+    pack.allow_scheme("live");
     pack.allow_scheme("undo");
     pack.add(Red)?;
     pack.add(Candidate)?;
     pack.add(Edit)?;
     pack.add(Green)?;
+    pack.add(Live)?;
     pack.add(Undo)?;
     Ok(pack)
 }
@@ -272,6 +313,34 @@ impl RuleVerifier for Green {
     }
 }
 
+struct Live;
+
+impl RuleVerifier for Live {
+    fn rule(&self) -> &str {
+        "live_test"
+    }
+
+    fn verify(&self, step: &Step, ledger: &Ledger) -> Result<(), String> {
+        if step.conclusion.pred != "lively" {
+            return Err("live_test needs lively(repro)".to_string());
+        }
+        let observation = observation(ledger, &step.observations[0])?;
+        let payload = observation.payload.as_deref().unwrap_or("");
+        let red = payload.split(';').any(|part| part == "red_before=true");
+        let killed = payload.split(';').any(|part| part == "mutant_killed=true");
+        if observation.scheme != "live"
+            || !red
+            || !killed
+            || observation.digest.as_deref().unwrap_or("").is_empty()
+        {
+            return Err(
+                "live_test needs red_before=true, mutant_killed=true, and a digest".to_string(),
+            );
+        }
+        Ok(())
+    }
+}
+
 struct Undo;
 
 impl RuleVerifier for Undo {
@@ -291,5 +360,80 @@ impl RuleVerifier for Undo {
             return Err("undo_ready needs an undo plan and session".to_string());
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn facts(live: &Witness) -> RepairFacts<'_> {
+        RepairFacts {
+            repro: "cargo test",
+            session: "session",
+            plan_id: "plan",
+            source: "compiler",
+            action: "add import",
+            file: Path::new("src/lib.rs"),
+            line: 0,
+            red_digest: "red",
+            green_digest: "green",
+            edit_digest: "edit",
+            live,
+        }
+    }
+
+    #[test]
+    fn a_live_test_is_a_proof_step() {
+        let live = Witness::LiveTest {
+            red_before: true,
+            red_digest: "red".to_string(),
+            mutant_killed: true,
+            mutant_digest: "mutant".to_string(),
+        };
+        let ledger = check(&facts(&live)).expect("live ledger");
+        assert!(ledger.steps.iter().any(|step| step.rule == "live_test"));
+        assert_eq!(
+            ledger.steps.last().map(|step| step.rule.as_str()),
+            Some("undo_ready")
+        );
+    }
+
+    #[test]
+    fn a_weak_live_test_is_recorded_but_not_proved() {
+        let live = Witness::LiveTest {
+            red_before: true,
+            red_digest: "red".to_string(),
+            mutant_killed: false,
+            mutant_digest: "mutant".to_string(),
+        };
+        let ledger = check(&facts(&live)).expect("weak ledger still verifies");
+        assert!(!ledger.steps.iter().any(|step| step.rule == "live_test"));
+        assert_eq!(
+            ledger
+                .observations
+                .iter()
+                .find(|observation| observation.id == "live")
+                .and_then(|observation| observation.payload.as_deref()),
+            Some("red_before=true;mutant_killed=false")
+        );
+    }
+
+    #[test]
+    fn a_tampered_live_observation_fails() {
+        let live = Witness::LiveTest {
+            red_before: true,
+            red_digest: "red".to_string(),
+            mutant_killed: true,
+            mutant_digest: "mutant".to_string(),
+        };
+        let mut ledger = check(&facts(&live)).expect("ledger");
+        ledger
+            .observations
+            .iter_mut()
+            .find(|observation| observation.id == "live")
+            .expect("live observation")
+            .payload = Some("red_before=true;mutant_killed=false".to_string());
+        assert!(pack().expect("pack").verify(&ledger).is_err());
     }
 }

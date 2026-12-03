@@ -224,6 +224,12 @@ review rules for every change.
     over a fragment is a report, not coverage. A phase accepts only the proof
     of the thing it claims.
 
+22. **A green test is not a live test until it kills the revert.** A repair
+    receipt records the red-before digest and a mutant-killed verdict; the
+    first seed is the pre-move body. A test that was never red, or survives the
+    reverted patch, is `Unknown`, never proof. A path with no reversible edit
+    (a multi-step plan) prints `unknown`; silence is a false claim.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

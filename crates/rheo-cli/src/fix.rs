@@ -10,6 +10,7 @@
 
 use plugin_api::SandboxPolicy;
 use plugin_lsp::{Position, Range, Session};
+use rheo_reason::evidence::Witness;
 use rheo_reason::json::Json;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -152,6 +153,17 @@ fn finish_repair(
     red: &std::process::Output,
 ) -> Result<ExitCode, String> {
     let red_digest = crate::repair_ledger::digest_output(red);
+    let live = match (&success.mutant_killed, &success.mutant_digest) {
+        (Some(killed), Some(digest)) => Witness::LiveTest {
+            red_before: true,
+            red_digest: red_digest.clone(),
+            mutant_killed: *killed,
+            mutant_digest: digest.clone(),
+        },
+        _ => Witness::Unknown {
+            reason: "no reversible edit (command candidate)".to_string(),
+        },
+    };
     let ledger = crate::repair_ledger::check(&crate::repair_ledger::RepairFacts {
         repro: &request.repro,
         session,
@@ -163,6 +175,7 @@ fn finish_repair(
         red_digest: &red_digest,
         green_digest: &success.green_digest,
         edit_digest: &success.edit_digest,
+        live: &live,
     })?;
     let certificate = crate::ledger_io::write(root, &success.plan_id, &ledger)?;
     print_repair_success(request, root, session, success, &certificate);
@@ -273,6 +286,10 @@ fn print_plan_success(
                 ("repro", Json::string(&request.repro)),
                 ("source", Json::string("multi-step repair plan")),
                 (
+                    "live",
+                    Json::string("unknown (multi-step plan; no reversible single edit)")
+                ),
+                (
                     "steps",
                     Json::array(
                         plan.steps
@@ -306,6 +323,7 @@ fn print_plan_success(
         println!("ledger: {}", plan.ledger.claim.key());
         println!("certificate: {}", certificate.display());
         println!("repro: {} (passes after)", request.repro);
+        println!("live: unknown (multi-step plan; no reversible single edit)");
         println!(
             "undo: rheo undo --session {session} --root {}",
             root.display()
@@ -325,6 +343,16 @@ struct RepairSuccess {
     line: usize,
     green_digest: String,
     edit_digest: String,
+    mutant_killed: Option<bool>,
+    mutant_digest: Option<String>,
+}
+
+fn live_summary(success: &RepairSuccess) -> &'static str {
+    match success.mutant_killed {
+        Some(true) => "live: red before; mutant killed",
+        Some(false) => "live: red before; mutant NOT killed (weak test)",
+        None => "live: unknown (no reversible edit)",
+    }
 }
 
 fn print_repair_success(
@@ -334,6 +362,7 @@ fn print_repair_success(
     success: &RepairSuccess,
     certificate: &Path,
 ) {
+    let live = live_summary(success);
     if request.json {
         println!(
             "{}",
@@ -346,6 +375,11 @@ fn print_repair_success(
                 ("repro", Json::string(&request.repro)),
                 ("source", Json::string(&success.source)),
                 ("action", Json::string(&success.action)),
+                ("live", Json::string(live)),
+                (
+                    "mutant_killed",
+                    success.mutant_killed.map_or(Json::Null, Json::bool)
+                ),
                 ("file", Json::string(success.file.display().to_string())),
                 ("line", Json::number(success.line + 1)),
                 ("attempts", Json::number(success.attempts)),
@@ -372,6 +406,7 @@ fn print_repair_success(
         println!("ledger: recoverable({})", success.plan_id);
         println!("certificate: {}", certificate.display());
         println!("repro: {} (passes after)", request.repro);
+        println!("{live}");
         println!(
             "undo: rheo undo --session {session} --root {}",
             root.display()
@@ -804,8 +839,16 @@ fn try_edits(
         backup.discard();
         return Ok(None);
     }
+    let (mutant_killed, mutant_digest, green_digest) =
+        match live_test(root, request, &originals, &step) {
+            Ok(live) => live,
+            Err(error) => {
+                restore_originals(root, &originals);
+                backup.discard();
+                return Err(error);
+            }
+        };
     backup.finish(root)?;
-    let green_digest = crate::repair_ledger::digest_output(&output);
     let first = edits.first();
     Ok(Some(RepairSuccess {
         plan_id,
@@ -825,7 +868,44 @@ fn try_edits(
         }),
         green_digest,
         edit_digest,
+        mutant_killed: Some(mutant_killed),
+        mutant_digest: Some(mutant_digest),
     }))
+}
+
+/// The live-test seed: undo the exact applied edit, require the frozen repro to
+/// fail again, then re-apply the repair and require it to pass. The verdict is
+/// `mutant_killed`; the re-run's digest is the green witness.
+fn live_test(
+    root: &Path,
+    request: &Request,
+    originals: &[(PathBuf, Option<Vec<u8>>)],
+    step: &plugin_api::EditStep,
+) -> Result<(bool, String, String), String> {
+    restore_originals(root, originals);
+    let mutant = run(root, request)?;
+    let mutant_killed = !mutant.status.success();
+    let mutant_digest = crate::repair_ledger::digest_output(&mutant);
+    if plugin_api::apply(root, step).is_err() {
+        restore_originals(root, originals);
+        return Err("live test: the repair could not be re-applied".to_string());
+    }
+    let again = match run(root, request) {
+        Ok(output) => output,
+        Err(error) => {
+            restore_originals(root, originals);
+            return Err(error);
+        }
+    };
+    if !again.status.success() {
+        restore_originals(root, originals);
+        return Err("live test: the re-applied repair is not green".to_string());
+    }
+    Ok((
+        mutant_killed,
+        mutant_digest,
+        crate::repair_ledger::digest_output(&again),
+    ))
 }
 
 fn try_command(
@@ -880,6 +960,8 @@ fn try_command(
         line: *line,
         green_digest: crate::repair_ledger::digest_output(&green),
         edit_digest: format!("{:016x}", rheo_reason::canonical::fnv1a64(&edit_bytes)),
+        mutant_killed: None,
+        mutant_digest: None,
     }))
 }
 

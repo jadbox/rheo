@@ -26,6 +26,39 @@ pub struct Observation {
     pub payload: Option<String>,
 }
 
+/// The proof a repair carries beyond its green run.
+///
+/// The first live test is the **revert** seed: the frozen repro must be red
+/// before the edit, and red again when the edit is undone. That proves the test
+/// observes the changed body, not merely that a failure existed. A later seed
+/// may mutate the changed operation; the record has the same shape.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Witness {
+    LiveTest {
+        red_before: bool,
+        red_digest: String,
+        mutant_killed: bool,
+        mutant_digest: String,
+    },
+    /// The repair has no reversible edit (a command candidate), or the test
+    /// did not kill the seed. The reason is reported, never hidden.
+    Unknown { reason: String },
+}
+
+impl Witness {
+    /// The observation payload the receipt reads.
+    pub fn payload(&self) -> String {
+        match self {
+            Witness::LiveTest {
+                red_before,
+                mutant_killed,
+                ..
+            } => format!("red_before={red_before};mutant_killed={mutant_killed}"),
+            Witness::Unknown { reason } => format!("unknown: {reason}"),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Step {
     pub rule: String,

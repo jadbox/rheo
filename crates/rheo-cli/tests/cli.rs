@@ -1546,6 +1546,10 @@ fn fix_requires_a_red_reproduction_and_keeps_only_a_green_patch() {
     assert_eq!(output.status.code(), Some(0), "{stdout}");
     assert!(stdout.contains("passes after"), "{stdout}");
     assert!(
+        stdout.contains("live: red before; mutant killed"),
+        "{stdout}"
+    );
+    assert!(
         fs::read_to_string(dir.join("main.go"))
             .expect("main.go")
             .contains("r.ParseForm()")
@@ -1556,6 +1560,36 @@ fn fix_requires_a_red_reproduction_and_keeps_only_a_green_patch() {
         .find_map(|line| line.strip_prefix("certificate: "))
         .expect("certificate path");
     assert!(std::path::Path::new(certificate).is_file());
+
+    let receipt = Command::new(binary())
+        .args(["receipt", "--ledger", certificate])
+        .output()
+        .expect("receipt");
+    let receipt_out = String::from_utf8_lossy(&receipt.stdout);
+    assert_eq!(receipt.status.code(), Some(0), "{receipt_out}");
+    assert!(
+        receipt_out.contains("live: red before; mutant killed"),
+        "{receipt_out}"
+    );
+    assert!(receipt_out.contains("changed: 1"), "{receipt_out}");
+
+    let text = fs::read_to_string(certificate).expect("ledger");
+    let tampered = text.replace(
+        "red_before=true;mutant_killed=true",
+        "red_before=true;mutant_killed=false",
+    );
+    assert_ne!(tampered, text);
+    fs::write(certificate, tampered).expect("tamper");
+    let refused = Command::new(binary())
+        .args(["receipt", "--ledger", certificate])
+        .output()
+        .expect("tampered receipt");
+    assert_ne!(refused.status.code(), Some(0));
+    let refused_err = String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        refused_err.contains("live_test") || refused_err.contains("mutant_killed"),
+        "{refused_err}"
+    );
 
     let undo = Command::new(binary())
         .args([

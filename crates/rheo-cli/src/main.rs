@@ -20,6 +20,7 @@ mod ledger_io;
 mod library;
 mod plugin_host;
 mod project;
+mod receipt;
 mod repair;
 mod repair_ledger;
 mod route;
@@ -78,6 +79,7 @@ fn run() -> Result<ExitCode, String> {
         Some("rm") => return library::rm_command(&raw[1..]),
         Some("ls") => return library::ls_command(&raw[1..]),
         Some("ledger") => return library::ledger_command(&raw[1..]),
+        Some("receipt") => return receipt::receipt_command(&raw[1..]),
         Some("suggest") => {
             return Err(
                 "`rheo suggest` was removed; use `rheo ask <document> --suggest` \
@@ -944,6 +946,7 @@ Library:
   rheo ls [--index] [--json]
   rheo rm <name>
   rheo ledger [add <name>|reindex]
+  rheo receipt --ledger <path> [--json]
 
 Service and recovery:
   rheo serve <start|stop|status|clear|run> [--bind ADDR] [--root DIR]

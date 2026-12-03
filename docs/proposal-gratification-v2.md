@@ -1064,6 +1064,18 @@ The test floor is **50 bps** for `rheo` and **1350 bps** for `tmpagent`
 (`crates/rheo-rust/tests/op_coverage.rs`); the external trees are manual
 because they are outside the clean checkout. A drop fails; a gain is evidence.
 
+**C7.3 first slice (2026-12-03).** `evidence::Witness::LiveTest` records the
+red-before digest and the mutant-killed verdict. The `repair/v1` ledger adds a
+`live` observation, and a `live_test` step only when both are true. `fix`
+proves an edit by reverting it, rerunning the frozen repro (must fail),
+re-applying, and rerunning (must pass); the first seed is the pre-move body.
+`rheo receipt --ledger <path>` verifies the pack and prints
+changed/frozen/tests/live/unknown; a tampered live payload fails. The Go
+attested fix is the end-to-end fixture. **Boundary:** the multi-step planner
+has no reversible single edit, prints `live: unknown`, and its
+`repair-plan/v1` ledger is refused by this receipt; the planner live seed is
+the next slice.
+
 **P1 items.** C7.5 document-set fold (the 40 docs are a set: same key across
 docs, cross-doc contradiction with two citations); C7.6 a counterexample
 corpus (one named fixture per measured wrong rewrite) plus an adapter-thinness
