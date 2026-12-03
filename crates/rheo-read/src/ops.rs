@@ -1323,7 +1323,10 @@ pub enum CoverageCause {
     ClaimSpeculative,
     ClaimNegative,
     ClaimRelationRefused,
-    ClaimParseMiss,
+    ClaimParseMissCopular,
+    ClaimParseMissNegative,
+    ClaimParseMissAuxiliary,
+    ClaimParseMissNoShape,
     ClaimShapeMiss,
     ClaimSeamMiss,
     ClaimIndexMiss,
@@ -1344,7 +1347,10 @@ impl CoverageCause {
             CoverageCause::ClaimSpeculative => "claim_speculative",
             CoverageCause::ClaimNegative => "claim_negative",
             CoverageCause::ClaimRelationRefused => "claim_relation_refused",
-            CoverageCause::ClaimParseMiss => "claim_parse_miss",
+            CoverageCause::ClaimParseMissCopular => "claim_copula_miss",
+            CoverageCause::ClaimParseMissNegative => "claim_negative_miss",
+            CoverageCause::ClaimParseMissAuxiliary => "claim_auxiliary_miss",
+            CoverageCause::ClaimParseMissNoShape => "claim_no_shape_miss",
             CoverageCause::ClaimShapeMiss => "claim_shape_miss",
             CoverageCause::ClaimSeamMiss => "claim_seam_miss",
             CoverageCause::ClaimIndexMiss => "claim_index_miss",
@@ -1365,7 +1371,10 @@ pub const COVERAGE_CAUSES: &[CoverageCause] = &[
     CoverageCause::ClaimSpeculative,
     CoverageCause::ClaimNegative,
     CoverageCause::ClaimRelationRefused,
-    CoverageCause::ClaimParseMiss,
+    CoverageCause::ClaimParseMissCopular,
+    CoverageCause::ClaimParseMissNegative,
+    CoverageCause::ClaimParseMissAuxiliary,
+    CoverageCause::ClaimParseMissNoShape,
     CoverageCause::ClaimShapeMiss,
     CoverageCause::ClaimSeamMiss,
     CoverageCause::ClaimIndexMiss,
@@ -1410,6 +1419,28 @@ fn fallback_cause(sentence: &str) -> CoverageCause {
     }
 }
 
+/// Partition the reader's empty parse by the cue that is missing. The order is
+/// deliberate: a copular negative is a negative miss first, because the
+/// negation is what the reader failed to project.
+fn parse_miss_cause(sentence: &str) -> CoverageCause {
+    let tokens = crate::reader::tokenize(sentence);
+    let has = |words: &[&str]| tokens.iter().any(|token| words.contains(&token.as_str()));
+    if has(&["not", "never", "no", "none", "without", "cannot"])
+        || tokens.iter().any(|token| token.contains("n't"))
+    {
+        CoverageCause::ClaimParseMissNegative
+    } else if has(&["is", "are", "was", "were", "be", "been", "being"]) {
+        CoverageCause::ClaimParseMissCopular
+    } else if has(&[
+        "has", "have", "had", "can", "will", "would", "could", "should", "may", "might", "must",
+        "do", "does", "did",
+    ]) {
+        CoverageCause::ClaimParseMissAuxiliary
+    } else {
+        CoverageCause::ClaimParseMissNoShape
+    }
+}
+
 fn claim_not_admitted_cause(
     sentence: &str,
     page: usize,
@@ -1423,7 +1454,7 @@ fn claim_not_admitted_cause(
     let parses =
         crate::patterns::parse_sentence_with_wordnet(sentence, page, wordnet.verb_forms(), wordnet);
     if parses.is_empty() {
-        return CoverageCause::ClaimParseMiss;
+        return parse_miss_cause(sentence);
     }
     if parses
         .iter()

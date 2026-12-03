@@ -312,6 +312,78 @@ fn dune_text() -> Option<String> {
     None
 }
 
+#[test]
+fn a_claim_and_an_event_are_independent_supports() {
+    let Some(wordnet_dir) = wordnet_dir() else {
+        return;
+    };
+    let Some(text) = load_document("corpora/text/dzogchen-atiyoga.txt") else {
+        return;
+    };
+    let wordnet = WordNet::load_ask(&wordnet_dir, None).expect("wordnet");
+    let report = index::build_filtered(&text, None, Some(&wordnet));
+    let graph = graph::build(&text, &report, &wordnet);
+    let event = graph
+        .events
+        .iter()
+        .find(|event| event.kind == "summarize" && event.sentence.to_lowercase().contains("mipham"))
+        .expect("a Mipham summarize event");
+    let claim = graph
+        .claims
+        .iter()
+        .find(|claim| claim.verb == "summarizes" && claim.subject.to_lowercase().contains("mipham"))
+        .expect("a Mipham summarize claim");
+    let question = "What does Mipham summarize?";
+
+    let without_event = query::what_if_with_text(
+        question,
+        &report,
+        &graph,
+        &wordnet,
+        None,
+        &text,
+        &format!("{}=false", event.id),
+    )
+    .expect("retract event");
+    assert_eq!(
+        without_event.after.status, "answer",
+        "the claim is an independent support"
+    );
+
+    let without_claim = query::what_if_with_text(
+        question,
+        &report,
+        &graph,
+        &wordnet,
+        None,
+        &text,
+        &format!("{}=false", claim.id),
+    )
+    .expect("retract claim");
+    assert_eq!(
+        without_claim.after.status, "answer",
+        "the event is an independent support"
+    );
+
+    let mut both = graph.clone();
+    both.events.retain(|row| row.id != event.id);
+    both.claims.retain(|row| row.id != claim.id);
+    let reply = query::reply_with_text(
+        question,
+        &report,
+        &both,
+        &wordnet,
+        None,
+        Some(text.as_str()),
+    )
+    .expect("query the branch");
+    assert_eq!(
+        reply.verdict.status(),
+        "unknown",
+        "with both supports retracted the answer must abstain"
+    );
+}
+
 fn load_gold(path: &Path) -> Result<Vec<Row>, String> {
     let input = fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
     let mut rows = Vec::new();

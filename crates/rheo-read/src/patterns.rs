@@ -191,11 +191,36 @@ fn negation_parse(
             "not" | "never" | "no" | "without" | "cannot" | "none"
         ) || token.contains("n't")
     })?;
-    let (verb_index, verb) = tokens
+    let Some((verb_index, verb)) = tokens
         .iter()
         .enumerate()
         .skip(negation + 1)
-        .find(|(_, token)| verbs.contains(*token))?;
+        .find(|(_, token)| verbs.contains(*token))
+    else {
+        // A copular negative: `X is not Y`. The copula is the denied
+        // predicate, so the subject is before it and the object after the
+        // negation. This is only the fallback: a content verb after `not`
+        // (`was not possessed by`) keeps its own predicate.
+        let copula = tokens[..negation]
+            .iter()
+            .rposition(|token| matches!(token.as_str(), "is" | "are" | "was" | "were"))?;
+        let subject = phrase(&tokens[..copula], true);
+        let object = phrase(&tokens[negation + 1..], false);
+        if subject.is_empty() || object.is_empty() {
+            return None;
+        }
+        return Some(PatternParse {
+            page,
+            sentence: sentence.to_string(),
+            clause: String::new(),
+            pattern: "negation".to_string(),
+            subject,
+            verb: tokens[copula].clone(),
+            object,
+            negative: true,
+            roles: BTreeMap::new(),
+        });
+    };
     // `No A <verb> B` denies the predicate of every A: the determiner is the
     // negation, and the subject is the noun phrase after it.
     let subject = if negation == 0 {
