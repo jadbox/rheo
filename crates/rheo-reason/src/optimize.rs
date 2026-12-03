@@ -2078,8 +2078,9 @@ pub fn fold_loops(text: &str) -> (String, usize) {
         // `xs.iter().filter(c).map(f).sum()`. The guard and the projection are
         // independent; either may be absent. The collection append is its own
         // identity and refuses the numeric shape.
-        if let Some((consumed, line)) =
-            fold_loop(&lines[at..]).or_else(|| append_loop(&lines[at..]))
+        if let Some((consumed, line)) = fold_loop(&lines[at..])
+            .or_else(|| append_loop(&lines[at..]))
+            .or_else(|| boolean_loop(&lines[at..]))
         {
             out.push(line);
             folded += 1;
@@ -2124,6 +2125,93 @@ fn identifier(name: &str) -> bool {
         && name
             .chars()
             .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+}
+
+/// A boolean accumulator is the quantifier it spells: `let mut found =
+/// false; for x in xs { if p(x) { found = true; break; } } found` is
+/// `xs.into_iter().any(|x| p(x))`. The source's `break` is the short-circuit;
+/// a scan without it is a different body and refuses. `all` is the dual
+/// (`true`, `= false`, `!p`).
+fn boolean_loop(window: &[&str]) -> Option<(usize, String)> {
+    let first = window.first()?.trim();
+    let rest = first.strip_prefix("let mut ")?;
+    let (acc, init) = rest.split_once(" = ")?;
+    let init = init.strip_suffix(';')?.trim();
+    let any = match init {
+        "false" => true,
+        "true" => false,
+        _ => return None,
+    };
+    let acc = acc.trim();
+    if !identifier(acc) {
+        return None;
+    }
+    let loop_rest = window.get(1)?.trim().strip_prefix("for ")?;
+    let (pattern, iter) = loop_rest.split_once(" in ")?;
+    let iter = iter.strip_suffix('{')?.trim();
+    let pattern = pattern.trim();
+    if !identifier(pattern)
+        || iter.contains("&mut")
+        || iter.contains("iter_mut")
+        || mentions_word(iter, acc)
+    {
+        return None;
+    }
+    let condition = window
+        .get(2)?
+        .trim()
+        .strip_prefix("if ")?
+        .strip_suffix('{')?
+        .trim();
+    if condition.is_empty() || mentions_word(condition, acc) {
+        return None;
+    }
+    let step = if any {
+        format!("{acc} = true;")
+    } else {
+        format!("{acc} = false;")
+    };
+    let tail = window.get(7)?;
+    if window.get(3)?.trim() != step
+        || window.get(4)?.trim() != "break;"
+        || window.get(5)?.trim() != "}"
+        || window.get(6)?.trim() != "}"
+        // The accumulator is read once in the tail, or the tail is the
+        // accumulator itself. A second read keeps the binding.
+        || !mentions_word(tail, acc)
+        || word_count(tail, acc) != 1
+        // A comment in the consumed lines would be moved or dropped.
+        || window[..8].iter().any(|line| line.contains("//") || line.contains("/*"))
+        // A use after the tail keeps the binding.
+        || window
+            .get(8..)
+            .is_some_and(|rest| rest.iter().any(|line| mentions_word(line, acc)))
+    {
+        return None;
+    }
+    let method = if any { "any" } else { "all" };
+    let condition = if any {
+        condition.to_string()
+    } else if let Some(inner) = condition.strip_prefix('!') {
+        inner.trim().to_string()
+    } else {
+        format!("!({condition})")
+    };
+    // A range or a member path binds tighter than `.`: parenthesize a
+    // non-identifier receiver, or `a..b.into_iter()` iterates `b`.
+    let receiver = if identifier(iter) {
+        iter.to_string()
+    } else {
+        format!("({iter})")
+    };
+    let value = format!("{receiver}.into_iter().{method}(|{pattern}| {condition})");
+    let replaced = replace_word(tail, acc, &value)?;
+    Some((8, replaced))
+}
+
+fn mentions_word(text: &str, name: &str) -> bool {
+    text.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
+        .any(|word| word == name)
 }
 
 fn fold_loop(window: &[&str]) -> Option<(usize, String)> {
@@ -3646,6 +3734,42 @@ mod fold_tests {
     #[test]
     fn a_seed_that_is_not_the_identity_is_not_a_fold() {
         let source = "    let mut sum = 1;\n    for item in items {\n        if item.cents > 0 {\n            sum += item.cents;\n        }\n    }\n    sum\n";
+        assert_eq!(fold_loops(source).1, 0);
+    }
+
+    #[test]
+    fn a_boolean_accumulator_is_any() {
+        let source = "    let mut found = false;\n    for r in 0..n {\n        if p(r) {\n            found = true;\n            break;\n        }\n    }\n    found";
+        let (folded, count) = fold_loops(source);
+        assert_eq!(count, 1, "{folded}");
+        assert_eq!(folded, "    (0..n).into_iter().any(|r| p(r))");
+    }
+
+    #[test]
+    fn a_boolean_accumulator_in_a_tail_projection_is_any() {
+        let source = "    let mut below = false;\n    for r in row..rows {\n        if solid_at(level, column as usize, r as usize) {\n            below = true;\n            break;\n        }\n    }\n    json!({\"supported\": below, \"provenance\": \"observed\"})";
+        let (folded, count) = fold_loops(source);
+        assert_eq!(count, 1, "{folded}");
+        assert!(folded.contains("any(|r| solid_at"), "{folded}");
+    }
+
+    #[test]
+    fn an_all_accumulator_is_all() {
+        let source = "    let mut all = true;\n    for x in xs {\n        if !p(x) {\n            all = false;\n            break;\n        }\n    }\n    all";
+        let (folded, count) = fold_loops(source);
+        assert_eq!(count, 1, "{folded}");
+        assert_eq!(folded, "    xs.into_iter().all(|x| p(x))");
+    }
+
+    #[test]
+    fn a_boolean_scan_without_break_is_not_any() {
+        let source = "    let mut found = false;\n    for r in 0..n {\n        if p(r) {\n            found = true;\n        }\n    }\n    found";
+        assert_eq!(fold_loops(source).1, 0);
+    }
+
+    #[test]
+    fn a_boolean_accumulator_with_a_comment_is_kept() {
+        let source = "    let mut found = false;\n    for r in 0..n {\n        // a note\n        if p(r) {\n            found = true;\n            break;\n        }\n    }\n    found";
         assert_eq!(fold_loops(source).1, 0);
     }
 
