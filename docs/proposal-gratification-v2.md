@@ -783,7 +783,7 @@ sort-then-first refinement (4.19), and the argmin source law + `Body::ArgMin`
 **Decision (corrected after Neon).** A separate tier-2 "cost row" is a loser:
 it splits one relation into two vocabularies. Use **one** object:
 
-`(CanonicalOp, Realization, ResourceProfile)`
+`(CanonicalOp, RealizationForm, ResourceProfile)`
 
 - `CanonicalOp` is the existing `Body`/`Spec` — **what** is computed
   (`Quantify`, `Reduce(Sum/Average)`, `ArgMin`, `FilterJoin`,
