@@ -262,6 +262,19 @@ pub fn with_binders(sentence: String, binders: Option<(&str, &str)>) -> String {
     )
 }
 
+/// A fold with the source's own operator and identity.
+pub fn fold_sentence(name: &str, fold: &crate::synth_body::FoldBy) -> String {
+    format!(
+        "{} folds {} from {} with {} and {} giving {}.",
+        fence(name),
+        fence(&fold.collection),
+        fence(&fold.identity),
+        fence(&fold.binder_a),
+        fence(&fold.binder_b),
+        fence(&fold.value)
+    )
+}
+
 pub fn reduce_sentence(name: &str, noun: &str, collection: &str) -> String {
     // The reader's internal op is `max`/`min`; the projector's noun is
     // `largest`/`smallest`. One spelling, so the sentence reads back.

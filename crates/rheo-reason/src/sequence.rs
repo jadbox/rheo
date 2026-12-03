@@ -1034,10 +1034,10 @@ fn clause_effects(clause: &str, span: &Span, effects: &mut Vec<Effect>) -> Optio
         return Some(());
     }
     if let Some(returned) = clause.strip_prefix("returns ") {
-        // A tail that quotes several values is a sentence between spans (`the
-        // `a` and `b` joined by `c``): a sequence tail is one value, and no
-        // verbatim splice makes a sentence code.
-        if crate::code_source::prose_between_spans(returned) {
+        // A list-join clause is a value, and a sequence tail is a statement
+        // position: the join law owns it, and a verbatim splice would make the
+        // sentence code. Any other clause keeps its own law.
+        if crate::spec::list_join_clause(clause).is_some() {
             return None;
         }
         // `returns nothing` is the unit return; any other span is a value.

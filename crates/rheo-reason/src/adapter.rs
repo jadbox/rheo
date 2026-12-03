@@ -23,7 +23,7 @@ pub use crate::prose::{
     guard_sentence, guard_sentence_in, guarded_join_sentence, harmonize, join_sentence,
     json_pairs_sentence, last_segment_sentence, list_join_sentence, loop_clause, loop_sentence,
     map_reduce_sentence, map_sentence, quantify_sentence, reduce_sentence, render_sentence,
-    rsplit_outside_fences, split_outside_fences, split_statements, state_clause,
+    fold_sentence, rsplit_outside_fences, split_outside_fences, split_statements, state_clause,
     threshold_sentence, utf8_slice_sentence, with_binders,
 };
 pub use crate::sequence::compound_place_clause;
@@ -42,6 +42,6 @@ pub fn declared_return(header: &str) -> Option<String> {
     crate::contract::return_text(header).map(str::to_string)
 }
 pub use crate::synth_body::{
-    Body, Reduction, StateRelation, Transform, Type, from_spec, signature,
+    Body, FoldBy, Reduction, StateRelation, Transform, Type, from_spec, signature,
 };
 pub use crate::term::SpannedTerm;

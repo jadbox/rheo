@@ -11,7 +11,9 @@
 //! shapes that view carries.
 
 use crate::spec::Spec;
-use crate::synth_body::{Body, Reduction, StateGuard, StateRelation, StateStep, Transform};
+use crate::synth_body::{
+    Body, FoldBy, Reduction, StateGuard, StateRelation, StateStep, Transform,
+};
 
 /// One function body: statements, then an optional value tail.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -240,6 +242,8 @@ pub enum Expr {
     /// block accepts it when its syntax is one expression, without asking the
     /// prose/code marker an unquoted phrase must pass.
     Code(String),
+    /// A fold with the source's own operator and identity.
+    FoldBy(Box<FoldBy>),
 }
 
 impl Expr {
@@ -381,6 +385,10 @@ impl Block {
                     reduction: None,
                     identity: "0".to_string(),
                 })),
+            },
+            Body::FoldBy(fold) => Block {
+                stmts: Vec::new(),
+                tail: Some(Tail::Value(Expr::FoldBy(Box::new(fold.clone())))),
             },
             Body::Reduce {
                 collection: _,
@@ -624,6 +632,7 @@ impl Block {
             Tail::Value(Expr::Text(text) | Expr::Code(text)) => Ok(Body::Quote {
                 value: text.clone(),
             }),
+            Tail::Value(Expr::FoldBy(fold)) => Ok(Body::FoldBy(*fold.clone())),
             Tail::Branch { arms, otherwise } => {
                 let mut pairs = Vec::new();
                 for (cond, block) in arms {

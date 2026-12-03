@@ -40,6 +40,7 @@ pub(crate) fn synth_rust_body(
 ) -> Result<Generated, String> {
     use rheo_reason::adapter::{Body, Reduction};
     match body {
+        Body::FoldBy(_) => Err("a fold with a stated step is not declared for Rust".to_string()),
         Body::Fallback { values, default } => {
             let signature =
                 signature.ok_or("a fallback needs the declared signature of the function")?;

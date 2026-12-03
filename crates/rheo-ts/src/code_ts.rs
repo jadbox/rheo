@@ -506,8 +506,9 @@ fn slice_body(slice: &str) -> Result<String, String> {
         return Ok(slice[open + 1..close].trim().to_string());
     }
     // An expression-bodied arrow (`bytes => crypto.getRandomValues(…)`) has no
-    // block; its body is the returned expression.
-    let arrow = slice.rfind("=>").ok_or("no body")?;
+    // block; its body is the returned expression. The declaration's arrow is
+    // the first at bracket depth zero: a callback in the body has its own.
+    let arrow = top_level_arrow(slice).ok_or("no body")?;
     let expr = slice[arrow + 2..].trim().trim_end_matches(';').trim();
     Ok(format!("return {expr};"))
 }
@@ -2986,7 +2987,13 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
         let noun = match op {
             "+" if init == "0" => "sum",
             "*" if init == "1" => "product",
-            _ => return Err("a reduction is not a declared mechanism".to_string()),
+            // The operator and identity are the source's own: a general fold,
+            // not an unnamed reduction.
+            _ => {
+                return fold_parts(expr)
+                    .map(|fold| rheo_reason::adapter::fold_sentence(name, &fold))
+                    .ok_or_else(|| "a reduction is not a declared mechanism".to_string());
+            }
         };
         // The base may itself be a chain: `xs.filter(c).map(f).reduce(…)` is a
         // filter, a map and a reduction of the same set, not a reduce over a
@@ -3025,6 +3032,11 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
                 name, noun, &base,
             )));
         }
+    }
+    // A fold whose operator and identity are the source's own: any reduce with
+    // a single-expression callback and a stated identity.
+    if let Some(fold) = fold_parts(expr) {
+        return Ok(rheo_reason::adapter::fold_sentence(name, &fold));
     }
     if let Some(transform) = transforms(expr) {
         let base = flat(&transform.base);
@@ -3162,6 +3174,65 @@ fn reduction_parts(expr: &str) -> Option<(String, &'static str, String, (String,
         init.to_string(),
         (left.to_string(), right.to_string()),
     ))
+}
+
+/// `base.reduce((a, b) => value, identity)`: a fold whose operator and
+/// identity are the source's own. A block-bodied callback is a statement the
+/// fold does not carry, so it refuses; the parts are the source's spans.
+fn fold_parts(expr: &str) -> Option<rheo_reason::adapter::FoldBy> {
+    let expr = expr.trim();
+    let at = expr.find(".reduce(")?;
+    let collection = expr[..at].trim();
+    if collection.is_empty() || !rheo_reason::adapter::is_expression(collection) {
+        return None;
+    }
+    // The fold must be the whole expression: `reduce(...) / n` is an average,
+    // not a fold, and splitting it would drop the division.
+    let close = matching(expr, at + ".reduce".len(), '(', ')')?;
+    if !expr[close + 1..].trim().is_empty() {
+        return None;
+    }
+    let inside = group_at(expr, at + ".reduce".len())?;
+    let (closure, identity) = split_top_comma(&inside)?;
+    let identity = identity.trim();
+    if identity.is_empty() || !rheo_reason::adapter::is_expression(identity) {
+        return None;
+    }
+    let closure = closure.trim();
+    let (params, value) = if closure.starts_with('(') {
+        let close = matching(closure, 0, '(', ')')?;
+        let params = closure[1..close].trim();
+        let after = closure[close + 1..].trim_start().strip_prefix("=>")?;
+        (params, after.trim())
+    } else {
+        let (params, value) = closure.split_once("=>")?;
+        (params.trim(), value.trim())
+    };
+    if value.is_empty() || value.starts_with('{') || !rheo_reason::adapter::is_expression(value) {
+        return None;
+    }
+    let mut binders = params.split(',').map(str::trim);
+    let binder_a = binders.next()?;
+    let binder_b = binders.next()?;
+    if binders.next().is_some() {
+        return None;
+    }
+    let name = |text: &str| {
+        !text.is_empty()
+            && text
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '$')
+    };
+    if !name(binder_a) || !name(binder_b) {
+        return None;
+    }
+    Some(rheo_reason::adapter::FoldBy {
+        collection: collection.to_string(),
+        binder_a: binder_a.to_string(),
+        binder_b: binder_b.to_string(),
+        value: value.to_string(),
+        identity: identity.to_string(),
+    })
 }
 
 /// A filter, with an optional map, over one collection.
@@ -5328,6 +5399,10 @@ fn ts_expression(body: &rheo_reason::adapter::Body) -> Result<String, String> {
             Ok(format!("{iter}.reduce((a, b) => a {op} b, {init})"))
         }
         Body::Compute { left, op, right } => Ok(format!("{left} {op} {right}")),
+        Body::FoldBy(fold) => Ok(format!(
+            "{}.reduce(({}, {}) => {}, {})",
+            fold.collection, fold.binder_a, fold.binder_b, fold.value, fold.identity
+        )),
         Body::Quote { value } => Ok(value.clone()),
         Body::Transform(transform) => ts_chain(transform),
         Body::State(_)
@@ -5564,10 +5639,30 @@ pub fn function_declaration(slice: &str) -> Option<&str> {
 }
 
 /// The declaration of a function slice: everything before its body brace.
+/// The first `=>` at bracket depth zero: the declaration's arrow, not a
+/// callback's.
+fn top_level_arrow(text: &str) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let mut depth = 0i32;
+    let mut at = 0usize;
+    while at + 1 < bytes.len() {
+        match bytes[at] {
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth -= 1,
+            b'=' if depth == 0 && bytes[at + 1] == b'>' => return Some(at),
+            _ => {}
+        }
+        at += 1;
+    }
+    None
+}
+
 pub fn function_header(slice: &str) -> Option<String> {
-    // An expression-bodied arrow has no block; its header ends at the arrow.
+    // An expression-bodied arrow has no block; its header ends at the
+    // declaration's arrow, the first at bracket depth zero. A callback in the
+    // body has its own.
     let Some(open) = body_open(slice) else {
-        let arrow = slice.rfind("=>")?;
+        let arrow = top_level_arrow(slice)?;
         return Some(
             slice[..arrow + 2]
                 .split_whitespace()
@@ -5586,6 +5681,19 @@ pub fn function_header(slice: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fold_with_the_sources_step_round_trips() {
+        let source = "export const hex = (input: Uint8Array): string => input.reduce((memo, i) => memo + `0${i.toString(16)}`.slice(-2), \"\");\n";
+        let (start, end) = function_range(source, "hex").expect("range");
+        let slice = &source[start..end];
+        let prose = explain_slice(slice, "hex").expect("explain");
+        assert!(prose.contains(" folds "), "{prose}");
+        let spec = rheo_reason::spec::project_prose("rebuild", &prose).expect("project");
+        let header = function_header(slice).expect("header");
+        let made = synthesize_spec_in(&spec, &header, arrow_expression(slice)).expect("synth");
+        assert_eq!(normalize_body(slice), normalize_body(&made.source));
+    }
 
     #[test]
     fn a_class_member_slice_explains_under_its_qualified_name() {

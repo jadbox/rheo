@@ -1764,6 +1764,15 @@ A declared parameter list is the request's own signature whether or not it
 states the return type: `f(...xs: number[])` keeps its rest marker instead of
 taking the body's inferred parameters.
 
+**A fold may state its own step.** A reduction need not be one of the named
+operations: `folds `C` from `I` with `A` and `B` giving `V`` is
+`C.reduce((A, B) => V, I)`. The collection, the identity, both binders, and the
+combining expression are the source's own spans, so any associative step reads
+and re-emits without an operator table; `sum` and `product` keep their named
+sentences. The fold must be the whole expression (a trailing `/ n` is an
+average, not a fold), and a block-bodied callback is a statement the fold does
+not carry. An adapter that has no fold spelling refuses the body by name.
+
 **A backwards digit write is a side effect, not a value.** `writes the decimal
 digits of `V` backwards into `O`` is `while V >= 10 { O = O.sub(1); *O = b'0' +
 (V % 10) as u8; V /= 10 }` then the final digit. It returns nothing: the caller

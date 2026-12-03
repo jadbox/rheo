@@ -2669,6 +2669,9 @@ fn py_source(
         None => format!("{keyword}def {name}({params}):"),
     };
     match body {
+        rheo_reason::adapter::Body::FoldBy(_) => {
+            Err("a fold with a stated step is not declared for Python".to_string())
+        }
         rheo_reason::adapter::Body::ValueDispatch { .. } => {
             Err("a value dispatch is not declared for Python".to_string())
         }
@@ -3287,7 +3290,7 @@ fn py_expr(expr: &rheo_reason::adapter::Expr) -> Result<String, String> {
     match expr {
         Expr::Text(text) | Expr::Code(text) => Ok(text.clone()),
         Expr::Binary { left, op, right } => Ok(format!("{left} {op} {right}")),
-        Expr::Pipeline { .. } => {
+        Expr::Pipeline { .. } | Expr::FoldBy(_) => {
             Err("a pipeline value in a statement is not declared for Python".to_string())
         }
     }

@@ -177,8 +177,21 @@ impl Transform {
     }
 }
 
+/// A fold whose operator and identity are the source's own:
+/// `xs.reduce((a, b) => a + f(b), "")`. The parts are the sentence's; no
+/// operator table decides them, so any associative binary expression folds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoldBy {
+    pub collection: String,
+    pub binder_a: String,
+    pub binder_b: String,
+    pub value: String,
+    pub identity: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Body {
+    FoldBy(FoldBy),
     Reduce {
         collection: String,
         reduction: Reduction,
@@ -821,6 +834,16 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
         .any(|effect| matches!(effect.kind, "loop_sum" | "loop_product"))
     {
         return loop_then_body(spec);
+    }
+    // A fold with the source's own operator and identity.
+    if let Some(effect) = spec.effects.iter().find(|effect| effect.kind == "fold_by") {
+        return Ok(Body::FoldBy(FoldBy {
+            collection: effect.subject.clone(),
+            binder_a: effect.form.clone(),
+            binder_b: effect.declaration.clone(),
+            value: effect.object.clone(),
+            identity: effect.relation.clone(),
+        }));
     }
     // A computed fold is a map plus a reduce; its seed binding is the
     // reduction's identity, not a restatement. A reduction that is the
@@ -1667,6 +1690,17 @@ fn sequence_body(spec: &Spec) -> Result<Body, String> {
 /// value is the reduction; the statements are its prefix, in the sentence's
 /// order. The mechanism clause (`returns the count of `data``) is the same
 /// grammar the whole-body reduction uses; only its position differs.
+/// A fold's value type, from its identity: a string literal folds to text,
+/// a number to a number. The identity is the source's own spelling.
+fn fold_return(identity: &str) -> Type {
+    let identity = identity.trim();
+    if identity.starts_with(['"', '\'', '`']) {
+        Type::String
+    } else {
+        Type::Int
+    }
+}
+
 fn reduce_sequence_body(spec: &Spec, reduce: &crate::spec::Effect) -> Result<Body, String> {
     let prefix: Vec<crate::spec::Effect> = spec
         .effects
@@ -2353,6 +2387,11 @@ pub fn signature(name: &str, body: &Body) -> Signature {
             name: name.to_string(),
             params: vec![(collection_param(&iter.clone()), Type::IntSlice)],
             ret: Type::Bool,
+        },
+        Body::FoldBy(fold) => Signature {
+            name: name.to_string(),
+            params: Vec::new(),
+            ret: fold_return(&fold.identity),
         },
         Body::Reduce { collection, .. } => Signature {
             name: name.to_string(),

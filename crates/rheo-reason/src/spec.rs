@@ -1492,6 +1492,21 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
             }],
         });
     }
+    if let Some((collection, identity, binder_a, binder_b, value)) = fold_clause(text) {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects: vec![Effect {
+                form: binder_a,
+                binders: String::new(),
+                declaration: binder_b,
+                kind: "fold_by",
+                subject: collection,
+                relation: identity,
+                object: value,
+                span,
+            }],
+        });
+    }
     // A reduction: `returns the product of xs`.
     if let Some((_name, op, iter, binders)) = reduction(text) {
         return Ok(Spec {
@@ -3258,7 +3273,7 @@ fn render_join(text: &str) -> Option<(String, String, String, String)> {
 /// an expression, or a noun phrase whose parameter name is the declared
 /// snake-case mapping. The list has at least two values; one value is the
 /// collection join's sentence.
-fn list_join_clause(text: &str) -> Option<(Vec<String>, String)> {
+pub(crate) fn list_join_clause(text: &str) -> Option<(Vec<String>, String)> {
     let lowered = strip_owner(text).trim_end_matches('.').trim();
     let rest = lowered.strip_prefix("returns ")?;
     let (list, separator) = rest.rsplit_once(" joined by ")?;
@@ -3611,7 +3626,7 @@ fn strip_owner(text: &str) -> &str {
     // owner may carry syntax (`agreed<'a>`), so the name is not a bare
     // identifier.
     let rest = after[close + 1..].trim_start();
-    const CUES: [&str; 17] = [
+    const CUES: [&str; 18] = [
         "returns ",
         "keeps ",
         "keep ",
@@ -3629,6 +3644,7 @@ fn strip_owner(text: &str) -> &str {
         "otherwise ",
         "does nothing",
         "writes ",
+        "folds ",
     ];
     if CUES.iter().any(|cue| rest.starts_with(cue)) {
         rest
@@ -4242,6 +4258,41 @@ fn binary_return(text: &str) -> Option<(String, String, String)> {
 /// smallest|count|number> of <collection>`. A clause of a sequence passes an
 /// empty name; the whole-sentence law passes its own. One grammar, so the
 /// tail clause and the mechanism clause cannot drift.
+/// `folds `C` from `I` with `A` and `B` giving `V``: a fold whose operator and
+/// identity are the source's own. Each part is its own span; a part that is not
+/// fenced is prose the law did not state.
+fn fold_clause(text: &str) -> Option<(String, String, String, String, String)> {
+    let rest = strip_owner(text).trim_end_matches('.').trim();
+    let rest = rest.strip_prefix("folds ")?;
+    let (collection, rest) = rest.split_once(" from ")?;
+    let (identity, rest) = rest.split_once(" with ")?;
+    let (binder_a, rest) = rest.split_once(" and ")?;
+    let (binder_b, value) = rest.split_once(" giving ")?;
+    let parts = [collection, identity, binder_a, binder_b, value];
+    if parts.iter().any(|part| !part.trim().starts_with('`')) {
+        return None;
+    }
+    let [collection, identity, binder_a, binder_b, value] =
+        parts.map(|part| unfence_span(part.trim()));
+    if value.is_empty()
+        || !crate::code_source::is_expression(&value)
+        || !crate::code_source::is_expression(&collection)
+        || !crate::code_source::is_expression(&identity)
+    {
+        return None;
+    }
+    let name = |text: &str| {
+        !text.is_empty()
+            && text
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '$')
+    };
+    if !name(&binder_a) || !name(&binder_b) {
+        return None;
+    }
+    Some((collection, identity, binder_a, binder_b, value))
+}
+
 /// A reduction clause: the owner name, the operation, the collection, and the
 /// binder pair the sentence states (`with binders `A` and `B``).
 pub(crate) type ReductionClause = (String, String, String, Option<(String, String)>);
@@ -6956,6 +7007,25 @@ mod reduction_binder_tests {
         assert_eq!(spec.effects[0].kind, "write_backwards");
         assert_eq!(spec.effects[0].subject, "output");
         assert_eq!(spec.effects[0].relation, "result");
+    }
+
+    #[test]
+    fn a_fold_states_the_sources_step() {
+        let spec = project_prose(
+            "t",
+            "`hex` folds `input` from `\"\"` with `memo` and `i` giving `` memo + `0${i.toString(16)}`.slice(-2) ``",
+        )
+        .expect("fold");
+        assert_eq!(spec.effects[0].kind, "fold_by");
+        assert_eq!(spec.effects[0].subject, "input");
+        assert_eq!(spec.effects[0].relation, "\"\"");
+        assert_eq!(spec.effects[0].form, "memo");
+        assert_eq!(spec.effects[0].declaration, "i");
+        assert!(
+            spec.effects[0].object.contains("toString(16)"),
+            "{:?}",
+            spec.effects[0].object
+        );
     }
 
     #[test]

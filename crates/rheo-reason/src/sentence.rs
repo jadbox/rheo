@@ -30,7 +30,7 @@ fn expr(value: &Expr) -> Option<String> {
     match value {
         Expr::Text(text) | Expr::Code(text) => Some(text.clone()),
         Expr::Binary { left, op, right } => Some(format!("{left} {op} {right}")),
-        Expr::Pipeline { .. } => None,
+        Expr::Pipeline { .. } | Expr::FoldBy(_) => None,
     }
 }
 
