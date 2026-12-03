@@ -1076,6 +1076,17 @@ has no reversible single edit, prints `live: unknown`, and its
 `repair-plan/v1` ledger is refused by this receipt; the planner live seed is
 the next slice.
 
+**C7.4 first slice (2026-12-03).** The Undivided Universe failure was a
+**wrapped numeric claim**: the LP audit normalized a line break and a terminal
+period, the reader kept both, the raw-string `numeric_sentences` match missed
+the claim, and the sentence was cut as `meta_discourse`. `sentence_key` now
+normalizes whitespace and terminal punctuation before the numeric match. The
+document is sound: exit 0, **numbers 180 -> 180**, `number_diff 0`, a
+905,720-character render from a 927,220-character source. The 40-doc gold
+renders **40/40 sound** (`crates/rheo-read/tests/compact_render.rs`), and
+`prose_half` stays **2258/2258** render-exact. The render is by deletion; the
+derivation footnote is still P1.
+
 **P1 items.** C7.5 document-set fold (the 40 docs are a set: same key across
 docs, cross-doc contradiction with two citations); C7.6 a counterexample
 corpus (one named fixture per measured wrong rewrite) plus an adapter-thinness

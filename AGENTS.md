@@ -230,6 +230,12 @@ review rules for every change.
     reverted patch, is `Unknown`, never proof. A path with no reversible edit
     (a multi-step plan) prints `unknown`; silence is a false claim.
 
+23. **A numeric claim is matched by its words, not its layout.** The sentence
+    reader and the numeric audit may disagree on a line break or a terminal
+    period; a cut normalizes both before it is called a loss. A raw-string
+    match is a hidden cut. Measured: The Undivided Universe lost three `two N`
+    claims to a wrapped line, then rendered sound at 180 -> 180.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

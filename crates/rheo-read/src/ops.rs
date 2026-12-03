@@ -1893,6 +1893,16 @@ fn numeric_claim_keys(audit: &plugin_lp::prose::Audit) -> BTreeSet<[String; 5]> 
 
 /// Normalize a document through `reader::pages` so markdown page-break comments
 /// and `file:///` lines are stripped before `plugin_lp::prose::audit`.
+/// One sentence for matching: whitespace is the reader's layout, not the
+/// claim. The LP audit and the sentence reader disagree on a wrapped line.
+fn sentence_key(text: &str) -> String {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .trim_end_matches(['.', '!', '?'])
+        .to_string()
+}
+
 fn page_normalized_text(text: &str) -> String {
     reader::pages(text)
         .into_iter()
@@ -2153,8 +2163,15 @@ pub fn compact_prose(
             .or_default()
             .push(event);
     }
-    let numeric_sentences: BTreeSet<String> =
-        lp_audit.claims.iter().map(|c| c.sentence.clone()).collect();
+    // The LP audit normalizes a line break to a space; the reader keeps the
+    // source's break. Match on the whitespace-normalized sentence, or a
+    // numeric claim in a wrapped sentence is mistaken for meta-discourse and
+    // cut. A raw-string match loses the number.
+    let numeric_sentences: BTreeSet<String> = lp_audit
+        .claims
+        .iter()
+        .map(|c| sentence_key(&c.sentence))
+        .collect();
 
     let mut seen_claims: BTreeMap<CanonicalClaimKey, usize> = BTreeMap::new();
     let mut sentences = Vec::new();
@@ -2180,7 +2197,7 @@ pub fn compact_prose(
                 .get(&key)
                 .map(|v| v.as_slice())
                 .unwrap_or(&[]);
-            let has_numeric = numeric_sentences.contains(&sent);
+            let has_numeric = numeric_sentences.contains(&sentence_key(&sent));
 
             if !span_events.is_empty() || has_numeric {
                 for claim in span_claims {
@@ -2808,6 +2825,31 @@ mod tests {
         assert_eq!(SentenceClass::Duplicate.label(), "duplicate");
         assert_eq!(SentenceClass::Scaffolding.label(), "scaffolding");
         assert_eq!(SentenceClass::Unparsed.label(), "unparsed");
+    }
+
+    #[test]
+    fn a_numeric_claim_across_a_line_break_is_kept() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../training/lexicons/wordnet-3.1/dict");
+        if !dir.is_dir() {
+            eprintln!("skip: WordNet not found");
+            return;
+        }
+        let wordnet =
+            WordNet::load_cached(&dir, Some(&crate::wordnet::shared_cache_dir())).expect("wordnet");
+        // The LP audit normalizes the line break to a space; the reader keeps
+        // it. A raw-string match misses the numeric claim and cuts the
+        // sentence as meta-discourse.
+        let text = "# Notes\nHowever, as we shall see, for states with high quantum\nnumbers there may be significant differences between the two types of state.\n";
+        let report =
+            compact_prose(text, &wordnet, None, CompactOptions::default()).expect("compact");
+        assert!(
+            report.invariance.sound,
+            "number_diff: {:?}",
+            report.invariance.number_diff
+        );
+        let compacted = report.compacted_text.expect("a sound compaction renders");
+        assert!(compacted.contains("two types of state"), "{compacted}");
     }
 
     #[test]
