@@ -883,7 +883,9 @@ FirstIndex` row (Rust also `Element, Total, Partial`), and every other policy
 refuses by name. The prose reader is landed: `argmin_clause` reads the
 comma-free index/element sentence, `spec`/`sequence` carry `argmin_index` /
 `argmin_element`, and a bind + argmin is a `SequenceBody` tail. The two
-certificates build a `Body::ArgMin`, so `Refinement.op` is `Body::key()`.
+certificates build a `Body::ArgMin`, so `Refinement.op` is `Body::key()`. The
+other projection closes: the writer's chain reads back as the same sentence
+(`code_prose::argmin_body`) and `mechanism_summary` names it.
 
 **A4 orientation.** `accepted_normalization` requires
 `to.canonical_rank() > from.canonical_rank()` in addition to a no-worse profile

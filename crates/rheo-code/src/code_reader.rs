@@ -510,6 +510,19 @@ pub fn mechanism_summary(spec: &rheo_reason::spec::Spec) -> Result<String, Strin
         };
         return Ok(format!("{op} of `{collection}`"));
     }
+    if let Some(argmin) = find(&["argmin_index", "argmin_element"]) {
+        return Ok(if argmin.kind == "argmin_index" {
+            format!(
+                "the index of `{}` in `{}` with the smallest `{}`",
+                argmin.form, argmin.subject, argmin.relation
+            )
+        } else {
+            format!(
+                "the `{}` in `{}` with the smallest `{}`",
+                argmin.form, argmin.subject, argmin.relation
+            )
+        });
+    }
     if let Some(first) = find(&["first", "first_index"]) {
         let verb = if first.kind == "first" {
             "the first"

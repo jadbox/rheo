@@ -418,8 +418,52 @@ fn write_backwards_body(name: &str, body: &str) -> Option<String> {
     ))
 }
 
+/// The inverse of the argmin writer: the exact chain reads back as the
+/// sentence `argmin_clause` parses. A different chain is left to the generic
+/// reader, so this never claims a mechanism the writer did not write.
+fn argmin_body(name: &str, body: &str) -> Option<String> {
+    let flat = body.trim().trim_end_matches(';').trim();
+    let flat = flat.strip_prefix("return ").unwrap_or(flat);
+    // Index: `xs.iter().enumerate().map(|(index, x)| (index, key))
+    // .filter(|(_, d)| *d < f64::INFINITY).min_by(...).map(|(index, _)| index
+    // as i64).unwrap_or(0)`.
+    if let Some((collection, rest)) = flat.split_once(".iter().enumerate().map(|(index, ")
+        && let Some((sample, rest)) = rest.split_once(")| (index, ")
+        && let Some(key) = rest.strip_suffix(
+            ")).filter(|(_, d)| *d < f64::INFINITY).min_by(|(_, a), (_, b)| a.partial_cmp(b).unwrap()).map(|(index, _)| index as i64).unwrap_or(0)",
+        )
+    {
+        let collection = collection.trim();
+        let sample = sample.trim();
+        let key = key.trim();
+        if !collection.is_empty() && !sample.is_empty() && !key.is_empty() {
+            return Some(format!(
+                "`{name}` returns the index of the `{sample}` in `{collection}` with the smallest `{key}` while ignoring a key that is not below positive infinity or `0`."
+            ));
+        }
+    }
+    // Element: `xs.iter().min_by_key(|x| key).copied()`.
+    if let Some((collection, rest)) = flat.split_once(".iter().min_by_key(|")
+        && let Some((param, rest)) = rest.split_once("| ")
+        && let Some(key) = rest.strip_suffix(").copied()")
+    {
+        let collection = collection.trim();
+        let param = param.trim();
+        let key = key.trim();
+        if !collection.is_empty() && !param.is_empty() && !key.is_empty() {
+            return Some(format!(
+                "`{name}` returns the `{param}` in `{collection}` with the smallest `{key}` or `None`."
+            ));
+        }
+    }
+    None
+}
+
 fn explain_body_inner(name: &str, entered: &str) -> Result<String, String> {
     if let Some(sentence) = write_backwards_body(name, entered) {
+        return Ok(sentence);
+    }
+    if let Some(sentence) = argmin_body(name, entered) {
         return Ok(sentence);
     }
     // One body, one dedent: a clause span is carried relative to its block.
