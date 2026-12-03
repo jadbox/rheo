@@ -12,8 +12,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use rheo_reason::code_eval::{FnDef, Value, evaluate_with};
-use rheo_rust::code_prose::explain_function;
 use rheo_reason::spec::{declared_signature, project_prose};
+use rheo_rust::code_prose::explain_function;
 use rheo_rust::synth_with;
 
 /// A `fn ` occurrence that starts a function item: the line prefix is empty
@@ -51,10 +51,12 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
             // A code template is generated text with holes, not a function.
             && !path.components().any(|part| part.as_os_str() == "templates")
             // The writer's own bodies are not evidence about the writer: an
-            // edit to an emitter must not move the score that judges it.
+            // edit to an emitter must not move the score that judges it. A
+            // paired fixture table is evidence about the projection, not a body
+            // the writer must explain, so it is not corpus either.
             && !matches!(
                 path.file_name().and_then(|name| name.to_str()),
-                Some("code_prose.rs" | "code_ts.rs" | "update.rs")
+                Some("code_prose.rs" | "code_ts.rs" | "update.rs" | "paired_spec.rs")
             )
         {
             out.push(path);
@@ -655,7 +657,10 @@ fn workspace_bodies_round_trip_without_a_wrong() {
                     static SHOWN: AtomicUsize = AtomicUsize::new(0);
                     if SHOWN.fetch_add(1, Ordering::Relaxed) < 400 {
                         let kinds: Vec<&str> = spec.effects.iter().map(|e| e.kind).collect();
-                        eprintln!("synth-sample: {}:{name} kinds={kinds:?} :: {reason} :: {explanation}", file.display());
+                        eprintln!(
+                            "synth-sample: {}:{name} kinds={kinds:?} :: {reason} :: {explanation}",
+                            file.display()
+                        );
                     }
                 }
                 let kind = spec

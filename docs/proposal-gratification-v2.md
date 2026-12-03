@@ -1012,7 +1012,9 @@ document (`The_Undivided_universe.md`) loses three numbers and exits 1.
    argmin index/element, filter+map+join, boolean quantifier, fallback, digit
    count, list join, quotient/remainder, guard chain, filter emptiness. A
    mismatch is a named missing law; a skip is not allowed. R3's gate adds
-   `N/N equal, 0 wrong`.
+   `N/N equal, 0 wrong`. The table lives in the **adapter** crate
+   (`crates/rheo-rust/tests/paired_spec.rs`), not `rheo-reason`: the engine may
+   not depend on an adapter, and the adapter owns the body projection.
 2. **C7.2 operation coverage census.** Per tree, every accepted body is a
    canonical operation or a named refusal cause (`effectful`, `multi_write`,
    `external_call`, `unknown_type`, `no_operation_row`, …). `op_coverage` and
@@ -1030,6 +1032,19 @@ document (`The_Undivided_universe.md`) loses three numbers and exits 1.
    number preserved outside a cut sentence. The 40-doc 1/1081 compact baseline is a
    named gap, not a pass. The Undivided Universe `number_diff` is the first
    falsifier.
+
+**Result (first cut, 2026-12-03).** The Rust table holds **11 rows: 6 equal,
+5 named gaps**. Equal: argmin index/element, filter+map+join with a literal
+separator, quantifier, fallback, and list join under the render reader. The
+gaps are pinned with their causes: the `comma` metavariable, the digit-count
+`Quote`, the uninterpreted default `.join`, the parenthesised `divmod` quote,
+and the non-normalised `+` order. Two reader laws fell out: Rust
+`explain_function` now reads `.iter().any`/`.all` as the quantifier sentence
+(the TS adapter already did), and `quantify_clause` accepts the unfenced
+one-letter pattern that `harmonize` produces. `round_trip` stays
+**exact=4606, lossy=15, wrong=0**; the fixture file is excluded from the corpus
+so a test table cannot move the score. The gaps are the next C7.1 work, not a
+pass.
 
 **P1 items.** C7.5 document-set fold (the 40 docs are a set: same key across
 docs, cross-doc contradiction with two citations); C7.6 a counterexample

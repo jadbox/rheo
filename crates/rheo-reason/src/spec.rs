@@ -101,7 +101,20 @@ pub(crate) fn quantify_clause(text: &str) -> Option<(bool, String, String, Strin
         Some(rest) => (true, rest),
         None => (false, rest.strip_prefix("all ")?),
     };
-    let (pattern, rest) = take_fenced(rest)?;
+    // `harmonize` unwraps a one-letter fence, so the writer's own
+    // `any x in `xs`` must read as well as `any `x` in `xs``. A bare
+    // identifier is the pattern; any other bare word is a refusal.
+    let (pattern, rest) = match take_fenced(rest) {
+        Some(pair) => pair,
+        None => {
+            let end = rest.find(char::is_whitespace)?;
+            let word = &rest[..end];
+            if word.is_empty() || !word.chars().all(|ch| ch.is_alphanumeric() || ch == '_') {
+                return None;
+            }
+            (word.to_string(), rest[end..].trim_start())
+        }
+    };
     let rest = rest.trim_start().strip_prefix("in ")?;
     let (iter, rest) = take_fenced(rest)?;
     let rest = rest.trim_start().strip_prefix("satisfies ")?;
@@ -7253,6 +7266,11 @@ mod reduction_binder_tests {
         )
         .expect("all");
         assert_eq!(all.effects[0].kind, "all");
+        // `harmonize` unwraps a one-letter fence; the writer's own sentence
+        // must read without it.
+        let bare = project_prose("t", "returns whether any x in `xs` satisfies `*x > 0`")
+            .expect("unfenced pattern");
+        assert_eq!(bare.effects[0].subject, "x");
     }
 
     #[test]

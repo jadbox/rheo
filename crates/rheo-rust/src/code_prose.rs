@@ -2033,6 +2033,13 @@ pub(crate) fn expression(name: &str, body: &str) -> Option<String> {
             return Some(rheo_reason::adapter::reduce_sentence(name, "count", iter));
         }
     }
+    // A collection quantifier: `xs.iter().any(|x| c)` is the same sentence
+    // the TypeScript adapter reads from `.some`/`.every`. The closure keeps
+    // its source condition, including the Rust `*x` deref: the sentence states
+    // the form the writer must spell.
+    if let Some(text) = quantifier_value(name, flat) {
+        return Some(text);
+    }
     // A filter or a map over a slice: the same sentence the TypeScript
     // adapter produces, whatever the collection syntax.
     if let Some(text) = slice_transform(name, flat) {
@@ -2218,6 +2225,40 @@ fn slice_transform(name: &str, flat: &str) -> Option<String> {
     Some(rheo_reason::adapter::map_sentence(
         name, base, &param, &value,
     ))
+}
+
+/// `xs.iter().any(|x| *x > 0)` / `.all(…)`: a collection quantifier.
+/// The receiver is a slice, the closure is the sentence's own parameter and
+/// condition, and a trailing call is not this row.
+fn quantifier_value(name: &str, flat: &str) -> Option<String> {
+    for (cue, any) in [
+        (".iter().any(", true),
+        (".iter().all(", false),
+        (".any(", true),
+        (".all(", false),
+    ] {
+        let Some(at) = flat.find(cue) else {
+            continue;
+        };
+        let base = simple_base(&flat[..at])?;
+        let open = at + cue.len() - 1;
+        let close = paren_close(flat, open)?;
+        if !flat[close + 1..].trim().is_empty() {
+            continue;
+        }
+        let inner = flat[open + 1..close].trim();
+        let rest = inner.strip_prefix('|')?;
+        let end = rest.find('|')?;
+        let param = rest[..end].trim();
+        if param.is_empty() || param.contains(',') {
+            continue;
+        }
+        let condition = rheo_reason::adapter::flatten(rest[end + 1..].trim());
+        return Some(rheo_reason::adapter::quantify_sentence(
+            name, any, param, base, &condition,
+        ));
+    }
+    None
 }
 
 /// `parts.join(", ")`: a collection joined by the separator its source states.
@@ -3987,6 +4028,21 @@ mod tests {
         )
         .expect("nested loop");
         assert!(text.contains("when c ["), "{text}");
+        assert!(
+            rheo_reason::adapter::project_prose("p", &text).is_ok(),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_quantifier_chain_reads_back_as_the_sentence() {
+        let text =
+            explain_function("fn has_positive(xs: &[i64]) -> bool { xs.iter().any(|x| *x > 0) }")
+                .expect("quantifier");
+        assert_eq!(
+            text,
+            "`has_positive` returns whether any x in `xs` satisfies `*x > 0`."
+        );
         assert!(
             rheo_reason::adapter::project_prose("p", &text).is_ok(),
             "{text}"

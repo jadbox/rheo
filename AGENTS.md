@@ -213,6 +213,17 @@ review rules for every change.
     exit success. A directory that reads nothing refuses, and a write re-reads
     its own emission before it keeps it.
 
+20. **A projection is shared only when a paired fixture proves it.** A prose
+    sentence and its adapter body are the same operation iff `Body::key()` /
+    `Spec` is equal on a paired fixture. A known difference is a named gap in
+    the table, never a skip; a closed gap is removed and its law recorded; a
+    new difference fails the gate. The table lives with the adapter, the law
+    with the engine: the engine must not depend on an adapter to run the test.
+21. **A gate reports its denominator.** A fold or prose gate names the accepted
+    bodies/claims it starts from and the named refusal causes; "all passed"
+    over a fragment is a report, not coverage. A phase accepts only the proof
+    of the thing it claims.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
