@@ -770,7 +770,12 @@ every claim is a derived conjunct of a retained compound is removed only with
 the edge as its invariance allowance. Measured on the 5-book `corpora/text`:
 HTML5 **434 claims, 34 identity pairs, 34 duplicate sentences removed**, 0
 and-elimination; the conjunction fixture removes 1 and is `sound`. The 40-doc
-set is not present; the 5-book figure is the current measurement.
+set is not present; the 5-book figure is the current measurement. **P5.6 is
+instrumented (review-only):** the compact report lists near-duplicate
+candidates over non-scaffolding sentences (bibliography/page-furniture filtered,
+content-word containment witness), labelled `suggested, not observed`; the
+introduction yields **5** and the Undivided Universe markdown **677**, while the
+exact `entails` remain the only cuts. A candidate is never a removal.
 
 **A4 (2026-12-03).** A3 is wired into the spine: the frozen column is
 `(contract, goal)` (the §1 table and M1.2/M2), M4/C4.2/C4.3/G4 use the existing

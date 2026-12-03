@@ -91,3 +91,35 @@ pub(crate) fn is_meta_discourse(sentence: &str) -> bool {
 
     has_first_second && has_meta_cue
 }
+
+/// A bibliographic line, not a premise. This is used only to keep the
+/// review-only near-duplicate report clean; it never removes prose.
+pub(crate) fn is_reference(sentence: &str) -> bool {
+    let sentence = sentence.trim();
+    if sentence.is_empty() {
+        return false;
+    }
+    let years = sentence
+        .split(|ch: char| !ch.is_ascii_digit())
+        .filter(|part| part.len() == 4 && (part.starts_with("19") || part.starts_with("20")))
+        .count();
+    let commas = sentence.matches(',').count();
+    let has_press = [
+        "Press",
+        "University",
+        "Journal",
+        "Proc.",
+        "Vol.",
+        "ed.",
+        "pp.",
+    ]
+    .iter()
+    .any(|cue| sentence.contains(cue));
+    if years > 0 && (commas >= 2 || has_press) {
+        return true;
+    }
+    // A quoted title followed by `in` and a publication cue is a citation even
+    // when the year wrapped to the next line.
+    let quoted = sentence.contains('‘') || sentence.contains('’') || sentence.contains('“');
+    quoted && sentence.contains(" in ") && (commas >= 1 || has_press)
+}

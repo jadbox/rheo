@@ -1361,6 +1361,18 @@ pub struct Entailment {
     pub witness: String,
 }
 
+/// A review-only near-duplicate pair. It is a candidate for a prose gap, not a
+/// proof; nothing is removed on it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NearDuplicate {
+    pub a_page: usize,
+    pub a: String,
+    pub b_page: usize,
+    pub b: String,
+    /// `intersection/smaller` as integers: a containment proof, not a score.
+    pub containment: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CompactOptions {
     pub chapter: Option<usize>,
@@ -1381,6 +1393,11 @@ pub struct CompactReport {
     pub entailments: Vec<Entailment>,
     pub entailed_count: usize,
     pub entailed_sentence_count: usize,
+    /// Review-only near-duplicate candidates (`suggested`, never a cut).
+    pub near_duplicates: Vec<NearDuplicate>,
+    pub prose_gap_count: usize,
+    /// The admitted claim rows behind the ledger, for measurement and review.
+    pub claims: Vec<crate::graph::ClaimRow>,
     pub invariance: InvarianceCheck,
     pub compacted_text: Option<String>,
 }
@@ -1405,6 +1422,27 @@ impl CompactReport {
                 "first_page": s.first_page,
                 "reason": s.reason,
                 "sentence": s.sentence,
+            })).collect::<Vec<_>>(),
+            "prose_gap": {
+                "count": self.prose_gap_count,
+                "suggested": true,
+                "pairs": self.near_duplicates.iter().map(|pair| json!({
+                    "a_page": pair.a_page,
+                    "a": pair.a,
+                    "b_page": pair.b_page,
+                    "b": pair.b,
+                    "containment": pair.containment,
+                })).collect::<Vec<_>>(),
+            },
+            "claims": self.claims.iter().map(|claim| json!({
+                "id": claim.id,
+                "pattern": claim.pattern,
+                "subject": claim.subject,
+                "verb": claim.verb,
+                "object": claim.object,
+                "page": claim.page,
+                "status": claim.status,
+                "sentence": claim.sentence,
             })).collect::<Vec<_>>(),
             "entails": {
                 "count": self.entailed_count,
@@ -1459,6 +1497,20 @@ impl CompactReport {
             "  entails: {} pair(s), {} sentence(s) removed\n",
             self.entailed_count, self.entailed_sentence_count
         ));
+        out.push_str(&format!(
+            "  prose_gap: {} candidate(s) (suggested, not observed)\n",
+            self.prose_gap_count
+        ));
+        for pair in self.near_duplicates.iter().take(4) {
+            out.push_str(&format!(
+                "    - p{} `{}` ~ p{} `{}` [{}]\n",
+                pair.a_page,
+                pair.a.chars().take(60).collect::<String>(),
+                pair.b_page,
+                pair.b.chars().take(60).collect::<String>(),
+                pair.containment
+            ));
+        }
         for e in self.entailments.iter().take(8) {
             out.push_str(&format!(
                 "    - p{} `{}` => p{} `{}` [{}]\n",
@@ -1851,6 +1903,77 @@ fn page_normalized_text(text: &str) -> String {
 
 /// Verify that `compacted_text` preserves the exact admitted claim, admitted
 /// event, and numeric-constraint ledgers of `original_slice`.
+/// Content words for the review-only containment report. A word of three or
+/// fewer letters and a small function-word list are not content.
+fn content_words(text: &str) -> BTreeSet<String> {
+    const FUNCTION: &[&str] = &[
+        "the", "a", "an", "is", "are", "was", "were", "be", "been", "being", "of", "to", "and",
+        "or", "in", "on", "for", "with", "as", "by", "that", "this", "it", "its", "has", "have",
+        "had", "which", "who", "from", "at", "not", "no", "can", "may", "will", "would", "should",
+        "could", "do", "does", "did", "than", "then", "so", "but", "if", "all", "any", "each",
+        "more", "most", "such", "their", "his", "her", "they", "we", "you", "them", "our", "your",
+        "also", "into", "about", "over", "under", "between", "during", "before", "after", "while",
+        "because", "through", "against", "above", "below", "once", "here", "there", "when",
+        "where", "why", "how", "what", "whom", "whose",
+    ];
+    text.split(|ch: char| !ch.is_alphanumeric())
+        .filter(|word| word.len() > 3 && !FUNCTION.contains(&word.to_ascii_lowercase().as_str()))
+        .map(|word| word.to_ascii_lowercase())
+        .collect()
+}
+
+/// The review-only near-duplicate report: one sentence's content words
+/// contained in another (at least four, and at least 70% of the smaller).
+/// Bibliographic lines and page furniture are excluded; a candidate is never a
+/// cut.
+fn near_duplicates(sentences: &[CompactSentence]) -> (Vec<NearDuplicate>, usize) {
+    let rows: Vec<(usize, String, BTreeSet<String>)> = sentences
+        .iter()
+        .filter(|sentence| !matches!(sentence.class, SentenceClass::Scaffolding))
+        .filter(|sentence| {
+            !is_page_furniture(&sentence.sentence)
+                && !is_meta_discourse(&sentence.sentence)
+                && !crate::prose_filters::is_reference(&sentence.sentence)
+        })
+        .map(|sentence| {
+            (
+                sentence.page,
+                sentence.sentence.clone(),
+                content_words(&sentence.sentence),
+            )
+        })
+        .collect();
+    let mut pairs: Vec<(usize, usize, usize, usize)> = Vec::new();
+    for i in 0..rows.len() {
+        for j in i + 1..rows.len() {
+            let (_, _, a) = &rows[i];
+            let (_, _, b) = &rows[j];
+            if a.len() < 4 || b.len() < 4 || a == b {
+                continue;
+            }
+            let inter = a.intersection(b).count();
+            let smaller = a.len().min(b.len());
+            if inter >= 4 && inter * 10 >= smaller * 7 {
+                pairs.push((inter, smaller, i, j));
+            }
+        }
+    }
+    pairs.sort_by(|left, right| right.cmp(left));
+    let count = pairs.len();
+    let list = pairs
+        .into_iter()
+        .take(12)
+        .map(|(inter, smaller, i, j)| NearDuplicate {
+            a_page: rows[i].0,
+            a: rows[i].1.clone(),
+            b_page: rows[j].0,
+            b: rows[j].1.clone(),
+            containment: format!("{inter}/{smaller}"),
+        })
+        .collect();
+    (list, count)
+}
+
 pub fn verify_compaction_invariance(
     original_slice: &str,
     compacted_text: &str,
@@ -2325,6 +2448,8 @@ pub fn compact_prose(
         }
         emitted
     };
+    let (near_duplicates, prose_gap_count) = near_duplicates(&sentences);
+
     let mut emitted = build_emitted(&sentences, &span_index);
     let mut inv =
         verify_compaction_invariance_with(&slice_text, &emitted, wordnet, roster, &allowed);
@@ -2381,6 +2506,9 @@ pub fn compact_prose(
         entailed_count: entailments.len(),
         entailed_sentence_count,
         entailments,
+        near_duplicates,
+        prose_gap_count,
+        claims: slice_graph.claims.clone(),
         invariance,
         compacted_text,
     })

@@ -438,3 +438,36 @@ fn compact_reports_an_entailed_pair_on_a_compound_sentence() {
     assert!(!compacted.contains("=== page 2 ==="), "{compacted}");
     assert!(report.invariance.sound, "{:?}", report.invariance);
 }
+
+#[test]
+fn a_prose_gap_is_a_review_candidate_not_a_cut() {
+    let Some(wordnet) = load_wordnet() else {
+        return;
+    };
+    let doc = "=== page 1 ===\nThe practice is to observe any of the eight categories of precepts of individual emancipation.\n\u{000c}=== page 2 ===\nThe practice is to observe any one of the eight categories of precepts.\nGray, Princeton University Press, 1973, 64.\n";
+    let report = compact_prose(doc, &wordnet, None, CompactOptions::default()).expect("compact");
+    assert!(report.prose_gap_count >= 1, "{:?}", report.near_duplicates);
+    assert!(
+        report
+            .near_duplicates
+            .iter()
+            .any(|pair| pair.a.contains("practice") || pair.b.contains("practice")),
+        "{:?}",
+        report.near_duplicates
+    );
+    assert!(
+        !report
+            .near_duplicates
+            .iter()
+            .any(|pair| { pair.a.contains("Princeton") || pair.b.contains("Princeton") }),
+        "a reference is not a premise candidate: {:?}",
+        report.near_duplicates
+    );
+    // A candidate is never a cut: the text and the invariance are unchanged.
+    assert!(report.invariance.sound, "{:?}", report.invariance);
+    let compacted = report.compacted_text.as_ref().expect("compacted");
+    assert!(
+        compacted.contains("The practice is to observe any one"),
+        "{compacted}"
+    );
+}
