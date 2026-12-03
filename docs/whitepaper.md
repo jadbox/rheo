@@ -792,6 +792,15 @@ sentence is removed from the body and quoted only in the set ledger. A set cut
 must leave **zero other claim diff** and a sound render, or it is not emitted.
 The code contract receipt and the prose set-cut receipt are one shape.
 
+**A duplicate operation is cut with a one-definition oracle.** Two identical
+helpers are one operation; the adapter that already depends on the other keeps
+the definition and the duplicate is removed. The covering test scans for one
+definition (red before, green after), the receipt names the removed span, the
+retained span, both frozen digests, and the derivation. A shared brace matcher
+is syntax, not a language law; the engine owns it, the adapter API re-exports
+it, and the adapters stay thin. A comment-aware matcher is a different law, not
+another spelling of the same one.
+
 **Held-out contradiction result.** The first frozen set of 20 cited pairs
 (12 positives, 5 scoped or quantified near-misses, 3 unprovable) measured
 precision 0.60, recall 0.25, refusal 0.33 before the guard and precision 1.0,

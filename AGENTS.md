@@ -428,6 +428,27 @@ review rules for every change.
     the prose set-cut receipt are the same shape. Falsifier: a set cut with one
     citation, or a render that changes another claim or number.
 
+46. **A duplicate operation cut is proven by a one-definition oracle.** The host
+    and the code reader carried byte-identical `matching_brace` helpers; the
+    host already depends on `rheo-code`. The code reader's matcher is public,
+    the host imports it, and the duplicate is removed. The covering test is the
+    one-definition scan: **red before** (`host=1 code=1`), **green after**
+    (`host=0 code=1`). The receipt names the removed span, the retained span,
+    both frozen file digests, the derivation, and soundness. Host 76 tests and
+    `rheo-code` 23 tests stay green. Falsifier: a second definition returns, or
+    the cut changes behavior without a covering test.
+
+47. **One syntax utility, three adapters.** The host, code reader, and Rust
+    emitter each carried the same simple `matching_brace`. The engine's
+    `code_source` owns one public matcher; `rheo_reason::adapter` re-exports it
+    as the thin API; the adapters import it. The contract's comment-aware matcher
+    is a different law and is named `matching_brace_ignoring_comments`. The
+    covering test scans host/code/rust/engine for `fn matching_brace(` and
+    requires one definition; the receipt names the removed group, the retained
+    engine span, the frozen digests, and soundness. The adapter ratchet stays
+    green. Falsifier: a second definition returns, or an adapter reaches past
+    the adapter API.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

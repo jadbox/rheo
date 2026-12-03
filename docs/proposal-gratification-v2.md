@@ -1283,15 +1283,35 @@ derivation, the cut sentence removed from the body and quoted only in the
 ledger, and exactly **0 other claim diff** with a sound render. The code side
 has a fixture and a refusal; the prose side now has a real derivation.
 
-**C7.22 next law (P0): a real code rewrite on a file with an oracle.** Choose a
-named file in a worktree we own, add the covering test first (the oracle), record
-the frozen digest, apply the edit, and emit the same two-citation receipt with
-red-before/green-after. If the oracle cannot be added without changing the
-claim, refuse by name. The code receipt and the prose set-cut receipt are the
-same shape; do not add a third. Falsifier: an edit with no oracle, a frozen path
-without a digest, or a red test that stays red.
+**C7.22 a real duplicate cut (landed 2026-12-03).** The host and the code
+reader carried byte-identical `matching_brace` helpers; the host already
+depends on `rheo-code`. The code reader's matcher is public, the host imports
+it, and the duplicate is removed. The covering test is the one-definition scan:
+**red before** (`host=1 code=1`) and **green after** (`host=0 code=1`). The
+receipt names the removed host span (line 1126), the retained code span (line
+854), both frozen file digests, the derivation, and soundness. Host 76 tests and
+`rheo-code` 23 tests stay green. This is the first real repository code rewrite
+with a two-citation receipt, not a fixture copy.
 
-**C7.10 (after C7.22).** A precision-gated relation admission **per clause**:
+**C7.23 one engine brace matcher (landed 2026-12-03).** The host, the code
+reader, and the Rust emitter each carried the same simple `matching_brace`.
+`rheo-reason/src/code_source.rs` owns one public matcher,
+`rheo_reason::adapter` re-exports it as the thin API, and the three adapters
+import it. `contract`'s comment-aware matcher is renamed
+`matching_brace_ignoring_comments` because it is a different law. The covering
+test scans host/code/rust/engine for `fn matching_brace(` and requires one
+definition; the receipt names the removed group, the retained engine span, the
+frozen digests, and soundness. The adapter ratchet stays green.
+
+**C7.24 next law (P0): the doc/body guard with an oracle.** The only real guard
+finding is outside this workspace; the rewrite is the named refusal until a
+covering test names the authoritative side. The next slice either adds the
+oracle in a copy/worktree of that repository with authorization and runs
+red-before/green-after, or records the refusal permanently. A threshold edit
+with no oracle is never emitted. Falsifier: a guessed edit, or a refusal that
+cites one side.
+
+**C7.10 (after C7.24).** A precision-gated relation admission **per clause**:
 admit one named relation class only when the extractor's gold precision stays
 at or above the 70% gate; otherwise the named refusal stands. The earlier
 sentence-level one-per-unclaimed-sentence gate was 61% and must be re-measured
