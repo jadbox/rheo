@@ -196,8 +196,10 @@ pub enum Body {
         collection: String,
         reduction: Reduction,
         transform: Transform,
-        /// The operation's identity, as the sentence states it.
-        identity: String,
+        /// The operation's identity, as the sentence states it. `None` means
+        /// the reduction is partial: `min`/`max` over an empty collection
+        /// returns `None`, not an invented `0`.
+        identity: Option<String>,
     },
     Transform(Transform),
     Compute {
@@ -460,6 +462,9 @@ impl StateRelation {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Type {
     Int,
+    /// A partial integer result (`Option<i64>`, `number | null`): `min`/`max`
+    /// over an empty collection.
+    OptionInt,
     /// A real number: `f64` in Rust, `number` in TypeScript.
     Float,
     IntSlice,
@@ -1180,11 +1185,16 @@ fn reduce_body(spec: &Spec) -> Result<Body, String> {
                 _ => "0".to_string(),
             }
         };
+        let identity = if matches!(reduction, Reduction::Min | Reduction::Max) {
+            None
+        } else {
+            Some(identity)
+        };
         return Ok(Body::Reduce {
             collection: collection.to_string(),
             reduction,
             transform,
-            identity: identity.to_string(),
+            identity,
         });
     }
     Ok(Body::Transform(transform))
@@ -2471,10 +2481,21 @@ pub fn signature(name: &str, body: &Body) -> Signature {
             params: Vec::new(),
             ret: fold_return(&fold.identity),
         },
-        Body::Reduce { collection, .. } => Signature {
+        Body::Reduce {
+            collection,
+            reduction,
+            identity,
+            ..
+        } => Signature {
             name: name.to_string(),
             params: vec![(collection_param(&collection.clone()), Type::IntSlice)],
-            ret: Type::Int,
+            ret: if identity.is_none()
+                && matches!(reduction, Reduction::Min | Reduction::Max)
+            {
+                Type::OptionInt
+            } else {
+                Type::Int
+            },
         },
         Body::Render { collection, .. } => Signature {
             name: name.to_string(),
@@ -2864,7 +2885,7 @@ mod tests {
                     prefix: Vec::new(),
                     binders: None,
                 },
-                identity: "0".to_string(),
+                identity: Some("0".to_string()),
             }
         );
         assert_eq!(signature("total", &body).ret, Type::Int);

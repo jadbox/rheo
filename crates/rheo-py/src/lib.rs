@@ -2936,31 +2936,33 @@ fn py_source(
                 }
                 (Reduction::Count, true) => format!("len({collection})"),
                 (Reduction::Count, false) => format!("len({})", py_comprehension(transform)),
-                (Reduction::Max, true) => format!("max({collection}, default=0)"),
+                (Reduction::Max, true) => format!("max({collection}, default=None)"),
                 (Reduction::Max, false) => {
                     let binder = py_binder(transform);
                     format!(
-                        "max(({} for {} in {collection}{}), default=0)",
+                        "max(({} for {} in {collection}{}), default=None)",
                         py_item(transform, binder),
                         binder,
                         py_guard(transform, binder)
                     )
                 }
-                (Reduction::Min, true) => format!("min({collection}, default=0)"),
+                (Reduction::Min, true) => format!("min({collection}, default=None)"),
                 (Reduction::Min, false) => {
                     let binder = py_binder(transform);
                     format!(
-                        "min(({} for {} in {collection}{}), default=0)",
+                        "min(({} for {} in {collection}{}), default=None)",
                         py_item(transform, binder),
                         binder,
                         py_guard(transform, binder)
                     )
                 }
                 (Reduction::Average, true) => format!(
-                    "({identity} if not {collection} else sum({collection}) / len({collection}))"
+                    "({} if not {collection} else sum({collection}) / len({collection}))",
+                    identity.as_deref().unwrap_or("0.0")
                 ),
                 (Reduction::Average, false) => format!(
-                    "({identity} if not {comp} else sum({comp}) / len({comp}))",
+                    "({} if not {comp} else sum({comp}) / len({comp}))",
+                    identity.as_deref().unwrap_or("0.0"),
                     comp = py_comprehension(transform)
                 ),
             };
@@ -4259,6 +4261,22 @@ def sign(x):
         );
         let twice = synthesize("add a function named twice that returns a + b").expect("compute");
         assert!(twice.source.contains("return a + b"), "{}", twice.source);
+        let biggest =
+            synthesize("add a function named biggest that returns the largest of values")
+                .expect("max");
+        assert!(
+            biggest.source.contains("max(values, default=None)"),
+            "{}",
+            biggest.source
+        );
+        let smallest =
+            synthesize("add a function named smallest that returns the smallest of values")
+                .expect("min");
+        assert!(
+            smallest.source.contains("min(values, default=None)"),
+            "{}",
+            smallest.source
+        );
         let product = synthesize("add a function named product that returns the product of values")
             .expect("product");
         assert!(

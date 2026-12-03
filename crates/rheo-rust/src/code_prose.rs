@@ -1969,6 +1969,8 @@ pub(crate) fn expression(name: &str, body: &str) -> Option<String> {
         (".iter().count()", "count"),
         (".iter().copied().max().unwrap_or(0)", "max"),
         (".iter().copied().min().unwrap_or(0)", "min"),
+        (".iter().copied().max()", "max"),
+        (".iter().copied().min()", "min"),
     ] {
         if let Some(iter) = flat.strip_suffix(suffix)
             && identifier(iter)
@@ -2224,6 +2226,8 @@ fn reduce_noun(text: &str) -> Option<&'static str> {
         (".count()", "count"),
         (".max().unwrap_or(0)", "largest"),
         (".min().unwrap_or(0)", "smallest"),
+        (".max()", "largest"),
+        (".min()", "smallest"),
     ]
     .into_iter()
     .find_map(|(suffix, noun)| (text == suffix).then_some(noun))

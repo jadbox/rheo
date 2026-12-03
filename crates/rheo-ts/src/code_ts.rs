@@ -1028,6 +1028,22 @@ fn statement_clause(statement: &TsStatement<'_>) -> Result<Vec<String>, String> 
     Ok(vec![clause])
 }
 
+fn null_empty_extremum(body: &str) -> Option<(&'static str, String)> {
+    let text = body.trim().trim_end_matches(';').trim();
+    let text = text.strip_prefix("return ").unwrap_or(text).trim();
+    let text = text.strip_prefix('(')?.strip_suffix(')')?;
+    for (op, method) in [("max", "max"), ("min", "min")] {
+        let marker = format!(".length === 0 ? null : Math.{method}(...");
+        if let Some((coll, after)) = text.split_once(&marker)
+            && after == format!("{coll})")
+            && js_identifier(coll.trim())
+        {
+            return Some((op, coll.trim().to_string()));
+        }
+    }
+    None
+}
+
 fn explain_after(name: &str, body: &str) -> Result<String, String> {
     // An empty body is a no-op, in either declaration form: a declaration's
     // `{}` and an arrow's `{}` mean the same thing.
@@ -1038,6 +1054,11 @@ fn explain_after(name: &str, body: &str) -> Result<String, String> {
     // single-conditional shape, which would otherwise claim the first arm.
     if let Some(text) = state_body(name, body) {
         return Ok(text);
+    }
+    // A partial extremum: `(xs.length === 0 ? null : Math.max(...xs))` is
+    // the largest of `xs`, with `null` on empty. The reader's own inverse.
+    if let Some((op, coll)) = null_empty_extremum(body) {
+        return Ok(rheo_reason::adapter::reduce_sentence(name, op, &coll));
     }
     if body.starts_with("if ") {
         if let Some(text) = guard_chain(name, body) {
@@ -5354,6 +5375,7 @@ fn ts_sequence_with_tail(
 fn ts_type(ty: rheo_reason::adapter::Type) -> &'static str {
     match ty {
         rheo_reason::adapter::Type::Int => "number",
+        rheo_reason::adapter::Type::OptionInt => "number | null",
         rheo_reason::adapter::Type::Float => "number",
         rheo_reason::adapter::Type::IntSlice => "number[]",
         rheo_reason::adapter::Type::Bool => "boolean",
@@ -5581,24 +5603,28 @@ fn ts_expression(body: &rheo_reason::adapter::Body) -> Result<String, String> {
             // The closure's names are the source's when the sentence states
             // them; `(a, b)` is only the fallback for a body read from a
             // language with no closure (a `sum` builtin).
+            let identity_text = identity.as_deref().unwrap_or("0");
             let (a, b) = match &transform.binders {
                 Some((accumulator, element)) => (accumulator.as_str(), element.as_str()),
                 None => ("a", "b"),
             };
             match reduction {
                 Reduction::Sum => Ok(format!(
-                    "{chain}.reduce(({a}, {b}) => {a} + {b}, {identity})"
+                    "{chain}.reduce(({a}, {b}) => {a} + {b}, {identity_text})"
                 )),
                 Reduction::Product => Ok(format!(
-                    "{chain}.reduce(({a}, {b}) => {a} * {b}, {identity})"
+                    "{chain}.reduce(({a}, {b}) => {a} * {b}, {identity_text})"
                 )),
                 Reduction::Count => Ok(format!("{chain}.length")),
                 Reduction::Average => Ok(format!(
-                    "{chain}.length === 0 ? {identity} : {chain}.reduce(({a}, {b}) => {a} + {b}, 0) / {chain}.length"
+                    "{chain}.length === 0 ? {identity_text} : {chain}.reduce(({a}, {b}) => {a} + {b}, 0) / {chain}.length"
                 )),
-                Reduction::Max | Reduction::Min => {
-                    Err("a TypeScript max/min is not declared in this emitter".to_string())
-                }
+                Reduction::Max => Ok(format!(
+                    "({chain}.length === 0 ? null : Math.max(...{chain}))"
+                )),
+                Reduction::Min => Ok(format!(
+                    "({chain}.length === 0 ? null : Math.min(...{chain}))"
+                )),
             }
         }
     }
@@ -7223,6 +7249,31 @@ export function sign(x: number): number {
             explain_function(SAMPLE, "doubled").expect("map"),
             "`doubled` maps each `value` in `values` to `value * 2`."
         );
+    }
+
+    #[test]
+    fn a_typescript_min_or_max_is_null_on_empty() {
+        let biggest = synthesize("add a function named biggest that returns the largest of values")
+            .expect("max");
+        assert!(
+            biggest
+                .source
+                .contains("values.length === 0 ? null : Math.max(...values)"),
+            "{}",
+            biggest.source
+        );
+        assert!(biggest.source.contains(": number | null"), "{}", biggest.source);
+        let smallest =
+            synthesize("add a function named smallest that returns the smallest of values")
+                .expect("min");
+        assert!(
+            smallest
+                .source
+                .contains("values.length === 0 ? null : Math.min(...values)"),
+            "{}",
+            smallest.source
+        );
+        assert!(smallest.source.contains(": number | null"), "{}", smallest.source);
     }
 
     #[test]

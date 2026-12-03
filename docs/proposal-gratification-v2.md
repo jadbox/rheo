@@ -832,9 +832,9 @@ erase `prefix`/`binders`/`copied`/spans before equality. `RealizationForm` is a
 new small enum (the planner already owns `Realization` for “how an obligation is
 discharged”; rename that one to `Discharge` or use `RealizationForm` here).
 `ResourceProfile` is a derived function over `(RealizationForm, matched shape)`,
-not a field on `Body`/`Spec`; `receipt` recomputes it. `Body::Reduce` forces an
-identity, so `Min`/`Max` over an empty collection emit `unwrap_or(0)` today —
-a latent bug; a partial result (`identity: Option`) is the fix. `ArgMin` /
+not a field on `Body`/`Spec`; `receipt` recomputes it. `Min`/`Max` over an empty collection now carry `identity: None` and a partial
+result (`Type::OptionInt`); Rust/TS/Python return `Option`/`null`/`None`, not
+`0` (tasks 4.22, landed). `ArgMin` /
 `Body::MinBy` is a `Body` row, not a `Reduction` variant, because it carries the
 key and the tie/empty policy.
 

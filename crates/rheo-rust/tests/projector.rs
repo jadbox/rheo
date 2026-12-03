@@ -358,11 +358,11 @@ fn a_reduction_request_synthesizes() {
         ),
         (
             "add a function named biggest that returns the largest of xs to src/lib.rs",
-            ".max().unwrap_or(0)",
+            ".max()",
         ),
         (
             "add a function named smallest that returns the smallest of xs to src/lib.rs",
-            ".min().unwrap_or(0)",
+            ".min()",
         ),
         (
             "add a function named tally that returns the count of xs to src/lib.rs",
@@ -372,6 +372,25 @@ fn a_reduction_request_synthesizes() {
         let (made, _, _) = request_loop(prompt).expect(prompt);
         assert!(made.source.contains(needle), "{prompt}: {}", made.source);
     }
+}
+
+#[test]
+fn a_min_or_max_is_partial_on_an_empty_collection() {
+    // The invented `0` was wrong for an empty collection and for a max over
+    // negatives; the reduction is partial, and the inferred signature says so.
+    let (made, _, _) = request_loop(
+        "add a function named biggest that returns the largest of xs to src/lib.rs",
+    )
+    .expect("max");
+    assert!(made.source.contains("-> Option<i64>"), "{}", made.source);
+    assert!(made.source.contains(".max()"), "{}", made.source);
+    assert!(!made.source.contains("unwrap_or(0)"), "{}", made.source);
+    let (made, _, _) = request_loop(
+        "add a function named smallest that returns the smallest of xs to src/lib.rs",
+    )
+    .expect("min");
+    assert!(made.source.contains("-> Option<i64>"), "{}", made.source);
+    assert!(made.source.contains(".min()"), "{}", made.source);
 }
 
 #[test]

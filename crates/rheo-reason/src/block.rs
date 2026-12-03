@@ -232,7 +232,7 @@ pub enum Expr {
         transform: Box<Transform>,
         reduction: Option<Reduction>,
         /// The reduction's identity as the sentence states it.
-        identity: String,
+        identity: Option<String>,
     },
     Text(String),
     /// A value the sentence stated as a code span. The provenance is carried,
@@ -381,7 +381,7 @@ impl Block {
                 tail: Some(Tail::Value(Expr::Pipeline {
                     transform: Box::new(transform.clone()),
                     reduction: None,
-                    identity: "0".to_string(),
+                    identity: None,
                 })),
             },
             Body::FoldBy(fold) => Block {

@@ -1094,6 +1094,7 @@ pub(crate) fn synth_rust_body(
             transform,
             identity,
         } => {
+            let identity_text = identity.as_deref().unwrap_or("0");
             // The prefix is the clause sequence before the value. This emitter
             // does not carry it, and dropping it would drop the binds the
             // collection depends on: refuse by name rather than emit them away.
@@ -1122,6 +1123,11 @@ pub(crate) fn synth_rust_body(
             let expected: String = match reduction {
                 Reduction::Count => "usize".to_string(),
                 Reduction::Average => "f64".to_string(),
+                Reduction::Min | Reduction::Max if identity.is_none() => signature
+                    .and_then(signature_parts)
+                    .map(|(_, _, ret)| ret)
+                    .filter(|ret| ret.starts_with("Option<"))
+                    .unwrap_or_else(|| "Option<i64>".to_string()),
                 _ => signature
                     .and_then(signature_parts)
                     .map(|(_, _, ret)| {
@@ -1161,8 +1167,8 @@ pub(crate) fn synth_rust_body(
             let tail = match reduction {
                 Reduction::Sum => ".sum()",
                 Reduction::Product => ".product()",
-                Reduction::Max => ".max().unwrap_or(0)",
-                Reduction::Min => ".min().unwrap_or(0)",
+                Reduction::Max => ".max()",
+                Reduction::Min => ".min()",
                 Reduction::Count => ".count()",
                 Reduction::Average => "",
             };
@@ -1196,7 +1202,7 @@ pub(crate) fn synth_rust_body(
             } else if matches!(reduction, Reduction::Average) {
                 let chain = rust_chain(transform, copied, signature, RetKind::Collection, claim)?;
                 format!(
-                    "if {chain}.count() == 0 {{ {identity} as f64 }} else {{ {chain}.sum::<i64>() as f64 / {chain}.count() as f64 }}"
+                    "if {chain}.count() == 0 {{ {identity_text} as f64 }} else {{ {chain}.sum::<i64>() as f64 / {chain}.count() as f64 }}"
                 )
             } else {
                 format!(
