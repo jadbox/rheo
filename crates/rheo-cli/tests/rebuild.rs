@@ -74,8 +74,10 @@ fn a_tuple_pattern_rebuilds_and_a_shape_outside_refuses_by_name() {
     let _ = fs::remove_dir_all(path.parent().unwrap());
 }
 
+// `check <path>:<fn>` is the file's own read-only report narrowed to the
+// named body, not a rebuild: the verdict is the check's word, `exact`.
 #[test]
-fn a_typescript_function_rebuilds_through_check_in() {
+fn a_typescript_function_is_checked_by_name() {
     let dir = std::env::temp_dir().join(format!("rheo-rebuild-ts-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
@@ -88,7 +90,8 @@ fn a_typescript_function_rebuilds_through_check_in() {
         .expect("run");
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stdout.contains("identical"), "{stdout:?} {stderr:?}");
+    assert!(stdout.contains("`double` in"), "{stdout:?} {stderr:?}");
+    assert!(stdout.contains("exact"), "{stdout:?} {stderr:?}");
     assert_eq!(output.status.code(), Some(0), "{stdout:?} {stderr:?}");
     let _ = fs::remove_dir_all(&dir);
 }

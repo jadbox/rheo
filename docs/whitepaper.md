@@ -1034,8 +1034,13 @@ the kind table does not name — refuses rather than matching every scalar.
 `# Safety`/`# Panics`/`# Errors`; the Python adapter checks a docstring
 `Raises:` entry against a raise site, refusing when the raise may be implicit
 (a subscript raises `KeyError`, a call raises `ValueError`) or delegated (a
-callee, a re-raise, a stub). The same `Verdict` decides both, so a second
-language is a corpus and a syntax adapter, not a second engine.
+callee, a re-raise, a stub); the TypeScript adapter checks a JSDoc
+`@throws`/`@exception` against a `throw` site. A throw inside a nested function
+or callback cannot escape the outer call, so it is `Unknown`, never this body's
+site; a control keyword before `(` (`if`, `for`, `while`, `catch`) is not a
+call and cannot turn a quiet body into a delegation. The same `Verdict` decides
+all three, so a second language is a corpus and a syntax adapter, not a second
+engine.
 
 A value postcondition (`returns a + b`, `never returns zero`) is **not**
 checked. Asking the *prose* consistency gate instead of the contract gate is the

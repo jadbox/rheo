@@ -1,0 +1,62 @@
+//! `check <file>:<fn>` is the file's read-only report narrowed to one body:
+//! a name `explain` prints is a name `check` accepts (law 15).
+
+use std::fs;
+use std::process::Command;
+
+fn temp_file(tag: &str, source: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("rheo-check-named-{tag}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("sample.py");
+    fs::write(&file, source).unwrap();
+    file
+}
+
+fn run(prompt: &str) -> (bool, String) {
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .arg("ask")
+        .arg(prompt)
+        .output()
+        .expect("run");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    (output.status.success(), text)
+}
+
+const SAMPLE: &str = "def first(items):\n    total = 0\n    for item in items:\n        total += item\n    return total\n\n\ndef second(items):\n    out = []\n    for item in items:\n        out.append(item)\n    return out\n";
+
+#[test]
+fn check_names_one_python_body() {
+    let file = temp_file("one", SAMPLE);
+    let (ok, text) = run(&format!("check {}:second", file.display()));
+    assert!(ok, "{text}");
+    assert!(text.contains("`second` in"), "{text}");
+    assert!(text.contains(": exact"), "{text}");
+    assert!(text.contains("sample.py"), "{text}");
+    // The selection is one body, not the file's census.
+    assert!(!text.contains("first"), "{text}");
+    let _ = fs::remove_dir_all(file.parent().unwrap());
+}
+
+#[test]
+fn check_without_a_name_still_reports_every_body() {
+    let file = temp_file("all", SAMPLE);
+    let (ok, text) = run(&format!("check {}", file.display()));
+    assert!(ok, "{text}");
+    assert!(text.contains("2 functions, 2 exact"), "{text}");
+    let _ = fs::remove_dir_all(file.parent().unwrap());
+}
+
+#[test]
+fn a_missing_name_is_not_a_function() {
+    let file = temp_file("miss", SAMPLE);
+    let (ok, text) = run(&format!("check {}:nope", file.display()));
+    assert!(!ok, "{text}");
+    assert!(text.contains("`nope` is not a function"), "{text}");
+    assert!(text.contains("sample.py"), "{text}");
+    let _ = fs::remove_dir_all(file.parent().unwrap());
+}

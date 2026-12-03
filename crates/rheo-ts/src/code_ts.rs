@@ -486,6 +486,49 @@ pub fn function_body(source: &str, name: &str) -> Result<String, String> {
     binding_body(source, &binding, name)
 }
 
+/// The throw counts of `name`'s body: `(owned, nested)`. A throw is owned when
+/// its nearest enclosing function is this body; a throw inside a callback or a
+/// nested `function` cannot escape the outer call, so it is counted separately.
+/// The contract law needs this distinction, and only the adapter has the tree.
+pub fn body_throws(source: &str, name: &str) -> Option<(usize, usize)> {
+    let tree = ts_tree(source)?;
+    let binding = binding_for(&tree, source, name).ok()?;
+    let body = binding.node.child_by_field_name("body")?;
+    let mut owned = 0usize;
+    let mut nested = 0usize;
+    walk_throws(body, true, &mut owned, &mut nested);
+    Some((owned, nested))
+}
+
+fn is_function_like(kind: &str) -> bool {
+    matches!(
+        kind,
+        "function_declaration"
+            | "function_expression"
+            | "arrow_function"
+            | "generator_function"
+            | "generator_function_declaration"
+            | "method_definition"
+    )
+}
+
+fn walk_throws(node: tree_sitter::Node, inside: bool, owned: &mut usize, nested: &mut usize) {
+    if node.kind() == "throw_statement" {
+        if inside {
+            *owned += 1;
+        } else {
+            *nested += 1;
+        }
+        return;
+    }
+    // A nested function opens a new throw scope.
+    let next = inside && !is_function_like(node.kind());
+    let mut cursor = node.walk();
+    for child in node.children(&mut cursor) {
+        walk_throws(child, next, owned, nested);
+    }
+}
+
 /// The body of a slice that already bounds one function. A caller that holds
 /// the range — a `check`, a refactor, an optimize — needs no second lookup, and
 /// a class member's slice carries no class, so its qualified name
@@ -5826,6 +5869,14 @@ pub fn function_header(slice: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_nested_throw_belongs_to_the_nested_function() {
+        let source = "/** @throws {Error} x */\nexport function outer(): void {\n  if (x) {\n    setTimeout(() => {\n      throw new Error(\"x\");\n    }, 0);\n  }\n}\n";
+        assert_eq!(super::body_throws(source, "outer"), Some((0, 1)));
+        let direct = "export function inner(): void {\n  throw new Error(\"x\");\n}\n";
+        assert_eq!(super::body_throws(direct, "inner"), Some((1, 0)));
+    }
 
     #[test]
     fn a_jsdoc_block_is_the_declarations_contract() {

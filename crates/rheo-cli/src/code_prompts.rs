@@ -1,6 +1,7 @@
 //! Code prompts in the one question surface: `plan <feature>`,
 //! `audit|review|code review <path>`, `optimize <path>`,
-//! `rebuild <path>:<fn>` (the round-trip report), and `build … into <dir>`.
+//! `check <path>[:<fn>]` (the read-only report), `rebuild <path>:<fn>` (the
+//! round-trip report), and `build … into <dir>`.
 //!
 //! The law lives in `rheo-reason`; the file mutation in `rheo-host`; this
 //! module only routes a prompt and prints the report.
@@ -215,6 +216,191 @@ pub(crate) fn check_path(path: &str, diff: bool, json: bool) -> Result<ExitCode,
         println!("{}", check_envelope(path, &[(label, report)]).render());
     } else {
         print_check(&file.display().to_string(), &report);
+    }
+    Ok(code)
+}
+
+/// The printed name a caller's spelling resolves to: the exact name first,
+/// then a unique `.<name>`/`::<name>` suffix, the way `explain` resolves a
+/// method's bare name. `None` means the file has no such body.
+fn resolve_printed_name(
+    language: rheo_code::code_reader::Language,
+    source: &str,
+    name: &str,
+) -> Option<String> {
+    let names = rheo_code::code_reader::function_names(language, source);
+    if names.iter().any(|printed| printed == name) {
+        return Some(name.to_string());
+    }
+    if name.contains('.') || name.contains("::") {
+        return None;
+    }
+    let dot = format!(".{name}");
+    let colon = format!("::{name}");
+    let mut matches = names
+        .iter()
+        .filter(|printed| printed.ends_with(&dot) || printed.ends_with(&colon));
+    let only = matches.next()?;
+    if matches.next().is_some() {
+        return None;
+    }
+    Some(only.clone())
+}
+
+/// One body's rows out of the file's report: the name is the printed name, so
+/// the selection is exact (law 15).
+fn narrow_report(
+    report: &rheo_host::update::CheckReport,
+    name: &str,
+) -> rheo_host::update::CheckReport {
+    let mut out = rheo_host::update::CheckReport::default();
+    if report.exact.iter().any(|exact| exact == name) {
+        out.exact.push(name.to_string());
+    }
+    if report.not_exact.iter().any(|body| body == name) {
+        out.not_exact.push(name.to_string());
+    }
+    if let Some((_, reason)) = report.refused.iter().find(|(body, _)| body == name) {
+        out.refused.push((name.to_string(), reason.clone()));
+    }
+    if let Some((_, reason)) = report.unread.iter().find(|(body, _)| body == name) {
+        out.unread.push((name.to_string(), reason.clone()));
+    }
+    out
+}
+
+/// One body has one verdict, not a census: the counts in `print_check` are the
+/// file's, and borrowing them for a selection would misattribute them.
+fn print_check_named(label: &str, report: &rheo_host::update::CheckReport) {
+    if !report.exact.is_empty() {
+        println!("{label}: exact");
+    }
+    if !report.not_exact.is_empty() {
+        println!("{label}: not exact: the body re-emits differently");
+    }
+    for (_, reason) in &report.refused {
+        println!("{label}: refused: {reason}");
+    }
+    for (_, reason) in &report.unread {
+        println!("{label}: unread: {reason}");
+    }
+}
+
+/// The one-body report's prose label: the name first, the file that holds it.
+fn named_label(file: &str, name: &str) -> String {
+    format!("`{name}` in {file}")
+}
+
+fn check_named_envelope(
+    label: &str,
+    report: &rheo_host::update::CheckReport,
+) -> rheo_effect::Envelope {
+    let mut rows = Vec::new();
+    if !report.exact.is_empty() {
+        rows.push(rheo_effect::row(label, "exact"));
+    }
+    if !report.not_exact.is_empty() {
+        rows.push(rheo_effect::row(
+            label,
+            "not exact: the body re-emits differently",
+        ));
+    }
+    for (_, reason) in &report.refused {
+        rows.push(rheo_effect::row(label, format!("refused: {reason}")));
+    }
+    for (_, reason) in &report.unread {
+        rows.push(rheo_effect::row(label, format!("unread: {reason}")));
+    }
+    let mut envelope = rheo_effect::Envelope::rows(
+        Some(label.to_string()),
+        rheo_effect::Basis::Explicit {
+            target: label.to_string(),
+        },
+        rows,
+    );
+    if !report.refused.is_empty() {
+        envelope.status = rheo_effect::Status::Refused;
+        envelope.reason_code = "refused_bodies".to_string();
+        envelope.reason = "1 body refused".to_string();
+    } else if !report.not_exact.is_empty() {
+        envelope.reason_code = "not_exact".to_string();
+        envelope.reason = "1 body re-emits differently".to_string();
+    }
+    envelope
+}
+
+/// `check <path>:<fn>`: the file's read-only report, narrowed to one body.
+///
+/// The name is resolved by the same enumeration `explain` reads, so a name the
+/// audit prints is a name this accepts (law 15). The pass is the file's own
+/// `check`: a language that has it answers here, and `rebuild` stays the
+/// `rebuild` verb's work.
+pub(crate) fn check_named(
+    path: &str,
+    name: &str,
+    diff: bool,
+    json: bool,
+) -> Result<ExitCode, String> {
+    let file = Path::new(path);
+    if !file.is_file() {
+        return Err(format!("{} is not a file", file.display()));
+    }
+    let source =
+        fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
+    let Some(language) =
+        rheo_code::code_reader::adapter_for(file).and_then(|adapter| adapter.language)
+    else {
+        return Err(format!("{} has no code adapter", file.display()));
+    };
+    let file_label = file.display().to_string();
+    let Some((report, _read)) = check_file(file, diff)? else {
+        if json {
+            println!("{}", check_envelope(path, &[]).render());
+        } else {
+            println!("{file_label}: no changed lines");
+        }
+        return Ok(ExitCode::SUCCESS);
+    };
+    let Some(printed) = resolve_printed_name(language, &source, name) else {
+        // A file that read no body at all reports that reason: a miss about one
+        // name would hide the file-level refusal.
+        if let Some((_, reason)) = report.refused.iter().find(|(body, _)| body == "<file>") {
+            return Err(format!("{file_label}: refused: {reason}"));
+        }
+        return Err(rheo_code::code_reader::not_a_function(
+            language,
+            &source,
+            name,
+            &file_label,
+        ));
+    };
+    let narrowed = narrow_report(&report, &printed);
+    // The envelope's target stays the `<path>:<fn>` spelling a caller can type;
+    // the prose names the body first.
+    let target = format!("{file_label}:{printed}");
+    let label = named_label(&file_label, &printed);
+    if narrowed.exact.is_empty()
+        && narrowed.not_exact.is_empty()
+        && narrowed.refused.is_empty()
+        && narrowed.unread.is_empty()
+    {
+        if diff {
+            if json {
+                println!("{}", check_envelope(&target, &[]).render());
+            } else {
+                println!("{label}: no changed lines");
+            }
+            return Ok(ExitCode::SUCCESS);
+        }
+        return Err(format!(
+            "`{printed}` names a body the check pass did not read in {file_label}"
+        ));
+    }
+    let code = check_exit(&narrowed);
+    if json {
+        println!("{}", check_named_envelope(&target, &narrowed).render());
+    } else {
+        print_check_named(&label, &narrowed);
     }
     Ok(code)
 }
@@ -1573,9 +1759,13 @@ fn contract_line(
         rheo_code::code_reader::Language::TypeScript => {
             let doc = rheo_ts::documented_contract(source, name)?;
             let body = rheo_ts::function_body(source, name).ok()?;
-            rheo_reason::contract_ts::check(
+            let (owned, nested) = rheo_ts::body_throws(source, name)?;
+            let mut facts = rheo_reason::contract_ts::body_facts(&body);
+            facts.throw_sites = owned;
+            facts.nested_throws = nested;
+            rheo_reason::contract_ts::check_facts(
                 &doc,
-                &body,
+                facts,
                 &format!("{} (doc)", path.display()),
                 &format!("{}:{name}", path.display()),
             )
@@ -2093,7 +2283,12 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
             if !path.is_empty() {
                 match resolve_target(path)? {
                     Target::Function { file, name } => {
-                        return Ok(Some(rebuild(&file, &name)?));
+                        return Ok(Some(check_named(
+                            &file.to_string_lossy(),
+                            &name,
+                            diff,
+                            json,
+                        )?));
                     }
                     Target::File(file) => {
                         return Ok(Some(check_path(&file.to_string_lossy(), diff, json)?));
