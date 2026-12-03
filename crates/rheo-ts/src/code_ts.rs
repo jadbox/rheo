@@ -3557,6 +3557,9 @@ pub fn request_loop(
     use rheo_reason::adapter::{Language, certify_body, translate};
     let (name, _, clause) = rheo_reason::adapter::request_clause(request)?;
     let clause = rewrite_predicate_clause(&clause);
+    // The web's "code fences" is the adapter's vocabulary; the shared scan law
+    // takes the delimiter as a quoted literal.
+    let clause = clause.replace("counts the code fences in ", "counts the \"```\" in ");
     let web_header = header_fallback(&clause);
     // A projection is the sentence's only when it is a synthesizable body. A
     // prose phrase can project to a predicate effect the writer does not own;

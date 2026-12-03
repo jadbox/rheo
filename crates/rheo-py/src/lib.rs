@@ -2479,7 +2479,10 @@ pub fn normalize_source(source: &str) -> String {
 /// Synthesize a Python function from a prose request. The mechanism is
 /// selected once by `synth_body::from_spec`; only the syntax is Python.
 pub fn synthesize(request: &str) -> Result<GeneratedPy, String> {
-    let (name, spec) = rheo_reason::adapter::request_spec(request)?;
+    // The web's "code fences" is the adapter's vocabulary; the shared scan law
+    // takes the delimiter as a quoted literal.
+    let request = request.replace("counts the code fences in ", "counts the \"```\" in ");
+    let (name, spec) = rheo_reason::adapter::request_spec(&request)?;
     let body = rheo_reason::adapter::from_spec(&spec)?;
     let signature = rheo_reason::adapter::signature(&name, &body);
     if matches!(body, rheo_reason::adapter::Body::Restate { .. }) && signature.params.is_empty() {

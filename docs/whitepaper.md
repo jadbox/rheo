@@ -1618,6 +1618,15 @@ body — not a separate law. A general fallback over arbitrary expressions write
 when the signature can be declared; an opaque expression without one still
 refuses.
 
+**A delimiter scan is one body.** `counts the <delimiter> in S and returns the
+index of the last occurrence when the count is odd; otherwise <default>`
+carries `(source, delimiter, default)`. The delimiter is a quoted literal in
+the shared law; the adapter owns a web's vocabulary (`code fences` →
+`"```"`), so the engine has no web class. TypeScript spells the fence-index
+bind and the odd-count ternary, Rust collects `match_indices` and returns
+`Option<usize>`, and Python builds the index list in a loop; the emitted bodies
+round-trip byte-exactly. The handler owns the delimiter spelling, not a guess.
+
 **A reduction states its binders.** A language whose reduction is a closure
 names an accumulator and an element (`reduce((sum, x) => …)`); a language with a
 builtin (`sum`, `.sum()`) names none. The sentence states the names when the

@@ -1038,10 +1038,9 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
         Some((values, default))
     }
 
-    /// `counts the <class> in <source> and returns the index of the last <noun>
-    /// when the count is odd; otherwise <default>`: one delimiter scan. The class
-    /// `code fences` is the three-backtick delimiter; any other delimiter must be
-    /// fenced.
+    /// `counts the <delimiter> in <source> and returns the index of the last
+    /// <noun> when the count is odd; otherwise <default>`: one delimiter scan.
+    /// The delimiter is a quoted literal; the adapter owns its vocabulary.
     fn scan_clause(text: &str) -> Option<(String, String, String)> {
         let rest = strip_owner(text).trim_end_matches('.').trim();
         let rest = rest.strip_prefix("counts the ")?;
@@ -1054,16 +1053,18 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
             .unwrap_or(rest)
             .trim()
             .to_string();
-        let delimiter = match class.trim() {
-            "code fences" | "fences" => "```".to_string(),
-            other => {
-                let other = other.trim_matches('`').trim();
-                if other.is_empty() {
-                    return None;
-                }
-                other.to_string()
-            }
-        };
+        // The adapter names the delimiter: a quoted literal is the delimiter;
+        // the shared law does not know a web's "code fences".
+        let class = class.trim();
+        let quoted = (class.starts_with('"') && class.ends_with('"'))
+            || (class.starts_with('\'') && class.ends_with('\''));
+        if !quoted || class.len() <= 2 {
+            return None;
+        }
+        let delimiter = class[1..class.len() - 1].to_string();
+        if delimiter.is_empty() {
+            return None;
+        }
         if source.trim().is_empty() || default.is_empty() {
             return None;
         }

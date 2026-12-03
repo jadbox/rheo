@@ -2978,6 +2978,7 @@ pub fn request_loop(text: &str) -> Result<(Generated, Spec, String), String> {
     // is already code, or that opens with a declared clause cue, is the
     // projector's grammar. An unfenced prose phrase is neither: it refuses,
     // so the projector's quoted fallback never turns prose into a body.
+    let clause = clause.replace("counts the code fences in ", "counts the \"```\" in ");
     let sentence = match translate(Language::Rust, &clause) {
         Ok(sentence) => sentence,
         Err(_) if rheo_reason::adapter::request_clause_declared(&clause) => clause,
