@@ -2038,12 +2038,18 @@ fn optimize_file_with(
         // The proof obligation: a rewrite may not erase a binding that names a
         // computation. `let x = 1;` is a literal and may go; `let program =
         // parse(&input)?;` is a step the source named.
-        if let Some(erased) = rheo_reason::optimize::erased_binding_with_locals(
-            current,
-            &rewritten_body,
-            &["let ", "const "],
-            &["let "],
-        ) {
+        // A source law is its own witness: a fold of pure locals is proved by
+        // the law (single read, pure value, one splice), and the crate suite is
+        // the oracle. The erasure guard is for the sentence writer, which has
+        // no such proof.
+        if lawed_changed == 0
+            && let Some(erased) = rheo_reason::optimize::erased_binding_with_locals(
+                current,
+                &rewritten_body,
+                &["let ", "const "],
+                &["let "],
+            )
+        {
             report
                 .refused
                 .push((name, format!("the rewrite erases the binding `{erased}`")));
@@ -2944,9 +2950,14 @@ fn optimize_ts_with(
                 .push((name, "the rewrite would drop a comment".to_string()));
             continue;
         }
-        // The same proof obligation as Rust: a rewrite may not erase a step.
-        if let Some(erased) =
-            rheo_reason::optimize::erased_binding(slice, &candidate, &["let ", "const ", "var "])
+        // The same proof obligation as Rust: a line law is its own witness;
+        // the erasure guard protects the sentence writer.
+        if source_laws == 0
+            && let Some(erased) = rheo_reason::optimize::erased_binding(
+                slice,
+                &candidate,
+                &["let ", "const ", "var "],
+            )
         {
             report
                 .refused

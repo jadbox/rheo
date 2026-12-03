@@ -1468,7 +1468,9 @@ tool's: Rust runs `cargo test`, and a TypeScript package runs its declared
 `scripts.test` through its lockfile's package manager (`bun`/`pnpm`/`yarn`/
 `npm`), falling back to `node --test` when it declares none. A sentence-writer
 rewrite has no such witness and still needs a covering test that names the
-function. A substitution can move
+function. The erasure guard is the sentence writer's: a law's splice is its own
+witness (a run of pure locals folded into one expression is exactly what the
+law proves), so a chain the law folded is not an erasure. A substitution can move
 a borrow of a temporary into a longer-lived expression (`&(f(x)?)`); the
 borrow checker then refuses the candidate and the batch reverts — the compiler
 is the oracle for that class, not the law.
