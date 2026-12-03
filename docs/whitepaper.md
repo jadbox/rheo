@@ -1444,7 +1444,9 @@ evaluated once at the same point in the sequence. A second read, an intervening
 statement between the declaration and the use, a use inside a closure that may
 run later, or a non-adjacent use keeps the binding. A rewrite that removes the
 name without substituting its initializer at the covered use is an erasure and
-still refuses; the guard is use-coverage, never name-presence. Two spellings are
+still refuses; the guard is use-coverage, never name-presence. A type annotation is not part
+of the pattern: a comma inside `Plugin<[], Root>` is type data, not two slots;
+the binding pattern ends at the top-level colon. Two spellings are
 not a deferred capture: a logical `||` whose operands precede the read is the
 boolean operator (only a single pipe, or a `||` before the read, marks a
 closure), and an indented blank line at the end of a body is layout. The exact

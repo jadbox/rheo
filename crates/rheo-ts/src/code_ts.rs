@@ -2983,9 +2983,11 @@ fn transforms(expr: &str) -> Option<Transform> {
 }
 
 /// `base.filter((x) => cond).join(separator)`: a filter and a join.
-fn plain_filter_join(
-    expr: &str,
-) -> Option<(String, String, String, Option<(String, String)>, String)> {
+/// `(base, binder, condition, map, separator)`: a filter, an optional
+/// projection, and a join.
+type FilterJoinClause = (String, String, String, Option<(String, String)>, String);
+
+fn plain_filter_join(expr: &str) -> Option<FilterJoinClause> {
     let at = expr.find(".filter(")?;
     let base = expr[..at].trim();
     if !simple(base) {

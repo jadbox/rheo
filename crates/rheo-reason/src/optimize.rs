@@ -63,7 +63,7 @@ pub fn erased_binding_with_locals(
         if name.is_empty() {
             continue;
         }
-        if pattern.contains(',') {
+        if binding_pattern(pattern).contains(',') {
             return Some(name);
         }
         // Any identifier token in the rewrite counts as a reference -- a
@@ -263,7 +263,7 @@ pub fn borrowed_initializer(before: &str, after: &str, declarations: &[&str]) ->
             .next()
             .unwrap_or("")
             .to_string();
-        if name.is_empty() || pattern.contains(',') {
+        if name.is_empty() || binding_pattern(pattern).contains(',') {
             continue;
         }
         // A computed value is a temporary; a place is not.
@@ -372,6 +372,31 @@ fn declared_binding<'a>(line: &'a str, declarations: &[&str]) -> Option<(&'a str
         return None;
     }
     Some((pattern, value))
+}
+
+/// The binding pattern before its type annotation. A comma inside a type
+/// (`Plugin<[], Root>`, `Map<K, V>`) is not a destructuring slot; a comma in
+/// the pattern itself (`(a, b)`, `{ a, b }`) is.
+fn binding_pattern(pattern: &str) -> &str {
+    let bytes = pattern.as_bytes();
+    let mut depth = 0i32;
+    let mut quote: Option<u8> = None;
+    for (at, byte) in bytes.iter().enumerate() {
+        if let Some(close) = quote {
+            if *byte == close {
+                quote = None;
+            }
+            continue;
+        }
+        match byte {
+            b'"' | b'\'' => quote = Some(*byte),
+            b'(' | b'[' | b'{' | b'<' => depth += 1,
+            b')' | b']' | b'}' | b'>' => depth = (depth - 1).max(0),
+            b':' if depth == 0 => return &pattern[..at],
+            _ => {}
+        }
+    }
+    pattern
 }
 
 /// Whether `name` occurs as an identifier token, outside a quoted span.
@@ -1820,6 +1845,26 @@ mod proof_obligation_tests {
         assert_eq!(
             erased_binding_with_locals(before, after, &["let "], &["let "]),
             None
+        );
+    }
+
+    #[test]
+    fn a_type_comma_is_not_a_destructuring_pattern() {
+        // `Plugin<[], Root>` is a type annotation, not two slots: the binding
+        // is the name before the colon, and its one read may inline.
+        let before = "const f: Plugin<[], Root> = make();\nconst g = f();";
+        let after = "const g = make()();";
+        assert_eq!(
+            erased_binding_with_locals(before, after, &["const "], &["const "]),
+            None
+        );
+        // A struct pattern with a leading name still refuses: `Foo { a, b }`
+        // is several slots, not one binding.
+        let before = "let Foo { a, b } = pair();\nuse(a, b);";
+        let after = "use(Foo { a, b });";
+        assert_eq!(
+            erased_binding_with_locals(before, after, &["let "], &["let "]),
+            Some("Foo".to_string())
         );
     }
 
