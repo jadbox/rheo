@@ -40,6 +40,12 @@ One law: a move is a span patch with a local witness; a frozen constraint is
 never entered; the search may lower the global measure temporarily; the ledger
 records every move.
 
+The **contract** column is checked by the body-versus-contract audit (tasks
+10.2): a body that contradicts its doc comment, precondition, or type is a
+finding with two citations, and a concision move that would change the contract
+is refused. Illogicality and concision are the same search with the contract
+frozen, not two subsystems.
+
 Why one law and not three: a repair edit, a law rewrite, and a claim compaction
 are all `(law, before_span, after_span, witness)`. The frozen constraint
 differs, the witness differs, the shape does not. This is the "one complex, two
@@ -589,9 +595,12 @@ is the record):
 - **Sequenced after this proposal:** the plantools block (tasks **9.0–9.6**,
   `docs/plantools.md`) is third-party harness polish, not a consumer named by
   Phase 0; it runs only after the v2 phases.
-- **Not this proposal:** the body-versus-contract audit (tasks **10.2**) is a
-  claim/effect comparison with two citations, not a move: it shares the `Spec`
-  and the span, not the `MoveLedger`. It is tracked in item 10, and its first
-  consumer is the existing doc/code agreement corpus (327 stated docs).
+- **Inside this proposal, as the frozen column:** the body-versus-contract
+  audit (tasks **10.2**) is not a separate tool. §1 already freezes the
+  **contract** for the concision projection; 10.2 is that column's check. A
+  contradiction is a finding with two citations (and a reason to move, e.g. a
+  dead arm or a wrong body); a cut that would change the contract is refused.
+  The finding shares the `Spec` and the span, and its witness is the same
+  re-extraction.
 - Do not add a new top-level next-work number until Phase 0 names a consumer.
   The program row is enough for consideration.

@@ -2184,6 +2184,34 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                             _ => {}
                         }
                     }
+                    // The TypeScript half of the contract law: a JSDoc
+                    // `@throws` must match a throw site; a body that can
+                    // delegate the throw refuses.
+                    if language == rheo_code::code_reader::Language::TypeScript
+                        && let Some(doc) = rheo_ts::documented_contract(&source, &name)
+                        && let Some((start, end)) = rheo_ts::function_range(&source, &name)
+                    {
+                        use rheo_reason::contract::Verdict;
+                        match rheo_reason::contract_ts::check(
+                            &doc,
+                            &source[start..end],
+                            &format!("{} (doc)", file.display()),
+                            &format!("{}:{name}", file.display()),
+                        ) {
+                            Verdict::Satisfied => println!("  contract: holds"),
+                            Verdict::Violated {
+                                law, source_span, ..
+                            } => {
+                                println!("  contract: violated `{law}` at {source_span}");
+                                return Ok(Some(ExitCode::FAILURE));
+                            }
+                            Verdict::Refused(reason) if !reason.starts_with("no @") => {
+                                println!("  contract: refused: {reason}");
+                                return Ok(Some(ExitCode::FAILURE));
+                            }
+                            _ => {}
+                        }
+                    }
                     if let Some(line) =
                         rheo_code::code_reader::body_contract(language, &source, &name)
                     {

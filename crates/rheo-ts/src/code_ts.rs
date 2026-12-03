@@ -5740,6 +5740,47 @@ pub fn function_declaration(slice: &str) -> Option<&str> {
     Some(slice[..arrow + 2].trim())
 }
 
+/// The JSDoc block immediately above a declaration, with its ` * ` margins
+/// stripped. A block separated from the declaration by code is not its doc; a
+/// decorator line between the block and the declaration is allowed.
+pub fn documented_contract(source: &str, name: &str) -> Option<String> {
+    let (start, _) = function_range(source, name)?;
+    let before = &source[..start];
+    let end = before.rfind("*/")?;
+    let between = before[end + 2..].trim();
+    // The block is the declaration's when only declaration modifiers (and
+    // decorators) sit between it and the name.
+    let modifier = |word: &str| {
+        matches!(
+            word,
+            "export"
+                | "default"
+                | "async"
+                | "abstract"
+                | "declare"
+                | "public"
+                | "private"
+                | "protected"
+                | "static"
+                | "readonly"
+                | "override"
+        ) || word.starts_with('@')
+    };
+    if !between.is_empty() && !between.split_whitespace().all(modifier) {
+        return None;
+    }
+    let open = before[..end].rfind("/**")?;
+    let doc = &before[open + 3..end];
+    let doc = doc
+        .lines()
+        .map(|line| line.trim_start().trim_start_matches('*').trim())
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim()
+        .to_string();
+    (!doc.is_empty()).then_some(doc)
+}
+
 /// The declaration of a function slice: everything before its body brace.
 /// The first `=>` at bracket depth zero: the declaration's arrow, not a
 /// callback's.
@@ -5783,6 +5824,15 @@ pub fn function_header(slice: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_jsdoc_block_is_the_declarations_contract() {
+        let source = "/**\n * Does a thing.\n * @throws {RangeError} when empty\n */\nexport function f(xs: number[]): number {\n  return xs[0];\n}\n";
+        let doc = documented_contract(source, "f").expect("doc");
+        assert!(doc.contains("@throws {RangeError}"), "{doc}");
+        let contract = rheo_reason::contract_ts::contract_from_doc(&doc);
+        assert_eq!(contract.throws, vec!["RangeError"]);
+    }
 
     #[test]
     fn an_empty_arm_is_read_as_a_no_op_step() {
