@@ -300,6 +300,12 @@ pub enum Body {
         delimiter: String,
         default: String,
     },
+    /// A nullish fallback: the first present value, or the default. Each value
+    /// is an expression that may be absent; the default is a value.
+    Fallback {
+        values: Vec<String>,
+        default: String,
+    },
     /// A filter and a join: `xs.filter(p).join(sep)`. The predicate is the
     /// element law; the copy form is stated because the collect owns the
     /// elements the join consumes.
@@ -448,6 +454,8 @@ fn expression_shaped(spec: &Spec) -> bool {
                 | "join"
                 | "list_join"
                 | "scan"
+                | "fallback"
+                | "fallback_default"
                 | "fold"
                 | "match_value"
                 | "case"
@@ -592,6 +600,25 @@ pub fn body_from_spec(spec: &Spec) -> Result<Body, String> {
             param: map.relation.clone(),
             value: map.object.clone(),
             separator: join.object.clone(),
+        });
+    }
+    if let Some(default) = spec
+        .effects
+        .iter()
+        .find(|effect| effect.kind == "fallback_default")
+    {
+        let values: Vec<String> = spec
+            .effects
+            .iter()
+            .filter(|effect| effect.kind == "fallback_item")
+            .map(|effect| effect.object.clone())
+            .collect();
+        if values.is_empty() {
+            return Err("a fallback needs one value".to_string());
+        }
+        return Ok(Body::Fallback {
+            values,
+            default: default.object.clone(),
         });
     }
     if let Some(scan) = spec.effects.iter().find(|effect| effect.kind == "scan") {
@@ -2110,6 +2137,25 @@ pub fn signature(name: &str, body: &Body) -> Signature {
             params: Vec::new(),
             ret: Type::String,
         },
+        Body::Fallback { values, .. } => {
+            let mut params: Vec<(String, Type)> = Vec::new();
+            for value in values {
+                for token in value.split(|ch: char| !(ch.is_alphanumeric() || ch == '_')) {
+                    if token.is_empty()
+                        || token.chars().all(|ch| ch.is_ascii_digit())
+                        || params.iter().any(|(name, _)| name == token)
+                    {
+                        continue;
+                    }
+                    params.push((token.to_string(), Type::String));
+                }
+            }
+            Signature {
+                name: name.to_string(),
+                params,
+                ret: Type::String,
+            }
+        }
         Body::Scan { source, .. } => Signature {
             name: name.to_string(),
             params: vec![(collection_param(&source.clone()), Type::String)],

@@ -40,6 +40,30 @@ pub(crate) fn synth_rust_body(
 ) -> Result<Generated, String> {
     use rheo_reason::adapter::{Body, Reduction};
     match body {
+        Body::Fallback { values, default } => {
+            let signature =
+                signature.ok_or("a fallback needs the declared signature of the function")?;
+            let mut expression = values[0].clone();
+            for value in &values[1..] {
+                expression = format!("{expression}.or({value})");
+            }
+            expression = format!("{expression}.unwrap_or({default})");
+            let name = signature
+                .split("fn ")
+                .nth(1)
+                .and_then(|rest| rest.split('(').next())
+                .map(|name| name.trim().to_string())
+                .ok_or("the signature has no function name")?;
+            let body = expression.clone();
+            Ok(Generated {
+                source: function_source(signature, &body),
+                name,
+                body,
+                params: Vec::new(),
+                sample: Vec::new(),
+                expected: false,
+            })
+        }
         Body::Scan {
             source,
             delimiter,
@@ -2247,6 +2271,15 @@ fn synth_inner(spec: &Spec, signature: Option<&str>) -> Result<Generated, String
         let body = rheo_reason::adapter::from_spec(spec)?;
         return crate::synth_rust_body(&body, signature, &spec.claim);
     }
+    if spec
+        .effects
+        .iter()
+        .any(|effect| effect.kind == "fallback_default")
+    {
+        let body = rheo_reason::adapter::from_spec(spec)?;
+        return crate::synth_rust_body(&body, signature, &spec.claim);
+    }
+
     // A collection that is an expression (`text.split_whitespace()`) needs an
     // ambient argument; only a declared signature can name it. Inferring one
     // from the expression produced `fn f(text.split_whitespace(): &[i64])`.

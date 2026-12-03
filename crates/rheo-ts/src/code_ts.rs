@@ -2847,6 +2847,9 @@ fn expression(name: &str, expr: &str) -> Result<String, String> {
     if let Some((base, separator)) = plain_join(expr) {
         return Ok(rheo_reason::adapter::join_sentence(name, &base, &separator));
     }
+    if let Some((values, default)) = nullish_chain(expr) {
+        return Ok(rheo_reason::adapter::fallback_sentence(&values, &default));
+    }
     if let Some((values, separator)) = literal_list_join(expr) {
         return Ok(rheo_reason::adapter::list_join_sentence(
             name, &values, &separator,
@@ -3028,6 +3031,38 @@ fn plain_filter_join(expr: &str) -> Option<FilterJoinClause> {
         map,
         separator.to_string(),
     ))
+}
+
+/// `a ?? b ?? default`: a nullish fallback. Split at top-level ` ?? ` only.
+fn nullish_chain(expr: &str) -> Option<(Vec<String>, String)> {
+    let bytes = expr.as_bytes();
+    let mut parts: Vec<String> = Vec::new();
+    let mut depth = 0i32;
+    let mut start = 0usize;
+    let mut at = 0usize;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth -= 1,
+            b'?' if depth == 0 && bytes.get(at + 1) == Some(&b'?') => {
+                parts.push(expr[start..at].trim().to_string());
+                at += 2;
+                start = at;
+                continue;
+            }
+            _ => {}
+        }
+        at += 1;
+    }
+    parts.push(expr[start..].trim().to_string());
+    if parts.len() < 2 {
+        return None;
+    }
+    let default = parts.pop()?;
+    if default.is_empty() || parts.iter().any(|value| value.is_empty()) {
+        return None;
+    }
+    Some((parts, default))
 }
 
 /// `[a, b, c].join(separator)`: a literal list joined. A comma inside a
@@ -3534,7 +3569,13 @@ pub fn request_loop(
         None
     };
     let spec = if let Some(expression) = &web_header {
-        rheo_reason::adapter::project_prose("request", &format!("returns `{expression}`."))?
+        let mut parts: Vec<String> = expression
+            .split(" ?? ")
+            .map(|part| part.trim().to_string())
+            .collect();
+        let default = parts.pop().unwrap_or_default();
+        let sentence = rheo_reason::adapter::fallback_sentence(&parts, &default);
+        rheo_reason::adapter::project_prose("request", &sentence)?
     } else if let Some(spec) = projected {
         spec
     } else {
@@ -4657,6 +4698,7 @@ fn ts_expression(body: &rheo_reason::adapter::Body) -> Result<String, String> {
     use rheo_reason::adapter::{Body, Reduction};
     match body {
         Body::Scan { .. } => Err("a scan is a statement body".to_string()),
+        Body::Fallback { values, default } => Ok(format!("{} ?? {default}", values.join(" ?? "))),
         // A map and a join, from the shared IR: the second emitter path the
         // seam needs, not a branch in the projector.
         Body::Render {
@@ -5296,6 +5338,29 @@ mod tests {
         // A signature-only print has no body at all: the writer's output must
         // not be read as if the return type were one.
         assert!(slice_body("getServerInstructions(): Array<{\n  serverName: string;\n}").is_err());
+    }
+
+    #[test]
+    fn a_general_nullish_fallback_round_trips() {
+        let source = r#"export function pick(a: string, b: string): string {
+  return a ?? b ?? "none";
+}
+"#;
+        let explanation = explain_function(source, "pick").expect("explain");
+        let spec = rheo_reason::adapter::project_prose("t", &explanation).expect("project");
+        let made = synthesize_spec(&spec, "export function pick(a: string, b: string): string")
+            .expect("emit");
+        assert_eq!(made.source, source);
+        // The header sentence is an input normalisation to the same body.
+        let (header, _, _) = request_loop(
+            "add a function named get_client_ip that returns the fly client ip when the request has that header; otherwise the cf ip when the request has that header; otherwise unknown",
+        )
+        .expect("header");
+        assert!(
+            header.source.contains("request.headers.get(\"fly-client-ip\") ?? request.headers.get(\"cf-ip\") ?? \"unknown\""),
+            "{}",
+            header.source
+        );
     }
 
     #[test]

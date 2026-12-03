@@ -1609,56 +1609,14 @@ is the declared path for a faithful spec outside the mechanism table, and the
 literal wrapper (`returns a string that contains …`) is spelling in the
 TypeScript construct as it is in Rust.
 
-**A web header fallback is a bounded idiom.** `returns the fly client ip when
-the request has that header; otherwise the cf ip when the request has that
-header; otherwise unknown` becomes `request.headers.get("fly-client-ip") ??
-request.headers.get("cf-ip") ?? "unknown"` in the TypeScript adapter. The
-header key is the noun with spaces as hyphens; the request is the declared
-`Request`; the chain is a quote the adapter certifies by its text. It is **not**
-the shared fallback law: a sentence without the header form refuses, and an
-arbitrary nullish chain still needs the declared quoted form. The idiom is
-named, with the falsifier above, so the engine's law is not widened by a web
-spelling.
-
-**A prose emptiness condition is a language predicate.** In a filter,
-`the key is not empty` over binder `pair` names `pair.key`; each adapter spells
-its own predicate (`pair.key.length > 0`, `!pair.key.is_empty()`). A noun in a
-map value (`the value`) is the element's field, `pair.value`. The TypeScript
-element type is inferred from the fields the body reads
-(`{ key: string; value: string }[]`); a field is text by default and the
-compiler checks the body. This is the shared predicate law; the TypeScript
-adapter is the first spelling wired.
-
-**A quotient and remainder is a value product.** `returns the quotient and
-remainder of X divided by N` projects to one product `X / N, X % N`: Rust
-writes the tuple `((X) / N, (X) % N)` with an inferred `(i64, i64)` return and
-the bare names as integer parameters. The product is a quote, so its
-certificate is the text and the compiler checks the tuple. A second value that
-is not this product still refuses by name.
-
-**A stated number word is arithmetic.** `the sign plus two digits` is
-`sign + 2`; the noun after the number is the count's unit, not part of the
-value, and a comparison phrase is the operator it names (`is at least` → `>=`).
-A guard chain with expression arms infers its parameters (`k`, `sign`) as the
-integer default and returns an integer; the guard law and the compiler check
-the body. A number word outside the declared set refuses by name.
-
-**A 128x128 product's high half is a limb algorithm.** `returns the high 128
-bits of x times y` is one fixed sequence: split each operand into 64-bit limbs,
-carry the low product, and combine the high terms (`x_hi * y_hi + high1 +
-high2`). The signature is `(x, y): u128 -> u128`; Rust has no 256-bit integer,
-so the split is the operation, not an optimisation. The binds are a restate
-body and the compiler checks the result; the sentence is a declared arithmetic
-idiom, not a general widening rule.
-
-**A delimiter scan is one body.** `counts the <delimiter> in S and returns
-the index of the last occurrence when the count is odd; otherwise <default>`
-carries `(source, delimiter, default)`. TypeScript spells the fence-index bind
-and the odd-count ternary, Rust collects `match_indices` and returns
-`Option<usize>`; both readers round-trip their own emission byte-exactly. The
-`code fences` class is the three-backtick delimiter; any other descriptor must
-be fenced as its own delimiter. The handler owns the delimiter spelling, not a
-guess.
+**A nullish fallback is one body.** `returns A when present; otherwise B when
+present; otherwise D` carries the values and the default; the first present
+value wins. TypeScript spells `??`, Rust `.or(…).unwrap_or(…)`, Python `or`.
+The web header sentence is an **input normalisation** to this body — the header
+keys and the declared `Request` are the front-end's, the fallback is the shared
+body — not a separate law. A general fallback over arbitrary expressions writes
+when the signature can be declared; an opaque expression without one still
+refuses.
 
 **A reduction states its binders.** A language whose reduction is a closure
 names an accumulator and an element (`reduce((sum, x) => …)`); a language with a

@@ -611,6 +611,17 @@ pub fn render_sentence(
 
 /// `xs.join(S)`: the collection's elements joined by a separator. It is a
 /// render with no element law, not a special case of one.
+/// A nullish fallback: `returns A when present; otherwise B when present;
+/// otherwise C`.
+pub fn fallback_sentence(values: &[String], default: &str) -> String {
+    let values = values
+        .iter()
+        .map(|value| format!("returns {} when present", fence(value)))
+        .collect::<Vec<_>>()
+        .join("; otherwise ");
+    format!("{values}; otherwise {}.", fence(default))
+}
+
 /// A literal list joined: `returns the a, b and c joined by S`.
 pub fn list_join_sentence(name: &str, values: &[String], separator: &str) -> String {
     let list = match values {

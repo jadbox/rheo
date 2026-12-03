@@ -1006,6 +1006,38 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
             effects,
         });
     }
+    /// `returns A when present; otherwise B when present; otherwise C`: the first
+    /// present value, or the default. The values are expressions; the default is a
+    /// literal or a simple name.
+    fn fallback_clause(text: &str) -> Option<(Vec<String>, String)> {
+        let rest = strip_owner(text).trim_end_matches('.').trim();
+        let rest = rest.strip_prefix("returns ")?;
+        let parts: Vec<&str> = rest.split("; otherwise ").collect();
+        if parts.len() < 2 {
+            return None;
+        }
+        let mut values = Vec::new();
+        let default = parts.last()?.trim().trim_start_matches("otherwise ").trim();
+        let default = unfence_span(default.strip_prefix("returns ").unwrap_or(default));
+        if default.is_empty() || !crate::code_source::is_expression(&default) {
+            return None;
+        }
+        for part in &parts[..parts.len() - 1] {
+            let part = part.trim();
+            let part = part.strip_prefix("returns ").unwrap_or(part).trim();
+            let value = part.strip_suffix(" when present")?;
+            let value = unfence_span(value.trim());
+            if value.is_empty() || !crate::code_source::is_expression(&value) {
+                return None;
+            }
+            values.push(value);
+        }
+        if values.is_empty() {
+            return None;
+        }
+        Some((values, default))
+    }
+
     /// `counts the <class> in <source> and returns the index of the last <noun>
     /// when the count is odd; otherwise <default>`: one delimiter scan. The class
     /// `code fences` is the three-backtick delimiter; any other delimiter must be
@@ -1105,6 +1137,35 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
             span: span.clone(),
         });
         Some(effects)
+    }
+    if let Some((values, default)) = fallback_clause(text) {
+        let mut effects: Vec<Effect> = values
+            .into_iter()
+            .map(|value| Effect {
+                form: String::new(),
+                binders: String::new(),
+                declaration: String::new(),
+                kind: "fallback_item",
+                subject: String::new(),
+                relation: String::new(),
+                object: value,
+                span: span.clone(),
+            })
+            .collect();
+        effects.push(Effect {
+            form: String::new(),
+            binders: String::new(),
+            declaration: String::new(),
+            kind: "fallback_default",
+            subject: String::new(),
+            relation: String::new(),
+            object: default,
+            span,
+        });
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects,
+        });
     }
     if let Some((source, delimiter, default)) = scan_clause(text) {
         return Ok(Spec {
@@ -4852,6 +4913,26 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
         }
         return Ok(format!("{}.", clauses.join("; ")));
     }
+    if spec
+        .effects
+        .iter()
+        .any(|effect| effect.kind == "fallback_default")
+    {
+        let values = spec
+            .effects
+            .iter()
+            .filter(|effect| effect.kind == "fallback_item")
+            .map(|effect| format!("returns `{}` when present", effect.object))
+            .collect::<Vec<_>>()
+            .join("; otherwise ");
+        let default = spec
+            .effects
+            .iter()
+            .find(|effect| effect.kind == "fallback_default")
+            .map(|effect| effect.object.as_str())
+            .unwrap_or("");
+        return Ok(format!("{values}; otherwise `{default}`."));
+    }
     // A delimiter scan is its request sentence; the adapters own the spelling.
     if spec.effects.iter().any(|effect| effect.kind == "scan") {
         return Ok(format!(
@@ -6345,6 +6426,20 @@ mod returned_control_tests {
 #[cfg(test)]
 mod reduction_binder_tests {
     use super::project_prose;
+
+    #[test]
+    fn a_nullish_fallback_is_one_body() {
+        let spec = project_prose(
+            "t",
+            "returns `a` when present; otherwise `b` when present; otherwise `\"none\"`",
+        )
+        .expect("fallback");
+        assert_eq!(spec.effects[0].kind, "fallback_item");
+        assert_eq!(spec.effects[0].object, "a");
+        assert_eq!(spec.effects[1].object, "b");
+        assert_eq!(spec.effects[2].kind, "fallback_default");
+        assert_eq!(spec.effects[2].object, "\"none\"");
+    }
 
     #[test]
     fn a_high_product_is_a_limb_algorithm() {

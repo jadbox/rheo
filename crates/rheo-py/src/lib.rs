@@ -2623,14 +2623,27 @@ fn py_source(
         rheo_reason::adapter::Body::FirstIndex { .. } => {
             Err("a first-index is not declared for Python".to_string())
         }
+        Body::Fallback { values, default } => {
+            let mut expression = values[0].clone();
+            for value in &values[1..] {
+                expression = format!("{expression} or {value}");
+            }
+            expression = format!("{expression} or {default}");
+            Ok((format!("{head}\n    return {expression}\n"), expression))
+        }
         Body::Scan {
             source,
             delimiter,
             default,
         } => {
             let delimiter = delimiter.replace('\'', "\\\'");
+            let otherwise = if default == "null" {
+                "None"
+            } else {
+                default.as_str()
+            };
             let expression = format!(
-                "indices = []\n    start = 0\n    while True:\n        index = {source}.find('{delimiter}', start)\n        if index == -1:\n            break\n        indices.append(index)\n        start = index + 1\n    return indices[-1] if len(indices) % 2 == 1 else {default}"
+                "indices = []\n    start = 0\n    while True:\n        index = {source}.find('{delimiter}', start)\n        if index == -1:\n            break\n        indices.append(index)\n        start = index + 1\n    return indices[-1] if len(indices) % 2 == 1 else {otherwise}"
             );
             Ok((format!("{head}\n    {expression}\n"), expression))
         }

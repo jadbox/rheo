@@ -17,6 +17,42 @@ fn case(tag: &str) -> PathBuf {
 }
 
 #[test]
+fn a_delimiter_scan_is_a_python_loop() {
+    let made = synthesize(
+        "add a function named last_fence that counts the code fences in text and returns the index of the last fence when the count is odd; otherwise returns null",
+    )
+    .expect("scan");
+    assert!(
+        made.source.contains("def last_fence(text):"),
+        "{}",
+        made.source
+    );
+    assert!(
+        made.source.contains("text.find('```', start)"),
+        "{}",
+        made.source
+    );
+    assert!(made.source.contains("else None"), "{}", made.source);
+    if Command::new("python3").arg("--version").output().is_ok() {
+        let dir = case("scan");
+        let file = dir.join("scan.py");
+        fs::write(&file, &made.source).unwrap();
+        let out = Command::new("python3")
+            .args(["-m", "py_compile"])
+            .arg(&file)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+#[test]
 #[ignore = "runs python3; execute explicitly"]
 fn python_synthesis_passes_a_unittest_oracle() {
     if Command::new("python3").arg("--version").output().is_err() {
