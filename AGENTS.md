@@ -410,6 +410,24 @@ review rules for every change.
     a red test that stays red, a receipt that claims green without running the
     test, or a frozen path edited without a digest.
 
+44. **A real finding without an oracle refuses the rewrite.** The real
+    `../dzoglang2d/crates/dzog-core/src/fracture.rs:50 carve_cleavage_fissure`
+    guard is a two-citation finding (doc `energy >= 1.8`, body `energy >= 1.75`),
+    but the file is outside this workspace and has no covering test naming the
+    authoritative side. The repair receipt is the named refusal `no covering
+    test names the authoritative side`, not a guess. The fixture copy remains
+    the red-then-green proof. Falsifier: a real-file edit with no oracle, or a
+    refusal that cites one side.
+
+45. **A cross-document set cut is a two-citation receipt.** `SetCut` carries the
+    retained premise page/sentence and exposes `receipt()`. The real `doc-036 ->
+    doc-010` definitional cut is a `set-cut` receipt: the `observer idempotent`
+    premise, the `observer` conclusion, the `set-definitional-subsumption`
+    derivation, the cut sentence removed from the body and quoted only in the
+    ledger, and **0 other claim diff** with a sound render. The code receipt and
+    the prose set-cut receipt are the same shape. Falsifier: a set cut with one
+    citation, or a render that changes another claim or number.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

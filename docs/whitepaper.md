@@ -782,7 +782,15 @@ cannot read the doc atom is a named refusal with no citations, never a finding.
 authoritative side and a red-before/green-after test: the covering test fails,
 the edit lands, the same test passes, and the receipt carries the two citations,
 the derivation, the cut, and the verdict. Without an oracle the answer is a
-named refusal, and a frozen path is a digest commitment, not a flag.
+named refusal, and a frozen path is a digest commitment, not a flag. A real file
+outside the workspace with no covering test is the same refusal: the finding is
+cited, the edit is not guessed.
+
+**A cross-document set cut is a receipt.** The retained premise and the cut
+conclusion are two citations; the derivation is the definitional rule; the cut
+sentence is removed from the body and quoted only in the set ledger. A set cut
+must leave **zero other claim diff** and a sound render, or it is not emitted.
+The code contract receipt and the prose set-cut receipt are one shape.
 
 **Held-out contradiction result.** The first frozen set of 20 cited pairs
 (12 positives, 5 scoped or quantified near-misses, 3 unprovable) measured

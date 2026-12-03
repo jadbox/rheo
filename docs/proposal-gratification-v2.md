@@ -1267,15 +1267,31 @@ receipt is a named refusal: `no covering test names the authoritative side`.
 Tests: `a_contract_repair_has_a_red_then_green_live_test`,
 `a_contract_repair_without_an_oracle_refuses_by_name`.
 
-**C7.20 next law (P0): the same live-test receipt on a real repository file.**
-The fixture proves the mechanism; the next slice applies it to a named file in
-this repository, with the frozen-path digest, the red-before/green-after test,
-and the same two-citation receipt. If no oracle or no frozen-safe path exists,
-refuse by name. Falsifier: an edit with no oracle, a red test that stays red, a
-receipt that claims green without running the test, or a frozen path edited
-without a digest commitment.
+**C7.20 a real-file rewrite without an oracle refuses (landed 2026-12-03).**
+The real `../dzoglang2d/crates/dzog-core/src/fracture.rs:50
+carve_cleavage_fissure` guard is a two-citation finding (doc `energy >= 1.8`,
+body `energy >= 1.75`), but the file is outside this workspace and has no
+covering test that names the authoritative side. The repair receipt is the
+named refusal `no covering test names the authoritative side`. The fixture copy
+remains the red-then-green proof; a real repository rewrite needs an oracle.
 
-**C7.10 (after C7.20).** A precision-gated relation admission **per clause**:
+**C7.21 a real prose rewrite receipt (landed 2026-12-03).** `SetCut` carries the
+retained premise page/sentence and exposes `receipt()`. The real `doc-036 ->
+doc-010` definitional cut is a `set-cut` receipt: the `observer idempotent`
+premise, the `observer` conclusion, the `set-definitional-subsumption`
+derivation, the cut sentence removed from the body and quoted only in the
+ledger, and exactly **0 other claim diff** with a sound render. The code side
+has a fixture and a refusal; the prose side now has a real derivation.
+
+**C7.22 next law (P0): a real code rewrite on a file with an oracle.** Choose a
+named file in a worktree we own, add the covering test first (the oracle), record
+the frozen digest, apply the edit, and emit the same two-citation receipt with
+red-before/green-after. If the oracle cannot be added without changing the
+claim, refuse by name. The code receipt and the prose set-cut receipt are the
+same shape; do not add a third. Falsifier: an edit with no oracle, a frozen path
+without a digest, or a red test that stays red.
+
+**C7.10 (after C7.22).** A precision-gated relation admission **per clause**:
 admit one named relation class only when the extractor's gold precision stays
 at or above the 70% gate; otherwise the named refusal stands. The earlier
 sentence-level one-per-unclaimed-sentence gate was 61% and must be re-measured
