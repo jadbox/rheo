@@ -384,6 +384,28 @@ fn capitalized_in(sentence: &str, word: &str) -> bool {
         .any(|surface| surface.trim_matches(|ch: char| !ch.is_alphanumeric()) == capitalized)
 }
 
+fn is_copula_token(token: &str) -> bool {
+    matches!(
+        token,
+        "is" | "are" | "was" | "were" | "be" | "been" | "being"
+    )
+}
+
+/// A subject span that keeps a leading determiner when it coordinates two
+/// nouns (`a and b`, not `and b`); otherwise the ordinary noun phrase.
+fn subject_phrase(tokens: &[String]) -> String {
+    if tokens.len() >= 2 && is_determiner(&tokens[0]) && matches!(tokens[1].as_str(), "and" | "or")
+    {
+        let mut end = tokens.len();
+        while end > 0 && (is_auxiliary(&tokens[end - 1]) || is_determiner(&tokens[end - 1])) {
+            end -= 1;
+        }
+        tokens[..end].join(" ")
+    } else {
+        phrase(tokens, true)
+    }
+}
+
 fn definitions(
     sentence: &str,
     page: usize,
@@ -392,6 +414,45 @@ fn definitions(
     nouns: Option<&crate::wordnet::WordNet>,
 ) -> Vec<PatternParse> {
     let mut out = Vec::new();
+    // A bounded relative subject: `All that is clear about X is that ...`.
+    // The relative clause is part of the subject span; the matrix copula is
+    // the last one, after the relative clause. A complementizer `that` after a
+    // copula (`The risk is that it is wrong`) is not this shape.
+    if let Some(relative) = tokens
+        .iter()
+        .position(|token| matches!(token.as_str(), "that" | "which" | "who"))
+        && tokens
+            .get(relative + 1)
+            .is_some_and(|token| matches!(token.as_str(), "is" | "are" | "was" | "were"))
+        && let Some(matrix) = tokens.iter().rposition(|token| is_copula_token(token))
+        && matrix > relative + 1
+        && tokens.first().is_some_and(|token| {
+            is_determiner(token)
+                || matches!(
+                    token.as_str(),
+                    "all" | "each" | "every" | "most" | "some" | "any" | "no" | "one"
+                )
+        })
+    {
+        let subject = tokens[..matrix].join(" ");
+        let object = phrase(&tokens[matrix + 1..], false);
+        if !subject.is_empty()
+            && !object.is_empty()
+            && subject.split_whitespace().count() <= 14
+            && let Some(kind) = predicate_kind(sentence, &tokens[matrix + 1..], verbs, nouns)
+        {
+            push_definition(
+                &mut out,
+                sentence,
+                page,
+                kind,
+                subject,
+                tokens[matrix].clone(),
+                object,
+            );
+            return out;
+        }
+    }
     if let Some(index) = window(tokens, &["is", "defined", "as"])
         .or_else(|| window(tokens, &["are", "defined", "as"]))
         .or_else(|| window(tokens, &["was", "defined", "as"]))
@@ -415,7 +476,7 @@ fn definitions(
         .iter()
         .position(|token| token == "is" || token == "are")
     {
-        let subject = phrase(&tokens[..index], true);
+        let subject = subject_phrase(&tokens[..index]);
         let object = phrase(&tokens[index + 1..], false);
         let words: Vec<&str> = subject.split_whitespace().collect();
         // A conjunction, pronoun, or repeated heading is a clause, not a
@@ -1437,6 +1498,24 @@ mod tests {
 
     #[test]
     fn copula_predicates_have_distinct_kinds() {
+        let relative = parse_sentence(
+            "All that is clear about the theory is that it contains a rule.",
+            1,
+            &verbs(),
+        );
+        assert!(
+            relative.iter().any(|parse| {
+                parse.pattern == "state" && parse.subject.contains("all that is clear")
+            }),
+            "{relative:?}"
+        );
+        let coordinated = parse_sentence("A and B are complete.", 1, &verbs());
+        assert!(
+            coordinated
+                .iter()
+                .any(|parse| parse.pattern == "property" && parse.subject == "a and b"),
+            "{coordinated:?}"
+        );
         for (sentence, kind) in [
             ("The path is complete.", "property"),
             (
