@@ -1643,6 +1643,14 @@ A guard chain with expression arms infers its parameters (`k`, `sign`) as the
 integer default and returns an integer; the guard law and the compiler check
 the body. A number word outside the declared set refuses by name.
 
+**A 128x128 product's high half is a limb algorithm.** `returns the high 128
+bits of x times y` is one fixed sequence: split each operand into 64-bit limbs,
+carry the low product, and combine the high terms (`x_hi * y_hi + high1 +
+high2`). The signature is `(x, y): u128 -> u128`; Rust has no 256-bit integer,
+so the split is the operation, not an optimisation. The binds are a restate
+body and the compiler checks the result; the sentence is a declared arithmetic
+idiom, not a general widening rule.
+
 **A reduction states its binders.** A language whose reduction is a closure
 names an accumulator and an element (`reduce((sum, x) => …)`); a language with a
 builtin (`sum`, `.sum()`) names none. The sentence states the names when the

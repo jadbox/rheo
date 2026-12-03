@@ -47,6 +47,34 @@ fn fixture(tag: &str) -> PathBuf {
 }
 
 #[test]
+fn a_high_product_writes_the_limb_algorithm() {
+    let dir = fixture("wide");
+    let file = dir.join("src/wide.rs");
+    let prompt = format!(
+        "add a function named mulhi that returns the high 128 bits of x times y to {}",
+        file.display()
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .arg("-y")
+        .arg("--root")
+        .arg(&dir)
+        .arg("-p")
+        .arg(&prompt)
+        .output()
+        .expect("run");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let text = fs::read_to_string(&file).unwrap();
+    assert!(
+        text.contains("pub fn mulhi(x: u128, y: u128) -> u128"),
+        "{text}"
+    );
+    assert!(text.contains("let carry = (x_lo * y_lo) >> 64;"), "{text}");
+    assert!(text.contains("x_hi * y_hi + high1 + high2"), "{text}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_guard_chain_with_stated_arithmetic_writes() {
     let dir = fixture("guard");
     let file = dir.join("src/guard.rs");

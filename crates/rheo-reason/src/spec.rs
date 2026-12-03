@@ -1022,6 +1022,65 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
         }
         Some(format!("({value}) / {divisor}, ({value}) % {divisor}"))
     }
+    /// `returns the high 128 bits of x times y`: the 128x128 -> 256-bit product's
+    /// high half, computed from 64-bit limbs (Rust has no 256-bit integer). The
+    /// limb names are derived from the operands; one fixed algorithm.
+    fn high_product_effects(text: &str, span: &Span) -> Option<Vec<Effect>> {
+        let rest = strip_owner(text).trim_end_matches('.').trim();
+        let rest = rest.strip_prefix("returns the high 128 bits of ")?;
+        let (left, right) = rest.split_once(" times ")?;
+        let x = left.trim().trim_matches('`').trim();
+        let y = right.trim().trim_matches('`').trim();
+        if !scalar(x) || !scalar(y) {
+            return None;
+        }
+        let mask = "0xffff_ffff_ffff_ffff";
+        let binds = [
+            (format!("{x}_hi"), format!("{x} >> 64")),
+            (format!("{x}_lo"), format!("{x} & {mask}")),
+            (format!("{y}_hi"), format!("{y} >> 64")),
+            (format!("{y}_lo"), format!("{y} & {mask}")),
+            ("carry".to_string(), format!("({x}_lo * {y}_lo) >> 64")),
+            ("m".to_string(), format!("{x}_lo * {y}_hi + carry")),
+            ("high1".to_string(), "m >> 64".to_string()),
+            ("m_lo".to_string(), format!("m & {mask}")),
+            (
+                "high2".to_string(),
+                format!("({x}_hi * {y}_lo + m_lo) >> 64"),
+            ),
+        ];
+        let mut effects: Vec<Effect> = binds
+            .into_iter()
+            .map(|(name, value)| Effect {
+                form: String::new(),
+                binders: String::new(),
+                declaration: String::new(),
+                kind: "bind",
+                subject: name,
+                relation: value,
+                object: String::new(),
+                span: span.clone(),
+            })
+            .collect();
+        effects.push(Effect {
+            form: String::new(),
+            binders: String::new(),
+            declaration: String::new(),
+            kind: "return",
+            subject: String::new(),
+            relation: "then".to_string(),
+            object: format!("{x}_hi * {y}_hi + high1 + high2"),
+            span: span.clone(),
+        });
+        Some(effects)
+    }
+    // The high half of a 128x128 product is a fixed limb algorithm.
+    if let Some(effects) = high_product_effects(text, &span) {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects,
+        });
+    }
     // A quotient and remainder is one value product.
     if let Some(product) = quotient_remainder_clause(text) {
         return Ok(Spec {
@@ -4746,6 +4805,25 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
         }
         return Ok(format!("{}.", clauses.join("; ")));
     }
+    // A binding sequence and its tail: the same sentence the reader emits.
+    if spec.effects.iter().any(|effect| effect.kind == "bind")
+        && spec.effects.iter().any(|effect| effect.kind == "return")
+    {
+        let binds = spec
+            .effects
+            .iter()
+            .filter(|effect| effect.kind == "bind")
+            .map(|effect| format!("binds `{}` to `{}`", effect.subject, effect.relation))
+            .collect::<Vec<_>>()
+            .join("; ");
+        let tail = spec
+            .effects
+            .iter()
+            .find(|effect| effect.kind == "return")
+            .map(|effect| format!("returns `{}`", effect.object))
+            .unwrap_or_default();
+        return Ok(format!("{binds}; {tail}."));
+    }
     let action = spec
         .effects
         .iter()
@@ -6213,6 +6291,19 @@ mod returned_control_tests {
 #[cfg(test)]
 mod reduction_binder_tests {
     use super::project_prose;
+
+    #[test]
+    fn a_high_product_is_a_limb_algorithm() {
+        let spec = project_prose("t", "returns the high 128 bits of x times y").expect("product");
+        assert_eq!(spec.effects[0].kind, "bind");
+        assert_eq!(spec.effects[0].subject, "x_hi");
+        assert_eq!(spec.effects[0].relation, "x >> 64");
+        assert_eq!(spec.effects.last().expect("tail").kind, "return");
+        assert_eq!(
+            spec.effects.last().expect("tail").object,
+            "x_hi * y_hi + high1 + high2"
+        );
+    }
 
     #[test]
     fn a_stated_number_word_is_an_arithmetic_term() {

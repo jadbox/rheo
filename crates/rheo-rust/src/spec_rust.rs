@@ -2913,18 +2913,37 @@ pub fn request_loop(text: &str) -> Result<(Generated, Spec, String), String> {
         Err(reason) => return Err(format!("the request is outside the lexicon: {reason}")),
     };
     let spec = rheo_reason::adapter::project_prose("request", &sentence)?;
+    let name = if requested.is_empty() {
+        "computed"
+    } else {
+        requested.as_str()
+    };
+    // A 128x128 wide product is a fixed limb algorithm: the operands are u128
+    // and the high half is u128.
+    if signature.is_none()
+        && let Some(rest) = spec.claim.split("the high 128 bits of ").nth(1)
+        && let Some((left, right)) = rest.split_once(" times ")
+    {
+        let left = left.trim().trim_matches('`').trim();
+        let right = right.trim().trim_matches('`').trim();
+        if !left.is_empty() && !right.is_empty() {
+            let header = format!("pub fn {name}({left}: u128, {right}: u128) -> u128");
+            let mut generated = synth_with(&spec, Some(&header))?;
+            let back_sentence = crate::code_prose::explain_function_with_render(&generated.source)
+                .map_err(|reason| format!("the generated body does not read back: {reason}"))?;
+            let back = rheo_reason::adapter::project_prose("generated", &back_sentence)
+                .map_err(|reason| format!("the generated sentence does not project: {reason}"))?;
+            rheo_reason::adapter::certify_body(&spec, &back, &generated.source)?;
+            let explanation = rheo_reason::adapter::render_prose(&spec)?;
+            generated.name = name.to_string();
+            return Ok((generated, spec, explanation));
+        }
+    }
     // A quote without a declared signature infers it from the mechanism the
     // quote reads as: the same inference the mechanism's own writer uses.
     let inferred = match signature {
         Some(_) => None,
-        None => infer_quote_signature(
-            &spec,
-            if requested.is_empty() {
-                "computed"
-            } else {
-                &requested
-            },
-        ),
+        None => infer_quote_signature(&spec, name),
     };
     let signature = signature.or(inferred);
     let mut generated = synth_with(&spec, signature.as_deref())?;
