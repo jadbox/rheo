@@ -378,6 +378,18 @@ review rules for every change.
     `numbers 12 -> 12`; prompt holdout 46/46. Falsifier: a relative clause is
     read as the whole claim, or a coordinated subject loses a conjunct.
 
+41. **A contradiction needs a shared predicate, not just a subject.** Two empty
+    states, or one empty object and one non-empty object, are different states,
+    not a denial. `CompactReport::illogicality_receipt` emits one receipt: a
+    contradiction with two citations, else a duplicate cut with its retained
+    span, derivation, and soundness; a clean document reports `none`. The same
+    shape is the projection of a code contract finding (subject/predicate/
+    polarity, doc span + body span). Measured: *The Undivided Universe* drops
+    the false p202/p178 pair, reports **0 contradictions**, a duplicate receipt
+    with two page citations, and a sound `numbers 180 -> 180` render. Falsifier:
+    a pair with different objects is called a contradiction, or a receipt cites
+    one side.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

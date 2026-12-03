@@ -768,6 +768,14 @@ and a negative fact (a `no` subject and an affirmative clause) is not evidence
 against itself; the report would quote one span twice. The pair requires two
 distinct claims.
 
+**A contradiction needs a shared predicate, not just a subject.** Two empty
+states, or one empty object and one non-empty object, are different states, not
+a denial. An illogicality receipt carries the two cited spans, the kind, the
+derivation, the cut when one exists, and the render's soundness; a clean
+document reports `none`. The same shape is the projection of a code contract
+finding — subject, predicate, polarity, doc span, body span — so prose and code
+share one distinction, not two ledgers.
+
 **Held-out contradiction result.** The first frozen set of 20 cited pairs
 (12 positives, 5 scoped or quantified near-misses, 3 unprovable) measured
 precision 0.60, recall 0.25, refusal 0.33 before the guard and precision 1.0,

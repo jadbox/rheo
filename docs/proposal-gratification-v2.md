@@ -1240,17 +1240,26 @@ Go ch2 **P=39/54 (72%), R=56/66 (85%), F1=78%**; *The Undivided Universe* 2517
 essential, copula miss **518 / 60,045**, sound, `numbers 180 -> 180`; HTML5
 holdout 634 essential, sound, `numbers 12 -> 12`; prompt holdout 46/46.
 
-**C7.17 next law (P0): the first end-to-end illogicality/rewrite receipt.**
-The ladder has reader coverage but no demonstrated super-compiler behavior. On
-one named real document, find one duplicate or positive/negative pair with two
-citations, emit a cut whose derivation is the retained premise (or the
-contradiction), and render a sound document; a clean document reports zero and
-is not called a success. The receipt must name the document, the two spans, the
-kind, and the surviving support. Falsifier: a cut with no derivation, a
-contradiction with one citation, a rewrite that changes an essential claim, or
-a "found" pair that is a spelling difference.
+**C7.17 illogicality receipt (landed 2026-12-03).** A contradiction requires a
+shared predicate; two empty states, or one empty object and one non-empty
+object, are different states, not a denial. `CompactReport::illogicality_receipt`
+emits one receipt: a contradiction with two citations, else a duplicate cut with
+its retained span, derivation, and soundness; a clean document reports `none`.
+*The Undivided Universe* no longer reports the false p202/p178 pair, has **0
+contradictions**, a duplicate receipt with two page citations, and a **sound**
+render (`numbers 180 -> 180`). The receipt JSON carries `kind`, `left`, `right`,
+`derivation`, `cut`, `sound`.
 
-**C7.10 (after C7.17).** A precision-gated relation admission **per clause**:
+**C7.18 next law (P0): one receipt for prose and code.** The same distinction
+shape must consume a code contract/effect finding: subject/predicate/polarity
+with a doc span and a body span. A doc claim (`returns true if ...`) and a body
+guard are the same `Distinction`; a duplicated operation and a duplicated
+sentence are the same canonical-key cut. The next slice is a code contract
+finding rendered by this receipt, with the doc span, the body span, and a live
+test or a named refusal. Falsifier: a code finding needs a prose-only field, or
+the receipt cites one side.
+
+**C7.10 (after C7.18).** A precision-gated relation admission **per clause**:
 admit one named relation class only when the extractor's gold precision stays
 at or above the 70% gate; otherwise the named refusal stands. The earlier
 sentence-level one-per-unclaimed-sentence gate was 61% and must be re-measured
