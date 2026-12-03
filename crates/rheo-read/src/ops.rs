@@ -2082,9 +2082,21 @@ pub fn document_set_cuts(reports: &[(&str, &CompactReport)], wordnet: &WordNet) 
                     if conclusion.status != "admitted" {
                         continue;
                     }
+                    if conclusion.pattern != "definition" {
+                        continue;
+                    }
                     let Some(witness) = definitional_witness(premise, conclusion, wordnet) else {
                         continue;
                     };
+                    // A cross-document cut must not drop a number or a second
+                    // clause. The semicolon in doc-036's "The query is an
+                    // observer; it may propose a cut" is exactly the content
+                    // the claim graph does not represent.
+                    if conclusion.sentence.chars().any(|ch| ch.is_ascii_digit())
+                        || conclusion.sentence.contains([';', ':'])
+                    {
+                        continue;
+                    }
                     let claims_in_sentence = conclusion_report
                         .claims
                         .iter()

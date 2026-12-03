@@ -1110,8 +1110,16 @@ conclusion (doc-036) carries an extra clause. The real cut is cross-document:
 **`The query is an observer.`**. `document_set_cuts` records the pair;
 `render_set_cut` removes the sentence and appends a fenced set ledger. The set
 claim ledger loses exactly the conclusion, and the sentence has no numbers or
-events. This is the first sentence actually cut by a semantic law; it is
-C7.5's first slice, not a per-doc conjunction.
+events.
+
+**C7.5 all-set measurement (2026-12-03).** Across all 40 docs the law finds
+**2 pair(s), 1 unique sentence**: doc-002 `c_16` and doc-036 `c_24` both entail
+doc-010 `c_33`; **0 other claim diff**. The first all-set run also tried
+doc-036 `c_37` (`The query is an observer; it may propose a cut`) and the clause
+guard refused it, which is why the set test checks for a second clause and a
+number. Cross-document duplication is real: **10 duplicate claim keys** and
+**5 duplicate essential sentences** across the 40 docs. The next semantic law
+is therefore **document-set identity**, not another definitional variant.
 
 **P1 items.** C7.5 document-set fold (the 40 docs are a set: same key across
 docs, cross-doc contradiction with two citations); C7.6 a counterexample

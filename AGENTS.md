@@ -255,6 +255,12 @@ review rules for every change.
     Measured: doc-036 `query is observer idempotent` -> doc-010 `The query is
     an observer.`, zero diff, one sentence cut.
 
+27. **A set law is measured across the whole set.** One pair proves the rule;
+    the all-documents run catches the conclusion that carries a second clause.
+    Measured: the 40-doc run tried doc-036 `The query is an observer; it may
+    propose a cut` and the clause guard refused it; the surviving cut is one
+    unique sentence with 0 other claim diff.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

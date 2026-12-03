@@ -260,6 +260,81 @@ fn a_document_set_subsumption_cuts_the_weaker_sentence() {
 }
 
 #[test]
+fn a_document_set_cut_over_the_40_docs_is_exactly_carried() {
+    let Some(wordnet) = load_wordnet() else {
+        eprintln!("skip: WordNet dict not found");
+        return;
+    };
+    let manifest = fs::read_to_string(gold_dir().join("manifest.tsv")).expect("manifest");
+    let ids: Vec<String> = manifest
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| line.split('\t').next().expect("id").to_string())
+        .collect();
+    let mut reports = Vec::new();
+    for id in &ids {
+        let text = fs::read_to_string(gold_dir().join(format!("{id}.md"))).expect("document");
+        let report = compact_prose(&text, &wordnet, None, CompactOptions::default())
+            .unwrap_or_else(|error| panic!("{id}: {error}"));
+        reports.push((id.clone(), report));
+    }
+    let refs: Vec<(&str, &rheo_read::ops::CompactReport)> = reports
+        .iter()
+        .map(|(id, report)| (id.as_str(), report))
+        .collect();
+    let cuts = rheo_read::ops::document_set_cuts(&refs, &wordnet);
+    assert!(!cuts.is_empty(), "the 40-doc set has no semantic cut");
+    for cut in &cuts {
+        assert!(
+            !cut.sentence.chars().any(|ch| ch.is_ascii_digit()),
+            "a set cut must not drop a number: {}",
+            cut.sentence
+        );
+        assert!(
+            !cut.sentence.contains([';', ':']),
+            "a set cut must not drop a second clause: {}",
+            cut.sentence
+        );
+        println!(
+            "set cut: {} {} -> {} {} | {}",
+            cut.premise_doc, cut.premise, cut.conclusion_doc, cut.conclusion, cut.sentence
+        );
+    }
+
+    let mut base: std::collections::BTreeSet<(String, String)> = std::collections::BTreeSet::new();
+    for (id, report) in &reports {
+        for claim in &report.claims {
+            if claim.status == "admitted" {
+                base.insert((id.clone(), claim.id.clone()));
+            }
+        }
+    }
+    let mut expected: std::collections::BTreeSet<(String, String)> =
+        std::collections::BTreeSet::new();
+    for cut in &cuts {
+        expected.insert((cut.conclusion_doc.clone(), cut.conclusion.clone()));
+    }
+    let mut after = base.clone();
+    for key in &expected {
+        assert!(
+            after.remove(key),
+            "cut conclusion missing from the set: {key:?}"
+        );
+    }
+    assert_eq!(
+        base.difference(&after).count(),
+        expected.len(),
+        "a set cut removed more than its conclusion"
+    );
+    assert!(after.difference(&base).next().is_none());
+    println!(
+        "set cuts: {} pair(s), {} unique sentence(s), 0 other claim diff",
+        cuts.len(),
+        expected.len()
+    );
+}
+
+#[test]
 fn a_duplicate_cut_carries_its_derivation() {
     let Some(wordnet) = load_wordnet() else {
         eprintln!("skip: WordNet dict not found");
