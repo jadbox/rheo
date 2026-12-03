@@ -6483,6 +6483,21 @@ mod reduction_binder_tests {
     use super::project_prose;
 
     #[test]
+    fn a_mixed_arm_with_a_tail_is_one_branch() {
+        let spec = project_prose(
+            "t",
+            "`h` when `x > 0` [sets `y` to `1`]; otherwise sets `y` to `2`; returns `y`",
+        )
+        .expect("mixed branch");
+        let kinds: Vec<&str> = spec.effects.iter().map(|e| e.kind).collect();
+        assert_eq!(
+            kinds,
+            ["when", "state", "otherwise", "state", "endwhen", "return"]
+        );
+        assert_eq!(spec.effects[2].form, "flat");
+    }
+
+    #[test]
     fn a_prose_condition_is_not_emitted_as_code() {
         let text = "returns `true` when the lowercased `filename` ends with one of the text file extensions; otherwise `false`";
         assert!(

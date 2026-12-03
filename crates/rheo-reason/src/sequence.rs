@@ -200,12 +200,10 @@ fn block_effects(clauses: &[String], span: &Span, effects: &mut Vec<Effect>) -> 
         // A bare `otherwise v` is a tail too, and only the last clause may be
         // one; the bracketed form is a branch and is handled below.
         // A bare `otherwise` is a tail unless it closes a flat branch pair.
-        let prev_pair = at > 0 && {
-            let prev = clauses[at - 1].trim();
-            prev.starts_with("when ")
-                && crate::prose::split_outside_fences(prev, ", then ").is_some()
-                && !prev.contains('[')
-        };
+        // An `otherwise` closes a branch when the clause before it is a
+        // `when`, flat or bracketed. Only a bare `otherwise` after any other
+        // statement is a tail, and then it must be the last clause.
+        let prev_pair = at > 0 && clauses[at - 1].trim().starts_with("when ");
         if clause.starts_with("otherwise ")
             && bracketed(clause.trim_start_matches("otherwise ")).is_none()
             && at + 1 < clauses.len()

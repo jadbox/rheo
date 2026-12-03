@@ -835,6 +835,16 @@ fn statement_clause(statement: &TsStatement<'_>) -> Result<Vec<String>, String> 
                     then_clause,
                     else_arm.join("; ")
                 )
+            } else if else_flat {
+                // The source braces only the `then`; the else is one
+                // statement, stated without its own bracket.
+                let else_clause = else_arm[0].strip_prefix("then ").unwrap_or(&else_arm[0]);
+                format!(
+                    "when {} [{}]; otherwise {}",
+                    fence(condition),
+                    then_arm.join("; "),
+                    else_clause
+                )
             } else {
                 format!(
                     "when {} [{}]; otherwise [{}]",
@@ -4709,13 +4719,22 @@ fn ts_sequence_with_tail(
                     out.push_str(&ts_sequence(then, indent + 1)?);
                     out.push_str(&format!("{pad}}}"));
                 }
-                out.push('\n');
-                if !otherwise.is_empty() {
+                if otherwise.is_empty() {
+                    out.push('\n');
+                } else {
+                    // A braceless then ends its statement, so the `else` is on
+                    // a new line; a braced then keeps `} else` on one line.
+                    if then_flat {
+                        out.push('\n');
+                        out.push_str(&pad);
+                    } else {
+                        out.push(' ');
+                    }
                     if else_flat {
                         let two = ts_sequence(otherwise, indent)?;
-                        out.push_str(&format!("{pad}else {}\n", two.trim_start().trim_end()));
+                        out.push_str(&format!("else {}\n", two.trim_start().trim_end()));
                     } else {
-                        out.push_str(&format!("{pad}else {{\n"));
+                        out.push_str("else {\n");
                         out.push_str(&ts_sequence(otherwise, indent + 1)?);
                         out.push_str(&format!("{pad}}}\n"));
                     }
@@ -5492,6 +5511,15 @@ mod tests {
         // A signature-only print has no body at all: the writer's output must
         // not be read as if the return type were one.
         assert!(slice_body("getServerInstructions(): Array<{\n  serverName: string;\n}").is_err());
+    }
+
+    #[test]
+    fn a_braced_then_with_a_flat_else_keeps_its_form() {
+        let source = "export function f(x: number): number {\n  if (x > 0) {\n    y = 1;\n  } else y = 2;\n  return y;\n}\n";
+        let explanation = explain_function(source, "f").expect("explain");
+        let spec = rheo_reason::adapter::project_prose("t", &explanation).expect("project");
+        let made = synthesize_spec(&spec, "export function f(x: number): number").expect("emit");
+        assert_eq!(made.source, source);
     }
 
     #[test]
