@@ -79,8 +79,9 @@ fn a_write_that_adds_a_failure_is_reverted() {
         1,
     );
     fs::write(dir.join("src/lib.rs"), source).unwrap();
-    // The largest of [1, 2, 3] is 3, not the 6 the test expects.
-    let (stdout, stderr, code) = write(&dir, "total", "returns the largest of values");
+    // A literal 3 is not the 6 the test expects. (A max is now partial:
+    // `-> i64` cannot hold `Option<i64>`, so it refuses before writing.)
+    let (stdout, stderr, code) = write(&dir, "total", "returns 3");
     assert!(
         stderr.contains("new failing tests"),
         "{stdout:?} {stderr:?}"
