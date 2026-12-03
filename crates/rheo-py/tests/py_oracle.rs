@@ -17,6 +17,17 @@ fn case(tag: &str) -> PathBuf {
 }
 
 #[test]
+fn a_numeric_digit_count_refuses_in_python() {
+    // A character count needs text; `int` has no character form.
+    assert!(
+        synthesize(
+            "add a function named digits(n: int) -> int that returns how many digits `n` has"
+        )
+        .is_err()
+    );
+}
+
+#[test]
 fn a_bound_fallback_reads_and_writes_in_python() {
     // The shared builder once spelled \`??\` here, which is TypeScript's. The
     // tail is now the mechanism body, so Python writes its own \`or\`.

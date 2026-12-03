@@ -1199,6 +1199,16 @@ only when its step is the writer's postfix increment (`i++`); a prefix
 (`++i`) or an additive update is a different source form and is not folded into
 the range, so the source's step survives.
 
+**A count class is typed.** `how many digits X has` counts characters when X is
+text and counts base-10 digits when X is an integer; the declared type decides,
+and the translator is never asked to spell a character method for a number.
+Rust writes the integer count `checked_ilog10().unwrap_or(0) + 1` (unsigned) or
+`unsigned_abs().checked_ilog10().unwrap_or(0) + 1` (signed); a text subject
+keeps the character class. TypeScript and Python refuse a numeric digit count
+until their count law declares it; they never emit the string form for a
+number. A quoted value is judged by its code mask too: prose with inline spans
+loses its backticks and is not a value.
+
 **A condition is code, not prose with spans.** The condition of a value arm is
 a code predicate or a declared phrase. A sentence that embeds code spans inside
 prose (`the lowercased `filename` ends with one of the extensions`) is prose,

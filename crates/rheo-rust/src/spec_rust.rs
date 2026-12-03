@@ -2993,6 +2993,57 @@ fn infer_quote_signature(spec: &Spec, name: &str) -> Option<String> {
 }
 /// A request -> checked function and its prose explanation. The requested name
 /// wins; the synthesized name is the fallback.
+/// `returns how many digits `v` has` over a declared integer: the base-10
+/// length, not a character class. The declared type chooses the numeric form;
+/// a text subject keeps the class and returns None.
+fn integer_digit_count(clause: &str, signature: &str) -> Option<String> {
+    let rest = clause.trim().strip_prefix("returns how many digits ")?;
+    let owner = rest
+        .trim()
+        .strip_suffix(" has")?
+        .trim()
+        .trim_matches('`')
+        .trim();
+    let open = signature.find('(')?;
+    let close = signature[open..].find(')')? + open;
+    let params = &signature[open + 1..close];
+    let mut ty = None;
+    for param in params.split(',') {
+        let (name, declared) = param.split_once(':')?;
+        if name.trim() == owner {
+            ty = Some(declared.trim().trim_start_matches('&').trim().to_string());
+            break;
+        }
+    }
+    let ty = ty?;
+    let unsigned = matches!(ty.as_str(), "u8" | "u16" | "u32" | "u64" | "u128" | "usize");
+    let signed = matches!(ty.as_str(), "i8" | "i16" | "i32" | "i64" | "i128" | "isize");
+    if !unsigned && !signed {
+        return None;
+    }
+    let expression = if unsigned {
+        format!("{owner}.checked_ilog10().unwrap_or(0) + 1")
+    } else {
+        format!("{owner}.unsigned_abs().checked_ilog10().unwrap_or(0) + 1")
+    };
+    // `checked_ilog10` returns the operand's own width; a signed operand's
+    // returns the unsigned twin. A declared return of another type needs the
+    // cast the source would need.
+    let natural = if unsigned {
+        ty.clone()
+    } else {
+        format!("u{}", &ty[1..])
+    };
+    let ret = signature
+        .split_once("->")
+        .map(|(_, ret)| ret.trim().to_string());
+    let expression = match ret {
+        Some(ret) if ret != natural && !ret.is_empty() => format!("{expression} as {ret}"),
+        _ => expression,
+    };
+    Some(format!("returns `{expression}`."))
+}
+
 pub fn request_loop(text: &str) -> Result<(Generated, Spec, String), String> {
     use rheo_reason::adapter::{Language, certify_body, translate};
     let (requested, signature, clause) = rheo_reason::adapter::request_clause(text)?;
@@ -3001,10 +3052,19 @@ pub fn request_loop(text: &str) -> Result<(Generated, Spec, String), String> {
     // projector's grammar. An unfenced prose phrase is neither: it refuses,
     // so the projector's quoted fallback never turns prose into a body.
     let clause = clause.replace("counts the code fences in ", "counts the \"```\" in ");
-    let sentence = match translate(Language::Rust, &clause) {
-        Ok(sentence) => sentence,
-        Err(_) if rheo_reason::adapter::request_clause_declared(&clause) => clause,
-        Err(reason) => return Err(format!("the request is outside the lexicon: {reason}")),
+    let sentence = if let Some(sentence) = signature
+        .as_deref()
+        .and_then(|signature| integer_digit_count(&clause, signature))
+    {
+        // A digit count of a declared integer is its base-10 length, not a
+        // character class: the translator's `chars()` form is for text.
+        sentence
+    } else {
+        match translate(Language::Rust, &clause) {
+            Ok(sentence) => sentence,
+            Err(_) if rheo_reason::adapter::request_clause_declared(&clause) => clause,
+            Err(reason) => return Err(format!("the request is outside the lexicon: {reason}")),
+        }
     };
     let spec = rheo_reason::adapter::project_prose("request", &sentence)?;
     let name = if requested.is_empty() {
@@ -3315,5 +3375,41 @@ mod binding_tail_tests {
         .expect("emit");
         assert!(!made.body.contains("??"), "{}", made.body);
         assert!(made.body.contains("unwrap_or"), "{}", made.body);
+    }
+
+    #[test]
+    fn a_declared_integer_digit_count_is_base_10_length() {
+        let sentence =
+            super::integer_digit_count("returns how many digits `v` has", "pub fn f(v: u32) -> u32")
+                .expect("digit count");
+        assert_eq!(sentence, "returns `v.checked_ilog10().unwrap_or(0) + 1`.");
+        let signed =
+            super::integer_digit_count("returns how many digits `v` has", "pub fn f(v: i64) -> u32")
+                .expect("signed");
+        assert!(
+            signed.contains("unsigned_abs().checked_ilog10()") && signed.contains(" as u32"),
+            "{signed}"
+        );
+        assert!(
+            super::integer_digit_count(
+                "returns how many digits `s` has",
+                "pub fn f(s: &str) -> usize"
+            )
+            .is_none()
+        );
+        let digits = |v: u32| v.checked_ilog10().unwrap_or(0) + 1;
+        assert_eq!(
+            (digits(0), digits(9), digits(10), digits(u32::MAX)),
+            (1, 1, 2, 10)
+        );
+    }
+
+    #[test]
+    fn a_declared_integer_digit_request_writes_and_reads_back() {
+        let (made, _, _) = super::request_loop(
+            "add a function named decimal_length9(v: u32) -> u32 that returns how many digits `v` has",
+        )
+        .expect("digit count");
+        assert!(made.body.contains("checked_ilog10"), "{}", made.body);
     }
 }

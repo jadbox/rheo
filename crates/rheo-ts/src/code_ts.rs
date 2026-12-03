@@ -5452,6 +5452,17 @@ mod tests {
     }
 
     #[test]
+    fn a_numeric_digit_count_refuses_before_synthesis() {
+        // The count-class translator's `.split("")` is for text; a number has
+        // no character form, and the refusal must come before synthesis.
+        let err = request_loop(
+            "add a function named digits(n: number): number that returns how many digits `n` has",
+        )
+        .unwrap_err();
+        assert!(!err.contains("syntax error"), "{err}");
+    }
+
+    #[test]
     fn a_prose_condition_refuses_before_synthesis() {
         // The condition names a collection the sentence never gives; it must
         // refuse, not emit the sentence as code.

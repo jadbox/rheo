@@ -4387,7 +4387,10 @@ fn quoted_return(text: &str) -> Option<String> {
             rest[at + " returns ".len()..].trim_start()
         }
     };
-    let value = unfence(rest);
+    // The fence comes off with the code mask: prose with inline spans
+    // (`how many digits `n` has`) loses its backticks and is not an
+    // expression; a quoted template literal keeps its own.
+    let value = unfence_code(rest.trim_end_matches(['.', ',', ';']).trim());
     // A flattened line continuation (`\` before whitespace) is not valid
     // code; quoting it would emit a body the compiler rejects.
     if value.contains("\\ ") || value.ends_with('\\') {
