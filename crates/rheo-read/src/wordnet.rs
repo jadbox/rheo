@@ -526,6 +526,13 @@ impl WordNet {
         &self.verb_forms
     }
 
+    /// The noun inventory, shared with the clause reader's noun/verb
+    /// disambiguation. A noun that is also a verb form is not automatically a
+    /// finite verb.
+    pub fn noun_lemmas(&self) -> &BTreeSet<String> {
+        &self.noun_lemmas
+    }
+
     pub fn synset_words(&self, offset: &str) -> Option<&BTreeSet<String>> {
         self.synsets.get(offset)
     }

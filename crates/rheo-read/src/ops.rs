@@ -1420,7 +1420,8 @@ fn claim_not_admitted_cause(
     if candidates.contains(&sentence_key(sentence)) {
         return CoverageCause::ClaimCandidate;
     }
-    let parses = crate::patterns::parse_sentence(sentence, page, wordnet.verb_forms());
+    let parses =
+        crate::patterns::parse_sentence_with_wordnet(sentence, page, wordnet.verb_forms(), wordnet);
     if parses.is_empty() {
         return CoverageCause::ClaimParseMiss;
     }

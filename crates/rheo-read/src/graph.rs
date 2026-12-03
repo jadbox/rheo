@@ -304,8 +304,12 @@ pub fn build(text: &str, index: &IndexReport, wordnet: &WordNet) -> GraphReport 
             verbs.insert(form);
         }
     }
-    let parses = patterns::parse_text(text, &verbs);
-    let proposals = review::propose(&parses, wordnet, &roster);
+    // An event may be one of several serial predicates in a sentence, so the
+    // event projection keeps the full parse set. A claim has one matrix verb
+    // per clause, so the claim projection uses the noun-aware selector.
+    let event_parses = patterns::parse_text(text, &verbs);
+    let proposals = review::propose(&event_parses, wordnet, &roster);
+    let parses = patterns::parse_text_with_wordnet(text, &verbs, wordnet);
     // A predicate is schema-defined (`0002`). `RHEO_KINDS=a,b` extends the
     // declared set for a document that needs a domain verb; it never restores
     // the whole WordNet inventory.

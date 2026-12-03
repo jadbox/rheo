@@ -248,7 +248,7 @@ fn write_review(
             }
         }
     }
-    let parses = patterns::parse_text(&text, &verbs);
+    let parses = patterns::parse_text_with_wordnet(&text, &verbs, &wordnet);
     let proposals = review::propose(&parses, &wordnet, &roster);
     let decisions = match decisions {
         Some(path) => review::decisions(Path::new(&path))?,

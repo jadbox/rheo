@@ -23,25 +23,61 @@ pub struct PatternParse {
 }
 
 pub fn parse_text(text: &str, verbs: &BTreeSet<String>) -> Vec<PatternParse> {
+    parse_text_with(text, verbs, None)
+}
+
+/// Parse with the lexicon's noun morphology, so a noun that is also a verb
+/// form is not automatically the clause's matrix verb.
+pub fn parse_text_with_wordnet(
+    text: &str,
+    verbs: &BTreeSet<String>,
+    wordnet: &crate::wordnet::WordNet,
+) -> Vec<PatternParse> {
+    parse_text_with(text, verbs, Some(wordnet))
+}
+
+fn parse_text_with(
+    text: &str,
+    verbs: &BTreeSet<String>,
+    nouns: Option<&crate::wordnet::WordNet>,
+) -> Vec<PatternParse> {
     let mut out = Vec::new();
     for page in pages(text) {
         for sentence in sentences(&page.text) {
-            out.extend(parse_sentence(&sentence, page.number, verbs));
+            out.extend(parse_sentence_with(&sentence, page.number, verbs, nouns));
         }
     }
     out
 }
 
 pub fn parse_sentence(sentence: &str, page: usize, verbs: &BTreeSet<String>) -> Vec<PatternParse> {
+    parse_sentence_with(sentence, page, verbs, None)
+}
+
+pub fn parse_sentence_with_wordnet(
+    sentence: &str,
+    page: usize,
+    verbs: &BTreeSet<String>,
+    wordnet: &crate::wordnet::WordNet,
+) -> Vec<PatternParse> {
+    parse_sentence_with(sentence, page, verbs, Some(wordnet))
+}
+
+fn parse_sentence_with(
+    sentence: &str,
+    page: usize,
+    verbs: &BTreeSet<String>,
+    nouns: Option<&crate::wordnet::WordNet>,
+) -> Vec<PatternParse> {
     let clauses = split_clauses(sentence, verbs);
     if clauses.len() > 1 {
         let mut out = Vec::new();
         for clause in clauses {
-            out.extend(parse_clause(sentence, &clause, page, verbs));
+            out.extend(parse_clause(sentence, &clause, page, verbs, nouns));
         }
         return out;
     }
-    parse_clause(sentence, sentence, page, verbs)
+    parse_clause(sentence, sentence, page, verbs, nouns)
 }
 
 fn parse_clause(
@@ -49,6 +85,7 @@ fn parse_clause(
     clause: &str,
     page: usize,
     verbs: &BTreeSet<String>,
+    nouns: Option<&crate::wordnet::WordNet>,
 ) -> Vec<PatternParse> {
     let tokens = tokenize(clause);
     if tokens.is_empty() {
@@ -67,7 +104,7 @@ fn parse_clause(
     }
     let mut out = definitions(sentence, page, &lower, verbs);
     out.extend(rules(sentence, page, &lower, verbs));
-    out.extend(relations(sentence, page, &lower, verbs));
+    out.extend(relations(sentence, page, &lower, verbs, nouns));
     // The sentence is the provenance parent; the clause is the claim's span.
     for parse in &mut out {
         parse.clause = clause.to_string();
@@ -88,17 +125,17 @@ fn split_clauses(sentence: &str, verbs: &BTreeSet<String>) -> Vec<String> {
             continue;
         }
         // Split on explicit coordinating clause boundaries `, whereas ` / `, but `
-        // / `, so ` / `, and ` when both sides have enough words to be
-        // independent clauses. A comma before `and` is a clause boundary only
-        // when both sides carry a verb; noun coordination (`a, b, and c`) does
-        // not.
+        // / `, so ` / `, and ` and the subordinator ` just as ` when both
+        // sides have enough words to be independent clauses. A comma before
+        // `and` is a clause boundary only when both sides carry a verb; noun
+        // coordination (`a, b, and c`) does not.
         let mut rest = trimmed;
         loop {
-            let split_at = [", whereas ", ", but ", ", so ", ", and "]
+            let split_at = [", whereas ", ", but ", ", so ", ", and ", " just as "]
                 .iter()
                 .filter_map(|sep| {
                     rest.find(sep).and_then(|idx| {
-                        if *sep == ", and " {
+                        if matches!(*sep, ", and " | " just as ") {
                             let left = &rest[..idx];
                             let right = &rest[idx + sep.len()..];
                             (has_verb(left) && has_verb(right)).then_some((idx, sep.len()))
@@ -685,6 +722,7 @@ fn relations(
     page: usize,
     tokens: &[String],
     verbs: &BTreeSet<String>,
+    nouns: Option<&crate::wordnet::WordNet>,
 ) -> Vec<PatternParse> {
     let mut out = Vec::new();
     let mut passive = BTreeSet::new();
@@ -758,6 +796,7 @@ fn relations(
         }
     }
 
+    let mut active = Vec::new();
     for (index, verb) in tokens.iter().enumerate() {
         if !verbs.contains(verb)
             || is_auxiliary(verb)
@@ -794,22 +833,177 @@ fn relations(
         if subject.is_empty() || object.is_empty() {
             continue;
         }
-        out.push(PatternParse {
-            page,
-            sentence: sentence.to_string(),
-            clause: String::new(),
-            pattern: "relation_active".to_string(),
-            subject: subject.clone(),
-            verb: verb.clone(),
-            object: object.clone(),
-            negative: false,
-            roles: BTreeMap::from([
-                ("agent".to_string(), subject),
-                ("patient".to_string(), object),
-            ]),
-        });
+        active.push((
+            index,
+            PatternParse {
+                page,
+                sentence: sentence.to_string(),
+                clause: String::new(),
+                pattern: "relation_active".to_string(),
+                subject: subject.clone(),
+                verb: verb.clone(),
+                object: object.clone(),
+                negative: false,
+                roles: BTreeMap::from([
+                    ("agent".to_string(), subject),
+                    ("patient".to_string(), object),
+                ]),
+            },
+        ));
     }
+    out.extend(matrix_relations(active, tokens, verbs, nouns));
     out
+}
+
+/// One clause has one matrix verb. With a noun inventory, select the first
+/// unambiguous finite verb whose subject ends in a noun and whose object
+/// begins a noun phrase; a noun/verb homograph is the fallback only when no
+/// unambiguous verb survives. A copula before a candidate makes the candidate
+/// part of its complement, not the matrix. Without an inventory the old
+/// all-candidates behavior remains for callers that have only a verb set.
+fn matrix_relations(
+    active: Vec<(usize, PatternParse)>,
+    tokens: &[String],
+    verbs: &BTreeSet<String>,
+    nouns: Option<&crate::wordnet::WordNet>,
+) -> Vec<PatternParse> {
+    let Some(nouns) = nouns else {
+        return active.into_iter().map(|(_, parse)| parse).collect();
+    };
+    let nounish = |token: &str| nouns.is_noun(token);
+    let quantity = |word: &str| {
+        word.chars().all(|ch| ch.is_ascii_digit())
+            || matches!(
+                word,
+                "one"
+                    | "two"
+                    | "three"
+                    | "four"
+                    | "five"
+                    | "six"
+                    | "seven"
+                    | "eight"
+                    | "nine"
+                    | "ten"
+                    | "many"
+                    | "some"
+                    | "any"
+                    | "all"
+                    | "each"
+                    | "every"
+                    | "no"
+            )
+    };
+    let finite = |index: usize, parse: &PatternParse| {
+        let pronoun =
+            |word: &str| matches!(word, "i" | "you" | "he" | "she" | "it" | "we" | "they");
+        // A capitalized word outside the lexicon is a name (`Stilgar`,
+        // `Agarves`); the lowercased token alone cannot tell.
+        let proper = |word: &str| {
+            let mut chars = word.chars();
+            let Some(first) = chars.next() else {
+                return false;
+            };
+            let capitalized = first.to_uppercase().collect::<String>() + chars.as_str();
+            parse.sentence.split_whitespace().any(|surface| {
+                surface.trim_matches(|ch: char| !ch.is_alphanumeric()) == capitalized
+            })
+        };
+        let subject_words: Vec<&str> = parse.subject.split_whitespace().collect();
+        let subject_head = subject_words.last().is_some_and(|word| {
+            nounish(word)
+                || pronoun(word)
+                || quantity(word)
+                || proper(word)
+                // A one-word subject outside the lexicon is a name (`Stilgar`);
+                // it is not a function word and not an auxiliary.
+                || (subject_words.len() == 1
+                    && !is_auxiliary(word)
+                    && !is_definition_verb(word))
+        });
+        let object_words: Vec<&str> = parse.object.split_whitespace().collect();
+        let object_start = object_words.first().is_some_and(|word| {
+            !is_auxiliary(word)
+                && !is_definition_verb(word)
+                && (is_determiner(word)
+                    || nounish(word)
+                    || quantity(word)
+                    || pronoun(word)
+                    || proper(word)
+                    // A one-word object outside the verb lexicon is a name
+                    // (`Agarves`), not a clause.
+                    || (object_words.len() == 1
+                        && !is_determiner(word)
+                        && !verbs.contains(*word)))
+        });
+        // Only a be-copula owns the clause; `has/have/had` before a participle
+        // is a perfect auxiliary, not the matrix.
+        let is_copula = |word: &String| {
+            matches!(
+                word.as_str(),
+                "is" | "are" | "was" | "were" | "be" | "been" | "being"
+            )
+        };
+        // A copula before the candidate owns the clause; the candidate is in
+        // its complement unless a relative pronoun opens a new clause.
+        let before = &tokens[..index];
+        let under_copula = before.iter().any(is_copula)
+            && !before
+                .iter()
+                .any(|word| matches!(word.as_str(), "that" | "which" | "who"));
+        // `term aim is ...`: the object starts with a noun followed by a
+        // copula, so the candidate is a noun in the copula's subject, not its
+        // own matrix verb. A copula in a later quoted clause does not count.
+        let object_copula = object_words
+            .first()
+            .is_some_and(|word| nounish(word) || proper(word))
+            && object_words.get(1).is_some_and(|word| {
+                matches!(
+                    *word,
+                    "is" | "are" | "was" | "were" | "be" | "been" | "being"
+                )
+            });
+        // `Bright stars shimmer across ...`: a one-word subject followed by a
+        // noun/verb homograph and then a verb is a compound subject plus an
+        // intransitive predicate, not a relation. The candidate is the subject
+        // head (`stars`), not the matrix verb.
+        let compound_subject = subject_words.len() == 1
+            && nounish(&parse.verb)
+            && object_words
+                .first()
+                .is_some_and(|word| verbs.contains(*word));
+        // A one-word subject and a one-word object that is a verb form is the
+        // same intransitive shape.
+        let intransitive = subject_words.len() == 1
+            && object_words.len() == 1
+            && object_words
+                .first()
+                .is_some_and(|word| verbs.contains(*word));
+        subject_head
+            && object_start
+            && !under_copula
+            && !object_copula
+            && !compound_subject
+            && !intransitive
+    };
+    let chosen = active
+        .iter()
+        .find(|(index, parse)| finite(*index, parse) && !nouns.is_noun(&parse.verb))
+        .map(|(index, _)| *index)
+        .or_else(|| {
+            active
+                .iter()
+                .find(|(index, parse)| finite(*index, parse))
+                .map(|(index, _)| *index)
+        });
+    let Some(chosen) = chosen else {
+        return Vec::new();
+    };
+    active
+        .into_iter()
+        .find(|(index, _)| *index == chosen)
+        .map(|(_, parse)| vec![parse])
+        .unwrap_or_default()
 }
 
 fn phrase(tokens: &[String], subject: bool) -> String {
