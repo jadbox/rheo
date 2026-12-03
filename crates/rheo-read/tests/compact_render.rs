@@ -42,6 +42,41 @@ fn load_wordnet() -> Option<WordNet> {
 }
 
 #[test]
+fn the_html5_holdout_book_is_sound() {
+    let Some(wordnet) = load_wordnet() else {
+        return;
+    };
+    let path = root().join("corpora/text/html5-pocket-reference.txt");
+    if !path.is_file() {
+        eprintln!("skip: HTML5 holdout not found");
+        return;
+    }
+    let text = fs::read_to_string(&path).expect("HTML5 holdout");
+    let report = compact_prose(
+        &text,
+        &wordnet,
+        None,
+        CompactOptions {
+            chapter: None,
+            pages: None,
+        },
+    )
+    .expect("compact HTML5 holdout");
+    assert!(report.invariance.sound, "{:?}", report.invariance);
+    assert_eq!(report.invariance.number_diff.len(), 0);
+    assert_eq!(report.invariance.claim_diff.len(), 0);
+    assert!(report.essential_count > 0);
+    println!(
+        "html5 holdout: sentences={} essential={} claims={} numbers={}->{}",
+        report.total_sentences,
+        report.essential_count,
+        report.claims.len(),
+        report.invariance.numbers_before,
+        report.invariance.numbers_after
+    );
+}
+
+#[test]
 fn a_fenced_cut_ledger_is_inert() {
     let Some(wordnet) = load_wordnet() else {
         eprintln!("skip: WordNet dict not found");

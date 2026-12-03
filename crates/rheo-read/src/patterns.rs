@@ -306,7 +306,31 @@ fn predicate_kind(
     verbs: &BTreeSet<String>,
     nouns: Option<&crate::wordnet::WordNet>,
 ) -> Option<&'static str> {
-    let first = tokens.first()?;
+    let adverb = |word: &str| {
+        word.ends_with("ly")
+            || matches!(
+                word,
+                "now"
+                    | "still"
+                    | "always"
+                    | "often"
+                    | "already"
+                    | "only"
+                    | "even"
+                    | "just"
+                    | "also"
+                    | "generally"
+                    | "usually"
+                    | "currently"
+            )
+    };
+    let mut words = tokens.iter();
+    let mut first = words.next()?;
+    let mut manner = false;
+    while adverb(first) {
+        manner |= first.ends_with("ly");
+        first = words.next()?;
+    }
     if matches!(
         first.as_str(),
         "that" | "whether" | "what" | "how" | "why" | "if" | "because"
@@ -322,7 +346,19 @@ fn predicate_kind(
     if first.ends_with("ing") && verbs.contains(first) {
         return Some("state");
     }
-    if is_determiner(first) || is_preposition(first) || is_auxiliary(first) {
+    if nouns.is_some_and(|wordnet| wordnet.is_adjective(first)) {
+        return Some("property");
+    }
+    if is_determiner(first) {
+        // `X is now a checked transaction`: a temporal/focus adverb still
+        // introduces a definition. A manner adverb (`is understandably a
+        // welcomed addition`) is a comment, not a definition.
+        if manner {
+            return None;
+        }
+        return Some("definition");
+    }
+    if is_preposition(first) || is_auxiliary(first) {
         return None;
     }
     if capitalized_in(sentence, first) {
@@ -1403,9 +1439,14 @@ mod tests {
     fn copula_predicates_have_distinct_kinds() {
         for (sentence, kind) in [
             ("The path is complete.", "property"),
+            (
+                "The web server is local, loopback-only, and dependency-free.",
+                "property",
+            ),
             ("The limit is 20.", "value"),
             ("The language is Go.", "value"),
             ("The risk is that it certifies a misreading.", "state"),
+            ("Admission is now a checked transaction.", "definition"),
         ] {
             let parsed = parse_sentence(sentence, 1, &verbs());
             assert!(
