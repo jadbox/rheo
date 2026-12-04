@@ -1410,17 +1410,19 @@ review rules for every change.
     named predicate is inlined and the result is less legible.
 
 132. **The code core's mechanism is the operation it composes, not its first loop.**
-    Dogfood: `receipt --assess crates/rheo-reason/src/code_source.rs:reduce_forwarders --core`
-    gives the contract right (`takes 1 argument; returns (String, Vec<String>)`)
-    but the mechanism as `sets reduced over &names` — a loop binding. The
-    essential operation is "elide private forwarding wrappers and identities and
-    substitute calls." The 93.7% core is a contract + first step, not a purpose;
-    this is the code analogue of the prose core's 0.71%. A core mechanism is the
-    **distinct operations the body composes** (local calls, effects, and the fold
-    they realize), or a named refusal when no dominant operation exists; a loop
+    **Landed (2026-12-04):** `mechanism_summary` returns `composes `a`, `b`, …`
+    when a body has two or more distinct bare calls and no declared
+    fold/map/argmin/first/guard. The dogfood
+    `receipt --assess crates/rheo-reason/src/code_source.rs:reduce_forwarders --core`
+    reports `composes `library_function_names`, `forwarder`, `identity`,
+    `resolve`, `only_called`, `item_range`, `substitute_calls`, `tidy`` (was
+    `sets reduced over &names`). `ops.rs` is **94.1%** (204,388 -> 11,965
+    chars) with **21** composition summaries; a pure accumulator keeps `sets`,
+    a value chain keeps `a value chain`, and receiver/path/macro calls
+    (`x.insert`, `Type::new`, `matches!`) are not composed operations. A loop
     variable is never the mechanism. Falsifier: a core mechanism names a local
-    variable/loop rather than the composed operations, or a reader cannot name
-    the operation and still reports one.
+    variable/loop rather than the composed operations, or a receiver/path call
+    is listed as a composed operation.
 
 ## Working method
 

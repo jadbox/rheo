@@ -2152,17 +2152,26 @@ parser-only scan cannot distinguish another type's `get`. The method pass waits
 on an LSP-validated reference count plus a covering test; the shipped law stays
 parser-only and free-function-only.
 
+**C7.112 a multi-step code core composes its operations (landed 2026-12-04).**
+The fix for C7.111. `mechanism_summary` returns `composes `a`, `b`, …` when a
+body has two or more distinct bare calls and no declared
+fold/map/argmin/first/guard. `receipt --assess
+crates/rheo-reason/src/code_source.rs:reduce_forwarders --core` now reports
+`composes `library_function_names`, `forwarder`, `identity`, `resolve`,
+`only_called`, `item_range`, `substitute_calls`, `tidy``; `ops.rs` is **94.1%**
+(204,388 -> 11,965 chars) with **21** composition summaries. A pure accumulator
+keeps `sets`, a value chain keeps `a value chain`, and receiver/path/macro
+calls (`x.insert`, `Type::new`, `matches!`) are not composed operations.
+
 **C7.111 the code core's mechanism names a step, not the operation (measured
-dogfood gap, 2026-12-04).** `rheo receipt --assess
-crates/rheo-reason/src/code_source.rs:reduce_forwarders --core` reports the
+dogfood gap, 2026-12-04; fixed in C7.112).** `rheo receipt --assess
+crates/rheo-reason/src/code_source.rs:reduce_forwarders --core` reported the
 contract correctly (`takes 1 argument; returns (String, Vec<String>)`) but the
 mechanism as `sets reduced over &names`, a loop binding. The essential operation
 is "elide private forwarding wrappers and identities and substitute calls." The
-93.7% core is a contract + first step, not a purpose; this is the code analogue
-of the prose core's 0.71%. Next law: a core mechanism is the **distinct
-operations the body composes** (local calls, effects, and the fold they
-realize), or a named refusal when no dominant operation exists; a loop variable
-is never the mechanism.
+93.7% core was a contract + first step, not a purpose; the code analogue of the
+prose core's 0.71%. The next law — a core mechanism is the **distinct operations
+the body composes** — landed in C7.112.
 
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical

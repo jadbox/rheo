@@ -492,6 +492,63 @@ pub fn contract_line(language: Language, source: &str, name: &str, sentence: &st
     format!("{declaration}; mechanism: {mechanism}")
 }
 
+/// The bare function calls the body composes, in order and once each. A
+/// receiver or path call (`x.insert(…)`, `Type::new(…)`) is the receiver's
+/// operation, not the body's; only an identifier call (`forwarder(...)`) names
+/// an operation the body composes. A macro (`matches!(…)`) is not a call here.
+fn composed_calls(spec: &rheo_reason::spec::Spec) -> Vec<String> {
+    const NOT_A_CALL: &[&str] = &[
+        "if", "match", "for", "while", "loop", "return", "let", "unsafe", "Some", "Ok", "Err",
+        "String", "Vec", "BTreeMap", "BTreeSet",
+    ];
+    let mut names: Vec<String> = Vec::new();
+    for effect in &spec.effects {
+        for text in [
+            &effect.object,
+            &effect.relation,
+            &effect.form,
+            &effect.subject,
+        ] {
+            let bytes = text.as_bytes();
+            let mut at = 0usize;
+            while at < text.len() {
+                let ch = text[at..].chars().next().unwrap_or(' ');
+                if !(ch.is_ascii_alphabetic() || ch == '_') {
+                    at += ch.len_utf8();
+                    continue;
+                }
+                let start = at;
+                let mut end = at;
+                while end < text.len() {
+                    let c = text[end..].chars().next().unwrap_or(' ');
+                    if c.is_ascii_alphanumeric() || c == '_' {
+                        end += c.len_utf8();
+                    } else {
+                        break;
+                    }
+                }
+                at = end;
+                let name = &text[start..end];
+                if matches!(text[..start].chars().next_back(), Some('.') | Some(':')) {
+                    continue;
+                }
+                let mut open = end;
+                while open < bytes.len() && bytes[open].is_ascii_whitespace() {
+                    open += 1;
+                }
+                if open < bytes.len()
+                    && bytes[open] == b'('
+                    && !NOT_A_CALL.contains(&name)
+                    && !names.iter().any(|known| known == name)
+                {
+                    names.push(name.to_string());
+                }
+            }
+        }
+    }
+    names
+}
+
 /// The sentence's own contract in one line: the principal declared mechanism
 /// and nothing else. The vocabulary is the engine's effect table, not a second
 /// language; a sentence with no principal mechanism refuses by name.
@@ -556,6 +613,20 @@ pub fn mechanism_summary(spec: &rheo_reason::spec::Spec) -> Result<String, Strin
     }
     if let Some(default) = find(&["fallback_default"]) {
         return Ok(format!("the first present value, or `{}`", default.object));
+    }
+    // A multi-step body has no single declared mechanism; its law is the
+    // operations it composes. A loop binding (`sets reduced over names`) names
+    // where a value goes, not what the function does. The specialized branches
+    // above already own a fold, a map, an argmin, and a value chain; this one
+    // catches the rest before a `state`/`loop` paraphrase can win.
+    let composed = composed_calls(spec);
+    if composed.len() >= 2 {
+        let list = composed
+            .iter()
+            .map(|name| format!("`{name}`"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Ok(format!("composes {list}"));
     }
     if let Some(state) = find(&["state"]) {
         let verb = match state.relation.as_str() {
@@ -1144,6 +1215,31 @@ mod tests {
 #[cfg(test)]
 mod value_chain_tests {
     use super::mechanism_summary;
+
+    #[test]
+    fn a_multi_step_body_composes_its_operations() {
+        let spec = rheo_reason::spec::project_prose(
+            "x",
+            "`process` binds `parsed` to `parse(items)`; binds `clean` to `normalize(parsed)`; returns `clean`.",
+        )
+        .expect("spec");
+        assert_eq!(
+            mechanism_summary(&spec).as_deref(),
+            Ok("composes `parse`, `normalize`")
+        );
+    }
+
+    #[test]
+    fn a_code_body_composes_its_operations() {
+        let source = "fn settle(items: &[i32]) -> i32 {\n    let parsed = parse(items);\n    let clean = normalize(parsed);\n    clean\n}";
+        let prose = rheo_rust::code_prose::explain_function(source).expect("explain");
+        let spec = rheo_reason::spec::project_prose("explain", &prose).expect("spec");
+        assert_eq!(
+            mechanism_summary(&spec).as_deref(),
+            Ok("composes `parse`, `normalize`"),
+            "{prose}"
+        );
+    }
 
     #[test]
     fn a_value_chain_is_one_mechanism() {
