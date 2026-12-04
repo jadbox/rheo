@@ -1691,6 +1691,18 @@ review rules for every change.
     procedures, so the body is the contract. Falsifier: a ledger row has one
     citation, or a table row is called a guide claim.
 
+154. **A rewrite is a value law, not a paired row.** The paired table proves a
+    prose sentence and a code body are the same operation; a rewrite preserves
+    the value, not the body spelling. The histogram and multi-sum are **named
+    differential gaps**: their one-order proof is the differential grid
+    (C7.129/C7.135) and the bit-identical fixture (C7.136), not a `Body::key`.
+    The body-state row is a real pair: `returns V when C` and
+    `if C { return V; }` share the guard after the body `retif` is
+    canonicalized to `guard`; the condition key (`x.is_empty()` = `x is empty`)
+    is the engine's `state_guards`. Measured: paired **16/0**, state **1/0**,
+    rewrite gaps **2**. Falsifier: a rewrite is called a prose/code pair, or a
+    state pair without the guard key.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
