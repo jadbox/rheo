@@ -25,6 +25,9 @@ pub fn body_from_ast(source: &str, name: &str) -> Result<Body, String> {
     if let Some(body) = accumulator(&statements, source) {
         return Ok(body);
     }
+    if let Some(body) = build_filter_map(&statements, source) {
+        return Ok(body);
+    }
     if let Some(body) = build_map(&statements, source) {
         return Ok(body);
     }
@@ -225,6 +228,104 @@ fn accumulator(statements: &[tree_sitter::Node], source: &str) -> Option<Body> {
             binders: None,
         },
         identity: Some(init),
+    })
+}
+
+/// The Some(binder) pattern of an if let.
+fn some_pattern(source: &str, pattern: tree_sitter::Node) -> Option<(String, String)> {
+    if pattern.kind() != "tuple_struct_pattern" {
+        return None;
+    }
+    let names = named_children(pattern);
+    let variant = text(source, *names.first()?).trim().to_string();
+    let binder = text(source, *names.get(1)?).trim().to_string();
+    Some((variant, binder))
+}
+
+/// The real nested filter-map:
+///
+///   let mut out = Vec::new();
+///   for page in pages {
+///       for sentence in sentences(&page.text) {
+///           if let Some(g) = f(&sentence) { out.push(g); }
+///       }
+///   }
+///   out
+///
+/// is FilterMap { collection: pages.flat_map(|page| sentences(&page.text)),
+/// param: sentence, value: f(&sentence) }: the outer loop is a flat_map, the
+/// inner is one pass over the option.
+fn build_filter_map(statements: &[tree_sitter::Node], source: &str) -> Option<Body> {
+    if statements.len() != 3 {
+        return None;
+    }
+    let (out, init) = let_binding(source, statements[0])?;
+    if init != "Vec::new()" && !init.starts_with("Vec::with_capacity(") {
+        return None;
+    }
+    let outer = expression(statements[1]);
+    if outer.kind() != "for_expression" {
+        return None;
+    }
+    let page = text(source, outer.child_by_field_name("pattern")?).trim();
+    let pages = text(source, outer.child_by_field_name("value")?).trim();
+    let outer_body = named_children(outer.child_by_field_name("body")?);
+    if outer_body.len() != 1 {
+        return None;
+    }
+    let inner = expression(outer_body[0]);
+    if inner.kind() != "for_expression" {
+        return None;
+    }
+    let sentence = text(source, inner.child_by_field_name("pattern")?).trim();
+    let sentences = text(source, inner.child_by_field_name("value")?).trim();
+    let inner_body = named_children(inner.child_by_field_name("body")?);
+    if inner_body.len() != 1 {
+        return None;
+    }
+    let guard = expression(inner_body[0]);
+    if guard.kind() != "if_expression" || guard.child_by_field_name("alternative").is_some() {
+        return None;
+    }
+    let condition = guard.child_by_field_name("condition")?;
+    if condition.kind() != "let_condition" {
+        return None;
+    }
+    let (variant, binder) = some_pattern(source, condition.child_by_field_name("pattern")?)?;
+    if variant != "Some" {
+        return None;
+    }
+    let value = text(source, condition.child_by_field_name("value")?)
+        .trim()
+        .to_string();
+    let consequence = named_children(guard.child_by_field_name("consequence")?);
+    if consequence.len() != 1 {
+        return None;
+    }
+    let push = expression(consequence[0]);
+    if push.kind() != "call_expression" {
+        return None;
+    }
+    let function = push.child_by_field_name("function")?;
+    if function.kind() != "field_expression" {
+        return None;
+    }
+    let receiver = text(source, function.child_by_field_name("value")?).trim();
+    let field = text(source, function.child_by_field_name("field")?).trim();
+    if receiver != out || field != "push" {
+        return None;
+    }
+    let arguments = named_children(push.child_by_field_name("arguments")?);
+    if arguments.len() != 1 || text(source, arguments[0]).trim() != binder {
+        return None;
+    }
+    if text(source, statements[2]).trim() != out {
+        return None;
+    }
+    Some(Body::FilterMap {
+        collection: format!("{pages}.flat_map(|{page}| {sentences})"),
+        param: sentence.to_string(),
+        value,
     })
 }
 

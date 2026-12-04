@@ -1898,6 +1898,16 @@ review rules for every change.
     filter+map pair shares the `filter_map` key, or the emitted body drops the
     `None` branch.
 
+173. **The AST lens reads the nested filter-map; the census counts one.**
+    `core_ast::build_filter_map` reads
+    `let mut out = Vec::new(); for page in pages { for sentence in sentences(&page.text) { if let Some(g) = f(&sentence) { out.push(g); } } } out`
+    as `Body::FilterMap` over
+    `pages.flat_map(|page| sentences(&page.text))`. `op_coverage --ast` on the
+    real tree is **32 operations (0.70%)** versus **31 (0.68%)**, loop
+    **1112 -> 1111**: the one body is the real `exclusive::discover`. Falsifier:
+    the lens admits a guarded push whose binder differs, or the prose pair is
+    claimed without the `is present, mapping it to` cue.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

@@ -1042,8 +1042,9 @@ pub(crate) fn synth_rust_body(
             let signature = signature.ok_or("a filter_map body needs the declared signature")?;
             let (name, _parameter, _ret) = signature_parts(signature)
                 .ok_or("the signature has no function name, parameter, and return")?;
-            let body =
-                format!("{collection}.iter().filter_map(|{param}| {value}).collect::<Vec<_>>()");
+            let body = format!(
+                "{collection}.into_iter().filter_map(|{param}| {value}).collect::<Vec<_>>()"
+            );
             Ok(Generated {
                 source: function_source(signature, &body),
                 name,

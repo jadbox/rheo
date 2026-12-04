@@ -24,3 +24,15 @@ fn a_nested_loop_is_a_nested_clause() {
         "the inner loop is not in the IR: {key}"
     );
 }
+#[test]
+fn the_ast_reads_the_nested_filter_map() {
+    let path =
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../rheo-read/src/exclusive.rs");
+    let source = std::fs::read_to_string(path).expect("exclusive.rs");
+    let body = rheo_rust::core_ast::body_from_ast(&source, "discover").expect("filter_map");
+    assert_eq!(body.operation(), Ok("filter_map"));
+    let key = body.key();
+    eprintln!("filter_map key: {key}");
+    assert!(key.contains("filter_map"), "{key}");
+    assert!(key.contains("flat_map"), "{key}");
+}
