@@ -6119,6 +6119,81 @@ fn predicate_frame(text: &str) -> Option<(String, String, String)> {
     claim_frame_with(text, &|word| matches!(word, "is" | "are" | "has" | "have"))
 }
 
+/// A determiner is not a subject: `A quiet plan` has no finite verb, only a
+/// determiner, an adjective, and a noun.
+fn determiner(word: &str) -> bool {
+    matches!(
+        word.trim_matches(|ch: char| !ch.is_alphanumeric())
+            .to_ascii_lowercase()
+            .as_str(),
+        "a" | "an"
+            | "the"
+            | "this"
+            | "that"
+            | "these"
+            | "those"
+            | "my"
+            | "your"
+            | "his"
+            | "her"
+            | "its"
+            | "our"
+            | "their"
+            | "some"
+            | "many"
+            | "most"
+            | "every"
+            | "each"
+            | "no"
+            | "few"
+            | "several"
+            | "any"
+            | "all"
+            | "another"
+    )
+}
+
+/// A finite verb needs a real subject. An auxiliary is finite; a third-person
+/// or past form is finite; a base form is finite only after a plural/pronoun
+/// subject. A lone determiner subject (`A quiet plan`) makes no clause.
+fn finite(verb: &str, subject: &[&str]) -> bool {
+    if auxiliary(verb) {
+        return true;
+    }
+    let last = subject
+        .last()
+        .map(|word| {
+            word.trim_matches(|ch: char| !ch.is_alphanumeric())
+                .to_ascii_lowercase()
+        })
+        .unwrap_or_default();
+    if last.is_empty() || determiner(&last) {
+        return false;
+    }
+    let verb = verb.to_ascii_lowercase();
+    if verb.ends_with('s') || verb.ends_with("ed") {
+        return true;
+    }
+    matches!(last.as_str(), "they" | "we" | "you" | "i") || last.ends_with('s')
+}
+
+/// A noun phrase is a determiner-led sentence with no finite verb. It is a
+/// named `Skip`, never a predicate claim: `A quiet plan` is not `A quiet`.
+pub fn is_noun_phrase(sentence: &str, is_verb: &dyn Fn(&str) -> bool) -> bool {
+    let body = sentence.strip_suffix('.').unwrap_or(sentence);
+    let words: Vec<&str> = body.split_whitespace().collect();
+    if words.is_empty() || !determiner(words[0]) {
+        return false;
+    }
+    for (index, word) in words.iter().enumerate().skip(1) {
+        let bare = word.trim_matches(|ch: char| !ch.is_alphanumeric());
+        if (is_verb(bare) || auxiliary(bare)) && finite(bare, &words[..index]) {
+            return false;
+        }
+    }
+    true
+}
+
 /// The surface frame of a claim: everything before the first declared verb is
 /// the subject, that word is the relation, and everything after is the
 /// complement. The verb test is the caller's lexicon, so no verb table enters
@@ -7800,5 +7875,20 @@ mod claim_frame_tests {
                 "the race".to_string()
             )
         );
+    }
+}
+
+#[cfg(test)]
+mod noun_phrase_tests {
+    use super::is_noun_phrase;
+
+    #[test]
+    fn a_noun_phrase_is_not_a_clause() {
+        let is_verb = |word: &str| matches!(word, "quiet" | "plan" | "plans" | "exists");
+        assert!(is_noun_phrase("A quiet plan.", &is_verb));
+        assert!(is_noun_phrase("The plan.", &is_verb));
+        assert!(!is_noun_phrase("The plan is quiet.", &is_verb));
+        assert!(!is_noun_phrase("A plan exists.", &is_verb));
+        assert!(!is_noun_phrase("They plan a trip.", &is_verb));
     }
 }

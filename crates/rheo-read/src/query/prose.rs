@@ -5,6 +5,7 @@
 //! reason, never silent. Structural Markdown (headings, tables, fences) is
 //! named, not read as prose.
 
+use rheo_reason::spec::is_noun_phrase;
 use rheo_reason::spec::{Span, Spec, project_claim};
 
 /// One document sentence that yielded no claim, with the reason it refused.
@@ -208,6 +209,14 @@ fn flush(
             document.skipped.push(Skip {
                 span,
                 reason: reason.to_string(),
+                sentence: sentence.to_string(),
+            });
+            continue;
+        }
+        if is_noun_phrase(sentence, is_verb) {
+            document.skipped.push(Skip {
+                span,
+                reason: "noun phrase, not a clause".to_string(),
                 sentence: sentence.to_string(),
             });
             continue;

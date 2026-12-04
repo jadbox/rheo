@@ -264,10 +264,7 @@ fn a_claim_free_sentence_is_a_skip_with_a_reason() {
     assert!(document.specs.is_empty());
     assert_eq!(document.skipped.len(), 1);
     assert_eq!(document.skipped[0].span.line, 1);
-    assert_eq!(
-        document.skipped[0].reason,
-        "no claim in the declared verb lexicon"
-    );
+    assert_eq!(document.skipped[0].reason, "noun phrase, not a clause");
 
     let question = read_document("ask.md", "Is it true?\n", &|_| true);
     assert!(question.specs.is_empty());
