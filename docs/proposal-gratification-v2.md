@@ -1817,6 +1817,18 @@ unchanged (35/77, 34/75); the property corpus unchanged (25/56); the Undivided
 unchanged **18/2,536**, 0 chains, sound. Test:
 `a_multi_word_noun_head_chains`.
 
+**C7.82 a particular quantifier is not a universal definition (landed
+2026-12-04).** The WPI logic worksheet (`web.cs.wpi.edu/~dd/ALL/class-1.pdf`)
+exposed `Some professors are musicians` admitted as a definition, chaining with
+`Some musicians are golfers` to derive `Some professors are golfers` — an
+invalid particular syllogism (undistributed middle). `particular_subject`
+(`some`, `many`, `most`, `few`, `several`, `certain`, `various`, `a few`) now
+blocks the copula definition and `has` paths. Measured: **102 admitted, 24
+entailed, 3 kind-of chains, 0 property, 2 removed, UDR 0, sound** (was 106/26/4;
+the invalid chain is gone). The Undivided is **18/2,533**, 0 chains, sound
+(admitted 2,536 -> 2,533; entailed unchanged). Taxonomies unchanged (35/77,
+34/75, 25/56).
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,

@@ -462,6 +462,16 @@ fn is_copula_token(token: &str) -> bool {
     )
 }
 
+/// A particular quantifier (`some`, `most`, ...) makes a claim particular;
+/// it is not a universal class definition and cannot seed a chain.
+fn particular_subject(tokens: &[String]) -> bool {
+    let first = tokens.first().map(String::as_str);
+    matches!(
+        first,
+        Some("some" | "many" | "most" | "few" | "several" | "certain" | "various")
+    ) || (matches!(first, Some("a" | "an")) && tokens.get(1).map(String::as_str) == Some("few"))
+}
+
 /// A subject span that keeps a leading determiner when it coordinates two
 /// nouns (`a and b`, not `and b`); otherwise the ordinary noun phrase. A
 /// leading inferential adverb (`Therefore, camels are animals`) is discourse,
@@ -497,6 +507,7 @@ fn definitions(
     nouns: Option<&crate::wordnet::WordNet>,
 ) -> Vec<PatternParse> {
     let mut out = Vec::new();
+    let particular = particular_subject(tokens);
     // A bounded relative subject: `All that is clear about X is that ...`.
     // The relative clause is part of the subject span; the matrix copula is
     // the last one, after the relative clause. A complementizer `that` after a
@@ -628,6 +639,7 @@ fn definitions(
         let noun_phrase =
             tokens[index] == "are" && (object_words >= 2 || bare_noun) && !adverb && !preposition;
         if words.len() <= 4
+            && !particular
             && !clause
             && !repeated
             && !verb_in_subject
@@ -733,7 +745,8 @@ fn definitions(
     {
         let subject = subject_phrase(&tokens[..index]);
         let object = phrase(&tokens[index + 1..], false);
-        if !is_discourse_subject(&subject)
+        if !particular
+            && !is_discourse_subject(&subject)
             && subject.split_whitespace().count() <= 8
             && !object.is_empty()
         {
@@ -1641,6 +1654,22 @@ mod tests {
         assert!(
             thought.iter().all(|parse| parse.subject != "dog"),
             "{thought:?}"
+        );
+    }
+
+    #[test]
+    fn a_particular_quantifier_is_not_a_universal_definition() {
+        let particular = parse_sentence("Some professors are musicians.", 1, &verbs());
+        assert!(
+            particular.iter().all(|parse| parse.pattern != "definition"),
+            "{particular:?}"
+        );
+        let universal = parse_sentence("All professors are musicians.", 1, &verbs());
+        assert!(
+            universal
+                .iter()
+                .any(|parse| parse.subject == "professors" && parse.object == "musicians"),
+            "{universal:?}"
         );
     }
 

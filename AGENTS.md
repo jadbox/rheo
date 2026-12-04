@@ -1016,6 +1016,20 @@ review rules for every change.
     `a_multi_word_noun_head_chains`. Falsifier: an adjective object is admitted
     as a kind-of chain, or a multi-word noun head is refused.
 
+104. **A particular quantifier is not a universal definition.**
+    The WPI logic worksheet (`web.cs.wpi.edu/~dd/ALL/class-1.pdf`) exposed `Some
+    professors are musicians` admitted as a definition, chaining with `Some
+    musicians are golfers` to derive `Some professors are golfers` — an invalid
+    particular syllogism (undistributed middle). `particular_subject` (`some`,
+    `many`, `most`, `few`, `several`, `certain`, `various`, `a few`) now blocks
+    the copula definition and `has` paths. Measured: **102 admitted, 24 entailed,
+    3 kind-of chains, 0 property, 2 removed, UDR 0, sound** (was 106/26/4; the
+    invalid chain is gone). The Undivided is **18/2,533**, 0 chains, sound
+    (admitted 2,536 -> 2,533; entailed unchanged). Taxonomies unchanged (35/77,
+    34/75, 25/56). Test: `a_particular_quantifier_is_not_a_universal_definition`.
+    Falsifier: a `Some` premise is used as a universal chain premise, or a
+    universal `All` definition is refused.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
