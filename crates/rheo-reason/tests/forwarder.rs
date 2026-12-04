@@ -137,3 +137,12 @@ fn a_crate_visible_wrapper_is_refused() {
         "pub(crate) fn forward(x: i32) -> i32 { base(x) }\n\nfn base(x: i32) -> i32 { x }\n";
     assert!(forwarder(source, "forward").is_none());
 }
+
+#[test]
+fn the_entry_point_is_never_a_wrapper() {
+    let source = "fn run() { let _ = 1; }\n\nfn main() {\n    run()\n}\n";
+    assert!(forwarder(source, "main").is_none());
+    assert!(identity(source, "main").is_none());
+    let (reduced, removed) = reduce_forwarders(source);
+    assert!(reduced.contains("fn main()"), "{removed:?}\n{reduced}");
+}

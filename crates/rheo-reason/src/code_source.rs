@@ -478,7 +478,9 @@ fn private_free(source: &str, at: usize) -> bool {
 
 /// The named function's forwarder form, or `None` when it is not one.
 pub fn forwarder(source: &str, name: &str) -> Option<Forwarder> {
-    if name.contains('.') {
+    // `main` is an entry point, not a wrapper: eliding it would leave the
+    // program with no entry.
+    if name.contains('.') || name == "main" {
         return None;
     }
     let at = function_entries(source)
@@ -508,7 +510,7 @@ pub fn forwarder(source: &str, name: &str) -> Option<Forwarder> {
 /// The named function's identity form, or `None` when its whole body is not
 /// its sole parameter.
 pub fn identity(source: &str, name: &str) -> Option<Identity> {
-    if name.contains('.') {
+    if name.contains('.') || name == "main" {
         return None;
     }
     let at = function_entries(source)
