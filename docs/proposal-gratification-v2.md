@@ -1522,6 +1522,13 @@ admitted antecedent for a deictic opener. Measured: Undivided **60.2%**
 (367,271 chars), **1,211** paragraphs, **50** headings, **205** antecedents;
 lossless witness sound. The antecedent is a heuristic, not a resolved referent.
 
+**C7.50 one identifier predicate (landed 2026-12-03).** The engine's
+`block::identifier` and the Rust emitter's `is_identifier` were byte-identical.
+The engine owns it, `rheo_reason::adapter` re-exports it, and the emitter
+imports it: **5 insertions / 16 deletions (net -11 lines)**, `rheo-reason` +
+`rheo-rust` green. The one-definition oracle is
+`crates/rheo-rust/tests/one_identifier.rs`.
+
 **C7.49 next law (P0): equation law spans in the core.** The book's laws are
 equations, and the reader drops them as unparsed. Keep an OCR equation span
 (`=` or `(N.N)`) in the core with its page citation, even when it is not

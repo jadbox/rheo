@@ -685,6 +685,15 @@ review rules for every change.
     Falsifier: a page is one blob, a numbered heading disappears, or a deictic
     opener has no antecedent.
 
+71. **One identifier predicate; the emitter imports it.** The engine's
+    `block::identifier` and the Rust emitter's `is_identifier` were
+    byte-identical. The engine owns the predicate, `rheo_reason::adapter`
+    re-exports it, and the emitter imports it: **5 insertions / 16 deletions
+    (net -11 lines)**, `rheo-reason` + `rheo-rust` green. The one-definition
+    oracle is `crates/rheo-rust/tests/one_identifier.rs`. This is a duplicate
+    operation cut, not a 25–50% essential rewrite. Falsifier: a second
+    predicate returns, or the adapter reaches past the thin API.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

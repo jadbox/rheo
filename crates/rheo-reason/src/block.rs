@@ -1121,7 +1121,7 @@ pub fn place(text: &str) -> bool {
     depth == 0
 }
 
-fn identifier(text: &str) -> bool {
+pub fn identifier(text: &str) -> bool {
     !text.is_empty()
         && text
             .chars()

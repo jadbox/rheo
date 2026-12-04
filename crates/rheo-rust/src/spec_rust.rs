@@ -6,9 +6,9 @@
 use rheo_reason::adapter::Value;
 use rheo_reason::adapter::matching_brace;
 use rheo_reason::adapter::{
-    Effect, Generated, Spec, bridge_relation, declared_signature, ident, literal_kind,
-    normalize_mechanism, plain_ident, project_prose, render_prose, slot_name, state_guard,
-    state_name, type_kind,
+    Effect, Generated, Spec, bridge_relation, declared_signature, ident,
+    identifier as is_identifier, literal_kind, normalize_mechanism, plain_ident, project_prose,
+    render_prose, slot_name, state_guard, state_name, type_kind,
 };
 use std::collections::BTreeMap;
 
@@ -2118,17 +2118,6 @@ fn closure_pattern(text: &str) -> bool {
     let text = text.trim();
     let rest = text.strip_prefix('&').map(str::trim_start).unwrap_or(text);
     is_identifier(rest) || (rest.starts_with('(') && rest.ends_with(')'))
-}
-
-fn is_identifier(text: &str) -> bool {
-    !text.is_empty()
-        && text
-            .chars()
-            .next()
-            .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_')
-        && text
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
 }
 
 /// A derived test for one integer parameter: evaluate the body at 3.
