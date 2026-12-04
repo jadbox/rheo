@@ -1451,14 +1451,15 @@ fn lsp_dead_code(
             }
         };
         for name in rheo_code::code_reader::function_names(language, source) {
-            // An entry point is called from outside the file (the test
-            // harness, a consumer): never a dead candidate.
-            if rheo_code::code_reader::entry_point(language, source, &name) {
-                continue;
-            }
             let (container, bare) = name
                 .rsplit_once(['.', ':'])
                 .map_or((None, name.as_str()), |(head, tail)| (Some(head), tail));
+            // An entry point is called from outside the file (the test
+            // harness, `main`, a consumer): never a dead candidate. The check
+            // uses the bare name so a nested `#[test]` is seen.
+            if rheo_code::code_reader::entry_point(language, source, bare) {
+                continue;
+            }
             let symbol = symbols.iter().find(|symbol| {
                 symbol.name == bare
                     && container

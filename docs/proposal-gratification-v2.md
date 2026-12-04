@@ -1762,6 +1762,16 @@ engine's own duplicate cuts remain the real wins: C7.74 (net -9) and C7.75 (net
 -21). A 25-50% feature deletion needs a product with a genuinely redundant
 feature; canonical public crates do not have one.
 
+**C7.77 the dead-code audit excludes entry points and tests (landed
+2026-12-04).** The audit called `entry_point` with the qualified name, so a
+nested `#[test]` slipped through, and `main` had no rule. `code_reader::
+entry_point` now treats `main` as an entry point; `lsp_dead_code` checks the
+**bare** name; `rheo_rust::code_prose::entry_point` scans for a `#[test]`/
+`#[cfg(test)]` attribute above the `fn`, including inside `mod tests`. Measured:
+`zoxide` **112 functions / 0 candidates** (was 1, the `#[test]`); `sd-cli`
+**2 / 0** (was `main`); `sd/src` 46/0; `semver` 88/0. Test:
+`main_and_nested_tests_are_entry_points`.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,

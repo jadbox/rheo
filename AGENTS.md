@@ -951,6 +951,18 @@ review rules for every change.
     production function or module and a green suite is found, or an audit
     candidate is a non-test, non-main function.
 
+99. **The dead-code audit excludes entry points and tests.**
+    The audit called `entry_point` with the qualified name, so a nested
+    `#[test]` slipped through, and `main` had no rule. `code_reader::entry_point`
+    now treats `main` as an entry point; `lsp_dead_code` checks the **bare**
+    name; `rheo_rust::code_prose::entry_point` scans for a `#[test]`/
+    `#[cfg(test)]` attribute above the `fn`, including inside `mod tests`.
+    Measured: `zoxide` **112 functions / 0 candidates** (was 1, the `#[test]`);
+    `sd-cli` **2 / 0** (was `main`); `sd/src` 46/0; `semver` 88/0. Test:
+    `main_and_nested_tests_are_entry_points`. Falsifier: a `#[test]` or `main`
+    is reported as a dead candidate, or a real production dead function is
+    excluded.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

@@ -288,6 +288,10 @@ pub fn function_names(language: Language, source: &str) -> Vec<String> {
 /// it, not a name in this source, so it is never a dead candidate. The *law* is
 /// one line here; each adapter owns its own spelling of it.
 pub fn entry_point(language: Language, source: &str, name: &str) -> bool {
+    // `main` is the process entry point in every supported language.
+    if name == "main" {
+        return true;
+    }
     match language {
         Language::Rust => rheo_rust::code_prose::entry_point(source, name),
         Language::TypeScript => rheo_ts::entry_point(source, name),
@@ -912,6 +916,13 @@ fn propagated_call(block: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn main_and_nested_tests_are_entry_points() {
+        assert!(entry_point(Language::Rust, "fn main() {}", "main"));
+        let source = "mod tests {\n    #[test]\n    fn checks() {}\n}\n";
+        assert!(entry_point(Language::Rust, source, "checks"));
+    }
 
     #[test]
     fn a_ts_constructor_returns_its_class() {

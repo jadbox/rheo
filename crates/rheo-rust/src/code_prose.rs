@@ -322,7 +322,31 @@ thread_local! {
 /// test harness through `#[test]`, a proc-macro test through `#[apply(...)]`).
 /// An entry point is called from outside the file, so it is never a dead
 /// candidate.
+/// A function annotated as a test (including inside `mod tests`) is called by
+/// the test harness, not production code.
+fn is_test_function(source: &str, name: &str) -> bool {
+    let needle = format!("fn {name}(");
+    source.match_indices(&needle).any(|(at, _)| {
+        let mut found = false;
+        for line in source[..at].lines().rev() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with("///") || line.starts_with("//!") {
+                continue;
+            }
+            if line.starts_with("#[") {
+                found |= line.contains("test");
+            } else {
+                break;
+            }
+        }
+        found
+    })
+}
+
 pub fn entry_point(source: &str, name: &str) -> bool {
+    if is_test_function(source, name) {
+        return true;
+    }
     let Some(slice) = rheo_reason::adapter::function_slice(source, name) else {
         return false;
     };
