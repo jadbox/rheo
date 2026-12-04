@@ -1,0 +1,1221 @@
+//! The one algebraic contract IR: eight primitives that carry both a code body
+//! and a prose law.
+//!
+//! The `Body` enum is a syntax catalogue: one variant per shape an adapter
+//! happened to read. `CoreIR` is the operation algebra those shapes are
+//! projections of. The two are related by a lowering, not a parallel list:
+//! every `Body` lowers to a `CoreIR`, and the canonical key is computed on the
+//! lowered term. A shape that needs a ninth primitive is a design error; a
+//! shape that needs a new *operation name* is data.
+//!
+//! Eight primitives:
+//!
+//! 1. `Atom` — a literal, a bound variable, or a place (a collection).
+//! 2. `App` — a named operation applied to arguments; the operation is data.
+//! 3. `Let` — a binding in a scope.
+//! 4. `Branch` — a guard, a then-term, and an otherwise-term.
+//! 5. `Fold` — a catamorphism over a source; subsumes reduce, map, filter,
+//!    quantify, first, and argmin.
+//! 6. `Loop` — an unfold: a header, a body, and an optional completion.
+//! 7. `Seq` — ordered effects.
+//! 8. `Law` — a quantified claim or contract with a modality, interval, and
+//!    span. The prose and the code signature are the same primitive.
+//!
+//! The span is provenance, not identity: `key()` ignores it.
+
+use crate::block::{Cond, Expr, Stmt};
+use crate::spec::Span;
+use crate::synth_body::{Body, Filter, Reduction, StateGuard, StateRelation, Transform};
+
+/// A `CoreIR` node with optional provenance. The span is traceability, not
+/// veracity: two terms with one shape have one key whatever their spans.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CoreIR {
+    pub node: Node,
+    pub span: Option<Span>,
+}
+
+/// The eight primitives. Every variant is orthogonal: no variant is a
+/// spelling of another.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Node {
+    Atom(Atom),
+    App {
+        op: String,
+        args: Vec<CoreIR>,
+    },
+    Let {
+        name: String,
+        value: Box<CoreIR>,
+        body: Box<CoreIR>,
+    },
+    Branch {
+        guard: Box<CoreIR>,
+        then: Box<CoreIR>,
+        other: Box<CoreIR>,
+    },
+    Fold(Fold),
+    Loop(Loop),
+    Seq(Vec<CoreIR>),
+    Law(Law),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Atom {
+    /// A literal or a quoted expression: the source's own text.
+    Lit(String),
+    /// A bound name (a closure parameter, a loop pattern, a binder).
+    Var(String),
+    /// A place: a collection or a mutable location.
+    Place(String),
+}
+
+/// The universal catamorphism. `source` is the collection together with any
+/// map/filter pipeline; `step` is the combining operation's name; `params` are
+/// the step's own policy (target, tie, key domain, binders); `guard` scopes
+/// the step per element.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Fold {
+    pub init: Option<Box<CoreIR>>,
+    pub source: Box<CoreIR>,
+    pub step: String,
+    pub params: Vec<CoreIR>,
+    pub guard: Option<Box<CoreIR>>,
+}
+
+/// An unfold, not a catamorphism: a loop whose header names the iteration and
+/// whose completion is the arm that runs when it ended without a break.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Loop {
+    pub header: Box<CoreIR>,
+    pub body: Box<CoreIR>,
+    pub completion: Option<Box<CoreIR>>,
+}
+
+/// A quantified claim or contract. The code signature is `params -> ret` with
+/// a modality; a prose norm is the same node with a `must`/`may` modality.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Law {
+    pub quantifiers: Vec<String>,
+    pub guard: Option<Box<CoreIR>>,
+    pub body: Box<CoreIR>,
+    pub modality: String,
+    pub interval: Option<(usize, usize)>,
+    pub span: Option<Span>,
+}
+
+impl CoreIR {
+    pub fn atom(atom: Atom) -> Self {
+        Self {
+            node: Node::Atom(atom),
+            span: None,
+        }
+    }
+
+    pub fn lit(text: impl Into<String>) -> Self {
+        Self::atom(Atom::Lit(text.into()))
+    }
+
+    pub fn var(name: impl Into<String>) -> Self {
+        Self::atom(Atom::Var(name.into()))
+    }
+
+    pub fn place(name: impl Into<String>) -> Self {
+        Self::atom(Atom::Place(name.into()))
+    }
+
+    pub fn app(op: impl Into<String>, args: Vec<CoreIR>) -> Self {
+        Self {
+            node: Node::App {
+                op: op.into(),
+                args,
+            },
+            span: None,
+        }
+    }
+
+    pub fn flag(value: bool) -> Self {
+        Self::lit(if value { "true" } else { "false" })
+    }
+
+    pub fn seq(items: Vec<CoreIR>) -> Self {
+        Self {
+            node: Node::Seq(items),
+            span: None,
+        }
+    }
+
+    pub fn with_span(mut self, span: Option<Span>) -> Self {
+        self.span = span;
+        self
+    }
+
+    /// The canonical identity: the node's shape, with no span and no source
+    /// layout. Deterministic and order-independent for a given tree.
+    pub fn key(&self) -> String {
+        let mut out = String::new();
+        self.write_key(&mut out);
+        out
+    }
+
+    fn write_key(&self, out: &mut String) {
+        match &self.node {
+            Node::Atom(atom) => match atom {
+                Atom::Lit(text) => {
+                    out.push_str("lit:");
+                    out.push_str(&format!("{text:?}"));
+                }
+                Atom::Var(name) => {
+                    out.push('?');
+                    out.push_str(&format!("{name:?}"));
+                }
+                Atom::Place(name) => {
+                    out.push('$');
+                    out.push_str(&format!("{name:?}"));
+                }
+            },
+            Node::App { op, args } => {
+                out.push_str(&format!("{op:?}"));
+                out.push('(');
+                for (index, arg) in args.iter().enumerate() {
+                    if index > 0 {
+                        out.push(',');
+                    }
+                    arg.write_key(out);
+                }
+                out.push(')');
+            }
+            Node::Let { name, value, body } => {
+                out.push_str("let(?");
+                out.push_str(&format!("{name:?}"));
+                out.push(',');
+                value.write_key(out);
+                out.push(',');
+                body.write_key(out);
+                out.push(')');
+            }
+            Node::Branch { guard, then, other } => {
+                out.push_str("branch(");
+                guard.write_key(out);
+                out.push(',');
+                then.write_key(out);
+                out.push(',');
+                other.write_key(out);
+                out.push(')');
+            }
+            Node::Fold(fold) => {
+                out.push_str("fold(");
+                match &fold.init {
+                    Some(init) => init.write_key(out),
+                    None => out.push('-'),
+                }
+                out.push(',');
+                fold.source.write_key(out);
+                out.push(',');
+                out.push_str(&format!("{:?}", fold.step));
+                for param in &fold.params {
+                    out.push(',');
+                    param.write_key(out);
+                }
+                if let Some(guard) = &fold.guard {
+                    out.push(',');
+                    guard.write_key(out);
+                }
+                out.push(')');
+            }
+            Node::Loop(loop_) => {
+                out.push_str("loop(");
+                loop_.header.write_key(out);
+                out.push(',');
+                loop_.body.write_key(out);
+                if let Some(completion) = &loop_.completion {
+                    out.push(',');
+                    completion.write_key(out);
+                }
+                out.push(')');
+            }
+            Node::Seq(items) => {
+                out.push_str("seq(");
+                for (index, item) in items.iter().enumerate() {
+                    if index > 0 {
+                        out.push(';');
+                    }
+                    item.write_key(out);
+                }
+                out.push(')');
+            }
+            Node::Law(law) => {
+                out.push_str("law(");
+                for (index, quantifier) in law.quantifiers.iter().enumerate() {
+                    if index > 0 {
+                        out.push(',');
+                    }
+                    out.push_str(&format!("{quantifier:?}"));
+                }
+                out.push(';');
+                match &law.guard {
+                    Some(guard) => guard.write_key(out),
+                    None => out.push('-'),
+                }
+                out.push(';');
+                law.body.write_key(out);
+                out.push(';');
+                out.push_str(&law.modality);
+                out.push(';');
+                match law.interval {
+                    Some((start, end)) => out.push_str(&format!("{start}-{end}")),
+                    None => out.push('-'),
+                }
+                out.push(')');
+            }
+        }
+    }
+}
+
+/// The canonical `CoreIR` of a spelling-cleared `Body`. The caller clears the
+/// spelling first; this function is a total lowering, not a normalisation.
+pub fn lower_body(body: &Body) -> CoreIR {
+    match body {
+        Body::FoldBy(fold) => CoreIR {
+            node: Node::Fold(Fold {
+                init: Some(Box::new(CoreIR::lit(fold.identity.clone()))),
+                source: Box::new(CoreIR::place(fold.collection.clone())),
+                step: "fold_by".to_string(),
+                params: vec![
+                    CoreIR::var(fold.binder_a.clone()),
+                    CoreIR::var(fold.binder_b.clone()),
+                    CoreIR::lit(fold.value.clone()),
+                ],
+                guard: None,
+            }),
+            span: None,
+        },
+        Body::Reduce {
+            collection,
+            reduction,
+            transform,
+            identity,
+        } => CoreIR {
+            node: Node::Fold(Fold {
+                init: identity
+                    .as_ref()
+                    .map(|id| Box::new(CoreIR::lit(id.clone()))),
+                source: Box::new(CoreIR::app(
+                    "source",
+                    vec![
+                        CoreIR::place(collection.clone()),
+                        lower_transform(transform),
+                    ],
+                )),
+                step: reduction_name(*reduction),
+                params: Vec::new(),
+                guard: None,
+            }),
+            span: None,
+        },
+        Body::Transform(transform) => lower_transform(transform),
+        Body::Compute { left, op, right } => CoreIR::app(
+            format!("compute{op}"),
+            vec![CoreIR::lit(left.clone()), CoreIR::lit(right.clone())],
+        ),
+        Body::State(steps) => CoreIR::seq(steps.iter().map(lower_state_step).collect()),
+        Body::Guards { arms, otherwise } => branch(
+            arms.iter().map(|(condition, outcome)| {
+                (CoreIR::lit(condition.clone()), CoreIR::lit(outcome.clone()))
+            }),
+            CoreIR::lit(otherwise.clone()),
+        ),
+        Body::Restate { steps, tail } => {
+            let mut node = CoreIR::lit(tail.clone());
+            for (name, value) in steps.iter().rev() {
+                node = CoreIR {
+                    node: Node::Let {
+                        name: name.clone(),
+                        value: Box::new(CoreIR::lit(value.clone())),
+                        body: Box::new(node),
+                    },
+                    span: None,
+                };
+            }
+            node
+        }
+        Body::Quantify {
+            any,
+            pattern,
+            iter,
+            condition,
+        } => CoreIR {
+            node: Node::Fold(Fold {
+                init: Some(Box::new(CoreIR::flag(*any))),
+                source: Box::new(CoreIR::place(iter.clone())),
+                step: if *any { "any" } else { "all" }.to_string(),
+                params: vec![CoreIR::var(pattern.clone())],
+                guard: Some(Box::new(CoreIR::lit(condition.clone()))),
+            }),
+            span: None,
+        },
+        Body::First {
+            item,
+            collection,
+            condition,
+            default,
+        } => first_fold("first", item, collection, condition, default),
+        Body::FirstIndex {
+            item,
+            collection,
+            condition,
+            default,
+        } => first_fold("first_index", item, collection, condition, default),
+        Body::Quote { value } => CoreIR::lit(value.clone()),
+        Body::QuotientRemainder { value, divisor } => CoreIR::app(
+            "quotient_remainder",
+            vec![CoreIR::lit(value.clone()), CoreIR::lit(divisor.clone())],
+        ),
+        Body::DigitCount { value } => CoreIR::app("digit_count", vec![CoreIR::lit(value.clone())]),
+        Body::ArgMin {
+            transform,
+            key,
+            target,
+            tie,
+            order,
+            no_winner,
+        } => CoreIR {
+            node: Node::Fold(Fold {
+                init: None,
+                source: Box::new(lower_transform(transform)),
+                step: "argmin".to_string(),
+                params: vec![
+                    CoreIR::var(key.0.clone()),
+                    CoreIR::lit(key.1.clone()),
+                    CoreIR::lit(format!("{target:?}")),
+                    CoreIR::lit(format!("{tie:?}")),
+                    CoreIR::lit(format!("{order:?}")),
+                    CoreIR::lit(format!("{no_winner:?}")),
+                ],
+                guard: None,
+            }),
+            span: None,
+        },
+        Body::Fold {
+            iter,
+            method,
+            init,
+            acc,
+            tail,
+            prefix,
+        } => {
+            let fold = CoreIR {
+                node: Node::Fold(Fold {
+                    init: Some(Box::new(CoreIR::lit(init.clone()))),
+                    source: Box::new(CoreIR::place(iter.clone())),
+                    step: method.clone(),
+                    params: prefix
+                        .iter()
+                        .map(|(keyword, name, value)| {
+                            CoreIR::app(
+                                "prefix",
+                                vec![
+                                    CoreIR::lit(keyword.clone()),
+                                    CoreIR::var(name.clone()),
+                                    CoreIR::lit(value.clone()),
+                                ],
+                            )
+                        })
+                        .collect(),
+                    guard: None,
+                }),
+                span: None,
+            };
+            match (acc, tail) {
+                (Some(acc), Some(tail)) => CoreIR {
+                    node: Node::Let {
+                        name: acc.clone(),
+                        value: Box::new(fold),
+                        body: Box::new(CoreIR::lit(tail.clone())),
+                    },
+                    span: None,
+                },
+                _ => fold,
+            }
+        }
+        Body::ValueReturn { arms, default } => branch(
+            arms.iter().map(|(condition, value)| {
+                (CoreIR::lit(condition.clone()), CoreIR::lit(value.clone()))
+            }),
+            CoreIR::lit(default.clone()),
+        ),
+        Body::ValueDispatch {
+            scrutinee,
+            arms,
+            default,
+        } => branch(
+            arms.iter().map(|(pattern, value)| {
+                (
+                    CoreIR::app(
+                        "match",
+                        vec![CoreIR::lit(scrutinee.clone()), CoreIR::lit(pattern.clone())],
+                    ),
+                    CoreIR::lit(value.clone()),
+                )
+            }),
+            CoreIR::lit(default.clone().unwrap_or_default()),
+        ),
+        Body::Recover {
+            attempt,
+            error,
+            fallback,
+        } => CoreIR::app(
+            "recover",
+            vec![
+                CoreIR::lit(attempt.clone()),
+                CoreIR::lit(error.clone()),
+                CoreIR::lit(fallback.clone()),
+            ],
+        ),
+        Body::Render {
+            collection,
+            param,
+            value,
+            separator,
+        } => CoreIR::app(
+            "render",
+            vec![
+                CoreIR::place(collection.clone()),
+                CoreIR::var(param.clone()),
+                CoreIR::lit(value.clone()),
+                CoreIR::lit(separator.clone()),
+            ],
+        ),
+        Body::Join {
+            collection,
+            separator,
+        } => CoreIR::app(
+            "join",
+            vec![
+                CoreIR::place(collection.clone()),
+                CoreIR::lit(separator.clone()),
+            ],
+        ),
+        Body::ListJoin { values, separator } => CoreIR::app(
+            "list_join",
+            vec![
+                CoreIR::seq(
+                    values
+                        .iter()
+                        .map(|value| CoreIR::lit(value.clone()))
+                        .collect(),
+                ),
+                CoreIR::lit(separator.clone()),
+            ],
+        ),
+        Body::Scan {
+            source,
+            delimiter,
+            default,
+        } => CoreIR::app(
+            "scan",
+            vec![
+                CoreIR::lit(source.clone()),
+                CoreIR::lit(delimiter.clone()),
+                CoreIR::lit(default.clone()),
+            ],
+        ),
+        Body::LastSegment { source } => {
+            CoreIR::app("last_segment", vec![CoreIR::lit(source.clone())])
+        }
+        Body::PathTail { source } => CoreIR::app("path_tail", vec![CoreIR::lit(source.clone())]),
+        Body::GuardedJoin { terms, separator } => CoreIR::app(
+            "guarded_join",
+            vec![
+                CoreIR::seq(
+                    terms
+                        .iter()
+                        .map(|(value, excluded)| {
+                            CoreIR::app(
+                                "term",
+                                vec![CoreIR::lit(value.clone()), CoreIR::lit(excluded.clone())],
+                            )
+                        })
+                        .collect(),
+                ),
+                CoreIR::lit(separator.clone()),
+            ],
+        ),
+        Body::JsonPairs { source } => CoreIR::app("json_pairs", vec![CoreIR::lit(source.clone())]),
+        Body::EmptyDefault { ty } => CoreIR::app("empty_default", vec![CoreIR::lit(ty.clone())]),
+        Body::Utf8Slice { source } => CoreIR::app("utf8_slice", vec![CoreIR::lit(source.clone())]),
+        Body::WriteBackwards { value, out } => CoreIR::app(
+            "write_backwards",
+            vec![CoreIR::lit(value.clone()), CoreIR::place(out.clone())],
+        ),
+        Body::Fallback { values, default } => CoreIR::app(
+            "fallback",
+            vec![
+                CoreIR::seq(
+                    values
+                        .iter()
+                        .map(|value| CoreIR::lit(value.clone()))
+                        .collect(),
+                ),
+                CoreIR::lit(default.clone()),
+            ],
+        ),
+        Body::FilterJoin {
+            collection,
+            param,
+            condition,
+            map,
+            separator,
+        } => CoreIR::app(
+            "filter_join",
+            vec![
+                CoreIR::place(collection.clone()),
+                CoreIR::var(param.clone()),
+                CoreIR::lit(condition.clone()),
+                map.as_ref().map_or_else(
+                    || CoreIR::lit("-"),
+                    |(name, value)| {
+                        CoreIR::app(
+                            "map",
+                            vec![CoreIR::var(name.clone()), CoreIR::lit(value.clone())],
+                        )
+                    },
+                ),
+                CoreIR::lit(separator.clone()),
+            ],
+        ),
+        Body::Sequence { stmts, tail } => {
+            let mut items: Vec<CoreIR> = stmts.iter().map(lower_stmt).collect();
+            if let Some(tail) = tail {
+                items.push(CoreIR::lit(tail.clone()));
+            }
+            CoreIR::seq(items)
+        }
+        Body::SequenceBody { stmts, tail } => {
+            let mut items: Vec<CoreIR> = stmts.iter().map(lower_stmt).collect();
+            items.push(lower_body(tail));
+            CoreIR::seq(items)
+        }
+        Body::LoopThen {
+            seed,
+            init,
+            pattern,
+            iter,
+            sum,
+            value,
+            steps,
+            tail,
+        } => CoreIR {
+            node: Node::Loop(Loop {
+                header: Box::new(CoreIR::app(
+                    "for",
+                    vec![
+                        CoreIR::lit(seed.clone()),
+                        CoreIR::lit(init.clone()),
+                        CoreIR::var(pattern.clone()),
+                        CoreIR::place(iter.clone()),
+                        CoreIR::flag(*sum),
+                        CoreIR::lit(value.clone()),
+                    ],
+                )),
+                body: Box::new(CoreIR::seq(
+                    steps
+                        .iter()
+                        .map(|(name, value)| {
+                            CoreIR::app(
+                                "step",
+                                vec![CoreIR::lit(name.clone()), CoreIR::lit(value.clone())],
+                            )
+                        })
+                        .collect(),
+                )),
+                completion: Some(Box::new(CoreIR::lit(tail.clone()))),
+            }),
+            span: None,
+        },
+    }
+}
+
+fn reduction_name(reduction: Reduction) -> String {
+    match reduction {
+        Reduction::Sum => "sum",
+        Reduction::Product => "product",
+        Reduction::Max => "max",
+        Reduction::Min => "min",
+        Reduction::Count => "count",
+        Reduction::Average => "average",
+    }
+    .to_string()
+}
+
+fn first_fold(step: &str, item: &str, collection: &str, condition: &str, default: &str) -> CoreIR {
+    CoreIR {
+        node: Node::Fold(Fold {
+            init: Some(Box::new(CoreIR::lit(default.to_string()))),
+            source: Box::new(CoreIR::place(collection.to_string())),
+            step: step.to_string(),
+            params: vec![CoreIR::var(item.to_string())],
+            guard: Some(Box::new(CoreIR::lit(condition.to_string()))),
+        }),
+        span: None,
+    }
+}
+
+/// A branch cascade: the first matching guard's term, else the next, else the
+/// default. `Branch` is the same primitive for a boolean guard chain, a
+/// conditional value, and a dispatch on a scrutinee.
+fn branch(arms: impl Iterator<Item = (CoreIR, CoreIR)>, otherwise: CoreIR) -> CoreIR {
+    let mut node = otherwise;
+    let arms: Vec<(CoreIR, CoreIR)> = arms.collect();
+    for (guard, then) in arms.into_iter().rev() {
+        node = CoreIR {
+            node: Node::Branch {
+                guard: Box::new(guard),
+                then: Box::new(then),
+                other: Box::new(node),
+            },
+            span: None,
+        };
+    }
+    node
+}
+
+fn lower_transform(transform: &Transform) -> CoreIR {
+    let mut node = CoreIR::place(transform.collection.clone());
+    if let Some(filter) = &transform.filter {
+        node = CoreIR::app("filter", vec![node, lower_filter(filter)]);
+    }
+    if let Some((param, value)) = &transform.map {
+        node = CoreIR::app(
+            "map",
+            vec![node, CoreIR::var(param.clone()), CoreIR::lit(value.clone())],
+        );
+    }
+    for (flag, node_after) in [
+        (transform.map_ref, "map_ref"),
+        (transform.fallible, "fallible"),
+        (transform.copied, "copied"),
+        (transform.cloned, "cloned"),
+    ] {
+        if flag {
+            node = CoreIR::app(node_after, vec![node]);
+        }
+    }
+    if !transform.prefix.is_empty() {
+        node = CoreIR::app(
+            "let_prefix",
+            vec![
+                CoreIR::seq(transform.prefix.iter().map(lower_stmt).collect()),
+                node,
+            ],
+        );
+    }
+    if let Some((a, b)) = &transform.binders {
+        node = CoreIR::app(
+            "binders",
+            vec![CoreIR::var(a.clone()), CoreIR::var(b.clone()), node],
+        );
+    }
+    node
+}
+
+fn lower_filter(filter: &Filter) -> CoreIR {
+    match filter {
+        Filter::Lt(threshold, binder) => CoreIR::app(
+            "lt",
+            vec![
+                CoreIR::lit(threshold.clone()),
+                optional_binder(binder.as_deref()),
+            ],
+        ),
+        Filter::Gt(threshold, binder) => CoreIR::app(
+            "gt",
+            vec![
+                CoreIR::lit(threshold.clone()),
+                optional_binder(binder.as_deref()),
+            ],
+        ),
+        Filter::Expr(predicate, binder) => CoreIR::app(
+            "filter_expr",
+            vec![
+                CoreIR::lit(predicate.clone()),
+                optional_binder(binder.as_deref()),
+            ],
+        ),
+    }
+}
+
+fn optional_binder(binder: Option<&str>) -> CoreIR {
+    binder.map_or_else(|| CoreIR::lit("-"), CoreIR::var)
+}
+
+fn lower_state_step(step: &crate::synth_body::StateStep) -> CoreIR {
+    CoreIR::app(
+        format!("state.{}", relation_name(step.relation)),
+        vec![
+            CoreIR::place(step.collection.clone()),
+            CoreIR::lit(step.value.clone()),
+            CoreIR::flag(step.code),
+            match &step.guard {
+                Some(guard) => lower_state_guard(guard),
+                None => CoreIR::lit("-"),
+            },
+        ],
+    )
+}
+
+fn lower_state_guard(guard: &StateGuard) -> CoreIR {
+    CoreIR::app(
+        "guard",
+        vec![
+            CoreIR::lit(guard.subject.clone()),
+            CoreIR::flag(guard.negated),
+            CoreIR::flag(guard.braced),
+        ],
+    )
+}
+
+fn relation_name(relation: StateRelation) -> &'static str {
+    match relation {
+        StateRelation::InsertFront => "insert_front",
+        StateRelation::Append => "append",
+        StateRelation::DropLast => "drop_last",
+        StateRelation::DropFirst => "drop_first",
+        StateRelation::Set => "set",
+        StateRelation::Add => "add",
+        StateRelation::Subtract => "subtract",
+        StateRelation::Multiply => "multiply",
+        StateRelation::Divide => "divide",
+        StateRelation::AppendText => "append_text",
+    }
+}
+
+fn lower_stmt(stmt: &Stmt) -> CoreIR {
+    match stmt {
+        Stmt::Let { decl, value } => CoreIR::app(
+            "stmt.let",
+            vec![CoreIR::lit(decl.clone()), lower_expr(value)],
+        ),
+        Stmt::Mutate {
+            collection,
+            op,
+            value,
+            guard,
+        } => CoreIR::app(
+            "stmt.mutate",
+            vec![
+                CoreIR::place(collection.clone()),
+                CoreIR::lit(relation_name(*op)),
+                value.as_ref().map_or_else(|| CoreIR::lit("-"), lower_expr),
+                guard.as_ref().map_or_else(|| CoreIR::lit("-"), lower_cond),
+            ],
+        ),
+        Stmt::Loop {
+            keyword,
+            pattern,
+            iter,
+            body,
+            completion,
+        } => CoreIR {
+            node: Node::Loop(Loop {
+                header: Box::new(CoreIR::app(
+                    "for",
+                    vec![
+                        CoreIR::lit(keyword.clone()),
+                        CoreIR::var(pattern.clone()),
+                        CoreIR::place(iter.clone()),
+                    ],
+                )),
+                body: Box::new(CoreIR::seq(body.iter().map(lower_stmt).collect())),
+                completion: completion
+                    .as_ref()
+                    .map(|items| Box::new(CoreIR::seq(items.iter().map(lower_stmt).collect()))),
+            }),
+            span: None,
+        },
+        Stmt::While {
+            cond,
+            body,
+            completion,
+        } => CoreIR {
+            node: Node::Loop(Loop {
+                header: Box::new(CoreIR::app("while", vec![CoreIR::lit(cond.clone())])),
+                body: Box::new(CoreIR::seq(body.iter().map(lower_stmt).collect())),
+                completion: completion
+                    .as_ref()
+                    .map(|items| Box::new(CoreIR::seq(items.iter().map(lower_stmt).collect()))),
+            }),
+            span: None,
+        },
+        Stmt::With {
+            keyword,
+            bindings,
+            body,
+        } => CoreIR::app(
+            "stmt.with",
+            vec![
+                CoreIR::lit(keyword.clone()),
+                CoreIR::seq(
+                    bindings
+                        .iter()
+                        .map(|(resource, binder)| {
+                            CoreIR::app(
+                                "binding",
+                                vec![CoreIR::lit(resource.clone()), CoreIR::var(binder.clone())],
+                            )
+                        })
+                        .collect(),
+                ),
+                CoreIR::seq(body.iter().map(lower_stmt).collect()),
+            ],
+        ),
+        Stmt::Try {
+            attempt,
+            handlers,
+            success,
+            finally,
+        } => CoreIR::app(
+            "stmt.try",
+            vec![
+                CoreIR::seq(attempt.iter().map(lower_stmt).collect()),
+                CoreIR::seq(
+                    handlers
+                        .iter()
+                        .map(|(kind, body)| {
+                            CoreIR::app(
+                                "handler",
+                                vec![
+                                    CoreIR::lit(kind.clone()),
+                                    CoreIR::seq(body.iter().map(lower_stmt).collect()),
+                                ],
+                            )
+                        })
+                        .collect(),
+                ),
+                success.as_ref().map_or_else(
+                    || CoreIR::lit("-"),
+                    |items| CoreIR::seq(items.iter().map(lower_stmt).collect()),
+                ),
+                finally.as_ref().map_or_else(
+                    || CoreIR::lit("-"),
+                    |items| CoreIR::seq(items.iter().map(lower_stmt).collect()),
+                ),
+            ],
+        ),
+        Stmt::When {
+            cond,
+            then,
+            otherwise,
+            braced,
+            else_braced,
+            chained,
+        } => CoreIR {
+            node: Node::Branch {
+                guard: Box::new(CoreIR::app(
+                    "cond",
+                    vec![
+                        CoreIR::lit(cond.clone()),
+                        CoreIR::flag(*braced),
+                        CoreIR::flag(*chained),
+                    ],
+                )),
+                then: Box::new(CoreIR::seq(then.iter().map(lower_stmt).collect())),
+                other: Box::new(CoreIR::app(
+                    "else",
+                    vec![
+                        CoreIR::flag(*else_braced),
+                        CoreIR::seq(otherwise.iter().map(lower_stmt).collect()),
+                    ],
+                )),
+            },
+            span: None,
+        },
+        Stmt::Store { value } => CoreIR::app("stmt.store", vec![CoreIR::lit(value.clone())]),
+        Stmt::ReturnIf { cond, value } => CoreIR::app(
+            "stmt.return_if",
+            vec![CoreIR::lit(cond.clone()), CoreIR::lit(value.clone())],
+        ),
+        Stmt::Return { value } => CoreIR::app("stmt.return", vec![CoreIR::lit(value.clone())]),
+        Stmt::Match { scrutinee, arms } => CoreIR::app(
+            "stmt.match",
+            vec![
+                CoreIR::lit(scrutinee.clone()),
+                CoreIR::seq(
+                    arms.iter()
+                        .map(|(pattern, body, tail, inline)| {
+                            CoreIR::app(
+                                "arm",
+                                vec![
+                                    CoreIR::lit(pattern.clone()),
+                                    CoreIR::seq(body.iter().map(lower_stmt).collect()),
+                                    tail.as_ref().map_or_else(
+                                        || CoreIR::lit("-"),
+                                        |value| CoreIR::lit(value.clone()),
+                                    ),
+                                    CoreIR::flag(*inline),
+                                ],
+                            )
+                        })
+                        .collect(),
+                ),
+            ],
+        ),
+        Stmt::Fold {
+            seed,
+            init,
+            pattern,
+            iter,
+            sum,
+            value,
+        } => CoreIR {
+            node: Node::Fold(Fold {
+                init: Some(Box::new(CoreIR::lit(init.clone()))),
+                source: Box::new(CoreIR::place(iter.clone())),
+                step: if *sum { "sum" } else { "product" }.to_string(),
+                params: vec![
+                    CoreIR::var(seed.clone()),
+                    CoreIR::var(pattern.clone()),
+                    CoreIR::lit(value.clone()),
+                ],
+                guard: None,
+            }),
+            span: None,
+        },
+    }
+}
+
+fn lower_expr(expr: &Expr) -> CoreIR {
+    match expr {
+        Expr::Text(text) => CoreIR::lit(text.clone()),
+        Expr::Code(text) => CoreIR::app("code", vec![CoreIR::lit(text.clone())]),
+        Expr::Binary { left, op, right } => CoreIR::app(
+            format!("binary{op}"),
+            vec![CoreIR::lit(left.clone()), CoreIR::lit(right.clone())],
+        ),
+        Expr::Pipeline {
+            transform,
+            reduction,
+            identity,
+        } => CoreIR::app(
+            "pipeline",
+            vec![
+                lower_transform(transform),
+                reduction.map_or_else(|| CoreIR::lit("-"), |r| CoreIR::lit(reduction_name(r))),
+                identity
+                    .as_ref()
+                    .map_or_else(|| CoreIR::lit("-"), |id| CoreIR::lit(id.clone())),
+            ],
+        ),
+        Expr::FoldBy(fold) => CoreIR::app(
+            "fold_by",
+            vec![
+                CoreIR::place(fold.collection.clone()),
+                CoreIR::var(fold.binder_a.clone()),
+                CoreIR::var(fold.binder_b.clone()),
+                CoreIR::lit(fold.value.clone()),
+                CoreIR::lit(fold.identity.clone()),
+            ],
+        ),
+    }
+}
+
+fn lower_cond(cond: &Cond) -> CoreIR {
+    CoreIR::app(
+        "cond",
+        vec![
+            CoreIR::lit(cond.text.clone()),
+            CoreIR::flag(cond.negated),
+            CoreIR::flag(cond.braced),
+        ],
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::synth_body::{ArgTarget, KeyDomain, KeyOrder, NoWinner, Tie};
+
+    fn reduce() -> Body {
+        Body::Reduce {
+            collection: "values".to_string(),
+            reduction: Reduction::Sum,
+            transform: Transform {
+                collection: "values".to_string(),
+                filter: None,
+                map: None,
+                map_ref: false,
+                fallible: false,
+                copied: false,
+                cloned: false,
+                prefix: Vec::new(),
+                binders: None,
+            },
+            identity: Some("0".to_string()),
+        }
+    }
+
+    #[test]
+    fn the_eight_primitives_are_orthogonal() {
+        let nodes = [
+            CoreIR::lit("x"),
+            CoreIR::app("f", vec![CoreIR::var("x")]),
+            CoreIR {
+                node: Node::Let {
+                    name: "x".to_string(),
+                    value: Box::new(CoreIR::lit("1")),
+                    body: Box::new(CoreIR::var("x")),
+                },
+                span: None,
+            },
+            CoreIR {
+                node: Node::Branch {
+                    guard: Box::new(CoreIR::lit("c")),
+                    then: Box::new(CoreIR::lit("a")),
+                    other: Box::new(CoreIR::lit("b")),
+                },
+                span: None,
+            },
+            lower_body(&reduce()),
+            CoreIR {
+                node: Node::Loop(Loop {
+                    header: Box::new(CoreIR::lit("for")),
+                    body: Box::new(CoreIR::seq(vec![])),
+                    completion: None,
+                }),
+                span: None,
+            },
+            CoreIR::seq(vec![CoreIR::lit("a")]),
+            CoreIR {
+                node: Node::Law(Law {
+                    quantifiers: vec!["x".to_string()],
+                    guard: None,
+                    body: Box::new(CoreIR::lit("p")),
+                    modality: "must".to_string(),
+                    interval: None,
+                    span: None,
+                }),
+                span: None,
+            },
+        ];
+        let keys: std::collections::BTreeSet<String> = nodes.iter().map(CoreIR::key).collect();
+        assert_eq!(
+            keys.len(),
+            nodes.len(),
+            "a primitive collapses into another"
+        );
+    }
+
+    #[test]
+    fn the_key_ignores_the_span() {
+        let span = Some(Span {
+            source: "doc.md".to_string(),
+            line: 7,
+        });
+        let bare = CoreIR::app("f", vec![CoreIR::lit("x")]);
+        assert_eq!(bare.clone().with_span(span.clone()).key(), bare.key());
+        assert_eq!(
+            bare.clone().with_span(span).key(),
+            CoreIR::app("f", vec![CoreIR::lit("x")]).key()
+        );
+    }
+
+    #[test]
+    fn a_reduce_is_a_fold_with_a_sum_step() {
+        let ir = lower_body(&reduce());
+        let Node::Fold(fold) = &ir.node else {
+            panic!("a reduce is not a fold: {ir:?}");
+        };
+        assert_eq!(fold.step, "sum");
+        assert_eq!(
+            fold.init.as_deref().map(CoreIR::key).as_deref(),
+            Some("lit:\"0\"")
+        );
+    }
+
+    #[test]
+    fn a_quote_is_an_atom_not_a_claim() {
+        let ir = lower_body(&Body::Quote {
+            value: "a + b".to_string(),
+        });
+        assert!(matches!(ir.node, Node::Atom(Atom::Lit(_))));
+        assert!(!ir.key().contains("law("), "a quote is not a law");
+    }
+
+    #[test]
+    fn a_guarded_count_sequence_lowers_to_a_fold() {
+        let stmts = vec![
+            Stmt::Let {
+                decl: "mut count".to_string(),
+                value: Expr::Code("0usize".to_string()),
+            },
+            Stmt::Loop {
+                keyword: "for".to_string(),
+                pattern: "task".to_string(),
+                iter: "tasks".to_string(),
+                body: vec![Stmt::When {
+                    cond: "!task.done".to_string(),
+                    then: vec![Stmt::Mutate {
+                        collection: "count".to_string(),
+                        op: StateRelation::Add,
+                        value: Some(Expr::Code("1".to_string())),
+                        guard: None,
+                    }],
+                    otherwise: Vec::new(),
+                    braced: true,
+                    else_braced: false,
+                    chained: false,
+                }],
+                completion: None,
+            },
+        ];
+        let body = Body::Sequence {
+            stmts,
+            tail: Some("count".to_string()),
+        };
+        assert!(matches!(body.lower().node, Node::Fold(_)));
+    }
+
+    #[test]
+    fn an_argmin_is_a_fold_with_its_policy() {
+        let body = Body::ArgMin {
+            transform: Transform {
+                collection: "times".to_string(),
+                filter: None,
+                map: None,
+                map_ref: false,
+                fallible: false,
+                copied: false,
+                cloned: false,
+                prefix: Vec::new(),
+                binders: None,
+            },
+            key: ("sample".to_string(), "(sample - time).abs()".to_string()),
+            target: ArgTarget::Index,
+            tie: Tie::First,
+            order: KeyOrder::Partial(KeyDomain::BelowPosInf),
+            no_winner: NoWinner::FirstIndex,
+        };
+        let ir = lower_body(&body);
+        let Node::Fold(fold) = &ir.node else {
+            panic!("an argmin is not a fold: {ir:?}");
+        };
+        assert_eq!(fold.step, "argmin");
+        assert_eq!(fold.params.len(), 6);
+    }
+
+    #[test]
+    fn two_bodies_of_one_operation_lower_to_one_key() {
+        let fold = Body::Fold {
+            iter: "values".to_string(),
+            method: "sum".to_string(),
+            init: "0".to_string(),
+            acc: None,
+            tail: None,
+            prefix: Vec::new(),
+        };
+        assert_eq!(
+            crate::synth_body::Body::lower(&fold).key(),
+            crate::synth_body::Body::lower(&reduce()).key()
+        );
+    }
+}

@@ -367,9 +367,9 @@ mod tests {
     #[test]
     fn a_certificate_names_the_canonical_body() {
         let sort = sort_first_certificate("events", "|event| event.page");
-        assert!(sort.op.contains("ArgMin"), "{}", sort.op);
-        assert!(sort.op.contains("target: Element"), "{}", sort.op);
-        assert!(sort.op.contains("order: Total"), "{}", sort.op);
+        assert!(sort.op.contains("argmin"), "{}", sort.op);
+        assert!(sort.op.contains("\"Element\""), "{}", sort.op);
+        assert!(sort.op.contains("\"Total\""), "{}", sort.op);
         let facts = ArgMinFacts {
             domain_below_pos_inf: true,
             first_tie: true,
@@ -378,9 +378,9 @@ mod tests {
             sentinel_dead: true,
         };
         let arg = argmin_certificate("times", "sample", "(sample - time).abs()", facts);
-        assert!(arg.op.contains("target: Index"), "{}", arg.op);
+        assert!(arg.op.contains("\"Index\""), "{}", arg.op);
         assert!(arg.op.contains("BelowPosInf"), "{}", arg.op);
-        assert!(arg.op.contains("no_winner: FirstIndex"), "{}", arg.op);
+        assert!(arg.op.contains("\"FirstIndex\""), "{}", arg.op);
     }
 
     #[test]

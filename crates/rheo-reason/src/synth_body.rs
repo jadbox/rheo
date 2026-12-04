@@ -500,9 +500,15 @@ impl Body {
     /// form project to the same key. The first certificate uses this identity;
     /// the receipt can recompute it from the body.
     pub fn key(&self) -> String {
+        self.lower().key()
+    }
+
+    /// The canonical algebraic term this body is. Spelling is cleared first;
+    /// the lowering is total, so a new `Body` variant must choose a primitive.
+    pub fn lower(&self) -> crate::core_ir::CoreIR {
         let mut body = self.clone();
         body.clear_spelling();
-        format!("{body:?}")
+        crate::core_ir::lower_body(&body)
     }
 
     fn clear_spelling(&mut self) {

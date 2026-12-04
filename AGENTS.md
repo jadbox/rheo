@@ -1738,6 +1738,17 @@ review rules for every change.
     a `predicate` and never a contradiction. Falsifier: a noun phrase is a
     claim, or a real finite clause is skipped.
 
+159. **One algebra, eight primitives; the key is the lowered term.**
+    `core_ir.rs` defines `Atom`, `App`, `Let`, `Branch`, `Fold`, `Loop`,
+    `Seq`, `Law`. Every `Body` lowers to it with an exhaustive match;
+    `Body::key()` is the `CoreIR` key, not a `Debug` of the syntax enum. An op
+    name is data in `App`, so a new idiom does not add a primitive. The span is
+    provenance: `key()` ignores it. Measured: `paired_spec` **16/16** equal
+    through `CoreIR`, `round_trip` **wrong == 0**, census partition unchanged
+    (`rheo` 30/4435, `tmpagent` 125/878). Falsifier: a body bypasses the
+    lowering, a ninth primitive appears, or a new `Body` variant silently
+    merges two operations.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

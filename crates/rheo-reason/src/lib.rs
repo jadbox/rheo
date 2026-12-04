@@ -26,6 +26,7 @@ pub mod context;
 pub mod contract;
 pub mod contract_py;
 pub mod contract_ts;
+pub mod core_ir;
 pub mod effect;
 pub mod error;
 pub mod evidence;
