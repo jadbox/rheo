@@ -5241,7 +5241,6 @@ mod fold_tests {
     }
 
     #[test]
-    #[test]
     fn a_disabled_sum_certificate_refuses_the_fusion() {
         let source = concat!(
             "let sf: f64 = pairs.iter().map(|(f, _)| *f).sum();\n",
