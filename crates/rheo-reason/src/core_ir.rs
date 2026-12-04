@@ -24,7 +24,7 @@
 //! The span is provenance, not identity: `key()` ignores it.
 
 use crate::block::{Cond, Expr, Stmt};
-use crate::spec::Span;
+use crate::spec::{Span, Spec, condition_key};
 use crate::synth_body::{Body, Filter, Reduction, StateGuard, StateRelation, Transform};
 
 /// A `CoreIR` node with optional provenance. The span is traceability, not
@@ -270,6 +270,75 @@ impl CoreIR {
             }
         }
     }
+}
+
+/// The laws a `Spec` states: one `Law` per guard/return pair, and one per
+/// predicate. This is the shared projection for a prose claim and a code
+/// body: the guard is `state_guards`' condition key, the body is the returned
+/// value (or the predicate). A claim matches a body only when every law it
+/// states is a law the body states.
+pub fn laws_from_spec(spec: &Spec) -> Vec<CoreIR> {
+    let mut laws = Vec::new();
+    let mut pending_guard: Option<String> = None;
+    for effect in &spec.effects {
+        match effect.kind {
+            "retif" | "if_value" => {
+                laws.push(law_node(
+                    Some(condition_key(&effect.subject)),
+                    value_key(&effect.object),
+                    &effect.span,
+                ));
+            }
+            "guard" => {
+                pending_guard = Some(match effect.relation.as_str() {
+                    "when" => condition_key(&effect.subject),
+                    _ => condition_key(&format!(
+                        "{} {} {}",
+                        effect.subject, effect.relation, effect.object
+                    )),
+                });
+            }
+            "return" => {
+                laws.push(law_node(
+                    pending_guard.take(),
+                    value_key(&effect.relation),
+                    &effect.span,
+                ));
+            }
+            "predicate" => {
+                laws.push(law_node(
+                    None,
+                    format!(
+                        "{} {} {}",
+                        effect.subject,
+                        value_key(&effect.relation),
+                        effect.object
+                    ),
+                    &effect.span,
+                ));
+            }
+            _ => {}
+        }
+    }
+    laws
+}
+
+fn law_node(guard: Option<String>, body: String, span: &Span) -> CoreIR {
+    CoreIR {
+        node: Node::Law(Law {
+            quantifiers: Vec::new(),
+            guard: guard.map(|condition| Box::new(CoreIR::lit(condition))),
+            body: Box::new(CoreIR::lit(body)),
+            modality: "must".to_string(),
+            interval: None,
+            span: Some(span.clone()),
+        }),
+        span: None,
+    }
+}
+
+fn value_key(text: &str) -> String {
+    text.trim().trim_matches('`').trim().to_string()
 }
 
 /// The canonical `CoreIR` of a spelling-cleared `Body`. The caller clears the
@@ -1201,6 +1270,53 @@ mod tests {
         };
         assert_eq!(fold.step, "argmin");
         assert_eq!(fold.params.len(), 6);
+    }
+
+    #[test]
+    fn a_prose_claim_and_a_body_retif_project_to_one_law() {
+        let prose = crate::spec::project_state_claim("claim", "returns `None` when `x` is empty")
+            .expect("prose");
+        let body = crate::spec::Spec {
+            claim: String::new(),
+            effects: vec![crate::spec::Effect {
+                kind: "retif",
+                subject: "x.is_empty()".to_string(),
+                relation: "then".to_string(),
+                object: "None".to_string(),
+                declaration: String::new(),
+                form: String::new(),
+                binders: String::new(),
+                span: Span {
+                    source: "body.rs".to_string(),
+                    line: 3,
+                },
+            }],
+        };
+        let keys = |spec: &crate::spec::Spec| {
+            laws_from_spec(spec)
+                .iter()
+                .map(CoreIR::key)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(keys(&prose), keys(&body), "the claim and the body differ");
+        // A different return value is a different law.
+        let wrong = crate::spec::project_state_claim("claim", "returns `0` when `x` is empty")
+            .expect("prose");
+        assert_ne!(keys(&prose), keys(&wrong));
+        // The span is provenance: it does not change the law's key.
+        let mut moved = body.clone();
+        moved.effects[0].span.line = 99;
+        assert_eq!(keys(&body), keys(&moved));
+    }
+
+    #[test]
+    fn a_predicate_claim_is_a_law() {
+        let spec =
+            crate::spec::project_claim("claim", "The door is open.", 1, &|word| word == "is")
+                .expect("predicate");
+        let laws = laws_from_spec(&spec);
+        assert_eq!(laws.len(), 1);
+        assert!(matches!(laws[0].node, Node::Law(_)));
     }
 
     #[test]

@@ -314,7 +314,9 @@ fn report(dir: &Path) -> Result<(), String> {
                 let claim = claim_contract(fact, path, *line, &spec);
                 let (status, detail) = match &claim {
                     Claim::Law { claim, .. } => ("claim law", format!(" — {claim}")),
-                    Claim::Finding { claim } => ("claim finding", format!(" — {claim}")),
+                    Claim::Finding { claim, prose, body } => {
+                        ("claim finding", format!(" — {claim} [{prose}] vs [{body}]"))
+                    }
                     Claim::BodyLaw { guard } => ("body law", format!(" — guard {guard}")),
                     Claim::PostState { binds } => ("post-state", format!(" — binds {binds}")),
                     Claim::Gap(reason) => ("body gap", format!(" — {reason}")),
@@ -332,14 +334,11 @@ fn report(dir: &Path) -> Result<(), String> {
                             contract_examples.push(format!("law `{anchor}` ({witness}): {claim}"));
                         }
                     }
-                    Claim::Finding { claim } => {
+                    Claim::Finding { claim, prose, body } => {
                         contract_findings += 1;
                         if contract_examples.len() < 3 {
-                            contract_examples.push(format!(
-                                "finding `{anchor}`: {claim} vs {}:{}",
-                                fact.file.display(),
-                                fact.name
-                            ));
+                            contract_examples
+                                .push(format!("finding `{anchor}`: {claim} [{prose}] vs [{body}]"));
                         }
                     }
                     Claim::BodyLaw { guard } => {
@@ -595,13 +594,17 @@ fn composition(fact: &rheo_rust::census::BodyFact) -> Composition {
 
 /// A glue procedure's body is a state `Spec`; the claim is the guide line at
 /// the anchor, and the code's own doc summary is the second witness.
+#[derive(Debug)]
 enum Claim {
     Law {
         claim: String,
         witness: &'static str,
     },
+    /// A claim and the body state differ: two citations, never one.
     Finding {
         claim: String,
+        prose: String,
+        body: String,
     },
     /// The doc/guide is silent; the body's own guard is the contract.
     BodyLaw {
@@ -616,7 +619,7 @@ enum Claim {
 
 fn claim_contract(
     fact: &rheo_rust::census::BodyFact,
-    guide: &std::path::Path,
+    guide_path: &std::path::Path,
     line: usize,
     body: &rheo_reason::spec::Spec,
 ) -> Claim {
@@ -624,7 +627,7 @@ fn claim_contract(
     let doc = fs::read_to_string(&fact.file)
         .ok()
         .and_then(|source| doc_text(&source, &fact.name));
-    let guide = guide_paragraph(guide, line);
+    let guide = guide_paragraph(guide_path, line);
     for (text, witness) in [
         doc.map(|text| (text, "doc")),
         guide.map(|text| (text, "guide")),
@@ -635,15 +638,22 @@ fn claim_contract(
         let Some((claim, spec)) = state_claim_in(&text) else {
             continue;
         };
-        let guards = rheo_reason::spec::state_guards(&spec);
-        if guards.is_empty() {
+        if rheo_reason::spec::state_guards(&spec).is_empty() {
             continue;
         }
-        let matched = guards.iter().all(|guard| body_guards.contains(guard));
+        let matched = laws_match(&spec, body);
+        let prose_citation = match witness {
+            "guide" => format!("{}:{line}", guide_path.display()),
+            _ => fact.file.display().to_string(),
+        };
         return if matched {
             Claim::Law { claim, witness }
         } else {
-            Claim::Finding { claim }
+            Claim::Finding {
+                claim,
+                prose: prose_citation,
+                body: format!("{}:{}", fact.file.display(), fact.name),
+            }
         };
     }
     if !body_guards.is_empty() {
@@ -663,6 +673,18 @@ fn claim_contract(
         };
     }
     Claim::Gap("no claim; body has no guard or bind")
+}
+
+/// A claim's laws are a subset of the body's laws: the guard and the returned
+/// value must both be stated by the body, not the guard alone.
+fn laws_match(prose: &rheo_reason::spec::Spec, body: &rheo_reason::spec::Spec) -> bool {
+    use std::collections::BTreeSet;
+    let body_keys: BTreeSet<String> = rheo_reason::core_ir::laws_from_spec(body)
+        .iter()
+        .map(rheo_reason::core_ir::CoreIR::key)
+        .collect();
+    let claimed = rheo_reason::core_ir::laws_from_spec(prose);
+    !claimed.is_empty() && claimed.iter().all(|law| body_keys.contains(&law.key()))
 }
 
 /// The first sentence of a doc/guide text that is a state claim.
@@ -784,6 +806,77 @@ mod tests {
         fs::write(make.join("Makefile"), "test:\n").expect("manifest");
         assert_eq!(discover(&make).map(|profile| profile.name), Some("make"));
         let _ = fs::remove_dir_all(&make);
+    }
+
+    #[test]
+    fn a_claim_finding_cites_the_claim_and_the_body() {
+        let dir = root("finding");
+        let readme = dir.join("README.md");
+        fs::write(&readme, "returns `0` when `x` is empty.\n").expect("readme");
+        let source = dir.join("lib.rs");
+        fs::write(&source, "pub fn f() {}\n").expect("source");
+        let fact = rheo_rust::census::BodyFact {
+            file: source.clone(),
+            name: "f".to_string(),
+            class: rheo_rust::census::Class::NonOperation("sequence"),
+            key: None,
+            ret: None,
+            owner: None,
+            chars: 0,
+        };
+        let body = rheo_reason::spec::Spec {
+            claim: String::new(),
+            effects: vec![rheo_reason::spec::Effect {
+                kind: "retif",
+                subject: "x.is_empty()".to_string(),
+                relation: "then".to_string(),
+                object: "None".to_string(),
+                declaration: String::new(),
+                form: String::new(),
+                binders: String::new(),
+                span: rheo_reason::spec::Span {
+                    source: "lib.rs".to_string(),
+                    line: 1,
+                },
+            }],
+        };
+        let claim = super::claim_contract(&fact, &readme, 1, &body);
+        let super::Claim::Finding {
+            prose, body: cited, ..
+        } = claim
+        else {
+            panic!("a mismatched return must be a finding: {claim:?}");
+        };
+        assert!(prose.ends_with("README.md:1"), "{prose}");
+        assert!(cited.ends_with("lib.rs:f"), "{cited}");
+
+        // The same value is the law: the guard and the return agree.
+        fs::write(&readme, "returns `None` when `x` is empty.\n").expect("readme");
+        let claim = super::claim_contract(&fact, &readme, 1, &body);
+        assert!(
+            matches!(claim, super::Claim::Law { .. }),
+            "a matching claim must be a law: {claim:?}"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_claim_must_match_the_guard_and_the_return() {
+        let prose =
+            rheo_reason::spec::project_state_claim("claim", "returns `None` when `x` is empty")
+                .expect("prose");
+        let same =
+            rheo_reason::spec::project_state_claim("body", "returns `None` when `x` is empty")
+                .expect("body");
+        assert!(super::laws_match(&prose, &same));
+        let wrong_value =
+            rheo_reason::spec::project_state_claim("body", "returns `0` when `x` is empty")
+                .expect("body");
+        assert!(!super::laws_match(&prose, &wrong_value));
+        let wrong_guard =
+            rheo_reason::spec::project_state_claim("body", "returns `None` when `x` is full")
+                .expect("body");
+        assert!(!super::laws_match(&prose, &wrong_guard));
     }
 
     #[test]

@@ -1749,6 +1749,18 @@ review rules for every change.
     lowering, a ninth primitive appears, or a new `Body` variant silently
     merges two operations.
 
+160. **A law is the guard and the return, in both projections.**
+    `core_ir::laws_from_spec` lowers a `Spec` to its `Law`s: a
+    `retif`/`if_value`, or a `guard`+`return`, is `Law { guard, body,
+    modality: must }`; a predicate is `Law { body, modality: must }`. A prose
+    claim matches a body only when every law it states is a law the body
+    states: the guard alone is not the contract. `condense` reports a mismatch
+    as a two-citation finding (`guide:line` vs `file:name`). Measured:
+    `condense ./` stays **0 claim laws, 1 claim finding**, now with both
+    citations; `returns None when x is empty` and a `retif` body share one
+    key, and a wrong return value is a finding. Falsifier: a claim with the
+    right guard and a wrong return is a law, or a finding cites one side.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
