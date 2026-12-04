@@ -34,7 +34,7 @@ fn a_string_append_is_not_a_sum() {
         append.ast_lifted
     );
     assert!(
-        append.operations.get("reduce").is_none(),
+        !append.operations.contains_key("reduce"),
         "a string += is not a numeric reduce: {:?}",
         append.operations
     );
