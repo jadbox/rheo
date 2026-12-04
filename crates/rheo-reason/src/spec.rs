@@ -1120,7 +1120,10 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
     // to 0; for each …`. The seed is stated first (the writer reads the first
     // bind as the reduction's identity); the other binds keep their order.
     // The owner name is no longer stated in the return effect; the claim carries it.
-    if let Some((prefix, (_name, acc, iter, var, value, op, tail, fallible, identity_text))) = fold
+    if let Some((
+        prefix,
+        (_name, acc, iter, var, value, op, tail, fallible, identity_text, guard),
+    )) = fold
     {
         let identity = !fallible
             && (value.trim_start_matches('*').trim() == var
@@ -1148,7 +1151,7 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
         if identity {
             effects.push(Effect {
                 form: String::new(),
-                binders: String::new(),
+                binders: guard.clone().unwrap_or_default(),
                 declaration: String::new(),
                 kind: "fold",
                 subject: var.clone(),
@@ -1157,6 +1160,11 @@ fn project_sentence(label: &str, text: &str) -> Result<Spec, String> {
                 span: span.clone(),
             });
         } else if !fallible {
+            // A guarded mapped reduce is a later slice; refuse it rather than
+            // lose the filter.
+            if guard.is_some() {
+                return Err("a guarded mapped reduce is not a fold".to_string());
+            }
             // A computed element is still the sentence's loop: `for each row
             // in rows, adds V to sum` emits the loop the sentence states, not
             // a map/reduce chain that hides it.
@@ -4577,6 +4585,7 @@ type Fold = (
     String,
     bool,
     String,
+    Option<String>,
 );
 
 /// Split a fold sentence after unrelated leading bindings:
@@ -4676,42 +4685,43 @@ fn fold_spec(text: &str, allowed: &[String]) -> Option<Fold> {
             .to_string()
     };
     let parts: Vec<&str> = text.split("; ").collect();
-    let parse_clause = |after_in: &str| -> Option<(String, String, String, &'static str)> {
-        // A guard before the accumulation filters the elements: the clause law
-        // states the loop (`when C, sets acc to acc + v`), and the writer may
-        // fold it. Taking the guard as part of the iterator emitted a fold over
-        // a name like `values, when x > 0`.
-        if let Some(comma) = after_in.find(", adds ") {
-            if after_in[..comma].contains(", when ") {
-                return None;
-            }
-            let after = after_in.get(comma + ", adds ".len()..)?;
-            let to = after.to_lowercase().find(" to ")?;
-            let value = clean(&after[..to]);
-            let op = if value == "1" { "count" } else { "sum" };
-            return Some((
-                clean(&after_in[..comma]),
-                value,
-                clean(&after[to + " to ".len()..]),
-                op,
-            ));
+    let split_guard = |before: &str| -> (String, Option<String>) {
+        match before.find(", when ") {
+            Some(at) => (
+                clean(&before[..at]),
+                Some(clean(&before[at + ", when ".len()..])),
+            ),
+            None => (clean(before), None),
         }
-        let comma = after_in.find(", multiplies ")?;
-        if after_in[..comma].contains(", when ") {
-            return None;
-        }
-        let after = after_in.get(comma + ", multiplies ".len()..)?;
-        let by = after.to_lowercase().find(" by ")?;
-        Some((
-            clean(&after_in[..comma]),
-            clean(&after[by + " by ".len()..]),
-            clean(&after[..by])
-                .trim_start_matches("multiplies ")
-                .trim()
-                .to_string(),
-            "product",
-        ))
     };
+    let parse_clause =
+        |after_in: &str| -> Option<(String, String, String, &'static str, Option<String>)> {
+            // A guard before the accumulation filters the elements: the clause
+            // law states the loop (`when C, adds v to acc`), and the writer may
+            // fold it.
+            if let Some(comma) = after_in.find(", adds ") {
+                let (iter, guard) = split_guard(&after_in[..comma]);
+                let after = after_in.get(comma + ", adds ".len()..)?;
+                let to = after.to_lowercase().find(" to ")?;
+                let value = clean(&after[..to]);
+                let op = if value == "1" { "count" } else { "sum" };
+                return Some((iter, value, clean(&after[to + " to ".len()..]), op, guard));
+            }
+            let comma = after_in.find(", multiplies ")?;
+            let (iter, guard) = split_guard(&after_in[..comma]);
+            let after = after_in.get(comma + ", multiplies ".len()..)?;
+            let by = after.to_lowercase().find(" by ")?;
+            Some((
+                iter,
+                clean(&after[by + " by ".len()..]),
+                clean(&after[..by])
+                    .trim_start_matches("multiplies ")
+                    .trim()
+                    .to_string(),
+                "product",
+                guard,
+            ))
+        };
 
     if parts.len() != 3 {
         return None;
@@ -4761,7 +4771,7 @@ fn fold_spec(text: &str, allowed: &[String]) -> Option<Fold> {
     let after_in = &after[in_at + " in ".len()..];
     // Sum updates read `<value> to <target>`; a product reads
     // `<target> by <value>`; both are the same accumulator law.
-    let (iter, value, target, op) = parse_clause(after_in)?;
+    let (iter, value, target, op, guard) = parse_clause(after_in)?;
     let tail = clean(parts[2].strip_prefix("returns ")?);
     // An index fold (`for i in 0..xs.length { acc += xs[i] }`) is the same
     // reduction over `xs`: the whole range visits every element once.
@@ -4771,7 +4781,10 @@ fn fold_spec(text: &str, allowed: &[String]) -> Option<Fold> {
     };
     let identity = if op == "product" { "1" } else { "0" };
     // `"" + x` is the same law as `0 + x`: one identity per operation.
-    if target != acc || init != identity && !(op == "sum" && string_identity && init.is_empty()) {
+    let identity_ok = init == identity
+        || crate::synth_body::exact_integer(&init, identity).is_some()
+        || (op == "sum" && string_identity && init.is_empty());
+    if target != acc || !identity_ok {
         return None;
     }
     // The element is the loop variable (one deref away, since iterating a
@@ -4840,6 +4853,7 @@ fn fold_spec(text: &str, allowed: &[String]) -> Option<Fold> {
         tail,
         fallible,
         identity_text,
+        guard,
     ))
 }
 

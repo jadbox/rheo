@@ -99,6 +99,18 @@ static ROWS: &[Row] = &[
         render: false,
     },
     Row {
+        name: "guarded_count_loop",
+        sentence: "keeps each `task` in `tasks` when `!task.done` and returns the count of them",
+        source: "pub fn pending_count(tasks: &[Task]) -> usize {\n    let mut count = 0usize;\n    for task in tasks {\n        if !task.done {\n            count += 1;\n        }\n    }\n    count\n}\n",
+        render: false,
+    },
+    Row {
+        name: "guarded_sum_loop",
+        sentence: "keeps each `x` in `xs` when `x > 0` and returns the sum of them",
+        source: "pub fn positive_sum(xs: &[i64]) -> i64 {\n    let mut acc = 0;\n    for x in xs {\n        if *x > 0 {\n            acc += *x;\n        }\n    }\n    acc\n}\n",
+        render: false,
+    },
+    Row {
         name: "guard_chain",
         sentence: "returns the sign plus two digits when k is at least 10; otherwise the sign plus one digit",
         source: "pub fn write_exponent2(k: i64, sign: i64) -> i64 {\n    if k >= 10 { 2 + sign } else { 1 + sign }\n}\n",

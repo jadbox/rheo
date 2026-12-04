@@ -260,7 +260,7 @@ impl Transform {
 
 /// An exact integer identity: `0`, `0usize`, `0i64`, `1`, ...; a float, a
 /// non-identity, or an expression is refused.
-fn exact_integer(text: &str, want: &str) -> Option<String> {
+pub(crate) fn exact_integer(text: &str, want: &str) -> Option<String> {
     let text = text.trim();
     if text.is_empty() || text.contains('.') || text.contains(['f', 'F']) {
         return None;
@@ -425,10 +425,11 @@ impl Body {
                 // different body. This is the operation identity, not a
                 // rewrite: the emitted body keeps the loop.
                 let plain = acc.is_none() && tail.is_none() && prefix.is_empty();
-                let reduce = matches!(
-                    (method.as_str(), init.as_str()),
-                    ("sum", "0") | ("product", "1") | ("count", "0")
-                );
+                let reduce = match method.as_str() {
+                    "sum" | "count" => exact_integer(init, "0").is_some(),
+                    "product" => exact_integer(init, "1").is_some(),
+                    _ => false,
+                };
                 if plain && reduce { "reduce" } else { "fold" }
             }
             Body::Recover { .. } => "recover",
@@ -571,13 +572,16 @@ impl Body {
                 // The key, not the emitted body, is normalized; a fold with a
                 // tail, an accumulator, or a prefix is a different body.
                 if acc.is_none() && tail.is_none() && prefix.is_empty() {
-                    let reduction = match (method.as_str(), init.as_str()) {
-                        ("sum", "0") => Some(Reduction::Sum),
-                        ("product", "1") => Some(Reduction::Product),
-                        ("count", "0") => Some(Reduction::Count),
+                    let reduction = match method.as_str() {
+                        "sum" => exact_integer(init, "0").map(|_| Reduction::Sum),
+                        "product" => exact_integer(init, "1").map(|_| Reduction::Product),
+                        "count" => exact_integer(init, "0").map(|_| Reduction::Count),
                         _ => None,
                     };
                     if let Some(reduction) = reduction {
+                        let identity =
+                            exact_integer(init, if method == "product" { "1" } else { "0" })
+                                .unwrap_or_else(|| init.clone());
                         *self = Body::Reduce {
                             collection: iter.clone(),
                             reduction,
@@ -592,7 +596,7 @@ impl Body {
                                 prefix: Vec::new(),
                                 binders: None,
                             },
-                            identity: Some(init.clone()),
+                            identity: Some(identity),
                         };
                         return;
                     }
@@ -2151,10 +2155,40 @@ fn fold_body(spec: &Spec) -> Result<Body, String> {
         ),
         None => None,
     };
+    let identity = match method.as_str() {
+        "product" => exact_integer(&init, "1").unwrap_or_else(|| init.clone()),
+        "sum" | "count" => exact_integer(&init, "0").unwrap_or_else(|| init.clone()),
+        _ => init.clone(),
+    };
+    let guard = fold.binders.trim();
+    if !guard.is_empty() {
+        let pattern = clean(&fold.subject);
+        let reduction = match method.as_str() {
+            "count" => Reduction::Count,
+            "product" => Reduction::Product,
+            _ => Reduction::Sum,
+        };
+        return Ok(Body::Reduce {
+            collection: iter.clone(),
+            reduction,
+            transform: Transform {
+                collection: iter,
+                filter: Some(Filter::Expr(guard.to_string(), Some(pattern))),
+                map: None,
+                map_ref: false,
+                fallible: false,
+                copied: false,
+                cloned: false,
+                prefix: Vec::new(),
+                binders: None,
+            },
+            identity: Some(identity),
+        });
+    }
     Ok(Body::Fold {
         iter,
         method,
-        init,
+        init: identity,
         acc,
         tail,
         prefix,

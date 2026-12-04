@@ -1448,6 +1448,17 @@ review rules for every change.
     Falsifier: a tailed or prefixed fold is
     merged with a plain reduce, or the emitted body changes.
 
+135. **A guarded accumulation is a filtered reduce.**
+    `parse_clause` reads the `, when C,` guard; the `fold` effect carries it in
+    `binders`; `fold_body` builds a `Reduce` with `Filter::Expr(C, Some(pattern))`
+    and the exact integer identity (`0usize` -> `0`). The same `exact_integer`
+    helper feeds the `Fold` key/operation. The real
+    `tmpagent/app-dogfood/src/stats.rs:5 pending_count` and a guarded sum are
+    one operation in prose and code; the paired table is **15 equal, 0 named
+    gaps**. A guarded **mapped** sum is refused by name; a mapped sum
+    (`LoopThen` vs `Reduce{Map}`) is the next slice. Falsifier: a guard is
+    dropped, a float/multi-accumulator is admitted, or the emitted loop changes.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
