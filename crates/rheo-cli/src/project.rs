@@ -184,6 +184,78 @@ fn report(dir: &Path) -> Result<(), String> {
             }
         }
     }
+    // The declared-vs-derived frontier: the guide's backticked names against
+    // the operation basis. Lexical first; a declared name with no body and a
+    // body with no declaration are both review items, not verdicts.
+    let anchors = crate::crawl::guide_anchors(&guides);
+    // The frontier is the operation basis, not every quote/sequence body: the
+    // smallest set of distinctions is what the guide can declare.
+    let operations: Vec<&rheo_rust::census::BodyFact> =
+        facts.iter().filter(|fact| fact.key.is_some()).collect();
+    // The declared side matches every body: a guide may name a function the
+    // reader quotes (a reader gap), not only the canonical operations.
+    let body_names: std::collections::BTreeSet<&str> = facts
+        .iter()
+        .flat_map(|fact| [Some(fact.name.as_str()), fact.owner.as_deref()])
+        .flatten()
+        .collect();
+    let matched = facts
+        .iter()
+        .filter(|fact| {
+            anchors.contains(&fact.name)
+                || fact
+                    .owner
+                    .as_deref()
+                    .is_some_and(|owner| anchors.contains(owner))
+        })
+        .count();
+    let operation_anchors: Vec<&String> = anchors
+        .iter()
+        .filter(|anchor| crate::crawl::is_operation_anchor(anchor))
+        .collect();
+    let declared_no_body: Vec<&String> = operation_anchors
+        .iter()
+        .filter(|anchor| !body_names.contains(anchor.as_str()))
+        .copied()
+        .collect();
+    println!(
+        "laws: {} guide anchors, {} operation-shaped, {} matched bodies, {} declared-with-no-body",
+        anchors.len(),
+        operation_anchors.len(),
+        matched,
+        declared_no_body.len()
+    );
+    if !declared_no_body.is_empty() {
+        let shown: Vec<&str> = declared_no_body
+            .iter()
+            .take(8)
+            .map(|name| name.as_str())
+            .collect();
+        println!("  declared-with-no-body: {}", shown.join(", "));
+    }
+    let mut undeclared: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    for fact in &operations {
+        let declared = anchors.contains(&fact.name)
+            || fact
+                .owner
+                .as_deref()
+                .is_some_and(|owner| anchors.contains(owner));
+        if !declared {
+            *undeclared.entry(fact.name.as_str()).or_default() += 1;
+        }
+    }
+    let mut frontier: Vec<(&str, usize)> = undeclared.into_iter().collect();
+    frontier.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+    println!(
+        "  operation-with-no-declaration: {} names; top: {}",
+        frontier.len(),
+        frontier
+            .iter()
+            .take(8)
+            .map(|(name, count)| format!("{name}({count})"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
     Ok(())
 }
 

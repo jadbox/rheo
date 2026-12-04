@@ -293,3 +293,92 @@ pub(crate) fn census(root: &Path) -> Vec<rheo_rust::census::BodyFact> {
     }
     facts
 }
+
+/// The guide's backticked identifiers: the laws, types, commands, and
+/// functions it names. It is a lexical anchor, not a semantic unification: a
+/// type, a command, and a function are all names. The report shows the match
+/// and the frontier; the semantic map is a later law.
+pub(crate) fn guide_anchors(paths: &[PathBuf]) -> std::collections::BTreeSet<String> {
+    let mut out = std::collections::BTreeSet::new();
+    for path in paths {
+        let Ok(text) = fs::read_to_string(path) else {
+            continue;
+        };
+        let mut inside = false;
+        let mut token = String::new();
+        for ch in text.chars() {
+            if ch == '`' {
+                if inside {
+                    // A code-shaped anchor: a qualified name, a call, or a
+                    // snake_case identifier. A single prose word in backticks
+                    // (`must`, `advance`) is not a declared operation.
+                    let code_shaped =
+                        token.contains("::") || token.contains('(') || token.contains('_');
+                    let name = token.rsplit([':', '.']).next().unwrap_or("").trim();
+                    let name = name.split('(').next().unwrap_or(name).trim();
+                    if code_shaped
+                        && !name.is_empty()
+                        && name.chars().any(|c| c.is_ascii_alphabetic())
+                        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                    {
+                        out.insert(name.to_string());
+                    }
+                    token.clear();
+                }
+                inside = !inside;
+            } else if inside {
+                token.push(ch);
+            }
+        }
+    }
+    out
+}
+
+/// An operation-shaped guide anchor: lowercase snake_case or a lower word of
+/// at least five letters. A CamelCase type, a one-letter word, a number, and a
+/// hex digest are not operation names; the report's declared frontier is the
+/// guide's operations, not every backticked token.
+pub(crate) fn is_operation_anchor(name: &str) -> bool {
+    let lower = name
+        .chars()
+        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+    let hex = name.len() >= 8 && name.chars().all(|c| c.is_ascii_hexdigit());
+    let short = name.len() < 5 && !name.contains('_');
+    lower && !hex && !short
+}
+
+#[cfg(test)]
+mod tests {
+    use super::guide_anchors;
+    use std::fs;
+
+    fn scratch(label: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("rheo-anchors-{label}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("dir");
+        dir
+    }
+
+    /// A backticked identifier is a guide anchor; a backticked number is not.
+    #[test]
+    fn guide_anchors_are_identifiers_not_numbers() {
+        let dir = scratch("identifiers");
+        let guide = dir.join("README.md");
+        fs::write(
+            &guide,
+            "See `Body::key`, `reduce_forwarders`, `0`, `0001`, and `3.1`.\n",
+        )
+        .expect("guide");
+        let anchors = guide_anchors(&[guide]);
+        assert!(anchors.contains("key"), "{anchors:?}");
+        assert!(anchors.contains("reduce_forwarders"), "{anchors:?}");
+        assert!(!anchors.contains("0"), "{anchors:?}");
+        assert!(!anchors.contains("0001"), "{anchors:?}");
+        assert!(super::is_operation_anchor("reduce_forwarders"));
+        assert!(super::is_operation_anchor("argmin"));
+        assert!(!super::is_operation_anchor("ArgMin"));
+        assert!(!super::is_operation_anchor("must"));
+        assert!(!super::is_operation_anchor("760890b2cc3471ee"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
