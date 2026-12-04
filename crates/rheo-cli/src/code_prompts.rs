@@ -1094,7 +1094,10 @@ fn print_body_diff(path: &std::path::Path, start: usize, before: &str, after: &s
     for line in &new[head..new.len() - tail] {
         println!("+{line}");
     }
-    for line in &old[old.len() - tail_shown..] {
+    // The context is the lines adjacent to the change, not the last lines of
+    // the whole body: a body with a long unchanged suffix must not push its
+    // final lines into a hunk that does not contain them.
+    for line in &old[old.len() - tail..old.len() - tail + tail_shown] {
         println!(" {line}");
     }
 }

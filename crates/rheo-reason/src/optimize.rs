@@ -968,6 +968,10 @@ pub fn inline_call_argument_with_syntax(
             // times: a short-circuit, a closure/lambda body, a comprehension
             // or generator, or a conditional arm (§14.6).
             && !argument_is_deferred(next, &b.name, syntax)
+            // A value that reads a collection the receiving line consumes
+            // (`samples.into_iter()` before `samples.len()`) is a use after
+            // move once inlined.
+            && !consumes_a_read(next, &b.value, syntax)
             && effect_free_in_call(&b.value, next, &b.name)
             && !reads(&b.value, &b.name)
             && !uses_elsewhere(&lines, &b.name, at, syntax)
@@ -1003,54 +1007,85 @@ fn argument_is_deferred(next: &str, name: &str, syntax: &LineSyntax) -> bool {
     use crate::line::TokenKind;
     let tokens = crate::line::lex(syntax.language, next);
     let text = |token: &crate::line::Token| &next[token.start..token.end];
-    let Some(open) = tokens
-        .iter()
-        .position(|token| token.kind == TokenKind::Delim && text(token) == "(")
-    else {
-        return false;
-    };
-    let mut depth = 0i32;
-    let mut close = None;
-    for (at, token) in tokens.iter().enumerate().skip(open) {
-        if token.kind != TokenKind::Delim {
+    // Every call's argument list is checked, not only the first. A line like
+    // `times.iter().map(|value| value - t0)` starts with `iter()`, whose
+    // argument list is empty; the closure is the `map` argument and would be
+    // missed by a first-call-only guard.
+    let mut index = 0usize;
+    while index < tokens.len() {
+        if !(tokens[index].kind == TokenKind::Delim && text(&tokens[index]) == "(") {
+            index += 1;
             continue;
         }
-        match text(token) {
-            "(" => depth += 1,
-            ")" => {
-                depth -= 1;
-                if depth == 0 {
-                    close = Some(at);
-                    break;
-                }
+        let mut depth = 0i32;
+        let mut close = None;
+        for (at, token) in tokens.iter().enumerate().skip(index) {
+            if token.kind != TokenKind::Delim {
+                continue;
             }
-            _ => {}
+            match text(token) {
+                "(" => depth += 1,
+                ")" => {
+                    depth -= 1;
+                    if depth == 0 {
+                        close = Some(at);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let Some(close) = close else {
+            return false;
+        };
+        let mut depth = 0i32;
+        let mut start = tokens[index].end;
+        for token in &tokens[index + 1..close] {
+            if token.kind != TokenKind::Delim {
+                continue;
+            }
+            match text(token) {
+                "(" | "[" | "{" => depth += 1,
+                ")" | "]" | "}" => depth -= 1,
+                "," if depth == 0 => {
+                    let argument = &next[start..token.start];
+                    if mention_count_with(argument, name, syntax) > 0
+                        && deferred(argument, name, syntax)
+                    {
+                        return true;
+                    }
+                    start = token.end;
+                }
+                _ => {}
+            }
+        }
+        let argument = &next[start..tokens[close].start];
+        if mention_count_with(argument, name, syntax) > 0 && deferred(argument, name, syntax) {
+            return true;
+        }
+        index = close + 1;
+    }
+    false
+}
+
+/// Whether `next` consumes a collection that `value` reads (`samples` read by
+/// `samples.len()` and moved by `samples.into_iter()` on the same line).
+fn consumes_a_read(next: &str, value: &str, syntax: &LineSyntax) -> bool {
+    for (at, _) in next.match_indices(".into_iter()") {
+        let receiver: String = next[..at]
+            .chars()
+            .rev()
+            .take_while(|ch| ch.is_alphanumeric() || *ch == '_' || *ch == '.')
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        let receiver = receiver.rsplit('.').next().unwrap_or("");
+        if !receiver.is_empty() && mention_count_with(value, receiver, syntax) > 0 {
+            return true;
         }
     }
-    let Some(close) = close else {
-        return false;
-    };
-    let mut depth = 0i32;
-    let mut start = tokens[open].end;
-    for token in &tokens[open + 1..close] {
-        if token.kind != TokenKind::Delim {
-            continue;
-        }
-        match text(token) {
-            "(" | "[" | "{" => depth += 1,
-            ")" | "]" | "}" => depth -= 1,
-            "," if depth == 0 => {
-                let argument = &next[start..token.start];
-                if mention_count_with(argument, name, syntax) > 0 {
-                    return deferred(argument, name, syntax);
-                }
-                start = token.end;
-            }
-            _ => {}
-        }
-    }
-    let argument = &next[start..tokens[close].start];
-    mention_count_with(argument, name, syntax) > 0 && deferred(argument, name, syntax)
+    false
 }
 
 /// A Rust closure, a Python lambda, a JS arrow, a comprehension/generator, a
@@ -2204,10 +2239,20 @@ fn uses_elsewhere(lines: &[&str], name: &str, skip: usize, syntax: &LineSyntax) 
     // same spelling is a different binding. Scanning from the binding onward
     // also keeps a function header's return type (`{ n: number }`) out of the
     // count.
-    lines
-        .iter()
-        .enumerate()
-        .any(|(at, line)| at > skip && at != skip + 1 && mention_count_with(line, name, syntax) > 0)
+    //
+    // A format macro placeholder is a read even when the macro's `!(` and its
+    // literal sit on different lines: the line lexer sees one line, so
+    // `println!(\n "{path}"\n)` looked like no use and the inline removed a
+    // binding the macro still reads.
+    let placeholder = format!("{{{name}");
+    let placeholder_colon = format!("{{{name}:");
+    lines.iter().enumerate().any(|(at, line)| {
+        at > skip
+            && at != skip + 1
+            && (mention_count_with(line, name, syntax) > 0
+                || line.contains(&placeholder)
+                || line.contains(&placeholder_colon))
+    })
 }
 
 /// An accumulator loop is the fold its identity spells. A numeric identity is
@@ -3120,6 +3165,16 @@ fn boolean_loop(window: &[&str]) -> Option<(usize, String)> {
     Some((8, replaced))
 }
 
+/// A place path: an identifier with field segments (`xs`, `self.dx`). A call,
+/// an index, a range, or a method chain is an expression, not a place.
+fn is_place_path(text: &str) -> bool {
+    let text = text.trim();
+    !text.is_empty()
+        && text.split('.').all(|segment| {
+            !segment.is_empty() && segment.chars().all(|ch| ch.is_alphanumeric() || ch == '_')
+        })
+}
+
 fn mentions_word(text: &str, name: &str) -> bool {
     text.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
         .any(|word| word == name)
@@ -3219,7 +3274,14 @@ fn fold_loop(window: &[&str]) -> Option<(usize, String)> {
     let indent = &window[0][..width];
     let reduce = if op == "sum" { "sum" } else { "product" };
     let identity_value = value == pattern || value == format!("*{pattern}");
-    let mut chain = format!("{iter}.iter()");
+    // A collection place is iterated; a range or an iterator expression is
+    // already an iterator, so a second `.iter()` is not a method on it
+    // (`0..3.iter()`, `take(..).iter()`). The source's own iterator stands.
+    let mut chain = if is_place_path(iter) {
+        format!("{iter}.iter()")
+    } else {
+        format!("({iter})")
+    };
     if identity_value || copied {
         chain.push_str(".copied()");
     }
@@ -4604,6 +4666,34 @@ mod inline_soundness_tests {
     use super::replace_word;
 
     #[test]
+    fn a_binding_read_inside_a_closure_argument_is_not_inlined() {
+        // The first `(` is `iter()`, whose argument list is empty; the closure
+        // is the later `map` argument. Inlining `t0` there recomputes the sum
+        // per element.
+        let source = "    let t0 = times.iter().sum::<f32>() / n as f32;\n    times.iter().map(|value| value - t0).collect()\n";
+        let (_, count) = super::inline_call_argument(source);
+        assert_eq!(count, 0, "{source}");
+    }
+
+    #[test]
+    fn a_binding_read_by_a_later_format_placeholder_is_not_inlined() {
+        // `println!(` and its literal are on different lines; the placeholder
+        // is a read of `path`.
+        let source = "    let path = \"out/x.png\";\n    image::save_buffer(path, &last, w, h);\n    println!(\n        \"saved {path}\",\n        n\n    );\n";
+        let (_, count) = super::inline_call_argument(source);
+        assert_eq!(count, 0, "{source}");
+    }
+
+    #[test]
+    fn a_binding_that_reads_a_moved_collection_is_not_inlined() {
+        // `samples.into_iter()` moves the collection before the inlined
+        // `samples.len()` is read.
+        let source = "    let stride = samples.len().div_ceil(max_points);\n    samples = samples.into_iter().step_by(stride).collect();\n";
+        let (_, count) = super::inline_call_argument(source);
+        assert_eq!(count, 0, "{source}");
+    }
+
+    #[test]
     fn a_name_inside_a_format_literal_is_not_a_use() {
         // A substitution inside a string rewrites the text, not the program:
         // `format!("…{verb}…")` is not a read of `verb`.
@@ -4653,6 +4743,30 @@ mod fold_tests {
         let source = "    let mut sum = 0;\n    for value in values {\n        sum += value;\n    }\n    sum\n";
         let (folded, _) = fold_loops(source);
         assert_eq!(folded, "    values.iter().copied().sum()");
+    }
+
+    #[test]
+    fn a_fold_over_an_iterator_expression_is_not_reiterated() {
+        let source = "    let mut volume = 1.0;\n    for axis in self.dx.iter().take(self.rank as usize) {\n        volume *= *axis;\n    }\n    volume\n";
+        let (folded, count) = fold_loops(source);
+        assert_eq!(count, 1, "{folded}");
+        assert!(
+            !folded.contains(".take(self.rank as usize).iter()"),
+            "{folded}"
+        );
+        assert!(
+            folded.contains("(self.dx.iter().take(self.rank as usize))"),
+            "{folded}"
+        );
+    }
+
+    #[test]
+    fn a_fold_over_a_range_keeps_the_range_binding() {
+        let source = "    let mut volume = 1;\n    for axis in 0..3 {\n        if self.dims[axis] > 1 {\n            volume *= self.dims[axis];\n        }\n    }\n    volume\n";
+        let (folded, count) = fold_loops(source);
+        assert_eq!(count, 1, "{folded}");
+        assert!(folded.contains("(0..3)"), "{folded}");
+        assert!(!folded.contains("0..3.iter()"), "{folded}");
     }
 
     #[test]

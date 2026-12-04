@@ -2058,6 +2058,31 @@ review rules for every change.
     round_trip **exact 4912, lossy 15, wrong 0**, clippy 0. Falsifier: a bucket
     loop reads as a sequence, or the prose and the AST differ in key.
 
+185. **A fold's iterable is a place or an iterator, never both.** `fold_loop`
+    appended `.iter()` to every iterable, so a real `for axis in
+    self.dx.iter().take(self.rank as usize)` became `…take(..).iter()` and a
+    real `for axis in 0..3` became `0..3.iter()` (a method on an integer). The
+    law now iterates a place path (`xs`, `self.dx`) with `.iter()` and uses any
+    other expression as the iterator itself, parenthesized. Witnesses:
+    `dzog3d/rheo-dzog/src/field.rs:93` and `gpe.rs:108`. Falsifier: a place is
+    used as an iterator without `.iter()`, or an iterator expression receives a
+    second one.
+
+186. **An inline refuses a deferred read, a moved collection, and a cross-line
+    placeholder.** The call-argument law checked only the first `(` on the line,
+    so a closure argument after `iter()` was missed (`times.iter().map(|v| v -
+    t0)` recomputed the sum per element); it now checks every argument list. It
+    also refuses a value that reads a collection the receiving line consumes
+    (`samples.into_iter().step_by(samples.len()…)` is a use after move) and a
+    name read by a format placeholder whose `!(` and literal are on different
+    lines (`println!(\n "{path}" …)`). The preview diff prints the suffix lines
+    adjacent to the change, not the last lines of the body. Witnesses:
+    `dzog3d/dzog-play/src/demo3d/mod.rs:9547` (counts), `demo3d/mod.rs:8913`
+    (path), `rheo-ingest/src/tsdf.rs:537` (stride), `rheo-cli/src/main.rs:6971`
+    (t0). `rheo-reason` 526, `rheo-host` 6, `rheo-cli` 62, clippy 0. Falsifier:
+    a deferred or moved read is inlined, or a preview hunk shows context outside
+    its own range.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
