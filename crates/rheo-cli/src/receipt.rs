@@ -16,6 +16,7 @@ pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
     let mut ledger_path: Option<String> = None;
     let mut assess: Option<String> = None;
     let mut goal: Option<String> = None;
+    let mut core = false;
     let mut as_json = false;
     let mut index = 0usize;
     while index < args.len() {
@@ -43,6 +44,10 @@ pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
                 );
                 index += 2;
             }
+            "--core" => {
+                core = true;
+                index += 1;
+            }
             "--json" => {
                 as_json = true;
                 index += 1;
@@ -58,7 +63,7 @@ pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
         if ledger_path.is_some() {
             return Err("receipt: --assess and --ledger are separate receipts".to_string());
         }
-        return assess_receipt(&target, goal.as_deref(), as_json);
+        return assess_receipt(&target, goal.as_deref(), core, as_json);
     }
     let path = ledger_path.ok_or("receipt: --ledger <path> is required")?;
     let ledger = ledger_io::read(Path::new(&path))?;
@@ -182,7 +187,12 @@ pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
 
 /// Read-only assess receipt: the code reader's operation/contract line and the
 /// declared goal. It never writes and never runs the suite.
-fn assess_receipt(target: &str, goal: Option<&str>, as_json: bool) -> Result<ExitCode, String> {
+fn assess_receipt(
+    target: &str,
+    goal: Option<&str>,
+    core: bool,
+    as_json: bool,
+) -> Result<ExitCode, String> {
     let (file, name) = match target.rsplit_once(':') {
         Some((file, name))
             if !file.is_empty()
@@ -216,6 +226,15 @@ fn assess_receipt(target: &str, goal: Option<&str>, as_json: bool) -> Result<Exi
     let goal = goal
         .map(|claim| format!("declared: {claim} (not run)"))
         .unwrap_or_else(|| "none declared".to_string());
+    let source_chars = std::fs::read_to_string(file)
+        .map(|text| text.chars().count())
+        .unwrap_or(0);
+    let core_chars = selected.chars().count();
+    let reduction = if source_chars == 0 {
+        0.0
+    } else {
+        100.0 * (1.0 - core_chars as f64 / source_chars as f64)
+    };
     if as_json {
         println!(
             "{}",
@@ -226,11 +245,20 @@ fn assess_receipt(target: &str, goal: Option<&str>, as_json: bool) -> Result<Exi
                 "goal": goal,
                 "refusal": refusal,
                 "read_only": true,
+                "core": core,
+                "lossy": core,
+                "source_chars": source_chars,
+                "core_chars": core_chars,
+                "reduction_percent": reduction,
             }))
             .map_err(|error| format!("receipt: {error}"))?
         );
     } else {
-        println!("assess: {file}");
+        if core {
+            println!("core: {file} (lossy, {source_chars} -> {core_chars} chars, {reduction:.1}%)");
+        } else {
+            println!("assess: {file}");
+        }
         print!("{selected}");
         println!("goal: {goal}");
         println!("refusal: {refusal}");

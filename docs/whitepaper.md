@@ -845,6 +845,12 @@ is a distillation, not a proof: a law without a cue is a named loss, and a
 rhetorical "in principle" may survive. The core is a second projection and is
 never `sound`.
 
+**A code core is the assessed contract and mechanism, not the body.** The same
+projection for code keeps each function's contract (arguments, return) and
+essential mechanism, and drops the body. It is the assess report under a
+`lossy: true` receipt with source/core characters, not a second parser and not
+runnable code; a rewrite still needs a test oracle.
+
 **A contradiction needs a shared predicate, not just a subject.** Two empty
 states, or one empty object and one non-empty object, are different states, not
 a denial. An illogicality receipt carries the two cited spans, the kind, the

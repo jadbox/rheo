@@ -1452,13 +1452,20 @@ rest with the class receipt. Measured: Undivided **921,801 -> 36,744 chars
 (95.4%)**, 265 sentences; Bash **764,655 -> 34,997 (95.4%)**, 255. It is a
 distillation, not a proof; a law without a cue is a named loss.
 
-**C7.40 next law (P0): the code-core projection.** The same selection for code:
-keep the public contract (signature, pre/post, errors/refusals), the invariants
-the body must satisfy, and the essential operation per function; drop
-boilerplate, wrappers, repeated handlers, and dead branches, with a drop
-receipt. The code path already has `Body`/`Spec`/`Effect`, so this is a
-projection, not a second reader. Falsifier: a core drops a contract, or a
-rewrite without an oracle is called essential.
+**C7.40 a code core is the assessed contract and mechanism (landed
+2026-12-03).** `rheo receipt --assess FILE --core` projects each function to its
+contract (arguments, return) and essential mechanism, with `lossy: true` and a
+source/core character receipt. It reuses the code reader, not a second parser.
+Measured: `ops.rs` **147,948 -> 9,323 chars (93.7%)**, 81 functions, 0 refused;
+`consistency.rs` **163,918 -> 12,502 (92.4%)**. It is a distillation, not
+runnable code.
+
+**C7.41 next law (P0): a code core with a green oracle.** A core projection is
+not a rewrite. The next evidence is a real file whose essential mechanism is
+re-emitted with a test suite staying green and a measured line reduction, or a
+named refusal. The optimizer already carries the oracle (`law_proven`, the
+crate suite); the core supplies the selection. Falsifier: a projection is
+called a rewrite without a green oracle, or a contract is dropped.
 
 **C7.10 (after C7.38).** A precision-gated relation admission **per clause**:
 admit one named relation class only when the extractor's gold precision stays

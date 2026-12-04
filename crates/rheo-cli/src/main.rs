@@ -947,7 +947,7 @@ Library:
   rheo rm <name>
   rheo ledger [add <name>|reindex]
   rheo receipt --ledger <path> [--json]
-  rheo receipt --assess <FILE[:FN]> [--goal CLAIM] [--json]
+  rheo receipt --assess <FILE[:FN]> [--core] [--goal CLAIM] [--json]
 
 Service and recovery:
   rheo serve <start|stop|status|clear|run> [--bind ADDR] [--root DIR]

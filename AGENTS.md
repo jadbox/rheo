@@ -612,6 +612,16 @@ review rules for every change.
     Falsifier: a core drops a definition, or keeps an illustrative "in
     principle" as a law and calls the result sound.
 
+64. **A code core is the assessed contract and mechanism, not the body.**
+    `rheo receipt --assess FILE --core` projects each function to its contract
+    (arguments, return) and essential mechanism, with `lossy: true` and a
+    source/core character receipt. It reuses the code reader; it is not a
+    second parser. Measured: `ops.rs` **147,948 -> 9,323 chars (93.7%)**, 81
+    functions, 0 refused; `consistency.rs` **163,918 -> 12,502 (92.4%)**. The
+    core is a distillation, not runnable code; a rewrite still needs a test
+    oracle. Falsifier: a core drops a function's contract, or a projection is
+    called an essential rewrite without a green oracle.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

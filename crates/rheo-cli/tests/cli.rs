@@ -1710,6 +1710,36 @@ fn receipt_assesses_a_function_read_only() {
 }
 
 #[test]
+fn receipt_core_is_a_lossy_code_projection() {
+    let file = root().join("crates/rheo-read/src/ops.rs");
+    let output = Command::new(binary())
+        .args([
+            "receipt",
+            "--assess",
+            &file.display().to_string(),
+            "--core",
+            "--json",
+        ])
+        .output()
+        .expect("core assess");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("core json");
+    assert_eq!(value["core"], true);
+    assert_eq!(value["lossy"], true);
+    assert_eq!(value["refusal"], "none");
+    assert!(
+        value["source_chars"].as_u64().unwrap() > value["core_chars"].as_u64().unwrap(),
+        "{stdout}"
+    );
+    assert!(
+        value["reduction_percent"].as_f64().unwrap() > 50.0,
+        "{stdout}"
+    );
+}
+
+#[test]
 fn fix_uses_an_lsp_code_action_and_undo_restores_it() {
     let dir = root()
         .join("tmpagent")
