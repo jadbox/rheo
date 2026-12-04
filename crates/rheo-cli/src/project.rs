@@ -260,6 +260,61 @@ fn report(dir: &Path) -> Result<(), String> {
                 .join(", ")
         );
     }
+    let mut derived = Vec::new();
+    let mut admitted = 0usize;
+    let mut glue = 0usize;
+    let mut glue_clauses = 0usize;
+    let mut gaps = 0usize;
+    let mut gap_reasons: std::collections::BTreeMap<String, usize> =
+        std::collections::BTreeMap::new();
+    for (anchor, path, line, fact) in &findings {
+        match composition(fact) {
+            Composition::Derived {
+                clauses,
+                operations,
+            } if operations >= 2 => {
+                derived.push((*anchor, *path, *line, *fact, clauses, operations));
+            }
+            Composition::Derived { .. } => admitted += 1,
+            Composition::Glue { clauses } => {
+                glue += 1;
+                glue_clauses += clauses;
+            }
+            Composition::Gap(reason) => {
+                gaps += 1;
+                *gap_reasons.entry(reason).or_default() += 1;
+            }
+        }
+    }
+    let clauses: usize = derived.iter().map(|(_, _, _, _, _, ops)| *ops).sum();
+    println!(
+        "  compositions: {} derived ({} operation clauses), {} single, {} glue ({} clauses), {} unprojectable",
+        derived.len(),
+        clauses,
+        admitted,
+        glue,
+        glue_clauses,
+        gaps
+    );
+    if !gap_reasons.is_empty() {
+        println!(
+            "    gap reasons: {}",
+            gap_reasons
+                .iter()
+                .map(|(reason, count)| format!("{reason} {count}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+    }
+    for (anchor, path, line, fact, clauses, operations) in derived.iter().take(3) {
+        println!(
+            "    derived: `{anchor}` [{}:{line}] -> {} ({} clauses, {} operations)",
+            path.display(),
+            fact.file.display(),
+            clauses,
+            operations
+        );
+    }
     if !missing.is_empty() {
         let shown: Vec<&str> = missing.iter().take(8).map(|(name, _, _)| *name).collect();
         println!("  declared-with-no-body: {}", shown.join(", "));
@@ -297,6 +352,68 @@ fn class_name(class: &rheo_rust::census::Class) -> &str {
         Class::NonOperation(reason) => reason,
         Class::Unbuilt(_) => "unbuilt",
         Class::Refused(_) => "refused",
+    }
+}
+
+/// A guide-named non-operation read through its body's composed prose: a
+/// `Derived` composition has at least one operation clause, an `Admitted` one
+/// recovers a single operation the census classed otherwise, `Glue` is a
+/// procedure with no operation clause, and `Gap` is unprojectable.
+enum Composition {
+    Derived { clauses: usize, operations: usize },
+    Glue { clauses: usize },
+    Gap(String),
+}
+
+fn composition(fact: &rheo_rust::census::BodyFact) -> Composition {
+    let Ok(source) = fs::read_to_string(&fact.file) else {
+        return Composition::Gap("read".to_string());
+    };
+    let bare = fact.name.split('<').next().unwrap_or(&fact.name);
+    let Some(slice) = rheo_reason::code_source::function_slice(&source, bare) else {
+        return Composition::Gap("slice".to_string());
+    };
+    let Ok(prose) = rheo_rust::code_prose::explain_function(slice) else {
+        return Composition::Gap("explain".to_string());
+    };
+    let Ok(spec) = rheo_reason::spec::project_prose("guide", &prose) else {
+        return Composition::Gap("project".to_string());
+    };
+    let operations = spec
+        .effects
+        .iter()
+        .filter(|effect| {
+            matches!(
+                effect.kind,
+                "reduce"
+                    | "first"
+                    | "first_index"
+                    | "map"
+                    | "map_ref"
+                    | "filter"
+                    | "compute"
+                    | "case"
+                    | "default"
+                    | "str_cond"
+                    | "action"
+                    | "append"
+                    | "insert_front"
+                    | "state"
+                    | "transform"
+            )
+        })
+        .count();
+    if operations >= 1 {
+        Composition::Derived {
+            clauses: spec.effects.len(),
+            operations,
+        }
+    } else if spec.effects.len() <= 1 {
+        Composition::Gap("quote or empty".to_string())
+    } else {
+        Composition::Glue {
+            clauses: spec.effects.len(),
+        }
     }
 }
 
