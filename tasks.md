@@ -16,7 +16,7 @@
 
 | surface | figure | note |
 | --- | --- | --- |
-| Gate | **713 green**, 289 binaries (24 heavy, 262 light) | clean `19ac82bc`; 960.6s/134.2s; 180s suite ceiling (`what_if` is 97–120s) |
+| Gate | **714 green**, 289 binaries (24 heavy, 262 light) | clean `7d8db2ef`; 732.0s/107.7s; 180s suite ceiling; the five Undivided tests now run |
 | One order | **16 equal, 0 named gaps**; coverage **31/4457 (0.69%)** | C7.1 paired spec + integer-literal key + fold/reduce + plain/guarded count/sum + mapped-sum quotient; raw coverage is a diagnostic |
 | Generalization | **1 real pair**: `fold(…,"sum")`, **2 distinctions**, specializes back; unrelated refused | S2.1 slice: Plotkin LGG over `CoreIR`; e-class awareness is `S1.1` |
 | Semantic frontier | **0 checked ops, 14 derived (89 clauses), 19 guard + 13 post-state laws, 4 body gaps, 1 claim finding, 16 quote refusals** | guide→body; guard, post-state (`P1.3`), and quote/empty (`P1.4`) are live; whole-program Datalog contracts are `S0.2`/`S4.1` |
@@ -26,6 +26,7 @@
 | Prose core | **18/2,533 (0.71%)** Undivided; term basis **52/535**, `derives_claims=false` | the book states no closure; the boundary is named |
 | Prose condensation | **lossy 61.7%** Undivided (921,801 -> 353,241 chars) | C7.35; lossless witness stays `sound` |
 | Reading | **4146/4146** workspace; four real trees **859/859 exact** | gate 455; a localized parse error no longer erases a file |
+| Test speed | **compact_render 62.2s (39)**, **test_contracts 6.4s**, what_if 76.7s serial pole | audit docs/brainstorming/2026-12-04-test-speed-audit.md: one WordNet, one report, one scan; the five Undivided tests now run |
 | Warnings | clippy **0** · build **0** | `--workspace --all-targets` |
 
 ## The dream (acceptance)

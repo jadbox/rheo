@@ -1813,6 +1813,18 @@ review rules for every change.
     lens is a second projection, not a coverage lever, because the real
     non-operations are nested sequences/loops, not the simple shapes.
 
+165. **A test binary loads its corpus once, and a missing book is a failure.**
+    The 14 MB WordNet artifact and the Undivided book are OnceLocks per test
+    binary; the 40 gold docs are parsed once for both corpus-wide tests;
+    test_contract::check_many prepares the module tables and code mask once
+    per file. A clean gate gets the book through corpora/text; under
+    RHEO_REQUIRE_INPUTS=1 its absence is a failure, never a silent skip.
+    Measured: compact_render **76.6s (without the five Undivided tests, which
+    the worktree silently skipped) -> 62.2s with all 39**; test_contracts
+    **41.3s -> 6.4s**; what_if 97s (worktree) -> **76.7s serial**;
+    prose_compact 3.3 -> 2.3s. Falsifier: a test reloads the corpus per
+    assertion, or the gate skips a corpus test while reporting green.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
