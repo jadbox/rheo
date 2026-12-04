@@ -118,6 +118,39 @@ fn a_doc_atom_outside_the_body_is_a_named_refusal() {
 }
 
 #[test]
+fn the_dzog2d_worktree_repair_has_a_two_citation_receipt() {
+    let Some(worktree) = std::env::var_os("RHEO_DZOG2D_WORKTREE").map(PathBuf::from) else {
+        eprintln!("skip: RHEO_DZOG2D_WORKTREE not set");
+        return;
+    };
+    let original_path = root().join("../dzoglang2d/crates/dzog-core/src/fracture.rs");
+    let fixed_path = worktree.join("crates/dzog-core/src/fracture.rs");
+    if !original_path.is_file() || !fixed_path.is_file() {
+        eprintln!("skip: dzoglang2d source or worktree not found");
+        return;
+    }
+    let original = fs::read_to_string(&original_path).expect("original fracture.rs");
+    let fixed = fs::read_to_string(&fixed_path).expect("fixed fracture.rs");
+    let doc = original
+        .lines()
+        .skip_while(|line| !line.contains("Returns `true` if this strike"))
+        .take(2)
+        .map(|line| line.trim().trim_start_matches("///").trim())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let verdict = contract::check(&doc, &original, "carve_cleavage_fissure", "fracture.rs");
+    let mut receipt =
+        IllogicalityReceipt::from_contract(&verdict, Some(&doc)).expect("the original finding");
+    assert_eq!(receipt.kind, "contract");
+    assert!(original.contains("energy >= 1.75"));
+    assert!(fixed.contains("energy >= 1.8"));
+    receipt.cut = Some("energy >= 1.75 -> energy >= 1.8".to_string());
+    assert!(receipt.sound);
+    assert!(receipt.left.is_some() && receipt.right.is_some());
+    println!("worktree repair receipt: {}", receipt.to_json());
+}
+
+#[test]
 fn a_real_file_without_an_oracle_refuses_the_rewrite() {
     let path = root().join("../dzoglang2d/crates/dzog-core/src/fracture.rs");
     if !path.is_file() {
