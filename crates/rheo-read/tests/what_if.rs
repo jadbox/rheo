@@ -438,6 +438,31 @@ fn the_rust_book_reports_no_false_contradiction() {
 }
 
 #[test]
+fn the_bash_book_has_a_named_refusal_for_its_table_defect() {
+    let Some(wordnet_dir) = wordnet_dir() else {
+        return;
+    };
+    let path = Path::new("/mnt/storage/opencode/rheo-llm/bash/bash_book.txt");
+    let Ok(text) = fs::read_to_string(path) else {
+        return;
+    };
+    let wordnet = WordNet::load_ask(&wordnet_dir, None).expect("wordnet");
+    let report = rheo_read::ops::compact_prose(
+        &text,
+        &wordnet,
+        None,
+        rheo_read::ops::CompactOptions::default(),
+    )
+    .expect("compact Bash book");
+    assert!(!report.invariance.sound);
+    let refusal = report.refusal.as_deref().expect("a named refusal");
+    assert!(refusal.contains("unsound compaction"), "{refusal}");
+    assert!(refusal.contains("first claim"), "{refusal}");
+    assert!(refusal.contains("first number"), "{refusal}");
+    println!("Bash book refusal: {refusal}");
+}
+
+#[test]
 fn the_whitepaper_reports_no_false_contradiction() {
     let Some(wordnet_dir) = wordnet_dir() else {
         return;

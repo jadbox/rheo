@@ -1804,6 +1804,8 @@ pub struct CompactReport {
     /// The admitted claim rows behind the ledger, for measurement and review.
     pub claims: Vec<crate::graph::ClaimRow>,
     pub invariance: InvarianceCheck,
+    /// A named refusal when the render is not sound; `None` on a sound render.
+    pub refusal: Option<String>,
     /// The clean deletion render: the invariance witness.
     pub compacted_text: Option<String>,
     /// The same render plus the fenced cut ledger; the appendix is inert to
@@ -1890,6 +1892,7 @@ impl CompactReport {
             "text": source,
             "scope": self.scope_label,
             "page_range": self.page_range.map(|(a, b)| json!([a, b])),
+            "refusal": self.refusal,
             "counts": {
                 "total": self.total_sentences,
                 "essential": self.essential_count,
@@ -3428,6 +3431,31 @@ pub fn compact_prose(
     let annotated_text = inv.sound.then(|| format!("{emitted}{}", cut_ledger(&cuts)));
     let compacted_text = if inv.sound { Some(emitted) } else { None };
     let invariance = inv;
+    let refusal = if invariance.sound {
+        None
+    } else {
+        let first_claim = invariance
+            .claim_diff
+            .first()
+            .map(String::as_str)
+            .unwrap_or("none");
+        let first_event = invariance
+            .event_diff
+            .first()
+            .map(String::as_str)
+            .unwrap_or("none");
+        let first_number = invariance
+            .number_diff
+            .first()
+            .map(String::as_str)
+            .unwrap_or("none");
+        Some(format!(
+            "unsound compaction: {} claim, {} event, {} number diff(s); first claim: {first_claim}; first event: {first_event}; first number: {first_number}",
+            invariance.claim_diff.len(),
+            invariance.event_diff.len(),
+            invariance.number_diff.len()
+        ))
+    };
     let mut law_coverage: BTreeMap<String, usize> = PROSE_LAW_CLASSES
         .iter()
         .map(|class| ((*class).to_string(), 0))
@@ -3459,6 +3487,7 @@ pub fn compact_prose(
         prose_gap_count,
         claims: slice_graph.claims.clone(),
         invariance,
+        refusal,
         compacted_text,
         annotated_text,
     })
