@@ -14,6 +14,7 @@ mod agent;
 mod ask;
 mod cmd_help;
 mod code_prompts;
+mod crawl;
 mod docs;
 mod fix;
 mod ledger_io;

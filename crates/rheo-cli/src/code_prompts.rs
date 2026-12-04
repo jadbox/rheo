@@ -1183,10 +1183,9 @@ fn optimize_code_file(
 /// One directory, one effect. `simplify` previews by default and writes only
 /// with an explicit mode; `optimize` keeps the gated in-place write.
 fn code_dir(dir: &Path, simplify: Option<SimplifyMode>) -> Result<ExitCode, String> {
-    let mut files = if dir.join("Cargo.toml").is_file() || !crate::project::members(dir).is_empty()
-    {
+    let mut files = if dir.join("Cargo.toml").is_file() || !crate::crawl::members(dir).is_empty() {
         // The human crawl: the guide, then each member's entry points and src.
-        crate::project::crawl(dir)
+        crate::crawl::crawl(dir)
     } else {
         let mut flat = Vec::new();
         collect_code(dir, &mut flat)?;
