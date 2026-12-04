@@ -1208,7 +1208,7 @@ the measurement oracle, not a runtime dependency.
 added on the left of a name (`2 + sign`) is the same addition as the name plus
 the literal (`sign + 2`) for the key; the emitted body keeps the source order.
 A float literal, a string, a call, or a longer expression is not reordered: a
-general commutative law is unsound. A plain sum/product fold and the reduce are
+general commutative law is unsound. A plain sum/product/count fold and the reduce are
 one operation in the key; a fold with a tail or a prefix is a different body.
 The paired table is 12 equal, 0 named gaps.
 

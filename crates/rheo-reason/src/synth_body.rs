@@ -418,6 +418,7 @@ impl Body {
                     let reduction = match (method.as_str(), init.as_str()) {
                         ("sum", "0") => Some(Reduction::Sum),
                         ("product", "1") => Some(Reduction::Product),
+                        ("count", "0") => Some(Reduction::Count),
                         _ => None,
                     };
                     if let Some(reduction) = reduction {
@@ -3687,20 +3688,21 @@ mod tests {
             tail: None,
             prefix: Vec::new(),
         };
+        let transform = Transform {
+            collection: "values".to_string(),
+            filter: None,
+            map: None,
+            map_ref: false,
+            fallible: false,
+            copied: false,
+            cloned: false,
+            prefix: Vec::new(),
+            binders: None,
+        };
         let reduce = Body::Reduce {
             collection: "values".to_string(),
             reduction: Reduction::Sum,
-            transform: Transform {
-                collection: "values".to_string(),
-                filter: None,
-                map: None,
-                map_ref: false,
-                fallible: false,
-                copied: false,
-                cloned: false,
-                prefix: Vec::new(),
-                binders: None,
-            },
+            transform: transform.clone(),
             identity: Some("0".to_string()),
         };
         assert_eq!(fold.key(), reduce.key());
@@ -3710,6 +3712,26 @@ mod tests {
             *tail = Some("sum + 1".to_string());
         }
         assert_ne!(with_tail.key(), reduce.key());
+        let mut with_prefix = fold.clone();
+        if let Body::Fold { prefix, .. } = &mut with_prefix {
+            prefix.push(("let".to_string(), "x".to_string(), "1".to_string()));
+        }
+        assert_ne!(with_prefix.key(), reduce.key());
+        let count_fold = Body::Fold {
+            iter: "values".to_string(),
+            method: "count".to_string(),
+            init: "0".to_string(),
+            acc: None,
+            tail: None,
+            prefix: Vec::new(),
+        };
+        let count_reduce = Body::Reduce {
+            collection: "values".to_string(),
+            reduction: Reduction::Count,
+            transform,
+            identity: Some("0".to_string()),
+        };
+        assert_eq!(count_fold.key(), count_reduce.key());
     }
 
     #[test]
