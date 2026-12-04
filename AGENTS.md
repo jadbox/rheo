@@ -824,6 +824,14 @@ review rules for every change.
     encyclopedia Dog/Mammal pages still yield 0. Falsifier: an additive adverb
     is part of the object, or a chain is reported without the triple.
 
+88. **A public app is canonical; a textbook taxonomy does not state the closure.**
+    Public `rust-cli/human-panic` (5 tests) is already canonical in all four
+    files and has 0 dead functions. OpenStax Biology 20.1 has **61 admitted /
+    0 chains**. The Koragraph closed page remains the only natural text with an
+    explicit conclusion (1 chain, 1.5%). A 25–50% prose core needs a closed spec
+    that states its conclusions. Falsifier: a canonical app is claimed reduced,
+    or a chain is reported without the triple.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

@@ -1654,6 +1654,13 @@ mammal. … a mammal is an animal, so a dog is an animal too." The object was
 UDR 0, sound, removed 0** (the sentence carries premise and conclusion). The
 encyclopedia pages still yield 0.
 
+**C7.66 a public app is canonical; a textbook taxonomy does not state the
+closure (measured refusal, 2026-12-04).** Public `rust-cli/human-panic` (5 tests)
+is already canonical in all four files and has 0 dead functions. OpenStax
+Biology 20.1 has **61 admitted / 0 chains**. The Koragraph closed page remains
+the only natural text with an explicit conclusion (1 chain, 1.5%). A 25–50%
+prose core needs a closed spec that states its conclusions.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,
