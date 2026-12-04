@@ -1829,6 +1829,15 @@ the invalid chain is gone). The Undivided is **18/2,533**, 0 chains, sound
 (admitted 2,536 -> 2,533; entailed unchanged). Taxonomies unchanged (35/77,
 34/75, 25/56).
 
+**C7.83 one prose-path predicate, three callers (landed 2026-12-04).**
+`rheo-code::code_reader::is_prose_path` is the canonical extension check;
+`rheo-cli::code_prompts::is_prose_doc` and `rheo-cli::docs::is_doc` were
+byte-identical copies. The CLI now calls the code reader's predicate; both
+duplicates are removed: **5 insertions / 19 deletions (net -14 lines)**. The
+`one_prose_path` test is red before (two `fn` copies) and green after.
+`rheo-cli` and `rheo-code` are green; clippy clean. This is a thin-adapter
+duplicate cut, not a 25-50% feature rewrite.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,

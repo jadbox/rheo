@@ -1030,6 +1030,16 @@ review rules for every change.
     Falsifier: a `Some` premise is used as a universal chain premise, or a
     universal `All` definition is refused.
 
+105. **One prose-path predicate, three callers.**
+    `rheo-code::code_reader::is_prose_path` is the canonical extension check;
+    `rheo-cli::code_prompts::is_prose_doc` and `rheo-cli::docs::is_doc` were
+    byte-identical copies. The CLI now calls the code reader's predicate; both
+    duplicates are removed: **5 insertions / 19 deletions (net -14 lines)**. The
+    `one_prose_path` test is red before (two `fn` copies) and green after.
+    `rheo-cli` and `rheo-code` are green; clippy clean. This is a thin-adapter
+    duplicate cut, not a 25-50% feature rewrite. Falsifier: a second prose-path
+    predicate returns, or a real prose extension is missed.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

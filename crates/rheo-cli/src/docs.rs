@@ -21,13 +21,6 @@ struct Doc {
     bounds: BTreeMap<String, Bound>,
 }
 
-fn is_doc(path: &Path) -> bool {
-    matches!(
-        path.extension().and_then(|ext| ext.to_str()),
-        Some("md" | "markdown" | "txt")
-    )
-}
-
 fn load(path: &Path) -> Result<Doc, String> {
     let text =
         std::fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
@@ -69,7 +62,7 @@ fn paths_in(text: &str) -> Vec<PathBuf> {
             )
         });
         let path = Path::new(token);
-        if path.is_file() && is_doc(path) {
+        if path.is_file() && rheo_code::code_reader::is_prose_path(path) {
             let path = path.to_path_buf();
             if !out.contains(&path) {
                 out.push(path);

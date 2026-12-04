@@ -421,7 +421,7 @@ fn check_dir(dir: &Path, diff: bool, json: bool) -> Result<ExitCode, String> {
     for file in &files {
         // A prose doc is the doc side's, not the code adapter's: a directory
         // check reports code only and does not fail on a README.
-        if is_prose_doc(file) {
+        if rheo_code::code_reader::is_prose_path(file) {
             continue;
         }
         checked += 1;
@@ -559,13 +559,6 @@ pub(crate) fn undo_path(path: &str) -> Result<ExitCode, String> {
 
 /// A prose document the numeric prose audit can read. It is not rewritten;
 /// the audit names the claims and any numeric contradiction.
-fn is_prose_doc(path: &Path) -> bool {
-    matches!(
-        path.extension().and_then(|ext| ext.to_str()),
-        Some("md" | "markdown" | "txt")
-    )
-}
-
 /// The installed lexicon, loaded once, for the audit's pair/contrast classes.
 /// `None` means no lexicon is installed: those classes are named as skipped,
 /// never silently called consistent.
@@ -1197,7 +1190,7 @@ fn code_dir(dir: &Path, simplify: Option<SimplifyMode>) -> Result<ExitCode, Stri
     let mut code_files = 0usize;
     let mut failed = 0usize;
     for file in &files {
-        if is_prose_doc(file) {
+        if rheo_code::code_reader::is_prose_path(file) {
             let (claims, findings, contradictions) = prose_summary(file);
             prose.0 += 1;
             prose.1 += claims;
@@ -1658,7 +1651,7 @@ fn where_used(name: &str, root: &Path, json: bool) -> Result<ExitCode, String> {
 fn audit_file(path: &Path) -> Result<ExitCode, String> {
     // A document's claims are judged by the prose law, a body's by the code
     // reader. `audit` is one verb; the file decides the reader.
-    if is_prose_doc(path) {
+    if rheo_code::code_reader::is_prose_path(path) {
         return prose_report(path);
     }
     // One report, shared with the service, so `audit`, `explain`, and
@@ -2581,7 +2574,7 @@ fn simplify_target(target: &str, mode: SimplifyMode) -> Result<ExitCode, String>
 /// One file: prose is a report, code is the optimizer. A preview prints the
 /// proposal; an overwrite reuses the gated write law unchanged.
 fn simplify_path(file: &Path, mode: SimplifyMode) -> Result<ExitCode, String> {
-    if is_prose_doc(file) {
+    if rheo_code::code_reader::is_prose_path(file) {
         return prose_report(file);
     }
     let Some(adapter) = rheo_code::code_reader::adapter_for(file) else {
