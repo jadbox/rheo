@@ -575,6 +575,18 @@ fn the_undivided_universe_has_a_labelled_condensation() {
         condensation.text.contains("quantum potential"),
         "the condensed render keeps an essential claim"
     );
+    assert!(
+        condensation.antecedents > 0,
+        "a deictic opener carries an antecedent"
+    );
+    assert!(
+        condensation.text.matches("\n## ").count() >= 10,
+        "numbered headings are preserved"
+    );
+    assert!(
+        condensation.text.matches("\n\n").count() > 100,
+        "the page is not one blob"
+    );
     for page in 4..=8 {
         assert!(
             !condensation.text.contains(&format!("=== page {page} ===")),

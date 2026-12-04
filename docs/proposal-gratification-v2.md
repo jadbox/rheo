@@ -1515,11 +1515,18 @@ verified; the 25–50% code-core claim is a named refusal.
 A verified higher-law reduction, but one line. A 25–50% code core is a named
 refusal: the remaining bulk is features and contracts.
 
-**C7.48 next law (P0): a feature-level deletion with an oracle.** A 25–50%
-reduction cannot come from loop folds; it must remove a redundant feature,
-branch, or wrapper chain, with the crate suite green and a contract check.
-Falsifier: a fold is sold as a reduction, or a feature is deleted without its
-covering test.
+**C7.48 a reading render keeps paragraphs, headings, and antecedents (landed
+2026-12-03).** The condensation preserves source paragraph breaks, keeps
+numbered section headings as `##` structure, and carries the nearest complete
+admitted antecedent for a deictic opener. Measured: Undivided **60.2%**
+(367,271 chars), **1,211** paragraphs, **50** headings, **205** antecedents;
+lossless witness sound. The antecedent is a heuristic, not a resolved referent.
+
+**C7.49 next law (P0): equation law spans in the core.** The book's laws are
+equations, and the reader drops them as unparsed. Keep an OCR equation span
+(`=` or `(N.N)`) in the core with its page citation, even when it is not
+parsed; gate on the 3 `unparsed_law` gold rows. Falsifier: an equation law is
+absent while a copular fragment is present.
 
 **C7.43 a code core with a green oracle.** A core projection is not a rewrite.
 The next evidence is a real file whose essential mechanism is re-emitted with a

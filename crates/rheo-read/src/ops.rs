@@ -1795,6 +1795,8 @@ pub struct Condensation {
     pub lossy: bool,
     /// The law-core selection: definitions and normative sentences only.
     pub core: bool,
+    /// Antecedent sentences carried so a deictic opener has a referent.
+    pub antecedents: usize,
     pub kept_sentences: usize,
     pub kept_chars: usize,
     pub before_chars: usize,
@@ -2052,6 +2054,7 @@ impl CompactReport {
                 "kind": if c.core { "term_basis" } else { "condensation" },
                 "derives_claims": false,
                 "kept_sentences": c.kept_sentences,
+                "antecedents": c.antecedents,
                 "kept_chars": c.kept_chars,
                 "before_chars": c.before_chars,
                 "after_chars": c.after_chars,
@@ -2931,6 +2934,22 @@ fn has_law_cue(text: &str) -> bool {
 /// A condensation is a reading render, not the byte-preserving witness: join
 /// the kept sentences, heal a PDF hyphen at a wrap, and collapse the page's
 /// layout. A kept citation stays in `CompactSentence` (page/line).
+/// A numbered section heading (`2.1 Classical ontology`) is structure, not a
+/// claim: short, no terminal, opens with a section number. It is kept in the
+/// reading render and never counted as an essential claim.
+fn heading_like(text: &str) -> bool {
+    let trimmed = text.trim();
+    let words: Vec<&str> = trimmed.split_whitespace().collect();
+    if words.len() < 2 || words.len() > 12 || trimmed.chars().count() >= 100 {
+        return false;
+    }
+    if trimmed.ends_with(['.', '!', '?', ';', ',', ':']) {
+        return false;
+    }
+    let first = words[0];
+    first.chars().next().is_some_and(|ch| ch.is_ascii_digit()) && first.contains('.')
+}
+
 fn clean_sentence(text: &str) -> String {
     let mut out = String::new();
     for line in text.lines() {
@@ -3814,6 +3833,28 @@ pub fn compact_prose(
                             || has_law_cue(&sentence.sentence)))
             })
             .collect();
+        let starts_deictic = |sentence: &str| {
+            sentence
+                .split_whitespace()
+                .next()
+                .map(|word| {
+                    matches!(
+                        word.trim_matches(|ch: char| !ch.is_alphanumeric()),
+                        "This"
+                            | "These"
+                            | "It"
+                            | "They"
+                            | "Such"
+                            | "Nor"
+                            | "But"
+                            | "Thus"
+                            | "Hence"
+                            | "That"
+                    )
+                })
+                .unwrap_or(false)
+        };
+        let mut antecedents = 0usize;
         let mut text = String::new();
         if opts.core {
             // A core is ranked by the kind of distinction, not page order:
@@ -3859,29 +3900,93 @@ pub fn compact_prose(
                     continue;
                 }
                 let mut paragraph = String::new();
+                let mut paragraphs: Vec<String> = Vec::new();
+                let mut previous_end: Option<usize> = None;
+                let mut previous_kept: Option<usize> = None;
                 for (index, sentence) in sentences.iter().enumerate() {
-                    if sentence.page != page.number
-                        || sentence.class != SentenceClass::Essential
-                        || !core_keep.get(index).copied().unwrap_or(false)
+                    if sentence.page != page.number {
+                        continue;
+                    }
+                    let structural = sentence.class == SentenceClass::Unparsed
+                        && (sentence.cause == Some(CoverageCause::Heading)
+                            || heading_like(&sentence.sentence));
+                    if !structural
+                        && (sentence.class != SentenceClass::Essential
+                            || !core_keep.get(index).copied().unwrap_or(false))
                     {
                         continue;
                     }
+                    let span = span_index
+                        .get(index)
+                        .map(|(_, (start, end), _)| (*start, *end));
+                    let gap = match (previous_end, span) {
+                        (Some(end), Some((start, _)))
+                            if end <= start && start <= page.text.len() =>
+                        {
+                            &page.text[end..start]
+                        }
+                        _ => "",
+                    };
+                    if !paragraph.is_empty()
+                        && (gap.contains("\n\n") || gap.matches('\n').count() >= 2)
+                    {
+                        paragraphs.push(std::mem::take(&mut paragraph));
+                    }
                     let clean = clean_sentence(&sentence.sentence);
-                    if clean.is_empty() {
-                        continue;
+                    if !clean.is_empty() {
+                        if structural {
+                            if !paragraph.is_empty() {
+                                paragraphs.push(std::mem::take(&mut paragraph));
+                            }
+                            paragraphs.push(format!("## {clean}"));
+                        } else {
+                            let needs_antecedent = starts_deictic(&clean)
+                                && previous_kept.is_none_or(|previous| previous + 1 < index);
+                            if needs_antecedent
+                                && let Some(antecedent) =
+                                    (0..index).rev().take(40).find(|candidate| {
+                                        matches!(
+                                            sentences[*candidate].class,
+                                            SentenceClass::Essential | SentenceClass::Candidate
+                                        ) && !toc_pages.contains(&sentences[*candidate].page)
+                                            && sentences[*candidate]
+                                                .sentence
+                                                .trim_end()
+                                                .ends_with('.')
+                                    })
+                            {
+                                let text = clean_sentence(&sentences[antecedent].sentence);
+                                if !text.is_empty() {
+                                    if !paragraph.is_empty() {
+                                        paragraph.push(' ');
+                                    }
+                                    paragraph.push_str(&text);
+                                    antecedents += 1;
+                                }
+                            }
+                            if !paragraph.is_empty() {
+                                paragraph.push(' ');
+                            }
+                            paragraph.push_str(&clean);
+                        }
                     }
-                    if !paragraph.is_empty() {
-                        paragraph.push(' ');
-                    }
-                    paragraph.push_str(&clean);
+                    previous_end = span.map(|(_, end)| end);
+                    previous_kept = Some(index);
                 }
-                if paragraph.trim().is_empty() {
+                if !paragraph.is_empty() {
+                    paragraphs.push(paragraph);
+                }
+                if paragraphs.is_empty() {
                     continue;
                 }
                 if !text.is_empty() {
                     text.push('\u{c}');
                 }
-                text.push_str(&format!("=== page {} ===\n{}\n", page.number, paragraph));
+                text.push_str(&format!(
+                    "=== page {} ===\n{}\n",
+                    page.number,
+                    paragraphs.join("\n\n")
+                ));
             }
         }
         let before_chars = slice_text.chars().count();
@@ -3945,6 +4050,7 @@ pub fn compact_prose(
         Condensation {
             lossy: true,
             core: opts.core,
+            antecedents,
             kept_sentences,
             kept_chars,
             before_chars,

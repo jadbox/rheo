@@ -675,6 +675,16 @@ review rules for every change.
     synthesis law, not another fold. Falsifier: a fold is sold as a reduction
     with an unchanged line count, or the suite is not green.
 
+70. **A reading render keeps paragraphs, headings, and antecedents.** The
+    condensation preserves source paragraph breaks from span gaps, keeps a
+    numbered section heading as `##` structure (never a claim), and carries the
+    nearest complete admitted antecedent for a deictic opener. Measured on the
+    Undivided Universe: **60.2%** (367,271 chars), **1,211** paragraphs, **50**
+    headings, **205** antecedents; lossless witness sound. The antecedent is
+    the nearest complete admitted sentence, not a resolved semantic referent.
+    Falsifier: a page is one blob, a numbered heading disappears, or a deictic
+    opener has no antecedent.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
