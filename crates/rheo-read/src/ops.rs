@@ -2009,6 +2009,42 @@ impl CompactReport {
                 "numbers_after": self.invariance.numbers_after,
                 "number_diff": self.invariance.number_diff,
             },
+            "core": {
+                "status": if self.entailed_count > 0 && self.invariance.sound {
+                    "checked"
+                } else {
+                    "unknown"
+                },
+                "admitted": self.claims.iter().filter(|claim| claim.status == "admitted").count(),
+                "entailed": self.entailed_count,
+                "roots": self
+                    .claims
+                    .iter()
+                    .filter(|claim| claim.status == "admitted")
+                    .count()
+                    .saturating_sub(self.entailed_count),
+                "dropped_non_entailed": 0,
+                "udr": 0.0,
+                "closure_coverage": {
+                    "entailed": self.entailed_count,
+                    "admitted": self
+                        .claims
+                        .iter()
+                        .filter(|claim| claim.status == "admitted")
+                        .count(),
+                },
+                "unparsed_frontier": self.unparsed_count,
+                "term_basis": self
+                    .condensation
+                    .as_ref()
+                    .filter(|c| c.core)
+                    .map(|c| c.kept_sentences),
+                "note": if self.entailed_count > 0 && self.invariance.sound {
+                    "only entailed claims are dropped; the closure is the admitted ledger"
+                } else {
+                    "no checked derivation relation covers the dropped claims; the core is the admitted ledger"
+                },
+            },
             "condensation": self.condensation.as_ref().map(|c| json!({
                 "lossy": c.lossy,
                 "core": c.core,

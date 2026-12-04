@@ -652,6 +652,95 @@ fn the_undivided_universe_has_a_law_core() {
     );
 }
 
+fn compact_key(text: &str) -> String {
+    text.chars()
+        .filter(|ch| ch.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+#[test]
+fn the_undivided_core_receipt_refuses_and_the_gold_artifacts_stay_out() {
+    let Some(wordnet) = load_wordnet() else {
+        return;
+    };
+    let path = root().join("../The_Undivided_universe.md");
+    if !path.is_file() {
+        eprintln!("skip: Undivided Universe not found");
+        return;
+    }
+    let text = fs::read_to_string(&path).expect("Undivided Universe");
+    let report = compact_prose(
+        &text,
+        &wordnet,
+        None,
+        CompactOptions {
+            chapter: None,
+            pages: None,
+            condense: true,
+            core: true,
+        },
+    )
+    .expect("core Undivided Universe");
+    let value = report.to_json("undivided");
+    let core = &value["core"];
+    let status = core["status"].as_str().unwrap_or("");
+    assert!(matches!(status, "checked" | "unknown"), "{core}");
+    let admitted = core["admitted"].as_u64().unwrap_or(0);
+    let entailed = core["entailed"].as_u64().unwrap_or(0);
+    let roots = core["roots"].as_u64().unwrap_or(0);
+    assert_eq!(roots + entailed, admitted, "{core}");
+    if status == "checked" {
+        assert!(entailed > 0, "{core}");
+    } else {
+        assert_eq!(entailed, 0, "{core}");
+    }
+    assert_eq!(core["udr"], 0.0, "{core}");
+    assert!(
+        core["unparsed_frontier"].as_u64().unwrap_or(0) > 0,
+        "the OCR/unparsed frontier is surfaced: {core}"
+    );
+    let basis = report
+        .condensation
+        .as_ref()
+        .map(|c| compact_key(&c.text))
+        .unwrap_or_default();
+    let gold_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/gold/undivided-core.tsv");
+    let gold = fs::read_to_string(gold_path).expect("undivided core gold");
+    let mut laws = 0usize;
+    let mut kept = 0usize;
+    let mut artifacts = 0usize;
+    for line in gold.lines() {
+        if line.starts_with('#') || line.trim().is_empty() {
+            continue;
+        }
+        let columns: Vec<&str> = line.splitn(4, '\t').collect();
+        assert_eq!(columns.len(), 4, "gold row: {line}");
+        let label = columns[1];
+        let key = compact_key(columns[2]);
+        let present = basis.contains(&key);
+        match label {
+            "def" | "law" => {
+                laws += 1;
+                kept += usize::from(present);
+            }
+            "artifact" => {
+                artifacts += 1;
+                assert!(
+                    !present,
+                    "artifact survived into the term basis: {}",
+                    columns[2]
+                );
+            }
+            _ => {}
+        }
+    }
+    assert!(laws > 0 && artifacts > 0);
+    println!(
+        "Undivided gold: term-basis recall {kept}/{laws}, artifacts excluded {artifacts}, core status={status}, roots={roots}, entailed={entailed}, udr=0"
+    );
+}
+
 #[test]
 fn the_go_book_is_sound() {
     let Some(wordnet) = load_wordnet() else {

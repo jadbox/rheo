@@ -627,6 +627,16 @@ review rules for every change.
     oracle. Falsifier: a core drops a function's contract, or a projection is
     called an essential rewrite without a green oracle.
 
+65. **A deductive core is the roots of a checked entailment relation.**
+    `CompactReport::to_json["core"]` reports `status`, `admitted`, `entailed`,
+    `roots`, `udr`, `closure_coverage`, and `unparsed_frontier`. Only entailed
+    claims may be dropped; `UDR` is the non-entailed drop rate and must be `0`.
+    On the Undivided Universe the checked relation covers **18 of 2,579**
+    admitted claims (0.7%), so the core is nearly the full ledger; the 30-claim
+    gold measures the term basis (**4/10** laws kept, **3/3** artifacts
+    excluded), not the core. A 50% prose core has no proof yet. Falsifier: a
+    non-entailed claim is dropped, or the unparsed/OCR frontier is hidden.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

@@ -1478,10 +1478,19 @@ deductive core is `Unknown` until a checked derivation relation `R` exists
 next law is `R` plus a hand-labelled gold. Falsifier: a real term definition is
 dropped, or a copular classification is counted as a law.
 
-**C7.43 next law (P0): a deductive core with a checked derivation relation.**
-Build `R` over admitted claims (definitional support, entailment), compute the
-roots and the closure, and gate it with `UDR == 0`, reported closure coverage,
-and the unparsed/OCR law frontier. Until then the core is a named `Unknown`.
+**C7.43 a deductive core is the roots of a checked entailment relation (first
+slice, 2026-12-03).** `CompactReport` now carries a `core` receipt with
+`status`, `admitted`, `entailed`, `roots`, `udr`, `closure_coverage`, and
+`unparsed_frontier`. Only entailed claims may be dropped; the Undivided
+Universe has **18** checked entailments over **2,579** admitted claims (0.7%
+coverage), so the core is nearly the full ledger. A 30-claim gold measures the
+term basis (**4/10** laws kept, **3/3** artifacts excluded). A 50% prose core
+still has no proof.
+
+**C7.44 next law (P0): a code core with a green oracle.** Take the term/contract
+selection to a real file, re-emit the essential operations, and require the
+crate's test suite green plus a measured line reduction; otherwise name the
+refusal. Falsifier: a rewrite without a green oracle, or a contract dropped.
 
 **C7.43 a code core with a green oracle.** A core projection is not a rewrite.
 The next evidence is a real file whose essential mechanism is re-emitted with a
