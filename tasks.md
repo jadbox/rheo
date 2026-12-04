@@ -16,7 +16,7 @@
 
 | surface | figure | note |
 | --- | --- | --- |
-| Gate | **708 green**, 286 binaries (24 heavy, 259 light) | clean `fd320d83`; 764.5s/103.6s |
+| Gate | **709 green**, 286 binaries (24 heavy, 259 light) | clean `fb340dac`; 746.3s/102.3s |
 | One order | **16 equal, 0 named gaps**; coverage **31/4457 (0.69%)** | C7.1 paired spec + integer-literal key + fold/reduce + plain/guarded count/sum + mapped-sum quotient; raw coverage is a diagnostic |
 | Generalization | **1 real pair**: `fold(…,"sum")`, **2 distinctions**, specializes back; unrelated refused | S2.1 slice: Plotkin LGG over `CoreIR`; e-class awareness is `S1.1` |
 | Semantic frontier | **0 checked ops, 14 derived (89 clauses), 19 guard + 13 post-state laws, 4 body gaps, 1 claim finding, 16 quote refusals** | guide→body; guard, post-state (`P1.3`), and quote/empty (`P1.4`) are live; whole-program Datalog contracts are `S0.2`/`S4.1` |
