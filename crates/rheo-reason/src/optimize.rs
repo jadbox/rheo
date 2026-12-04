@@ -2270,6 +2270,19 @@ fn uses_elsewhere(lines: &[&str], name: &str, skip: usize, syntax: &LineSyntax) 
 /// One monoid per law. The shape is matched on the source lines, so the
 /// rewrite is the law's, not the writer's.
 pub fn fold_loops(text: &str) -> (String, usize) {
+    fold_loops_with(text, fold_certificate)
+}
+
+/// The same law with an injected numeric-fold certificate. The no-bypass test
+/// passes `|| None`: a numeric fold that cannot be proved must not rewrite.
+pub fn fold_loops_with(
+    text: &str,
+    certify: impl Fn() -> Option<FoldCertificate>,
+) -> (String, usize) {
+    rewrite_folds(text, &certify)
+}
+
+fn rewrite_folds(text: &str, certify: &dyn Fn() -> Option<FoldCertificate>) -> (String, usize) {
     let lines: Vec<&str> = text.lines().collect();
     let mut out: Vec<String> = Vec::new();
     let mut at = 0usize;
@@ -2281,6 +2294,7 @@ pub fn fold_loops(text: &str) -> (String, usize) {
         // independent; either may be absent. The collection append is its own
         // identity and refuses the numeric shape.
         if let Some((consumed, line)) = fold_loop(&lines[at..])
+            .filter(|_| certify().is_some())
             .or_else(|| append_loop(&lines[at..]))
             .or_else(|| boolean_loop(&lines[at..]))
         {
@@ -2552,6 +2566,74 @@ fn prove_counts() -> Option<CountCertificate> {
         }
     }
     (mutants >= 2).then_some(CountCertificate {
+        cases: cases_checked,
+        mutants,
+    })
+}
+
+/// The numeric fold's live certificate: the emitted chain, compiled and
+/// compared with the source loop over a grid. A law whose chain does not
+/// compile, disagrees on one value, or lets a mutant live is not this law.
+#[derive(Debug, Clone, Copy)]
+pub struct FoldCertificate {
+    pub cases: usize,
+    pub mutants: usize,
+}
+
+fn fold_certificate() -> Option<FoldCertificate> {
+    static CERT: std::sync::OnceLock<Option<FoldCertificate>> = std::sync::OnceLock::new();
+    *CERT.get_or_init(prove_fold)
+}
+
+fn prove_fold() -> Option<FoldCertificate> {
+    const FIXTURE: &str = "let mut sum = 0.0f32;\nfor &v in &x {\n    sum += v * v;\n}\nsum";
+    let (emitted, count) = rewrite_folds(FIXTURE, &|| {
+        Some(FoldCertificate {
+            cases: 0,
+            mutants: 0,
+        })
+    });
+    if count != 1 {
+        return None;
+    }
+    let reference = "let mut sum = 0.0f32;\nfor &v in x {\n    sum += v * v;\n}\nsum";
+    let cases: Vec<String> = vec![
+        "&[]".to_string(),
+        "&[1.0]".to_string(),
+        "&[-2.0, 3.0]".to_string(),
+        "&[0.5, -0.25, 1.5]".to_string(),
+        "&[1.0e-3, 2.0, -3.0, 4.0, -0.5]".to_string(),
+    ];
+    let live = crate::text_oracle::differential(&crate::text_oracle::Differential {
+        reference,
+        candidate: &emitted,
+        input: "&[f32]",
+        output: "f32",
+        cases: &cases,
+    });
+    let cases_checked = match live {
+        crate::text_oracle::Verdict::Live { cases } => cases,
+        _ => return None,
+    };
+    let mut mutants = 0usize;
+    for mutant in [
+        emitted.replace("v * v", "v"),
+        emitted.replace("v * v", "v * v * 2.0"),
+    ] {
+        if matches!(
+            crate::text_oracle::differential(&crate::text_oracle::Differential {
+                reference,
+                candidate: &mutant,
+                input: "&[f32]",
+                output: "f32",
+                cases: &cases,
+            }),
+            crate::text_oracle::Verdict::UnknownWeakOracle { .. }
+        ) {
+            mutants += 1;
+        }
+    }
+    (mutants >= 2).then_some(FoldCertificate {
         cases: cases_checked,
         mutants,
     })
@@ -4863,6 +4945,16 @@ mod dead_store_tests {
 #[cfg(test)]
 mod fold_tests {
     use super::fold_loops;
+
+    #[test]
+    fn a_disabled_fold_certificate_refuses_the_numeric_fold() {
+        let source = "    let mut sum = 0.0f32;\n    for &v in &values {\n        sum += v * v;\n    }\n    sum\n";
+        let (out, count) = super::fold_loops_with(source, || None);
+        assert_eq!(count, 0, "{out}");
+        assert!(out.contains("for &v in"), "{out}");
+        let (_, count) = super::fold_loops(source);
+        assert_eq!(count, 1);
+    }
 
     #[test]
     fn a_guarded_projected_accumulation_is_the_reduction_it_spells() {

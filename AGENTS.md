@@ -2189,6 +2189,20 @@ review rules for every change.
     a method swallows the following identifier, or a law removes a binding a
     later line reads.
 
+195. **A fold is gated by its oracle and lands on a tested site.** The numeric
+    fold law (`loop { sum += v * v } sum`) is now gated by
+    `fold_loops_with`: the emitted chain is compiled and compared with the
+    source loop over five `f32` grids and two mutants (a missing square, a
+    doubled square); `|| None` refuses the fold (no-bypass test). The real
+    consumer is `dzog3d/crates/rheo-algebra/src/cl4.rs:norm_sq`, named by
+    `norm_sq_sums_the_squares`; the product write rewrites it to
+    `self.blades.iter().copied().map(|v| v * v).sum()` and the crate test is
+    green. `fused_sums` and `rescan_to_histogram` have **no tested site**:
+    the survey is `TOTALS {}` on `crates` and `tmpagent`; the only sum run is
+    `dzog3d/.../examples/combined_gate.rs`, an untested example. Falsifier: a
+    fold rewrites without the certificate, or the chain disagrees on one grid
+    value.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
