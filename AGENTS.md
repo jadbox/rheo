@@ -1955,19 +1955,22 @@ review rules for every change.
     second use all refuse; `refine` 6 tests. Falsifier: a certificate row is
     `Proved` while the site's fact is false, or a refused fact still rewrites.
 
-178. **A subordinate-led sentence is a complex sentence, not a simple claim.**
-    `project_claim` read `When x is empty, all men are mortal.` as one predicate
-    with subject `When x`, minting a fragment subject and a bogus `the`
-    quantifier. `spec::claim_refusal` names the cue
-    (`when/whenever/if/unless/while/whereas/because/although/though/since/after/
-    before/until/once`); the reader records a `subordinate_clause` skip instead
-    of a claim. Measured: the cue cases refuse, `The door is open.` and a
-    `Given ...` lead are unaffected; the 40-doc `prose_docs`, `prose_half`,
-    `consistency_gold`, `consistency`, and the 39 `compact_render` tests over the
-    Undivided Universe are green; the 40 gold docs lose 5 subordinate-led
-    pseudo-claims. The guard split (`When C, S` as guard + claim) is a named
-    gap, not a reader law yet. Falsifier: a fragment subject is admitted as a
-    claim, or a simple declarative is refused.
+178. **A subordinate-led sentence is a condition and a claim, not one.** A
+    sentence led by `when/whenever/if/unless/while/whereas/because/although/
+    though/since/after/before/until/once` splits at its first comma **outside**
+    brackets and backticks: the leading clause is a `guard` effect
+    (`relation: "when"`) and the matrix clause is the `predicate` claim, so
+    `laws_from_spec` puts the condition in `Law.guard`. `render_prose` is the
+    exact inverse; `spec::claim_effect` is the one accessor for the claim (a
+    guard is not a claim), and the reader cites the matrix seam. A cue with no
+    matrix clause is refused by name (`subordinate_clause`), never admitted as
+    a fragment subject (`When x`). Measured on the Undivided Universe: **229
+    guarded claims** of 5,060, **4** subordinate refusals; `compact_render`
+    39/39, `prose_docs`, `prose_half`, `consistency_gold`, `consistency`, and
+    the CLI `prose_claims`/`consistency`/`docs` green; the 40 gold docs keep
+    their 5 subordinate sentences as scoped claims. Falsifier: a comma inside
+    brackets splits, a guard is counted as a claim, or a guard is dropped so a
+    conditional claim reads as unconditional.
 
 ## Working method
 

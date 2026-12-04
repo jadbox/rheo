@@ -4108,7 +4108,7 @@ pub fn compact_prose(
                 .or_insert_with(|| coverage_cause(&skip.reason));
         }
         for spec in page_reading.specs {
-            if let Some(effect) = spec.effects.first() {
+            if let Some(effect) = rheo_reason::spec::claim_effect(&spec) {
                 page_claims.insert((page.number, effect.span.line));
             }
         }

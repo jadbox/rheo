@@ -6,7 +6,7 @@
 //! named, not read as prose.
 
 use rheo_reason::spec::is_noun_phrase;
-use rheo_reason::spec::{Span, Spec, claim_refusal, project_claim};
+use rheo_reason::spec::{Span, Spec, project_claim};
 
 /// One document sentence that yielded no claim, with the reason it refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -221,14 +221,6 @@ fn flush(
             });
             continue;
         }
-        if let Some(reason) = claim_refusal(sentence) {
-            document.skipped.push(Skip {
-                span,
-                reason: reason.to_string(),
-                sentence: sentence.to_string(),
-            });
-            continue;
-        }
         let (claim, own_subject) = match project_claim(label, sentence, line, is_verb) {
             Some(spec) => (Some(spec), true),
             None => (
@@ -242,8 +234,15 @@ fn flush(
                 // last word, the relation, and the object's head. A wrap
                 // before the seam is layout; a seam split across lines has no
                 // single citation and refuses by name.
-                let Some((seam, split)) =
-                    seam_line(&text, at, sentence, &spec.effects[0], own_subject)
+                let Some(claim_effect) = rheo_reason::spec::claim_effect(&spec) else {
+                    document.skipped.push(Skip {
+                        span,
+                        reason: "an effect with no claim".to_string(),
+                        sentence: sentence.to_string(),
+                    });
+                    continue;
+                };
+                let Some((seam, split)) = seam_line(&text, at, sentence, claim_effect, own_subject)
                 else {
                     document.skipped.push(Skip {
                         span,
@@ -252,7 +251,11 @@ fn flush(
                     });
                     continue;
                 };
-                if let Some(effect) = spec.effects.first_mut() {
+                if let Some(effect) = spec
+                    .effects
+                    .iter_mut()
+                    .find(|effect| effect.kind != "guard")
+                {
                     effect.span.line = seam;
                     if split {
                         // The citation is the value's line; the subject tail
@@ -264,7 +267,9 @@ fn flush(
             }
             None => document.skipped.push(Skip {
                 span,
-                reason: "no claim in the declared verb lexicon".to_string(),
+                reason: rheo_reason::spec::subordinate_lead(sentence)
+                    .unwrap_or("no claim in the declared verb lexicon")
+                    .to_string(),
                 sentence: sentence.to_string(),
             }),
         }

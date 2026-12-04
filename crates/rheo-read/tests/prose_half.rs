@@ -72,8 +72,13 @@ fn manifest() -> Vec<(String, String, String)> {
 }
 
 fn effect(spec: &Spec) -> &rheo_reason::spec::Effect {
-    assert_eq!(spec.effects.len(), 1, "a claim is one effect: {spec:?}");
-    &spec.effects[0]
+    let claims: Vec<&rheo_reason::spec::Effect> = spec
+        .effects
+        .iter()
+        .filter(|effect| effect.kind != "guard")
+        .collect();
+    assert_eq!(claims.len(), 1, "a claim is one non-guard effect: {spec:?}");
+    claims[0]
 }
 
 #[test]

@@ -2143,10 +2143,10 @@ pub fn state_guards(spec: &Spec) -> Vec<String> {
 }
 
 /// A sentence led by a subordinating conjunction is a complex sentence: the
-/// matrix clause follows the comma, and the leading clause is a condition, not
-/// the claim's subject. Until the clause split lands, the sentence is refused
-/// by name rather than admitted with a fragment subject (`When x`).
-pub fn claim_refusal(sentence: &str) -> Option<&'static str> {
+/// leading clause is a condition and the matrix clause is the claim. The
+/// split is the first comma at bracket/backtick depth zero; a cue with no
+/// such comma is refused by name, never admitted with a fragment subject.
+pub fn subordinate_lead(sentence: &str) -> Option<&'static str> {
     let first = sentence
         .split_whitespace()
         .next()?
@@ -2160,33 +2160,77 @@ pub fn claim_refusal(sentence: &str) -> Option<&'static str> {
         .then_some("subordinate clause, not a simple claim")
 }
 
+/// The condition and the matrix clause of a subordinate-led sentence.
+fn split_subordinate(body: &str) -> Option<(&str, &str)> {
+    subordinate_lead(body)?;
+    let mut depth = 0i32;
+    let mut backtick = false;
+    let mut comma = None;
+    for (at, ch) in body.char_indices() {
+        match ch {
+            '`' => backtick = !backtick,
+            '(' | '[' | '{' if !backtick => depth += 1,
+            ')' | ']' | '}' if !backtick => depth -= 1,
+            ',' if !backtick && depth == 0 => {
+                comma = Some(at);
+                break;
+            }
+            _ => {}
+        }
+    }
+    let comma = comma?;
+    let condition = body[..comma].trim();
+    let clause = body[comma + 1..].trim();
+    (!condition.is_empty() && !clause.is_empty()).then_some((condition, clause))
+}
+
+/// The effect that states the claim: a predicate or a return, never the guard
+/// that scopes it. A spec with no claim effect states no claim.
+pub fn claim_effect(spec: &Spec) -> Option<&Effect> {
+    spec.effects.iter().find(|effect| effect.kind != "guard")
+}
+
 pub fn project_claim(
     label: &str,
     sentence: &str,
     line: usize,
     is_verb: &dyn Fn(&str) -> bool,
 ) -> Option<Spec> {
-    if claim_refusal(sentence).is_some() {
-        return None;
-    }
     let sentence = sentence.split_whitespace().collect::<Vec<_>>().join(" ");
     let body = sentence.strip_suffix('.')?;
+    let span = Span {
+        source: label.to_string(),
+        line,
+    };
+    let effect = |kind: &'static str, subject: String, relation: String, object: String| Effect {
+        kind,
+        subject,
+        relation,
+        object,
+        declaration: String::new(),
+        form: String::new(),
+        binders: String::new(),
+        span: span.clone(),
+    };
+    if let Some((condition, clause)) = split_subordinate(body) {
+        let (subject, relation, object) = claim_frame_with(clause, is_verb)?;
+        return Some(Spec {
+            claim: format!("{condition}, {subject} {relation} {object}."),
+            effects: vec![
+                effect(
+                    "guard",
+                    condition.to_string(),
+                    "when".to_string(),
+                    String::new(),
+                ),
+                effect("predicate", subject, relation, object),
+            ],
+        });
+    }
     let (subject, relation, object) = claim_frame_with(body, is_verb)?;
     Some(Spec {
         claim: format!("{subject} {relation} {object}."),
-        effects: vec![Effect {
-            kind: "predicate",
-            subject,
-            relation,
-            object,
-            declaration: String::new(),
-            form: String::new(),
-            binders: String::new(),
-            span: Span {
-                source: label.to_string(),
-                line,
-            },
-        }],
+        effects: vec![effect("predicate", subject, relation, object)],
     })
 }
 
@@ -5394,6 +5438,16 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
             predicate.subject, predicate.relation, predicate.object
         ));
     }
+    // A guarded claim: the condition, then the matrix clause's frame.
+    if let [guard, predicate] = spec.effects.as_slice()
+        && guard.kind == "guard"
+        && predicate.kind == "predicate"
+    {
+        return Ok(format!(
+            "{}, {} {} {}.",
+            guard.subject, predicate.subject, predicate.relation, predicate.object
+        ));
+    }
     let words = |text: &str| text.replace('_', " ");
     if let Some(transform) = spec
         .effects
@@ -7775,26 +7829,69 @@ mod reduction_binder_tests {
 mod claim_refusal_tests {
     use super::*;
 
+    fn is(word: &str) -> bool {
+        matches!(word, "is" | "are" | "runs" | "changes")
+    }
+
     #[test]
-    fn a_subordinate_clause_is_refused_by_name() {
-        for sentence in [
-            "When x is empty, all men are mortal.",
-            "If the door is open, the room is warm.",
-            "While the pump runs, the tank is full.",
+    fn a_subordinate_clause_splits_into_a_guard_and_a_claim() {
+        for (sentence, condition, subject) in [
+            (
+                "When x is empty, the door is open.",
+                "When x is empty",
+                "the door",
+            ),
+            (
+                "If the door is open, the room is warm.",
+                "If the door is open",
+                "the room",
+            ),
+            (
+                "While the pump runs, the tank is full.",
+                "While the pump runs",
+                "the tank",
+            ),
         ] {
+            let spec = project_claim("doc", sentence, 1, &is).expect(sentence);
+            assert_eq!(spec.effects.len(), 2, "{spec:?}");
+            assert_eq!(spec.effects[0].kind, "guard");
+            assert_eq!(spec.effects[0].subject, condition);
+            assert_eq!(spec.effects[0].relation, "when");
+            let claim = claim_effect(&spec).expect("claim");
+            assert_eq!(claim.kind, "predicate");
+            assert_eq!(claim.subject, subject);
             assert_eq!(
-                claim_refusal(sentence),
-                Some("subordinate clause, not a simple claim"),
-                "{sentence}"
-            );
-            assert!(
-                project_claim("doc", sentence, 1, &|word| matches!(word, "is" | "are")).is_none(),
-                "{sentence}"
+                render_prose(&spec).ok().as_deref(),
+                Some(spec.claim.as_str())
             );
         }
-        for sentence in ["The door is open.", "Given the setup, the result holds."] {
-            assert_eq!(claim_refusal(sentence), None, "{sentence}");
-        }
+        // A cue with no matrix clause keeps the named refusal.
+        assert_eq!(
+            subordinate_lead("If the table cannot predict expansion."),
+            Some("subordinate clause, not a simple claim")
+        );
+        assert!(project_claim("doc", "If the table cannot predict expansion.", 1, &is).is_none());
+        // A comma inside brackets is not the boundary.
+        let spec = project_claim(
+            "doc",
+            "If a comment changes the body (a doc comment), the bridge is broken.",
+            1,
+            &is,
+        )
+        .expect("split");
+        assert_eq!(
+            spec.effects[0].subject,
+            "If a comment changes the body (a doc comment)"
+        );
+        // A simple declarative is unchanged.
+        assert_eq!(subordinate_lead("The door is open."), None);
+        assert_eq!(
+            project_claim("doc", "The door is open.", 1, &is)
+                .expect("simple")
+                .effects
+                .len(),
+            1
+        );
     }
 }
 
