@@ -714,9 +714,9 @@ review rules for every change.
 
 74. **The core reports its definitional support and undefined frontier.** The
     `core` receipt carries `support` (defined terms, supported claims, top-20
-    undefined terms). On the Undivided Universe: **34 defined terms**, **334 /
-    2,579** admitted claims use one (13.0%), and the frontier is led by
-    `theory`, `function`, `particle`, `interpretation`. That is a support graph, not an
+    undefined terms). On the Undivided Universe: **51 defined terms**, **554 /
+    2,579** admitted claims use one (21.5%), and the frontier is led by
+    `theory`, `function`, `particle`. That is a support graph, not an
     entailment: a supported claim is still kept. Falsifier: a support count is
     reported without the frontier, or a supported claim is called entailed.
 
@@ -741,8 +741,8 @@ review rules for every change.
 77. **The undefined frontier splits common from technical.** A term used by at
     least **2% of admitted claims** is `common`; the rest is the `technical`
     review list, noun-filtered. Undivided: common `theory`, `function`,
-    `particle`, `interpretation`, `way`; technical `order`, `space`, `equation`,
-    `field`, `state`, `universe`, `apparatus`, `physics`, `momentum`. Residual
+    `particle`; technical `way`, `particles`, `space`, `approach`, `equation`,
+    `field`, `universe`, `momentum`, `physics`, `apparatus`. Residual
     noise (`above`, plural `particles`) is a review-list limitation. Falsifier:
     a state claim is admitted as a definition, or a technical term is dropped
     with the common ones.

@@ -1539,8 +1539,8 @@ excluded. The equation is kept as an OCR span, not parsed.
 **C7.52 the core reports definitional support and an undefined frontier
 (landed 2026-12-03).** The `core` receipt carries `defined_terms`,
 `supported_claims`, and a top-20 `undefined_frontier`. Undivided: **34 defined
-terms**, **334 / 2,579** admitted claims supported (13.0%); the frontier is led
-by `theory`, `function`, `particle`, `interpretation`. This is a support graph, not an
+terms**, **554 / 2,579** admitted claims supported (21.5%); the frontier is led
+by `theory`, `function`, `particle`. This is a support graph, not an
 entailment; a supported claim is kept. The next definitional law grows the
 basis from the frontier, with the gold as the precision gate.
 
@@ -1565,9 +1565,9 @@ dropped with the common ones.
 **C7.55 the undefined frontier splits common from technical (landed
 2026-12-03).** A term used by at least 2% of admitted claims is `common`; the
 rest is the technical review list, noun-filtered. Undivided: common `theory`
-72, `function` 65, `particle` 63, `interpretation` 54, `way` 51; technical
-`order` 36, `space` 34, `approach` 31, `equation` 25, `field` 23, `state` 23,
-`universe` 22, `apparatus` 20, `physics` 20, `momentum` 19. Residual noise
+70, `function` 63, `particle` 62; technical `way` 47, `particles` 39, `space`
+32, `approach` 31, `equation` 23, `field` 22, `universe` 21, `momentum` 19,
+`physics` 19, `apparatus` 17. Residual noise
 (`above`, plural `particles`) is a review-list limitation. Next: a technical
 definition reader for the named terms, or a user code target.
 
@@ -1579,6 +1579,16 @@ field is given by R and S"; `state` -> "this state is stable"; `universe` ->
 in a well-defined state"; `physics` -> "what physics is all about". A technical
 definition reader would admit those as laws. The book assumes these terms. Next
 trigger: a corpus with explicit definitional cues, or a user-provided app.
+
+**C7.57 a cue names a definition the copula misses (landed 2026-12-03).**
+"we call the implicate or enfolded order", "we shall define what we call the
+quantum potential", "we call spin", and "what is called an observable" are
+definitions the `definition` copula misses. The cue reader scans the sentence
+ledger, stops at prepositions, takes the head noun, and runs before the support
+receipt. Measured: defined terms **41 -> 51**, supported claims **334 -> 554 /
+2,579 (21.5%)**; core **450 sentences / 63,026 chars (93.2%)**, 379 law spans;
+gold **9/10**, 3/3 artifacts. Falsifier: a cue names a non-term and it is
+admitted, or a real cue definition is dropped.
 
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical

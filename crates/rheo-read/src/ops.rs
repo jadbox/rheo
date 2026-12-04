@@ -2925,6 +2925,82 @@ fn is_framing(sentence: &str) -> bool {
     .any(|cue| lower.starts_with(cue))
 }
 
+/// Named definitions the copula pattern misses: `we call the implicate order`,
+/// `what is called an observable`, `we call spin`. The cue names the term; the
+/// head noun is the term.
+fn cue_term_heads(sentence: &str) -> Vec<String> {
+    let lower = sentence.to_ascii_lowercase();
+    let cues = [
+        "we call the ",
+        "we call a ",
+        "we call ",
+        "we shall define what we call the ",
+        "what is called the ",
+        "what is called a ",
+        "what is called ",
+        "is called the ",
+        "is called a ",
+        "is called ",
+        "are called ",
+        "we mean by ",
+        "refers to ",
+    ];
+    for cue in cues {
+        let Some(at) = lower.find(cue) else {
+            continue;
+        };
+        let rest = &sentence[at + cue.len()..];
+        let mut stop = rest.len();
+        for (index, ch) in rest.char_indices() {
+            if ch == ',' || ch == '.' || ch == ';' || ch == ':' {
+                stop = index;
+                break;
+            }
+        }
+        let phrase = &rest[..stop];
+        let mut kept: Vec<&str> = Vec::new();
+        for word in phrase.split_whitespace() {
+            let bare = word.trim_matches(|ch: char| !ch.is_alphanumeric());
+            let stop_word = matches!(
+                bare,
+                "which"
+                    | "that"
+                    | "where"
+                    | "when"
+                    | "who"
+                    | "whose"
+                    | "of"
+                    | "in"
+                    | "for"
+                    | "from"
+                    | "to"
+                    | "with"
+                    | "by"
+            );
+            if stop_word {
+                break;
+            }
+            kept.push(word);
+            if kept.len() == 6 {
+                break;
+            }
+        }
+        if kept.is_empty() {
+            continue;
+        }
+        let phrase = kept.join(" ");
+        for word in phrase.split_whitespace().rev() {
+            let bare = word
+                .trim_matches(|ch: char| !ch.is_alphanumeric())
+                .to_ascii_lowercase();
+            if !bare.is_empty() {
+                return vec![bare];
+            }
+        }
+    }
+    Vec::new()
+}
+
 /// A normative cue: a word that marks a law, constraint, or definition. This
 /// is a bounded table, not a general semantic rank; a law without a cue is a
 /// named loss.
@@ -3849,7 +3925,7 @@ pub fn compact_prose(
             .filter(|page| is_toc_page(&page.text))
             .map(|page| page.number)
             .collect();
-        let definitions: BTreeSet<&str> = slice_graph
+        let mut definitions: BTreeSet<&str> = slice_graph
             .claims
             .iter()
             .filter(|claim| {
@@ -3860,6 +3936,7 @@ pub fn compact_prose(
             })
             .map(|claim| claim.sentence.as_str())
             .collect();
+
         let head_term = |text: &str| -> String {
             text.split_whitespace()
                 .rev()
@@ -3882,6 +3959,22 @@ pub fn compact_prose(
             if !term.is_empty() {
                 defined_terms.insert(term);
                 definition_claims.push(claim);
+            }
+        }
+        // The cue often lives in a sentence the claim reader left unparsed
+        // ("we call the implicate order"). Read the whole sentence ledger.
+        for sentence in &sentences {
+            if matches!(
+                sentence.class,
+                SentenceClass::Scaffolding | SentenceClass::Duplicate
+            ) {
+                continue;
+            }
+            for term in cue_term_heads(&sentence.sentence) {
+                if wordnet.is_noun(&term) {
+                    defined_terms.insert(term);
+                    definitions.insert(sentence.sentence.as_str());
+                }
             }
         }
         let admitted_total = slice_graph
@@ -3929,6 +4022,20 @@ pub fn compact_prose(
         undefined_frontier.sort_by(|left, right| right.1.cmp(&left.1).then(left.0.cmp(&right.0)));
         undefined_frontier.truncate(20);
         let _ = &definition_claims;
+        // A cue names a term the copula pattern misses; it is a definition only
+        // when the head is a recurring noun term.
+        for claim in slice_graph
+            .claims
+            .iter()
+            .filter(|claim| claim.status == "admitted" || claim.status == "candidate")
+        {
+            for term in cue_term_heads(&claim.sentence) {
+                if wordnet.is_noun(&term) {
+                    defined_terms.insert(term);
+                    definitions.insert(claim.sentence.as_str());
+                }
+            }
+        }
         let equations: BTreeSet<usize> = if opts.core {
             sentences
                 .iter()
@@ -4267,6 +4374,25 @@ pub fn compact_prose(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cue_terms_read_named_definitions() {
+        assert_eq!(
+            cue_term_heads("a framework which we call the implicate order"),
+            vec!["order"]
+        );
+        assert_eq!(
+            cue_term_heads("which is called an observable"),
+            vec!["observable"]
+        );
+        assert_eq!(cue_term_heads("we call spin"), vec!["spin"]);
+        assert_eq!(
+            cue_term_heads(
+                "In chapter 15, the final chapter of the book, we introduce a radically new overall framework which we call the implicate or enfolded order."
+            ),
+            vec!["order"]
+        );
+    }
 
     #[test]
     fn clean_sentence_heals_a_wrap_and_collapses_layout() {

@@ -750,8 +750,8 @@ fn the_undivided_core_receipt_refuses_and_the_gold_artifacts_stay_out() {
         .map(Vec::len)
         .unwrap_or(0);
     assert!(
-        defined >= 30,
-        "the term basis reads adjective+noun definitions (>=30 terms): {core}"
+        defined >= 50,
+        "the term basis reads adjective+noun and cue definitions (>=50 terms): {core}"
     );
     assert!(
         supported > 0,
