@@ -785,9 +785,10 @@ the derivation, the cut, and the verdict. Without an oracle the answer is a
 named refusal, and a frozen path is a digest commitment, not a flag. A real file
 outside the workspace with no covering test is the same refusal: the finding is
 cited, the edit is not guessed. An **authorized worktree** is a real oracle: the
-test is red at the body threshold and green after the edit, the source tree
-stays untouched, and the same two-citation receipt records the repair candidate.
-The original repository changes only when that patch is explicitly landed.
+test is red at the body threshold and green after the edit, and the same
+two-citation receipt records the repair. The patch is landed on a named local
+branch; the source main branch changes only when that branch is explicitly
+merged or pushed.
 
 **A cross-document set cut is a receipt.** The retained premise and the cut
 conclusion are two citations; the derivation is the definitional rule; the cut

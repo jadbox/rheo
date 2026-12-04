@@ -1316,18 +1316,19 @@ The user authorized a worktree oracle for
 `../dzoglang2d/crates/dzog-core/src/fracture.rs:50 carve_cleavage_fissure`
 (doc `energy >= 1.8`, body `energy >= 1.75`). The worktree test uses a fresh
 asteroid: 1.79 must not fully cleave (red at the body 1.75), and 1.8 must
-(green after the body edit to 1.8). The original `dzoglang2d` tree is untouched;
-the only edit is in `/tmp/opencode/dzog2d-c7`. The same two-citation receipt
-names the doc, the body, the `1.75 -> 1.8` cut, and soundness. The test reads
-`RHEO_DZOG2D_WORKTREE` and skips without the authorized worktree.
+(green after the body edit to 1.8). The patch is landed locally on branch
+`rheo/c7.25-energy-guard` at `ea6209c`; `main` remains `1273191`, and nothing
+was pushed. The same two-citation receipt names the doc, the body, the `1.75 ->
+1.8` cut, and soundness. After landing the historical test prints `landed` and
+returns, so the gate is valid before and after.
 
-**C7.26 next law (P0): land the oracle and the edit, or find a repo-owned
-doc/body mismatch.** The worktree proves the repair, not a landed change. The
-next step is an authorized oracle plus the `1.8` edit in the source repository,
-or a named `rheo-llm` file with an existing covering test and a real doc/body
-mismatch. Until one lands, the finding is a proven repair candidate, not a
-landed fix. Falsifier: a threshold edit with no oracle, or a test that passes
-before the body edit.
+**C7.26 next law (P0): push/merge the landed branch, or find another real
+finding.** `rheo/c7.25-energy-guard` is a local commit; pushing or merging it
+is a repository decision and is not done without authorization. The rheo-side
+next step is a second real finding with an oracle: a repo-owned doc/body
+mismatch, or a real-document contradiction with two citations. Falsifier: a
+push without authorization, a threshold edit with no oracle, or a contradiction
+with one citation.
 
 **C7.10 (after C7.26).** A precision-gated relation admission **per clause**:
 admit one named relation class only when the extractor's gold precision stays

@@ -458,15 +458,15 @@ review rules for every change.
     stays green (25 + 7 tests). Falsifier: a second definition returns, or the
     cut changes arithmetic behavior without a covering test.
 
-49. **An authorized worktree is a real oracle; the source tree stays untouched.**
+49. **An authorized worktree is a real oracle; a landing is a branch.**
     The `dzoglang2d` `carve_cleavage_fissure` guard (doc `energy >= 1.8`, body
-    `energy >= 1.75`) is repaired only in a temporary worktree: a fresh asteroid
-    at 1.79 must not fully cleave (red at the body), and 1.8 must (green after
-    the edit). The original tree is unchanged; the test reads
-    `RHEO_DZOG2D_WORKTREE` and skips without the authorized worktree. The same
-    receipt names the doc, the body, the `1.75 -> 1.8` cut, and soundness.
-    Falsifier: a threshold edit with no oracle, or a test that passes before
-    the body edit.
+    `energy >= 1.75`) is repaired in a temporary worktree: a fresh asteroid at
+    1.79 must not fully cleave (red at the body), and 1.8 must (green after the
+    edit). The patch is landed locally on `rheo/c7.25-energy-guard` at
+    `ea6209c`; `main` remains `1273191`, and nothing is pushed. The same receipt
+    names the doc, the body, the `1.75 -> 1.8` cut, and soundness. Falsifier: a
+    threshold edit with no oracle, a test that passes before the body edit, or a
+    push without authorization.
 
 ## Working method
 
