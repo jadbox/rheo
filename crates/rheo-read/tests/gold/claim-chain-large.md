@@ -41,3 +41,45 @@ A mushroom is a fungus. A yeast is a fungus. A mould is a fungus.
 A fungus is an organism.
 
 A mushroom is an organism. A yeast is an organism. A mould is an organism.
+
+Ants are insects. Bees are insects. Beetles are insects. Butterflies are insects. Moths are insects. Flies are insects.
+
+Insects are animals.
+
+Ants are animals. Bees are animals. Beetles are animals. Butterflies are animals. Moths are animals. Flies are animals.
+
+Spiders are arachnids. Scorpions are arachnids. Ticks are arachnids. Mites are arachnids.
+
+Arachnids are animals.
+
+Spiders are animals. Scorpions are animals. Ticks are animals. Mites are animals.
+
+Crabs are crustaceans. Lobsters are crustaceans. Shrimp are crustaceans. Barnacles are crustaceans.
+
+Crustaceans are animals.
+
+Crabs are animals. Lobsters are animals. Shrimp are animals. Barnacles are animals.
+
+Snails are mollusks. Clams are mollusks. Squids are mollusks. Octopuses are mollusks.
+
+Mollusks are animals.
+
+Snails are animals. Clams are animals. Squids are animals. Octopuses are animals.
+
+Earthworms are worms. Leeches are worms. Tapeworms are worms.
+
+Worms are animals.
+
+Earthworms are animals. Leeches are animals. Tapeworms are animals.
+
+Roses are flowering plants. Daisies are flowering plants. Oaks are flowering plants. Maples are flowering plants. Orchids are flowering plants. Lilies are flowering plants.
+
+Flowering plants are plants.
+
+Roses are plants. Daisies are plants. Oaks are plants. Maples are plants. Orchids are plants. Lilies are plants.
+
+Pines are conifers. Firs are conifers. Spruces are conifers. Cedars are conifers.
+
+Conifers are plants.
+
+Pines are plants. Firs are plants. Spruces are plants. Cedars are plants.

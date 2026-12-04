@@ -1146,6 +1146,17 @@ review rules for every change.
     Falsifier: a natural syllogism with clean premises and a stated conclusion
     fails the chain, or a polluted conclusion is counted as a chain.
 
+113. **The class corpus reaches 66 chains.**
+    `claim-chain-large.md` grew from 35 to **66** explicit chains with insects
+    (6), arachnids (4), crustaceans (4), mollusks (4), worms (3), flowering
+    plants (6), and conifers (4). Measured: **146 admitted, 66 kind-of chains, 80
+    roots, 66 entailed, 66 removed, UDR 0, 45.2%, sound**. This is a larger
+    closed class corpus in the 25-50% range; the natural Wikipedia page fires 2
+    chains (C7.90); the Undivided is unchanged **18/2,533**. Test:
+    `the_large_chain_taxonomy_has_a_quarter_core` (66/146). Falsifier: a chain
+    is reported without the triple, or a conclusion is cut when its sentence
+    carries another claim.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

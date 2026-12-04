@@ -1923,6 +1923,15 @@ extraction boundary. The WPI worksheet is 109 admitted / 26 entailed / 3 kind;
 the studylib worksheet is 41 admitted / 2 entailed (Celarent + Cesare). The
 Undivided is unchanged **18/2,533**, sound.
 
+**C7.91 the class corpus reaches 66 chains (landed 2026-12-04).**
+`claim-chain-large.md` grew from 35 to **66** explicit chains with insects (6),
+arachnids (4), crustaceans (4), mollusks (4), worms (3), flowering plants (6),
+and conifers (4). Measured: **146 admitted, 66 kind-of chains, 80 roots, 66
+entailed, 66 removed, UDR 0, 45.2%, sound**. This is a larger closed class
+corpus in the 25-50% range; the natural Wikipedia page fires 2 chains (C7.90);
+the Undivided is unchanged **18/2,533**. Test:
+`the_large_chain_taxonomy_has_a_quarter_core` (66/146).
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,
