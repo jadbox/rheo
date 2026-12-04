@@ -2203,6 +2203,20 @@ review rules for every change.
     fold rewrites without the certificate, or the chain disagrees on one grid
     value.
 
+196. **A hypothetical is not an assertion; modus ponens needs both.** The
+    reader's guarded claims (`when C, S`) are real laws with a condition, but a
+    natural text rarely asserts `C` as a standalone claim. `spec::modus_ponens`
+    derives `S` only when a guard-free predicate claim has the same
+    `condition_key` as the guard, and records the rule span and the premise
+    span. Fixture: `When the tank is full, the pump is off.` + `The tank is
+    full.` derives `the pump is off`. Measured: **0 derivations over 7,894
+    specs** (Undivided 5,060, whitepaper 1,687, HTML5 862, Dzogchen 285). The
+    conditions are hypotheticals, so the text states no premise to fire. This
+    is the prose analogue of the code survey: a real inference corpus must
+    assert its conditions (or state a definitional closure). Falsifier: a
+    guarded claim and its asserted condition exist in the same document and no
+    derivation is reported.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

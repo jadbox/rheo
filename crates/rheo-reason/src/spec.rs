@@ -2210,6 +2210,93 @@ pub fn split_condition(sentence: &str) -> Option<(&str, &str)> {
     split_subordinate(body)
 }
 
+/// One prose derivation: a guarded claim (`when C, S`) and an asserted `C`
+/// give `S`. The rule and the premise carry their own spans; the consequent is
+/// the rule's claim.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Derivation {
+    pub condition: String,
+    pub premise: String,
+    pub consequent: String,
+    pub rule_span: Span,
+    pub premise_span: Span,
+}
+
+/// The condition text of a guard: the leading `when`/`if` cue is the sentence's
+/// syntax, not part of the proposition.
+fn guard_condition(text: &str) -> String {
+    let mut words = text.split_whitespace();
+    let first = words.next().unwrap_or("").to_ascii_lowercase();
+    const CUES: [&str; 14] = [
+        "when", "whenever", "if", "unless", "while", "whereas", "because", "although", "though",
+        "since", "after", "before", "until", "once",
+    ];
+    if CUES.contains(&first.as_str()) {
+        words.collect::<Vec<_>>().join(" ")
+    } else {
+        text.to_string()
+    }
+}
+
+/// Modus ponens over a document's projected claims: a guarded claim whose
+/// condition is asserted elsewhere derives its consequent. The premise must be
+/// a guard-free predicate claim; a second guarded claim is not an assertion.
+pub fn modus_ponens(specs: &[Spec]) -> Vec<Derivation> {
+    let asserted: Vec<(String, &Spec)> = specs
+        .iter()
+        .filter(|spec| !spec.effects.iter().any(|effect| effect.kind == "guard"))
+        .filter_map(|spec| {
+            let claim = claim_effect(spec)?;
+            if claim.kind != "predicate" {
+                return None;
+            }
+            Some((
+                condition_key(&format!(
+                    "{} {} {}",
+                    claim.subject, claim.relation, claim.object
+                )),
+                spec,
+            ))
+        })
+        .collect();
+    let mut out = Vec::new();
+    for spec in specs {
+        let Some(guard) = spec.effects.iter().find(|effect| effect.kind == "guard") else {
+            continue;
+        };
+        let Some(claim) = claim_effect(spec) else {
+            continue;
+        };
+        if claim.kind != "predicate" {
+            continue;
+        }
+        let condition = condition_key(&guard_condition(&guard.subject));
+        if condition.is_empty() {
+            continue;
+        }
+        for (key, premise) in &asserted {
+            if *key != condition {
+                continue;
+            }
+            let Some(premise_claim) = claim_effect(premise) else {
+                continue;
+            };
+            if premise_claim.span == guard.span && premise.claim == spec.claim {
+                continue;
+            }
+            out.push(Derivation {
+                condition: guard_condition(&guard.subject),
+                premise: premise.claim.clone(),
+                consequent: format!("{} {} {}", claim.subject, claim.relation, claim.object),
+                rule_span: guard.span.clone(),
+                premise_span: premise_claim.span.clone(),
+            });
+            break;
+        }
+    }
+    out
+}
+
 /// The effect that states the claim: a predicate or a return, never the guard
 /// that scopes it. A spec with no claim effect states no claim.
 pub fn claim_effect(spec: &Spec) -> Option<&Effect> {
@@ -7879,6 +7966,31 @@ mod reduction_binder_tests {
         let prose = "`f` returns the sum of `xs` with binders `not a name` and `x`.";
         let spec = project_prose("t", prose).expect("prose");
         assert_eq!(spec.effects[0].binders, "");
+    }
+}
+
+#[cfg(test)]
+mod modus_ponens_tests {
+    use super::*;
+
+    fn is(word: &str) -> bool {
+        matches!(word, "is" | "are" | "runs" | "contains" | "touches")
+    }
+
+    #[test]
+    fn an_asserted_condition_derives_the_consequent() {
+        let specs = [
+            "When the tank is full, the pump is off.",
+            "The tank is full.",
+            "When the tank is empty, the pump is on.",
+        ]
+        .iter()
+        .map(|sentence| project_claim("doc", sentence, 1, &is).expect(sentence))
+        .collect::<Vec<_>>();
+        let derived = modus_ponens(&specs);
+        assert_eq!(derived.len(), 1, "{derived:?}");
+        assert_eq!(derived[0].consequent, "the pump is off");
+        assert_eq!(derived[0].premise, "The tank is full.");
     }
 }
 
