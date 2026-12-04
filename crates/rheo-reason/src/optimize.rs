@@ -2868,6 +2868,126 @@ fn pure_sum_expr(expr: &str) -> bool {
     true
 }
 
+/// Two or more adjacent `let n = coll.iter().filter(|x| p).count();` runs over
+/// the same collection are one pass: each counter increments in source order,
+/// so every count is identical, and the collection is traversed once instead
+/// of once per count. The guard is narrow: the same collection and closure
+/// parameter, a simple predicate (no call, assignment, or block), and a run of
+/// at least two.
+pub fn two_pass_counts(text: &str) -> (String, usize) {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out = Vec::with_capacity(lines.len());
+    let mut rewritten = 0usize;
+    let mut at = 0usize;
+    while at < lines.len() {
+        let Some(first) = count_scan(lines[at]) else {
+            out.push(lines[at].to_string());
+            at += 1;
+            continue;
+        };
+        let indent = &lines[at][..lines[at].len() - lines[at].trim_start().len()];
+        let mut run = vec![first];
+        let mut next = at + 1;
+        while next < lines.len() {
+            let Some(scan) = count_scan(lines[next]) else {
+                break;
+            };
+            if scan.coll != run[0].coll || scan.param != run[0].param {
+                break;
+            }
+            run.push(scan);
+            next += 1;
+        }
+        if run.len() < 2
+            || run
+                .iter()
+                .enumerate()
+                .any(|(i, scan)| run.iter().skip(i + 1).any(|other| other.name == scan.name))
+        {
+            for line in &lines[at..next] {
+                out.push(line.to_string());
+            }
+            at = next;
+            continue;
+        }
+        for scan in &run {
+            out.push(format!("{indent}let mut {} = 0;", scan.name));
+        }
+        out.push(format!(
+            "{indent}for {} in {}.iter() {{",
+            run[0].param, run[0].coll
+        ));
+        for scan in &run {
+            out.push(format!(
+                "{indent}    if {} {{ {} += 1; }}",
+                scan.pred, scan.name
+            ));
+        }
+        out.push(format!("{indent}}}"));
+        rewritten += 1;
+        at = next;
+    }
+    (out.join("\n"), rewritten)
+}
+
+struct CountScan<'a> {
+    name: &'a str,
+    coll: &'a str,
+    param: &'a str,
+    pred: &'a str,
+}
+
+fn count_scan(line: &str) -> Option<CountScan<'_>> {
+    let line = line.trim();
+    let (name, rest) = line.strip_prefix("let ")?.split_once(" = ")?;
+    let (coll, rest) = rest.split_once(".iter().filter(|")?;
+    let (param, rest) = rest.split_once("| ")?;
+    let pred = rest.strip_suffix(").count();")?;
+    if !identifier(name) || !is_path(coll) || !identifier(param) || !pure_count_pred(pred) {
+        return None;
+    }
+    Some(CountScan {
+        name,
+        coll,
+        param,
+        pred,
+    })
+}
+
+/// A count predicate is data over the item: no call, assignment, block, or
+/// statement. A method call (`x.is_some()`) is refused because it may have a
+/// side effect and the one pass would call it once, not once per scan.
+fn pure_count_pred(pred: &str) -> bool {
+    !pred.is_empty()
+        && !pred.contains('(')
+        && !pred.contains(')')
+        && !pred.contains(';')
+        && !pred.contains('{')
+        && !pred.contains('}')
+        && pred.chars().all(|ch| {
+            ch.is_ascii_alphanumeric()
+                || matches!(
+                    ch,
+                    '_' | '.'
+                        | '['
+                        | ']'
+                        | '"'
+                        | '\''
+                        | '!'
+                        | '='
+                        | '<'
+                        | '>'
+                        | '&'
+                        | '|'
+                        | '+'
+                        | '-'
+                        | '*'
+                        | '/'
+                        | ' '
+                )
+        })
+}
+
 /// A key that is only arithmetic, a field path, and a pure method call: no
 /// assignment, borrow, index, closure, or statement can hide in it.
 fn pure_argmin_key(key: &str) -> bool {
@@ -4684,6 +4804,45 @@ mod fold_tests {
             "let b: f64 = pairs.iter().map(|(g, _)| *g).sum();",
         );
         assert_eq!(super::fused_sums(source).1, 0);
+    }
+
+    #[test]
+    fn adjacent_counts_are_one_pass() {
+        let source = concat!(
+            "let accepted = rows.iter().filter(|row| row.status == \"accepted\").count();\n",
+            "let rejected = rows.iter().filter(|row| row.status == \"rejected\").count();",
+        );
+        let (out, n) = super::two_pass_counts(source);
+        assert_eq!(n, 1);
+        assert_eq!(
+            out,
+            concat!(
+                "let mut accepted = 0;\n",
+                "let mut rejected = 0;\n",
+                "for row in rows.iter() {\n",
+                "    if row.status == \"accepted\" { accepted += 1; }\n",
+                "    if row.status == \"rejected\" { rejected += 1; }\n",
+                "}",
+            )
+        );
+    }
+
+    #[test]
+    fn counts_over_different_collections_are_refused() {
+        let source = concat!(
+            "let a = xs.iter().filter(|x| *x > 0).count();\n",
+            "let b = ys.iter().filter(|y| *y < 0).count();",
+        );
+        assert_eq!(super::two_pass_counts(source).1, 0);
+    }
+
+    #[test]
+    fn a_method_count_predicate_is_refused() {
+        let source = concat!(
+            "let a = xs.iter().filter(|x| x.is_some()).count();\n",
+            "let b = xs.iter().filter(|x| x.is_none()).count();",
+        );
+        assert_eq!(super::two_pass_counts(source).1, 0);
     }
 
     #[test]

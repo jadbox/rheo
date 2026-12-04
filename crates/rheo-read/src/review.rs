@@ -377,9 +377,14 @@ pub fn coverage(rows: &[LedgerRow]) -> BTreeMap<usize, (usize, usize, usize)> {
 }
 
 pub fn counts(rows: &[LedgerRow]) -> (usize, usize, usize, usize) {
-    let accepted = rows.iter().filter(|row| row.status == "accepted").count();
-    let rejected = rows.iter().filter(|row| row.status == "rejected").count();
-    let pending = rows.iter().filter(|row| row.status == "pending").count();
+    let mut accepted = 0;
+    let mut rejected = 0;
+    let mut pending = 0;
+    for row in rows.iter() {
+        if row.status == "accepted" { accepted += 1; }
+        if row.status == "rejected" { rejected += 1; }
+        if row.status == "pending" { pending += 1; }
+    }
     (rows.len(), accepted, rejected, pending)
 }
 
