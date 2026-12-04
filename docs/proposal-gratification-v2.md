@@ -1356,15 +1356,23 @@ The repo's consistency gold has a known positive pair: `The door is open.` /
 cut, and soundness. This is the second independent true positive and the
 positive path of the receipt; the first is the merged dzog2d doc/body guard.
 
-**C7.30 next law (P0): a true positive in a larger real corpus, or an essential
-rewrite beyond the set cut.** The receipt now covers a known pair and a merged
-code/doc guard. The next evidence is a true positive found in a larger real
-document with two citations, or a prose/code rewrite that removes more than the
-single set-cut sentence. Do not manufacture a positive by loosening a filter.
-Falsifier: a known pair yields one citation, or a contradiction is turned into a
-cut without a derivation.
+**C7.30 code-like sentences are not prose events (landed 2026-12-03).** The
+full Go book's compression was unsound: a struct/example sentence on p355
+produced a spurious `call` event (`agent=best_adapted_screenplay_nomin`) that the
+render removed. The event projection skips code-like sentences; claims are
+unchanged, so Go ch2 stays P=39/54 (72%), R=56/66 (85%), F1=78%. The full Go
+book is sound: 7157 sentences, 2381 essential, 4237 claims, 222 numbers, zero
+claim/event/number diff. Test: `the_go_book_is_sound`.
 
-**C7.10 (after C7.30).** A precision-gated relation admission **per clause**:
+**C7.31 next law (P0, dogfood): `separator_key` is refused by rheo.**
+`rheo receipt --assess crates/rheo-reason/src/synth_body.rs` explains 51/52
+functions and refuses `separator_key` with `an arm has no \`=>\``. That is a real
+self-reader gap in the project's own Rust. Read the function, name the shape,
+and make the reader explain it (or record a named refusal with the exact arm).
+Falsifier: a hand edit of the function without the reader law, or a refusal
+without the arm.
+
+**C7.10 (after C7.31).** A precision-gated relation admission **per clause**:
 admit one named relation class only when the extractor's gold precision stays
 at or above the 70% gate; otherwise the named refusal stands. The earlier
 sentence-level one-per-unclaimed-sentence gate was 61% and must be re-measured

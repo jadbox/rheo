@@ -784,6 +784,11 @@ gold pairs `The door is open.` with `The door is not open.` The check returns on
 pair; the receipt names both spans, the positive/negative derivation, no cut, and
 soundness. A contradiction is a finding, not a rewrite.
 
+**A code-like sentence is data, not a prose event.** A struct literal or worked
+example can look like a subject-verb-object line; it is not an asserted event.
+The event projection filters code-like sentences while the claim projection
+keeps its measured set. The full Go book compacts soundly under this boundary.
+
 **A contradiction needs a shared predicate, not just a subject.** Two empty
 states, or one empty object and one non-empty object, are different states, not
 a denial. An illogicality receipt carries the two cited spans, the kind, the

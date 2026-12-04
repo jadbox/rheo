@@ -505,6 +505,16 @@ review rules for every change.
     Falsifier: a known pair yields one citation, or a contradiction is turned
     into a cut without a derivation.
 
+54. **A code-like sentence is not a prose event.** The full Go book's
+    compression was unsound: a struct/example sentence on p355 produced a
+    spurious `call` event (`agent=best_adapted_screenplay_nomin`) that the
+    render removed. The event projection skips code-like sentences; claims are
+    unchanged, so Go ch2 stays **P=39/54 (72%), R=56/66 (85%), F1=78%**. The
+    full Go book is sound: 7157 sentences, 2381 essential, 4237 claims, 222
+    numbers, zero claim/event/number diff. Test: `the_go_book_is_sound`.
+    Falsifier: a code block yields an event, or a real prose claim is dropped by
+    the code filter.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
