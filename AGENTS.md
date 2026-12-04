@@ -1099,6 +1099,23 @@ review rules for every change.
     negative particular is used as a positive premise, or a Darii/Ferio
     conclusion is derived without a matching particular.
 
+110. **Festino and Baroco: the second-figure particular forms.**
+    **Festino** (`No A are B` + `Some C are B` gives `Some C are not A`) and
+    **Baroco** (`All A are B` + `Some C are not B` gives `Some C are not A`)
+    join the particular's object with the bridge's matching object and fire a
+    `particular_negative` conclusion. Fixtures: Festino `No Greeks are Romans.`
+    + `Some Athenians are Romans.` gives `Some Athenians are not Greeks.` —
+    **1 chain / 1 removed / sound**; Baroco `All Greeks are philosophers.` +
+    `Some Athenians are not philosophers.` gives `Some Athenians are not
+    Greeks.` — **1 chain / 1 removed / sound**. The studylib worksheet is **41
+    admitted, 2 entailed (Celarent + Cesare), 0 Festino, 0 Baroco, sound**: it
+    has no second-figure shape. The Undivided is unchanged **18/2,533**, 0
+    Festino/Baroco, sound; the taxonomies are unchanged. Tests:
+    `festino_entails_the_conclusion`, `baroco_entails_the_conclusion`.
+    Falsifier: a second-figure conclusion is derived without a matching
+    particular, or the conclusion is cut when its sentence carries another
+    claim.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

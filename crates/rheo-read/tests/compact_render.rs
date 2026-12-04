@@ -1177,6 +1177,52 @@ fn ferio_entails_the_conclusion() {
 }
 
 #[test]
+fn festino_entails_the_conclusion() {
+    let Some(wordnet) = load_wordnet() else {
+        return;
+    };
+    let text = "No Greeks are Romans.\n\nSome Athenians are Romans.\n\n\
+                Some Athenians are not Greeks.\n";
+    let report =
+        compact_prose(text, &wordnet, None, CompactOptions::default()).expect("festino corpus");
+    let festino: Vec<_> = report
+        .entailments
+        .iter()
+        .filter(|edge| edge.rule_id == "festino")
+        .collect();
+    assert_eq!(festino.len(), 1, "{:?}", report.entailments);
+    assert!(festino[0].witness.contains("No Greeks are Romans"));
+    assert!(report.invariance.sound, "{:?}", report.invariance);
+    println!(
+        "festino: {} via `{}`",
+        festino[0].conclusion, festino[0].witness
+    );
+}
+
+#[test]
+fn baroco_entails_the_conclusion() {
+    let Some(wordnet) = load_wordnet() else {
+        return;
+    };
+    let text = "All Greeks are philosophers.\n\nSome Athenians are not philosophers.\n\n\
+                Some Athenians are not Greeks.\n";
+    let report =
+        compact_prose(text, &wordnet, None, CompactOptions::default()).expect("baroco corpus");
+    let baroco: Vec<_> = report
+        .entailments
+        .iter()
+        .filter(|edge| edge.rule_id == "baroco")
+        .collect();
+    assert_eq!(baroco.len(), 1, "{:?}", report.entailments);
+    assert!(baroco[0].witness.contains("All Greeks are philosophers"));
+    assert!(report.invariance.sound, "{:?}", report.invariance);
+    println!(
+        "baroco: {} via `{}`",
+        baroco[0].conclusion, baroco[0].witness
+    );
+}
+
+#[test]
 fn the_go_book_is_sound() {
     let Some(wordnet) = load_wordnet() else {
         return;

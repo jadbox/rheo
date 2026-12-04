@@ -2816,6 +2816,89 @@ fn entailments_with(graph: &GraphReport, wordnet: Option<&WordNet>) -> Vec<Entai
             }
         }
     }
+    // Festino: `No A are B` and `Some C are B` give `Some C are not A`.
+    for bridge in &admitted {
+        if bridge.pattern != "negative_definition" {
+            continue;
+        }
+        let Some(particulars) = particular_by_object.get(&lemma(&bridge.object)) else {
+            continue;
+        };
+        for particular in particulars {
+            if particular.id == bridge.id || concluded.contains(&particular.id) {
+                continue;
+            }
+            let target = (lemma(&particular.subject), lemma(&bridge.subject));
+            let Some(conclusions) = by_subject_object.get(&target) else {
+                continue;
+            };
+            for conclusion in conclusions {
+                if conclusion.pattern != "particular_negative"
+                    || conclusion.id == bridge.id
+                    || conclusion.id == particular.id
+                    || concluded.contains(&conclusion.id)
+                {
+                    continue;
+                }
+                out.push(Entailment {
+                    premise: particular.id.clone(),
+                    rule_id: "festino".to_string(),
+                    conclusion: conclusion.id.clone(),
+                    page: conclusion.page,
+                    interval: format!("p{}-p{}-p{}", particular.page, bridge.page, conclusion.page),
+                    witness: format!(
+                        "`{}` (p{}) and `{}` (p{})",
+                        particular.clause, particular.page, bridge.clause, bridge.page
+                    ),
+                });
+                concluded.insert(conclusion.id.clone());
+                break;
+            }
+        }
+    }
+    // Baroco: `All A are B` and `Some C are not B` give `Some C are not A`.
+    for particular in &admitted {
+        if particular.pattern != "particular_negative" {
+            continue;
+        }
+        let Some(positives) = positive_by_object.get(&lemma(&particular.object)) else {
+            continue;
+        };
+        for positive in positives {
+            if positive.id == particular.id || concluded.contains(&positive.id) {
+                continue;
+            }
+            let target = (lemma(&particular.subject), lemma(&positive.subject));
+            let Some(conclusions) = by_subject_object.get(&target) else {
+                continue;
+            };
+            for conclusion in conclusions {
+                if conclusion.pattern != "particular_negative"
+                    || conclusion.id == positive.id
+                    || conclusion.id == particular.id
+                    || concluded.contains(&conclusion.id)
+                {
+                    continue;
+                }
+                out.push(Entailment {
+                    premise: particular.id.clone(),
+                    rule_id: "baroco".to_string(),
+                    conclusion: conclusion.id.clone(),
+                    page: conclusion.page,
+                    interval: format!(
+                        "p{}-p{}-p{}",
+                        particular.page, positive.page, conclusion.page
+                    ),
+                    witness: format!(
+                        "`{}` (p{}) and `{}` (p{})",
+                        particular.clause, particular.page, positive.clause, positive.page
+                    ),
+                });
+                concluded.insert(conclusion.id.clone());
+                break;
+            }
+        }
+    }
     out
 }
 
@@ -3618,6 +3701,8 @@ pub fn compact_prose(
                 | "cesare"
                 | "darii"
                 | "ferio"
+                | "festino"
+                | "baroco"
         ) && let Some(claim) = slice_graph.claims.iter().find(|c| c.id == edge.conclusion)
         {
             entailed_claims.insert(claim.id.clone(), (canonical_claim_key(claim), edge));

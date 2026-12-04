@@ -1886,6 +1886,19 @@ Cesare), 0 Darii, 0 Ferio, sound**: its particular examples are invalid (#13)
 or term-mismatched (#7), a named boundary. The Undivided is unchanged
 **18/2,533**, 0 Darii/Ferio, sound; the taxonomies are unchanged.
 
+**C7.88 Festino and Baroco: the second-figure particular forms (landed
+2026-12-04).** **Festino** (`No A are B` + `Some C are B` gives `Some C are not
+A`) and **Baroco** (`All A are B` + `Some C are not B` gives `Some C are not A`)
+join the particular's object with the bridge's matching object and fire a
+`particular_negative` conclusion. Fixtures: Festino `No Greeks are Romans.` +
+`Some Athenians are Romans.` gives `Some Athenians are not Greeks.` — **1 chain
+/ 1 removed / sound**; Baroco `All Greeks are philosophers.` + `Some Athenians
+are not philosophers.` gives `Some Athenians are not Greeks.` — **1 chain / 1
+removed / sound**. The studylib worksheet is **41 admitted, 2 entailed (Celarent
++ Cesare), 0 Festino, 0 Baroco, sound**: it has no second-figure shape. The
+Undivided is unchanged **18/2,533**, 0 Festino/Baroco, sound; the taxonomies are
+unchanged.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,
