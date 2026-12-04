@@ -135,16 +135,67 @@ impl ComplexProgram {
     }
 
     /// The one `.rhl` pack: five sorts, four predicates, two rules, then the
+    /// One direct call. The caller has a single known target.
+    pub fn add_call(&mut self, caller: &str, callee: &str) {
+        self.facts.insert(fact(caller, "calls", &[caller, callee]));
+    }
+
+    /// A body's own panic site: a direct witness, not an inference.
+    pub fn add_direct_panic(&mut self, function: &str) {
+        self.facts
+            .insert(fact(function, "direct_panics", &[function]));
+    }
+
+    /// A call with an unknown or method target: it is not evidence for the
+    /// caller's panic, so the caller is refused rather than over-claimed.
+    pub fn add_multi_target(&mut self, caller: &str) {
+        self.facts.insert(fact(caller, "multi_target", &[caller]));
+    }
+
+    /// Read one real function's panic site and calls from its source. A bare
+    /// call to a function defined in the same source is one target; a method,
+    /// a path call, or an unknown name marks the caller multi-target.
+    pub fn add_function_facts(&mut self, source: &str, name: &str) -> usize {
+        let mut added = 0;
+        if let Some((facts, _line)) = crate::contract::body_facts(source, name)
+            && facts.panic_site
+        {
+            self.add_direct_panic(name);
+            added += 1;
+        }
+        let mut multi = false;
+        for (callee, method) in callees(source, name) {
+            if method || !source.contains(&format!("fn {callee}(")) {
+                multi = true;
+                continue;
+            }
+            self.add_call(name, &callee);
+            added += 1;
+        }
+        if multi {
+            self.add_multi_target(name);
+            added += 1;
+        }
+        added
+    }
+
     /// facts. The sorts are the domain boundary.
     pub fn program(&self) -> String {
         let mut out = String::from(
-            "sort claim.\nsort body.\nsort condition.\nsort value.\nsort entity.\n\
+            "sort claim.\nsort body.\nsort condition.\nsort value.\nsort entity.\nsort function.\n\
              pred claim_law(claim, condition, value).\n\
              pred body_law(body, condition, value).\n\
              pred supported(claim, body, condition, value).\n\
              pred is_a(entity, entity).\n\
+             pred calls(function, function).\n\
+             pred direct_panics(function).\n\
+             pred multi_target(function).\n\
+             pred panics(function).\n\
+             closed multi_target/1.\n\
              rule @src(\"contract\") supported(?c, ?b, ?g, ?v) :- claim_law(?c, ?g, ?v), body_law(?b, ?g, ?v).\n\
-             rule @src(\"definitional-chain\") is_a(?x, ?z) :- is_a(?x, ?y), is_a(?y, ?z).\n",
+             rule @src(\"definitional-chain\") is_a(?x, ?z) :- is_a(?x, ?y), is_a(?y, ?z).\n\
+             rule @src(\"panics-direct\") panics(?f) :- direct_panics(?f).\n\
+             rule @src(\"panics-callee\") panics(?f) :- calls(?f, ?g), panics(?g), !multi_target(?f).\n",
         );
         for fact in &self.facts {
             out.push_str(fact);
@@ -202,6 +253,57 @@ fn entity_key(text: &str) -> String {
             .collect::<Vec<_>>()
             .join(" ")
     }
+}
+
+/// The bare calls in a function body, as (name, is_method_or_path). A macro
+/// is not a call; a keyword is not a callee.
+fn callees(source: &str, name: &str) -> Vec<(String, bool)> {
+    let Some(at) = source.find(&format!("fn {name}")) else {
+        return Vec::new();
+    };
+    let Some(body) = crate::contract::body_of(source, at) else {
+        return Vec::new();
+    };
+    let chars: Vec<char> = body.chars().collect();
+    let keywords = [
+        "if",
+        "for",
+        "while",
+        "match",
+        "return",
+        "some",
+        "none",
+        "ok",
+        "err",
+        "assert",
+        "assert_eq",
+        "assert_ne",
+        "panic",
+        "vec",
+        "format",
+    ];
+    let mut out = Vec::new();
+    let mut index = 0usize;
+    while index < chars.len() {
+        if !(chars[index].is_ascii_alphabetic() || chars[index] == '_') {
+            index += 1;
+            continue;
+        }
+        let start = index;
+        while index < chars.len() && (chars[index].is_ascii_alphanumeric() || chars[index] == '_') {
+            index += 1;
+        }
+        let word: String = chars[start..index].iter().collect();
+        let after = chars.get(index).copied();
+        let before = start.checked_sub(1).and_then(|at| chars.get(at)).copied();
+        let method = matches!(before, Some('.') | Some(':'));
+        let keyword = keywords.contains(&word.as_str())
+            || word.chars().next().is_some_and(char::is_uppercase);
+        if after == Some('(') && !keyword {
+            out.push((word, method));
+        }
+    }
+    out
 }
 
 fn fact(source: &str, pred: &str, args: &[&str]) -> String {
@@ -304,6 +406,71 @@ mod tests {
             &claim,
             "body",
             &other_guard
+        ));
+    }
+
+    #[test]
+    fn the_panics_fixpoint_matches_the_contract() {
+        let source = "fn checked(x: u32) -> u32 {\n    assert!(x != 0);\n    x\n}\npub fn half(x: u32) -> u32 {\n    checked(x) / 2\n}\n";
+        assert_eq!(
+            crate::contract::check_in_file(
+                "# Panics\n\nPanics if `x` is zero.",
+                source,
+                "half",
+                "doc:1"
+            ),
+            crate::contract::Verdict::Satisfied,
+            "the contract oracle resolves the callee"
+        );
+        let mut program = ComplexProgram::new();
+        program.add_function_facts(source, "checked");
+        program.add_function_facts(source, "half");
+        let is = |word: &str| word == "is";
+        let dog = crate::spec::project_claim("doc:2", "A dog is a mammal.", 2, &is).unwrap();
+        let mammal = crate::spec::project_claim("doc:3", "A mammal is an animal.", 3, &is).unwrap();
+        let noun = |word: &str| matches!(word, "mammal" | "animal");
+        program.add_definition("doc:2", &dog, &noun);
+        program.add_definition("doc:3", &mammal, &noun);
+        let knowledge = program.evaluate().expect("one complex");
+        assert!(matches!(
+            knowledge.answer(&crate::GroundAtom::new("panics", vec!["half".to_string()])),
+            crate::Answer::Proven { .. }
+        ));
+        assert!(matches!(
+            knowledge.answer(&crate::GroundAtom::new(
+                "panics",
+                vec!["checked".to_string()]
+            )),
+            crate::Answer::Proven { .. }
+        ));
+        assert!(matches!(
+            knowledge.answer(&crate::GroundAtom::new(
+                "is_a",
+                vec!["dog".to_string(), "animal".to_string()]
+            )),
+            crate::Answer::Proven { .. }
+        ));
+        // A quiet leaf is not proven.
+        let pure = "pub fn quiet(x: u32) -> u32 {\n    x\n}\n";
+        let mut quiet = ComplexProgram::new();
+        quiet.add_function_facts(pure, "quiet");
+        let quiet = quiet.evaluate().expect("one complex");
+        assert!(matches!(
+            quiet.answer(&crate::GroundAtom::new("panics", vec!["quiet".to_string()])),
+            crate::Answer::Unknown { .. }
+        ));
+    }
+
+    #[test]
+    fn a_method_target_is_not_panic_evidence() {
+        let source = "fn checked(x: u32) -> u32 {\n    assert!(x != 0);\n    x\n}\npub fn half(x: u32) -> u32 {\n    x.checked()\n}\n";
+        let mut program = ComplexProgram::new();
+        program.add_function_facts(source, "checked");
+        program.add_function_facts(source, "half");
+        let knowledge = program.evaluate().expect("one complex");
+        assert!(matches!(
+            knowledge.answer(&crate::GroundAtom::new("panics", vec!["half".to_string()])),
+            crate::Answer::Unknown { .. }
         ));
     }
 

@@ -1868,6 +1868,16 @@ review rules for every change.
     a different value is removed, or a text rewrite is reported without its
     certificate.
 
+170. **The all-targets panic is a positive fact, not a negation cycle.**
+    A direct panic site is a fact; a caller's panic is proven only through a
+    single known callee. A method, path, or unknown target is `multi_target`,
+    and the rule `panics(?f) :- calls(?f,?g), panics(?g), !multi_target(?f)`
+    refuses it. Measured: the real `checked`/`half` chain proves `panics(half)`
+    in the same Knowledge as the prose `is_a` chain, and it equals
+    `contract::check_in_file`'s `Satisfied`; a quiet leaf and a method target
+    are `Unknown`. Falsifier: a caller with one quiet target is called
+    panicking, or the `.rhl` answer differs from the contract fixpoint.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
