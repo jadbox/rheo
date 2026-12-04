@@ -36,9 +36,17 @@ pub fn sort_then_first(items: &[Item]) -> Option<Item> {
     sorted.first().copied()
 }
 
-/// The candidate: one scan, first minimum.
+/// The candidate: one scan, first minimum. The loop is deliberate: the
+/// code-prose reader refuses it rather than re-emitting a different chain, so
+/// the workspace explanation gate sees a named refusal, not a wrong.
 pub fn argmin(items: &[Item]) -> Option<Item> {
-    items.iter().min_by_key(|item| item.key).copied()
+    let mut best: Option<Item> = None;
+    for item in items {
+        if best.is_none_or(|current| item.key < current.key) {
+            best = Some(*item);
+        }
+    }
+    best
 }
 
 /// Every list of length 0..=4 over keys {0, 1, 2}; the tag is the index.
