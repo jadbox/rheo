@@ -635,7 +635,14 @@ fn the_undivided_universe_has_a_law_core() {
         reduction > 0.6,
         "the law core should reduce the book by well over half: {reduction:.2}"
     );
-    assert!(core.text.contains("quantum potential") || core.text.contains("implicate"));
+    // The broad copula artifacts are gone: a parse fragment is not a law.
+    assert!(
+        !core.text.contains("Nor is this sort of theory"),
+        "{core:?}"
+    );
+    assert!(!core.text.contains("2.5"), "{core:?}");
+    // A real invariant survives.
+    assert!(core.text.contains("gauge invariant"), "{core:?}");
     println!(
         "Undivided core: kept={} chars={} of {} ({:.1}% reduction)",
         core.kept_sentences,

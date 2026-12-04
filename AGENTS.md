@@ -606,13 +606,14 @@ review rules for every change.
     (`must`/`invariant`/`contract`/`guarantee`/`law`/`principle`) and drops the
     rest with the same class receipt. It is a citation-backed distillation, not
     a proof that the dropped claims are consequences. Measured: Undivided
-    **921,801 -> 29,295 chars (96.8%)**, 207 sentences kept; the cue table has
-    a known precision problem: the broad `definition` pattern admits parse
+    **921,801 -> 5,359 chars (99.4%)**, 36 sentences kept; the cue table has a
+    known precision problem: the broad `definition` pattern admits parse
     artifacts (`nor`, `important`, `first`, `2.5`), and a named "principle" is
-    a term, not a law. A spot check finds roughly a third of the kept
-    definition sentences are genuine term definitions. Falsifier: a core drops
-    a real term definition, or a copular classification is counted as a law
-    and the result is called sound.
+    a term, not a law. A term-frequency order is a recorded loser (it puts
+    common terms, not fundamental ones, first). A real law core needs a
+    derivation graph; until it is measured, the core is `Unknown`.
+    Falsifier: a core drops a real term definition, or a copular
+    classification is counted as a law and the result is called sound.
 
 64. **A code core is the assessed contract and mechanism, not the body.**
     `rheo receipt --assess FILE --core` projects each function to its contract

@@ -2799,6 +2799,72 @@ fn sentence_key(text: &str) -> String {
         .to_string()
 }
 
+/// A definitional relation: the subject is a document term (a recurring noun
+/// head) and the object is a noun phrase, not an adjective, a clause, or a
+/// parse fragment. This replaces the broad `definition` copula with a term
+/// roster; a copular classification (`the first is ...`) is not a definition.
+fn definitional_relation(
+    subject: &str,
+    object: &str,
+    wordnet: &WordNet,
+    terms: &BTreeMap<String, usize>,
+) -> bool {
+    let clean = |word: &str| {
+        word.trim_matches(|ch: char| !ch.is_alphanumeric())
+            .to_ascii_lowercase()
+    };
+    let words: Vec<String> = subject.split_whitespace().map(clean).collect();
+    let Some(first) = words
+        .iter()
+        .find(|word| !word.is_empty() && !crate::reader::stopword(word))
+    else {
+        return false;
+    };
+    if !wordnet.is_noun(first) || wordnet.is_adjective(first) {
+        return false;
+    }
+    let head = words
+        .iter()
+        .rev()
+        .find(|word| !word.is_empty() && wordnet.is_noun(word) && !wordnet.is_adjective(word))
+        .unwrap_or(first);
+    if terms.get(head).copied().unwrap_or(0) < 2 {
+        return false;
+    }
+    let object_words: Vec<String> = object.split_whitespace().map(clean).collect();
+    if object_words
+        .iter()
+        .any(|word| matches!(word.as_str(), "that" | "which" | "who" | "because" | "if"))
+    {
+        return false;
+    }
+    object_words
+        .iter()
+        .rev()
+        .find(|word| !word.is_empty() && wordnet.is_noun(word))
+        .is_some()
+}
+
+/// An example or authorial frame: it introduces a case, not a law. A bounded
+/// table; a law introduced by one of these is a named loss.
+fn is_framing(sentence: &str) -> bool {
+    let lower = sentence.to_ascii_lowercase();
+    [
+        "for example",
+        "for instance",
+        "in this connection",
+        "in this section",
+        "in this chapter",
+        "as we ",
+        "we have ",
+        "we now ",
+        "we shall ",
+        "we will ",
+    ]
+    .iter()
+    .any(|cue| lower.starts_with(cue))
+}
+
 /// A normative cue: a word that marks a law, constraint, or definition. This
 /// is a bounded table, not a general semantic rank; a law without a cue is a
 /// named loss.
@@ -2807,7 +2873,8 @@ fn has_law_cue(text: &str) -> bool {
     // "in principle" is an adverb, not a normative claim; a named principle is
     // a term, not a law. Both are the dominant false positives in a physics
     // book.
-    if lower.contains("in principle")
+    if is_framing(text)
+        || lower.contains("in principle")
         || lower.starts_with("we ")
         || lower.starts_with("this ")
         || lower.starts_with("it ")
@@ -3062,6 +3129,11 @@ pub fn compact_prose(
     opts: CompactOptions,
 ) -> Result<CompactReport, String> {
     let full_index = index::build_filtered(text, roster, Some(wordnet));
+    let term_counts: BTreeMap<String, usize> = full_index
+        .terms
+        .iter()
+        .map(|term| (term.term.to_ascii_lowercase(), term.count))
+        .collect();
     let DocumentSlice {
         text: slice_text,
         scope_label,
@@ -3687,7 +3759,12 @@ pub fn compact_prose(
         let definitions: BTreeSet<&str> = slice_graph
             .claims
             .iter()
-            .filter(|claim| claim.status == "admitted" && claim.pattern == "definition")
+            .filter(|claim| {
+                claim.status == "admitted"
+                    && claim.pattern == "definition"
+                    && definitional_relation(&claim.subject, &claim.object, wordnet, &term_counts)
+                    && !is_framing(&claim.sentence)
+            })
             .map(|claim| claim.sentence.as_str())
             .collect();
         let core_keep: Vec<bool> = sentences
@@ -3700,34 +3777,74 @@ pub fn compact_prose(
             })
             .collect();
         let mut text = String::new();
-        for page in reader::pages(&slice_text) {
-            if toc_pages.contains(&page.number) {
-                continue;
-            }
-            let mut paragraph = String::new();
-            for (index, sentence) in sentences.iter().enumerate() {
-                if sentence.page != page.number
-                    || sentence.class != SentenceClass::Essential
-                    || !core_keep.get(index).copied().unwrap_or(false)
-                {
-                    continue;
-                }
-                let clean = clean_sentence(&sentence.sentence);
+        if opts.core {
+            // A core is ranked by the kind of distinction, not page order:
+            // definitions first, then invariants, then other constraints.
+            let invariant = |sentence: &str| {
+                sentence
+                    .split(|ch: char| !ch.is_alphanumeric())
+                    .any(|word| word.eq_ignore_ascii_case("invariant"))
+            };
+            let mut items: Vec<(u8, usize, usize)> = sentences
+                .iter()
+                .enumerate()
+                .filter(|(index, sentence)| {
+                    sentence.class == SentenceClass::Essential
+                        && core_keep.get(*index).copied().unwrap_or(false)
+                        && !toc_pages.contains(&sentence.page)
+                })
+                .map(|(index, sentence)| {
+                    let rank = if definitions.contains(sentence.sentence.as_str()) {
+                        0
+                    } else if invariant(&sentence.sentence) {
+                        1
+                    } else {
+                        2
+                    };
+                    (rank, sentence.page, index)
+                })
+                .collect();
+            items.sort_by_key(|(rank, page, index)| (*rank, *page, *index));
+            for (_, page, index) in items {
+                let clean = clean_sentence(&sentences[index].sentence);
                 if clean.is_empty() {
                     continue;
                 }
-                if !paragraph.is_empty() {
-                    paragraph.push(' ');
+                if !text.is_empty() {
+                    text.push('\u{c}');
                 }
-                paragraph.push_str(&clean);
+                text.push_str(&format!("=== page {page} ===\n{clean}\n"));
             }
-            if paragraph.trim().is_empty() {
-                continue;
+        } else {
+            for page in reader::pages(&slice_text) {
+                if toc_pages.contains(&page.number) {
+                    continue;
+                }
+                let mut paragraph = String::new();
+                for (index, sentence) in sentences.iter().enumerate() {
+                    if sentence.page != page.number
+                        || sentence.class != SentenceClass::Essential
+                        || !core_keep.get(index).copied().unwrap_or(false)
+                    {
+                        continue;
+                    }
+                    let clean = clean_sentence(&sentence.sentence);
+                    if clean.is_empty() {
+                        continue;
+                    }
+                    if !paragraph.is_empty() {
+                        paragraph.push(' ');
+                    }
+                    paragraph.push_str(&clean);
+                }
+                if paragraph.trim().is_empty() {
+                    continue;
+                }
+                if !text.is_empty() {
+                    text.push('\u{c}');
+                }
+                text.push_str(&format!("=== page {} ===\n{}\n", page.number, paragraph));
             }
-            if !text.is_empty() {
-                text.push('\u{c}');
-            }
-            text.push_str(&format!("=== page {} ===\n{}\n", page.number, paragraph));
         }
         let before_chars = slice_text.chars().count();
         let kept_chars: usize = sentences

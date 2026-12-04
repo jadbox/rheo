@@ -1467,13 +1467,14 @@ keeps page citations. The lossless witness stays byte-preserving. Measured:
 Undivided **921,801 -> 331,801 chars (64.0%)**, 2,434 sentences; the core
 **29,295 (96.8%)**, 207. The TOC/static-number noise is gone.
 
-**C7.42 next law (P0): a definitional law core with measured precision.** The
-`--core` selector is a candidate, not a proof: the broad `definition` pattern
-admits copular classifications (`nor`, `important`, `first`, `2.5`), and a
-named "principle" is a term. The next step is a definitional relation whose
-subject is a document term (roster/index) and whose object is a noun phrase,
-measured on a hand-labeled sample. Falsifier: a real term definition is
-dropped, or a copular classification is counted as a law.
+**C7.42 a definitional law core is a candidate (landed 2026-12-03).** A
+term-roster definition relation and a framing filter reduce the Undivided core
+to **36 sentences / 5,359 chars (99.4%)**, but a spot check still finds
+copular fragments and classifications. A term-frequency order is a recorded
+loser: it puts common terms first, not fundamental ones. The next law is a
+derivation graph and a hand-labelled gold
+(`docs/brainstorming/2026-12-03-prose-core.md`). Falsifier: a real term
+definition is dropped, or a copular classification is counted as a law.
 
 **C7.43 a code core with a green oracle.** A core projection is not a rewrite.
 The next evidence is a real file whose essential mechanism is re-emitted with a
