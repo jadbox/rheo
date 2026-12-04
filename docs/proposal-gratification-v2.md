@@ -1733,6 +1733,15 @@ reporting event. Measured: Dune roles **45 found / 44 exact (0.92)**, events
 sound; the plural corpus **34 chains**; the five-chain taxonomy **5/5**. The
 claim and event paths are both precise.
 
+**C7.74 the reader binary imports the library hash (landed 2026-12-04).**
+`crates/rheo-read/src/bin/rheo-read.rs::fnv` was byte-identical to
+`crates/rheo-read/src/index.rs::document_hash`. The binary now calls the library
+at all 3 roster-hash sites: **net -9 lines** (3 insertions / 12 deletions),
+`rheo-read` suite green, clippy clean. The covering test `one_document_hash.rs`
+is red before (`fn fnv(`) and green after. A public `heck` clone (112 + 16
+tests) had no duplicate body. This is a duplicate operation cut, not a 25-50%
+feature rewrite; the code core remains the **93.7%** contract/mechanism summary.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,

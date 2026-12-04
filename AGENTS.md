@@ -916,6 +916,17 @@ review rules for every change.
     both precise now. Falsifier: a plant event is candidate, or a modal in an
     embedded complement hides an observed event.
 
+96. **The reader binary imports the library hash.**
+    `crates/rheo-read/src/bin/rheo-read.rs::fnv` was byte-identical to
+    `crates/rheo-read/src/index.rs::document_hash`. The binary now calls the
+    library at all 3 roster-hash sites: **net -9 lines** (3 insertions / 12
+    deletions), `rheo-read` suite green, clippy clean. The covering test
+    `one_document_hash.rs` is red before (`fn fnv(`) and green after. A public
+    `heck` clone (112 + 16 tests) had no duplicate body. This is a duplicate
+    operation cut, not a 25-50% feature rewrite; the code core remains the
+    **93.7%** contract/mechanism summary. Falsifier: a second FNV definition
+    returns, or the hash changes without a covering test.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

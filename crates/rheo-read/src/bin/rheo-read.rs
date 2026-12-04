@@ -1240,7 +1240,7 @@ fn load_ask_document(
 ) -> Result<AskDocument, String> {
     let text = text.ok_or_else(|| "`--ask` requires `--text` or `--scope`".to_string())?;
     let text = std::fs::read_to_string(text).map_err(|error| format!("{text}: {error}"))?;
-    let roster_hash = roster.map(fnv).unwrap_or(0);
+    let roster_hash = roster.map(rheo_read::index::document_hash).unwrap_or(0);
     let cache_dir = cache
         .map(std::path::PathBuf::from)
         .or_else(|| {
@@ -2205,15 +2205,6 @@ fn run() -> Result<ExitCode, String> {
     }
 }
 
-fn fnv(text: &str) -> u64 {
-    let mut hash = 1469598103934665603u64;
-    for byte in text.bytes() {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(1099511628211);
-    }
-    hash
-}
-
 fn load_scenes(path: &Path) -> Result<std::collections::BTreeMap<usize, (String, usize)>, String> {
     let input =
         std::fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
@@ -2390,7 +2381,7 @@ fn run_scope(
     why: bool,
 ) -> Result<ExitCode, String> {
     let wordnet = WordNet::load_ask(Path::new(wordnet), None)?;
-    let roster_hash = roster.map(fnv).unwrap_or(0);
+    let roster_hash = roster.map(rheo_read::index::document_hash).unwrap_or(0);
     let roster = match roster {
         Some(path) => Some(index::Roster::load(Path::new(path))?),
         None => None,
@@ -2541,7 +2532,7 @@ fn run_scope_branch(
     why: bool,
 ) -> Result<ExitCode, String> {
     let wordnet = WordNet::load_ask(Path::new(wordnet), None)?;
-    let roster_hash = roster.map(fnv).unwrap_or(0);
+    let roster_hash = roster.map(rheo_read::index::document_hash).unwrap_or(0);
     let roster = match roster {
         Some(path) => Some(index::Roster::load(Path::new(path))?),
         None => None,
