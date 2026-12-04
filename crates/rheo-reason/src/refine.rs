@@ -59,7 +59,7 @@ pub enum Cost {
     Quad,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub struct ResourceProfile {
     /// Full traversals of the collection by the law's steps.
     pub passes: Cost,

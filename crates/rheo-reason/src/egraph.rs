@@ -16,6 +16,7 @@
 //! are later slices.
 
 use crate::core_ir::{Atom, CoreIR, Node as CoreNode};
+use crate::refine::{Cost, RealizationForm, ResourceProfile, profile};
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -56,6 +57,7 @@ struct Proof {
 /// larger root to the smaller, so the closure is order-independent.
 pub struct EGraph {
     nodes: Vec<ENode>,
+    profiles: Vec<ResourceProfile>,
     parent: Vec<usize>,
     hashcons: BTreeMap<ENode, usize>,
     proofs: Vec<Proof>,
@@ -71,6 +73,7 @@ impl EGraph {
     pub fn new() -> Self {
         Self {
             nodes: Vec::new(),
+            profiles: Vec::new(),
             parent: Vec::new(),
             hashcons: BTreeMap::new(),
             proofs: Vec::new(),
@@ -109,7 +112,9 @@ impl EGraph {
             return id;
         }
         let id = self.nodes.len();
+        let profile = self.node_profile(&node);
         self.nodes.push(node.clone());
+        self.profiles.push(profile);
         self.parent.push(id);
         self.hashcons.insert(node, id);
         id
@@ -162,6 +167,8 @@ impl EGraph {
             } else {
                 seen.insert(node.clone(), id);
             }
+            let profile = self.node_profile(&node);
+            self.profiles[id] = profile;
             self.nodes[id] = node;
         }
         changed
@@ -310,6 +317,124 @@ impl EGraph {
     pub fn proof_len(&self) -> usize {
         self.proofs.len()
     }
+
+    /// The Pareto-minimal realization of an e-class, deterministic by
+    /// profile rank and then allocation id. The class is the set of members
+    /// with the same root; a dominated member never wins.
+    pub fn extract(&mut self, root: usize) -> Option<CoreIR> {
+        self.best_member_of(root).map(|best| self.reconstruct(best))
+    }
+
+    fn best_member_of(&mut self, root: usize) -> Option<usize> {
+        let root = self.find(root);
+        let mut members = Vec::new();
+        for id in 0..self.nodes.len() {
+            if self.find(id) == root {
+                members.push(id);
+            }
+        }
+        let mut winners = Vec::new();
+        for id in &members {
+            let dominated = members.iter().any(|other| {
+                other != id && self.profiles[*other].dominates(&self.profiles[*id]) == Some(true)
+            });
+            if !dominated {
+                winners.push(*id);
+            }
+        }
+        winners
+            .into_iter()
+            .min_by_key(|id| (self.profiles[*id], *id))
+    }
+
+    fn reconstruct(&mut self, id: usize) -> CoreIR {
+        match self.nodes[id].clone() {
+            ENode::Leaf(key) => leaf_core(&key),
+            ENode::App { op, args } => {
+                let args = args
+                    .into_iter()
+                    .map(|arg| {
+                        let best = self.best_member_of(arg).unwrap_or(arg);
+                        self.reconstruct(best)
+                    })
+                    .collect();
+                CoreIR::app(op, args)
+            }
+        }
+    }
+
+    fn node_profile(&self, node: &ENode) -> ResourceProfile {
+        let zero = ResourceProfile {
+            passes: Cost::Zero,
+            comparisons: Cost::Zero,
+            allocs: Cost::Zero,
+            extra_space: Cost::Zero,
+        };
+        let ENode::App { op, args } = node else {
+            return zero;
+        };
+        let mut result = op_profile(op);
+        for arg in args {
+            let arg = self.profiles.get(*arg).copied().unwrap_or(zero);
+            result = ResourceProfile {
+                passes: result.passes.max(arg.passes),
+                comparisons: result.comparisons.max(arg.comparisons),
+                allocs: result.allocs.max(arg.allocs),
+                extra_space: result.extra_space.max(arg.extra_space),
+            };
+        }
+        result
+    }
+}
+
+/// The Pareto-minimal realization from a set of (profile, name) pairs. A
+/// dominated term is never chosen; among the non-dominated, the profile rank
+/// then the name decide.
+pub fn pareto_best<'a>(terms: &[(ResourceProfile, &'a str)]) -> Option<&'a str> {
+    if terms.is_empty() {
+        return None;
+    }
+    let winners: Vec<&(ResourceProfile, &str)> = terms
+        .iter()
+        .filter(|(profile, _)| {
+            !terms
+                .iter()
+                .any(|(other, _)| other.dominates(profile) == Some(true))
+        })
+        .collect();
+    winners
+        .into_iter()
+        .min_by_key(|(profile, name)| (*profile, *name))
+        .map(|(_, name)| *name)
+}
+
+fn op_profile(op: &str) -> ResourceProfile {
+    match op {
+        "sort_by" => profile(RealizationForm::SortThenFirst),
+        "argmin" => profile(RealizationForm::SingleScanMin),
+        "first" => ResourceProfile {
+            passes: Cost::Const,
+            comparisons: Cost::Linear,
+            allocs: Cost::Const,
+            extra_space: Cost::Const,
+        },
+        _ => ResourceProfile {
+            passes: Cost::Zero,
+            comparisons: Cost::Zero,
+            allocs: Cost::Zero,
+            extra_space: Cost::Zero,
+        },
+    }
+}
+
+fn leaf_core(key: &str) -> CoreIR {
+    if let Some(name) = key.strip_prefix('$') {
+        CoreIR::place(name)
+    } else if let Some(name) = key.strip_prefix('?') {
+        CoreIR::var(name)
+    } else {
+        CoreIR::lit(key)
+    }
 }
 
 struct UnionFind {
@@ -412,6 +537,71 @@ mod tests {
         graph
             .verify(left, right)
             .expect("the congruence proof checks");
+    }
+
+    #[test]
+    fn extraction_returns_the_argmin() {
+        let mut graph = EGraph::new();
+        let left = graph.add(&first_sort());
+        let right = graph.add(&argmin());
+        graph.saturate(guards(), 8);
+        let extracted = graph.extract(left).expect("an e-class member");
+        assert_eq!(
+            extracted.key(),
+            argmin().key(),
+            "the argmin is the Pareto minimum"
+        );
+        assert_eq!(
+            extracted.key(),
+            graph.extract(right).expect("same class").key()
+        );
+    }
+
+    #[test]
+    fn a_worse_realization_never_wins() {
+        let sort = profile(RealizationForm::SortThenFirst);
+        let argmin = profile(RealizationForm::SingleScanMin);
+        let bubble = ResourceProfile {
+            comparisons: Cost::Quad,
+            ..argmin
+        };
+        let linear = ResourceProfile {
+            comparisons: Cost::Const,
+            ..argmin
+        };
+        let terms = [(sort, "sort_first"), (argmin, "argmin"), (bubble, "bubble")];
+        assert_eq!(pareto_best(&terms), Some("argmin"));
+        let better = [
+            (sort, "sort_first"),
+            (argmin, "argmin"),
+            (linear, "linear_min"),
+        ];
+        assert_eq!(pareto_best(&better), Some("linear_min"));
+        let worse = [
+            (sort, "sort_first"),
+            (argmin, "argmin"),
+            (bubble, "bubble"),
+            (
+                ResourceProfile {
+                    comparisons: Cost::Quad,
+                    ..bubble
+                },
+                "worse",
+            ),
+        ];
+        assert_eq!(pareto_best(&worse), Some("argmin"));
+    }
+
+    #[test]
+    fn extraction_is_deterministic() {
+        let build = || {
+            let mut graph = EGraph::new();
+            let left = graph.add(&first_sort());
+            graph.add(&argmin());
+            graph.saturate(guards(), 8);
+            graph.extract(left).expect("extract").key()
+        };
+        assert_eq!(build(), build());
     }
 
     #[test]

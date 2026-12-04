@@ -1836,6 +1836,16 @@ review rules for every change.
     equality by congruence. Falsifier: a proof step verifies without its shape
     or obligation, or a failed guard still unions.
 
+167. **An e-graph extraction is the Pareto minimum, not the first member.**
+    Each e-class member carries a `ResourceProfile`; `extract` returns the
+    Pareto-minimal realization (a dominated member never wins), with a
+    deterministic profile-rank/id tie-break. `first(sort_by(xs,k))` composes to
+    N log N / Linear; `argmin(xs,k)` is Linear / Const, so the extraction of
+    the real `candidates.sort_by_key` class is the `argmin`. Measured: a
+    worse-added realization never wins, a strictly better one does, and a
+    tampered proof still fails. Falsifier: a dominated member is extracted, or
+    the extraction depends on insertion order.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
