@@ -1732,6 +1732,20 @@ they were the law's, so a law that cannot state its diff is a synthesis, not an
 optimization, and it lowers through `synth_body` instead of `optimize`. A body
 no law names is returned unchanged.
 
+**A law's rewrite is re-read before it is kept.** The law names the diff, but
+the body it writes must still explain as a sentence and project back to the
+same operation; a body the engine cannot re-read is a named refusal, never a
+write. The gate is not a spelling check: a `sort_by_key` + `first` ->
+`min_by_key` move reads back on a simple key and is refused on a
+reference-return tuple, because the `ArgMin` reader names the element form and
+not the reference form. The identity is the refinement certificate's operation
+(the `ArgMin` key), not the raw statement sequence: the certificate states the
+move, the read-back proves the written body is the same sentence, and the
+covering test plus `check` prove the behavior. A law that removes the only
+mutation must also drop the now-unused `mut`; the read-back is a reader, not a
+compiler, so the crate's warning gate is a separate obligation. (Figures in
+`log.md`.)
+
 **A condition binding is the condition.** `let x = e; if x { … }` is
 `if e { … }` when `x` is read once and nowhere else; the value is evaluated
 once at the same point. A second read, a self-reference, or a line that is not

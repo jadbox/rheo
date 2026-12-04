@@ -1539,6 +1539,18 @@ review rules for every change.
     Falsifier: a constant-stub test gates a rewrite, a named mutant survives the
     grid, or a rewrite the engine cannot re-read is kept.
 
+141. **A live self-rewrite is the full loop: propose, read back, apply, test,
+    check.** The engine's own `simplify:first` proposed `sort_by_key` + `first`
+    -> `min_by_key`; the read-back gate accepted it, the covering test
+    `first_keeps_equal_page_events_in_source_order` is green (two events on page
+    1 keep source order), and `check:first` is exact. The move is `n log n -> n`
+    comparisons. The law removed the only mutation and left `mut events`; a
+    rewrite must drop a now-unused `mut` too (the read-back is not a compiler;
+    clippy is the separate gate). The 4-tuple identity is the refinement
+    certificate's `ArgMin` key, not the raw sequence `Body::key`. Falsifier: a
+    self-rewrite with no covering test, a `check` that refuses, or a rewrite that
+    leaves a compile warning.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
