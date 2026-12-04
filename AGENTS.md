@@ -2097,6 +2097,18 @@ review rules for every change.
     rewrite with no covering test is shipped, or a count fusion changes a
     counter.
 
+188. **A text law is live only when the emitted body compiles and agrees on a
+    grid.** `rheo_rust::text_oracle` writes a program with the reference body
+    and the candidate body, compiles it with `rustc`, runs every case, and
+    returns `Live { cases }` or `UnknownWeakOracle { reason }`. It is the
+    oracle for a law whose site has no covering test: the emitted code is
+    executed, not described. Measured: the `two_pass_counts` output is `Live`
+    over every `4^len` pair vector for `len` 0..=3 (85 cases), and two seeded
+    mutants (a doubled counter, the wrong column) each produce
+    `UnknownWeakOracle`. A non-unit test compiles each differential, so the
+    grid is small by design. Falsifier: a mutant survives the grid, or a
+    candidate that does not compile is reported `Live`.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
