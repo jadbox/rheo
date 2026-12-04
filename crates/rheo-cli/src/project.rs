@@ -267,8 +267,9 @@ fn report(dir: &Path) -> Result<(), String> {
     let mut gaps = 0usize;
     let mut contract_laws = 0usize;
     let mut contract_findings = 0usize;
-    let mut contract_gaps = 0usize;
-    let mut contract_gap_reasons: std::collections::BTreeMap<&'static str, usize> =
+    let mut body_laws = 0usize;
+    let mut body_gaps = 0usize;
+    let mut body_gap_reasons: std::collections::BTreeMap<&'static str, usize> =
         std::collections::BTreeMap::new();
     let mut contract_examples: Vec<String> = Vec::new();
     let mut state_examples: Vec<String> = Vec::new();
@@ -317,9 +318,19 @@ fn report(dir: &Path) -> Result<(), String> {
                             ));
                         }
                     }
+                    Claim::BodyLaw { guard } => {
+                        body_laws += 1;
+                        if contract_examples.len() < 3 {
+                            contract_examples.push(format!(
+                                "body law `{anchor}`: {guard} [{}:{}]",
+                                fact.file.display(),
+                                fact.name
+                            ));
+                        }
+                    }
                     Claim::Gap(reason) => {
-                        contract_gaps += 1;
-                        *contract_gap_reasons.entry(reason).or_default() += 1;
+                        body_gaps += 1;
+                        *body_gap_reasons.entry(reason).or_default() += 1;
                     }
                 }
             }
@@ -340,12 +351,12 @@ fn report(dir: &Path) -> Result<(), String> {
         gaps
     );
     println!(
-        "  glue contracts: {contract_laws} laws, {contract_findings} findings, {contract_gaps} gaps"
+        "  glue contracts: {contract_laws} claim laws, {contract_findings} claim findings, {body_laws} body laws, {body_gaps} body gaps"
     );
-    if !contract_gap_reasons.is_empty() {
+    if !body_gap_reasons.is_empty() {
         println!(
-            "    contract gap reasons: {}",
-            contract_gap_reasons
+            "    body gap reasons: {}",
+            body_gap_reasons
                 .iter()
                 .map(|(reason, count)| format!("{reason} {count}"))
                 .collect::<Vec<_>>()
@@ -496,6 +507,10 @@ enum Claim {
     Finding {
         claim: String,
     },
+    /// The doc/guide is silent; the body's own guard is the contract.
+    BodyLaw {
+        guard: String,
+    },
     Gap(&'static str),
 }
 
@@ -531,7 +546,13 @@ fn claim_contract(
             Claim::Finding { claim }
         };
     }
-    Claim::Gap("claim does not project")
+    if body_guards.is_empty() {
+        Claim::Gap("no claim; body has no guard")
+    } else {
+        Claim::BodyLaw {
+            guard: body_guards.join(", "),
+        }
+    }
 }
 
 /// The first sentence of a doc/guide text that is a state claim.
@@ -579,7 +600,25 @@ fn condition_key(text: &str) -> String {
     ] {
         text = text.replace(from, "empty");
     }
+    // `X.is_none()` is `!X`; `has no X` / `no X` is `!X`; `or`/`and` are
+    // the boolean operators. A function name (`is_ident`) is not mapped: that
+    // is a domain lexicon, not a spelling.
+    while let Some(at) = text.find(".is_none()") {
+        let start = text[..at]
+            .rfind(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_' || ch == '.'))
+            .map(|index| index + 1)
+            .unwrap_or(0);
+        let receiver = text[start..at].to_string();
+        text.replace_range(start..at + ".is_none()".len(), &format!("!{receiver}"));
+    }
     text = text
+        .replace("has no ", "!")
+        .replace("is none", "!")
+        .replace("no ", "!")
+        .replace(" or ", "||")
+        .replace(" and ", "&&")
+        .replace("not ", "!")
+        .replace("an ", "")
         .replace("==", "")
         .replace(" eq ", "")
         .replace("the ", "");
