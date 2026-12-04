@@ -163,14 +163,14 @@ pub fn respond_at(question: &str, now: WorldTime) -> Option<PluginAnswer> {
     ]);
     Some(PluginAnswer {
         text,
-        json: render(&json),
+        json: json.render(),
         exit: 0,
     })
 }
 
 /// Classify a clock prompt. Unrelated prompts return `None`.
 pub fn intent_of(question: &str) -> Option<Intent> {
-    let q = normalize(question);
+    let q = plugin_api::normalize_question(question);
     if q.contains("date and time") || q.contains("time and date") {
         return Some(Intent::Full);
     }
@@ -211,21 +211,6 @@ pub fn intent_of(question: &str) -> Option<Intent> {
     None
 }
 
-fn normalize(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut space = false;
-    for ch in text.chars() {
-        if ch.is_ascii_alphanumeric() || ch == '\'' {
-            out.push(ch.to_ascii_lowercase());
-            space = false;
-        } else if !space {
-            out.push(' ');
-            space = true;
-        }
-    }
-    out.trim().to_string()
-}
-
 /// Howard Hinnant's civil-from-days, exact for the proleptic Gregorian
 /// calendar.
 fn civil_from_days(days: i64) -> (i32, u32, u32) {
@@ -240,43 +225,6 @@ fn civil_from_days(days: i64) -> (i32, u32, u32) {
     let month = mp + if mp < 10 { 3 } else { -9 };
     let year = year + i64::from(month <= 2);
     (year as i32, month as u32, day as u32)
-}
-
-fn render(json: &Json) -> String {
-    match json {
-        Json::Null => "null".to_string(),
-        Json::Bool(value) => value.to_string(),
-        Json::Number(value) => value.clone(),
-        Json::String(value) => format!("\"{}\"", escape(value)),
-        Json::Array(values) => format!(
-            "[{}]",
-            values.iter().map(render).collect::<Vec<_>>().join(",")
-        ),
-        Json::Object(pairs) => format!(
-            "{{{}}}",
-            pairs
-                .iter()
-                .map(|(key, value)| format!("\"{}\":{}", escape(key), render(value)))
-                .collect::<Vec<_>>()
-                .join(",")
-        ),
-    }
-}
-
-fn escape(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for ch in text.chars() {
-        match ch {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            ch if (ch as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", ch as u32)),
-            ch => out.push(ch),
-        }
-    }
-    out
 }
 
 #[cfg(test)]

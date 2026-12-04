@@ -90,7 +90,7 @@ pub fn respond(question: &str) -> Option<PluginAnswer> {
     ]);
     Some(PluginAnswer {
         text: text.to_string(),
-        json: render(&json),
+        json: json.render(),
         exit: 0,
     })
 }
@@ -123,7 +123,7 @@ pub fn intent_of(question: &str) -> Option<Intent> {
     if let Some(formality) = formality_only(question) {
         return Some(Intent::Courtesy(formality));
     }
-    let q = normalize(question);
+    let q = plugin_api::normalize_question(question);
     if q.is_empty() {
         return None;
     }
@@ -179,58 +179,6 @@ pub fn intent_of(question: &str) -> Option<Intent> {
         return Some(Intent::Purpose);
     }
     None
-}
-
-fn normalize(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut space = false;
-    for ch in text.chars() {
-        if ch.is_ascii_alphanumeric() || ch == '\'' {
-            out.push(ch.to_ascii_lowercase());
-            space = false;
-        } else if !space {
-            out.push(' ');
-            space = true;
-        }
-    }
-    out.trim().to_string()
-}
-
-fn render(json: &Json) -> String {
-    match json {
-        Json::Null => "null".to_string(),
-        Json::Bool(value) => value.to_string(),
-        Json::Number(value) => value.clone(),
-        Json::String(value) => format!("\"{}\"", escape(value)),
-        Json::Array(values) => format!(
-            "[{}]",
-            values.iter().map(render).collect::<Vec<_>>().join(",")
-        ),
-        Json::Object(pairs) => format!(
-            "{{{}}}",
-            pairs
-                .iter()
-                .map(|(key, value)| format!("\"{}\":{}", escape(key), render(value)))
-                .collect::<Vec<_>>()
-                .join(",")
-        ),
-    }
-}
-
-fn escape(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for ch in text.chars() {
-        match ch {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            ch if (ch as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", ch as u32)),
-            ch => out.push(ch),
-        }
-    }
-    out
 }
 
 #[cfg(test)]

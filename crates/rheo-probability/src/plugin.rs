@@ -2,7 +2,6 @@
 
 use crate::{Outcome, Probability, answer};
 use plugin_api::{Json, Plugin, PluginAnswer, PreContext, PrePlugin};
-use std::fmt::Write as _;
 
 /// Exact probability and seeded rolls. Registered before `calc`: a dice or coin
 /// prompt is not arithmetic, and `roll 2d6` is not an action.
@@ -27,26 +26,27 @@ pub fn respond(question: &str) -> Option<PluginAnswer> {
         Outcome::NotMine => None,
         Outcome::Probability(probability) => Some(PluginAnswer {
             text: probability.render(),
-            json: render(&probability_json(&probability)),
+            json: probability_json(&probability).render(),
             exit: 0,
         }),
         Outcome::Roll(roll) => Some(PluginAnswer {
             text: roll.render(),
-            json: render(&roll_json(&roll)),
+            json: roll_json(&roll).render(),
             exit: 0,
         }),
         Outcome::Rolls(rolls) => Some(PluginAnswer {
             text: rolls.render(),
-            json: render(&rolls_json(&rolls)),
+            json: rolls_json(&rolls).render(),
             exit: 0,
         }),
         Outcome::Refused(reason) => Some(PluginAnswer {
             text: format!("refused: {reason}"),
-            json: render(&Json::object(vec![
+            json: Json::object(vec![
                 ("status", Json::string("refused")),
                 ("kind", Json::string("probability")),
                 ("reason", Json::string(&reason)),
-            ])),
+            ])
+            .render(),
             exit: 1,
         }),
     }
@@ -151,45 +151,6 @@ fn rolls_json(rolls: &crate::roll::Rolls) -> Json {
             Json::string("a roll is a sample, not an observation"),
         ),
     ])
-}
-
-fn render(json: &Json) -> String {
-    match json {
-        Json::Null => "null".to_string(),
-        Json::Bool(value) => value.to_string(),
-        Json::Number(value) => value.clone(),
-        Json::String(value) => format!("\"{}\"", escape(value)),
-        Json::Array(values) => format!(
-            "[{}]",
-            values.iter().map(render).collect::<Vec<_>>().join(",")
-        ),
-        Json::Object(pairs) => format!(
-            "{{{}}}",
-            pairs
-                .iter()
-                .map(|(key, value)| format!("\"{}\":{}", escape(key), render(value)))
-                .collect::<Vec<_>>()
-                .join(",")
-        ),
-    }
-}
-
-fn escape(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for ch in text.chars() {
-        match ch {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            ch if (ch as u32) < 0x20 => {
-                let _ = write!(out, "\\u{:04x}", ch as u32);
-            }
-            ch => out.push(ch),
-        }
-    }
-    out
 }
 
 #[cfg(test)]

@@ -136,6 +136,23 @@ pub fn position_of(text: &str, offset: usize) -> Position {
     }
 }
 
+/// A question's lookup spelling: lowercase ASCII words, one space, an
+/// apostrophe kept. The one normalizer for prompt plugins.
+pub fn normalize_question(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut space = false;
+    for ch in text.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '\'' {
+            out.push(ch.to_ascii_lowercase());
+            space = false;
+        } else if !space {
+            out.push(' ');
+            space = true;
+        }
+    }
+    out.trim().to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

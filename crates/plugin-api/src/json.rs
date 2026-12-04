@@ -44,6 +44,49 @@ impl Json {
     pub fn bool(value: bool) -> Self {
         Self::Bool(value)
     }
+
+    /// The deterministic JSON spelling: one writer for every plugin. The three
+    /// plugin copies are removed; a plugin imports this method, not a copy.
+    pub fn render(&self) -> String {
+        match self {
+            Self::Null => "null".to_string(),
+            Self::Bool(value) => value.to_string(),
+            Self::Number(value) => value.clone(),
+            Self::String(value) => format!("\"{}\"", escape(value)),
+            Self::Array(values) => format!(
+                "[{}]",
+                values
+                    .iter()
+                    .map(Self::render)
+                    .collect::<Vec<_>>()
+                    .join(",")
+            ),
+            Self::Object(pairs) => format!(
+                "{{{}}}",
+                pairs
+                    .iter()
+                    .map(|(key, value)| format!("\"{}\":{}", escape(key), value.render()))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            ),
+        }
+    }
+}
+
+fn escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            ch if (ch as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", ch as u32)),
+            ch => out.push(ch),
+        }
+    }
+    out
 }
 
 #[cfg(test)]
