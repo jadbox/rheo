@@ -1613,6 +1613,14 @@ chains**; the Rust book **35 / 0**. The chain rule fires only on the
 robin/bird/animal fixture. A verified 25–50% deletion or a natural chain corpus
 needs a user target.
 
+**C7.61 a genuine five-chain taxonomy: 4 chains, 31.3% core coverage (landed
+2026-12-04).** `crates/rheo-read/tests/gold/claim-chain.md` has five explicit
+chains; 4 fire and the tree chain is refused because "A plant is an organism"
+is a `candidate`, not an admitted definition. Measured: **16 admitted, 5
+entailed, 11 roots, 31.3% coverage, 4 removed, UDR 0, sound**. The Undivided
+book still has 0 chains. Falsifier: a candidate bridge is used as a premise, or
+a chain conclusion is cut when its sentence carries another claim.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,

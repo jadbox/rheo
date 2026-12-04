@@ -781,6 +781,14 @@ review rules for every change.
     Falsifier: a canonical app is claimed reduced, or a chain is reported
     without the triple.
 
+83. **A genuine five-chain taxonomy fires 4 chains; a candidate bridge is
+    refused.** `tests/gold/claim-chain.md` has five explicit chains; 4 fire and
+    the tree chain is refused because "A plant is an organism" is a `candidate`,
+    not an admitted definition. Measured: **16 admitted, 5 entailed, 11 roots,
+    31.3% core coverage, 4 removed, UDR 0, sound**. The Undivided book still has
+    0 chains. Falsifier: a candidate bridge is used as a premise, or a chain
+    conclusion is cut when its sentence carries another claim.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

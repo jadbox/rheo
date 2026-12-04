@@ -875,6 +875,59 @@ fn the_definitional_chain_entails_the_conclusion() {
 }
 
 #[test]
+fn the_claim_chain_corpus_entails_each_admitted_chain() {
+    let Some(wordnet) = load_wordnet() else {
+        return;
+    };
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/gold/claim-chain.md");
+    let text = fs::read_to_string(path).expect("claim-chain corpus");
+    let report = compact_prose(
+        &text,
+        &wordnet,
+        None,
+        CompactOptions {
+            chapter: None,
+            pages: None,
+            condense: false,
+            core: false,
+        },
+    )
+    .expect("compact claim-chain corpus");
+    let chains: Vec<_> = report
+        .entailments
+        .iter()
+        .filter(|edge| edge.rule_id == "definitional-chain")
+        .collect();
+    assert_eq!(chains.len(), 4, "{:?}", report.entailments);
+    assert!(report.entailed_count >= 5, "{:?}", report.entailments);
+    assert!(report.entailed_sentence_count >= 4);
+    assert!(report.invariance.sound, "{:?}", report.invariance);
+    for subject in ["robin", "salmon", "sparrow", "dog"] {
+        let needle = format!("{subject} is an animal");
+        let conclusion = report
+            .sentences
+            .iter()
+            .find(|sentence| sentence.sentence.to_lowercase().contains(&needle))
+            .unwrap_or_else(|| panic!("missing conclusion for {subject}"));
+        assert_eq!(conclusion.class.label(), "entailed", "{subject}");
+    }
+    // The tree bridge is a candidate, so the rule refuses the chain and keeps
+    // the conclusion; a candidate is not a premise.
+    let tree = report
+        .sentences
+        .iter()
+        .find(|sentence| sentence.sentence.contains("tree is an organism"))
+        .expect("tree conclusion");
+    assert_ne!(tree.class.label(), "entailed");
+    println!(
+        "chain corpus: {} chains, {} entailed, {} removed, sound",
+        chains.len(),
+        report.entailed_count,
+        report.entailed_sentence_count
+    );
+}
+
+#[test]
 fn the_go_book_is_sound() {
     let Some(wordnet) = load_wordnet() else {
         return;
