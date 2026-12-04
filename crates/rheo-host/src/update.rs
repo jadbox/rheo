@@ -2026,8 +2026,29 @@ fn optimize_file_with(
     if adapter.language != Some(rheo_code::code_reader::Language::Rust) {
         return Err(no_pass());
     }
-    let source =
+    let original =
         std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
+    // The code projection of the transitive reduction: a private forwarding
+    // wrapper is a stated edge implied by its callee, so elide the wrapper and
+    // substitute its calls. A named-function request keeps its target, since
+    // the user asked for that body, not the file's chain.
+    let (source, removed_wrappers) = if only.is_none() {
+        rheo_reason::code_source::reduce_forwarders(&original)
+    } else {
+        (original.clone(), Vec::new())
+    };
+    let removed_edits: Vec<OptimizeEdit> = removed_wrappers
+        .iter()
+        .filter_map(|name| {
+            let slice = rheo_reason::code_source::function_slice(&original, name)?;
+            Some(OptimizeEdit {
+                name: format!("{name} (forwarding wrapper)"),
+                before: slice.to_string(),
+                after: String::new(),
+                applies: true,
+            })
+        })
+        .collect();
     let crate_dir = crate_root(file)?;
     let mut report = empty_report();
     let crate_classes = declared_crate_classes_rust(&crate_dir);
@@ -2194,7 +2215,7 @@ fn optimize_file_with(
     {
         return Err(not_a_function(file, &source, wanted));
     }
-    if candidates.is_empty() {
+    if candidates.is_empty() && removed_wrappers.is_empty() {
         return Ok(report);
     }
     let mut ordered = candidates.clone();
@@ -2215,20 +2236,22 @@ fn optimize_file_with(
         spliced.replace_range(*start..*end, &format!("\n{indented}\n{close_indent}"));
     }
     if preview {
-        report.edits = candidates
-            .iter()
-            .map(|(start, end, name, indented, applies)| OptimizeEdit {
-                name: name.clone(),
-                before: source[*start..*end].trim_matches('\n').to_string(),
-                after: indented.clone(),
-                applies: *applies,
-            })
-            .collect();
+        report.edits = removed_edits.clone();
+        report.edits.extend(
+            candidates
+                .iter()
+                .map(|(start, end, name, indented, applies)| OptimizeEdit {
+                    name: name.clone(),
+                    before: source[*start..*end].trim_matches('\n').to_string(),
+                    after: indented.clone(),
+                    applies: *applies,
+                }),
+        );
         report.proposal = Some(spliced);
         return Ok(report);
     }
     let backup = backup_path(file);
-    std::fs::write(&backup, &source).map_err(|error| format!("{}: {error}", backup.display()))?;
+    std::fs::write(&backup, &original).map_err(|error| format!("{}: {error}", backup.display()))?;
     std::fs::write(file, &spliced).map_err(|error| format!("{}: {error}", file.display()))?;
     match run_test(&crate_dir, None) {
         Ok(()) => {
@@ -2236,6 +2259,7 @@ fn optimize_file_with(
                 .iter()
                 .map(|(_, _, name, _, _)| name.clone())
                 .collect();
+            report.rewritten.extend(removed_wrappers.iter().cloned());
             report.backup = Some(backup);
             Ok(report)
         }

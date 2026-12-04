@@ -361,6 +361,395 @@ pub fn parameter_names(slice: &str) -> Vec<String> {
     names
 }
 
+/// A private forwarding wrapper: a free function whose whole body is a call to
+/// another function in the same source, forwarding its own parameters in
+/// order. It is a pure alias of the callee, so every call to it may be
+/// substituted with the callee and its definition elided. A public function, a
+/// method, a body that is a statement (`f(x);`), or a forwarding wrapper whose
+/// call changes the argument order is not a forwarder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Forwarder {
+    pub name: String,
+    pub callee: String,
+}
+
+/// A private identity: `fn f(x) -> T { x }`, a pure alias of its argument.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Identity {
+    pub name: String,
+}
+
+/// The whole-body call of a function body: `callee(args)` with balanced
+/// parentheses, no terminator, and no trailing text.
+fn tail_call(body: &str) -> Option<(String, Vec<String>)> {
+    let flat = crate::prose::flatten(body);
+    let flat = flat.trim();
+    if flat.is_empty() || flat.ends_with(';') {
+        return None;
+    }
+    let open = flat.find('(')?;
+    let callee = flat[..open].trim();
+    if callee.is_empty()
+        || !callee
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | ':'))
+        || callee.chars().next().is_some_and(|ch| ch.is_ascii_digit())
+        || matches!(
+            callee,
+            "if" | "match" | "for" | "while" | "loop" | "return" | "let" | "unsafe"
+        )
+    {
+        return None;
+    }
+    let close = paren_close(flat, open)?;
+    if !flat[close + 1..].trim().is_empty() {
+        return None;
+    }
+    let args = split_top(&flat[open + 1..close]);
+    Some((callee.to_string(), args))
+}
+
+/// The parenthesis matching the `(` at `open`; a string is data, so a `)`
+/// inside one is not a close.
+fn paren_close(text: &str, open: usize) -> Option<usize> {
+    let mask = code_mask(text);
+    let mut depth = 0usize;
+    for (offset, ch) in text[open..].char_indices() {
+        if !mask[open + offset] {
+            continue;
+        }
+        match ch {
+            '(' => depth += 1,
+            ')' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return Some(open + offset);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Split a call's argument text on depth-zero commas.
+fn split_top(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut depth = 0i32;
+    let mut start = 0usize;
+    for (index, ch) in text.char_indices() {
+        match ch {
+            '(' | '<' | '[' | '{' => depth += 1,
+            ')' | '>' | ']' | '}' => depth -= 1,
+            ',' if depth == 0 => {
+                out.push(text[start..index].trim().to_string());
+                start = index + 1;
+            }
+            _ => {}
+        }
+    }
+    out.push(text[start..].trim().to_string());
+    out.retain(|arg| !arg.is_empty());
+    out
+}
+
+/// Whether the item at `at` is a free, private Rust function with no attached
+/// doc block or attribute. An attached doc block is documentation; eliding the
+/// item without it would orphan the comment on the next function, so the law
+/// refuses instead of guessing.
+fn private_free(source: &str, at: usize) -> bool {
+    let line_start = source[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
+    let prefix = source[line_start..at].trim();
+    if prefix.starts_with("pub") || prefix.contains("async") {
+        return false;
+    }
+    // The contiguous non-empty lines above the item.
+    for line in source[..line_start].lines().rev() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            break;
+        }
+        if trimmed.starts_with("///") || trimmed.starts_with("#[") {
+            return false;
+        }
+    }
+    true
+}
+
+/// The named function's forwarder form, or `None` when it is not one.
+pub fn forwarder(source: &str, name: &str) -> Option<Forwarder> {
+    if name.contains('.') {
+        return None;
+    }
+    let at = function_entries(source)
+        .into_iter()
+        .find(|(printed, _)| printed == name)?
+        .1;
+    if !private_free(source, at) {
+        return None;
+    }
+    let slice = cut_function(source, at)?;
+    let open = slice.find('{')?;
+    let close = slice.rfind('}')?;
+    let (callee, args) = tail_call(&slice[open + 1..close])?;
+    if callee == name {
+        return None;
+    }
+    let params = parameter_names(slice);
+    if args.len() != params.len() || args.iter().zip(&params).any(|(arg, param)| arg != param) {
+        return None;
+    }
+    Some(Forwarder {
+        name: name.to_string(),
+        callee,
+    })
+}
+
+/// The named function's identity form, or `None` when its whole body is not
+/// its sole parameter.
+pub fn identity(source: &str, name: &str) -> Option<Identity> {
+    if name.contains('.') {
+        return None;
+    }
+    let at = function_entries(source)
+        .into_iter()
+        .find(|(printed, _)| printed == name)?
+        .1;
+    if !private_free(source, at) {
+        return None;
+    }
+    let slice = cut_function(source, at)?;
+    let open = slice.find('{')?;
+    let close = slice.rfind('}')?;
+    let body = crate::prose::flatten(&slice[open + 1..close]);
+    let params = parameter_names(slice);
+    if params.len() == 1 && body.trim() == params[0] {
+        return Some(Identity {
+            name: name.to_string(),
+        });
+    }
+    None
+}
+
+/// The item's removal range: from the start of its own line through its
+/// closing brace and one trailing newline.
+fn item_range(source: &str, name: &str) -> Option<(usize, usize)> {
+    let at = function_entries(source)
+        .into_iter()
+        .find(|(printed, _)| printed == name)?
+        .1;
+    let slice = cut_function(source, at)?;
+    let start = source[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
+    let mut end = at + slice.len();
+    if source[end..].starts_with('\n') {
+        end += 1;
+    }
+    Some((start, end))
+}
+
+/// Elide every private forwarding wrapper and identity in one pass: remove
+/// their definitions, then substitute each call with the resolved callee (a
+/// forwarder) or its argument (an identity). A name that remains referenced
+/// somewhere other than a call is left in place, so a function pointer is
+/// never silently broken.
+pub fn reduce_forwarders(source: &str) -> (String, Vec<String>) {
+    let names = library_function_names(source);
+    let mut forwarders = std::collections::BTreeMap::new();
+    for name in &names {
+        if let Some(found) = forwarder(source, name)
+            && names.iter().any(|known| known == &found.callee)
+        {
+            forwarders.insert(name.clone(), found.callee);
+        }
+    }
+    let mut identities = std::collections::BTreeMap::new();
+    for name in &names {
+        if identity(source, name).is_some() {
+            identities.insert(name.clone(), ());
+        }
+    }
+    // A forwarder whose callee is itself a forwarder resolves to the final
+    // callee; a cycle (impossible in a well-formed program) keeps one step.
+    let resolve = |start: &str| -> String {
+        let mut current = start.to_string();
+        let mut seen = std::collections::BTreeSet::new();
+        while seen.insert(current.clone()) {
+            match forwarders.get(&current) {
+                Some(next) => current = next.clone(),
+                None => break,
+            }
+        }
+        current
+    };
+    let resolved: std::collections::BTreeMap<String, String> = forwarders
+        .keys()
+        .map(|name| (name.clone(), resolve(name)))
+        .collect();
+    let mut remove: std::collections::BTreeSet<String> = forwarders.keys().cloned().collect();
+    remove.extend(identities.keys().cloned());
+
+    // A forwarder referenced as a value (`let f = wrapper;`) is not a call and
+    // cannot be substituted; refuse it.
+    remove.retain(|name| {
+        only_called(source, name)
+            && resolved
+                .get(name)
+                .is_none_or(|callee| only_called(source, callee))
+    });
+
+    let mut reduced = source.to_string();
+    let mut ranges: Vec<(usize, usize)> = remove
+        .iter()
+        .filter_map(|name| item_range(source, name))
+        .collect();
+    ranges.sort_unstable();
+    for (start, end) in ranges.iter().rev() {
+        reduced.replace_range(*start..*end, "");
+    }
+    // Substitution after removal: no definition remains to confuse a call site.
+    // A forwarder chain may end at an identity: `f0 -> … -> f5` and `f5(x) = x`
+    // resolve to the argument, but the first substitution leaves `f5(x)`. Run
+    // the law to a fixed point so the definition that was removed cannot leave
+    // a dangling call.
+    let mut reduced = substitute_calls(&reduced, &resolved, &identities);
+    for _ in 0..8 {
+        let next = substitute_calls(&reduced, &resolved, &identities);
+        if next == reduced {
+            break;
+        }
+        reduced = next;
+    }
+    let mut removed: Vec<String> = remove.into_iter().collect();
+    removed.sort();
+    (tidy(&reduced), removed)
+}
+
+/// Whether every code occurrence of `name` is a call `name(`, not a value.
+fn only_called(source: &str, name: &str) -> bool {
+    let mask = code_mask(source);
+    let needles = name.as_bytes();
+    let bytes = source.as_bytes();
+    let mut at = 0usize;
+    while let Some(found) = source[at..].find(name) {
+        let start = at + found;
+        at = start + name.len();
+        if !mask[start] {
+            continue;
+        }
+        let before = start == 0
+            || !source[..start].chars().next_back().is_some_and(|ch| {
+                ch.is_ascii_alphanumeric() || ch == '_' || ch == '.' || ch == ':'
+            });
+        let mut next = start + needles.len();
+        while next < bytes.len() && bytes[next].is_ascii_whitespace() {
+            next += 1;
+        }
+        let called = next < bytes.len() && bytes[next] == b'(';
+        if !before || !called {
+            return false;
+        }
+    }
+    true
+}
+
+/// Substitute every code call of a forwarder with its resolved callee and
+/// every identity call with its argument.
+fn substitute_calls(
+    text: &str,
+    forwarders: &std::collections::BTreeMap<String, String>,
+    identities: &std::collections::BTreeMap<String, ()>,
+) -> String {
+    let mask = code_mask(text);
+    let bytes = text.as_bytes();
+    let mut edits: Vec<(usize, usize, String)> = Vec::new();
+    let mut at = 0usize;
+    while at < text.len() {
+        let ch = text[at..].chars().next().unwrap_or(' ');
+        if !(ch.is_ascii_alphabetic() || ch == '_') {
+            at += ch.len_utf8();
+            continue;
+        }
+        let start = at;
+        let mut end = at;
+        while end < text.len() {
+            let c = text[end..].chars().next().unwrap_or(' ');
+            if c.is_ascii_alphanumeric() || c == '_' {
+                end += c.len_utf8();
+            } else {
+                break;
+            }
+        }
+        at = end;
+        let name = &text[start..end];
+        if !mask[start] {
+            continue;
+        }
+        let before_word = text[..start].trim_end();
+        if before_word.ends_with("fn") || before_word.ends_with("struct") {
+            continue;
+        }
+        let before = start == 0
+            || !text[..start]
+                .chars()
+                .next_back()
+                .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.' || c == ':');
+        let mut open = end;
+        while open < bytes.len() && bytes[open].is_ascii_whitespace() {
+            open += 1;
+        }
+        if !before || open >= bytes.len() || bytes[open] != b'(' || !mask[open] {
+            continue;
+        }
+        if let Some(callee) = forwarders.get(name) {
+            edits.push((start, end, callee.clone()));
+        } else if identities.contains_key(name) {
+            let Some(close) = paren_close(text, open) else {
+                continue;
+            };
+            let args = split_top(&text[open + 1..close]);
+            if args.len() == 1 {
+                // A bare name or literal needs no parentheses; an expression
+                // keeps them, so the argument's precedence cannot change.
+                let arg = &args[0];
+                let bare = arg
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.'));
+                let replacement = if bare {
+                    arg.clone()
+                } else {
+                    format!("({arg})")
+                };
+                edits.push((start, close + 1, replacement));
+            }
+        }
+    }
+    let mut out = text.to_string();
+    for (start, end, replacement) in edits.into_iter().rev() {
+        out.replace_range(start..end, &replacement);
+    }
+    out
+}
+
+/// Collapse the blank run a removed item leaves and drop a leading blank line.
+fn tidy(text: &str) -> String {
+    let mut out = String::new();
+    let mut blank = false;
+    for line in text.lines() {
+        if line.trim().is_empty() {
+            if blank {
+                continue;
+            }
+            blank = true;
+            out.push('\n');
+        } else {
+            blank = false;
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out.trim_start_matches('\n').to_string()
+}
+
 /// The `///` block immediately above the function's own line. A blank line or
 /// an ordinary comment ends it; attributes are skipped.
 pub fn documented_contract(source: &str, name: &str) -> Option<String> {
@@ -1888,7 +2277,6 @@ pub fn declares_unit(head: &str) -> bool {
     };
     returned.trim().trim_end_matches('{').trim() == "()"
 }
-
 
 /// The shared brace matcher: the first depth-zero `}` for the `{` at `open`.
 /// Language adapters and the host use this one operation; a comment-aware
