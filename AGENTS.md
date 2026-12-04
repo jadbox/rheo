@@ -2163,6 +2163,18 @@ review rules for every change.
     certificate. Falsifier: a run rewrites without the certificate, or the
     certificate survives a mutated counter/column.
 
+193. **A real site lands only when its covering test names it.** The dzog3d
+    `run_bot` count block had no testable unit, so a pure helper
+    `provenance_totals(bits: &[[u8; 4]]) -> (usize, usize)` was extracted and
+    `provenance_totals_counts_field_and_stale` names it. The oracle-gated
+    `two_pass_counts` then fused the two filters into one loop
+    (`2` traversals -> `1`, `usize` counters), `cargo check -p dzog-play` is
+    exit 0, and the covering test is green. The whole-file **write was
+    refused**: a sibling rewrite in `demo3d/mod.rs` produced `E0425` and the
+    host reverted the file, so the fusion was applied through the same law on
+    the helper. The gate works; the sibling is the next bug. Falsifier: a site
+    has no naming test, or the fused body fails the crate's covering test.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
