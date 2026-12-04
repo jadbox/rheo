@@ -1034,6 +1034,25 @@ pub(crate) fn synth_rust_body(
                 expected: false,
             })
         }
+        Body::FilterMap {
+            collection,
+            param,
+            value,
+        } => {
+            let signature = signature.ok_or("a filter_map body needs the declared signature")?;
+            let (name, _parameter, _ret) = signature_parts(signature)
+                .ok_or("the signature has no function name, parameter, and return")?;
+            let body =
+                format!("{collection}.iter().filter_map(|{param}| {value}).collect::<Vec<_>>()");
+            Ok(Generated {
+                source: function_source(signature, &body),
+                name,
+                body,
+                params: Vec::new(),
+                sample: Vec::new(),
+                expected: false,
+            })
+        }
         Body::Transform(transform) => {
             // The declared return fixes the chain's element and its tail. The
             // element is the signature's: a map is a projection, not integer

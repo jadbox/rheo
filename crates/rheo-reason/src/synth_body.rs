@@ -408,6 +408,7 @@ impl Body {
             Body::FoldBy(_) => "fold_by",
             Body::Reduce { .. } => "reduce",
             Body::Transform(_) => "transform",
+            Body::FilterMap { .. } => "filter_map",
             Body::Quantify { .. } => "quantify",
             Body::First { .. } => "first",
             Body::FirstIndex { .. } => "first_index",
@@ -520,6 +521,10 @@ impl Body {
                 key.0 = "_0".to_string();
             }
             Body::Transform(transform) => transform.clear_spelling(),
+            Body::FilterMap { param, value, .. } => {
+                *value = rename_binder(value, param, "_0");
+                *param = "_0".to_string();
+            }
             Body::FoldBy(fold) => {
                 fold.value = rename_binder(&fold.value, &fold.binder_a, "_0");
                 fold.value = rename_binder(&fold.value, &fold.binder_b, "_1");
@@ -813,6 +818,14 @@ pub enum Body {
         identity: Option<String>,
     },
     Transform(Transform),
+    /// A fallible map over a collection: the value is an Option; Some(v) is
+    /// kept as v, None is dropped. One pass, one call per element (decision
+    /// 0182).
+    FilterMap {
+        collection: String,
+        param: String,
+        value: String,
+    },
     Compute {
         left: String,
         op: String,
@@ -3230,6 +3243,11 @@ pub fn signature(name: &str, body: &Body) -> Signature {
             name: name.to_string(),
             params: vec![(collection_param(&iter.clone()), Type::IntSlice)],
             ret: Type::Int,
+        },
+        Body::FilterMap { collection, .. } => Signature {
+            name: name.to_string(),
+            params: vec![(collection_param(collection), Type::IntSlice)],
+            ret: Type::IntSlice,
         },
         Body::ValueReturn { .. } => Signature {
             name: name.to_string(),

@@ -1888,6 +1888,16 @@ review rules for every change.
     within the `lossy` ratchet. Falsifier: a multi-statement nested body is
     nested (lossy), or the inner loop is still a `Store`.
 
+172. **A filter_map is one Fold, not a filter and a map.**
+    `Body::FilterMap { collection, param, value }` lowers to
+    `CoreIR::Fold { step: "filter_map" }`; the key is distinct from a
+    filter+map `Transform` (which calls `f` twice). The Rust writer emits
+    `.iter().filter_map(|x| f(x)).collect::<Vec<_>>()`, TypeScript emits
+    `flatMap`, and Python emits the walrus comprehension. Measured: the engine
+    key renames the binder and differs from the filter+map pair. Falsifier: a
+    filter+map pair shares the `filter_map` key, or the emitted body drops the
+    `None` branch.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

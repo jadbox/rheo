@@ -2708,6 +2708,15 @@ fn py_source(
         None => format!("{keyword}def {name}({params}):"),
     };
     match body {
+        rheo_reason::adapter::Body::FilterMap {
+            collection,
+            param,
+            value,
+        } => {
+            let expression =
+                format!("[v for {param} in {collection} if (v := {value}) is not None]");
+            Ok((format!("{head}\n    return {expression}\n"), expression))
+        }
         rheo_reason::adapter::Body::QuotientRemainder { .. }
         | rheo_reason::adapter::Body::DigitCount { .. } => {
             Err("this row is emitted by its request writer, not the body emitter".to_string())

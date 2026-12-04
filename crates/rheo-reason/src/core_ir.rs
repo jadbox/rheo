@@ -387,6 +387,20 @@ pub fn lower_body(body: &Body) -> CoreIR {
             span: None,
         },
         Body::Transform(transform) => lower_transform(transform),
+        Body::FilterMap {
+            collection,
+            param,
+            value,
+        } => CoreIR {
+            node: Node::Fold(Fold {
+                init: None,
+                source: Box::new(CoreIR::place(collection.clone())),
+                step: "filter_map".to_string(),
+                params: vec![CoreIR::var(param.clone()), CoreIR::lit(value.clone())],
+                guard: None,
+            }),
+            span: None,
+        },
         Body::Compute { left, op, right } => CoreIR::app(
             format!("compute{op}"),
             vec![CoreIR::lit(left.clone()), CoreIR::lit(right.clone())],
@@ -1321,6 +1335,45 @@ mod tests {
         let laws = laws_from_spec(&spec);
         assert_eq!(laws.len(), 1);
         assert!(matches!(laws[0].node, Node::Law(_)));
+    }
+
+    #[test]
+    fn a_filter_map_is_a_fold_with_its_step() {
+        let body = Body::FilterMap {
+            collection: "xs".to_string(),
+            param: "x".to_string(),
+            value: "f(&x)".to_string(),
+        };
+        assert_eq!(body.operation(), Ok("filter_map"));
+        let ir = body.lower();
+        let Node::Fold(fold) = &ir.node else {
+            panic!("a filter_map is not a fold: {ir:?}");
+        };
+        assert_eq!(fold.step, "filter_map");
+        assert!(body.key().contains("filter_map"));
+        // The binder is not the identity.
+        let renamed = Body::FilterMap {
+            collection: "xs".to_string(),
+            param: "item".to_string(),
+            value: "f(&item)".to_string(),
+        };
+        assert_eq!(body.key(), renamed.key());
+        // A filter+map pair is not a filter_map: it calls f twice (decision 0182).
+        let pair = Body::Transform(Transform {
+            collection: "xs".to_string(),
+            filter: Some(Filter::Expr(
+                "f(&x).is_some()".to_string(),
+                Some("x".to_string()),
+            )),
+            map: Some(("x".to_string(), "f(&x).unwrap()".to_string())),
+            map_ref: false,
+            fallible: false,
+            copied: false,
+            cloned: false,
+            prefix: Vec::new(),
+            binders: None,
+        });
+        assert_ne!(body.key(), pair.key());
     }
 
     #[test]
