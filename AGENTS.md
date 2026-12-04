@@ -1629,6 +1629,18 @@ review rules for every change.
     `an_uploaded_code_document_is_a_read_only_diff`. Falsifier: an upload is
     written back, or a code document is compacted as prose.
 
+149. **The project proof is the guide's code anchors against the basis.**
+    `condense <dir>` extracts code-shaped backticked anchors (a qualified name,
+    a call, or snake_case; not a prose word, a type, a number, or a hash),
+    matches them to every body, and reports both sides of the frontier: the
+    guide's operation-shaped names with no body, and the operation basis with no
+    guide name. Measured: `rheo ./` **149 anchors / 106 operation-shaped / 171
+    matched bodies / 58 declared-with-no-body**, 25 of 30 operations undeclared;
+    `dzog3d` **44/32/6/26**, 4 of 5. The map is lexical; a type or command is
+    not an operation, and a matched name is a review item, not a proof.
+    Falsifier: a prose word in backticks is a declared operation, or an
+    undeclared operation is called a proof.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
