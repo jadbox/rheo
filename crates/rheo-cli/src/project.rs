@@ -184,62 +184,77 @@ fn report(dir: &Path) -> Result<(), String> {
             }
         }
     }
-    // The declared-vs-derived frontier: the guide's backticked names against
-    // the operation basis. Lexical first; a declared name with no body and a
-    // body with no declaration are both review items, not verdicts.
-    let anchors = crate::crawl::guide_anchors(&guides);
-    // The frontier is the operation basis, not every quote/sequence body: the
-    // smallest set of distinctions is what the guide can declare.
+    // The semantic frontier: each guide-named operation is checked against
+    // the matched body's `Body::key`/class. A matched operation is a checked
+    // law; a matched non-operation is a two-citation finding (guide span +
+    // body class); a name with no body is a missing law.
+    let anchors = crate::crawl::guide_anchor_spans(&guides);
     let operations: Vec<&rheo_rust::census::BodyFact> =
         facts.iter().filter(|fact| fact.key.is_some()).collect();
-    // The declared side matches every body: a guide may name a function the
-    // reader quotes (a reader gap), not only the canonical operations.
-    let body_names: std::collections::BTreeSet<&str> = facts
+    let mut checked: Vec<(
+        &str,
+        &std::path::PathBuf,
+        usize,
+        &rheo_rust::census::BodyFact,
+    )> = Vec::new();
+    let mut findings: Vec<(
+        &str,
+        &std::path::PathBuf,
+        usize,
+        &rheo_rust::census::BodyFact,
+    )> = Vec::new();
+    let mut missing: Vec<(&str, &std::path::PathBuf, usize)> = Vec::new();
+    for (anchor, (path, line)) in anchors
         .iter()
-        .flat_map(|fact| [Some(fact.name.as_str()), fact.owner.as_deref()])
-        .flatten()
-        .collect();
-    let matched = facts
-        .iter()
-        .filter(|fact| {
-            anchors.contains(&fact.name)
-                || fact
-                    .owner
-                    .as_deref()
-                    .is_some_and(|owner| anchors.contains(owner))
-        })
-        .count();
-    let operation_anchors: Vec<&String> = anchors
-        .iter()
-        .filter(|anchor| crate::crawl::is_operation_anchor(anchor))
-        .collect();
-    let declared_no_body: Vec<&String> = operation_anchors
-        .iter()
-        .filter(|anchor| !body_names.contains(anchor.as_str()))
-        .copied()
-        .collect();
-    println!(
-        "laws: {} guide anchors, {} operation-shaped, {} matched bodies, {} declared-with-no-body",
-        anchors.len(),
-        operation_anchors.len(),
-        matched,
-        declared_no_body.len()
-    );
-    if !declared_no_body.is_empty() {
-        let shown: Vec<&str> = declared_no_body
+        .filter(|(name, _)| crate::crawl::is_operation_anchor(name))
+    {
+        let matches: Vec<&rheo_rust::census::BodyFact> = facts
             .iter()
-            .take(8)
-            .map(|name| name.as_str())
+            .filter(|fact| fact.name == *anchor || fact.owner.as_deref() == Some(anchor.as_str()))
             .collect();
+        if matches.is_empty() {
+            missing.push((anchor.as_str(), path, *line));
+        } else if let Some(fact) = matches.iter().find(|fact| fact.key.is_some()) {
+            checked.push((anchor.as_str(), path, *line, fact));
+        } else {
+            findings.push((anchor.as_str(), path, *line, matches[0]));
+        }
+    }
+    println!(
+        "laws: {} guide anchors, {} checked operations, {} named-non-operations, {} declared-with-no-body",
+        anchors.len(),
+        checked.len(),
+        findings.len(),
+        missing.len()
+    );
+    for (anchor, path, line, fact) in checked.iter().take(3) {
+        println!(
+            "  checked: `{anchor}` [{}:{line}] -> {}:{}",
+            path.display(),
+            fact.file.display(),
+            fact.name
+        );
+    }
+    for (anchor, path, line, fact) in findings.iter().take(3) {
+        println!(
+            "  finding: `{anchor}` [{}:{line}] names {}:{} ({})",
+            path.display(),
+            fact.file.display(),
+            fact.name,
+            class_label(&fact.class)
+        );
+    }
+    if !missing.is_empty() {
+        let shown: Vec<&str> = missing.iter().take(8).map(|(name, _, _)| *name).collect();
         println!("  declared-with-no-body: {}", shown.join(", "));
     }
     let mut undeclared: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
     for fact in &operations {
-        let declared = anchors.contains(&fact.name)
+        let declared = anchors.contains_key(fact.name.as_str())
             || fact
                 .owner
                 .as_deref()
-                .is_some_and(|owner| anchors.contains(owner));
+                .is_some_and(|owner| anchors.contains_key(owner));
         if !declared {
             *undeclared.entry(fact.name.as_str()).or_default() += 1;
         }
@@ -257,6 +272,16 @@ fn report(dir: &Path) -> Result<(), String> {
             .join(", ")
     );
     Ok(())
+}
+
+fn class_label(class: &rheo_rust::census::Class) -> String {
+    use rheo_rust::census::Class;
+    match class {
+        Class::Operation(name) => format!("operation {name}"),
+        Class::NonOperation(reason) => format!("non-operation {reason}"),
+        Class::Unbuilt(reason) => format!("unbuilt {reason}"),
+        Class::Refused(reason) => format!("refused {reason}"),
+    }
 }
 
 #[cfg(test)]

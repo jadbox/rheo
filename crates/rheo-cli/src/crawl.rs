@@ -298,40 +298,45 @@ pub(crate) fn census(root: &Path) -> Vec<rheo_rust::census::BodyFact> {
 /// functions it names. It is a lexical anchor, not a semantic unification: a
 /// type, a command, and a function are all names. The report shows the match
 /// and the frontier; the semantic map is a later law.
-pub(crate) fn guide_anchors(paths: &[PathBuf]) -> std::collections::BTreeSet<String> {
-    let mut out = std::collections::BTreeSet::new();
+/// The guide's code-shaped backticked names with their first citation. A
+/// qualified name, a call, or a snake_case identifier counts; a prose word, a
+/// type, a number, and a hash do not.
+pub(crate) fn guide_anchor_spans(
+    paths: &[PathBuf],
+) -> std::collections::BTreeMap<String, (PathBuf, usize)> {
+    let mut out = std::collections::BTreeMap::new();
     for path in paths {
         let Ok(text) = fs::read_to_string(path) else {
             continue;
         };
-        let mut inside = false;
-        let mut token = String::new();
-        for ch in text.chars() {
-            if ch == '`' {
-                if inside {
-                    // A code-shaped anchor: a qualified name, a call, or a
-                    // snake_case identifier. A single prose word in backticks
-                    // (`must`, `advance`) is not a declared operation.
-                    let code_shaped =
-                        token.contains("::") || token.contains('(') || token.contains('_');
-                    let name = token.rsplit([':', '.']).next().unwrap_or("").trim();
-                    let name = name.split('(').next().unwrap_or(name).trim();
-                    if code_shaped
-                        && !name.is_empty()
-                        && name.chars().any(|c| c.is_ascii_alphabetic())
-                        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-                    {
-                        out.insert(name.to_string());
-                    }
-                    token.clear();
+        for (line_no, line) in text.lines().enumerate() {
+            let parts: Vec<&str> = line.split('`').collect();
+            for (index, part) in parts.iter().enumerate() {
+                if index % 2 == 1
+                    && let Some(name) = anchor_name(part)
+                {
+                    out.entry(name).or_insert((path.clone(), line_no + 1));
                 }
-                inside = !inside;
-            } else if inside {
-                token.push(ch);
             }
         }
     }
     out
+}
+
+fn anchor_name(token: &str) -> Option<String> {
+    let code_shaped = token.contains("::") || token.contains('(') || token.contains('_');
+    if !code_shaped {
+        return None;
+    }
+    let name = token.rsplit([':', '.']).next()?.trim();
+    let name = name.split('(').next()?.trim();
+    if name.is_empty()
+        || !name.chars().any(|c| c.is_ascii_alphabetic())
+        || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    {
+        return None;
+    }
+    Some(name.to_string())
 }
 
 /// An operation-shaped guide anchor: lowercase snake_case or a lower word of
@@ -349,7 +354,7 @@ pub(crate) fn is_operation_anchor(name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::guide_anchors;
+    use super::guide_anchor_spans;
     use std::fs;
 
     fn scratch(label: &str) -> std::path::PathBuf {
@@ -369,11 +374,11 @@ mod tests {
             "See `Body::key`, `reduce_forwarders`, `0`, `0001`, and `3.1`.\n",
         )
         .expect("guide");
-        let anchors = guide_anchors(&[guide]);
-        assert!(anchors.contains("key"), "{anchors:?}");
-        assert!(anchors.contains("reduce_forwarders"), "{anchors:?}");
-        assert!(!anchors.contains("0"), "{anchors:?}");
-        assert!(!anchors.contains("0001"), "{anchors:?}");
+        let anchors = guide_anchor_spans(&[guide]);
+        assert!(anchors.contains_key("key"), "{anchors:?}");
+        assert!(anchors.contains_key("reduce_forwarders"), "{anchors:?}");
+        assert!(!anchors.contains_key("0"), "{anchors:?}");
+        assert!(!anchors.contains_key("0001"), "{anchors:?}");
         assert!(super::is_operation_anchor("reduce_forwarders"));
         assert!(super::is_operation_anchor("argmin"));
         assert!(!super::is_operation_anchor("ArgMin"));
