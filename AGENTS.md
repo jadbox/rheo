@@ -806,6 +806,15 @@ review rules for every change.
     (31), Rust (35). Only the authored taxonomy fires (4, 31.3%). Falsifier: a
     chain is reported without the triple, or a missing ZIM is claimed measured.
 
+86. **A natural encyclopedia does not state the chain closure.** Simple English
+    Wikipedia **Dog** says "Dogs are mammals, usually to be kept as pets…" and
+    gives the classification as a table; **Mammal** says "Mammals are in the
+    class Mammalia. They are a group of vertebrate animals." No article states
+    "Dogs are animals". The triple is absent, so the chain rule fires 0 times.
+    An encyclopedia states each fact once, not its closure; the rule needs a
+    closed taxonomy/spec that states the conclusion. Falsifier: a chain is
+    reported without the triple, or a natural article is called chain-bearing.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

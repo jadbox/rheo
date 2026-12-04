@@ -1638,6 +1638,14 @@ dzogchen-introduction (0/152), HTML5 (42), Bash (69), Go (393), 40 docs (31),
 Rust (35). Only the authored taxonomy fires (4, 31.3%). Trigger: the ZIM file
 and tools, or a user chain corpus.
 
+**C7.64 a natural encyclopedia does not state the chain closure (measured
+refusal, 2026-12-04).** Simple English Wikipedia **Dog** says "Dogs are
+mammals, usually to be kept as pets…" and gives the classification as a table;
+**Mammal** says "Mammals are in the class Mammalia. They are a group of
+vertebrate animals." No article states "Dogs are animals", so the chain rule
+fires 0 times. An encyclopedia states each fact once, not its closure; the rule
+needs a closed taxonomy/spec that states the conclusion.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,
