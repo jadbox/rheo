@@ -424,6 +424,15 @@ fn the_rust_book_reports_no_false_contradiction() {
             .iter()
             .all(|receipt| receipt.left.is_some() && receipt.right.is_some() && receipt.sound)
     );
+    let annotated = report
+        .annotated_text
+        .as_ref()
+        .expect("sound annotated render");
+    assert!(annotated.contains("rheo cut ledger"));
+    assert!(
+        annotated.matches("[duplicate]").count() >= 2,
+        "the multi-cut ledger has fewer than two duplicate rows"
+    );
     println!(
         "Rust book: {} sentence(s), {} revision(s), 0 contradictions, {} duplicate receipts, sound={}",
         report.total_sentences,
