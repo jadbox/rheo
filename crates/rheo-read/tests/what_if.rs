@@ -410,14 +410,29 @@ fn the_rust_book_reports_no_false_contradiction() {
         "the Rust book reports a false contradiction: {:?}",
         report.weed_findings
     );
+    let receipts: Vec<_> = report
+        .illogicality_receipts()
+        .into_iter()
+        .filter(|receipt| receipt.kind == "duplicate")
+        .collect();
+    assert!(
+        receipts.len() >= 2,
+        "the Rust book has multiple duplicate cuts: {receipts:?}"
+    );
+    assert!(
+        receipts
+            .iter()
+            .all(|receipt| receipt.left.is_some() && receipt.right.is_some() && receipt.sound)
+    );
     println!(
-        "Rust book: {} sentence(s), {} revision(s), 0 contradictions, sound={}",
+        "Rust book: {} sentence(s), {} revision(s), 0 contradictions, {} duplicate receipts, sound={}",
         report.total_sentences,
         report
             .weed_findings
             .iter()
             .filter(|finding| finding.kind == "revision")
             .count(),
+        receipts.len(),
         report.invariance.sound
     );
 }

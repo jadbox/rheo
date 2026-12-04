@@ -2880,10 +2880,19 @@ fn deictic_sentence(sentence: &str) -> bool {
     .any(|cue| sentence.contains(cue))
 }
 
+/// A subject that ends in a function word (`own the`) is a parse fragment,
+/// not a term; it cannot carry a contradiction.
+fn malformed_subject(subject: &str) -> bool {
+    subject
+        .split_whitespace()
+        .last()
+        .is_none_or(|word| crate::closure::is_determiner(word) || crate::reader::stopword(word))
+}
+
 fn deictic_subject(subject: &str) -> bool {
     matches!(
         subject.split_whitespace().next(),
-        Some("this" | "that" | "these" | "those")
+        Some("this" | "that" | "these" | "those" | "you" | "we" | "i")
     )
 }
 
@@ -3062,7 +3071,12 @@ fn polarity_pairs(
             || is_quoted_speech(&denied.sentence)
             || is_necessary_condition(&affirmed.sentence)
             || is_necessary_condition(&denied.sentence)
+            || crate::prose_filters::is_code_like(&affirmed.sentence)
+            || crate::prose_filters::is_code_like(&denied.sentence)
         {
+            continue;
+        }
+        if malformed_subject(&affirmed.subject) || malformed_subject(&denied.subject) {
             continue;
         }
         let revision = affirmed.page != denied.page
@@ -4388,6 +4402,14 @@ mod tests {
         assert!(
             polarity_pairs(&necessary, &wordnet, &[], &BTreeSet::new()).is_empty(),
             "never ... without ... is a necessary condition, not a denial"
+        );
+        let malformed = vec![
+            fact("own the", "file", true, 341, "you own the file."),
+            fact("own the", "file", false, 342, "you do not own the file."),
+        ];
+        assert!(
+            polarity_pairs(&malformed, &wordnet, &[], &BTreeSet::new()).is_empty(),
+            "a subject ending in a function word is a parse fragment"
         );
         let deictic = vec![
             fact(

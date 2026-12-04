@@ -58,6 +58,16 @@ pub(crate) fn is_code_like(sentence: &str) -> bool {
     if text.starts_with("```") || text.starts_with("~~~") {
         return true;
     }
+    // A shell statement is code even without braces: `echo 'you own the
+    // file.'` is one branch of a script, not an assertion about the reader.
+    if [
+        "echo ", "if [", "elif ", "for ", "while ", "case ", "fi", "done", "then", "else",
+    ]
+    .iter()
+    .any(|prefix| text.starts_with(prefix))
+    {
+        return true;
+    }
     let marks = [
         "::", "=>", "[]", "{}", "{", "}", ":=", "func ", "package ", "import ", "var ", "const ",
         "type ", "struct {",
