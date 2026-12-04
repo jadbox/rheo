@@ -1752,6 +1752,16 @@ repo diff is net 0. The `one_identifier` test scans all three (red before: three
 copies; green after). This is a thin-adapter duplicate cut, not a 25-50% feature
 rewrite.
 
+**C7.76 canonical public crates have no dead production module (measured
+refusal, 2026-12-04).** Four public crates with green suites: `semver` **88
+functions, 0 unreferenced**, no duplicate body; `heck` 112 + 16 tests, no
+duplicate body; `zoxide` 18 tests, **112 functions, 1 candidate = the `#[test]
+write_preserves_permissions`**; `sd` **46 functions, 0** in the library, and
+`main` the only candidate in the CLI. `human-panic` is 0 dead (C7.66). The
+engine's own duplicate cuts remain the real wins: C7.74 (net -9) and C7.75 (net
+-21). A 25-50% feature deletion needs a product with a genuinely redundant
+feature; canonical public crates do not have one.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,

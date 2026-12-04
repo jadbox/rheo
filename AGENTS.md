@@ -939,6 +939,18 @@ review rules for every change.
     duplicate cut, not a 25-50% feature rewrite. Falsifier: a second identifier
     predicate returns, or an adapter reaches past the thin API.
 
+98. **Canonical public crates have no dead production module.**
+    Four public crates with green suites: `semver` **88 functions, 0
+    unreferenced**; `heck` 112 + 16 tests, no duplicate body; `zoxide` 18 tests,
+    **112 functions, 1 candidate = the `#[test] write_preserves_permissions`**;
+    `sd` **46 functions, 0** in the library, and `main` the only candidate in
+    the CLI. `human-panic` is 0 dead (C7.66). The engine's own duplicate cuts
+    remain the real wins: C7.74 (net -9) and C7.75 (net -21). A 25-50% feature
+    deletion needs a product with a genuinely redundant feature; canonical
+    public crates do not have one. Falsifier: a public crate with a dead
+    production function or module and a green suite is found, or an audit
+    candidate is a non-test, non-main function.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
