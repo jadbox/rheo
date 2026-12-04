@@ -1703,6 +1703,14 @@ review rules for every change.
     rewrite gaps **2**. Falsifier: a rewrite is called a prose/code pair, or a
     state pair without the guard key.
 
+155. **A body with no guard still has a post-state.** A glue procedure whose
+    body has binds but no guard is a **post-state law**: the binds are the state
+    it builds. `condense` reports it with the bind list and the body citation; a
+    body with neither a guard nor a bind is a body gap. The 17 body gaps split
+    into **13 post-state laws** and **4 body gaps** on `rheo`; `dzog3d` 1
+    post-state, 0 gaps. Falsifier: a value dispatch is called a post-state, or a
+    bind is called an operation.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
