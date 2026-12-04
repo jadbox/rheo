@@ -4,7 +4,7 @@
 not "the relevant sections".**
 
 - [`tasks.md`](./tasks.md) — the construction ladder and current status.
-- [`README.md`](./README.md)
+- [`README.md`](./README.md) — **required reading**: what the project is, what it is useful for, the CLI surfaces, and how to start the service.
 - [`docs/whitepaper.md`](./docs/whitepaper.md) — the authoritative design.
 - [`docs/philosophy.md`](./docs/philosophy.md) — the inherited ontology.
 - [`docs/testing.md`](./docs/testing.md) — the corpus and gate plan.
