@@ -2175,6 +2175,15 @@ is "elide private forwarding wrappers and identities and substitute calls." The
 prose core's 0.71%. The next law — a core mechanism is the **distinct operations
 the body composes** — landed in C7.112.
 
+**C7.113 a real product's line-law preview is ~6%, not 25–50% (measured
+boundary, 2026-12-04).** Read-only `simplify
+dzoglang2d/crates/dzog-core/src/grid.rs` proposes 8 line-law rewrites, **67
+removed / 48 added lines (net -19, ~6% of 311)**, no wrapper removal. The 25–50%
+code cut is demonstrated only on the authored dense fixture (68.6%); a real
+product's local redundancies are a few percent. The hard criterion needs a
+product with a genuinely redundant **feature** (or authorization for a
+feature-level rewrite), not another peephole.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,

@@ -1204,6 +1204,11 @@ mechanism but needs the receiver's type: the parser-only law refuses it, because
 `x.get()` may name another type's method. An LSP-validated reference count is
 the measurement oracle, not a runtime dependency.
 
+A line-law preview on a real product is a few percent, not a 25–50% cut: local
+folds and guards remove lines, not features. A 25–50% rewrite needs a redundant
+**feature** and a covering test that names it; without that target the engine
+reports the reduction it can prove, and the larger cut is a named refusal.
+
 A cue is a **phrase between word boundaries**: `is on` does not match `is one`,
 and `turns` does not match `returns`. A **command subject** is a code-like
 token — backticked in the source and determinerless (`serve stop`, not
