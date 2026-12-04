@@ -1468,16 +1468,18 @@ review rules for every change.
     loop. Falsifier: a mapped accumulation is called a loop, or a continuation
     is folded into a reduce.
 
-137. **The duplicate quotient is measured by `Body::key`, and it is capability, not prevalence.**
-    `op_coverage` reports `distinct keys`, `R_dist = 1 - keys/operations`, and
-    `R_surf` (the duplicate operation characters, keeping the largest
-    representative). Measured: `tmpagent` **127 operations / 40 keys, R_dist
-    68.50%, R_surf 67.55%**; `rheo-reason` **9 / 5, 44.44% / 15.98%**. The
-    `tmpagent` is an authored **capability fixture**: the duplicate quotient is
-    not the non-authored 60% prevalence and not the full D7 derivation
-    reduction. The next law is the duplicate operation -> one definition with
-    the covering test as the oracle. Falsifier: a duplicate quotient is called
-    the 60% prevalence, or a duplicate cut changes a body without a test.
+137. **The duplicate quotient is typed by owner and return; `Body::key` alone is unsound.**
+    `op_coverage` groups by `(Body::key, declared return, enclosing owner)` and
+    reports `R_dist = 1 - keys/operations` and `R_surf`. Measured: `tmpagent`
+    **127 operations / 40 keys, R_dist 68.50%, R_surf 67.55%** (authored
+    capability); `rheo-reason` **9 / 9, 0.00% / 0.00%**. The type-blind key
+    falsely merged five `new` constructors of different types (`complex`,
+    `effect`, `proof`, `reason`, `translator`) at 44.44%; the owner+return key
+    is sound. The `tmpagent` is an authored **capability fixture**, not the
+    non-authored 60% prevalence and not the full D7 derivation reduction. The
+    next law is the duplicate operation -> one definition with the covering test
+    as the oracle. Falsifier: a duplicate quotient is called the 60% prevalence,
+    or a type-blind key merges two owners.
 
 ## Working method
 

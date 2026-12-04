@@ -19,6 +19,7 @@ fn main() {
     let mut explicit = Vec::new();
     let mut detail = false;
     let mut nonops = false;
+    let mut dups = false;
     for arg in std::env::args().skip(1) {
         if let Some(spec) = arg.strip_prefix("--root=") {
             if let Some((name, path)) = spec.split_once('=') {
@@ -28,6 +29,8 @@ fn main() {
             detail = true;
         } else if arg == "--nonops" {
             nonops = true;
+        } else if arg == "--dups" {
+            dups = true;
         }
     }
     if !explicit.is_empty() {
@@ -66,6 +69,27 @@ fn main() {
             unbuilt,
             summary.refused.values().sum::<usize>(),
         );
+        if dups {
+            let mut groups: std::collections::BTreeMap<(String, String, String), Vec<String>> =
+                std::collections::BTreeMap::new();
+            for fact in &facts {
+                if let Some(key) = &fact.key {
+                    let typed = (
+                        key.clone(),
+                        fact.ret.clone().unwrap_or_default(),
+                        fact.owner.clone().unwrap_or_default(),
+                    );
+                    groups.entry(typed).or_default().push(format!(
+                        "{}:{}",
+                        fact.file.display(),
+                        fact.name
+                    ));
+                }
+            }
+            for (_, names) in groups.iter().filter(|(_, names)| names.len() > 1) {
+                println!("dup\t{}", names.join(", "));
+            }
+        }
         if nonops {
             let mut rows: Vec<String> = facts
                 .iter()

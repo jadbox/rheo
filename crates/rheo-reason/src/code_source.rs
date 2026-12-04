@@ -76,6 +76,13 @@ struct OwnerBlock {
     close: usize,
 }
 
+/// The innermost `impl`/`trait` owner containing `at`: the type a method
+/// belongs to, so two constructors of different types never share a key.
+pub fn enclosing_owner_at(source: &str, at: usize) -> Option<String> {
+    let blocks = owner_blocks(source);
+    enclosing_owner(&blocks, at).map(str::to_string)
+}
+
 /// The innermost `impl`/`trait` block containing `at`.
 fn enclosing_owner(blocks: &[OwnerBlock], at: usize) -> Option<&str> {
     blocks

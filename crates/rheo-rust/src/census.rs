@@ -36,6 +36,10 @@ pub struct BodyFact {
     pub class: Class,
     /// The canonical operation key, when the body is an operation.
     pub key: Option<String>,
+    /// The declared return type and the enclosing owner: the identity is typed,
+    /// so two constructors of different types never merge.
+    pub ret: Option<String>,
+    pub owner: Option<String>,
     /// The function slice's characters, for the surface measure.
     pub chars: usize,
 }
@@ -50,8 +54,8 @@ pub struct Summary {
     pub non_operations: BTreeMap<&'static str, usize>,
     pub unbuilt: BTreeMap<String, usize>,
     pub refused: BTreeMap<String, usize>,
-    /// Operation key -> the largest representative's characters.
-    pub operation_keys: BTreeMap<String, usize>,
+    /// Typed operation key -> the largest representative's characters.
+    pub operation_keys: BTreeMap<(String, String, String), usize>,
     /// All operation bodies' characters.
     pub operation_chars: usize,
 }
@@ -119,6 +123,7 @@ pub fn bodies(root: &Path) -> Vec<BodyFact> {
                 continue;
             };
             let open = at + brace;
+            let ret = rheo_reason::adapter::declared_return(&text[at..open]);
             let Some(close) = matching(&text, open) else {
                 continue;
             };
@@ -180,11 +185,18 @@ pub fn bodies(root: &Path) -> Vec<BodyFact> {
             } else {
                 0
             };
+            let owner = if key.is_some() {
+                rheo_reason::code_source::enclosing_owner_at(&text, at)
+            } else {
+                None
+            };
             out.push(BodyFact {
                 file: file.clone(),
                 name,
                 class,
                 key,
+                ret,
+                owner,
                 chars,
             });
         }
@@ -201,7 +213,12 @@ pub fn summarize(facts: &[BodyFact]) -> Summary {
                 *out.operations.entry(op).or_default() += 1;
                 if let Some(key) = &fact.key {
                     out.operation_chars += fact.chars;
-                    let kept = out.operation_keys.entry(key.clone()).or_insert(0);
+                    let typed = (
+                        key.clone(),
+                        fact.ret.clone().unwrap_or_default(),
+                        fact.owner.clone().unwrap_or_default(),
+                    );
+                    let kept = out.operation_keys.entry(typed).or_insert(0);
                     *kept = (*kept).max(fact.chars);
                 }
             }
