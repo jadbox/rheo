@@ -83,6 +83,10 @@ fn a_real_contract_finding_uses_the_illogicality_receipt() {
         return;
     }
     let source = fs::read_to_string(&path).expect("fracture.rs");
+    if source.contains("energy >= 1.8") && !source.contains("energy >= 1.75") {
+        eprintln!("landed: the dzog2d guard is already 1.8; finding closed");
+        return;
+    }
     let doc = source
         .lines()
         .skip_while(|line| !line.contains("Returns `true` if this strike"))
@@ -131,6 +135,11 @@ fn the_dzog2d_worktree_repair_has_a_two_citation_receipt() {
     }
     let original = fs::read_to_string(&original_path).expect("original fracture.rs");
     let fixed = fs::read_to_string(&fixed_path).expect("fixed fracture.rs");
+    if original.contains("energy >= 1.8") && !original.contains("energy >= 1.75") {
+        assert!(fixed.contains("energy >= 1.8"));
+        println!("landed: the dzog2d guard is already 1.8; finding closed");
+        return;
+    }
     let doc = original
         .lines()
         .skip_while(|line| !line.contains("Returns `true` if this strike"))
@@ -158,6 +167,10 @@ fn a_real_file_without_an_oracle_refuses_the_rewrite() {
         return;
     }
     let source = fs::read_to_string(&path).expect("fracture.rs");
+    if source.contains("energy >= 1.8") && !source.contains("energy >= 1.75") {
+        eprintln!("landed: the dzog2d guard is already 1.8; refusal closed");
+        return;
+    }
     let doc = source
         .lines()
         .skip_while(|line| !line.contains("Returns `true` if this strike"))
