@@ -16,7 +16,7 @@
 
 | surface | figure | note |
 | --- | --- | --- |
-| Gate | **722 green**, 290 binaries (24 heavy, 263 light) | clean `957d9136`; 837.9s/111.7s; 180s suite ceiling |
+| Gate | **722 green**; 723 **blocked on inputs** | clean `957d9136`; 837.9s/111.7s. `957d9136`+AST is locally tested; the clean gate fails because `/mnt/storage/opencode/rheo-llm` (rust/bash/undivided books) was pruned (25 MB left). The tests fail under `RHEO_REQUIRE_INPUTS=1` (rule 165), not skip. |
 | One order | **16 equal, 0 named gaps**; coverage **31/4523 (0.68%)**; AST-first **32/4523 (0.70%)** | C7.1 paired spec + integer-literal key + fold/reduce + plain/guarded count/sum + mapped-sum quotient; raw coverage is a diagnostic |
 | Equivalence | **2 axioms** (`sort_then_first -> argmin`, identity map) + **Pareto extraction** + **certificate in `simplify`** (proof steps, 121-case oracle, realization); proof replayed, a tampered step fails | S1.1/S1.3 slice: union-find + `App` congruence over `CoreIR`; AC and the full axiom library are open |
 | Generalization | **1 real pair**: `fold(…,"sum")`, **2 distinctions**, specializes back; unrelated refused | S2.1 slice: Plotkin LGG over `CoreIR`; e-class awareness is `S1.1` |
