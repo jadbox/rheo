@@ -1688,6 +1688,15 @@ chain, 1 removed, sound**; the singular taxonomy is unchanged (**31 chains /
 43.1%**), the Undivided book unchanged (**18/2,579, 0 chains**), Koragraph 1
 chain.
 
+**C7.70 a general colon clause boundary regresses event prompts (measured
+loser, 2026-12-04).** Splitting `X: Y` whenever both sides carry a verb, plus
+stripping a leading `therefore/thus/hence` from the subject, raises the Decision
+Lab page from 0 to **2** chains, but the Dune prompt gold falls from **0.90
+(27/30)** to **0.87 (26/30)**. The lost rows are event questions; the split
+separates a reporting verb from its report. The discourse strip alone is neutral
+and has no consumer, so both are reverted. A colon split must be a lead-in cue
+with no quote or reporting verb.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,

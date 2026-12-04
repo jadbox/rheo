@@ -862,6 +862,15 @@ review rules for every change.
     (**18/2,579, 0 chains**), Koragraph 1 chain. Falsifier: an adjective object
     is admitted as a definition, or a plural bridge is silently dropped.
 
+92. **A general colon clause boundary regresses event prompts.**
+    Splitting `X: Y` whenever both sides carry a verb raises the Decision Lab
+    page from 0 to **2** chains, but Dune prompt accuracy falls **0.90 (27/30)
+    -> 0.87 (26/30)**: event questions become `unknown`/`refused` because the
+    split separates a reporting verb from its report. The discourse strip alone
+    is neutral and has no consumer, so both are reverted. A colon split must be
+    a lead-in cue (`following:`, `as follows:`) with no quote or reporting verb.
+    Falsifier: a colon split loses a reported event.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
