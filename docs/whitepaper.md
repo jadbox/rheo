@@ -837,6 +837,14 @@ invariance witness, and the condensation is a second projection of the same
 ledger, not a stronger one. A kept claim keeps its citation; a dropped class is
 counted and named.
 
+**A law core is a bounded, lossy selection.** The condensation's essential
+ledger still carries every admitted claim. A law core keeps definitions and
+normative sentences (`must`, `invariant`, `contract`, `guarantee`, `law`,
+`principle`), drops the rest, and carries the same per-class drop receipt. It
+is a distillation, not a proof: a law without a cue is a named loss, and a
+rhetorical "in principle" may survive. The core is a second projection and is
+never `sound`.
+
 **A contradiction needs a shared predicate, not just a subject.** Two empty
 states, or one empty object and one non-empty object, are different states, not
 a denial. An illogicality receipt carries the two cited spans, the kind, the

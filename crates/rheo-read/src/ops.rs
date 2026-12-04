@@ -1776,6 +1776,9 @@ pub struct CompactOptions {
     /// Emit the lossy condensation (the admitted claim ledger) beside the
     /// lossless render. A condensation is never `sound`.
     pub condense: bool,
+    /// Keep only the law core: definitions and normative sentences. Implies
+    /// `condense`.
+    pub core: bool,
 }
 
 /// One dropped class in a condensation, with its size.
@@ -1790,6 +1793,8 @@ pub struct CondensationDrop {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Condensation {
     pub lossy: bool,
+    /// The law-core selection: definitions and normative sentences only.
+    pub core: bool,
     pub kept_sentences: usize,
     pub kept_chars: usize,
     pub before_chars: usize,
@@ -2006,6 +2011,7 @@ impl CompactReport {
             },
             "condensation": self.condensation.as_ref().map(|c| json!({
                 "lossy": c.lossy,
+                "core": c.core,
                 "kept_sentences": c.kept_sentences,
                 "kept_chars": c.kept_chars,
                 "before_chars": c.before_chars,
@@ -2122,8 +2128,9 @@ impl CompactReport {
         }
         if let Some(condensation) = &self.condensation {
             out.push_str(&format!(
-                "\n--- condensed (lossy={}, kept {} sentence(s) / {} chars; {} -> {} chars, {:.1}%) ---\n",
+                "\n--- condensed (lossy={}, core={}, kept {} sentence(s) / {} chars; {} -> {} chars, {:.1}%) ---\n",
                 condensation.lossy,
+                condensation.core,
                 condensation.kept_sentences,
                 condensation.kept_chars,
                 condensation.before_chars,
@@ -2715,6 +2722,26 @@ fn sentence_key(text: &str) -> String {
         .join(" ")
         .trim_end_matches(['.', '!', '?'])
         .to_string()
+}
+
+/// A normative cue: a word that marks a law, constraint, or definition. This
+/// is a bounded table, not a general semantic rank; a law without a cue is a
+/// named loss.
+fn has_law_cue(text: &str) -> bool {
+    [
+        "must",
+        "invariant",
+        "contract",
+        "guarantee",
+        "law",
+        "laws",
+        "principle",
+    ]
+    .iter()
+    .any(|cue| {
+        text.split(|ch: char| !ch.is_alphanumeric())
+            .any(|word| word.eq_ignore_ascii_case(cue))
+    })
 }
 
 fn page_normalized_text(text: &str) -> String {
@@ -3410,7 +3437,7 @@ pub fn compact_prose(
     }
 
     let build_render = |spans: &[(usize, (usize, usize), SentenceClass)],
-                        keep: &dyn Fn(SentenceClass) -> bool| {
+                        keep: &dyn Fn(usize, SentenceClass) -> bool| {
         let mut emitted = String::new();
         for page in reader::pages(&slice_text) {
             // Cut exact source spans from the page's own bytes. Re-joining
@@ -3418,8 +3445,11 @@ pub fn compact_prose(
             // redaction preserves every kept byte.
             let cuts: Vec<(usize, usize)> = spans
                 .iter()
-                .filter(|(number, _, class)| *number == page.number && !keep(*class))
-                .map(|(_, span, _)| *span)
+                .enumerate()
+                .filter(|(index, (number, _, class))| {
+                    *number == page.number && !keep(*index, *class)
+                })
+                .map(|(_, (_, span, _))| *span)
                 .collect();
             let body = redact_spans(&page.text, &cuts);
             if body.trim().is_empty() {
@@ -3434,7 +3464,7 @@ pub fn compact_prose(
     };
     let (near_duplicates, prose_gap_count) = near_duplicates(&sentences);
 
-    let lossless_keep = |class: SentenceClass| {
+    let lossless_keep = |_: usize, class: SentenceClass| {
         !matches!(
             class,
             SentenceClass::Scaffolding | SentenceClass::Duplicate | SentenceClass::Entailed
@@ -3536,17 +3566,35 @@ pub fn compact_prose(
         // The law core is the admitted ledger: essential sentences keep their
         // exact source spans. Everything else is dropped and counted; this is
         // a labelled condensation, never a sound render.
-        let text = build_render(&span_index, &|class| class == SentenceClass::Essential);
+        let definitions: BTreeSet<&str> = slice_graph
+            .claims
+            .iter()
+            .filter(|claim| claim.status == "admitted" && claim.pattern == "definition")
+            .map(|claim| claim.sentence.as_str())
+            .collect();
+        let core_keep: Vec<bool> = sentences
+            .iter()
+            .map(|sentence| {
+                !opts.core
+                    || (sentence.class == SentenceClass::Essential
+                        && (definitions.contains(sentence.sentence.as_str())
+                            || has_law_cue(&sentence.sentence)))
+            })
+            .collect();
+        let text = build_render(&span_index, &|index, class| {
+            class == SentenceClass::Essential && core_keep.get(index).copied().unwrap_or(false)
+        });
         let before_chars = slice_text.chars().count();
         let kept_chars: usize = sentences
             .iter()
-            .filter(|sentence| sentence.class == SentenceClass::Essential)
-            .map(|sentence| sentence.sentence.chars().count())
+            .enumerate()
+            .filter(|(index, sentence)| {
+                sentence.class == SentenceClass::Essential
+                    && core_keep.get(*index).copied().unwrap_or(false)
+            })
+            .map(|(_, sentence)| sentence.sentence.chars().count())
             .sum();
-        let kept_sentences = sentences
-            .iter()
-            .filter(|sentence| sentence.class == SentenceClass::Essential)
-            .count();
+        let kept_sentences = core_keep.iter().filter(|keep| **keep).count();
         let mut dropped = Vec::new();
         for (class, label) in [
             (SentenceClass::Candidate, "candidate"),
@@ -3573,6 +3621,7 @@ pub fn compact_prose(
         }
         Condensation {
             lossy: true,
+            core: opts.core,
             kept_sentences,
             kept_chars,
             before_chars,

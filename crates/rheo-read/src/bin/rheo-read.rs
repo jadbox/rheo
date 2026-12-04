@@ -50,6 +50,7 @@ struct Options {
     rename_mode: bool,
     compact_mode: bool,
     condense_mode: bool,
+    core_mode: bool,
     modality_mode: bool,
     policy_mode: bool,
     structural_mode: bool,
@@ -440,6 +441,7 @@ enum Command {
         wordnet: Option<String>,
         roster: Option<String>,
         condense: bool,
+        core: bool,
         json: bool,
     },
     ModalityCheck {
@@ -591,6 +593,7 @@ impl Raw {
                 wordnet: self.wordnet.take(),
                 roster: self.roster.take(),
                 condense: self.options.condense_mode,
+                core: self.options.core_mode,
                 json: self.options.json_mode,
             });
         }
@@ -984,6 +987,13 @@ fn parse_args(args: &[String]) -> Result<Raw, String> {
             "--condense" => {
                 // The user-facing path: a condensation is the default
                 // product, and the lossless render is its witness.
+                options.condense_mode = true;
+                options.compact_mode = true;
+                index += 1;
+            }
+            "--core" => {
+                // The Golden core: definitions and normative sentences.
+                options.core_mode = true;
                 options.condense_mode = true;
                 options.compact_mode = true;
                 index += 1;
@@ -1928,6 +1938,7 @@ fn run_prose_rename(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run_compact(
     text_path: String,
     chapter: Option<usize>,
@@ -1935,6 +1946,7 @@ fn run_compact(
     wordnet: Option<String>,
     roster: Option<String>,
     condense: bool,
+    core: bool,
     json: bool,
 ) -> Result<ExitCode, String> {
     let text =
@@ -1954,6 +1966,7 @@ fn run_compact(
             chapter,
             pages,
             condense,
+            core,
         },
     )?;
     if json {
@@ -2158,8 +2171,9 @@ fn run() -> Result<ExitCode, String> {
             wordnet,
             roster,
             condense,
+            core,
             json,
-        } => run_compact(text, chapter, pages, wordnet, roster, condense, json),
+        } => run_compact(text, chapter, pages, wordnet, roster, condense, core, json),
         Command::ModalityCheck {
             spec,
             map,
@@ -2851,6 +2865,7 @@ fn print_help() {
          --wordnet <dir> --out <dir> [--decisions <tsv>] [--verbs <file>] \
          [--scenes <scenes.tsv>]\n\
          or:    rheo-read --condense --text <file.txt> [--chapter N] [--pages A-B] \
+         or:    rheo-read --core --text <file.txt> [--chapter N] [--pages A-B] \
          or:    rheo-read --compact --text <file.txt> [--chapter N] [--pages A-B] \
          [--json] [--wordnet <dir>] [--roster <characters.tsv>]\n\
          prints candidate recall or writes cues, patterns, and review ledgers"

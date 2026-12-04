@@ -1424,6 +1424,18 @@ contradictions** over 6427 sentences; the Undivided Universe, Rust, Go, and Bash
 stay sound. The Go book's five duplicate cuts were heading-glued code rows and
 are now kept; Rust still yields 14.
 
+**The core thesis (2026-12-03).** A compressed document or program is not a
+shorter list of the same parts; it is the smallest set of distinctions from
+which the rest is derivable. The engine should unit at the highest fold, not
+divide-and-conquer. Mundane human and LLM work overcomplicates by splitting one
+law into many helpers; the core reunites them. For prose the core is
+definitions plus normative constraints; for code it is the public contract, the
+invariants, and the essential operation. The measured ceiling is large
+(condensation 61.7%, law core 95.4% on the Undivided Universe; Bash core
+95.4%), but the selector is the hard part: a cue table is a bounded first cut,
+and the next law ranks by the claim/contract graph, not lexical cues. A core is
+always `lossy`; it is never `sound`.
+
 **C7.38 a condensation is a labelled, lossy projection (landed 2026-12-03).**
 `rheo-read --compact --condense` keeps the exact spans of essential (admitted
 claim/event/number) sentences and drops candidates, unparsed prose, scaffolding,
@@ -1433,12 +1445,20 @@ invariance witness. Measured: Undivided **921,801 -> 353,241 chars (61.7%)**,
 2,546/8,318 sentences kept; Rust 65.1%, Go 61.3%, Bash 61.9%; every lossless
 witness sound.
 
-**C7.39 next law (P0): a law-core selector for condensation.** The essential
-class keeps every admitted claim, so the condensation is still a ledger dump,
-not an argument. The next step ranks claims by the document's own laws
-(definitions, contracts, invariants, conclusions) and drops the rest with the
-same drop receipt. Falsifier: a condensation claims soundness, or a kept claim
-loses its citation.
+**C7.39 a law core is a bounded, lossy selection (landed 2026-12-03).**
+`rheo-read --core` keeps a definition claim or a normative sentence
+(`must`/`invariant`/`contract`/`guarantee`/`law`/`principle`) and drops the
+rest with the class receipt. Measured: Undivided **921,801 -> 36,744 chars
+(95.4%)**, 265 sentences; Bash **764,655 -> 34,997 (95.4%)**, 255. It is a
+distillation, not a proof; a law without a cue is a named loss.
+
+**C7.40 next law (P0): the code-core projection.** The same selection for code:
+keep the public contract (signature, pre/post, errors/refusals), the invariants
+the body must satisfy, and the essential operation per function; drop
+boilerplate, wrappers, repeated handlers, and dead branches, with a drop
+receipt. The code path already has `Body`/`Spec`/`Effect`, so this is a
+projection, not a second reader. Falsifier: a core drops a contract, or a
+rewrite without an oracle is called essential.
 
 **C7.10 (after C7.38).** A precision-gated relation admission **per clause**:
 admit one named relation class only when the extractor's gold precision stays

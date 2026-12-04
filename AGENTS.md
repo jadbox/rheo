@@ -601,6 +601,17 @@ review rules for every change.
     61.3%, Bash 61.9%, all with the lossless witness sound. Falsifier: a
     condensation claims soundness, or a kept claim loses its citation.
 
+63. **A law core is a bounded, lossy selection.** `rheo-read --core` keeps a
+    definition claim or a sentence with a normative cue
+    (`must`/`invariant`/`contract`/`guarantee`/`law`/`principle`) and drops the
+    rest with the same class receipt. It is a citation-backed distillation, not
+    a proof that the dropped claims are consequences. Measured: Undivided
+    **921,801 -> 42,452 chars (95.4%)**, 265 sentences kept; Bash **764,655 ->
+    34,997 (95.4%)**, 255 kept. The cue table is a named, falsifiable boundary:
+    a law without a cue is dropped, and a rhetorical "in principle" may survive.
+    Falsifier: a core drops a definition, or keeps an illustrative "in
+    principle" as a law and calls the result sound.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

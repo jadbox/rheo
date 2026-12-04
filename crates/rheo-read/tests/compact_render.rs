@@ -60,6 +60,7 @@ fn the_undivided_universe_reports_no_false_contradiction_and_a_duplicate_receipt
             chapter: None,
             pages: None,
             condense: false,
+            core: false,
         },
     )
     .expect("compact Undivided Universe");
@@ -110,6 +111,7 @@ fn the_html5_holdout_book_is_sound() {
             chapter: None,
             pages: None,
             condense: false,
+            core: false,
         },
     )
     .expect("compact HTML5 holdout");
@@ -549,6 +551,7 @@ fn the_undivided_universe_has_a_labelled_condensation() {
             chapter: None,
             pages: None,
             condense: true,
+            core: false,
         },
     )
     .expect("condense Undivided Universe");
@@ -584,6 +587,55 @@ fn the_undivided_universe_has_a_labelled_condensation() {
             .iter()
             .map(|drop| (drop.class.clone(), drop.sentences))
             .collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn the_undivided_universe_has_a_law_core() {
+    let Some(wordnet) = load_wordnet() else {
+        return;
+    };
+    let path = root().join("../The_Undivided_universe.md");
+    if !path.is_file() {
+        eprintln!("skip: Undivided Universe not found");
+        return;
+    }
+    let text = fs::read_to_string(&path).expect("Undivided Universe");
+    let report = compact_prose(
+        &text,
+        &wordnet,
+        None,
+        CompactOptions {
+            chapter: None,
+            pages: None,
+            condense: true,
+            core: true,
+        },
+    )
+    .expect("core Undivided Universe");
+    assert!(report.invariance.sound, "{:?}", report.invariance);
+    let core = report.condensation.expect("a core condensation");
+    assert!(core.lossy && core.core);
+    assert!(
+        core.kept_sentences < report.essential_count,
+        "the core is a proper subset of the essential ledger"
+    );
+    assert!(
+        core.kept_chars < core.before_chars / 2,
+        "the core keeps less than half the source"
+    );
+    let reduction = 1.0 - core.after_chars as f64 / core.before_chars as f64;
+    assert!(
+        reduction > 0.6,
+        "the law core should reduce the book by well over half: {reduction:.2}"
+    );
+    assert!(core.text.contains("quantum potential") || core.text.contains("implicate"));
+    println!(
+        "Undivided core: kept={} chars={} of {} ({:.1}% reduction)",
+        core.kept_sentences,
+        core.kept_chars,
+        core.before_chars,
+        reduction * 100.0
     );
 }
 

@@ -108,6 +108,7 @@ The sprint takes 5 weeks + 3 dollars.\n";
             chapter: None,
             pages: None,
             condense: false,
+            core: false,
         },
     )
     .expect("compact_prose");
@@ -183,6 +184,7 @@ Keywords must not be used as names.
             chapter: None,
             pages: None,
             condense: false,
+            core: false,
         },
     )
     .expect("compact_prose");
@@ -279,6 +281,7 @@ fn go_ch2_slice_compacts_with_zero_ledger_diff() {
             chapter: None,
             pages: Some((46, 49)),
             condense: false,
+            core: false,
         },
     )
     .expect("compact Go ch2");
@@ -332,6 +335,7 @@ fn undivided_universe_ch15_compacts_without_false_pronoun_contradictions() {
                 chapter: None,
                 pages: None,
                 condense: false,
+                core: false,
             },
         )
         .expect("compact Undivided Universe slice");
@@ -346,6 +350,7 @@ fn undivided_universe_ch15_compacts_without_false_pronoun_contradictions() {
             chapter: Some(15),
             pages: None,
             condense: false,
+            core: false,
         },
     )
     .expect("compact Undivided Universe ch15");
