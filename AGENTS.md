@@ -1607,6 +1607,28 @@ review rules for every change.
     A service uses its attached files instead. Falsifier: a preview writes, a
     naked verb falls to the document reader, or a diff is not a unified diff.
 
+147. **The project crawl is the guide, the entry points, then src; never a
+    third party.** `crawl` reads `README.md` and the whitepaper, the root
+    prose, then each member's guide, entry stems (`main`, `lib`, `index`, `app`,
+    `__init__`, `mod`, `server`, `cli`), and the rest of its source. A member is
+    a directory with a manifest: Cargo `[workspace] members`, npm `workspaces`,
+    a flat `crates/`/`packages/`/`apps/`/`modules/` monorepo, or the package
+    root. `node_modules`, `vendor`, `third_party`, `build`, `dist`, `out`,
+    `target`, `tests`, `examples`, and `benches` are skipped: a vendored library
+    may be read for an interface, never rewritten. Measured: `rheo ./` **26
+    members / 27 entry points / 218 files**; `dzog3d` **14/15/136**. Falsifier: a
+    vendored file is proposed, or the first files are not the guide and an entry
+    point.
+
+148. **An attached code document is previewed by its adapter; only a named
+    workspace file is written.** `rheo-serve` preserves the upload extension and
+    writes a per-language scratch manifest (Cargo, `package.json`,
+    `pyproject.toml`) so `preview_file` can read it; the answer is a unified
+    diff, read-only. A code file named in the prompt is a workspace file:
+    `optimize_file` runs only with `--write`/`--yes`. Test:
+    `an_uploaded_code_document_is_a_read_only_diff`. Falsifier: an upload is
+    written back, or a code document is compacted as prose.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
