@@ -1605,6 +1605,14 @@ sentence carries that single claim. Fixture: robin/bird/animal -> **1
 entailment, 1 removed, sound**. The Undivided Universe supplies **0** chains
 under the gate, so the deductive core stays **18 / 2,579 (0.7%)**.
 
+**C7.60 mundane apps are canonical; the chain corpus is empty (measured
+refusal, 2026-12-04).** Three real apps with green suites are already canonical:
+`gen-pacman` (6 tests), `daily-rust` (14 tests; `inventory.rs`, `csv.rs`),
+`gen-cli` (1 test). The 40-doc gold has **31 entailments / 0 definitional
+chains**; the Rust book **35 / 0**. The chain rule fires only on the
+robin/bird/animal fixture. A verified 25–50% deletion or a natural chain corpus
+needs a user target.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,

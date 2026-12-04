@@ -772,6 +772,15 @@ review rules for every change.
     **18 / 2,579 (0.7%)**. Falsifier: a property chain is admitted, or the
     conclusion is cut when its sentence carries another claim.
 
+82. **Mundane apps are canonical; the chain corpus is empty.** Three real apps
+    with green suites are already canonical: `gen-pacman` (6 tests),
+    `daily-rust` (14 tests; `inventory.rs`, `csv.rs`), `gen-cli` (1 test). The
+    40-doc gold has **31 entailments / 0 definitional chains**; the Rust book
+    **35 / 0**. The chain rule fires only on the robin/bird/animal fixture. A
+    verified 25–50% deletion or a natural chain corpus needs a user target.
+    Falsifier: a canonical app is claimed reduced, or a chain is reported
+    without the triple.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
