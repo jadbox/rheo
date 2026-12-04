@@ -1773,6 +1773,29 @@ pub struct NearDuplicate {
 pub struct CompactOptions {
     pub chapter: Option<usize>,
     pub pages: Option<(usize, usize)>,
+    /// Emit the lossy condensation (the admitted claim ledger) beside the
+    /// lossless render. A condensation is never `sound`.
+    pub condense: bool,
+}
+
+/// One dropped class in a condensation, with its size.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CondensationDrop {
+    pub class: String,
+    pub sentences: usize,
+    pub chars: usize,
+}
+
+/// A labelled, lossy projection: the admitted claim ledger with its citations.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Condensation {
+    pub lossy: bool,
+    pub kept_sentences: usize,
+    pub kept_chars: usize,
+    pub before_chars: usize,
+    pub after_chars: usize,
+    pub dropped: Vec<CondensationDrop>,
+    pub text: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1806,6 +1829,8 @@ pub struct CompactReport {
     pub invariance: InvarianceCheck,
     /// A named refusal when the render is not sound; `None` on a sound render.
     pub refusal: Option<String>,
+    /// The lossy condensation, when requested. It never claims soundness.
+    pub condensation: Option<Condensation>,
     /// The clean deletion render: the invariance witness.
     pub compacted_text: Option<String>,
     /// The same render plus the fenced cut ledger; the appendix is inert to
@@ -1979,6 +2004,24 @@ impl CompactReport {
                 "numbers_after": self.invariance.numbers_after,
                 "number_diff": self.invariance.number_diff,
             },
+            "condensation": self.condensation.as_ref().map(|c| json!({
+                "lossy": c.lossy,
+                "kept_sentences": c.kept_sentences,
+                "kept_chars": c.kept_chars,
+                "before_chars": c.before_chars,
+                "after_chars": c.after_chars,
+                "reduction_percent": if c.before_chars == 0 {
+                    0.0
+                } else {
+                    100.0 * (1.0 - c.after_chars as f64 / c.before_chars as f64)
+                },
+                "dropped": c.dropped.iter().map(|d| json!({
+                    "class": d.class,
+                    "sentences": d.sentences,
+                    "chars": d.chars,
+                })).collect::<Vec<_>>(),
+                "text": c.text,
+            })),
             "compacted_text": self.compacted_text,
             "annotated_text": self.annotated_text,
         })
@@ -2077,7 +2120,31 @@ impl CompactReport {
                 out.push_str(&format!("    number diff: {d}\n"));
             }
         }
-        if let Some(compacted) = self
+        if let Some(condensation) = &self.condensation {
+            out.push_str(&format!(
+                "\n--- condensed (lossy={}, kept {} sentence(s) / {} chars; {} -> {} chars, {:.1}%) ---\n",
+                condensation.lossy,
+                condensation.kept_sentences,
+                condensation.kept_chars,
+                condensation.before_chars,
+                condensation.after_chars,
+                if condensation.before_chars == 0 {
+                    0.0
+                } else {
+                    100.0
+                        * (1.0
+                            - condensation.after_chars as f64
+                                / condensation.before_chars as f64)
+                }
+            ));
+            for drop in &condensation.dropped {
+                out.push_str(&format!(
+                    "  dropped {}: {} sentence(s), {} chars\n",
+                    drop.class, drop.sentences, drop.chars
+                ));
+            }
+            out.push_str(&format_compacted_display(&condensation.text));
+        } else if let Some(compacted) = self
             .annotated_text
             .as_ref()
             .or(self.compacted_text.as_ref())
@@ -3342,7 +3409,8 @@ pub fn compact_prose(
         }
     }
 
-    let build_emitted = |spans: &[(usize, (usize, usize), SentenceClass)]| {
+    let build_render = |spans: &[(usize, (usize, usize), SentenceClass)],
+                        keep: &dyn Fn(SentenceClass) -> bool| {
         let mut emitted = String::new();
         for page in reader::pages(&slice_text) {
             // Cut exact source spans from the page's own bytes. Re-joining
@@ -3350,15 +3418,7 @@ pub fn compact_prose(
             // redaction preserves every kept byte.
             let cuts: Vec<(usize, usize)> = spans
                 .iter()
-                .filter(|(number, _, class)| {
-                    *number == page.number
-                        && matches!(
-                            class,
-                            SentenceClass::Scaffolding
-                                | SentenceClass::Duplicate
-                                | SentenceClass::Entailed
-                        )
-                })
+                .filter(|(number, _, class)| *number == page.number && !keep(*class))
                 .map(|(_, span, _)| *span)
                 .collect();
             let body = redact_spans(&page.text, &cuts);
@@ -3374,7 +3434,13 @@ pub fn compact_prose(
     };
     let (near_duplicates, prose_gap_count) = near_duplicates(&sentences);
 
-    let mut emitted = build_emitted(&span_index);
+    let lossless_keep = |class: SentenceClass| {
+        !matches!(
+            class,
+            SentenceClass::Scaffolding | SentenceClass::Duplicate | SentenceClass::Entailed
+        )
+    };
+    let mut emitted = build_render(&span_index, &lossless_keep);
     let mut inv =
         verify_compaction_invariance_with(&slice_text, &emitted, wordnet, roster, &allowed);
     if !inv.sound && !inv.event_diff.is_empty() {
@@ -3410,7 +3476,7 @@ pub fn compact_prose(
             }
         }
         if changed {
-            emitted = build_emitted(&span_index);
+            emitted = build_render(&span_index, &lossless_keep);
             inv =
                 verify_compaction_invariance_with(&slice_text, &emitted, wordnet, roster, &allowed);
         }
@@ -3461,11 +3527,60 @@ pub fn compact_prose(
             changed = true;
         }
         if changed {
-            emitted = build_emitted(&span_index);
+            emitted = build_render(&span_index, &lossless_keep);
             inv =
                 verify_compaction_invariance_with(&slice_text, &emitted, wordnet, roster, &allowed);
         }
     }
+    let condensation = opts.condense.then(|| {
+        // The law core is the admitted ledger: essential sentences keep their
+        // exact source spans. Everything else is dropped and counted; this is
+        // a labelled condensation, never a sound render.
+        let text = build_render(&span_index, &|class| class == SentenceClass::Essential);
+        let before_chars = slice_text.chars().count();
+        let kept_chars: usize = sentences
+            .iter()
+            .filter(|sentence| sentence.class == SentenceClass::Essential)
+            .map(|sentence| sentence.sentence.chars().count())
+            .sum();
+        let kept_sentences = sentences
+            .iter()
+            .filter(|sentence| sentence.class == SentenceClass::Essential)
+            .count();
+        let mut dropped = Vec::new();
+        for (class, label) in [
+            (SentenceClass::Candidate, "candidate"),
+            (SentenceClass::Unparsed, "unparsed"),
+            (SentenceClass::Scaffolding, "scaffolding"),
+            (SentenceClass::Duplicate, "duplicate"),
+            (SentenceClass::Entailed, "entailed"),
+        ] {
+            let rows: Vec<&CompactSentence> = sentences
+                .iter()
+                .filter(|sentence| sentence.class == class)
+                .collect();
+            if rows.is_empty() {
+                continue;
+            }
+            dropped.push(CondensationDrop {
+                class: label.to_string(),
+                sentences: rows.len(),
+                chars: rows
+                    .iter()
+                    .map(|sentence| sentence.sentence.chars().count())
+                    .sum(),
+            });
+        }
+        Condensation {
+            lossy: true,
+            kept_sentences,
+            kept_chars,
+            before_chars,
+            after_chars: text.chars().count(),
+            dropped,
+            text,
+        }
+    });
     let cuts = Cut::rows(&sentences);
     let coverage: Vec<CoverageCount> = COVERAGE_CAUSES
         .iter()
@@ -3538,6 +3653,7 @@ pub fn compact_prose(
         claims: slice_graph.claims.clone(),
         invariance,
         refusal,
+        condensation,
         compacted_text,
         annotated_text,
     })

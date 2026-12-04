@@ -828,6 +828,15 @@ about different subjects look like one contradiction. A heading that supplies
 the topic for a subject-less follow-up (`2.1 Classical ontology\nThis is ...`)
 is not split, because splitting it would lose the claim.
 
+**A condensation is a labelled, lossy projection.** The law core of a document
+is its admitted claim, event, and number ledger. A condensation keeps the exact
+spans of those sentences and drops candidates, unparsed prose, scaffolding,
+duplicates, and entailed sentences, with a per-class drop receipt and
+`lossy: true`. It never claims soundness: the lossless render remains the
+invariance witness, and the condensation is a second projection of the same
+ledger, not a stronger one. A kept claim keeps its citation; a dropped class is
+counted and named.
+
 **A contradiction needs a shared predicate, not just a subject.** Two empty
 states, or one empty object and one non-empty object, are different states, not
 a denial. An illogicality receipt carries the two cited spans, the kind, the

@@ -589,6 +589,18 @@ review rules for every change.
     heading-glued code rows and are now kept. Falsifier: a title becomes the
     claim's subject, or a wrapped list item is split.
 
+62. **A condensation is labelled lossy; its core is the admitted ledger.**
+    `CompactReport.condensation` is a second projection, not a better
+    compaction: it keeps the exact spans of essential (admitted
+    claim/event/number) sentences and drops candidates, unparsed prose,
+    scaffolding, duplicates, and entailed sentences, with a per-class drop
+    receipt and `lossy: true`. It never sets `sound=true`; the lossless render
+    remains the invariance witness. Measured: the Undivided Universe condenses
+    **921,801 -> 353,241 chars (61.7%)**, keeping 2,546 of 8,318 sentences and
+    dropping candidate 1,742, unparsed 3,858, scaffolding 172; Rust 65.1%, Go
+    61.3%, Bash 61.9%, all with the lossless witness sound. Falsifier: a
+    condensation claims soundness, or a kept claim loses its citation.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

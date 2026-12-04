@@ -49,6 +49,7 @@ struct Options {
     patterns_mode: bool,
     rename_mode: bool,
     compact_mode: bool,
+    condense_mode: bool,
     modality_mode: bool,
     policy_mode: bool,
     structural_mode: bool,
@@ -438,6 +439,7 @@ enum Command {
         pages: Option<(usize, usize)>,
         wordnet: Option<String>,
         roster: Option<String>,
+        condense: bool,
         json: bool,
     },
     ModalityCheck {
@@ -588,6 +590,7 @@ impl Raw {
                 pages: self.pages.take(),
                 wordnet: self.wordnet.take(),
                 roster: self.roster.take(),
+                condense: self.options.condense_mode,
                 json: self.options.json_mode,
             });
         }
@@ -976,6 +979,10 @@ fn parse_args(args: &[String]) -> Result<Raw, String> {
             }
             "--compact" => {
                 options.compact_mode = true;
+                index += 1;
+            }
+            "--condense" => {
+                options.condense_mode = true;
                 index += 1;
             }
             "--substitute" => {
@@ -1924,6 +1931,7 @@ fn run_compact(
     pages: Option<(usize, usize)>,
     wordnet: Option<String>,
     roster: Option<String>,
+    condense: bool,
     json: bool,
 ) -> Result<ExitCode, String> {
     let text =
@@ -1939,7 +1947,11 @@ fn run_compact(
         &text,
         &wordnet,
         roster.as_ref(),
-        ops::CompactOptions { chapter, pages },
+        ops::CompactOptions {
+            chapter,
+            pages,
+            condense,
+        },
     )?;
     if json {
         println!(
@@ -2142,8 +2154,9 @@ fn run() -> Result<ExitCode, String> {
             pages,
             wordnet,
             roster,
+            condense,
             json,
-        } => run_compact(text, chapter, pages, wordnet, roster, json),
+        } => run_compact(text, chapter, pages, wordnet, roster, condense, json),
         Command::ModalityCheck {
             spec,
             map,

@@ -59,6 +59,7 @@ fn the_undivided_universe_reports_no_false_contradiction_and_a_duplicate_receipt
         CompactOptions {
             chapter: None,
             pages: None,
+            condense: false,
         },
     )
     .expect("compact Undivided Universe");
@@ -108,6 +109,7 @@ fn the_html5_holdout_book_is_sound() {
         CompactOptions {
             chapter: None,
             pages: None,
+            condense: false,
         },
     )
     .expect("compact HTML5 holdout");
@@ -525,6 +527,63 @@ fn a_duplicate_cut_carries_its_derivation() {
     assert!(
         rendered.contains("duplicate of p"),
         "no duplicate derivation"
+    );
+}
+
+#[test]
+fn the_undivided_universe_has_a_labelled_condensation() {
+    let Some(wordnet) = load_wordnet() else {
+        return;
+    };
+    let path = root().join("../The_Undivided_universe.md");
+    if !path.is_file() {
+        eprintln!("skip: Undivided Universe not found");
+        return;
+    }
+    let text = fs::read_to_string(&path).expect("Undivided Universe");
+    let report = compact_prose(
+        &text,
+        &wordnet,
+        None,
+        CompactOptions {
+            chapter: None,
+            pages: None,
+            condense: true,
+        },
+    )
+    .expect("condense Undivided Universe");
+    assert!(report.invariance.sound, "{:?}", report.invariance);
+    let condensation = report.condensation.expect("a condensation");
+    assert!(condensation.lossy, "a condensation is labelled lossy");
+    assert!(condensation.kept_chars < condensation.before_chars);
+    let reduction = 1.0 - condensation.after_chars as f64 / condensation.before_chars as f64;
+    assert!(
+        reduction > 0.5,
+        "the essential ledger should reduce the book by more than half: {reduction:.2}"
+    );
+    assert!(!condensation.dropped.is_empty());
+    assert!(
+        condensation
+            .dropped
+            .iter()
+            .any(|drop| drop.class == "candidate" && drop.sentences > 0)
+    );
+    assert!(
+        condensation.text.contains("quantum potential"),
+        "the condensed render keeps an essential claim"
+    );
+    println!(
+        "Undivided condensation: lossy={} kept={} chars {} -> {} ({:.1}%), dropped={:?}",
+        condensation.lossy,
+        condensation.kept_sentences,
+        condensation.before_chars,
+        condensation.after_chars,
+        reduction * 100.0,
+        condensation
+            .dropped
+            .iter()
+            .map(|drop| (drop.class.clone(), drop.sentences))
+            .collect::<Vec<_>>()
     );
 }
 

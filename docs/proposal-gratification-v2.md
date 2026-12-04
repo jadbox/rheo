@@ -1424,15 +1424,21 @@ contradictions** over 6427 sentences; the Undivided Universe, Rust, Go, and Bash
 stay sound. The Go book's five duplicate cuts were heading-glued code rows and
 are now kept; Rust still yields 14.
 
-**C7.38 next law (P0): the labelled condensation projection.** The lossless
-compaction is now sound on every real corpus, but it removes only proven
-redundancy (Undivided: 0.75% of sentence chars). The dream needs a second,
-explicitly **lossy** projection: render the admitted claim/event/number ledger
-(the law core) and drop candidates/unparsed/meta with a `CondensationReceipt`
-(counts by class, citations, `lossy: true`). It must never set `sound=true`.
-Measured ceiling: the Undivided essential ledger is **37.4%** of prose chars, so
-a ~63% condensation is available; 50% is well inside it. Falsifier: a
-condensation claims soundness, or a kept claim loses its citation.
+**C7.38 a condensation is a labelled, lossy projection (landed 2026-12-03).**
+`rheo-read --compact --condense` keeps the exact spans of essential (admitted
+claim/event/number) sentences and drops candidates, unparsed prose, scaffolding,
+duplicates, and entailed sentences, with a per-class drop receipt and
+`lossy: true`. It never sets `sound=true`; the lossless render stays the
+invariance witness. Measured: Undivided **921,801 -> 353,241 chars (61.7%)**,
+2,546/8,318 sentences kept; Rust 65.1%, Go 61.3%, Bash 61.9%; every lossless
+witness sound.
+
+**C7.39 next law (P0): a law-core selector for condensation.** The essential
+class keeps every admitted claim, so the condensation is still a ledger dump,
+not an argument. The next step ranks claims by the document's own laws
+(definitions, contracts, invariants, conclusions) and drops the rest with the
+same drop receipt. Falsifier: a condensation claims soundness, or a kept claim
+loses its citation.
 
 **C7.10 (after C7.38).** A precision-gated relation admission **per clause**:
 admit one named relation class only when the extractor's gold precision stays
