@@ -277,7 +277,25 @@ impl Body {
             Body::First { .. } => "first",
             Body::FirstIndex { .. } => "first_index",
             Body::ArgMin { .. } => "argmin",
-            Body::Fold { .. } => "fold",
+            Body::Fold {
+                method,
+                init,
+                acc,
+                tail,
+                prefix,
+                ..
+            } => {
+                // A plain sum/product/count fold with the operation's identity
+                // is the reduce operation; a tailed or prefixed fold is a
+                // different body. This is the operation identity, not a
+                // rewrite: the emitted body keeps the loop.
+                let plain = acc.is_none() && tail.is_none() && prefix.is_empty();
+                let reduce = matches!(
+                    (method.as_str(), init.as_str()),
+                    ("sum", "0") | ("product", "1") | ("count", "0")
+                );
+                if plain && reduce { "reduce" } else { "fold" }
+            }
             Body::Recover { .. } => "recover",
             Body::Render { .. } => "render",
             Body::Join { .. } => "join",
@@ -3732,6 +3750,34 @@ mod tests {
             identity: Some("0".to_string()),
         };
         assert_eq!(count_fold.key(), count_reduce.key());
+    }
+
+    #[test]
+    fn a_plain_sum_fold_is_the_reduce_operation() {
+        let fold = Body::Fold {
+            iter: "values".to_string(),
+            method: "sum".to_string(),
+            init: "0".to_string(),
+            acc: None,
+            tail: None,
+            prefix: Vec::new(),
+        };
+        assert_eq!(fold.operation(), Ok("reduce"));
+        let count = Body::Fold {
+            iter: "values".to_string(),
+            method: "count".to_string(),
+            init: "0".to_string(),
+            acc: None,
+            tail: None,
+            prefix: Vec::new(),
+        };
+        assert_eq!(count.operation(), Ok("reduce"));
+        let mut tailed = fold.clone();
+        if let Body::Fold { acc, tail, .. } = &mut tailed {
+            *acc = Some("sum".to_string());
+            *tail = Some("sum + 1".to_string());
+        }
+        assert_eq!(tailed.operation(), Ok("fold"));
     }
 
     #[test]
