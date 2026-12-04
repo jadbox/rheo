@@ -2716,6 +2716,158 @@ fn histogram_at(window: &[&str]) -> Option<(usize, String)> {
     Some((18, block))
 }
 
+/// Consecutive `let x: f64 = pairs.iter().map(|(a, b)| expr).sum();` runs over
+/// the same collection are one pass: each sum accumulates in source order, so
+/// every accumulator is bit-identical, and the collection is traversed once
+/// instead of once per sum. The guard is narrow: the same collection, the same
+/// `f64` annotation and `sum()`, a tuple pattern with consistent field names,
+/// and a pure arithmetic expression (deref, `+ - * /`, parentheses, `.abs()`).
+/// A different collection, a name conflict, or a side effect refuses.
+pub fn fused_sums(text: &str) -> (String, usize) {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out = Vec::with_capacity(lines.len());
+    let mut rewritten = 0usize;
+    let mut at = 0usize;
+    while at < lines.len() {
+        let Some(first) = sum_line(lines[at]) else {
+            out.push(lines[at].to_string());
+            at += 1;
+            continue;
+        };
+        let mut run = vec![first];
+        let mut next = at + 1;
+        while next < lines.len() {
+            let Some(sum) = sum_line(lines[next]) else {
+                break;
+            };
+            if sum.coll != run[0].coll {
+                break;
+            }
+            run.push(sum);
+            next += 1;
+        }
+        if run.len() < 2 {
+            out.push(lines[at].to_string());
+            at += 1;
+            continue;
+        }
+        let names: Vec<&str> = run.iter().map(|sum| sum.name).collect();
+        let mut field = ["_"; 2];
+        let mut conflict = false;
+        for sum in &run {
+            for (slot, name) in [(0usize, sum.f0), (1usize, sum.f1)] {
+                if name == "_" {
+                    continue;
+                }
+                if field[slot] == "_" {
+                    field[slot] = name;
+                } else if field[slot] != name {
+                    conflict = true;
+                }
+            }
+        }
+        let duplicate = names
+            .iter()
+            .enumerate()
+            .any(|(i, name)| names.iter().skip(i + 1).any(|other| other == name));
+        if conflict || duplicate || sum_line(lines[at]).is_none() {
+            for line in &lines[at..next] {
+                out.push(line.to_string());
+            }
+            at = next;
+            continue;
+        }
+        let indent = &lines[at][..lines[at].len() - lines[at].trim_start().len()];
+        for sum in &run {
+            out.push(format!("{indent}let mut {} = 0.0;", sum.name));
+        }
+        out.push(format!(
+            "{indent}for ({}, {}) in {}.iter() {{",
+            field[0], field[1], run[0].coll
+        ));
+        for sum in &run {
+            out.push(format!("{indent}    {} += {};", sum.name, sum.expr));
+        }
+        out.push(format!("{indent}}}"));
+        rewritten += 1;
+        at = next;
+    }
+    (out.join("\n"), rewritten)
+}
+
+struct SumLine<'a> {
+    name: &'a str,
+    coll: &'a str,
+    f0: &'a str,
+    f1: &'a str,
+    expr: &'a str,
+}
+
+fn sum_line(line: &str) -> Option<SumLine<'_>> {
+    let line = line.trim();
+    let (name, rest) = line.strip_prefix("let ")?.split_once(": f64 = ")?;
+    let (coll, rest) = rest.split_once(".iter().map(|")?;
+    let (pattern, rest) = rest.split_once("| ")?;
+    let expr = rest.strip_suffix(").sum();")?;
+    let pattern = pattern.trim().strip_prefix('(')?.strip_suffix(')')?;
+    let (f0, f1) = pattern.split_once(',')?;
+    let (f0, f1) = (f0.trim(), f1.trim());
+    let named = |name: &str| name == "_" || identifier(name);
+    if !identifier(name)
+        || !is_path(coll)
+        || !named(f0)
+        || !named(f1)
+        || !pure_sum_expr(expr)
+        || f0 == f1 && f0 != "_"
+    {
+        return None;
+    }
+    Some(SumLine {
+        name,
+        coll,
+        f0,
+        f1,
+        expr,
+    })
+}
+
+fn is_path(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '.')
+}
+
+/// A sum expression of dereferences, fields, `+ - * /`, parentheses, and the
+/// exact `.abs()` method. No assignment, call, borrow, index, or comma.
+fn pure_sum_expr(expr: &str) -> bool {
+    if expr.is_empty() || expr.contains("..") {
+        return false;
+    }
+    let mut rest = expr;
+    while let Some(at) = rest.find(".abs()") {
+        rest = &rest[..at];
+    }
+    let chars: Vec<char> = rest.chars().collect();
+    for (i, ch) in chars.iter().enumerate() {
+        if *ch == '.'
+            && chars
+                .get(i + 1)
+                .is_some_and(|next| next.is_ascii_alphabetic() || *next == '_')
+        {
+            // A method other than the stripped `.abs()` could have a side
+            // effect; a tuple field (`.0`) is data.
+            return false;
+        }
+        if !(ch.is_ascii_alphanumeric()
+            || matches!(ch, '_' | '*' | '+' | '-' | '/' | '(' | ')' | '.' | ' '))
+        {
+            return false;
+        }
+    }
+    true
+}
+
 /// A key that is only arithmetic, a field path, and a pure method call: no
 /// assignment, borrow, index, closure, or statement can hide in it.
 fn pure_argmin_key(key: &str) -> bool {
@@ -4480,6 +4632,58 @@ mod fold_tests {
             "    }",
         );
         assert_eq!(super::rescan_to_histogram(source).1, 0);
+    }
+
+    /// The six sums over `pairs` in `dzog3d/.../combined_gate.rs` are one
+    /// pass. Each accumulator keeps its source order, so every value is
+    /// bit-identical; only the number of traversals changes.
+    #[test]
+    fn a_sum_run_is_one_pass() {
+        let source = concat!(
+            "let sf: f64 = pairs.iter().map(|(f, _)| *f).sum();\n",
+            "let sr: f64 = pairs.iter().map(|(_, r)| *r).sum();\n",
+            "let sfr: f64 = pairs.iter().map(|(f, r)| *f * *r).sum();\n",
+            "let srr: f64 = pairs.iter().map(|(_, r)| *r * *r).sum();\n",
+            "let sff: f64 = pairs.iter().map(|(f, _)| *f * *f).sum();\n",
+            "let raw: f64 = pairs.iter().map(|(f, r)| (f - r).abs()).sum();",
+        );
+        let expected = concat!(
+            "let mut sf = 0.0;\n",
+            "let mut sr = 0.0;\n",
+            "let mut sfr = 0.0;\n",
+            "let mut srr = 0.0;\n",
+            "let mut sff = 0.0;\n",
+            "let mut raw = 0.0;\n",
+            "for (f, r) in pairs.iter() {\n",
+            "    sf += *f;\n",
+            "    sr += *r;\n",
+            "    sfr += *f * *r;\n",
+            "    srr += *r * *r;\n",
+            "    sff += *f * *f;\n",
+            "    raw += (f - r).abs();\n",
+            "}",
+        );
+        let (out, n) = super::fused_sums(source);
+        assert_eq!(n, 1);
+        assert_eq!(out, expected);
+    }
+
+    #[test]
+    fn a_sum_run_over_different_collections_is_refused() {
+        let source = concat!(
+            "let a: f64 = xs.iter().map(|(x, _)| *x).sum();\n",
+            "let b: f64 = ys.iter().map(|(_, y)| *y).sum();",
+        );
+        assert_eq!(super::fused_sums(source).1, 0);
+    }
+
+    #[test]
+    fn a_sum_run_with_a_field_name_conflict_is_refused() {
+        let source = concat!(
+            "let a: f64 = pairs.iter().map(|(f, _)| *f).sum();\n",
+            "let b: f64 = pairs.iter().map(|(g, _)| *g).sum();",
+        );
+        assert_eq!(super::fused_sums(source).1, 0);
     }
 
     #[test]
