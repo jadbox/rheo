@@ -1303,7 +1303,15 @@ test scans host/code/rust/engine for `fn matching_brace(` and requires one
 definition; the receipt names the removed group, the retained engine span, the
 frozen digests, and soundness. The adapter ratchet stays green.
 
-**C7.24 next law (P0): the doc/body guard with an oracle.** The only real guard
+**C7.24 a duplicate predicate cut (landed 2026-12-03).**
+`rheo-probability/src/event.rs` had byte-identical `list_continues` and
+`sum_continues`; the sum caller now uses `list_continues` and the duplicate is
+removed. The covering test scans the file for one definition: red before (2),
+green after (1). The receipt names the removed span, the retained span, the
+frozen digest, the derivation, and soundness. The probability suite stays green
+(25 + 7 tests).
+
+**C7.25 next law (P0): the doc/body guard with an oracle.** The only real guard
 finding is outside this workspace; the rewrite is the named refusal until a
 covering test names the authoritative side. The next slice either adds the
 oracle in a copy/worktree of that repository with authorization and runs
@@ -1311,7 +1319,7 @@ red-before/green-after, or records the refusal permanently. A threshold edit
 with no oracle is never emitted. Falsifier: a guessed edit, or a refusal that
 cites one side.
 
-**C7.10 (after C7.24).** A precision-gated relation admission **per clause**:
+**C7.10 (after C7.25).** A precision-gated relation admission **per clause**:
 admit one named relation class only when the extractor's gold precision stays
 at or above the 70% gate; otherwise the named refusal stands. The earlier
 sentence-level one-per-unclaimed-sentence gate was 61% and must be re-measured

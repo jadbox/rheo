@@ -449,6 +449,15 @@ review rules for every change.
     green. Falsifier: a second definition returns, or an adapter reaches past
     the adapter API.
 
+48. **A duplicate predicate inside one file is one operation.**
+    `rheo-probability/src/event.rs` had byte-identical `list_continues` and
+    `sum_continues`; the sum caller now uses `list_continues` and the duplicate
+    is removed. The covering test scans the file for one definition: red before
+    (2), green after (1). The receipt names the removed span, the retained span,
+    the frozen digest, the derivation, and soundness. The probability suite
+    stays green (25 + 7 tests). Falsifier: a second definition returns, or the
+    cut changes arithmetic behavior without a covering test.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
