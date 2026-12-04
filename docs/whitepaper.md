@@ -843,7 +843,16 @@ normative sentences (`must`, `invariant`, `contract`, `guarantee`, `law`,
 `principle`), drops the rest, and carries the same per-class drop receipt. It
 is a distillation, not a proof: a law without a cue is a named loss, and a
 rhetorical "in principle" may survive. The core is a second projection and is
-never `sound`.
+never `sound`; its selection is a **candidate**, not a proof: the broad
+`definition` pattern can admit a copular classification, and a named
+"principle" is a term, not a law.
+
+**A condensation is a reading render, not a byte dump.** It joins only the kept
+sentences, heals a hyphen at a wrap, collapses the page's layout, and drops a
+navigation page (contents, list of figures) as a named `navigation` class. The
+lossless witness stays byte-preserving; the reading render keeps its page
+citations in the sentence ledger. A kept sentence can still open with a
+dangling `This`/`Nor`/`It`; antecedent binding is a separate semantic rule.
 
 **A code core is the assessed contract and mechanism, not the body.** The same
 projection for code keeps each function's contract (arguments, return) and

@@ -575,6 +575,12 @@ fn the_undivided_universe_has_a_labelled_condensation() {
         condensation.text.contains("quantum potential"),
         "the condensed render keeps an essential claim"
     );
+    for page in 4..=8 {
+        assert!(
+            !condensation.text.contains(&format!("=== page {page} ===")),
+            "a table-of-contents page survives the condensation"
+        );
+    }
     println!(
         "Undivided condensation: lossy={} kept={} chars {} -> {} ({:.1}%), dropped={:?}",
         condensation.lossy,

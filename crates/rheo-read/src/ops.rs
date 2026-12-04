@@ -2012,6 +2012,7 @@ impl CompactReport {
             "condensation": self.condensation.as_ref().map(|c| json!({
                 "lossy": c.lossy,
                 "core": c.core,
+                "candidate": c.core,
                 "kept_sentences": c.kept_sentences,
                 "kept_chars": c.kept_chars,
                 "before_chars": c.before_chars,
@@ -2668,11 +2669,84 @@ fn has_table_layout(text: &str) -> bool {
     runs >= 2
 }
 
+/// A table-of-contents entry or page: lines that end in a folio, or a run of
+/// them. Navigation is not a claim; its numbers are page numbers, not
+/// quantities. A single prose sentence that ends in a number is not a TOC.
+fn is_toc_line(text: &str) -> bool {
+    let lines: Vec<&str> = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    if lines.is_empty() {
+        return false;
+    }
+    let ends_in_number = |line: &str| {
+        line.split_whitespace()
+            .last()
+            .map(|word| {
+                let word = word.trim_end_matches(['.', ',']);
+                !word.is_empty() && word.chars().all(|ch| ch.is_ascii_digit())
+            })
+            .unwrap_or(false)
+    };
+    if lines.len() == 1 {
+        let first = lines[0].split_whitespace().next().unwrap_or("");
+        return first.chars().next().is_some_and(|ch| ch.is_ascii_digit())
+            && first.contains('.')
+            && ends_in_number(lines[0]);
+    }
+    let numbered = lines.iter().filter(|line| ends_in_number(line)).count();
+    numbered * 2 >= lines.len()
+}
+
+/// A navigation page (contents, list of figures): short lines with a high
+/// density of section numbers or folios. The page number is a location, not a
+/// quantity, so a condensation drops the whole page as `navigation`.
+fn is_toc_page(text: &str) -> bool {
+    let lines: Vec<&str> = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    if lines.len() < 10 {
+        return false;
+    }
+    let short = lines
+        .iter()
+        .filter(|line| line.chars().count() < 80)
+        .count();
+    if short * 10 < lines.len() * 7 {
+        return false;
+    }
+    let navigation = lines
+        .iter()
+        .filter(|line| {
+            let mut words = line.split_whitespace();
+            let first = words.next().unwrap_or("");
+            let section =
+                first.chars().next().is_some_and(|ch| ch.is_ascii_digit()) && first.contains('.');
+            let ends_in_number = line.split_whitespace().last().is_some_and(|word| {
+                let word = word.trim_end_matches(['.', ',']);
+                !word.is_empty() && word.chars().all(|ch| ch.is_ascii_digit())
+            });
+            let number_list = line.split_whitespace().all(|word| {
+                let word = word.trim_end_matches(['.', ',']);
+                !word.is_empty() && word.chars().all(|ch| ch.is_ascii_digit())
+            });
+            section || ends_in_number || number_list
+        })
+        .count();
+    navigation * 100 >= lines.len() * 15
+}
+
 fn admitted_claim_keys(graph: &GraphReport) -> BTreeSet<CanonicalClaimKey> {
     graph
         .claims
         .iter()
-        .filter(|c| c.status == "admitted" && !has_table_layout(&c.sentence))
+        .filter(|c| {
+            c.status == "admitted" && !has_table_layout(&c.sentence) && !is_toc_line(&c.sentence)
+        })
         .map(canonical_claim_key)
         .collect()
 }
@@ -2680,6 +2754,7 @@ fn admitted_claim_keys(graph: &GraphReport) -> BTreeSet<CanonicalClaimKey> {
 fn admitted_event_keys(graph: &GraphReport) -> BTreeSet<[String; 4]> {
     graph
         .admitted()
+        .filter(|e| !is_toc_line(&e.sentence))
         .map(|e| {
             let roles = e
                 .roles
@@ -2699,7 +2774,7 @@ fn numeric_claim_keys(audit: &plugin_lp::prose::Audit) -> BTreeSet<[String; 5]> 
     audit
         .claims
         .iter()
-        .filter(|c| !has_table_layout(&c.sentence))
+        .filter(|c| !has_table_layout(&c.sentence) && !is_toc_line(&c.sentence))
         .map(|c| {
             [
                 c.unit.clone(),
@@ -2728,20 +2803,47 @@ fn sentence_key(text: &str) -> String {
 /// is a bounded table, not a general semantic rank; a law without a cue is a
 /// named loss.
 fn has_law_cue(text: &str) -> bool {
-    [
-        "must",
-        "invariant",
-        "contract",
-        "guarantee",
-        "law",
-        "laws",
-        "principle",
-    ]
-    .iter()
-    .any(|cue| {
-        text.split(|ch: char| !ch.is_alphanumeric())
-            .any(|word| word.eq_ignore_ascii_case(cue))
-    })
+    let lower = text.to_ascii_lowercase();
+    // "in principle" is an adverb, not a normative claim; a named principle is
+    // a term, not a law. Both are the dominant false positives in a physics
+    // book.
+    if lower.contains("in principle")
+        || lower.starts_with("we ")
+        || lower.starts_with("this ")
+        || lower.starts_with("it ")
+        || lower.starts_with("there ")
+    {
+        return false;
+    }
+    ["must", "invariant", "contract", "guarantee"]
+        .iter()
+        .any(|cue| {
+            text.split(|ch: char| !ch.is_alphanumeric())
+                .any(|word| word.eq_ignore_ascii_case(cue))
+        })
+}
+
+/// A condensation is a reading render, not the byte-preserving witness: join
+/// the kept sentences, heal a PDF hyphen at a wrap, and collapse the page's
+/// layout. A kept citation stays in `CompactSentence` (page/line).
+fn clean_sentence(text: &str) -> String {
+    let mut out = String::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if out.ends_with('-') && line.chars().next().is_some_and(char::is_lowercase) {
+            out.pop();
+            out.push_str(line);
+        } else if out.is_empty() {
+            out.push_str(line);
+        } else {
+            out.push(' ');
+            out.push_str(line);
+        }
+    }
+    out
 }
 
 fn page_normalized_text(text: &str) -> String {
@@ -3233,6 +3335,17 @@ pub fn compact_prose(
                     reason: format!("candidate:{}", span_candidates[0].pattern),
                     cause: None,
                 });
+            } else if is_toc_line(&sent) {
+                scaffolding_count += 1;
+                sentences.push(CompactSentence {
+                    page: page.number,
+                    line,
+                    sentence: sent,
+                    class: SentenceClass::Scaffolding,
+                    first_page: None,
+                    reason: "table_of_contents".to_string(),
+                    cause: None,
+                });
             } else if is_page_furniture(&sent) {
                 scaffolding_count += 1;
                 sentences.push(CompactSentence {
@@ -3566,6 +3679,11 @@ pub fn compact_prose(
         // The law core is the admitted ledger: essential sentences keep their
         // exact source spans. Everything else is dropped and counted; this is
         // a labelled condensation, never a sound render.
+        let toc_pages: BTreeSet<usize> = reader::pages(&slice_text)
+            .into_iter()
+            .filter(|page| is_toc_page(&page.text))
+            .map(|page| page.number)
+            .collect();
         let definitions: BTreeSet<&str> = slice_graph
             .claims
             .iter()
@@ -3581,9 +3699,36 @@ pub fn compact_prose(
                             || has_law_cue(&sentence.sentence)))
             })
             .collect();
-        let text = build_render(&span_index, &|index, class| {
-            class == SentenceClass::Essential && core_keep.get(index).copied().unwrap_or(false)
-        });
+        let mut text = String::new();
+        for page in reader::pages(&slice_text) {
+            if toc_pages.contains(&page.number) {
+                continue;
+            }
+            let mut paragraph = String::new();
+            for (index, sentence) in sentences.iter().enumerate() {
+                if sentence.page != page.number
+                    || sentence.class != SentenceClass::Essential
+                    || !core_keep.get(index).copied().unwrap_or(false)
+                {
+                    continue;
+                }
+                let clean = clean_sentence(&sentence.sentence);
+                if clean.is_empty() {
+                    continue;
+                }
+                if !paragraph.is_empty() {
+                    paragraph.push(' ');
+                }
+                paragraph.push_str(&clean);
+            }
+            if paragraph.trim().is_empty() {
+                continue;
+            }
+            if !text.is_empty() {
+                text.push('\u{c}');
+            }
+            text.push_str(&format!("=== page {} ===\n{}\n", page.number, paragraph));
+        }
         let before_chars = slice_text.chars().count();
         let kept_chars: usize = sentences
             .iter()
@@ -3591,10 +3736,19 @@ pub fn compact_prose(
             .filter(|(index, sentence)| {
                 sentence.class == SentenceClass::Essential
                     && core_keep.get(*index).copied().unwrap_or(false)
+                    && !toc_pages.contains(&sentence.page)
             })
             .map(|(_, sentence)| sentence.sentence.chars().count())
             .sum();
-        let kept_sentences = core_keep.iter().filter(|keep| **keep).count();
+        let kept_sentences = sentences
+            .iter()
+            .enumerate()
+            .filter(|(index, sentence)| {
+                sentence.class == SentenceClass::Essential
+                    && core_keep.get(*index).copied().unwrap_or(false)
+                    && !toc_pages.contains(&sentence.page)
+            })
+            .count();
         let mut dropped = Vec::new();
         for (class, label) in [
             (SentenceClass::Candidate, "candidate"),
@@ -3605,7 +3759,7 @@ pub fn compact_prose(
         ] {
             let rows: Vec<&CompactSentence> = sentences
                 .iter()
-                .filter(|sentence| sentence.class == class)
+                .filter(|sentence| sentence.class == class && !toc_pages.contains(&sentence.page))
                 .collect();
             if rows.is_empty() {
                 continue;
@@ -3614,6 +3768,20 @@ pub fn compact_prose(
                 class: label.to_string(),
                 sentences: rows.len(),
                 chars: rows
+                    .iter()
+                    .map(|sentence| sentence.sentence.chars().count())
+                    .sum(),
+            });
+        }
+        let navigation: Vec<&CompactSentence> = sentences
+            .iter()
+            .filter(|sentence| toc_pages.contains(&sentence.page))
+            .collect();
+        if !navigation.is_empty() {
+            dropped.push(CondensationDrop {
+                class: "navigation".to_string(),
+                sentences: navigation.len(),
+                chars: navigation
                     .iter()
                     .map(|sentence| sentence.sentence.chars().count())
                     .sum(),
@@ -3711,6 +3879,16 @@ pub fn compact_prose(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clean_sentence_heals_a_wrap_and_collapses_layout() {
+        assert_eq!(
+            clean_sentence("theory nec-\nessarily causal"),
+            "theory necessarily causal"
+        );
+        assert_eq!(clean_sentence("one\n    two"), "one two");
+        assert_eq!(clean_sentence("keep  the  space?"), "keep  the  space?");
+    }
 
     #[test]
     fn modality_falsifiers_flag_missing_test_and_enforced_may() {

@@ -1460,12 +1460,27 @@ Measured: `ops.rs` **147,948 -> 9,323 chars (93.7%)**, 81 functions, 0 refused;
 `consistency.rs` **163,918 -> 12,502 (92.4%)**. It is a distillation, not
 runnable code.
 
-**C7.41 next law (P0): a code core with a green oracle.** A core projection is
-not a rewrite. The next evidence is a real file whose essential mechanism is
-re-emitted with a test suite staying green and a measured line reduction, or a
-named refusal. The optimizer already carries the oracle (`law_proven`, the
-crate suite); the core supplies the selection. Falsifier: a projection is
-called a rewrite without a green oracle, or a contract is dropped.
+**C7.41 a condensation is a reading render (landed 2026-12-03).** The
+condensation joins only the kept sentences, heals a hyphen at a wrap, collapses
+the page's layout, drops navigation pages as a named `navigation` class, and
+keeps page citations. The lossless witness stays byte-preserving. Measured:
+Undivided **921,801 -> 331,801 chars (64.0%)**, 2,434 sentences; the core
+**29,295 (96.8%)**, 207. The TOC/static-number noise is gone.
+
+**C7.42 next law (P0): a definitional law core with measured precision.** The
+`--core` selector is a candidate, not a proof: the broad `definition` pattern
+admits copular classifications (`nor`, `important`, `first`, `2.5`), and a
+named "principle" is a term. The next step is a definitional relation whose
+subject is a document term (roster/index) and whose object is a noun phrase,
+measured on a hand-labeled sample. Falsifier: a real term definition is
+dropped, or a copular classification is counted as a law.
+
+**C7.43 a code core with a green oracle.** A core projection is not a rewrite.
+The next evidence is a real file whose essential mechanism is re-emitted with a
+test suite staying green and a measured line reduction, or a named refusal. The
+optimizer already carries the oracle (`law_proven`, the crate suite); the core
+supplies the selection. Falsifier: a projection is called a rewrite without a
+green oracle, or a contract is dropped.
 
 **C7.10 (after C7.38).** A precision-gated relation admission **per clause**:
 admit one named relation class only when the extractor's gold precision stays
