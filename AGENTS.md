@@ -1436,6 +1436,16 @@ review rules for every change.
     equal, 0 named gaps**. Falsifier: a float or call is reordered, or the
     emitted body changes.
 
+134. **A plain sum or product fold is a reduce in the key.**
+    The paired table's `accumulator_sum` row is a real `for`-loop sum: the code
+    reads `Fold { method: "sum", init: "0" }`, the prose reads `Reduce { Sum }`.
+    `Body::clear_spelling` canonicalizes a plain sum/product fold (no `acc`, no
+    `tail`, no `prefix`) to the reduce in the **key only**; the emitted body
+    keeps the loop. A fold with a tail or prefix is a different body. The table
+    is **12 equal, 0 named gaps**; the positive and the tail negative are
+    `a_plain_sum_fold_is_a_reduce_in_the_key`. Falsifier: a tailed fold is
+    merged with a plain reduce, or the emitted body changes.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

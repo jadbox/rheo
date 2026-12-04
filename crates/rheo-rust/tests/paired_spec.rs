@@ -14,19 +14,10 @@
 use rheo_reason::adapter::project_prose;
 use rheo_reason::synth_body::body_from_spec;
 
-#[derive(Clone, Copy)]
-enum Expect {
-    Same,
-    /// The two projections differ for this named reason. A closed gap must be
-    /// removed from the table; a new mismatch is a new law to write.
-    Gap(&'static str),
-}
-
 struct Row {
     name: &'static str,
     sentence: &'static str,
     source: &'static str,
-    expect: Expect,
     /// The writer emitted a render shape (`.join`, a call-chain receiver), so
     /// the adapter's certificate reader is the right code projection.
     render: bool,
@@ -39,77 +30,72 @@ static ROWS: &[Row] = &[
         name: "argmin_index",
         sentence: "returns the index of the `sample` in `times` with the smallest `(sample - time).abs()` while ignoring a key that is not below positive infinity or `0`",
         source: "pub fn at(times: &[f64], time: f64) -> i64 {\n    times.iter().enumerate().map(|(index, sample)| (index, (sample - time).abs())).filter(|(_, d)| *d < f64::INFINITY).min_by(|(_, a), (_, b)| a.partial_cmp(b).unwrap()).map(|(index, _)| index as i64).unwrap_or(0)\n}\n",
-        expect: Expect::Same,
         render: false,
     },
     Row {
         name: "argmin_element",
         sentence: "returns the `event` in `events` with the smallest `event.page` or `None`",
         source: "pub fn earliest(events: &[Event]) -> Option<Event> {\n    events.iter().min_by_key(|event| event.page).copied()\n}\n",
-        expect: Expect::Same,
         render: false,
     },
     Row {
         name: "filter_map_join",
         sentence: "`join_positives` keeps each `x` in `xs` when `x.len() > 0`, then joins the results with `comma`.",
         source: FILTER_SOURCE,
-        expect: Expect::Same,
         render: false,
     },
     Row {
         name: "filter_map_join_literal",
         sentence: "`join_positives` keeps each `x` in `xs` when `x.len() > 0`, then joins the results with `\", \"`.",
         source: FILTER_SOURCE,
-        expect: Expect::Same,
         render: false,
     },
     Row {
         name: "quantify_any",
         sentence: "`has_positive` returns whether any `x` in `xs` satisfies `*x > 0`.",
         source: "pub fn has_positive(xs: &[i64]) -> bool {\n    xs.iter().any(|x| *x > 0)\n}\n",
-        expect: Expect::Same,
         render: false,
     },
     Row {
         name: "fallback",
         sentence: "`pick` returns `\"dev\"` when `value % 2 == 0`; otherwise `\"heldout\"`.",
         source: "pub fn pick(value: usize) -> &'static str {\n    if value % 2 == 0 { \"dev\" } else { \"heldout\" }\n}\n",
-        expect: Expect::Same,
         render: false,
     },
     Row {
         name: "count_digits",
         sentence: "returns how many digits `n` has",
         source: "pub fn digits(n: i64) -> i64 {\n    n.unsigned_abs().checked_ilog10().unwrap_or(0) as i64 + 1\n}\n",
-        expect: Expect::Same,
         render: false,
     },
     Row {
         name: "list_join",
         sentence: "`join` returns the `parts` joined by `comma`.",
         source: "pub fn join(parts: &[&str]) -> String {\n    parts.join(\", \")\n}\n",
-        expect: Expect::Same,
         render: true,
     },
     Row {
         name: "list_join_literal",
         sentence: "`join` returns the `parts` joined by `\", \"`.",
         source: "pub fn join(parts: &[&str]) -> String {\n    parts.join(\", \")\n}\n",
-        expect: Expect::Same,
         render: true,
     },
     Row {
         name: "divmod",
         sentence: "returns the quotient and remainder of value divided by 100",
         source: "pub fn divmod100(value: i64) -> (i64, i64) {\n    (value / 100, value % 100)\n}\n",
-        expect: Expect::Same,
+        render: false,
+    },
+    Row {
+        name: "accumulator_sum",
+        sentence: "returns the sum of `values`",
+        source: "pub fn total(values: &[i64]) -> i64 {\n    let mut sum = 0;\n    for value in values {\n        sum += value;\n    }\n    sum\n}\n",
         render: false,
     },
     Row {
         name: "guard_chain",
         sentence: "returns the sign plus two digits when k is at least 10; otherwise the sign plus one digit",
         source: "pub fn write_exponent2(k: i64, sign: i64) -> i64 {\n    if k >= 10 { 2 + sign } else { 1 + sign }\n}\n",
-        expect: Expect::Same,
         render: false,
     },
 ];
@@ -123,7 +109,6 @@ fn body_key(sentence: &str) -> Result<String, String> {
 #[test]
 fn a_paired_sentence_and_body_share_one_key() {
     let mut passed = 0usize;
-    let mut gaps = 0usize;
     for row in ROWS {
         let prose = body_key(row.sentence);
         let explained = if row.render {
@@ -135,23 +120,13 @@ fn a_paired_sentence_and_body_share_one_key() {
             .as_ref()
             .map_err(|e| e.clone())
             .and_then(|text| body_key(text));
-        match (row.expect, &prose, &code) {
-            (Expect::Same, Ok(a), Ok(b)) if a == b => passed += 1,
-            (Expect::Gap(reason), Ok(a), Ok(b)) if a == b => {
-                panic!(
-                    "{}: the pinned gap closed; remove it from the table and record the law\n  reason was: {reason}",
-                    row.name
-                );
-            }
-            (Expect::Gap(reason), _, _) => {
-                gaps += 1;
-                eprintln!("gap {}: {reason}", row.name);
-            }
-            (Expect::Same, prose, code) => panic!(
+        match (&prose, &code) {
+            (Ok(a), Ok(b)) if a == b => passed += 1,
+            (prose, code) => panic!(
                 "{}: one operation, two projections differ\n  prose: {prose:?}\n  code:  {code:?}\n  explained: {explained:?}",
                 row.name
             ),
         }
     }
-    eprintln!("paired spec: {passed} equal, {gaps} named gaps");
+    eprintln!("paired spec: {passed} equal, 0 named gaps");
 }

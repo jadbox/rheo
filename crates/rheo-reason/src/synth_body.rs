@@ -402,7 +402,44 @@ impl Body {
                 *tail = rename_binder(tail, pattern, "_0");
                 *pattern = "_0".to_string();
             }
-            Body::Fold { acc, tail, .. } => {
+            Body::Fold {
+                iter,
+                method,
+                init,
+                acc,
+                tail,
+                prefix,
+            } => {
+                // A plain fold with the operation's own identity is the same
+                // operation as a reduce: `sum` with `0`, `product` with `1`.
+                // The key, not the emitted body, is normalized; a fold with a
+                // tail, an accumulator, or a prefix is a different body.
+                if acc.is_none() && tail.is_none() && prefix.is_empty() {
+                    let reduction = match (method.as_str(), init.as_str()) {
+                        ("sum", "0") => Some(Reduction::Sum),
+                        ("product", "1") => Some(Reduction::Product),
+                        _ => None,
+                    };
+                    if let Some(reduction) = reduction {
+                        *self = Body::Reduce {
+                            collection: iter.clone(),
+                            reduction,
+                            transform: Transform {
+                                collection: iter.clone(),
+                                filter: None,
+                                map: None,
+                                map_ref: false,
+                                fallible: false,
+                                copied: false,
+                                cloned: false,
+                                prefix: Vec::new(),
+                                binders: None,
+                            },
+                            identity: Some(init.clone()),
+                        };
+                        return;
+                    }
+                }
                 if let (Some(acc), Some(tail)) = (acc, tail) {
                     *tail = rename_binder(tail, acc, "_0");
                     *acc = "_0".to_string();
@@ -3638,6 +3675,41 @@ mod tests {
         let body = from_spec(&spec).expect("body");
         assert!(matches!(body, Body::Transform(_)));
         assert_eq!(signature("kept", &body).ret, Type::IntSlice);
+    }
+
+    #[test]
+    fn a_plain_sum_fold_is_a_reduce_in_the_key() {
+        let fold = Body::Fold {
+            iter: "values".to_string(),
+            method: "sum".to_string(),
+            init: "0".to_string(),
+            acc: None,
+            tail: None,
+            prefix: Vec::new(),
+        };
+        let reduce = Body::Reduce {
+            collection: "values".to_string(),
+            reduction: Reduction::Sum,
+            transform: Transform {
+                collection: "values".to_string(),
+                filter: None,
+                map: None,
+                map_ref: false,
+                fallible: false,
+                copied: false,
+                cloned: false,
+                prefix: Vec::new(),
+                binders: None,
+            },
+            identity: Some("0".to_string()),
+        };
+        assert_eq!(fold.key(), reduce.key());
+        let mut with_tail = fold.clone();
+        if let Body::Fold { acc, tail, .. } = &mut with_tail {
+            *acc = Some("sum".to_string());
+            *tail = Some("sum + 1".to_string());
+        }
+        assert_ne!(with_tail.key(), reduce.key());
     }
 
     #[test]
