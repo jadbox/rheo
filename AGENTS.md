@@ -703,6 +703,15 @@ review rules for every change.
     as an OCR span, not parsed into a checked law. Falsifier: a gold equation
     law is absent, or a copular fragment is kept while an equation is dropped.
 
+73. **A 25–50% code core needs a product-level target, not this engine.** On
+    real crates, `tmpagent/adler2` is already canonical (0 rewrites, suite
+    green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines, not a feature
+    deletion. The engine's own code is a public foundation with no redundant
+    feature. Folds and duplicate predicates are real but small (net -1, -11).
+    The claim waits on a user-provided mundane app with a green suite and a
+    redundant feature. Falsifier: a feature is deleted without its covering
+    test, or a peephole is sold as the code core.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

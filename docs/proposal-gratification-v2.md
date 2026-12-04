@@ -1536,11 +1536,14 @@ page citation, ranked after definitions. Measured: Undivided **415 sentences /
 are present and term-basis recall rises **4/10 -> 9/10**, 3/3 artifacts
 excluded. The equation is kept as an OCR span, not parsed.
 
-**C7.51 next law (P0): a feature-level code deletion with its covering test.**
-The 25–50% code claim needs a redundant feature, branch, or wrapper chain
-removed, with the crate suite green and a contract check; a fold or peephole is
-not enough. Falsifier: a feature is deleted without its covering test, or a
-fold is sold as the core.
+**C7.51 a 25–50% code core has no safe target in the engine (measured
+refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
+(0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,
+not a feature deletion. The engine's own code is a public foundation; folds and
+duplicate predicates are real but small (net -1, -11). The claim waits on a
+user-provided mundane app with a green suite and a redundant feature.
+Falsifier: a feature is deleted without its covering test, or a peephole is
+sold as the code core.
 
 **C7.43 a code core with a green oracle.** A core projection is not a rewrite.
 The next evidence is a real file whose essential mechanism is re-emitted with a
