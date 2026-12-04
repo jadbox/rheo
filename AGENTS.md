@@ -1376,6 +1376,22 @@ review rules for every change.
     oracle. Falsifier: the cut changes behavior without the test, or the scan
     misses a wrapper.
 
+130. **The call-chain transitive reduction is an engine law.**
+    `code_source::{forwarder, identity, reduce_forwarders}` reads a private
+    free function whose whole body forwards its own parameters to another
+    local function (a **forwarder**) or returns its sole parameter (an
+    **identity**), then removes the definitions and substitutes every code
+    call. The dense fixture `total -> f0 -> ... -> f5 -> x` is reduced **35 ->
+    11 lines (68.6%)** by `simplify <file> and overwrite`, the crate test green;
+    the manual C7.107 cut is now the engine's own output. Guards: a public fn, a
+    method, a statement body (`f(x);`), a reordered argument list, a doc
+    block/attribute, or a forwarder used as a value is refused. `simplify`
+    preview names each removed wrapper; a named-function request keeps its
+    target. Dogfood: `crates/rheo-host/src/query.rs` is already canonical;
+    `code_source.rs`/`ops.rs` propose only the existing line laws, no false
+    wrapper. Tests: `crates/rheo-reason/tests/forwarder.rs` (7). Falsifier: the
+    cut changes behavior without the test, or the scan misses a wrapper.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

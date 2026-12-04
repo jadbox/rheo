@@ -1166,7 +1166,7 @@ plus a separate code optimizer; each is the same order projected onto code:
 |---|---|---|
 | definition | `A is B` claim | contract `f: A -> B` |
 | chain / closure | `A is B`, `B is C` ⇒ `A is C` | contract composition `f; g` |
-| transitive reduction | a stated link implied by a path | a wrapper or duplicate operation implied by its callees |
+| transitive reduction | a stated link implied by a path | a forwarding wrapper or identity implied by its callee and its argument |
 | cue definition | `we call X Y` → `X is Y`; a bare naming is a 0-cell | `type X = Y` / `use ... as` is a naming, not a body |
 | assertion context | an example/section is shown, not asserted | a doc-comment fenced example is shown, not the contract; a test fixture is an example |
 | closure answer | a class question with a two-premise proof | a contract question answered from the callees' contracts |
@@ -1175,6 +1175,17 @@ The adapter is a lexer, a block splitter, and a statement table; the mechanism
 (definition, chain, reduction, example) lives in the engine. A paired fixture is
 the proof: a prose sentence and its adapter body are the same operation iff
 `Body::key()` / `Spec` is equal. A second code optimizer is not the design.
+
+**The reduction scan is measured.** The code projection of the transitive
+reduction is `code_source::reduce_forwarders`: a private free function whose
+whole body forwards its own parameters to another local function is a stated
+edge implied by its callee, and one that returns its sole parameter is implied
+by its argument. Both are elided and their code calls substituted. A public
+function, a method, a statement body (`f(x);`), a reordered argument list, a
+documented item, and a wrapper used as a value are refused, because each would
+change a contract the source states. The test that covers the callers is the
+oracle; `simplify` previews the removal and `and overwrite` applies it behind
+the crate suite and the backup.
 
 A cue is a **phrase between word boundaries**: `is on` does not match `is one`,
 and `turns` does not match `returns`. A **command subject** is a code-like

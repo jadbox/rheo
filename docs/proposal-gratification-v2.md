@@ -2114,6 +2114,20 @@ maps the transitive reduction to a wrapper; the code projection is the
 scan (a private wrapper whose callers reach the callee via a chain; inline the
 core; the test is the oracle).
 
+**C7.108 the call-chain transitive reduction is an engine law (landed
+2026-12-04).** `code_source::{forwarder, identity, reduce_forwarders}` reads a
+private free function whose whole body forwards its own parameters to another
+local function (a **forwarder**) or returns its sole parameter (an **identity**),
+then removes the definitions and substitutes every code call. The dense fixture
+`total -> f0 -> ... -> f5 -> x` is reduced **35 -> 11 lines (68.6%)** by
+`simplify <file> and overwrite`, the crate test green; the manual C7.107 cut is
+now the engine's own output. Guards: a public fn, a method, a statement body
+(`f(x);`), a reordered argument list, a doc block/attribute, or a forwarder used
+as a value is refused. `simplify` preview names each removed wrapper; a
+named-function request keeps its target. Dogfood: `crates/rheo-host/src/query.rs`
+is already canonical; `code_source.rs`/`ops.rs` propose only the existing line
+laws, no false wrapper.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,
