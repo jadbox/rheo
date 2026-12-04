@@ -509,6 +509,10 @@ fn composed_calls(spec: &rheo_reason::spec::Spec) -> Vec<String> {
             &effect.form,
             &effect.subject,
         ] {
+            // A string literal is data: `"#[cfg(test)]"` is not a call to
+            // `cfg`. The backtick fence is prose, not a template, so the
+            // template-free mask keeps the expression inside it code.
+            let mask = rheo_reason::code_source::code_mask_without_templates(text);
             let bytes = text.as_bytes();
             let mut at = 0usize;
             while at < text.len() {
@@ -529,6 +533,9 @@ fn composed_calls(spec: &rheo_reason::spec::Spec) -> Vec<String> {
                 }
                 at = end;
                 let name = &text[start..end];
+                if !mask[start] {
+                    continue;
+                }
                 if matches!(text[..start].chars().next_back(), Some('.') | Some(':')) {
                     continue;
                 }
@@ -1238,6 +1245,19 @@ mod value_chain_tests {
             mechanism_summary(&spec).as_deref(),
             Ok("composes `parse`, `normalize`"),
             "{prose}"
+        );
+    }
+
+    #[test]
+    fn a_call_inside_a_string_is_not_a_composed_operation() {
+        let spec = rheo_reason::spec::project_prose(
+            "x",
+            "`scan` binds `seen` to `read(\"#[cfg(test)]\")`; binds `hit` to `pattern_matches(line)`; returns `hit`.",
+        )
+        .expect("spec");
+        assert_eq!(
+            mechanism_summary(&spec).as_deref(),
+            Ok("composes `read`, `pattern_matches`")
         );
     }
 
