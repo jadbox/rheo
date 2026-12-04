@@ -1799,6 +1799,12 @@ pub struct Condensation {
     pub antecedents: usize,
     /// OCR equation law spans kept in the core (unparsed but law-bearing).
     pub law_spans: usize,
+    /// Terms defined by the term-roster definitions.
+    pub defined_terms: usize,
+    /// Admitted claims whose subject or object head is a defined term.
+    pub supported_claims: usize,
+    /// Terms used by admitted claims but not defined, with their claim counts.
+    pub undefined_frontier: Vec<(String, usize)>,
     pub kept_sentences: usize,
     pub kept_chars: usize,
     pub before_chars: usize,
@@ -2048,6 +2054,14 @@ impl CompactReport {
                     .as_ref()
                     .map(|c| c.law_spans)
                     .unwrap_or(0),
+                "support": self.condensation.as_ref().filter(|c| c.core).map(|c| json!({
+                    "defined_terms": c.defined_terms,
+                    "supported_claims": c.supported_claims,
+                    "undefined_frontier": c.undefined_frontier.iter().map(|(term, count)| json!({
+                        "term": term,
+                        "claims": count,
+                    })).collect::<Vec<_>>(),
+                })),
                 "note": if self.entailed_count > 0 && self.invariance.sound {
                     "only entailed claims are dropped; the closure is the admitted ledger"
                 } else {
@@ -3849,6 +3863,53 @@ pub fn compact_prose(
             })
             .map(|claim| claim.sentence.as_str())
             .collect();
+        let head_term = |text: &str| -> String {
+            text.split_whitespace()
+                .rev()
+                .map(|word| {
+                    word.trim_matches(|ch: char| !ch.is_alphanumeric())
+                        .to_ascii_lowercase()
+                })
+                .find(|word| !word.is_empty())
+                .unwrap_or_default()
+        };
+        let mut defined_terms: BTreeSet<String> = BTreeSet::new();
+        let mut definition_claims = Vec::new();
+        for claim in slice_graph.claims.iter().filter(|claim| {
+            claim.status == "admitted"
+                && claim.pattern == "definition"
+                && definitional_relation(&claim.subject, &claim.object, wordnet, &term_counts)
+                && !is_framing(&claim.sentence)
+        }) {
+            let term = head_term(&claim.subject);
+            if !term.is_empty() {
+                defined_terms.insert(term);
+                definition_claims.push(claim);
+            }
+        }
+        let mut supported_claims = 0usize;
+        let mut undefined: BTreeMap<String, usize> = BTreeMap::new();
+        for claim in slice_graph
+            .claims
+            .iter()
+            .filter(|claim| claim.status == "admitted")
+        {
+            let subject = head_term(&claim.subject);
+            let object = head_term(&claim.object);
+            if defined_terms.contains(&subject) || defined_terms.contains(&object) {
+                supported_claims += 1;
+            } else {
+                for term in [subject, object] {
+                    if term.chars().count() > 2 && !crate::reader::stopword(&term) {
+                        *undefined.entry(term).or_default() += 1;
+                    }
+                }
+            }
+        }
+        let mut undefined_frontier: Vec<(String, usize)> = undefined.into_iter().collect();
+        undefined_frontier.sort_by(|left, right| right.1.cmp(&left.1).then(left.0.cmp(&right.0)));
+        undefined_frontier.truncate(20);
+        let _ = &definition_claims;
         let equations: BTreeSet<usize> = if opts.core {
             sentences
                 .iter()
@@ -4095,6 +4156,9 @@ pub fn compact_prose(
             core: opts.core,
             antecedents,
             law_spans: equations.len(),
+            defined_terms: defined_terms.len(),
+            supported_claims,
+            undefined_frontier,
             kept_sentences,
             kept_chars,
             before_chars,

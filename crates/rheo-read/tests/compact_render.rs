@@ -742,6 +742,25 @@ fn the_undivided_core_receipt_refuses_and_the_gold_artifacts_stay_out() {
         core["unparsed_frontier"].as_u64().unwrap_or(0) > 0,
         "the OCR/unparsed frontier is surfaced: {core}"
     );
+    let support = &core["support"];
+    let defined = support["defined_terms"].as_u64().unwrap_or(0);
+    let supported = support["supported_claims"].as_u64().unwrap_or(0);
+    let frontier = support["undefined_frontier"]
+        .as_array()
+        .map(Vec::len)
+        .unwrap_or(0);
+    assert!(
+        defined > 0,
+        "the term basis defines at least one term: {core}"
+    );
+    assert!(
+        supported > 0,
+        "at least one claim uses a defined term: {core}"
+    );
+    assert!(
+        frontier > 0,
+        "the undefined-term frontier is surfaced: {core}"
+    );
     let basis = report
         .condensation
         .as_ref()
@@ -796,7 +815,7 @@ fn the_undivided_core_receipt_refuses_and_the_gold_artifacts_stay_out() {
     }
     assert!(laws > 0 && artifacts > 0);
     println!(
-        "Undivided gold: term-basis recall {kept}/{laws}, artifacts excluded {artifacts}, core status={status}, roots={roots}, entailed={entailed}, udr=0"
+        "Undivided gold: term-basis recall {kept}/{laws}, artifacts excluded {artifacts}, core status={status}, roots={roots}, entailed={entailed}, udr=0, defined_terms={defined}, supported_claims={supported}, undefined_frontier={frontier}"
     );
 }
 

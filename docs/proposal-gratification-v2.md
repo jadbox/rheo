@@ -1536,6 +1536,14 @@ page citation, ranked after definitions. Measured: Undivided **415 sentences /
 are present and term-basis recall rises **4/10 -> 9/10**, 3/3 artifacts
 excluded. The equation is kept as an OCR span, not parsed.
 
+**C7.52 the core reports definitional support and an undefined frontier
+(landed 2026-12-03).** The `core` receipt carries `defined_terms`,
+`supported_claims`, and a top-20 `undefined_frontier`. Undivided: **15 defined
+terms**, **138 / 2,579** admitted claims supported (5.3%); the frontier is led
+by `interpretation`, `theory`, `particle`. This is a support graph, not an
+entailment; a supported claim is kept. The next definitional law grows the
+basis from the frontier, with the gold as the precision gate.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,

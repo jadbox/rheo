@@ -712,6 +712,14 @@ review rules for every change.
     redundant feature. Falsifier: a feature is deleted without its covering
     test, or a peephole is sold as the code core.
 
+74. **The core reports its definitional support and undefined frontier.** The
+    `core` receipt carries `support` (defined terms, supported claims, top-20
+    undefined terms). On the Undivided Universe: **15 defined terms**, **138 /
+    2,579** admitted claims use one (5.3%), and the frontier is led by
+    `interpretation`, `theory`, `particle`. That is a support graph, not an
+    entailment: a supported claim is still kept. Falsifier: a support count is
+    reported without the frontier, or a supported claim is called entailed.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
