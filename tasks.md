@@ -16,7 +16,7 @@
 
 | surface | figure | note |
 | --- | --- | --- |
-| Gate | **718 green**, 289 binaries (24 heavy, 262 light) | clean `f586be23`; 713.7s/104.1s; 180s suite ceiling |
+| Gate | **719 green**, 289 binaries (24 heavy, 262 light) | clean `de994cb1`; 766.9s/109.2s; 180s suite ceiling |
 | One order | **16 equal, 0 named gaps**; coverage **31/4457 (0.69%)** | C7.1 paired spec + integer-literal key + fold/reduce + plain/guarded count/sum + mapped-sum quotient; raw coverage is a diagnostic |
 | Equivalence | **2 axioms** (`sort_then_first -> argmin`, identity map) + **Pareto extraction** + **certificate in `simplify`** (proof steps, 121-case oracle, realization); proof replayed, a tampered step fails | S1.1/S1.3 slice: union-find + `App` congruence over `CoreIR`; AC and the full axiom library are open |
 | Generalization | **1 real pair**: `fold(…,"sum")`, **2 distinctions**, specializes back; unrelated refused | S2.1 slice: Plotkin LGG over `CoreIR`; e-class awareness is `S1.1` |
