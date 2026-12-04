@@ -2152,6 +2152,18 @@ parser-only scan cannot distinguish another type's `get`. The method pass waits
 on an LSP-validated reference count plus a covering test; the shipped law stays
 parser-only and free-function-only.
 
+**C7.111 the code core's mechanism names a step, not the operation (measured
+dogfood gap, 2026-12-04).** `rheo receipt --assess
+crates/rheo-reason/src/code_source.rs:reduce_forwarders --core` reports the
+contract correctly (`takes 1 argument; returns (String, Vec<String>)`) but the
+mechanism as `sets reduced over &names`, a loop binding. The essential operation
+is "elide private forwarding wrappers and identities and substitute calls." The
+93.7% core is a contract + first step, not a purpose; this is the code analogue
+of the prose core's 0.71%. Next law: a core mechanism is the **distinct
+operations the body composes** (local calls, effects, and the fold they
+realize), or a named refusal when no dominant operation exists; a loop variable
+is never the mechanism.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,

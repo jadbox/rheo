@@ -873,6 +873,13 @@ essential mechanism, and drops the body. It is the assess report under a
 `lossy: true` receipt with source/core characters, not a second parser and not
 runnable code; a rewrite still needs a test oracle.
 
+The mechanism is the **operations the body composes** — its local calls, its
+effects, and the fold they realize — not its first loop binding. A binding
+(`sets reduced over names`) says where a value goes, not what the function does;
+when no dominant operation can be named, the core refuses rather than report a
+step as the law. This is the code analogue of the prose core's boundary: a
+distillation must name the operation, not a sentence that happens to be first.
+
 **A contradiction needs a shared predicate, not just a subject.** Two empty
 states, or one empty object and one non-empty object, are different states, not
 a denial. An illogicality receipt carries the two cited spans, the kind, the
