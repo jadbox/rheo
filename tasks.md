@@ -16,7 +16,7 @@
 
 | surface | figure | note |
 | --- | --- | --- |
-| Gate | **715 green**, 289 binaries (24 heavy, 262 light) | clean `f6b01953`; 842.0s/113.5s; 180s suite ceiling |
+| Gate | **716 green**, 289 binaries (24 heavy, 262 light) | clean `9fbcebe7`; 824.2s/110.5s; 180s suite ceiling |
 | One order | **16 equal, 0 named gaps**; coverage **31/4457 (0.69%)** | C7.1 paired spec + integer-literal key + fold/reduce + plain/guarded count/sum + mapped-sum quotient; raw coverage is a diagnostic |
 | Equivalence | **1 axiom** (`sort_then_first -> argmin`) + **Pareto extraction** (N log N/Linear -> Linear/Const); proof replayed, a tampered step fails | S1.1/S1.3 slice: union-find + `App` congruence over `CoreIR`; the extraction is the Pareto minimum; AC and the axiom library are open |
 | Generalization | **1 real pair**: `fold(…,"sum")`, **2 distinctions**, specializes back; unrelated refused | S2.1 slice: Plotkin LGG over `CoreIR`; e-class awareness is `S1.1` |
