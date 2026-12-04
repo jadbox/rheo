@@ -1133,6 +1133,19 @@ review rules for every change.
     Falsifier: Dimatis is derived without a matching particular, or an
     existential is derived from universals alone.
 
+112. **The natural Wikipedia syllogism page fires its chain.**
+    Re-ran `en.wikipedia.org/wiki/Syllogism` (fetched at C7.68) with the current
+    fragment: **135 admitted, 5 entailed, 2 kind-of chains, sound** (was 130
+    admitted, 0 chains). The witness is `Socrates is a man.` + `All men are
+    mortals.` -> `Socrates is mortal.`, which the page states twice. The
+    bookdown categorical-logic page is **66 admitted, 3 entailed, 0 chains**: its
+    `All dogs are animals` conclusion is glued to the following clause (no
+    terminal), a named extraction boundary. The WPI worksheet is 109 admitted /
+    26 entailed / 3 kind; the studylib worksheet is 41 admitted / 2 entailed
+    (Celarent + Cesare). The Undivided is unchanged **18/2,533**, sound.
+    Falsifier: a natural syllogism with clean premises and a stated conclusion
+    fails the chain, or a polluted conclusion is counted as a chain.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

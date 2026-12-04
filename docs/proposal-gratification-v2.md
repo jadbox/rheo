@@ -1912,6 +1912,17 @@ which the chain rule already handles when stated. The studylib worksheet is **41
 admitted, 2 entailed (Celarent + Cesare), 0 Dimatis, 0 Bramantip, sound**; the
 Undivided is **18/2,533**, 0 Dimatis, sound; the taxonomies are unchanged.
 
+**C7.90 the natural Wikipedia syllogism page fires its chain (measured
+2026-12-04).** Re-ran `en.wikipedia.org/wiki/Syllogism` (fetched at C7.68) with
+the current fragment: **135 admitted, 5 entailed, 2 kind-of chains, sound** (was
+130 admitted, 0 chains). The witness is `Socrates is a man.` + `All men are
+mortals.` -> `Socrates is mortal.`, which the page states twice. The bookdown
+categorical-logic page is **66 admitted, 3 entailed, 0 chains**: its `All dogs
+are animals` conclusion is glued to the following clause (no terminal), a named
+extraction boundary. The WPI worksheet is 109 admitted / 26 entailed / 3 kind;
+the studylib worksheet is 41 admitted / 2 entailed (Celarent + Cesare). The
+Undivided is unchanged **18/2,533**, sound.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,
