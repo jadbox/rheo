@@ -1775,6 +1775,16 @@ review rules for every change.
     cross-domain match needs a predicate outside the pack, or the claim's law
     set is not required in full.
 
+162. **The LGG specializes back; a bare variable is a refusal.**
+    `anti_unify::generalize` computes the Plotkin LGG over `CoreIR` with shared
+    metavariables, and `apply(term, left/right)` returns each original. A term
+    with no shared structure is refused, not returned as a variable. Measured:
+    two real bodies (`returns the sum of values` and the mapped sum) generalize
+    to `fold(lit:"0","source"("?0","?1"),"sum")` with **2 distinctions** and
+    specialize back exactly; a sum and a quotient are refused. Falsifier: a
+    specialization differs from its input, or an unrelated pair yields a
+    variable.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

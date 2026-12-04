@@ -14,6 +14,7 @@
 
 pub mod adapter;
 pub mod aliases;
+pub mod anti_unify;
 pub mod block;
 pub mod candidates;
 pub mod canonical;

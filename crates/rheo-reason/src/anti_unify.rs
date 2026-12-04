@@ -1,0 +1,426 @@
+//! Generalization: the dual of unification, over `CoreIR`.
+//!
+//! `generalize(a, b)` computes the least general generalization (Plotkin LGG)
+//! of two terms and the two substitutions that specialize it back. The law is
+//! the pair:
+//!
+//! ```text
+//! apply(generalize(a, b).term, .left)  == a
+//! apply(generalize(a, b).term, .right) == b
+//! ```
+//!
+//! A term without a shared atom is not a generalization: `generalize` refuses
+//! it (`None`) rather than returning a bare variable, because a vacuous
+//! abstraction is a distinction destroyed, not a law found (rule 131).
+//!
+//! This is the `CoreIR` slice of S2.1. E-class-aware LGG and the
+//! distinction-reduction scorer wait on the e-graph (`S1.1`).
+
+use crate::core_ir::{Atom, CoreIR, Fold, Law, Loop, Node};
+use std::collections::BTreeMap;
+
+/// A specialization: a metavariable (`?0`, `?1`, ...) to the term it stands
+/// for. Source variables (`_0`) are not metavariables and are never bound
+/// here unless a generalization names them, which it does not.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Subst(pub BTreeMap<String, CoreIR>);
+
+/// A least general generalization with its two specializations.
+#[derive(Debug, Clone)]
+pub struct Generalization {
+    pub term: CoreIR,
+    pub left: Subst,
+    pub right: Subst,
+}
+
+/// The least general generalization of two terms, or the named refusal when
+/// the only common structure is a bare variable.
+pub fn generalize(left: &CoreIR, right: &CoreIR) -> Option<Generalization> {
+    let mut context = Context::default();
+    let term = lgg(left, right, &mut context);
+    if matches!(term.node, Node::Atom(Atom::Var(_))) {
+        return None;
+    }
+    let left_subst = Subst(
+        context
+            .terms
+            .iter()
+            .map(|(name, (left, _))| (name.clone(), left.clone()))
+            .collect(),
+    );
+    let right_subst = Subst(
+        context
+            .terms
+            .iter()
+            .map(|(name, (_, right))| (name.clone(), right.clone()))
+            .collect(),
+    );
+    Some(Generalization {
+        term,
+        left: left_subst,
+        right: right_subst,
+    })
+}
+
+/// Specialize a generalized term. An unbound metavariable stays itself; every
+/// metavariable the LGG introduced is bound by construction.
+pub fn apply(term: &CoreIR, subst: &Subst) -> CoreIR {
+    if let Node::Atom(Atom::Var(name)) = &term.node
+        && let Some(bound) = subst.0.get(name)
+    {
+        return bound.clone();
+    }
+    let node = match &term.node {
+        Node::Atom(atom) => Node::Atom(atom.clone()),
+        Node::App { op, args } => Node::App {
+            op: op.clone(),
+            args: args.iter().map(|arg| apply(arg, subst)).collect(),
+        },
+        Node::Let { name, value, body } => Node::Let {
+            name: name.clone(),
+            value: Box::new(apply(value, subst)),
+            body: Box::new(apply(body, subst)),
+        },
+        Node::Branch { guard, then, other } => Node::Branch {
+            guard: Box::new(apply(guard, subst)),
+            then: Box::new(apply(then, subst)),
+            other: Box::new(apply(other, subst)),
+        },
+        Node::Fold(fold) => Node::Fold(Fold {
+            init: fold.init.as_ref().map(|init| Box::new(apply(init, subst))),
+            source: Box::new(apply(&fold.source, subst)),
+            step: fold.step.clone(),
+            params: fold
+                .params
+                .iter()
+                .map(|param| apply(param, subst))
+                .collect(),
+            guard: fold
+                .guard
+                .as_ref()
+                .map(|guard| Box::new(apply(guard, subst))),
+        }),
+        Node::Loop(loop_) => Node::Loop(Loop {
+            header: Box::new(apply(&loop_.header, subst)),
+            body: Box::new(apply(&loop_.body, subst)),
+            completion: loop_
+                .completion
+                .as_ref()
+                .map(|completion| Box::new(apply(completion, subst))),
+        }),
+        Node::Seq(items) => Node::Seq(items.iter().map(|item| apply(item, subst)).collect()),
+        Node::Law(law) => Node::Law(Law {
+            quantifiers: law.quantifiers.clone(),
+            guard: law
+                .guard
+                .as_ref()
+                .map(|guard| Box::new(apply(guard, subst))),
+            body: Box::new(apply(&law.body, subst)),
+            modality: law.modality.clone(),
+            interval: law.interval,
+            span: law.span.clone(),
+        }),
+    };
+    CoreIR {
+        node,
+        span: term.span.clone(),
+    }
+}
+
+#[derive(Default)]
+struct Context {
+    /// A metavariable is shared by every occurrence of the same differing pair.
+    names: BTreeMap<(String, String), String>,
+    terms: BTreeMap<String, (CoreIR, CoreIR)>,
+    next: usize,
+}
+
+impl Context {
+    fn var(&mut self, left: &CoreIR, right: &CoreIR) -> CoreIR {
+        let key = (left.key(), right.key());
+        let name = if let Some(name) = self.names.get(&key) {
+            name.clone()
+        } else {
+            let name = format!("?{}", self.next);
+            self.next += 1;
+            self.names.insert(key, name.clone());
+            self.terms
+                .insert(name.clone(), (left.clone(), right.clone()));
+            name
+        };
+        CoreIR::var(name)
+    }
+}
+
+fn lgg(left: &CoreIR, right: &CoreIR, context: &mut Context) -> CoreIR {
+    if left.key() == right.key() {
+        return left.clone();
+    }
+    match (&left.node, &right.node) {
+        (Node::Atom(_), Node::Atom(_)) => context.var(left, right),
+        (
+            Node::App {
+                op: left_op,
+                args: left_args,
+            },
+            Node::App {
+                op: right_op,
+                args: right_args,
+            },
+        ) if left_op == right_op && left_args.len() == right_args.len() => CoreIR {
+            node: Node::App {
+                op: left_op.clone(),
+                args: left_args
+                    .iter()
+                    .zip(right_args)
+                    .map(|(left, right)| lgg(left, right, context))
+                    .collect(),
+            },
+            span: None,
+        },
+        (
+            Node::Let {
+                name: left_name,
+                value: left_value,
+                body: left_body,
+            },
+            Node::Let {
+                name: right_name,
+                value: right_value,
+                body: right_body,
+            },
+        ) if left_name == right_name => CoreIR {
+            node: Node::Let {
+                name: left_name.clone(),
+                value: Box::new(lgg(left_value, right_value, context)),
+                body: Box::new(lgg(left_body, right_body, context)),
+            },
+            span: None,
+        },
+        (
+            Node::Branch {
+                guard: left_guard,
+                then: left_then,
+                other: left_other,
+            },
+            Node::Branch {
+                guard: right_guard,
+                then: right_then,
+                other: right_other,
+            },
+        ) => CoreIR {
+            node: Node::Branch {
+                guard: Box::new(lgg(left_guard, right_guard, context)),
+                then: Box::new(lgg(left_then, right_then, context)),
+                other: Box::new(lgg(left_other, right_other, context)),
+            },
+            span: None,
+        },
+        (Node::Fold(left_fold), Node::Fold(right_fold)) => {
+            fold_lgg(left_fold, right_fold, left, right, context)
+        }
+        (Node::Loop(left_loop), Node::Loop(right_loop)) => loop_lgg(left_loop, right_loop, context),
+        (Node::Seq(left_items), Node::Seq(right_items))
+            if left_items.len() == right_items.len() =>
+        {
+            CoreIR::seq(
+                left_items
+                    .iter()
+                    .zip(right_items)
+                    .map(|(left, right)| lgg(left, right, context))
+                    .collect(),
+            )
+        }
+        (Node::Law(left_law), Node::Law(right_law))
+            if left_law.quantifiers == right_law.quantifiers
+                && left_law.modality == right_law.modality
+                && left_law.interval == right_law.interval =>
+        {
+            let guard = match (&left_law.guard, &right_law.guard) {
+                (Some(left), Some(right)) => Some(Box::new(lgg(left, right, context))),
+                (None, None) => None,
+                _ => return context.var(left, right),
+            };
+            CoreIR {
+                node: Node::Law(Law {
+                    quantifiers: left_law.quantifiers.clone(),
+                    guard,
+                    body: Box::new(lgg(&left_law.body, &right_law.body, context)),
+                    modality: left_law.modality.clone(),
+                    interval: left_law.interval,
+                    span: left_law.span.clone(),
+                }),
+                span: None,
+            }
+        }
+        _ => context.var(left, right),
+    }
+}
+
+fn fold_lgg(
+    left: &Fold,
+    right: &Fold,
+    left_node: &CoreIR,
+    right_node: &CoreIR,
+    context: &mut Context,
+) -> CoreIR {
+    if left.step != right.step || left.params.len() != right.params.len() {
+        return context.var(left_node, right_node);
+    }
+    let init = match (&left.init, &right.init) {
+        (Some(left), Some(right)) => Some(Box::new(lgg(left, right, context))),
+        (None, None) => None,
+        _ => return context.var(left_node, right_node),
+    };
+    let guard = match (&left.guard, &right.guard) {
+        (Some(left), Some(right)) => Some(Box::new(lgg(left, right, context))),
+        (None, None) => None,
+        _ => return context.var(left_node, right_node),
+    };
+    CoreIR {
+        node: Node::Fold(Fold {
+            init,
+            source: Box::new(lgg(&left.source, &right.source, context)),
+            step: left.step.clone(),
+            params: left
+                .params
+                .iter()
+                .zip(&right.params)
+                .map(|(left, right)| lgg(left, right, context))
+                .collect(),
+            guard,
+        }),
+        span: None,
+    }
+}
+
+fn loop_lgg(left: &Loop, right: &Loop, context: &mut Context) -> CoreIR {
+    let completion = match (&left.completion, &right.completion) {
+        (Some(left), Some(right)) => Some(Box::new(lgg(left, right, context))),
+        (None, None) => None,
+        _ => {
+            return context.var(
+                &CoreIR {
+                    node: Node::Loop(left.clone()),
+                    span: None,
+                },
+                &CoreIR {
+                    node: Node::Loop(right.clone()),
+                    span: None,
+                },
+            );
+        }
+    };
+    CoreIR {
+        node: Node::Loop(Loop {
+            header: Box::new(lgg(&left.header, &right.header, context)),
+            body: Box::new(lgg(&left.body, &right.body, context)),
+            completion,
+        }),
+        span: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::synth_body::{Body, Reduction, Transform};
+
+    fn reduce(collection: &str, value: &str) -> CoreIR {
+        let transform = Transform {
+            collection: collection.to_string(),
+            filter: None,
+            map: Some(("item".to_string(), value.to_string())),
+            map_ref: false,
+            fallible: false,
+            copied: false,
+            cloned: false,
+            prefix: Vec::new(),
+            binders: None,
+        };
+        Body::Reduce {
+            collection: collection.to_string(),
+            reduction: Reduction::Sum,
+            transform,
+            identity: Some("0".to_string()),
+        }
+        .lower()
+    }
+
+    #[test]
+    fn the_lgg_specializes_back_to_both_bodies() {
+        let left = reduce("items", "item.cents");
+        let right = reduce("entries", "entry.cents");
+        let generalization = generalize(&left, &right).expect("a shared reduction");
+        assert_eq!(
+            apply(&generalization.term, &generalization.left).key(),
+            left.key()
+        );
+        assert_eq!(
+            apply(&generalization.term, &generalization.right).key(),
+            right.key()
+        );
+        assert!(
+            generalization.term.key().contains("fold"),
+            "the shared structure is the fold: {}",
+            generalization.term.key()
+        );
+    }
+
+    #[test]
+    fn identical_terms_generalize_to_themselves() {
+        let term = reduce("items", "item.cents");
+        let generalization = generalize(&term, &term).expect("identity");
+        assert!(generalization.left.0.is_empty(), "no metavariable");
+        assert_eq!(generalization.term.key(), term.key());
+    }
+
+    #[test]
+    fn an_unrelated_pair_is_refused() {
+        let fold = reduce("items", "item.cents");
+        let quote = Body::Quote {
+            value: "a + b".to_string(),
+        }
+        .lower();
+        assert!(
+            generalize(&fold, &quote).is_none(),
+            "a bare variable is not a law"
+        );
+    }
+
+    #[test]
+    fn a_law_generalizes_its_body() {
+        let left = CoreIR {
+            node: Node::Law(Law {
+                quantifiers: vec!["x".to_string()],
+                guard: Some(Box::new(CoreIR::lit("x is empty"))),
+                body: Box::new(CoreIR::lit("None")),
+                modality: "must".to_string(),
+                interval: None,
+                span: None,
+            }),
+            span: None,
+        };
+        let right = CoreIR {
+            node: Node::Law(Law {
+                quantifiers: vec!["x".to_string()],
+                guard: Some(Box::new(CoreIR::lit("x is empty"))),
+                body: Box::new(CoreIR::lit("Some(x)")),
+                modality: "must".to_string(),
+                interval: None,
+                span: None,
+            }),
+            span: None,
+        };
+        let generalization = generalize(&left, &right).expect("shared guard");
+        assert_eq!(
+            apply(&generalization.term, &generalization.left).key(),
+            left.key()
+        );
+        assert_eq!(
+            apply(&generalization.term, &generalization.right).key(),
+            right.key()
+        );
+        assert_eq!(generalization.left.0.len(), 1, "one distinction: the body");
+    }
+}

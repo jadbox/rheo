@@ -166,7 +166,11 @@ impl CoreIR {
                     out.push_str(&format!("{text:?}"));
                 }
                 Atom::Var(name) => {
-                    out.push('?');
+                    // A source variable is `?_0`; a generalization's
+                    // metavariable already carries its `?` (`?0`).
+                    if !name.starts_with('?') {
+                        out.push('?');
+                    }
                     out.push_str(&format!("{name:?}"));
                 }
                 Atom::Place(name) => {
