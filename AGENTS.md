@@ -1352,6 +1352,15 @@ review rules for every change.
     law; the C7.101 wrapper cut is the first code reduction. Falsifier: a code
     projection needs a second law, or a paired fixture's `Spec` differs.
 
+128. **A doc-comment example is not the contract.**
+    The code projection of C7.104. A Rust function with a `/// # Examples`
+    fenced block explains exactly as the bare function; the example is **shown**,
+    not the contract. The paired fixture `a_doc_example_is_not_the_contract`
+    (disjoint `crates/rheo-rust/tests/one_order_example.rs`) asserts the equality.
+    This is the one-order proof: the prose example is a candidate; the code doc
+    example is not the contract. Falsifier: a doc example changes the
+    explanation/contract, or the bare and doc-example explanations differ.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

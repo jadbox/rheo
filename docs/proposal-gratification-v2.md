@@ -2093,6 +2093,14 @@ lexer, block splitter, and statement table; the mechanism lives in the engine. A
 are the same operation iff `Body::key()` / `Spec` is equal. A second code
 optimizer is not the design.
 
+**C7.106 a doc-comment example is not the contract (landed 2026-12-04).**
+The code projection of C7.104. A Rust function with a `/// # Examples` fenced
+block explains exactly as the bare function; the example is **shown**, not the
+contract. The paired fixture `a_doc_example_is_not_the_contract` (disjoint
+`crates/rheo-rust/tests/one_order_example.rs`) asserts the equality. This is the
+one-order proof: the prose example is a candidate; the code doc example is not
+the contract.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,
