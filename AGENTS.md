@@ -1297,6 +1297,18 @@ review rules for every change.
     redundant feature. Falsifier: a wrapper returns, or the adapter reaches past
     the thin API.
 
+124. **A dense five-level hierarchy reduces by two-thirds.**
+    `crates/rheo-read/tests/gold/claim-dense.md` has 15 direct definitions (5
+    base edges + 10 shortcuts). Measured: **reduction 5, redundant 10 (66.7%),
+    10 removed, roots 6, sound**; the chain cuts the 2-step shortcuts and the
+    `transitive-reduction` cuts the longer ones (10 reduction edges). The core is
+    the 5 base distinctions. This **demonstrates** the >60% reduction on an
+    overcomplex closed hierarchy; it does **not** measure the prevalence on real
+    projects (canonical crates 0%; class 45.2%; Undivided 0%). The 25-50% **code**
+    cut still needs a product target. Test:
+    `a_dense_hierarchy_reduces_by_two_thirds`. Falsifier: the reduction changes
+    the closure or the render is unsound.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

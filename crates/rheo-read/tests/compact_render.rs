@@ -1509,6 +1509,40 @@ fn the_reduction_cuts_a_deeper_redundant_premise() {
 }
 
 #[test]
+fn a_dense_hierarchy_reduces_by_two_thirds() {
+    let Some(wordnet) = load_wordnet() else {
+        return;
+    };
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/gold/claim-dense.md");
+    let text = fs::read_to_string(path).expect("dense hierarchy");
+    let report = compact_prose(&text, &wordnet, None, CompactOptions::default())
+        .expect("compact dense hierarchy");
+    assert_eq!(report.closure.direct, 15, "{:?}", report.closure);
+    assert_eq!(report.closure.reduction, 5, "{:?}", report.closure);
+    assert_eq!(report.closure.redundant, 10, "{:?}", report.closure);
+    assert!(
+        report.closure.redundant * 3 >= report.closure.direct * 2,
+        "the reduction is at least two thirds: {:?}",
+        report.closure
+    );
+    assert_eq!(report.entailed_count, 10, "{:?}", report.entailments);
+    assert_eq!(report.entailed_sentence_count, 10);
+    let reduction = report
+        .entailments
+        .iter()
+        .filter(|edge| edge.rule_id == "transitive-reduction")
+        .count();
+    assert_eq!(reduction, 10);
+    assert!(report.invariance.sound, "{:?}", report.invariance);
+    println!(
+        "dense: {} redundant / {} direct = {:.1}%",
+        report.closure.redundant,
+        report.closure.direct,
+        100.0 * report.closure.redundant as f64 / report.closure.direct as f64
+    );
+}
+
+#[test]
 fn the_go_book_is_sound() {
     let Some(wordnet) = load_wordnet() else {
         return;

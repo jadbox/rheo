@@ -2046,6 +2046,16 @@ impls, or feature gates (`init_log` is a cfg seam); the engine's adapters had th
 real forwarding wrappers. This is a real multi-line cut but not a 25-50%
 feature rewrite; that still needs a product with a genuinely redundant feature.
 
+**C7.102 a dense five-level hierarchy reduces by two-thirds (landed
+2026-12-04).** `crates/rheo-read/tests/gold/claim-dense.md` has 15 direct
+definitions (5 base edges + 10 shortcuts). Measured: **reduction 5, redundant 10
+(66.7%), 10 removed, roots 6, sound**; the chain cuts the 2-step shortcuts and
+the `transitive-reduction` cuts the longer ones. The core is the 5 base
+distinctions. This **demonstrates** the >60% reduction on an overcomplex closed
+hierarchy; it does **not** measure the prevalence on real projects (canonical
+crates 0%; class 45.2%; Undivided 0%). The 25-50% **code** cut still needs a
+product target.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,
