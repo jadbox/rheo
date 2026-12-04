@@ -1,5 +1,7 @@
 # Proposal v2 — The Move Calculus: repair, fold, and prose under one witness
 
+> **Archived 2026-12-04.** The open tasks are merged into [`tasks.md`](../tasks.md); this file is the design record (the move calculus, the amendments, the best-bang table). Do not add new tasks here. The live checklist is `tasks.md`.
+
 **Status:** proposed. Phase 0 counters first; R1 ships only the slices a counter
 names. No code before G0. **Amendment A6 (2026-12-03):** the measured slices
 under A2/A4/A5 have landed — 4.15 (operator run, token comments, deferred-slot
@@ -2281,3 +2283,39 @@ is the record):
   the lost-number defect is 10.7); they add no new top-level number.
 - Do not add a new top-level next-work number until Phase 0 names a consumer.
   The program row is enough for consideration.
+
+## 16. Current work (2026-12-04) — the one-order additions
+
+The dream is one order, two projections: a prose sentence and its code body are
+the same operation, and every law is a paired fixture. The recent measured work
+adds these tasks and boundaries:
+
+- [x] **C7.108 automatic call-chain reduction.** `code_source::{forwarder,
+  identity, reduce_forwarders}` elides a private forwarding wrapper or identity
+  and substitutes calls. Dense fixture **35 -> 11 lines (68.6%)**, crate test
+  green; guards: public/method/statement/reordered/doc/value-used/cycle/`main`.
+- [x] **C7.109 a single-use helper is a distinction, not a redundancy.** 117
+  candidates; inlining `is_pronoun(word)` replaces a name with a 32-line table.
+  Only a pure alias is elided.
+- [x] **C7.110 a method alias needs the receiver's type.** The parser-only law
+  refuses it; an LSP-validated reference count is the oracle.
+- [x] **C7.111/C7.112 the code core composes its operations.** `mechanism_summary`
+  returns `composes `a`, `b`…`; `reduce_forwarders` now names its operations, not
+  `sets reduced over &names`. `ops.rs` core **94.1%**, 21 compositions; a call
+  inside a string is data.
+- [x] **C7.113 a real product's line-law preview is ~6%, not 25–50%.**
+  `dzoglang2d/grid.rs`: 67 removed / 48 added, net -19 of 311.
+- [ ] **P0.1 A genuine feature-level cut in rheo itself.** The 25–50% criterion
+  needs a redundant **feature** and a green suite. Survey: `rheo-riddle` (3,436
+  lines, no path consumer; its own binary/experiment), `rheo-catalog` (340, no
+  consumer; a stated foundation), `audit --dead-code` 0 in `rheo-serve`/`rheo-cli`.
+  Measure a feature cut or name the refusal; do not call a ~6% line-law preview
+  the core.
+- [ ] **P0.2 The closed factual corpus.** The Undivided is 0.71% because it states
+  no closure; a corpus that states its conclusions is the only way to test the
+  deductive core at scale.
+- [ ] **P0.3 The one-order paired-fixture gate.** A prose sentence and its adapter
+  body are the same operation iff `Body::key()`/`Spec` is equal; the C7.1 table is
+  **10 equal, 1 named gap** (typed commutativity).
+- [ ] **P0.4 Real-world usage.** Refusal `next`, safe-by-default, `rheo doctor`,
+  policy file, latency guard (P7.1–P7.5).
