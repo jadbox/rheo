@@ -774,6 +774,12 @@ contradiction. A past-tense action with no year across pages is a **revision
 candidate**, not a denial: the narrative may have moved between the spans. A
 genuine state contradiction is not downgraded without an interval.
 
+A **pedagogical example** has the same shape: a heading (`Invalid example`,
+`Valid example`) or a quoted example marks the following claims as examples, not
+factual premises. A reduction or chain must not use an example's conclusion as a
+premise; a logic worksheet is a text *about* arguments, not a closed factual
+spec.
+
 **`never ... without ...` is a necessary condition, not a denial.** "A clause is
 never asserted without a span" does not contradict "The clause is a span." The
 negative fact is a condition on assertion, not a negative predicate; it is not a

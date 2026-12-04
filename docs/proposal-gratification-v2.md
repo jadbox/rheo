@@ -2056,6 +2056,19 @@ hierarchy; it does **not** measure the prevalence on real projects (canonical
 crates 0%; class 45.2%; Undivided 0%). The 25-50% **code** cut still needs a
 product target.
 
+**C7.103 a logic worksheet's invalid examples are not factual premises
+(measured soundness refusal, 2026-12-04).** The WPI worksheet's reduction has 4
+pairs: `fido -> mammal via dog`, `penguin -> animal via bird`, `poodle -> animal
+via mammal` (valid), and **`poodle -> dog via beagle`** (invalid): the `poodle ->
+beagle` premise is the conclusion of the worksheet's **invalid** Example 18. The
+reduction treats every stated claim as a premise; the "Invalid example" label is
+meta-discourse, not a claim. The `poodle -> dog` cut is **unsound** without an
+assertion context; the read-only count (4/22 = 18%) is not a factual core. The
+closed factual corpora (class 80/66, dense 5/10) are the sound reduction sources;
+the natural worksheet is pedagogical. This is the **quoted-speech analogue**
+(rule 51): an example is attributed, not asserted. The whitepaper records the
+pedagogical-example law.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,

@@ -1309,6 +1309,21 @@ review rules for every change.
     `a_dense_hierarchy_reduces_by_two_thirds`. Falsifier: the reduction changes
     the closure or the render is unsound.
 
+125. **A logic worksheet's invalid examples are not factual premises.**
+    The WPI worksheet's reduction has 4 pairs: `fido -> mammal via dog`, `penguin
+    -> animal via bird`, `poodle -> animal via mammal` (valid), and **`poodle ->
+    dog via beagle`** (invalid): the `poodle -> beagle` premise is the conclusion
+    of the worksheet's **invalid** Example 18. The reduction treats every stated
+    claim as a premise; the "Invalid example" label is meta-discourse, not a
+    claim. The `poodle -> dog` cut is **unsound** without an assertion context;
+    the read-only count (4/22 = 18%) is not a factual core. The closed factual
+    corpora (class 80/66, dense 5/10) are the sound reduction sources; the
+    natural worksheet is pedagogical. This is the **quoted-speech analogue**
+    (rule 51): an example is attributed, not asserted. **Next law:** an
+    example/section context (heading or quote) marks the following claims as
+    examples, not factual premises. Falsifier: a reduction cut uses an invalid
+    example's conclusion as a premise.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
