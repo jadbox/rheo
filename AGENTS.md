@@ -1634,12 +1634,17 @@ review rules for every change.
     a call, or snake_case; not a prose word, a type, a number, or a hash),
     matches them to every body, and reports both sides of the frontier: the
     guide's operation-shaped names with no body, and the operation basis with no
-    guide name. Measured: `rheo ./` **149 anchors / 106 operation-shaped / 171
-    matched bodies / 58 declared-with-no-body**, 25 of 30 operations undeclared;
-    `dzog3d` **44/32/6/26**, 4 of 5. The map is lexical; a type or command is
-    not an operation, and a matched name is a review item, not a proof.
-    Falsifier: a prose word in backticks is a declared operation, or an
-    undeclared operation is called a proof.
+    guide name. The match is a **class** check, not only a name: an anchor that
+    reaches an operation body is a checked law; one that reaches a
+    quoted/sequence/control body is a **two-citation finding** (guide
+    path:line, body file:name/class); one that reaches no body is a missing
+    law. Measured: `rheo ./` **212 anchors, 0 checked operations, 74
+    named-non-operations, 80 declared-with-no-body**, 24 of 30 operations
+    undeclared; `dzog3d` **44/0/6/26**, 4 of 5. The guide names functions the
+    reader quotes or classifies; the next law is to admit those shapes as
+    operations or map the claims to the operation contracts. Falsifier: a prose
+    word in backticks is a declared operation, a named non-operation is called a
+    checked law, or an undeclared operation is called a proof.
 
 ## Working method
 
