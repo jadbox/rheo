@@ -180,17 +180,27 @@ fn split_clauses(sentence: &str, verbs: &BTreeSet<String>) -> Vec<String> {
         // coordination (`a, b, and c`) does not.
         let mut rest = trimmed;
         loop {
-            let split_at = [", whereas ", ", but ", ", so ", ", and ", " just as "]
+            let split_at = [", whereas ", ", but ", ", so ", ", and ", " just as ", ": "]
                 .iter()
                 .filter_map(|sep| {
                     rest.find(sep).and_then(|idx| {
-                        if matches!(*sep, ", and " | " just as ") {
-                            let left = &rest[..idx];
-                            let right = &rest[idx + sep.len()..];
-                            (has_verb(left) && has_verb(right)).then_some((idx, sep.len()))
-                        } else {
-                            Some((idx, sep.len()))
-                        }
+                        let left = &rest[..idx];
+                        let right = &rest[idx + sep.len()..];
+                        let guarded = match *sep {
+                            ", and " | " just as " => has_verb(left) && has_verb(right),
+                            // A colon introduces a claim only after a
+                            // cataphoric lead-in (`the following syllogism:`),
+                            // never a dialogue or thought frame (`He thought:`).
+                            ": " => {
+                                !rest.contains('"')
+                                    && !rest.contains('\u{201c}')
+                                    && !rest.contains('\u{201d}')
+                                    && is_cataphoric_lead_in(left)
+                                    && has_verb(right)
+                            }
+                            _ => true,
+                        };
+                        guarded.then_some((idx, sep.len()))
                     })
                 })
                 .min_by_key(|(idx, _)| *idx);
@@ -210,6 +220,56 @@ fn split_clauses(sentence: &str, verbs: &BTreeSet<String>) -> Vec<String> {
         }
     }
     parts
+}
+
+/// A cataphoric lead-in noun announces the clause after a colon
+/// (`the following syllogism: ...`); a dialogue or thought frame does not.
+fn is_cataphoric_lead_in(text: &str) -> bool {
+    text.split_whitespace()
+        .last()
+        .map(|word| {
+            word.trim_matches(|ch: char| !ch.is_alphanumeric())
+                .to_lowercase()
+        })
+        .is_some_and(|word| {
+            matches!(
+                word.as_str(),
+                "following"
+                    | "follows"
+                    | "structure"
+                    | "example"
+                    | "examples"
+                    | "syllogism"
+                    | "syllogisms"
+                    | "form"
+                    | "forms"
+                    | "rule"
+                    | "rules"
+                    | "step"
+                    | "steps"
+                    | "way"
+                    | "ways"
+                    | "definition"
+                    | "definitions"
+                    | "claim"
+                    | "claims"
+                    | "argument"
+                    | "arguments"
+                    | "premise"
+                    | "premises"
+                    | "conclusion"
+                    | "conclusions"
+                    | "list"
+                    | "taxonomy"
+                    | "hierarchy"
+                    | "spec"
+                    | "specification"
+                    | "principle"
+                    | "principles"
+                    | "law"
+                    | "laws"
+            )
+        })
 }
 
 fn has_negation(tokens: &[String]) -> bool {
@@ -391,8 +451,20 @@ fn is_copula_token(token: &str) -> bool {
 }
 
 /// A subject span that keeps a leading determiner when it coordinates two
-/// nouns (`a and b`, not `and b`); otherwise the ordinary noun phrase.
+/// nouns (`a and b`, not `and b`); otherwise the ordinary noun phrase. A
+/// leading inferential adverb (`Therefore, camels are animals`) is discourse,
+/// not part of the subject.
 fn subject_phrase(tokens: &[String]) -> String {
+    let mut start = 0;
+    while start < tokens.len()
+        && matches!(
+            tokens[start].as_str(),
+            "therefore" | "thus" | "hence" | "consequently" | "accordingly"
+        )
+    {
+        start += 1;
+    }
+    let tokens = &tokens[start..];
     if tokens.len() >= 2 && is_determiner(&tokens[0]) && matches!(tokens[1].as_str(), "and" | "or")
     {
         let mut end = tokens.len();
@@ -1538,6 +1610,21 @@ mod tests {
                 "{sentence}: expected {kind}: {parsed:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_cataphoric_lead_in_splits_but_a_thought_frame_does_not() {
+        let lead = parse_sentence("The following syllogism: a dog is a mammal.", 1, &verbs());
+        assert!(
+            lead.iter()
+                .any(|parse| parse.subject == "dog" && parse.object == "mammal"),
+            "{lead:?}"
+        );
+        let thought = parse_sentence("He thought: a dog is a mammal.", 1, &verbs());
+        assert!(
+            thought.iter().all(|parse| parse.subject != "dog"),
+            "{thought:?}"
+        );
     }
 
     #[test]

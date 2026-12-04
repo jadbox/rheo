@@ -874,6 +874,21 @@ review rules for every change.
     cataphoric lead-in cue (`following:`, `as follows:`), not a general boundary.
     Falsifier: a colon split loses a reported or narrated event.
 
+93. **A cataphoric lead-in colon splits; a thought frame does not.**
+    A colon introduces a claim only after a cataphoric lead-in noun
+    (`following`, `structure`, `syllogism`, `example`, `rule`, `step`,
+    `definition`, `claim`, `argument`, `premise`, `conclusion`, `taxonomy`,
+    ...), only when the right side has a verb and no quoted speech. A dialogue
+    or thought frame (`He thought: ...`) is refused. A leading
+    `therefore/thus/hence/consequently/accordingly` is stripped from the
+    subject. Measured: Decision Lab **117 admitted, 2 chains, 2 removed,
+    sound**; Dune prompts stay **0.90 (27/30)**; the large taxonomy unchanged
+    (**31 chains / 43.1%**); the Undivided book **18/2,577, 0 chains, sound**
+    (the denominator moves 2,579 -> 2,577 from `therefore`-led normalization;
+    entailed is unchanged). The cue class is a closed lexicon; a lead-in
+    outside it is missed. Falsifier: a lead-in outside the cue class is missed,
+    or a dialogue/thought frame is split.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

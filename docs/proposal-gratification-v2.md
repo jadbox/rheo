@@ -1700,6 +1700,16 @@ reporting/cognition verb list (`said`, `thought`, `wondering`, ...) still leaves
 frames and narrative explanations. A colon split must be a cataphoric lead-in
 cue, not a general boundary.
 
+**C7.71 a cataphoric lead-in colon splits without regressing event prompts
+(landed 2026-12-04).** A colon introduces a claim only after a cataphoric
+lead-in noun (`following`, `structure`, `syllogism`, ...), only when the right
+side has a verb and no quoted speech; a dialogue or thought frame (`He thought:
+...`) is refused. A leading inferential adverb is stripped from the subject.
+Measured: Decision Lab **117 admitted, 2 chains, 2 removed, sound**; Dune
+prompts stay **0.90 (27/30)**; the large taxonomy unchanged (**31 chains /
+43.1%**); the Undivided book **18/2,577, 0 chains, sound** (the denominator
+moves from 2,579; entailed is unchanged). The cue class is a closed lexicon.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,
