@@ -1404,8 +1404,10 @@ review rules for every change.
     legible. The call count is not the criterion; **the body's semantic
     content** is. The forwarder/identity law is the exact boundary: its body
     names nothing new. A single-use helper that states a predicate is kept; the
-    shipped law stays parser-only. Falsifier: a single-use pure alias is not
-    elided, or a named predicate is inlined and the result is less legible.
+    shipped law stays parser-only. A method alias (`self.callee(...)`) needs the
+    receiver's type; the parser-only law refuses it (an LSP-validated reference
+    count is the oracle). Falsifier: a single-use pure alias is not elided, or a
+    named predicate is inlined and the result is less legible.
 
 ## Working method
 

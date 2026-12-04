@@ -2142,6 +2142,16 @@ forwarder/identity law is the exact boundary: its body names nothing new. A
 single-use helper that states a predicate is kept; the shipped law stays
 parser-only.
 
+**C7.110 a pure method alias needs the receiver's type (measured boundary,
+2026-12-04).** `dzoglang2d/crates/dzog-core` previews propose 2/8/3 line-law
+rewrites and **no forwarding-wrapper removal**; its `*_wrapped_at` methods
+branch (`if !periodic { return self.pressure_gradient_at(x, y); }`), so they are
+mechanisms. A true method alias `fn get(&self) -> T { self.read() }` is the same
+law, but substituting `x.get()` -> `x.read()` needs the receiver's type: a
+parser-only scan cannot distinguish another type's `get`. The method pass waits
+on an LSP-validated reference count plus a covering test; the shipped law stays
+parser-only and free-function-only.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,
