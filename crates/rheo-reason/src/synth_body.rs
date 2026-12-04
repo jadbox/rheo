@@ -304,6 +304,19 @@ impl Body {
             Body::ValueReturn { .. } => return Err("control"),
             Body::ValueDispatch { .. } => return Err("control"),
             Body::WriteBackwards { .. } => return Err("effect"),
+            // A statement run with a loop is loop-bearing, not a flat
+            // sequence: the distinction is the operation-bearing denominator,
+            // not a claim that the loop is already an operation.
+            Body::Sequence { stmts, .. }
+                if stmts.iter().any(|stmt| {
+                    matches!(
+                        stmt,
+                        crate::block::Stmt::Loop { .. } | crate::block::Stmt::While { .. }
+                    )
+                }) =>
+            {
+                return Err("loop");
+            }
             Body::Sequence { .. } => return Err("sequence"),
             Body::LoopThen { .. } => return Err("loop"),
         })
@@ -3625,6 +3638,27 @@ mod tests {
         let body = from_spec(&spec).expect("body");
         assert!(matches!(body, Body::Transform(_)));
         assert_eq!(signature("kept", &body).ret, Type::IntSlice);
+    }
+
+    #[test]
+    fn a_sequence_with_a_loop_is_loop_bearing() {
+        let loop_stmt = crate::block::Stmt::Loop {
+            keyword: "for".to_string(),
+            pattern: "x".to_string(),
+            iter: "xs".to_string(),
+            body: Vec::new(),
+            completion: None,
+        };
+        let body = Body::Sequence {
+            stmts: vec![loop_stmt],
+            tail: None,
+        };
+        assert_eq!(body.operation(), Err("loop"));
+        let flat = Body::Sequence {
+            stmts: Vec::new(),
+            tail: None,
+        };
+        assert_eq!(flat.operation(), Err("sequence"));
     }
 
     #[test]
