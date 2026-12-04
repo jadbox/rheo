@@ -1324,6 +1324,20 @@ review rules for every change.
     examples, not factual premises. Falsifier: a reduction cut uses an invalid
     example's conclusion as a premise.
 
+126. **A pedagogical example paragraph is a candidate context.**
+    A paragraph whose **first sentence** is an example heading (`Example N`,
+    `Invalid example`, `Valid example`, `For example:` with a colon) marks its
+    claims as **candidate**, not factual premises. Fixture: the invalid
+    poodle/beagle example is candidate; the `poodle -> dog` reduction is gone;
+    the factual cats chain fires; sound. The **Wikipedia Syllogism** page's "For
+    example" paragraph: its **2 kind chains drop to 0** (admitted 135, entailed
+    1); the C7.90 "2 natural chains" was an **example**, not a factual chain. The
+    **WPI PDF** labels are not paragraph-initial, so its `poodle -> dog via
+    beagle` remains a **named layout limitation**. The class/dense corpora are
+    unchanged (146/66/80; 16/10/5). Test:
+    `an_example_paragraph_is_not_a_factual_premise`. Falsifier: an example claim
+    is admitted as a premise, or a factual paragraph is excluded.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

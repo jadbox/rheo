@@ -307,6 +307,7 @@ pub fn build(text: &str, index: &IndexReport, wordnet: &WordNet) -> GraphReport 
     // An event may be one of several serial predicates in a sentence, so the
     // event projection keeps the full parse set. A claim has one matrix verb
     // per clause, so the claim projection uses the noun-aware selector.
+    let examples = example_sentences(text);
     let event_parses = patterns::parse_text(text, &verbs);
     let proposals = review::propose(&event_parses, wordnet, &roster);
     let parses = patterns::parse_text_with_wordnet(text, &verbs, wordnet);
@@ -328,7 +329,8 @@ pub fn build(text: &str, index: &IndexReport, wordnet: &WordNet) -> GraphReport 
         if !allowed.contains(&proposal.relation) || is_code_like(&proposal.sentence) {
             continue;
         }
-        let speculative = speculative_event(&proposal.sentence, &proposal.verb);
+        let speculative = speculative_event(&proposal.sentence, &proposal.verb)
+            || examples.contains(&(proposal.page, proposal.sentence.clone()));
         let id = event_id(
             &proposal.relation,
             proposal.page,
@@ -419,7 +421,9 @@ pub fn build(text: &str, index: &IndexReport, wordnet: &WordNet) -> GraphReport 
             page: parse.page,
             sentence: parse.sentence.clone(),
             clause: parse.clause.clone(),
-            status: if speculative(&parse.sentence, wordnet) {
+            status: if speculative(&parse.sentence, wordnet)
+                || examples.contains(&(parse.page, parse.sentence.clone()))
+            {
                 "candidate"
             } else {
                 "admitted"
@@ -610,6 +614,35 @@ pub(crate) fn speculative(sentence: &str, wordnet: &WordNet) -> bool {
 /// The event projection keeps the modal law: a modal that precedes the event
 /// verb makes that event hypothetical; a modal in an embedded complement after
 /// the verb (`told Alia that his strength would contain`) does not.
+/// A paragraph whose first sentence is an example heading (`Invalid example`,
+/// `Valid example`, `Example 18`, `For example`) is a pedagogical example: its
+/// claims are shown, not asserted, and are candidates, not premises.
+fn example_sentences(text: &str) -> BTreeSet<(usize, String)> {
+    let mut out = BTreeSet::new();
+    for page in crate::reader::pages(text) {
+        for paragraph in page.text.split("\n\n") {
+            let sentences = crate::reader::sentences(paragraph);
+            let Some(first) = sentences.first() else {
+                continue;
+            };
+            let first = first.trim().to_lowercase();
+            // Only a paragraph-initial heading opens an example; a mid-paragraph
+            // `for example` is a comment, not a context.
+            let heading = first.starts_with("example")
+                || first.starts_with("invalid example")
+                || first.starts_with("valid example")
+                || first.starts_with("examples for practice")
+                || (first.starts_with("for example") && first.ends_with(':'));
+            if heading {
+                for sentence in &sentences {
+                    out.insert((page.number, sentence.clone()));
+                }
+            }
+        }
+    }
+    out
+}
+
 pub(crate) fn speculative_event(sentence: &str, verb: &str) -> bool {
     let tokens: Vec<String> = crate::reader::tokenize(sentence);
     let Some(verb_at) = tokens.iter().position(|token| token == verb) else {

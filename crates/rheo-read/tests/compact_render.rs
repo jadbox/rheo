@@ -1543,6 +1543,51 @@ fn a_dense_hierarchy_reduces_by_two_thirds() {
 }
 
 #[test]
+fn an_example_paragraph_is_not_a_factual_premise() {
+    let Some(wordnet) = load_wordnet() else {
+        return;
+    };
+    let text = "# A logic worksheet\n\nInvalid example:\nAll poodles are dogs.\n\
+                All beagles are dogs.\nAll poodles are beagles.\n\n\
+                All cats are mammals.\nAll mammals are animals.\nAll cats are animals.\n";
+    let report =
+        compact_prose(text, &wordnet, None, CompactOptions::default()).expect("example corpus");
+    assert!(
+        report
+            .claims
+            .iter()
+            .filter(|claim| claim.sentence.to_lowercase().contains("poodle"))
+            .all(|claim| claim.status == "candidate"),
+        "{:?}",
+        report.claims
+    );
+    assert!(
+        !report
+            .entailments
+            .iter()
+            .any(|edge| edge.witness.contains("poodle")),
+        "{:?}",
+        report.entailments
+    );
+    assert!(
+        report
+            .entailments
+            .iter()
+            .any(|edge| edge.rule_id == "definitional-chain" && edge.witness.contains("cats")),
+        "{:?}",
+        report.entailments
+    );
+    let cats = report
+        .sentences
+        .iter()
+        .find(|sentence| sentence.sentence.contains("All cats are animals"))
+        .expect("cats conclusion");
+    assert_eq!(cats.class.label(), "entailed");
+    assert!(report.invariance.sound, "{:?}", report.invariance);
+    println!("example: candidate, factual chain fires");
+}
+
+#[test]
 fn the_go_book_is_sound() {
     let Some(wordnet) = load_wordnet() else {
         return;
