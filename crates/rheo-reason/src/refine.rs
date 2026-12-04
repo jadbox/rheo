@@ -37,18 +37,6 @@ fn argmin_body(
     }
 }
 
-/// The closure's `(param, body)`: `|event| event.page` -> (`event`,
-/// `event.page`). A key that is not a closure keeps the empty param.
-fn closure_parts(key: &str) -> (&str, &str) {
-    let key = key.trim();
-    if let Some(rest) = key.strip_prefix('|')
-        && let Some((param, expression)) = rest.split_once('|')
-    {
-        return (param.trim(), expression.trim());
-    }
-    ("", key)
-}
-
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Cost {
     Zero,
@@ -221,60 +209,6 @@ impl Refinement {
     }
 }
 
-/// The facts the stable-sort + first law observed at its site. None is
-/// hardcoded: a caller that cannot prove one passes `false`, and the
-/// certificate refuses the move by name.
-#[derive(Clone, Copy, Debug)]
-pub struct SortFacts {
-    /// The source sorts with `sort_by_key`/`sort_by` (stable), not an
-    /// `unstable` variant.
-    pub stable_sort: bool,
-    /// The key is a pure path/field expression, not a call or a side effect.
-    pub pure_key: bool,
-    /// The sorted sequence is read once after the sort: the `first()` chain.
-    pub one_later_use: bool,
-    /// No later operation observes the sort's order (`take`, `last`, ...).
-    pub order_unobserved: bool,
-}
-
-/// The first certificate: a stable `sort_by_key` + `first` is one linear scan.
-pub fn sort_first_certificate(collection: &str, key: &str, facts: SortFacts) -> Refinement {
-    let (param, expression) = closure_parts(key);
-    let body = argmin_body(
-        collection,
-        param,
-        expression,
-        ArgTarget::Element,
-        KeyOrder::Total,
-        NoWinner::Partial,
-    );
-    Refinement {
-        op: body.key(),
-        from: RealizationForm::SortThenFirst,
-        to: RealizationForm::SingleScanMin,
-        before: profile(RealizationForm::SortThenFirst),
-        after: profile(RealizationForm::SingleScanMin),
-        obligations: {
-            let row = |name: &'static str, proved: bool| {
-                (
-                    name,
-                    if proved {
-                        Obligation::Proved
-                    } else {
-                        Obligation::Refused(name)
-                    },
-                )
-            };
-            vec![
-                row("stable_sort", facts.stable_sort),
-                row("pure_key", facts.pure_key),
-                row("one_later_use", facts.one_later_use),
-                row("order_unobserved", facts.order_unobserved),
-            ]
-        },
-    }
-}
-
 /// The facts the argmin law actually checked. The certificate records each as
 /// `Proved` or `Refused`; none is hardcoded.
 #[derive(Clone, Copy, Debug)]
@@ -343,62 +277,6 @@ pub fn argmin_certificate(
 mod tests {
     use super::*;
 
-    fn proved() -> SortFacts {
-        SortFacts {
-            stable_sort: true,
-            pure_key: true,
-            one_later_use: true,
-            order_unobserved: true,
-        }
-    }
-
-    #[test]
-    fn a_sort_then_first_dominates_a_one_scan() {
-        let certificate = sort_first_certificate("events", "|event| event.page", proved());
-        assert!(certificate.accepted(), "{certificate:?}");
-        assert_eq!(
-            certificate.before.comparisons,
-            Cost::NLogN,
-            "{certificate:?}"
-        );
-        assert_eq!(certificate.after.comparisons, Cost::Linear);
-        assert_eq!(certificate.before.extra_space, Cost::Linear);
-        assert_eq!(certificate.after.extra_space, Cost::Const);
-    }
-
-    #[test]
-    fn a_refused_sort_fact_refuses_the_move() {
-        let facts = proved();
-        for missed in [
-            SortFacts {
-                stable_sort: false,
-                ..facts
-            },
-            SortFacts {
-                pure_key: false,
-                ..facts
-            },
-            SortFacts {
-                one_later_use: false,
-                ..facts
-            },
-            SortFacts {
-                order_unobserved: false,
-                ..facts
-            },
-        ] {
-            let certificate = sort_first_certificate("events", "|event| event.page", missed);
-            assert!(!certificate.accepted(), "{missed:?}");
-            assert!(
-                certificate
-                    .obligations
-                    .iter()
-                    .any(|(_, obligation)| matches!(obligation, Obligation::Refused(_))),
-                "{missed:?}"
-            );
-        }
-    }
-
     #[test]
     fn an_argmin_is_an_equal_profile_normalization() {
         let facts = ArgMinFacts {
@@ -436,10 +314,6 @@ mod tests {
 
     #[test]
     fn a_certificate_names_the_canonical_body() {
-        let sort = sort_first_certificate("events", "|event| event.page", proved());
-        assert!(sort.op.contains("argmin"), "{}", sort.op);
-        assert!(sort.op.contains("\"Element\""), "{}", sort.op);
-        assert!(sort.op.contains("\"Total\""), "{}", sort.op);
         let facts = ArgMinFacts {
             domain_below_pos_inf: true,
             first_tie: true,

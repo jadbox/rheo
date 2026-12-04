@@ -1979,10 +1979,9 @@ fn rust_source_laws(
     let (text, counts) = rheo_reason::optimize::two_pass_counts(&text);
     let (text, hist) = rheo_reason::optimize::rescan_to_histogram(&text);
     let (text, arg) = rheo_reason::optimize::argmin_loop(&text);
-    let (text, sort) = rheo_reason::optimize::sort_then_first(&text);
-    let certificate = (sort > 0)
-        .then(rheo_reason::egraph::sort_then_first_certificate)
-        .flatten();
+    // The site's own proof: the law returns the certificate that gated it, so
+    // the printed proof is the rewrite's, not a fixed fixture.
+    let (text, sort, certificate) = rheo_reason::optimize::sort_then_first_certified(&text);
     let (text, a) = rheo_reason::optimize::inline_returns_with_locals(&text, RUST_LOCALS);
     let (text, b) = rheo_reason::optimize::fold_return_locals_with_locals(&text, RUST_LOCALS);
     let (text, c) = rheo_reason::optimize::inline_condition_binding_with_locals(&text, RUST_LOCALS);

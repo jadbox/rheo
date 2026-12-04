@@ -2136,6 +2136,22 @@ review rules for every change.
     boundary is a refusal. Falsifier: a list line becomes a claim, or an
     ellipsis is accepted in a source sentence.
 
+191. **The e-graph proof drives the rewrite; the certificate is the site's.**
+    `egraph::sort_then_first_site(collection, key, guards)` builds the site's
+    `first(sort_by(coll, key))` and `argmin(coll, key)` terms, saturates under
+    the site's obligations, verifies, and extracts; the law emits only the
+    extraction's operation (`argmin` -> `coll.iter().min_by_key(key)`) and
+    returns that certificate. `refine::SortFacts`/`sort_first_certificate` and
+    `closure_parts` are deleted: there is no second certificate and no
+    unconditional splice. The no-bypass test
+    (`a_disabled_prover_refuses_the_rewrite`) passes `|_, _, _| None` and gets
+    zero rewrites; the production prover gets one and a certificate naming the
+    site's collection and key. Measured end-to-end on a real crate:
+    `certificate: choose: sort_then_first: proof=1 oracle=121
+    realization="argmin"($"candidates", …)`, the crate's covering test green.
+    Falsifier: a rewrite survives a disabled prover, or the certificate names
+    the fixture rather than the site.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

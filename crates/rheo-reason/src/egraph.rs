@@ -525,6 +525,39 @@ pub fn sort_then_first_certificate() -> Option<Certificate> {
     })
 }
 
+/// The site proof: this collection and key, under this site's obligations.
+/// The two terms join only when the obligations hold, and the extraction says
+/// which form the writer emits. A site that does not join has no certificate.
+pub fn sort_then_first_site(collection: &str, key: &str, guards: Guards) -> Option<Certificate> {
+    let mut graph = EGraph::new();
+    let first = CoreIR::app(
+        "first",
+        vec![CoreIR::app(
+            "sort_by",
+            vec![CoreIR::place(collection), CoreIR::lit(key)],
+        )],
+    );
+    let argmin = CoreIR::app("argmin", vec![CoreIR::place(collection), CoreIR::lit(key)]);
+    let left = graph.add(&first);
+    let right = graph.add(&argmin);
+    graph.saturate(guards, 8);
+    graph.verify(left, right).ok()?;
+    let realization = graph.extract(left)?;
+    // The extraction chooses the form: this law's target is the argmin.
+    if !matches!(&realization.node, CoreNode::App { op, .. } if op == "argmin") {
+        return None;
+    }
+    let checked = match crate::oracle::oracle(crate::oracle::argmin) {
+        crate::oracle::OracleVerdict::Live { checked } => checked,
+        _ => return None,
+    };
+    Some(Certificate {
+        proof_steps: graph.proof_len(),
+        checked,
+        realization: realization.key(),
+    })
+}
+
 /// The Pareto-minimal realization from a set of (profile, name) pairs. A
 /// dominated term is never chosen; among the non-dominated, the profile rank
 /// then the name decide.

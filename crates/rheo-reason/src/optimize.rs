@@ -10,6 +10,8 @@
 //! next write reads the place. That is the prose plan's merge test
 //! (`prose_plan::simplify`) with one consumer here and one there.
 
+use crate::egraph;
+
 /// A rewrite's proof obligation: it must not erase a binding that names a
 /// computation. `let x = 1;` is a literal and may be folded away; `let program
 /// = parse(&input)?;` is a step the source named, and collapsing it into one
@@ -2335,6 +2337,22 @@ fn identifier(name: &str) -> bool {
 /// A second use of the collection, an unstable sort, or a missing filter
 /// refuses.
 pub fn sort_then_first(text: &str) -> (String, usize) {
+    let (text, rewritten, _) = sort_then_first_certified(text);
+    (text, rewritten)
+}
+
+/// The same law returning the site's proof certificate.
+pub fn sort_then_first_certified(text: &str) -> (String, usize, Option<egraph::Certificate>) {
+    sort_then_first_with(text, egraph::sort_then_first_site)
+}
+
+/// The law with an injected prover. The no-bypass test passes `|_, _, _| None`:
+/// a site that cannot prove must not rewrite.
+pub fn sort_then_first_with(
+    text: &str,
+    prove: impl Fn(&str, &str, egraph::Guards) -> Option<egraph::Certificate>,
+) -> (String, usize, Option<egraph::Certificate>) {
+    let mut certificate_at = None;
     let lines: Vec<&str> = text.lines().collect();
     let mut out: Vec<String> = Vec::new();
     let mut rewritten = 0usize;
@@ -2401,7 +2419,6 @@ pub fn sort_then_first(text: &str) -> (String, usize) {
             .count();
         // The facts the law observes at this site, not flags: an unobserved
         // order or a second reader refuses the certificate.
-        let mut one_later_use = true;
         let mut order_unobserved = uses == 0;
         if filtered {
             if uses != 1 {
@@ -2426,36 +2443,41 @@ pub fn sort_then_first(text: &str) -> (String, usize) {
                 at += 1;
                 continue;
             }
-            one_later_use = uses == 1;
             order_unobserved = !sensitive;
         } else if uses != 0 {
             out.push(line.to_string());
             at += 1;
             continue;
         }
-        // The refinement certificate is load-bearing: the law emits only a
-        // move whose obligations are proved and whose profile strictly
-        // dominates. The first row is the 4.19 `sort_then_first` move.
-        let facts = crate::refine::SortFacts {
+        // The e-graph proof is load-bearing: the site's own terms must join
+        // under the site's obligations, and the extraction chooses the form the
+        // writer emits. A disabled prover refuses every site.
+        let guards = crate::egraph::Guards {
             stable_sort: !line.contains("unstable"),
             pure_key: pure_key(&key),
-            one_later_use,
             order_unobserved,
+            pure_source: true,
         };
-        if !crate::refine::sort_first_certificate(&coll, &key, facts).accepted() {
+        let Some(certificate) = prove(&coll, &key, guards) else {
+            out.push(line.to_string());
+            at += 1;
+            continue;
+        };
+        // The extraction's operation is the form; the table spells it. Only
+        // the argmin realization is this law's target.
+        if !certificate.realization.starts_with("\"argmin\"(") {
             out.push(line.to_string());
             at += 1;
             continue;
         }
-        let replaced = next.replace(
-            &format!("{coll}.first()"),
-            &format!("{coll}.iter().min_by_key({key})"),
-        );
+        let text = format!("{coll}.iter().min_by_key({key})");
+        let replaced = next.replace(&format!("{coll}.first()"), &text);
         out.push(replaced);
         rewritten += 1;
+        certificate_at = Some(certificate);
         at += 2;
     }
-    (out.join("\n"), rewritten)
+    (out.join("\n"), rewritten, certificate_at)
 }
 
 /// A later op that observes the removed sort's order.
@@ -5292,6 +5314,24 @@ mod fold_tests {
             "{out}"
         );
         assert!(!out.contains("sort_by_key"), "{out}");
+    }
+
+    #[test]
+    fn a_disabled_prover_refuses_the_rewrite() {
+        let source = "    events.sort_by_key(|event| event.page);\n    let Some(min) = events.first().map(|event| event.page) else {\n        return;\n    };\n    let rows = events\n        .into_iter()\n        .filter(|event| event.page == min)\n        .collect();";
+        // No proof, no rewrite: the e-graph is load-bearing, not decoration.
+        let (out, count, certificate) = super::sort_then_first_with(source, |_, _, _| None);
+        assert_eq!(count, 0, "{out}");
+        assert!(certificate.is_none());
+        assert!(out.contains("sort_by_key"), "{out}");
+        // The production prover rewrites and returns the site's certificate.
+        let (_, count, certificate) = super::sort_then_first_certified(source);
+        assert_eq!(count, 1);
+        let certificate = certificate.expect("a site certificate");
+        assert!(
+            certificate.realization.contains("argmin"),
+            "{certificate:?}"
+        );
     }
 
     #[test]
