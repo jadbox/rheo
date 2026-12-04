@@ -447,7 +447,7 @@ fn the_rust_book_reports_no_false_contradiction() {
 }
 
 #[test]
-fn the_bash_book_has_a_named_refusal_for_its_table_defect() {
+fn the_bash_book_compacts_soundly_by_keeping_unproven_cuts() {
     let Some(wordnet_dir) = wordnet_dir() else {
         return;
     };
@@ -463,12 +463,38 @@ fn the_bash_book_has_a_named_refusal_for_its_table_defect() {
         rheo_read::ops::CompactOptions::default(),
     )
     .expect("compact Bash book");
-    assert!(!report.invariance.sound);
-    let refusal = report.refusal.as_deref().expect("a named refusal");
-    assert!(refusal.contains("unsound compaction"), "{refusal}");
-    assert!(refusal.contains("first claim"), "{refusal}");
-    assert!(refusal.contains("first number"), "{refusal}");
-    println!("Bash book refusal: {refusal}");
+    assert!(report.invariance.sound, "{:?}", report.invariance);
+    assert!(report.refusal.is_none(), "{:?}", report.refusal);
+    // The folios are page furniture; the table rows and duplicate headers stay
+    // because their removal reflows a table and changes the ledger.
+    assert!(
+        report
+            .cuts
+            .iter()
+            .all(|cut| cut.class == rheo_read::ops::SentenceClass::Scaffolding),
+        "only unambiguous page furniture is cut in the Bash book"
+    );
+    assert!(
+        !report.cuts.is_empty(),
+        "the Bash book still compacts folios"
+    );
+    assert!(
+        report
+            .sentences
+            .iter()
+            .any(|sentence| sentence.reason == "kept: its cut changes the ledger"),
+        "the unsafe duplicate/meta cuts are retained"
+    );
+    println!(
+        "Bash book: sound={} cuts={} retained_unproven={}",
+        report.invariance.sound,
+        report.cuts.len(),
+        report
+            .sentences
+            .iter()
+            .filter(|sentence| sentence.reason == "kept: its cut changes the ledger")
+            .count()
+    );
 }
 
 #[test]

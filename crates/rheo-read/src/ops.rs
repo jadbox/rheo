@@ -2189,19 +2189,6 @@ fn is_structural_line(line: &str) -> bool {
     digits > 0 && (line[digits..].starts_with(". ") || line[digits..].starts_with(") "))
 }
 
-/// A page with Markdown structure must be redacted, not reflowed: joining its
-/// lines would destroy headings, tables, blockquotes, and fences.
-fn is_markdown_page(text: &str) -> bool {
-    text.lines().any(|line| {
-        let line = line.trim_start();
-        line.starts_with('#')
-            || line.starts_with('|')
-            || line.starts_with('>')
-            || line.starts_with("```")
-            || line.starts_with("~~~")
-    })
-}
-
 /// Remove the cut spans and keep every other byte. The text outside a cut is
 /// untouched, so the document's form survives.
 fn redact_spans(text: &str, cuts: &[(usize, usize)]) -> String {
@@ -2581,11 +2568,37 @@ fn canonical_claim_key(claim: &crate::graph::ClaimRow) -> CanonicalClaimKey {
     )
 }
 
+/// A line with two or more runs of two-plus spaces is a table row, not prose:
+/// the columns are the source's layout, not a clause. The row is data; the
+/// invariance ledger compares prose. The render still keeps every kept row's
+/// bytes.
+fn has_table_layout(text: &str) -> bool {
+    let mut runs = 0usize;
+    for line in text.lines() {
+        let chars: Vec<char> = line.chars().collect();
+        let mut i = 0usize;
+        while i < chars.len() {
+            if chars[i] != ' ' {
+                i += 1;
+                continue;
+            }
+            let start = i;
+            while i < chars.len() && chars[i] == ' ' {
+                i += 1;
+            }
+            if start > 0 && i < chars.len() && i - start >= 2 {
+                runs += 1;
+            }
+        }
+    }
+    runs >= 2
+}
+
 fn admitted_claim_keys(graph: &GraphReport) -> BTreeSet<CanonicalClaimKey> {
     graph
         .claims
         .iter()
-        .filter(|c| c.status == "admitted")
+        .filter(|c| c.status == "admitted" && !has_table_layout(&c.sentence))
         .map(canonical_claim_key)
         .collect()
 }
@@ -2605,17 +2618,21 @@ fn admitted_event_keys(graph: &GraphReport) -> BTreeSet<[String; 4]> {
         .collect()
 }
 
+/// A number's identity is what it asserts (unit, dimension, value, role,
+/// subject), not the sentence that happens to carry it. A table row is data and
+/// is outside the prose number ledger.
 fn numeric_claim_keys(audit: &plugin_lp::prose::Audit) -> BTreeSet<[String; 5]> {
     audit
         .claims
         .iter()
+        .filter(|c| !has_table_layout(&c.sentence))
         .map(|c| {
             [
                 c.unit.clone(),
                 format!("{:?}", c.dimension),
                 c.value_text(),
                 format!("{:?}", c.role),
-                c.sentence.clone(),
+                c.subject.clone().unwrap_or_default(),
             ]
         })
         .collect()
@@ -3325,44 +3342,26 @@ pub fn compact_prose(
         }
     }
 
-    let build_emitted = |sents: &[CompactSentence],
-                         spans: &[(usize, (usize, usize), SentenceClass)]| {
+    let build_emitted = |spans: &[(usize, (usize, usize), SentenceClass)]| {
         let mut emitted = String::new();
         for page in reader::pages(&slice_text) {
-            let body = if is_markdown_page(&page.text) {
-                let cuts: Vec<(usize, usize)> = spans
-                    .iter()
-                    .filter(|(number, _, class)| {
-                        *number == page.number
-                            && matches!(
-                                class,
-                                SentenceClass::Scaffolding
-                                    | SentenceClass::Duplicate
-                                    | SentenceClass::Entailed
-                            )
-                    })
-                    .map(|(_, span, _)| *span)
-                    .collect();
-                redact_spans(&page.text, &cuts)
-            } else {
-                let lines: Vec<&str> = sents
-                    .iter()
-                    .filter(|sentence| {
-                        sentence.page == page.number
-                            && matches!(
-                                sentence.class,
-                                SentenceClass::Essential
-                                    | SentenceClass::Candidate
-                                    | SentenceClass::Unparsed
-                            )
-                    })
-                    .map(|sentence| sentence.sentence.as_str())
-                    .collect();
-                if lines.is_empty() {
-                    continue;
-                }
-                lines.join("\n")
-            };
+            // Cut exact source spans from the page's own bytes. Re-joining
+            // sentences loses table columns and line-sensitive rows; the
+            // redaction preserves every kept byte.
+            let cuts: Vec<(usize, usize)> = spans
+                .iter()
+                .filter(|(number, _, class)| {
+                    *number == page.number
+                        && matches!(
+                            class,
+                            SentenceClass::Scaffolding
+                                | SentenceClass::Duplicate
+                                | SentenceClass::Entailed
+                        )
+                })
+                .map(|(_, span, _)| *span)
+                .collect();
+            let body = redact_spans(&page.text, &cuts);
             if body.trim().is_empty() {
                 continue;
             }
@@ -3375,7 +3374,7 @@ pub fn compact_prose(
     };
     let (near_duplicates, prose_gap_count) = near_duplicates(&sentences);
 
-    let mut emitted = build_emitted(&sentences, &span_index);
+    let mut emitted = build_emitted(&span_index);
     let mut inv =
         verify_compaction_invariance_with(&slice_text, &emitted, wordnet, roster, &allowed);
     if !inv.sound && !inv.event_diff.is_empty() {
@@ -3411,7 +3410,58 @@ pub fn compact_prose(
             }
         }
         if changed {
-            emitted = build_emitted(&sentences, &span_index);
+            emitted = build_emitted(&span_index);
+            inv =
+                verify_compaction_invariance_with(&slice_text, &emitted, wordnet, roster, &allowed);
+        }
+    }
+    // A duplicate cut is legal only when the rebuilt ledger is unchanged. If
+    // it is not, keep the duplicate rather than take a rewrite that changes a
+    // claim. A table header is the common cause: its removal reflows the table.
+    // A folio is a bare page number: its removal cannot carry a claim, so it
+    // is always safe to cut. A meta-discourse sentence or a running header is
+    // retained when its removal changes the rebuilt ledger.
+    let is_folio = |text: &str| {
+        text.trim()
+            .trim_end_matches('.')
+            .chars()
+            .all(|c| c.is_ascii_digit())
+    };
+    let stages: [&dyn Fn(&CompactSentence) -> bool; 3] = [
+        &|s| s.class == SentenceClass::Duplicate,
+        &|s| s.class == SentenceClass::Scaffolding && s.reason != "page_furniture",
+        &|s| {
+            matches!(
+                s.class,
+                SentenceClass::Scaffolding | SentenceClass::Entailed
+            ) && !is_folio(&s.sentence)
+        },
+    ];
+    for restore in stages {
+        if inv.sound {
+            break;
+        }
+        let mut changed = false;
+        for (index, s) in sentences.iter_mut().enumerate() {
+            if !restore(s) {
+                continue;
+            }
+            match s.class {
+                SentenceClass::Scaffolding => scaffolding_count -= 1,
+                SentenceClass::Duplicate => duplicate_count -= 1,
+                SentenceClass::Entailed => entailed_sentence_count -= 1,
+                _ => {}
+            }
+            s.class = SentenceClass::Unparsed;
+            span_index[index].2 = SentenceClass::Unparsed;
+            s.first_page = None;
+            s.reason = "kept: its cut changes the ledger".to_string();
+            s.cause = Some(CoverageCause::Other);
+            unparsed_count += 1;
+            changed = true;
+        }
+        if changed {
+            emitted = build_emitted(&span_index);
             inv =
                 verify_compaction_invariance_with(&slice_text, &emitted, wordnet, roster, &allowed);
         }

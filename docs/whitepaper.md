@@ -782,7 +782,9 @@ polarity pair.
 **A known true positive is the positive path of the receipt.** The consistency
 gold pairs `The door is open.` with `The door is not open.` The check returns one
 pair; the receipt names both spans, the positive/negative derivation, no cut, and
-soundness. A contradiction is a finding, not a rewrite.
+soundness. A contradiction is a finding, not a rewrite. A **multi-cut rewrite**
+has one receipt per cut: the Rust book's sound render carries 14 two-citation
+duplicate receipts and a cut ledger row for each.
 
 **A code-like sentence is data, not a prose event.** A struct literal or worked
 example can look like a subject-verb-object line; it is not an asserted event.
@@ -805,8 +807,18 @@ ending in a function word (`own the`) is a parse fragment, not a term. Shell
 statements are code-like, and second-person subjects are page-local. A table or
 script that yields both "you own the file" and "you do not own the file" is two
 branches, not a denial. A table/number compaction that loses a row is still
-unsound and must be fixed or refused by name. The refusal carries the counts and
-the first lost claim, event, and number; a clean document has no refusal.
+unsound; the refusal carries the counts and the first lost claim, event, and
+number, and a clean document has no refusal.
+
+**A sound render keeps an unproven cut.** The clean render is the source bytes
+minus the cut spans for every page; reflowing a page to its kept sentences loses
+table columns and line-sensitive rows. A table row is data: a sentence with two
+or more column gaps is outside the prose claim and number ledger, and a number's
+identity is its unit, dimension, value, role, and subject, not the sentence that
+carries it. A cut is legal only when the rebuilt ledger is unchanged. When it is
+not, a duplicate, a meta-discourse sentence, or a table header is retained and
+marked `kept: its cut changes the ledger`; a bare folio stays a safe cut. The
+render keeps the duplicate rather than take a rewrite that changes a claim.
 
 **A contradiction needs a shared predicate, not just a subject.** Two empty
 states, or one empty object and one non-empty object, are different states, not

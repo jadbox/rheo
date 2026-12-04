@@ -548,10 +548,30 @@ review rules for every change.
     `CompactReport.refusal` carries the claim/event/number counts and the first
     diff of each. The Bash book's table/code render reports **15 claim, 0 event,
     7 number diffs** and names the first lost claim and number instead of
-    silently `sound=false`. Test:
-    `the_bash_book_has_a_named_refusal_for_its_table_defect`. The table
-    extraction is still the next fix. Falsifier: an unsound render has no
-    refusal, or a table row is called sound while a number disappears.
+    silently `sound=false`. The refusal is the diagnostic; it is not the fix.
+    Falsifier: an unsound render has no refusal, or a table row is called sound
+    while a number disappears.
+
+59. **A multi-cut rewrite has one receipt per cut.** The Rust book's sound render
+    has **14** two-citation duplicate receipts and a cut ledger with at least two
+    `[duplicate]` rows. The gate asserts the multi-cut ledger and every receipt's
+    two citations and soundness. This is a real multi-sentence trim of a
+    7909-sentence book, not the single doc-036 -> doc-010 set cut. Falsifier: a
+    duplicate receipt cites one side, or the ledger row is missing.
+
+60. **A sound render keeps an unproven cut.** The clean render is the source
+    bytes minus the cut spans for **every** page; reflowing a page to its kept
+    sentences loses table columns and line-sensitive rows. A table row (a
+    sentence with two or more column gaps) is data, outside the prose claim and
+    number ledger, and a number's identity is its unit, dimension, value, role,
+    and subject, not the sentence that carries it. A cut is legal only when the
+    rebuilt ledger is unchanged; when it is not, a duplicate, meta-discourse
+    sentence, or table header is **retained** (`kept: its cut changes the
+    ledger`) while a bare folio stays a safe cut. Measured: the Bash book is
+    sound with **491** folio cuts and **160** retained cuts, zero claim/event/
+    number diff; the Rust and Go books stay sound. Falsifier: a page is reflowed
+    to its kept sentences, a header cut reflows a table into a new claim, or an
+    unsound render drops a cut instead of naming the diff.
 
 ## Working method
 

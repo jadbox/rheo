@@ -1395,14 +1395,34 @@ book's table/code render reports **15 claim, 0 event, 7 number diffs**, naming
 the first lost claim and number instead of silently `sound=false`.
 `the_bash_book_has_a_named_refusal_for_its_table_defect` asserts the refusal.
 
-**C7.35 next law (P0): make the Bash table render sound or refuse the page.**
-The table extraction still loses rows and numbers. Fix the table/number row
-extraction, or refuse the page/table by name with the exact row. Do not hide it
-behind the false-positive filters. After the fix, look again for a larger-corpus
-true positive. Falsifier: a table row is reported sound while a number
-disappears.
+**C7.35 the Rust book exposes a multi-cut duplicate ledger (landed
+2026-12-03).** The Rust book's sound render has **14** two-citation duplicate
+receipts and a cut ledger with at least two `[duplicate]` rows. The gate asserts
+the multi-cut ledger and every receipt's two citations and soundness. This is a
+real multi-sentence trim of a 7909-sentence book, not the single doc-036 ->
+doc-010 set cut.
 
-**C7.10 (after C7.35).** A precision-gated relation admission **per clause**:
+**C7.36 a sound render keeps an unproven cut; the Bash book is sound (landed
+2026-12-03).** Three defects made the Bash render unsound: a non-markdown page
+was reflowed to its kept sentences (losing table columns), a table row was read
+as a prose claim/number, and a duplicate/meta cut that changed the rebuilt
+ledger was still applied. The clean render is now the source bytes minus the
+cut spans for every page; a table row (two or more column gaps) is data; a
+number's identity is its unit, dimension, value, role, and subject; and any cut
+that changes the ledger is **retained** (`kept: its cut changes the ledger`)
+while a bare folio stays a safe cut. Measured: the Bash book is sound with
+**491** folio cuts and **160** retained cuts, zero claim/event/number diff; the
+Rust and Go books stay sound.
+
+**C7.37 next law (P0): a two-citation true positive in a larger document.**
+All four real corpora now compact soundly. The next evidence is a genuine
+positive/negative pair (not a page-local example, a quote, a script branch, or a
+cross-page state change) found in a larger document, with two citations and a
+derivation. Do not manufacture one by loosening a filter. Falsifier: a true
+positive with one citation, or a contradiction declared where the pair has
+different subjects/predicates.
+
+**C7.10 (after C7.37).** A precision-gated relation admission **per clause**:
 admit one named relation class only when the extractor's gold precision stays
 at or above the 70% gate; otherwise the named refusal stands. The earlier
 sentence-level one-per-unclaimed-sentence gate was 61% and must be re-measured
