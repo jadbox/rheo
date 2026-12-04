@@ -979,6 +979,20 @@ review rules for every change.
     `has` conclusion, or a `has` conclusion is cut when its sentence carries
     another claim.
 
+101. **A list label is not part of the subject.**
+    `Premise II:`, `4-Premise I:`, and `Conclusion:` were glued to the claim
+    subject because the colon rule required the left to end with a cataphoric cue
+    and the generic clause guard required 3 words on each side.
+    `is_cataphoric_lead_in` now splits the left on non-alphanumeric and matches a
+    cue in a <=4-word label; the label colon may have a one-word left. Measured
+    on the natural 25-example corpus: **111 admitted, 7 property chains, 11
+    entailed, 100 roots, UDR 0, sound** (was 115/4/8). New witnesses:
+    nightingales/feathers, Prius/doors, Sun/light. The kind-of taxonomies are
+    unchanged (35/77, 34/75); the Undivided is unchanged **18/2,536**, 0 property
+    chains, sound. Test: `a_cataphoric_lead_in_splits_but_a_thought_frame_does_
+    not` includes the `Premise II:` label. Falsifier: a list label is part of the
+    subject, or a label colon loses a reported event.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

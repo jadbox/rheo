@@ -210,7 +210,15 @@ fn split_clauses(sentence: &str, verbs: &BTreeSet<String>) -> Vec<String> {
             };
             let left = rest[..idx].trim();
             let right = rest[idx + sep_len..].trim();
-            if left.split_whitespace().count() >= 3 && right.split_whitespace().count() >= 3 {
+            // A label colon may have a one-word lead-in (`Conclusion:`); every
+            // other boundary still needs two independent clause-sized sides.
+            let label_colon = &rest[idx..idx + sep_len] == ": ";
+            let left_ok = if label_colon {
+                !left.is_empty()
+            } else {
+                left.split_whitespace().count() >= 3
+            };
+            if left_ok && right.split_whitespace().count() >= 3 {
                 parts.push(left.to_string());
                 rest = right;
             } else {
@@ -224,52 +232,56 @@ fn split_clauses(sentence: &str, verbs: &BTreeSet<String>) -> Vec<String> {
 
 /// A cataphoric lead-in noun announces the clause after a colon
 /// (`the following syllogism: ...`); a dialogue or thought frame does not.
+/// A list label (`Premise II:`, `4-Premise I:`, `Conclusion:`) is the same
+/// shape: a short verbless noun phrase naming the following clause.
 fn is_cataphoric_lead_in(text: &str) -> bool {
-    text.split_whitespace()
-        .last()
-        .map(|word| {
-            word.trim_matches(|ch: char| !ch.is_alphanumeric())
-                .to_lowercase()
-        })
-        .is_some_and(|word| {
-            matches!(
-                word.as_str(),
-                "following"
-                    | "follows"
-                    | "structure"
-                    | "example"
-                    | "examples"
-                    | "syllogism"
-                    | "syllogisms"
-                    | "form"
-                    | "forms"
-                    | "rule"
-                    | "rules"
-                    | "step"
-                    | "steps"
-                    | "way"
-                    | "ways"
-                    | "definition"
-                    | "definitions"
-                    | "claim"
-                    | "claims"
-                    | "argument"
-                    | "arguments"
-                    | "premise"
-                    | "premises"
-                    | "conclusion"
-                    | "conclusions"
-                    | "list"
-                    | "taxonomy"
-                    | "hierarchy"
-                    | "spec"
-                    | "specification"
-                    | "principle"
-                    | "principles"
-                    | "law"
-                    | "laws"
-            )
-        })
+    let words: Vec<String> = text
+        .split(|ch: char| !ch.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(|word| word.to_lowercase())
+        .collect();
+    if words.is_empty() || words.len() > 4 {
+        return false;
+    }
+    let cues = [
+        "following",
+        "follows",
+        "structure",
+        "example",
+        "examples",
+        "syllogism",
+        "syllogisms",
+        "form",
+        "forms",
+        "rule",
+        "rules",
+        "step",
+        "steps",
+        "way",
+        "ways",
+        "definition",
+        "definitions",
+        "claim",
+        "claims",
+        "argument",
+        "arguments",
+        "premise",
+        "premises",
+        "conclusion",
+        "conclusions",
+        "list",
+        "taxonomy",
+        "hierarchy",
+        "spec",
+        "specification",
+        "principle",
+        "principles",
+        "law",
+        "laws",
+        "case",
+        "cases",
+    ];
+    words.iter().any(|word| cues.contains(&word.as_str()))
 }
 
 fn has_negation(tokens: &[String]) -> bool {
@@ -1619,6 +1631,11 @@ mod tests {
             lead.iter()
                 .any(|parse| parse.subject == "dog" && parse.object == "mammal"),
             "{lead:?}"
+        );
+        let label = parse_sentence("Premise II: a dog is a mammal.", 1, &verbs());
+        assert!(
+            label.iter().any(|parse| parse.subject == "dog"),
+            "{label:?}"
         );
         let thought = parse_sentence("He thought: a dog is a mammal.", 1, &verbs());
         assert!(

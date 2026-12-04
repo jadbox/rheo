@@ -1786,6 +1786,17 @@ is unchanged **18/2,536**, 0 property chains, sound. Test:
 property syllogisms polluted by list labels (`Premise II:`, `Conclusion:`), a
 named normalization gap.
 
+**C7.79 a list label is not part of the subject (landed 2026-12-04).**
+`Premise II:`, `4-Premise I:`, and `Conclusion:` were glued to the claim subject
+because the colon rule required the left to end with a cataphoric cue and the
+generic clause guard required 3 words on each side. `is_cataphoric_lead_in` now
+splits the left on non-alphanumeric and matches a cue in a <=4-word label; the
+label colon may have a one-word left. Measured on the natural 25-example corpus:
+**111 admitted, 7 property chains, 11 entailed, 100 roots, UDR 0, sound** (was
+115/4/8). New witnesses: nightingales/feathers, Prius/doors, Sun/light. The
+kind-of taxonomies are unchanged (35/77, 34/75); the Undivided is unchanged
+**18/2,536**, 0 property chains, sound.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,
