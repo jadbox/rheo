@@ -1522,6 +1522,21 @@ review rules for every change.
     Falsifier: a rewrite is accepted with a surviving mutant, `Body::key`
     changes, or a collection's order is observed after `.first()`.
 
+140. **An algorithmic reduction is a differential oracle, not a line count.**
+    The first real, non-authored reduction is `dzog3d::rheo-metrics::mean_iou`:
+    one intersection/union histogram, `O(classes * n) -> O(n + classes)`, the
+    exact class-order sum (bit-identical), **6.6x at N=10,000, classes=8**. The
+    existing test passed a constant stub; the gate is a differential grid over
+    every mask pair up to length 3, classes `0..=4`, and out-of-range labels,
+    with **2/2 seeded mutants killed**. A rewrite the engine cannot re-read is
+    refused: the optimizer's `SortThenFirst -> min_by_key` on `choose_action` is
+    behavior-preserving (the covering test is green) but the tuple/reference form
+    is not an `ArgMin` the reader reads (`check` refused; only `.copied()` and a
+    simple param are read). The next law is the reference-return ArgMin reader, not
+    shipping an unreadable body. Falsifier: a constant-stub test gates a rewrite,
+    a named mutant survives the grid, or a rewrite the engine cannot re-read is
+    kept.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
