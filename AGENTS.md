@@ -903,6 +903,19 @@ review rules for every change.
     the claim path is precise. Falsifier: a plant/division/greatest claim is
     candidate, or a modal event is admitted.
 
+95. **A modal gates the event verb it precedes.**
+    The event gate was a whole-sentence substring match; it caught `plan` in
+    `plants` and any modal anywhere in the sentence, including an embedded
+    complement after the event verb. `speculative_event` now tokenizes the
+    sentence, finds the event verb, and checks for a modal **before** it. A
+    modal in an embedded complement after the verb (`told Alia that his strength
+    would contain`) does not gate the reporting event. Measured: Dune roles
+    **45 found / 44 exact (0.92)**, events **exact** (0 failures), prompts
+    **0.90**; the Undivided **18/2,536**, 0 chains, sound; the plural corpus
+    **34 chains**; the five-chain taxonomy **5/5**. The claim and event paths are
+    both precise now. Falsifier: a plant event is candidate, or a modal in an
+    embedded complement hides an observed event.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

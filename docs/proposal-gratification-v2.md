@@ -1722,6 +1722,17 @@ sound, term basis **52 terms / 535 supported (21.1%)**; Dune roles **44/48
 exact (0.92)**, events exact, prompts **0.90**. The event gate retains the
 legacy substring list; the claim path is precise.
 
+**C7.73 a modal gates the event verb it precedes (landed 2026-12-04).** The
+event gate was a whole-sentence substring match; it caught `plan` in `plants`
+and any modal anywhere in the sentence, including an embedded complement after
+the event verb. `speculative_event` now tokenizes the sentence, finds the event
+verb, and checks for a modal **before** it. A modal in an embedded complement
+after the verb (`told Alia that his strength would contain`) does not gate the
+reporting event. Measured: Dune roles **45 found / 44 exact (0.92)**, events
+**exact** (0 failures), prompts **0.90**; the Undivided **18/2,536**, 0 chains,
+sound; the plural corpus **34 chains**; the five-chain taxonomy **5/5**. The
+claim and event paths are both precise.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,

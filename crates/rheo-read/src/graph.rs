@@ -328,7 +328,7 @@ pub fn build(text: &str, index: &IndexReport, wordnet: &WordNet) -> GraphReport 
         if !allowed.contains(&proposal.relation) || is_code_like(&proposal.sentence) {
             continue;
         }
-        let speculative = speculative_event(&proposal.sentence);
+        let speculative = speculative_event(&proposal.sentence, &proposal.verb);
         let id = event_id(
             &proposal.relation,
             proposal.page,
@@ -596,49 +596,21 @@ pub(crate) fn speculative(sentence: &str, wordnet: &WordNet) -> bool {
     has_cue(sentence, wordnet, MODAL_CUES) || has_cue(sentence, wordnet, REPORTED_CUES)
 }
 
-/// The event projection keeps the legacy substring gate: the event gold is the
-/// measured authority for hypothetical and modal events. The claim path carries
-/// the precision fix; the event path is unchanged.
-pub(crate) fn speculative_event(sentence: &str) -> bool {
-    let lower = sentence.to_lowercase();
-    [
-        "if ",
-        "would ",
-        "could ",
-        "might ",
-        "will ",
-        "shall ",
-        "i'll ",
-        "we'll ",
-        "you'll ",
-        "he'll ",
-        "she'll ",
-        "they'll ",
-        "it'll ",
-        "going to ",
-        "expect",
-        "plan",
-        "intend",
-        "desire",
-        "want",
-        "must ",
-        "should ",
-        "perhaps",
-        "maybe",
-        "reported",
-        "announced",
-        "believe",
-        "think",
-        "seemed",
-        "pretend",
-        "mock",
-        "vision",
-        "dream",
-        "threat",
-        "test",
-    ]
-    .iter()
-    .any(|word| lower.contains(word))
+/// The event projection keeps the modal law: a modal that precedes the event
+/// verb makes that event hypothetical; a modal in an embedded complement after
+/// the verb (`told Alia that his strength would contain`) does not.
+pub(crate) fn speculative_event(sentence: &str, verb: &str) -> bool {
+    let tokens: Vec<String> = crate::reader::tokenize(sentence);
+    let Some(verb_at) = tokens.iter().position(|token| token == verb) else {
+        return false;
+    };
+    let before = &tokens[..verb_at];
+    before
+        .iter()
+        .any(|token| MODAL_CUES.contains(&token.as_str()))
+        || before
+            .windows(2)
+            .any(|window| window[0] == "going" && window[1] == "to")
 }
 
 fn slug(text: &str) -> String {
@@ -743,9 +715,14 @@ mod tests {
             "Alpha could kill Beta.",
             "Alpha will kill Beta.",
         ] {
-            assert!(speculative_event(sentence), "{sentence}");
+            assert!(speculative_event(sentence, "kill"), "{sentence}");
         }
-        assert!(!speculative_event("Alpha killed Beta."));
+        assert!(!speculative_event("Alpha killed Beta.", "killed"));
+        // A modal in an embedded complement after the event verb does not gate it.
+        assert!(!speculative_event(
+            "She told Alia that he would leave.",
+            "told"
+        ));
     }
 
     #[test]
