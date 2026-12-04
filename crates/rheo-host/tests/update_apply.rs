@@ -126,6 +126,28 @@ fn optimize_reads_a_state_mutation_as_canonical() {
 }
 
 #[test]
+fn optimize_elides_a_dense_wrapper_chain() {
+    // The code projection of the prose transitive reduction: `total` reaches
+    // the identity through a private forwarding chain. The test names the
+    // caller, so it is the oracle; the chain's definitions are implied.
+    let lib = "fn f5(x: i32) -> i32 {\n    x\n}\n\nfn f4(x: i32) -> i32 {\n    f5(x)\n}\n\nfn f3(x: i32) -> i32 {\n    f4(x)\n}\n\nfn f2(x: i32) -> i32 {\n    f3(x)\n}\n\nfn f1(x: i32) -> i32 {\n    f2(x)\n}\n\nfn f0(x: i32) -> i32 {\n    f1(x)\n}\n\npub fn total(x: i32) -> i32 {\n    f0(x)\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn total_is_identity() {\n        assert_eq!(super::total(3), 3);\n    }\n}\n";
+    let (root, file) = case("forwarders", lib);
+    let report = optimize_file(&file).expect("optimize");
+    assert_eq!(
+        report.rewritten,
+        vec!["f0", "f1", "f2", "f3", "f4", "f5"],
+        "{report:?}"
+    );
+    let after = fs::read_to_string(&file).unwrap();
+    assert!(
+        after.contains("pub fn total(x: i32) -> i32 {\n    x\n}"),
+        "{after}"
+    );
+    assert_eq!(after.lines().count(), 11, "{after}");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn optimize_rewrites_an_untested_loop_by_law_witness() {
     // A line law witnesses its own splice; the crate suite (empty here) is the
     // oracle, and the report names the law proof.
