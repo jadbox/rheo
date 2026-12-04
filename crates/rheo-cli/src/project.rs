@@ -272,6 +272,7 @@ fn report(dir: &Path) -> Result<(), String> {
     let mut body_gap_reasons: std::collections::BTreeMap<&'static str, usize> =
         std::collections::BTreeMap::new();
     let mut contract_examples: Vec<String> = Vec::new();
+    let mut ledger: Vec<String> = Vec::new();
     let mut state_examples: Vec<String> = Vec::new();
     let mut gap_reasons: std::collections::BTreeMap<String, usize> =
         std::collections::BTreeMap::new();
@@ -301,7 +302,20 @@ fn report(dir: &Path) -> Result<(), String> {
                             .join("; ")
                     ));
                 }
-                match claim_contract(fact, path, *line, &spec) {
+                let claim = claim_contract(fact, path, *line, &spec);
+                let (status, detail) = match &claim {
+                    Claim::Law { claim, .. } => ("claim law", format!(" — {claim}")),
+                    Claim::Finding { claim } => ("claim finding", format!(" — {claim}")),
+                    Claim::BodyLaw { guard } => ("body law", format!(" — guard {guard}")),
+                    Claim::Gap(reason) => ("body gap", format!(" — {reason}")),
+                };
+                ledger.push(format!(
+                    "`{anchor}` [{}:{line}] -> [{}:{}] {status}{detail}",
+                    path.display(),
+                    fact.file.display(),
+                    fact.name
+                ));
+                match claim {
                     Claim::Law { claim, witness } => {
                         contract_laws += 1;
                         if contract_examples.len() < 3 {
@@ -365,6 +379,15 @@ fn report(dir: &Path) -> Result<(), String> {
     }
     for example in &contract_examples {
         println!("    {example}");
+    }
+    if !ledger.is_empty() {
+        println!("  ledger (guide -> body):");
+        for row in ledger.iter().take(12) {
+            println!("    {row}");
+        }
+        if ledger.len() > 12 {
+            println!("    (+{} more)", ledger.len() - 12);
+        }
     }
     for example in &state_examples {
         println!("    {example}");
@@ -524,7 +547,7 @@ fn claim_contract(
     let doc = fs::read_to_string(&fact.file)
         .ok()
         .and_then(|source| doc_text(&source, &fact.name));
-    let guide = claim_line(guide, line);
+    let guide = guide_paragraph(guide, line);
     for (text, witness) in [
         doc.map(|text| (text, "doc")),
         guide.map(|text| (text, "guide")),
@@ -633,12 +656,31 @@ fn condition_key(text: &str) -> String {
         .collect()
 }
 
-fn claim_line(path: &std::path::Path, line: usize) -> Option<String> {
-    fs::read_to_string(path)
-        .ok()?
-        .lines()
-        .nth(line.checked_sub(1)?)
-        .map(|text| text.trim().to_string())
+/// The guide claim is the **paragraph** around the anchor, not the line: a
+/// line is often a table row, a heading, or a wrapped fragment. A table row,
+/// a heading, and a fence are not prose claims and return `None`.
+fn guide_paragraph(path: &std::path::Path, line: usize) -> Option<String> {
+    let text = fs::read_to_string(path).ok()?;
+    let lines: Vec<&str> = text.lines().collect();
+    let target = lines.get(line.checked_sub(1)?)?.trim();
+    if target.is_empty()
+        || target.starts_with('#')
+        || target.starts_with('|')
+        || target.starts_with("```")
+    {
+        return None;
+    }
+    let mut start = line - 1;
+    while start > 0 && !lines[start - 1].trim().is_empty() {
+        start -= 1;
+    }
+    let mut end = line - 1;
+    while end + 1 < lines.len() && !lines[end + 1].trim().is_empty() {
+        end += 1;
+    }
+    let paragraph = lines[start..=end].join(" ");
+    let paragraph = paragraph.trim();
+    (!paragraph.is_empty()).then(|| paragraph.to_string())
 }
 
 /// All `///` doc lines above the function, joined; the state claim may be a
