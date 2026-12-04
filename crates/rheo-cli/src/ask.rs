@@ -4,6 +4,7 @@
 //! questions declared by a document profile. Every row carries a page or a
 //! method. The answer is a table plus caveats, not a free-form paragraph.
 
+pub(crate) use rheo_read::reader::{Page, pages as parse_pages};
 use rheo_reason::candidates::{
     Attestation, Candidate, CandidateSource, GateDecision, gate, normalize,
 };
@@ -127,11 +128,6 @@ struct Scene {
     order: usize,
     start: usize,
     end: usize,
-}
-
-pub(crate) struct Page {
-    pub(crate) number: usize,
-    pub(crate) text: String,
 }
 
 type EventData = (
@@ -4638,66 +4634,6 @@ fn pdf_script_path() -> PathBuf {
     std::env::var_os("RHEO_PDF_SCRIPT")
         .map(PathBuf::from)
         .unwrap_or_else(|| crate::workspace_root().join("scripts/pdf-to-text.sh"))
-}
-
-fn is_markdown_page_break(line: &str) -> bool {
-    let trimmed = line.trim();
-    trimmed.eq_ignore_ascii_case("<!-- page break -->")
-        || trimmed.eq_ignore_ascii_case("<!--page break-->")
-}
-
-fn split_markdown_page_breaks(text: &str) -> Vec<&str> {
-    let mut chunks = Vec::new();
-    let mut start = 0usize;
-    let mut offset = 0usize;
-    for line in text.split_inclusive('\n') {
-        let line_no_nl = line
-            .strip_suffix('\n')
-            .unwrap_or(line)
-            .trim_end_matches('\r');
-        if is_markdown_page_break(line_no_nl) {
-            chunks.push(&text[start..offset]);
-            start = offset + line.len();
-        }
-        offset += line.len();
-    }
-    if start <= text.len() {
-        chunks.push(&text[start..]);
-    }
-    chunks
-}
-
-pub(crate) fn parse_pages(text: &str) -> Vec<Page> {
-    let mut pages = Vec::new();
-    let mut next = 1usize;
-    for ff_chunk in text.split('\u{c}') {
-        for chunk in split_markdown_page_breaks(ff_chunk) {
-            let chunk = chunk.trim_start_matches('\n');
-            let (number, body) = match chunk.strip_prefix("=== page ") {
-                Some(rest) => match rest.find(" ===") {
-                    Some(end) => {
-                        let number = rest[..end].trim().parse().unwrap_or(next);
-                        (number, &rest[end + 4..])
-                    }
-                    None => (next, chunk),
-                },
-                None => (next, chunk),
-            };
-            let body = body
-                .lines()
-                .filter(|line| {
-                    let trimmed = line.trim();
-                    !trimmed.starts_with("file:///") && !is_markdown_page_break(trimmed)
-                })
-                .collect::<Vec<_>>()
-                .join("\n");
-            if !body.trim().is_empty() {
-                pages.push(Page { number, text: body });
-                next = number + 1;
-            }
-        }
-    }
-    pages
 }
 
 fn load_entities(path: &Path) -> Result<Vec<Entity>, String> {

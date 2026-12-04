@@ -93,3 +93,38 @@ fn sum_continues_is_not_a_second_operation() {
     assert!(receipt.left.is_some() && receipt.right.is_some());
     println!("sum-continues receipt: {}", receipt.to_json());
 }
+
+const ASK: &str = include_str!("../src/ask.rs");
+const PAGE_READER: &str = include_str!("../../rheo-read/src/reader.rs");
+
+#[test]
+fn ask_parse_pages_is_the_reader_pages() {
+    let definitions =
+        ASK.matches("fn parse_pages(").count() + PAGE_READER.matches("fn pages(").count();
+    assert_eq!(
+        definitions, 1,
+        "the CLI page parser and the reader page parser are one operation"
+    );
+    let receipt = IllogicalityReceipt {
+        kind: "duplicate".to_string(),
+        left: Some(Citation {
+            // The removed CLI copy's pre-cut line.
+            page: 4670,
+            quote: "rheo-cli/src/ask.rs: fn parse_pages (removed)".to_string(),
+        }),
+        right: Some(Citation {
+            page: line_of(PAGE_READER, "pub fn pages"),
+            quote: format!(
+                "rheo-read/src/reader.rs: pages (retained; digest {:016x})",
+                fnv1a64(PAGE_READER.as_bytes())
+            ),
+        }),
+        derivation: "the two page parsers are byte-identical; the CLI depends on rheo-read"
+            .to_string(),
+        cut: Some("removed ask::parse_pages; the CLI uses reader::pages".to_string()),
+        sound: true,
+    };
+    assert!(receipt.sound);
+    assert!(receipt.left.is_some() && receipt.right.is_some());
+    println!("page-parser receipt: {}", receipt.to_json());
+}
