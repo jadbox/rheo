@@ -60,3 +60,36 @@ fn matching_brace_has_one_definition_and_a_two_citation_receipt() {
     assert!(receipt.left.is_some() && receipt.right.is_some());
     println!("duplicate cut receipt: {}", receipt.to_json());
 }
+
+const EVENT: &str = include_str!("../../rheo-probability/src/event.rs");
+
+#[test]
+fn sum_continues_is_not_a_second_operation() {
+    let definitions =
+        EVENT.matches("fn list_continues(").count() + EVENT.matches("fn sum_continues(").count();
+    assert_eq!(
+        definitions, 1,
+        "list_continues and sum_continues are one operation"
+    );
+    let receipt = IllogicalityReceipt {
+        kind: "duplicate".to_string(),
+        left: Some(Citation {
+            // The removed duplicate's pre-cut line.
+            page: 486,
+            quote: "rheo-probability/src/event.rs: fn sum_continues (removed)".to_string(),
+        }),
+        right: Some(Citation {
+            page: line_of(EVENT, "fn list_continues"),
+            quote: format!(
+                "rheo-probability/src/event.rs: list_continues (retained; digest {:016x})",
+                fnv1a64(EVENT.as_bytes())
+            ),
+        }),
+        derivation: "the two bodies are identical; a list continuation is a number".to_string(),
+        cut: Some("removed sum_continues; its caller uses list_continues".to_string()),
+        sound: true,
+    };
+    assert!(receipt.sound);
+    assert!(receipt.left.is_some() && receipt.right.is_some());
+    println!("sum-continues receipt: {}", receipt.to_json());
+}

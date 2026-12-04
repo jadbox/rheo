@@ -440,7 +440,7 @@ impl<'a> Parser<'a> {
         while self.pos < self.words.len() {
             let word = self.words[self.pos];
             if word == "and" || word == "or" {
-                if self.sum_continues(self.pos + 1) {
+                if self.list_continues(self.pos + 1) {
                     self.pos += 1;
                     continue;
                 }
@@ -481,11 +481,6 @@ impl<'a> Parser<'a> {
                     | "up"
             )
         )
-    }
-
-    fn sum_continues(&self, index: usize) -> bool {
-        let index = self.skip_articles(index);
-        self.at(index).and_then(crate::space::number).is_some()
     }
 
     fn face_start(&self, index: usize) -> bool {
