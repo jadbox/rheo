@@ -549,12 +549,27 @@ fn the_go_book_is_sound() {
     assert_eq!(report.invariance.claim_diff.len(), 0);
     assert_eq!(report.invariance.event_diff.len(), 0);
     assert_eq!(report.invariance.number_diff.len(), 0);
+    let receipts: Vec<_> = report
+        .illogicality_receipts()
+        .into_iter()
+        .filter(|receipt| receipt.kind == "duplicate")
+        .collect();
+    assert!(
+        receipts.len() >= 2,
+        "the Go book has multiple duplicate cuts: {receipts:?}"
+    );
+    for receipt in &receipts {
+        assert!(receipt.left.is_some(), "{receipt:?}");
+        assert!(receipt.right.is_some(), "{receipt:?}");
+        assert!(receipt.sound);
+    }
     println!(
-        "Go book: sentences={} essential={} claims={} events_sound={} numbers={}",
+        "Go book: sentences={} essential={} claims={} events_sound={} numbers={} duplicate_receipts={}",
         report.total_sentences,
         report.essential_count,
         report.claims.len(),
         report.invariance.sound,
-        report.invariance.numbers_before
+        report.invariance.numbers_before,
+        receipts.len()
     );
 }

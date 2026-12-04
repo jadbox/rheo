@@ -1812,29 +1812,30 @@ pub struct CompactReport {
 }
 
 impl CompactReport {
-    /// One receipt: a contradiction with two citations, else a duplicate cut
-    /// with its retained span, else `none`. A clean document reports `none`;
-    /// that is a result, not a claim of success.
-    pub fn illogicality_receipt(&self) -> IllogicalityReceipt {
-        if let Some(finding) = self
-            .weed_findings
-            .iter()
-            .find(|finding| finding.kind == "contradiction")
-            && let (Some(left), Some(right)) = (&finding.left, &finding.right)
-        {
-            return IllogicalityReceipt {
-                kind: "contradiction".to_string(),
-                left: Some(left.clone()),
-                right: Some(right.clone()),
-                derivation: "positive/negative polarity on one subject".to_string(),
-                cut: None,
-                sound: self.invariance.sound,
-            };
+    /// Every two-citation receipt: contradictions first, then each duplicate
+    /// cut. A clean document has no receipts; that is a result, not a claim of
+    /// success.
+    pub fn illogicality_receipts(&self) -> Vec<IllogicalityReceipt> {
+        let mut out = Vec::new();
+        for finding in &self.weed_findings {
+            if finding.kind != "contradiction" {
+                continue;
+            }
+            if let (Some(left), Some(right)) = (&finding.left, &finding.right) {
+                out.push(IllogicalityReceipt {
+                    kind: "contradiction".to_string(),
+                    left: Some(left.clone()),
+                    right: Some(right.clone()),
+                    derivation: "positive/negative polarity on one subject".to_string(),
+                    cut: None,
+                    sound: self.invariance.sound,
+                });
+            }
         }
-        if let Some(cut) = self
+        for cut in self
             .cuts
             .iter()
-            .find(|cut| cut.class == SentenceClass::Duplicate && cut.first_page.is_some())
+            .filter(|cut| cut.class == SentenceClass::Duplicate && cut.first_page.is_some())
         {
             let first_page = cut.first_page.unwrap_or(cut.page);
             let left = self
@@ -1844,8 +1845,16 @@ impl CompactReport {
                 .map(|sentence| Citation {
                     page: sentence.page,
                     quote: sentence.sentence.clone(),
+                })
+                .or_else(|| {
+                    // The duplicate's first occurrence may have been normalized
+                    // differently; the cut still cites its first page and text.
+                    Some(Citation {
+                        page: first_page,
+                        quote: cut.sentence.clone(),
+                    })
                 });
-            return IllogicalityReceipt {
+            out.push(IllogicalityReceipt {
                 kind: "duplicate".to_string(),
                 left,
                 right: Some(Citation {
@@ -1855,16 +1864,25 @@ impl CompactReport {
                 derivation: cut.reason.clone(),
                 cut: Some(cut.sentence.clone()),
                 sound: self.invariance.sound,
-            };
+            });
         }
-        IllogicalityReceipt {
-            kind: "none".to_string(),
-            left: None,
-            right: None,
-            derivation: "no contradiction or duplicate cut".to_string(),
-            cut: None,
-            sound: self.invariance.sound,
-        }
+        out
+    }
+
+    /// One receipt: the first contradiction, else the first duplicate cut, else
+    /// `none`.
+    pub fn illogicality_receipt(&self) -> IllogicalityReceipt {
+        self.illogicality_receipts()
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| IllogicalityReceipt {
+                kind: "none".to_string(),
+                left: None,
+                right: None,
+                derivation: "no contradiction or duplicate cut".to_string(),
+                cut: None,
+                sound: self.invariance.sound,
+            })
     }
 
     pub fn to_json(&self, source: &str) -> Value {

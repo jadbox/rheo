@@ -2863,6 +2863,23 @@ fn same_scope(left: Option<&str>, right: Option<&str>) -> bool {
 
 /// A demonstrative subject (`this attribute`, `that element`) is bound to its
 /// page: two occurrences may name different referents.
+/// `this code`, `this example`, `the program`: a page-local referent, not a
+/// document-wide subject. Two different examples may compile and not compile.
+fn deictic_sentence(sentence: &str) -> bool {
+    let sentence = sentence.to_lowercase();
+    [
+        "this code",
+        "this example",
+        "this program",
+        "this snippet",
+        "the code",
+        "the example",
+        "the program",
+    ]
+    .iter()
+    .any(|cue| sentence.contains(cue))
+}
+
 fn deictic_subject(subject: &str) -> bool {
     matches!(
         subject.split_whitespace().next(),
@@ -3029,7 +3046,10 @@ fn polarity_pairs(
                     && same_option(&affirmed.quantifier, &denied.quantifier)
                     && same_option(&affirmed.class_scope, &denied.class_scope)
                     && states_agree(wordnet, &affirmed.state, &denied.state)
-                    && (!deictic_subject(&affirmed.subject) && !deictic_subject(&denied.subject)
+                    && (!deictic_subject(&affirmed.subject)
+                        && !deictic_subject(&denied.subject)
+                        && !deictic_sentence(&affirmed.sentence)
+                        && !deictic_sentence(&denied.sentence)
                         || affirmed.page == denied.page))
                     .then_some((left, right))
             })
@@ -4368,6 +4388,26 @@ mod tests {
         assert!(
             polarity_pairs(&necessary, &wordnet, &[], &BTreeSet::new()).is_empty(),
             "never ... without ... is a necessary condition, not a denial"
+        );
+        let deictic = vec![
+            fact(
+                "code",
+                "compile",
+                true,
+                102,
+                "For instance, this code will compile.",
+            ),
+            fact(
+                "code",
+                "compile",
+                false,
+                145,
+                "For example, this code won't compile.",
+            ),
+        ];
+        assert!(
+            polarity_pairs(&deictic, &wordnet, &[], &BTreeSet::new()).is_empty(),
+            "this code is page-local; two examples may compile and not compile"
         );
         let action = vec![
             fact("jessica", "turned", true, 185, "Jessica turned."),
