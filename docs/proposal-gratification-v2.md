@@ -1646,6 +1646,14 @@ vertebrate animals." No article states "Dogs are animals", so the chain rule
 fires 0 times. An encyclopedia states each fact once, not its closure; the rule
 needs a closed taxonomy/spec that states the conclusion.
 
+**C7.65 a closed explanatory page states the chain; an additive suffix hid it
+(landed 2026-12-04).** `koragraph.in/learn/type-hierarchies` says "A dog is a
+mammal. … a mammal is an animal, so a dog is an animal too." The object was
+`animal too`; a sentence-final additive adverb (`too`, `also`, `as well`,
+`either`, `even`) is now stripped. Measured: **66 admitted, 1 chain, 65 roots,
+UDR 0, sound, removed 0** (the sentence carries premise and conclusion). The
+encyclopedia pages still yield 0.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,

@@ -2354,10 +2354,19 @@ fn redact_spans(text: &str, cuts: &[(usize, usize)]) -> String {
 }
 
 fn normalize_claim_term(term: &str) -> String {
-    let norm = index::normalize(term);
+    let mut norm = index::normalize(term);
     for prefix in ["a ", "an "] {
         if let Some(rest) = norm.strip_prefix(prefix) {
-            return rest.to_string();
+            norm = rest.to_string();
+            break;
+        }
+    }
+    // A sentence-final additive adverb is not part of the object: `a dog is
+    // an animal too` asserts `dog is animal`.
+    for suffix in [" too", " also", " as well", " either", " even"] {
+        if norm.ends_with(suffix) {
+            norm.truncate(norm.len() - suffix.len());
+            break;
         }
     }
     norm
@@ -4449,6 +4458,13 @@ pub fn compact_prose(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_additive_suffix_is_not_the_object() {
+        assert_eq!(normalize_claim_term("animal too"), "animal");
+        assert_eq!(normalize_claim_term("a dog"), "dog");
+        assert_eq!(normalize_claim_term("animal"), "animal");
+    }
 
     #[test]
     fn cue_terms_read_named_definitions() {

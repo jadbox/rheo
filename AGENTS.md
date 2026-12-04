@@ -815,6 +815,15 @@ review rules for every change.
     closed taxonomy/spec that states the conclusion. Falsifier: a chain is
     reported without the triple, or a natural article is called chain-bearing.
 
+87. **A closed explanatory page states the chain; an additive suffix hid it.**
+    `koragraph.in/learn/type-hierarchies` says "A dog is a mammal. … a mammal
+    is an animal, so a dog is an animal too." The object was `animal too`; a
+    sentence-final additive adverb (`too`, `also`, `as well`, `either`, `even`)
+    is now stripped. Measured: **66 admitted, 1 chain, 65 roots, UDR 0, sound,
+    removed 0** (the sentence carries the premise and the conclusion). The
+    encyclopedia Dog/Mammal pages still yield 0. Falsifier: an additive adverb
+    is part of the object, or a chain is reported without the triple.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
