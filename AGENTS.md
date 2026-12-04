@@ -747,6 +747,15 @@ review rules for every change.
     a state claim is admitted as a definition, or a technical term is dropped
     with the common ones.
 
+78. **A technical frontier term is used, not defined.** The technical terms
+    occur in claims/specifications, not definitions: `order` -> "the implicate
+    order is universal"; `field` -> "this field is given by R and S"; `state`
+    -> "this state is stable"; `universe` -> "the universe is essentially
+    participatory"; `apparatus` -> "the apparatus is in a well-defined state";
+    `physics` -> "what physics is all about". A technical definition reader
+    would admit those as laws. The book assumes these terms. Falsifier: a state
+    claim is admitted as a definition, or a term definition is dropped.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

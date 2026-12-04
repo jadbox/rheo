@@ -1571,6 +1571,15 @@ rest is the technical review list, noun-filtered. Undivided: common `theory`
 (`above`, plural `particles`) is a review-list limitation. Next: a technical
 definition reader for the named terms, or a user code target.
 
+**C7.56 a technical frontier term is used, not defined (measured refusal,
+2026-12-03).** The technical terms occur in claims/specifications, not
+definitions: `order` -> "the implicate order is universal"; `field` -> "this
+field is given by R and S"; `state` -> "this state is stable"; `universe` ->
+"the universe is essentially participatory"; `apparatus` -> "the apparatus is
+in a well-defined state"; `physics` -> "what physics is all about". A technical
+definition reader would admit those as laws. The book assumes these terms. Next
+trigger: a corpus with explicit definitional cues, or a user-provided app.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,
