@@ -2083,6 +2083,20 @@ review rules for every change.
     a deferred or moved read is inlined, or a preview hunk shows context outside
     its own range.
 
+187. **A line law's self-witness is the splice, not the site's test.** The host
+    marks any function rewritten by a line law `law_proven`, so a function with
+    no covering test is proposed and written as if covered. On the real
+    `dzog3d/dzog-play/src/demo3d/mod.rs:9547 run_bot`, `two_pass_counts`
+    derives the two filtered counts into one loop (`0usize` counters, since
+    `.count()` is `usize`), and the emitted text **compiles** in the crate
+    (`cargo check -p dzog-play`, exit 0). No test names `run_bot`, so the
+    worktree change was **reverted** and recorded as
+    `no covering test names the authoritative side`. The law's live oracle is
+    the 0..=6 differential grid (`the_count_fusion_is_a_differential_identity`);
+    a *site* application still needs a covering test. Falsifier: a law-proven
+    rewrite with no covering test is shipped, or a count fusion changes a
+    counter.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

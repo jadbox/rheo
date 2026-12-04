@@ -2972,7 +2972,8 @@ pub fn two_pass_counts(text: &str) -> (String, usize) {
             continue;
         }
         for scan in &run {
-            out.push(format!("{indent}let mut {} = 0;", scan.name));
+            // `.count()` is `usize`; `0` infers `i32` and would change the type.
+            out.push(format!("{indent}let mut {} = 0usize;", scan.name));
         }
         out.push(format!(
             "{indent}for {} in {}.iter() {{",
@@ -4727,7 +4728,13 @@ mod dead_store_tests {
         let source = "    let width = 1;\n    let width = 2;\n    return width;\n";
         let (out, count) = super::drop_dead_stores(source);
         assert_eq!(count, 1, "{out}");
-        assert_eq!(out.lines().filter(|line| line.contains("let width")).count(), 1, "{out}");
+        assert_eq!(
+            out.lines()
+                .filter(|line| line.contains("let width"))
+                .count(),
+            1,
+            "{out}"
+        );
     }
 }
 
@@ -4966,14 +4973,46 @@ mod fold_tests {
         assert_eq!(
             out,
             concat!(
-                "let mut accepted = 0;\n",
-                "let mut rejected = 0;\n",
+                "let mut accepted = 0usize;\n",
+                "let mut rejected = 0usize;\n",
                 "for row in rows.iter() {\n",
                 "    if row.status == \"accepted\" { accepted += 1; }\n",
                 "    if row.status == \"rejected\" { rejected += 1; }\n",
                 "}",
             )
         );
+    }
+
+    /// The identity the count fusion states: every bit vector of length 0..=6
+    /// gives the same two counts in one loop as in two filtered passes. This
+    /// is the live oracle for the law class; the text test pins the spelling
+    /// and the crate check proves the emitted text compiles.
+    #[test]
+    fn the_count_fusion_is_a_differential_identity() {
+        for len in 0..=6u32 {
+            for mask in 0..(1u32 << len) {
+                let bits: Vec<(bool, bool)> = (0..len)
+                    .map(|i| {
+                        (
+                            mask & (1 << i) != 0,
+                            mask & (1 << (len - 1 - (i % len.max(1)))) != 0,
+                        )
+                    })
+                    .collect();
+                let field = bits.iter().filter(|(a, _)| *a).count();
+                let stale = bits.iter().filter(|(_, b)| *b).count();
+                let (mut fused_field, mut fused_stale) = (0usize, 0usize);
+                for (a, b) in &bits {
+                    if *a {
+                        fused_field += 1;
+                    }
+                    if *b {
+                        fused_stale += 1;
+                    }
+                }
+                assert_eq!((field, stale), (fused_field, fused_stale));
+            }
+        }
     }
 
     #[test]
