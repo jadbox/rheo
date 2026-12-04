@@ -1238,7 +1238,7 @@ fn first(
 ) -> Result<Reply, String> {
     let alternatives = compile_alternatives(question, index, graph, wordnet)
         .map_err(|unparsed| unparsed.to_string())?;
-    let (selection, mut events, _) =
+    let (selection, events, _) =
         match clause::select_consensus_events(index, graph, &alternatives) {
             Ok(result) => result,
             Err(readings) => {
@@ -1252,8 +1252,7 @@ fn first(
                 return Ok(reply);
             }
         };
-    events.sort_by_key(|event| event.page);
-    let Some(min) = events.first().map(|event| event.page) else {
+    let Some(min) = events.iter().min_by_key(|event| event.page).map(|event| event.page) else {
         return Ok(Reply::unknown(
             question,
             format!("no attested {} event", selection.kind),
