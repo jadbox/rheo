@@ -17,6 +17,16 @@ use rheo_rust::update_request;
 /// sentence it was given. A body that says something else is not a success:
 /// the translator once emitted Rust idioms into a TypeScript file, and the
 /// write reported success on code that did not compile.
+/// A rewritten function is kept only when the engine can explain its own
+/// emission and project that sentence. A body that cannot be re-read is a
+/// refusal, not a write.
+fn reads_back(source: &str) -> bool {
+    rheo_rust::code_prose::explain_function(source)
+        .ok()
+        .and_then(|text| rheo_reason::spec::project_prose("simplify", &text).ok())
+        .is_some()
+}
+
 fn states_the_sentence(
     explained: Result<String, String>,
     spec: &rheo_reason::spec::Spec,
@@ -2137,7 +2147,21 @@ fn optimize_file_with(
             }
             // Only the law's lines changed; every other line is the source's,
             // so comments and layout survive by construction.
-            dedent(lawed.trim_matches('\n'))
+            let candidate = dedent(lawed.trim_matches('\n'));
+            // A line law is a witness for its own move, but not for the
+            // reader: the rewritten function must still explain and project.
+            // An unreadable body is refused here, not shipped (the tuple
+            // `min_by_key` returns a reference the ArgMin reader does not
+            // read, and a `check` after the fact cannot undo a write).
+            let rewritten_source = format!("{header}{{\n{candidate}\n}}");
+            if !reads_back(&rewritten_source) {
+                report.refused.push((
+                    name.clone(),
+                    "the law's body does not read back".to_string(),
+                ));
+                continue;
+            }
+            candidate
         } else {
             let closed = rheo_rust::code_prose::explain_function(&generated.source)
                 .is_ok_and(|text| text == explanation);
@@ -3698,7 +3722,63 @@ fn run_test(dir: &Path, filter: Option<&str>) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{check_file, edit_clause, optimize_function, squeezed};
+    use super::{check_file, edit_clause, optimize_function, reads_back, squeezed};
+
+    /// The engine's own `choose_action`: the source reads back, the
+    /// `sort_by_key` + `first` -> reference-return `min_by_key` move does not.
+    /// The gate is red on the unreadable rewrite and green on the source.
+    #[test]
+    fn a_reference_return_argmin_body_does_not_read_back() {
+        let source = r#"fn choose_action<'a>(
+    diagnostic: &Diagnostic,
+    actions: &'a [plugin_lsp::CodeAction],
+) -> Option<&'a plugin_lsp::CodeAction> {
+    if actions.is_empty() {
+        return None;
+    }
+    if let Some(preferred) = actions.iter().find(|action| action.preferred) {
+        return Some(preferred);
+    }
+    let imports: Vec<&plugin_lsp::CodeAction> = actions
+        .iter()
+        .filter(|action| action.title.to_ascii_lowercase().starts_with("import "))
+        .collect();
+    let pool: Vec<&plugin_lsp::CodeAction> = if imports.is_empty() {
+        actions.iter().collect()
+    } else {
+        imports
+    };
+    if let Some(identifier) = backticked_identifier(&diagnostic.message) {
+        let mut candidates: Vec<(&&plugin_lsp::CodeAction, usize)> = pool
+            .iter()
+            .filter_map(|action| {
+                let text = action_text(action);
+                (text.contains(&identifier)).then_some((action, text.len()))
+            })
+            .collect();
+        candidates.sort_by_key(|(_, length)| *length);
+        if let Some((action, _)) = candidates.first() {
+            return Some(*action);
+        }
+    }
+    pool.first().copied()
+}"#;
+        let rewritten = source
+            .replace(
+                "        let mut candidates:",
+                "        let candidates:",
+            )
+            .replace(
+                "        candidates.sort_by_key(|(_, length)| *length);\n",
+                "",
+            )
+            .replace(
+                "        if let Some((action, _)) = candidates.first() {",
+                "        if let Some((action, _)) = candidates.iter().min_by_key(|(_, length)| *length) {",
+            );
+        assert!(reads_back(source), "the source must read back");
+        assert!(!reads_back(&rewritten), "the rewrite must be refused");
+    }
 
     #[test]
     fn two_names_for_one_body_in_a_module_are_a_group() {
