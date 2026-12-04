@@ -1797,6 +1797,15 @@ label colon may have a one-word left. Measured on the natural 25-example corpus:
 kind-of taxonomies are unchanged (35/77, 34/75); the Undivided is unchanged
 **18/2,536**, 0 property chains, sound.
 
+**C7.80 a 25-chain property corpus is a 44.6% core (landed 2026-12-04).**
+`crates/rheo-read/tests/gold/claim-property.md` has 25 explicit `A is B`,
+`B has P`, `A has P` triples across mammals (hair/lungs), birds (feathers), fish
+(scales), reptiles (scales), and plants (chlorophyll). Measured: **56 admitted,
+25 property chains, 31 roots, 25 removed, UDR 0, 44.6%, sound**. This is the
+property analogue of the 43.1% class taxonomy and the first corpus-scale
+property core in the 25-50% range. Test:
+`the_property_chain_taxonomy_has_a_quarter_core`.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,

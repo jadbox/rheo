@@ -1034,6 +1034,39 @@ fn property_inheritance_entails_the_conclusion() {
 }
 
 #[test]
+fn the_property_chain_taxonomy_has_a_quarter_core() {
+    let Some(wordnet) = load_wordnet() else {
+        return;
+    };
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/gold/claim-property.md");
+    let text = fs::read_to_string(path).expect("property corpus");
+    let report = compact_prose(&text, &wordnet, None, CompactOptions::default())
+        .expect("compact property corpus");
+    let props = report
+        .entailments
+        .iter()
+        .filter(|edge| edge.rule_id == "property-inheritance")
+        .count();
+    let admitted = report
+        .claims
+        .iter()
+        .filter(|claim| claim.status == "admitted")
+        .count();
+    assert!(props >= 20, "at least 20 property chains: {props}");
+    assert!(
+        props * 4 >= admitted,
+        "the property core covers a quarter: {props}/{admitted}"
+    );
+    assert_eq!(report.entailed_sentence_count, props);
+    assert!(report.invariance.sound, "{:?}", report.invariance);
+    println!(
+        "property corpus: {props} chains / {admitted} admitted = {:.1}% core, {} removed",
+        100.0 * props as f64 / admitted as f64,
+        report.entailed_sentence_count
+    );
+}
+
+#[test]
 fn the_go_book_is_sound() {
     let Some(wordnet) = load_wordnet() else {
         return;

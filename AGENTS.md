@@ -993,6 +993,17 @@ review rules for every change.
     not` includes the `Premise II:` label. Falsifier: a list label is part of the
     subject, or a label colon loses a reported event.
 
+102. **A 25-chain property corpus is a 44.6% core.**
+    `crates/rheo-read/tests/gold/claim-property.md` has 25 explicit `A is B`,
+    `B has P`, `A has P` triples across mammals (hair/lungs), birds (feathers),
+    fish (scales), reptiles (scales), and plants (chlorophyll). Measured: **56
+    admitted, 25 property chains, 31 roots, 25 removed, UDR 0, 44.6%, sound**.
+    This is the property analogue of the 43.1% class taxonomy and the first
+    corpus-scale property core in the 25-50% range. Test:
+    `the_property_chain_taxonomy_has_a_quarter_core`. Falsifier: a property
+    chain is reported without a `has` conclusion, or a conclusion is cut when
+    its sentence carries another claim.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
