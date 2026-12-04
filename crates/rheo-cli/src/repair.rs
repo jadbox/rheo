@@ -210,15 +210,14 @@ fn choose_action<'a>(
     // Import fixes often arrive as several candidates; prefer the shortest
     // edit that mentions the unresolved name (`std::fs` over `std::os::linux::fs`).
     if let Some(identifier) = backticked_identifier(&diagnostic.message) {
-        let mut candidates: Vec<(&&plugin_lsp::CodeAction, usize)> = pool
+        let candidates: Vec<(&&plugin_lsp::CodeAction, usize)> = pool
             .iter()
             .filter_map(|action| {
                 let text = action_text(action);
                 (text.contains(&identifier)).then_some((action, text.len()))
             })
             .collect();
-        candidates.sort_by_key(|(_, length)| *length);
-        if let Some((action, _)) = candidates.first() {
+        if let Some((action, _)) = candidates.iter().min_by_key(|(_, length)| *length) {
             return Some(*action);
         }
     }
