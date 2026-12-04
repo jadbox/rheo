@@ -928,6 +928,51 @@ fn the_claim_chain_corpus_entails_each_admitted_chain() {
 }
 
 #[test]
+fn the_large_chain_taxonomy_has_a_quarter_core() {
+    let Some(wordnet) = load_wordnet() else {
+        return;
+    };
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/gold/claim-chain-large.md");
+    let text = fs::read_to_string(path).expect("large claim-chain corpus");
+    let report = compact_prose(
+        &text,
+        &wordnet,
+        None,
+        CompactOptions {
+            chapter: None,
+            pages: None,
+            condense: false,
+            core: false,
+        },
+    )
+    .expect("compact large chain corpus");
+    let chains = report
+        .entailments
+        .iter()
+        .filter(|edge| edge.rule_id == "definitional-chain")
+        .count();
+    let admitted = report
+        .claims
+        .iter()
+        .filter(|claim| claim.status == "admitted")
+        .count();
+    assert!(chains >= 20, "at least 20 chains: {chains}");
+    assert!(
+        chains * 4 >= admitted,
+        "the core covers at least a quarter: {chains}/{admitted}"
+    );
+    assert!(report.entailed_sentence_count >= 20);
+    assert!(report.invariance.sound, "{:?}", report.invariance);
+    println!(
+        "large chain: {} chains / {} admitted = {:.1}% core, {} removed",
+        chains,
+        admitted,
+        100.0 * chains as f64 / admitted as f64,
+        report.entailed_sentence_count
+    );
+}
+
+#[test]
 fn the_go_book_is_sound() {
     let Some(wordnet) = load_wordnet() else {
         return;

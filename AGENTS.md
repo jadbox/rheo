@@ -832,6 +832,15 @@ review rules for every change.
     that states its conclusions. Falsifier: a canonical app is claimed reduced,
     or a chain is reported without the triple.
 
+89. **A larger closed taxonomy reaches a 43.1% core.**
+    `tests/gold/claim-chain-large.md` is a real biological classification with
+    31 explicit chains. Measured: **72 admitted, 31 chains, 41 roots, 43.1%
+    coverage, 31 removed, UDR 0, sound**. This is the first corpus-scale core in
+    the 25–50% range; the Undivided book still has 0 chains (0.7%). The corpus
+    is a closed authored taxonomy, not encyclopedic prose. Falsifier: a chain is
+    reported without the triple, or a conclusion is cut when its sentence
+    carries another claim.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your

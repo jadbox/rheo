@@ -1661,6 +1661,13 @@ Biology 20.1 has **61 admitted / 0 chains**. The Koragraph closed page remains
 the only natural text with an explicit conclusion (1 chain, 1.5%). A 25–50%
 prose core needs a closed spec that states its conclusions.
 
+**C7.67 a larger closed taxonomy reaches a 43.1% core (landed 2026-12-04).**
+`tests/gold/claim-chain-large.md` is a real biological classification with 31
+explicit chains. Measured: **72 admitted, 31 chains, 41 roots, 43.1% coverage,
+31 removed, UDR 0, sound**. This is the first corpus-scale core in the 25–50%
+range; the Undivided book still has 0 chains (0.7%). The corpus is a closed
+authored taxonomy, not encyclopedic prose.
+
 **C7.51 a 25–50% code core has no safe target in the engine (measured
 refusal, 2026-12-03).** On real crates, `tmpagent/adler2` is already canonical
 (0 rewrites, suite green) and `tmpagent/itoa` proposes 4 peephole `let`-inlines,
