@@ -45,6 +45,8 @@ All 20 P0 items are closed: landed cuts (P0.4–P0.6, 12.5), named refusals (P0.
 
 ## Priority 1 — one order, two projections
 
+- [x] **P1.1 The body guard is the contract when the doc is silent.** A glue procedure with no doc/guide state claim is a **body law** when its body has a guard (`retif`/`if_value`/`guard`); the guard is the state contract, not a claim law. A body with no guard is a **body gap** (`no claim; body has no guard`). The condition key normalizes `is_none()`/`has no`/`no`/`or`/`and`; a domain function (`is_ident`) is not a spelling, so the one claim finding stays a named semantic gap. Measured: `rheo ./` **0 claim laws, 1 claim finding, 19 body laws, 17 body gaps**; `dzog3d` **0/0/0/1**. Falsifier: a body with no guard is called a law, or a body law is counted as a claim law.
+
 ### 12. The super-compiler acceptance (merged 2026-12-04)
 
 **Acceptance.** A repair plan, a fold, and a prose compaction produce one ledger; the receipt verifies every witness without re-running the search. The paired-spec table is the one-order proof; the composition summary is the code core; the closure is the prose core.

@@ -1672,6 +1672,16 @@ review rules for every change.
     law. Falsifier: a one-effect description is called a finding, or a glue
     state is called an operation.
 
+152. **A silent doc is not a gap when the body states the contract.** A glue
+    procedure's body guard is the state contract; `condense` reports it as a
+    **body law** when the doc/guide has no state claim, and a **body gap** only
+    when the body has no guard. Measured: `rheo ./` **0 claim laws, 1 claim
+    finding, 19 body laws, 17 body gaps** (`no claim; body has no guard` 17);
+    `dzog3d` **0/0/0/1**. The condition key normalizes `is_none()`/`has no`/
+    `no`/`or`/`and`; a domain function (`is_ident`) is not a spelling, so the one
+    claim finding stays a named semantic gap. Falsifier: a body with no guard is
+    called a law, or a body law is counted as a claim law.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
