@@ -511,6 +511,12 @@ mod tests {
         assert_eq!(graph.find(left), graph.find(right));
         graph.verify(left, right).expect("the proof checks");
         assert!(graph.proof_len() >= 1);
+        assert_eq!(
+            crate::oracle::oracle(crate::oracle::argmin),
+            crate::oracle::OracleVerdict::Live {
+                checked: crate::oracle::grid().len()
+            }
+        );
     }
 
     #[test]

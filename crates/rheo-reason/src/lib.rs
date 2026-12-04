@@ -38,6 +38,7 @@ pub mod json;
 pub mod line;
 pub mod measure;
 pub mod optimize;
+pub mod oracle;
 mod overlay;
 pub mod plan;
 pub mod program_plan;

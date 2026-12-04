@@ -1846,6 +1846,16 @@ review rules for every change.
     tampered proof still fails. Falsifier: a dominated member is extracted, or
     the extraction depends on insertion order.
 
+168. **A rewrite is live only when a seeded mutant dies.**
+    `oracle.rs` runs a deterministic differential grid (every list of length
+    0..=4 over three keys: 121 cases) and accepts a candidate only when it
+    agrees with the reference `first(sort_by)` on every case. The argmin
+    realization is `Live`; four seeded mutants (last tie, max, empty sentinel,
+    reverse stable) each produce `UnknownWeakOracle`. A weak candidate that
+    agrees on the grid is the oracle's named limit, not a proof. Falsifier: a
+    seeded mutant survives the grid, or a candidate is accepted without a case
+    comparison.
+
 ## Working method
 
 > Tip: If you get stuck, stop and consider the hardest cases. Critique your
