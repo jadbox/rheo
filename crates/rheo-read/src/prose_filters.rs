@@ -50,6 +50,24 @@ pub(crate) fn is_page_furniture(sentence: &str) -> bool {
     false
 }
 
+/// A code block or code-heavy line is data, not an asserted prose event.
+/// This is a surface test, not a language law: two code marks are enough to
+/// refuse a claim/event from a worked example or a struct literal.
+pub(crate) fn is_code_like(sentence: &str) -> bool {
+    let text = sentence.trim();
+    if text.starts_with("```") || text.starts_with("~~~") {
+        return true;
+    }
+    let marks = [
+        "::", "=>", "[]", "{}", "{", "}", ":=", "func ", "package ", "import ", "var ", "const ",
+        "type ", "struct {",
+    ]
+    .iter()
+    .filter(|mark| text.contains(*mark))
+    .count();
+    marks >= 2
+}
+
 pub(crate) fn is_meta_discourse(sentence: &str) -> bool {
     let lower = sentence
         .split_whitespace()

@@ -527,3 +527,34 @@ fn a_duplicate_cut_carries_its_derivation() {
         "no duplicate derivation"
     );
 }
+
+#[test]
+fn the_go_book_is_sound() {
+    let Some(wordnet) = load_wordnet() else {
+        return;
+    };
+    let path = std::env::var_os("RHEO_GO_TEXT")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from("/mnt/storage/opencode/rheo-llm/go/the-go-programming-language.txt")
+        });
+    if !path.is_file() {
+        eprintln!("skip: Go book not found");
+        return;
+    }
+    let text = fs::read_to_string(&path).expect("Go book");
+    let report =
+        compact_prose(&text, &wordnet, None, CompactOptions::default()).expect("compact Go book");
+    assert!(report.invariance.sound, "{:?}", report.invariance);
+    assert_eq!(report.invariance.claim_diff.len(), 0);
+    assert_eq!(report.invariance.event_diff.len(), 0);
+    assert_eq!(report.invariance.number_diff.len(), 0);
+    println!(
+        "Go book: sentences={} essential={} claims={} events_sound={} numbers={}",
+        report.total_sentences,
+        report.essential_count,
+        report.claims.len(),
+        report.invariance.sound,
+        report.invariance.numbers_before
+    );
+}

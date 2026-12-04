@@ -6,7 +6,7 @@
 use crate::cues;
 use crate::index::{self, IndexReport};
 use crate::patterns;
-use crate::prose_filters::{is_meta_discourse, is_page_furniture};
+use crate::prose_filters::{is_code_like, is_meta_discourse, is_page_furniture};
 use crate::review;
 use crate::wordnet::WordNet;
 use std::collections::{BTreeMap, BTreeSet};
@@ -325,7 +325,7 @@ pub fn build(text: &str, index: &IndexReport, wordnet: &WordNet) -> GraphReport 
 
     let mut events = Vec::new();
     for proposal in proposals {
-        if !allowed.contains(&proposal.relation) {
+        if !allowed.contains(&proposal.relation) || is_code_like(&proposal.sentence) {
             continue;
         }
         let speculative = speculative(&proposal.sentence);
